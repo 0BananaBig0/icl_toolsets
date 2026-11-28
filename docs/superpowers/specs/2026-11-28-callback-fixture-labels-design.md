@@ -35,7 +35,7 @@ Archive only owned ledger/helpers, retire branch, preserve reusable worktree and
 unrelated state. Broader original tasks remain open; item1 stays excluded.
 
 The existing callback-execution driver has a 180s per-process timeout and no RSS
-acceptance cap. Final peaks are 2.0246s/107256KiB normal,1.9244s/107344KiB static
-and8.1867s/551452KiB sanitizer (about538.5MiB). These are measurements for the
+acceptance cap. Final peaks are 2.0245s/107256KiB normal,1.9244s/107344KiB static
+and8.1866s/551452KiB sanitizer (about538.5MiB). These are measurements for the
 unchanged workload, not a512MiB memory qualification or speedup. Other benchmarks'
 limits remain unchanged. The maintained whole-driver test uses120s.
