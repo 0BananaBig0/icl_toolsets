@@ -3297,31 +3297,41 @@ item1 stays excluded.
 
 ## Task229 opaque custom-locale regression
 
-A native test temporarily classifies @ as whitespace and requires the opaque
-history parser to return client/child.local and the literal0b10xx0011 mask.
-Scoped cleanup restores both C++ and C locales before destroying the backing
-facet table,on success and assertion failure. Production source is unchanged.
-A private producer pinned to classic locale passes the old harness but fails
-the strengthened harness on the new assertion,proving the test distinguishes
-the future regression noted in Task228 review.
+A native test temporarily classifies `@` as whitespace and requires the opaque
+history parser to return `client` / `child.local` and the literal `0b10xx0011`
+mask. Scoped cleanup restores both C++ and C locales before destroying the
+backing facet table, on success and assertion failure. Production source is
+unchanged. A private producer pinned to the classic locale passes the old
+harness but fails the strengthened harness on the new assertion, proving that
+the test distinguishes the future regression noted in Task228 review.
 
-The inherited custom-locale coverage finding is resolved. Final review
-disposition is0Critical/0Important/1newMinor;2findings remain deferred.
-Full normal/default-leak SAN opaque suites,relevant C++ quality,packaging and
-4,136input/48product identities are required. Only two opaque-test products
-change;46remain identical. Task228 broader full/native/CLI/source-build and
-pinned-reference evidence is retained by unchanged relevant inputs;none is
-relabeled fresh here. Evidence: `build/opaque-locale-regression-20261129/`.
-Broader original tasks remain open; coverage1 remains excluded.
+The inherited custom-locale coverage finding is resolved. At this checkpoint,
+the final review disposition was 0 Critical, 0 Important and 1 new Minor issue;
+2 findings remained deferred. Both full opaque suites (normal and default-leak
+SAN), three C++ quality checks, packaging, and identities for 4,136 inputs and
+48 products pass. Only two opaque-test products change; 46 remain identical.
+Task228's broader full/native/CLI/source-build and pinned-reference evidence is
+retained through unchanged relevant inputs; none is relabelled fresh here.
+Evidence: `build/opaque-locale-regression-20261129/`. Broader original tasks
+remain open; coverage item 1 remains excluded.
 
-Task229 is merged and pushed as `d4270fa`. All11scoped gates pass:both
-full native opaque suites,three C++quality checks,source packaging and exact
+Task229 is merged and pushed as `d4270fa`. All 11 scoped gates pass, including
+both full native opaque suites, three C++ quality checks, source packaging and
 control/source/product identities. The private classic-locale producer passes
 the old harness and fails exactly the new assertion in the strengthened one;
-production bytes remain unchanged. Four merged checks pass,including the copied
-qualified normal test product and its full opaque suite. All4,136inputs,48products
-and four package members match qualified bytes;only two test binaries change
-and46products remain identical. All117stashes remain. Five owned ledger files
-and five helpers are archived;task branch retired and detached worktree/siblings
-preserved. Evidence: `build/opaque-locale-regression-20261129/`. Broader original
-tasks remain open; coverage1 stays excluded.
+production bytes remain unchanged. Four merged checks pass, including the
+copied qualified normal test product and its full opaque suite. All 4,136
+inputs, 48 products and four package members match qualified bytes; only two
+test binaries change and 46 products remain identical. All 117 stashes remain.
+Five owned ledger files and five helpers are archived; the task branch is
+retired and the detached worktree and siblings are preserved. Evidence:
+`build/opaque-locale-regression-20261129/`. Broader original tasks remain open;
+coverage item 1 stays excluded.
+
+## Task230 tracker count spacing
+
+The Task229 verification counts now have spaces and plural unit labels. The
+values match its qualification and merged-check receipts. Its formatting Minor
+is resolved; the inherited Task152 TAP capture-sentinel finding remains
+deferred. This documentation correction changes no code or product bytes.
+Broader original tasks remain open; coverage item 1 stays excluded.
