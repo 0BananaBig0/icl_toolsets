@@ -3175,3 +3175,23 @@ Five owned ledger files and four helpers are archived; the completed branch is
 retired and the reusable detached worktree and siblings remain.
 Evidence: `build/review-note-reconciliation-20261128/`. Broader original tasks remain
 open; item 1 stays excluded.
+
+## Task226 decimal limb boundary regression
+
+The default native expression suite now checks the actual decimal growth cap.
+10^315652 is accepted as an unsized1,048,574bit number with its known low zero
+bits;10^315653 reaches the existing1,048,576bit growth guard and rejects. A
+private disabled-guard mutant passes the old suite and fails the strengthened
+suite specifically on the missing expected rejection. Production source stays
+byte-identical; no cap, arithmetic behavior or dependency changes.
+
+One inherited finding is a candidate closure: 4 minus 1 leaves 3 before review.
+Full normal and default-leak SAN expression suites and four Python benchmark-
+harness methods pass;24existing measured benchmark processes retain their
+checks. Affected format and strict C++17 checks pass; tidy passes on changed lines.
+The full-file tidy check retains seven pre-existing missing-brace warnings,
+confirmed identical on the parent revision. Only two expression-
+test binaries change among48products;4,134of4,135inputs are unaffected. Near-cap
+conversion remains quadratic; no speedup or general latency guarantee is claimed.
+Evidence: `build/decimal-limb-boundary-20261128/`. Broader original tasks remain
+open; item1 stays excluded.
