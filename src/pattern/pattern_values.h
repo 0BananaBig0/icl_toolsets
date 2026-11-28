@@ -6,10 +6,22 @@
 #include <z3++.h>
 
 #include <set>
+#include <string>
 
 #include "pattern/pattern_netlist.h"
 
 namespace pattern {
+// Preserve unknown and unobserved markers for later completeness checks.
+inline std::string InvertBits(std::string bits, bool inverse) {
+  if (inverse) {
+    for (char& bit : bits) {
+      if (bit == '0' || bit == '1') {
+        bit = bit == '1' ? '0' : '1';
+      }
+    }
+  }
+  return bits;
+}
 struct PdlTarget {
   size_t declaration = 0;
   std::vector<BitReference> bits;

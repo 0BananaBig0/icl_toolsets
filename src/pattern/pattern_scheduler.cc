@@ -95,14 +95,6 @@ std::string Masked(const std::string& value, const std::string& mask) {
   }
   return result;
 }
-std::string InvertBits(std::string bits, bool inverse) {
-  if (inverse) {
-    for (char& bit : bits) {
-      if (bit != 'x') bit = bit == '1' ? '0' : '1';
-    }
-  }
-  return bits;
-}
 SymbolicValue Choose(const z3::expr& choice, const SymbolicValue& a,
                      const SymbolicValue& b) {
   return {z3::ite(choice, a.bits, b.bits), z3::ite(choice, a.known, b.known)};
