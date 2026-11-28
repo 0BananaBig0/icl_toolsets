@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 import unittest
 
 import test_simultaneous_scan_chains as cli
@@ -379,6 +380,47 @@ if {$::calls != 2} {error canceled_tail}
         minimum[minimum.index('--output')+1] = str(self.root/'minimum-scale')
         accepted = subprocess.run(minimum,capture_output=True,text=True,timeout=90)
         self.assertEqual(accepted.returncode,0,accepted.stdout+accepted.stderr)
+
+    def test_scale_rejects_truncated_wide_native_words(self):
+        output = self.root/'wide-leading-zeros'
+        command = ['python3',str(cli.ROOT/'tests/src/pattern/benchmark_mixed_callback_groups.py'),
+                   '--binary',str(cli.BIN),'--parent',str(cli.BIN),'--sanitized',str(cli.BIN),
+                   '--sizes','4','--width','64','--repeats','1','--output',str(output)]
+        result = subprocess.run(command,capture_output=True,text=True,timeout=90)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        for row in json.loads((output/'results.json').read_text())['runs']:
+            args = row['command']
+            words = [line.split()[2] for line in Path(args[args.index('--output')+1]).read_text().splitlines()
+                     if line.startswith(('iWrite p ','iWrite spare '))]
+            self.assertTrue(words)
+            self.assertTrue(all(len(word)==66 and word.startswith('0b000') for word in words))
+        wrapper = self.root/'truncate-words'
+        wrapper.write_text('#!'+sys.executable+'\n'+'''from pathlib import Path
+import subprocess,sys
+result = subprocess.run([BINARY,*sys.argv[1:]])
+if result.returncode == 0 and '--output' in sys.argv:
+    output = Path(sys.argv[sys.argv.index('--output')+1])
+    lines = output.read_text().splitlines(keepends=True)
+    for index,line in enumerate(lines):
+        if line.startswith(('iWrite p ','iWrite spare ')):
+            fields = line.split()
+            fields[2] = bin(int(fields[2],2))
+            lines[index] = ' '.join(fields)+'\\n'
+    output.write_text(''.join(lines))
+sys.exit(result.returncode)
+'''.replace('BINARY',repr(str(cli.BIN))))
+        wrapper.chmod(0o755)
+        broken = self.root/'truncated-wide'
+        broken.mkdir()
+        receipt = broken/'results.json'
+        receipt.write_bytes(b'retained')
+        for flag in ('--binary','--parent','--sanitized'):
+            command[command.index(flag)+1] = str(wrapper)
+        command[command.index('--output')+1] = str(broken)
+        rejected = subprocess.run(command,capture_output=True,text=True,timeout=90)
+        self.assertNotEqual(rejected.returncode,0,rejected.stdout+rejected.stderr)
+        self.assertIn('native word width/value differs',rejected.stdout+rejected.stderr)
+        self.assertEqual(receipt.read_bytes(),b'retained')
 
     def test_retained_guards(self):
         mixed = MODEL.replace(" Alias spare_inv", " Alias mixed[7:0] = value, p;\n Alias spare_inv")

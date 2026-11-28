@@ -92,6 +92,11 @@ def main():
             raise RuntimeError("ordinary observation differs: " + repr(notes))
         if reference is not None and data != reference:
             raise RuntimeError(form + " canonical replay differs")
+        expected_words = {"0b" + format(value, f"0{args.width}b")
+                          for value in probe_values(args.width)}
+        if any(line.split()[2] not in expected_words for line in data.splitlines()
+               if line.startswith(("iWrite p ", "iWrite spare "))):
+            raise RuntimeError("native word width/value differs")
         output_counts = counts(data)
         endpoint = sum(line.startswith("iWrite p ") for line in data.splitlines())
         spare = sum(line.startswith("iWrite spare ") for line in data.splitlines())

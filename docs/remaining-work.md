@@ -3223,7 +3223,7 @@ rejects before rewriting receipts; width3 and a32bit/four-target grid are covere
 by the maintained test. The mixed-alias fixture caller stays compatible.
 
 Two inherited notes are candidate closures: 4 minus 2 leaves 2 before review.
-Six full-module reports execute35distinct methods in three variants,105executions
+Six full-module reports execute36distinct methods in three variants,108executions
 with zero skips. Ten three-repeat grid reports contain570actual processes across
 five widths and two current variants,including90real sanitizer rows. All retain
 10s/512MiB acceptance and30s process limits. Larger discovery failures remain
@@ -3232,3 +3232,10 @@ now distinguishes two harness methods from four variant executions; receipts and
 underlying evidence are unchanged. All4,135inputs/4,133unaffected and48unchanged
 products are verified. Evidence: `build/wide-caller-receipts-20261129/`.
 Broader original tasks remain open; item1 stays excluded.
+
+Task227 review repair: one Important finding showed the driver could accept
+truncated leading zeros in otherwise numerically correct64/128bit words. The
+recorded grid already had correct actual widths. A new real-native corruption
+control reproduces the false acceptance,then full-width p/spare word validation
+rejects before receipt publication. The full mixed module now has20methods;
+one review repair wave is qualified without a second review.

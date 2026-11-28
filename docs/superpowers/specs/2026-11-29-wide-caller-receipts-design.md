@@ -32,7 +32,7 @@ sanitizer source cases exceed512MiB despite correct output. Preserve all receipt
 Qualify the predeclared grid widths4/16/32/64/128,targets4/16,normal and static
 current products, real sanitizer sample4,three repeats/source-flat-generated:
 ten complete reports570rows under unchanged bounds. Full mixed module normal/
-static/SAN has19distinct methods in three reports(57executions),including the
+static/SAN has20distinct methods in three reports(60executions),including the
 new32bit/four-target check. Broader large-scale optimization remains item10.
 
 Only mixed benchmark, existing mixed test, guide/tracker/spec/plan change:
@@ -54,3 +54,9 @@ Discovery provenance: the initial128bit/64target source used original small
 values1..4. Subsequent16/32/64/128bit probes used the stated upper-bit value
 pattern. These are boundary measurements with distinct payloads/scales,not an
 old/new matched performance comparison. Final grid uses the maintained pattern.
+
+Review repair: validate each actual p/spare binary word against full-width probe
+words before publishing a receipt. A maintained64bit run checks leading zeros;
+a wrapper delegates to the real native product and truncates only those words.
+The previous driver falsely accepts11rows; the repaired driver must reject
+before overwriting a retained receipt. Full mixed module now has20methods.

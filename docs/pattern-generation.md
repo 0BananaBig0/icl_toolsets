@@ -9447,7 +9447,8 @@ build/mixed-callback-groups-20261123/rulings.json. No second review was run.
 
 Current driver usage also accepts `--width` (minimum 3, default 4). Wider
 fixtures set a bit above the original nibble, capped at bit 31 for decimal
-probe values, and verify actual full-width output words and fresh getters.
+probe values. The driver rejects p/spare words whose full-width binary text or
+value differs from the fixture before publishing receipts, and verifies fresh getters.
 Receipts include `width` and scale declared/input/operand dimensions accordingly.
 The sanitizer control uses the smallest requested target count; the default
 grid still uses 64. For a small reproducible wider run:

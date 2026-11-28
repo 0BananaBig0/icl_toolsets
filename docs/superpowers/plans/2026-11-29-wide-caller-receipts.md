@@ -35,7 +35,7 @@ mixed-alias fixture caller. One task; no inter-task dependencies.
  expected19methods/one assertion failure/zero errors on old --width parser.
 - [ ] Add width/probe values,correct counters and smallest-size SAN sample.
  Prove default4 fixture tuples identical to parent and full normal module GREEN.
-- [ ] Run full mixed modules normal/static/default-leak SAN:57executions/no skips.
+- [ ] Run full mixed modules normal/static/default-leak SAN:60executions/no skips.
  Run ten wide-grid reports:five widths,two current variants,three repeats,
  targets4/16 and actual SAN sample4; expected570rows all under unchanged bounds.
  Run existing mixed-alias module normal/static/SAN; expected all methods0.
@@ -48,3 +48,9 @@ mixed-alias fixture caller. One task; no inter-task dependencies.
 The maintained width test also executes minimum width3 successfully after
 checking width2 rejection/receipt preservation; the four probe values must fit
 that accepted boundary. This adds one small11row run per native configuration.
+
+Review repair: validate each actual p/spare binary word against full-width probe
+words before publishing a receipt. A maintained64bit run checks leading zeros;
+a wrapper delegates to the real native product and truncates only those words.
+The previous driver falsely accepts11rows; the repaired driver must reject
+before overwriting a retained receipt. Full mixed module now has20methods.
