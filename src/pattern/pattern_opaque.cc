@@ -4,8 +4,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <locale>
 #include <set>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -197,16 +197,33 @@ std::optional<OpaqueChildHistoryNote> ReadOpaqueChildHistoryNote(
       operation.arguments[1].compare(0, kPrefixSize, kOpaqueChildHistoryNote)) {
     return std::nullopt;
   }
-  std::istringstream fields(operation.arguments[1].substr(kPrefixSize));
-  std::string root, child, expected, extra;
-  if (!(fields >> root >> child >> expected) || fields >> extra ||
+  auto fields = std::string_view(operation.arguments[1]).substr(kPrefixSize);
+  const std::locale locale;
+  const auto& spaces = std::use_facet<std::ctype<char>>(locale);
+  const auto word = [&]() {
+    size_t begin = 0;
+    while (begin < fields.size() &&
+           spaces.is(std::ctype_base::space, fields[begin])) {
+      ++begin;
+    }
+    size_t end = begin;
+    while (end < fields.size() &&
+           !spaces.is(std::ctype_base::space, fields[end])) {
+      ++end;
+    }
+    const auto result = fields.substr(begin, end - begin);
+    fields.remove_prefix(end);
+    return result;
+  };
+  const auto root = word(), child = word(), expected = word();
+  if (root.empty() || child.empty() || !word().empty() ||
       expected.size() <= 2 || expected.size() > kMaxScanBits + 2 ||
       expected.compare(0, 2, "0b") ||
-      expected.find_first_not_of("01x", 2) != std::string::npos) {
+      expected.find_first_not_of("01x", 2) != std::string_view::npos) {
     return std::nullopt;
   }
-  const auto parent = netlist.node_ids.find(root),
-             client = netlist.node_ids.find(child);
+  const auto parent = netlist.node_ids.find(std::string(root)),
+             client = netlist.node_ids.find(std::string(child));
   if (parent == netlist.node_ids.end() || client == netlist.node_ids.end()) {
     return std::nullopt;
   }
@@ -233,7 +250,7 @@ std::optional<OpaqueChildHistoryNote> ReadOpaqueChildHistoryNote(
     return std::nullopt;
   }
   return OpaqueChildHistoryNote{parent->second, client->second,
-                                std::move(expected)};
+                                std::string(expected)};
 }
 OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist) {
   if (netlist.scopes.size() != 1 || !netlist.taps.empty()) {

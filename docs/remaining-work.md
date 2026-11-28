@@ -3254,3 +3254,27 @@ Five owned ledger files and four helpers are archived; the completed branch is
 retired and the reusable detached worktree and siblings remain. Evidence:
 `build/wide-caller-receipts-20261129/`. Broader original tasks remain open;
 item1 stays excluded.
+
+## Task228 opaque annotation parser copies
+
+Opaque child-history parsing now reads token views of the existing annotation,
+retains current locale whitespace and copies an accepted mask once. Oversized
+masks reject before payload copies; prefix/tags, exactly three fields, binary
+alphabet, topology checks and the1,048,576bit limit remain unchanged. Node-name
+lookup and file/Tcl allocations retain their existing behavior.
+
+The actual parent normal generator makes six excess payload-sized allocations
+for recognized rejected notes at both1,048,577 and4,194,304bits versus equal-size
+inert-prefix controls. The repaired generator makes zero excess allocations.
+Three fresh normal reports contain12actual processes under10s/512MiB, with
+identical canonical output and real root observations in each pair. This is an
+allocation result,not a measured global speedup or static/SAN allocation claim.
+
+One inherited note is a candidate closure:2 minus1 leaves1 before review.
+The full repository check exits0 with228Python reports/3,593reported methods,
+including five optional reference skips; a separate six-method reference run
+passes with zero skips. All15native suites run normally in that check;15fresh
+default-leak SAN native suites and six full SAN CLI modules/119methods pass.
+Six relevant C++ quality checks,source build/install and packaging pass. All4,136inputs/4,133unaffected and48product identities are recorded.
+Evidence: `build/opaque-annotation-copy-20261129/`. Broader original tasks stay
+open; item1 remains excluded.

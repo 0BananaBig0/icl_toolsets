@@ -170,6 +170,45 @@ Module Top {
                        Port tck; Port reset; DefaultLoadValue 16'b0;}
 }
 )";
+void TestOpaqueHistoryNoteFields() {
+  pattern::Design design;
+  design.AddIcl("notes.icl", kOpaqueChild);
+  const auto netlist = pattern::Elaborate(design, "Top");
+  const std::string prefix = "modeled opaque child raw history ";
+  for (const auto* tag : {"-comment", "-status"}) {
+    for (const auto* space : {" ", "\t", "\n", "\r", "\v", "\f", " \t\r\n"}) {
+      pattern::Operation note{
+          "iNote",
+          {tag, prefix + space + "client" + space + "child.local" + space +
+                    "0b10xx0011" + space},
+          "note",
+          {}};
+      const auto parsed = pattern::ReadOpaqueChildHistoryNote(netlist, note);
+      Require(parsed && parsed->root == netlist.node_ids.at("client") &&
+                  parsed->client == netlist.node_ids.at("child.local") &&
+                  parsed->expected == "0b10xx0011",
+              "opaque history fields preserve whitespace and tagged masks");
+      note.arguments[1] = "replaced";
+      Require(parsed->expected == "0b10xx0011",
+              "accepted opaque history mask owns its data");
+    }
+  }
+  for (const auto* fields :
+       {"", "client", "client child.local", "client child.local 0b",
+        "client child.local 0B10xx0011", "client child.local 0b10?x0011",
+        "client child.local 0b10xx0011 extra"}) {
+    Require(!pattern::ReadOpaqueChildHistoryNote(
+                netlist, {"iNote", {"-comment", prefix + fields}, "bad", {}}),
+            "malformed opaque history fields remain informational");
+  }
+  Require(!pattern::ReadOpaqueChildHistoryNote(
+              netlist, {"iNote",
+                        {"-comment", prefix + "client child.local 0b" +
+                                         std::string(1048577, 'x')},
+                        "oversized",
+                        {}}),
+          "opaque history masks retain the one-megabit acceptance limit");
+}
 std::vector<pattern::Operation> ParentWrite(const std::string& head,
                                             const std::string& tail = "19") {
   return {{"iWrite", {"head", head}, "parent", {}},
@@ -960,8 +999,8 @@ int main() {
   for (const auto test :
        {TestScalarCompletionDefaultStableUnknown,
         TestCompletionFailureAndCopies, TestNamedRequiredCompletionAndBudget,
-        TestMultipleOpaqueChildDefaults, TestOpaqueCrossingPreparation,
-        TestMultipleOpaqueAggregateLimit,
+        TestOpaqueHistoryNoteFields, TestMultipleOpaqueChildDefaults,
+        TestOpaqueCrossingPreparation, TestMultipleOpaqueAggregateLimit,
         TestMultipleOpaqueCopiesRollbackAndSubscriber,
         TestOpaqueHistorySnapshotCopiesResetAndSubscriber,
         TestRawHistoryScopeUsesWinningRequest,
