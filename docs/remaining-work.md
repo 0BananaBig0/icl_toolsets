@@ -3186,10 +3186,10 @@ suite specifically on the missing expected rejection. Production source stays
 byte-identical; no cap, arithmetic behavior or dependency changes.
 
 The inherited missing limb-growth regression is resolved. Independent review
-found 0 Critical, 0 Important and 1 new Minor issues; 4 findings remain deferred.
-Full normal and default-leak SAN expression suites and four Python benchmark-
-harness methods pass;24existing measured benchmark processes retain their
-checks. Affected format and strict C++17 checks pass; tidy passes on changed lines.
+found 0 Critical, 0 Important and 1 new Minor issue; 4 findings remain deferred.
+Full normal and default-leak SAN expression suites pass. The same two Python
+benchmark-harness methods run in both configurations (four executions); all
+24 existing measured benchmark processes retain their checks. Affected format and strict C++17 checks pass; tidy passes on changed lines.
 The full-file tidy check retains seven pre-existing missing-brace warnings,
 confirmed identical on the parent revision. Only two expression-
 test binaries change among48products;4,134of4,135inputs are unaffected. Near-cap
@@ -3210,3 +3210,32 @@ owned ledger files and five helpers are archived; the completed branch is
 retired and the reusable detached worktree and siblings remain. Evidence:
 `build/decimal-limb-boundary-20261128/`. Broader original tasks remain open;
 item1 stays excluded.
+
+## Task227 wide caller-mask receipts
+
+The mixed-caller benchmark accepts --width, defaults to the original four-bit
+fixture and reports actual word/operand geometry. Wider probes include a known
+set bit above the old nibble, with exact actual spare-output notes and full word
+widths checked through source/flat/generated replay. Custom grids execute a real
+sanitizer control at their smallest requested target count. Default sampling
+remains64; all24 parent/default fixture tuples remain byte-identical. Width2
+rejects before rewriting receipts; width3 and a32bit/four-target grid are covered
+by the maintained test. The mixed-alias fixture caller stays compatible.
+
+Two inherited notes are candidate closures: 4 minus 2 leaves 2 before review.
+Six full-module reports execute36distinct methods in three variants,108executions
+with zero skips. Ten three-repeat grid reports contain570actual processes across
+five widths and two current variants,including90real sanitizer rows. All retain
+10s/512MiB acceptance and30s process limits. Larger discovery failures remain
+visible; general wider optimization remains original item10. Task226's wording
+now distinguishes two harness methods from four variant executions; receipts and
+underlying evidence are unchanged. All4,135inputs/4,133unaffected and48unchanged
+products are verified. Evidence: `build/wide-caller-receipts-20261129/`.
+Broader original tasks remain open; item1 stays excluded.
+
+Task227 review repair: one Important finding showed the driver could accept
+truncated leading zeros in otherwise numerically correct64/128bit words. The
+recorded grid already had correct actual widths. A new real-native corruption
+control reproduces the false acceptance,then full-width p/spare word validation
+rejects before receipt publication. The full mixed module now has20methods;
+one review repair wave is qualified without a second review.

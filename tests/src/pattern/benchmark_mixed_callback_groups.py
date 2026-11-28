@@ -13,14 +13,20 @@ import time
 from benchmark_callback_execution import inputs
 
 
-def fixture(targets, mode):
+def probe_values(width):
+    high_bit = 1 << min(width - 1, 31) if width > 4 else 0
+    return [high_bit | value for value in range(1, 5)]
+
+
+def fixture(targets, mode, width=4):
     source, _, _ = inputs(targets, mode != "ordinary", 4)
-    source = source.replace("DataInPort p[3:0];", """DataInPort p[3:0];
-DataInPort spare[3:0]; DataOutPort spare_out[3:0] {Source spare;}""")
+    source = source.replace("[3:0]", f"[{width - 1}:0]")
+    source = source.replace(f"DataInPort p[{width - 1}:0];", f"""DataInPort p[{width - 1}:0];
+DataInPort spare[{width - 1}:0]; DataOutPort spare_out[{width - 1}:0] {{Source spare;}}""")
     body = ("iPDLLevel 1\niProcsForModule Top\n"
             "iProc store {data reg} {iWrite p $data}\niReset\n")
     invoked = mode in ("observed", "observer-off")
-    for value in range(1, 5):
+    for value in probe_values(width):
         body += "iWrite spare %d\niApply\n" % value
         body += "iWrite spare %d\niRead spare_out 0\n" % value
         if invoked:
@@ -50,10 +56,12 @@ def main():
     parser.add_argument("--sanitized", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--sizes", type=int, nargs="+", default=[64, 256, 1024])
+    parser.add_argument("--width", type=int, default=4,
+                        help="bits per data port and register (default: 4)")
     parser.add_argument("--repeats", type=int, default=3)
     args = parser.parse_args()
-    if args.repeats < 1 or any(n < 1 for n in args.sizes):
-        parser.error("positive sizes and repeats required")
+    if args.repeats < 1 or any(n < 1 for n in args.sizes) or args.width < 3:
+        parser.error("positive sizes/repeats and width>=3 required")
     binaries = {name: path.resolve() for name, path in (
         ("current", args.binary), ("parent", args.parent), ("sanitized", args.sanitized))}
     args.output = args.output.resolve()
@@ -80,10 +88,15 @@ def main():
         seconds, rss = metric.read_text().split()
         data = output.read_text()
         notes = [line[6:] for line in data.splitlines() if line.startswith("iNote ") and "modeled " not in line]
-        if notes != (["1", "2", "3", "4"] if modeled else []):
+        if notes != ([str(value) for value in probe_values(args.width)] if modeled else []):
             raise RuntimeError("ordinary observation differs: " + repr(notes))
         if reference is not None and data != reference:
             raise RuntimeError(form + " canonical replay differs")
+        expected_words = {"0b" + format(value, f"0{args.width}b")
+                          for value in probe_values(args.width)}
+        if any(line.split()[2] not in expected_words for line in data.splitlines()
+               if line.startswith(("iWrite p ", "iWrite spare "))):
+            raise RuntimeError("native word width/value differs")
         output_counts = counts(data)
         endpoint = sum(line.startswith("iWrite p ") for line in data.splitlines())
         spare = sum(line.startswith("iWrite spare ") for line in data.splitlines())
@@ -111,15 +124,16 @@ def main():
         original_counts = counts(original)
         report["runs"].append({
             "owner": owner, "mode": mode, "targets": targets, "repeat": repeat,
+            "width": args.width,
             "form": form, "probe_groups": 4,
             "declared_callback_targets": 0 if mode == "ordinary" else targets,
-            "declared_data_register_bits": 4 * targets,
-            "primary_input_bits": 8, "scan_storage_bits": 0,
+            "declared_data_register_bits": args.width * targets,
+            "primary_input_bits": 2 * args.width, "scan_storage_bits": 0,
             "original_callback_requests": targets * 4 if invoked else 0,
             "original_request_counts": original_counts,
-            "original_operand_bits": 4 * (original_counts["iWrite"] + original_counts["iRead"]),
+            "original_operand_bits": args.width * (original_counts["iWrite"] + original_counts["iRead"]),
             "input_request_counts": actual_input,
-            "input_operand_bits": 4 * (actual_input["iWrite"] + actual_input["iRead"] + actual_input["iState"]),
+            "input_operand_bits": args.width * (actual_input["iWrite"] + actual_input["iRead"] + actual_input["iState"]),
             "apply_count": output_counts["iApply"],
             "pio_frame_count": pio_frames,
             "empty_apply_count": output_counts["iApply"] - pio_frames,
@@ -134,11 +148,11 @@ def main():
         return data, output
 
     for owner in ("current", "sanitized", "parent"):
-        sizes = [64] if owner == "sanitized" and 64 in args.sizes else ([] if owner == "sanitized" else args.sizes)
+        sizes = [min(args.sizes)] if owner == "sanitized" else args.sizes
         modes = ("observed",) if owner == "sanitized" else (("observed", "ordinary", "unused", "observer-off") if owner == "current" else ("ordinary", "unused"))
         for targets in sizes:
             for mode in modes:
-                source, original = fixture(targets, mode)
+                source, original = fixture(targets, mode, args.width)
                 root = Path(tempfile.mkdtemp(prefix="fixture-", dir=args.output))
                 icl, pdl = root / "source.icl", root / "source.pdl"
                 icl.write_text(source)
@@ -154,7 +168,7 @@ def main():
                     if mode == "observed":
                         run(owner, mode, targets, repeat, "flat", output.parent / "debug/Top.icl", pdl, original, reference)
                         probe = data.replace("iPDLLevel 0", "iPDLLevel 1", 1)
-                        for value in range(1, 5):
+                        for value in probe_values(args.width):
                             literal = "iNote %d\n" % value
                             if probe.count(literal) != 1:
                                 raise RuntimeError("missing generated observation boundary")
