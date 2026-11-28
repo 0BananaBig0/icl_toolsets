@@ -43,8 +43,14 @@ as an inline value utility; all 22 existing call sites remain unchanged.
  C++ quality and source-build/install. Expected no failed/skipped required
  checks; all 114 benchmark processes meet 10s/512MiB. Package six exact members
  and verify 4,136 inputs / 4,133 unaffected, 48 products and 117 stashes.
-- [ ] Commit selected diff; task-done: python3 tests/.task231-check.py.
+- [x] Commit selected diff; task-done: python3 tests/.task231-check.py.
  Obtain one fresh whole-branch review;one blocking RED-to-GREEN repair wave
  if needed, no rereview. Record every Minor and declined judgment.
-- [ ] Merge to master, verify copied qualified products and relevant modules,
+- [x] Merge to master, verify copied qualified products and relevant modules,
  push, archive owned state, retire branch and commit/push tracker closure.
+
+Completed at `db8ac9c`, merged and pushed as `47335aa`. Final review:
+0 Critical, 0 Important, 0 new Minor findings. The inherited marker finding is
+resolved; 0 findings remain deferred. All 38 qualification gates and nine
+merged checks pass; 117 stashes are preserved. Evidence:
+`build/capture-marker-inversion-20261129/`.

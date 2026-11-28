@@ -3361,6 +3361,19 @@ no global speedup claim. All 4,136 input identities, 4,133 unaffected inputs,
 48 products and 117 stashes are checked. Evidence:
 `build/capture-marker-inversion-20261129/`.
 
-The last inherited review finding is a candidate closure: one minus one leaves
-zero before the fresh branch review. Broader original items 2–8 and 10–12 remain
+The inherited capture-sentinel finding is resolved. Final review disposition
+is 0 Critical, 0 Important and 0 new Minor findings; 0 findings remain deferred. Broader original items 2–8 and 10–12 remain
 open; coverage item 1 remains excluded.
+
+Task231 is merged and pushed as `47335aa`. All 38 qualification gates pass:
+the full repository check (228 Python reports, 3593 reported
+methods, zero skips), 15 normal and 15 default-leak sanitizer native suites,
+five sanitizer CLI suites with 68 methods, nine C++ quality checks and source
+archive build/install. All 114 retained benchmark processes meet the unchanged
+bounds of 10 seconds and 512 MiB. Nine merged checks pass, including
+two native suites and four CLI reports with 70 method executions. At the merge, all 4,136
+inputs, 48 products and six package members matched qualified bytes;
+18 products changed and 117 stashes remain. Six helpers and five owned
+ledger files are archived. The task branch is retired, with the reusable
+detached worktree and sibling state preserved. Broader original items remain
+open; coverage item 1 stays excluded.
