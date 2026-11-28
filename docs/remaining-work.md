@@ -3270,7 +3270,8 @@ Three fresh normal reports contain12actual processes under10s/512MiB, with
 identical canonical output and real root observations in each pair. This is an
 allocation result,not a measured global speedup or static/SAN allocation claim.
 
-One inherited note is a candidate closure:2 minus1 leaves1 before review.
+The inherited oversized-mask parser-copy finding is resolved. Final review
+disposition is0Critical/0Important/1newMinor;2findings remain deferred.
 The full repository check exits0 with228Python reports/3,593reported methods,
 including five optional reference skips; a separate six-method reference run
 passes with zero skips. All15native suites run normally in that check;15fresh
@@ -3278,3 +3279,18 @@ default-leak SAN native suites and six full SAN CLI modules/119methods pass.
 Six relevant C++ quality checks,source build/install and packaging pass. All4,136inputs/4,133unaffected and48product identities are recorded.
 Evidence: `build/opaque-annotation-copy-20261129/`. Broader original tasks stay
 open; item1 remains excluded.
+
+Task228 is merged and pushed as `459d0d7`. All33qualification gates pass,
+including the full repository check(228Python reports/
+3593reported methods,including5optional reference skips),
+with all6reference methods passing in a separate restored pinned run;15normal/15default-leak SAN
+native suites, six SAN CLI modules/119methods,six relevant quality checks and
+source archive build/install. Three allocation reports contain12actual normal
+processes and retain zero excess payload allocations at both measured sizes.
+Nine merged checks pass,including one native suite,four CLI reports/108methods
+and four allocation processes. All4,136inputs,48products and six package members
+match qualified bytes;18products changed and117stashes remain.
+Five owned ledger files and four helpers are archived;the task branch is retired
+and reusable detached worktree/siblings preserved. Evidence:
+`build/opaque-annotation-copy-20261129/`. Broader original tasks remain open;
+item1 stays excluded.

@@ -29,18 +29,18 @@ tests/src/pattern/benchmark_opaque_annotation_allocations.py;
 tracker/spec/plan; owned tests/.task228-* and build/opaque-annotation-copy-20261129.
 **Interfaces:** ReadOpaqueChildHistoryNote signature and caller behavior unchanged.
 
-- [ ] Add real allocation benchmark with equal-length inert-prefix control at
+- [x] Add real allocation benchmark with equal-length inert-prefix control at
  rejected mask sizes1,048,577 and4,194,304bits. Run old product; expected positive
  recognized-prefix allocation excess and a failing acceptance assertion.
-- [ ] Add native parser contract cases; implement local views using locale
+- [x] Add native parser contract cases; implement local views using locale
  whitespace and retain all existing validation. Rebuild affected products.
  Expected baseline allocation acceptance GREEN and complete opaque native suite0.
-- [ ] Run normal paired measurements and affected full CLI modules;
+- [x] Run normal paired measurements and affected full CLI modules;
  normal/default-leak SAN native suites, relevant quality, packaging and source/
  product/117stash identities. Record actual commands/counts and retained scope.
-- [ ] Commit selected diff; task-done: python3 tests/.task228-check.py.
+- [x] Commit selected diff; task-done: python3 tests/.task228-check.py.
  Fresh whole-branch review and one test-first blocking repair wave if needed.
-- [ ] Merge to master,verify merged products/modules,push,archive only owned
+- [x] Merge to master,verify merged products/modules,push,archive only owned
  state,retire branch and commit/push tracker closure. Keep broader items open.
 
 Allocation interposition measures the dynamic normal product. Fully static
@@ -51,3 +51,8 @@ Qualification accounting: full make check exits0 with228reports/3,593reported
 methods,including five optional reference skips. A separate exact pinned
 parser/runtime run executes all six adapter methods with no skips. Retain the
 full result and this follow-up as distinct gates;33scoped gates in total.
+
+Completed at `054e048`, merged and pushed as `459d0d7`. Final review
+disposition0Critical/0Important/1newMinor;one inherited finding resolved,
+2 remain deferred. All33qualification gates and nine merged checks
+pass;117stashes preserved. Evidence: `build/opaque-annotation-copy-20261129/`.
