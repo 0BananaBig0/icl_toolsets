@@ -56,8 +56,8 @@ def main():
         seconds, rss = metric.read_text().split()
         data = output.read_bytes()
         report["runs"].append({
-            "owner": owner, "mode": mode, "targets": targets, "applies": 4,
-            "operand_bits_per_apply": targets * 4,
+            "owner": owner, "mode": mode, "targets": targets, "fixture_applies": 4,
+            "fixture_operand_bits_per_apply": targets * 4,
             "wall_seconds": time.monotonic() - started,
             "time_seconds": float(seconds), "rss_kib": int(rss),
             "command": command, "output_bytes": len(data),
