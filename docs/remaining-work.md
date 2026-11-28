@@ -3294,3 +3294,21 @@ Five owned ledger files and four helpers are archived;the task branch is retired
 and reusable detached worktree/siblings preserved. Evidence:
 `build/opaque-annotation-copy-20261129/`. Broader original tasks remain open;
 item1 stays excluded.
+
+## Task229 opaque custom-locale regression
+
+A native test temporarily classifies @ as whitespace and requires the opaque
+history parser to return client/child.local and the literal0b10xx0011 mask.
+Scoped cleanup restores both C++ and C locales before destroying the backing
+facet table,on success and assertion failure. Production source is unchanged.
+A private producer pinned to classic locale passes the old harness but fails
+the strengthened harness on the new assertion,proving the test distinguishes
+the future regression noted in Task228 review.
+
+One inherited note is a candidate closure:2 minus1 leaves1 before review.
+Full normal/default-leak SAN opaque suites,relevant C++ quality,packaging and
+4,136input/48product identities are required. Only two opaque-test products
+change;46remain identical. Task228 broader full/native/CLI/source-build and
+pinned-reference evidence is retained by unchanged relevant inputs;none is
+relabeled fresh here. Evidence: `build/opaque-locale-regression-20261129/`.
+Broader original tasks remain open; coverage1 remains excluded.
