@@ -274,6 +274,23 @@ void TestWideDecimalConstants() {
   Rejects([&] { literal("'d"); }, "empty");
 }
 
+void TestDecimalLimbLimit() {
+  const std::string accepted = "'d1" + std::string(315652, '0');
+  const auto value = pattern::EvaluateConstant({{accepted}}, 0, 1, {});
+  if (value.is_string || value.sized || value.data.size() != 1048574 ||
+      value.data.front() != '1' ||
+      value.data.substr(value.data.size() - 315652) !=
+          std::string(315652, '0')) {
+    throw std::runtime_error("decimal limb-limit neighbor differs");
+  }
+  Rejects(
+      [] {
+        const std::string oversized = "'d1" + std::string(315653, '0');
+        pattern::EvaluateConstant({{oversized}}, 0, 1, {});
+      },
+      "ICL literal exceeds bit limit");
+}
+
 void TestWideDecimalScale(bool hex = false) {
   std::ifstream data("tests/data/pattern/wide_decimal_constants.txt");
   size_t width = 0, count = 0;
@@ -341,6 +358,7 @@ int main(int argc, char** argv) {
     TestConstantBoundaries();
     TestEvaluatorApiBoundaries();
     TestWideDecimalConstants();
+    TestDecimalLimbLimit();
     TestWideDecimalScale();
     std::cout << "PASS: ICL integer expressions from shared parser tokens\n";
   } catch (const std::exception& error) {
