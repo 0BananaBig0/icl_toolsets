@@ -3075,3 +3075,20 @@ Five owned ledger files and four helpers are archived; the completed branch is
 retired and the reusable detached worktree and siblings remain.
 Evidence: `build/benchmark-receipt-counts-20261128/`. Broader original tasks remain
 open; item 1 stays excluded.
+
+## Task223 parallel lane payloads
+
+The modeled parallel raw benchmark now tags each lane's first-stage data with
+its index. Equal-width lanes therefore have distinct known histories. The scalar
+control uses their ordered concatenation; opaque unknown captures, implicit
+fills and the existing two capture stages are preserved. Maintained literal
+[4,4] controls require parallel values 0,0,8,9 and a matched scalar capture 0x89.
+An exchanged-getter negative rejects the wrong lane's data and preserves old
+output; the old identical-payload fixture falsely accepted it.
+
+One inherited finding is a candidate closure: 8 minus 1 leaves 7 before review.
+Qualification covers three full modules, 54 methods without skips, full normal/
+static matrices and sanitizer smoke: 195 positive rows plus three real historical
+parent rejection controls. Replay limits stay at 45s/512MiB. No large sanitizer
+matrix or speedup is claimed. Evidence: `build/parallel-lane-payloads-20261128/`.
+Broader original tasks remain open; item 1 stays excluded.

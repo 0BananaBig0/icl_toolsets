@@ -11,8 +11,14 @@ import time
 
 
 def inputs(widths, mode):
+    tag_bits = max(1,(len(widths)-1).bit_length())
+    payloads = []
+    for index,width in enumerate(widths):
+        tag = format(index,'0'+str(tag_bits)+'b')[-min(width,tag_bits):]
+        pattern = ("10010110" * ((width + 7) // 8))[:width]
+        payloads.append(pattern[:-len(tag)]+tag)
     if mode == "scalar":
-        widths = [sum(widths)]
+        widths, payloads = [sum(widths)], [''.join(payloads)]
     model = ["Module Top {"]
     count = len(widths)
     model += ["ScanInPort si[" + str(count - 1) + ":0];",
@@ -38,7 +44,6 @@ def inputs(widths, mode):
                       f"Port so[{count - 1 - i}];{default}}}"]
     model += ["}}"]
     program = ["iPDLLevel 1", "iReset"]
-    payloads = [("10010110" * ((width + 7) // 8))[:width] for width in widths]
     for stage in range(2):
         for i, width in enumerate(widths):
             if mode == "implicit" and i:
@@ -107,7 +112,7 @@ def main():
         if data.count(b"iApply") != 2:
             raise RuntimeError("raw group did not keep one Apply per CSU")
         expected_scans = 2 if mode == "scalar" else 2 * len(widths)
-        if data.count(b"iScan") != expected_scans:
+        if sum(line.startswith(b"iScan ") for line in data.splitlines()) != expected_scans:
             raise RuntimeError("raw chain fields lost or duplicated")
         report["runs"].append({
             "mode": mode, "form": form, "shape": label,
