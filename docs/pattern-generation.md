@@ -9419,8 +9419,9 @@ zero. For N invoked callbacks, the output has4*(N+2) Applies, including
 writes and callback postconditions. The extra Applies are existing implicit
 callback tail completions. Ordinary/unused controls have eight nonempty PIO
 Applies and four endpoint writes; all modes have eight spare writes. Receipts
-measure these counts from the actual output and distinguish original versus
-generated input operand counts.
+measure Apply, PIO-frame, endpoint and postcondition counts from actual output
+and distinguish original versus generated input operand counts. Zero scan
+fields are labelled expected dimensions.
 
 
 Task161 passes59 final qualification gates:15 normal and15 leak-enabled sanitizer
@@ -9435,13 +9436,34 @@ build/mixed-callback-groups-20261123/final/receipt.json.
 One independent review found1Critical/1Important/3Minor. One test-first pass
 fixes the blockers: complete concrete caller-goal proof with rollback before
 observation delivery, established state protection despite queued reassertions,
-and surviving mask snapshots after nested callback reset. Three Minors remain
-deferred: the unused split-reset helper second-file path duplicates incorporated
-input; benchmark zero scan counts are expected dimensions rather than independent
-scan-output counters; retained caller masks cost caller width times annotated
-boundaries. The measured caller width is four bits through1024 callback targets;
-wider caller-width scaling remains unmeasured. Full rulings and concrete fixes:
+and surviving mask snapshots after nested callback reset. Three Minors were recorded
+at that checkpoint: the unused split-reset helper second-file path duplicated
+incorporated input; benchmark zero scan counts were expected dimensions rather
+than independent scan-output counters; retained caller masks cost caller width
+times annotated boundaries. That checkpoint measured four-bit callers through
+1024 callback targets. Tasks220/222 resolve the first two notes; Task227 adds
+the wider measurements described below. Full rulings and concrete fixes:
 build/mixed-callback-groups-20261123/rulings.json. No second review was run.
+
+Current driver usage also accepts `--width` (minimum 3, default 4). Wider
+fixtures set a bit above the original nibble, capped at bit 31 for decimal
+probe values, and verify actual full-width output words and fresh getters.
+Receipts include `width` and scale declared/input/operand dimensions accordingly.
+The sanitizer control uses the smallest requested target count; the default
+grid still uses 64. For a small reproducible wider run:
+
+~~~sh
+python3 tests/src/pattern/benchmark_mixed_callback_groups.py --binary build/icl-pattern-generation --parent build/icl-pattern-generation --sanitized build/connection-hierarchy-sanitize/icl-pattern-generation --width 32 --sizes 4 16 --repeats 3 --output /tmp/mixed-caller-width32
+~~~
+
+Task227 records widths 4/16/32/64/128 with 4/16 normal/static targets and a real
+four-target sanitizer sample. It retains the 10s/512MiB per-process acceptance
+limits and 30s process timeout. Discovery also records larger failures: an initial
+128-bit/64-target sanitizer source using the original small probe values hit
+its native time limit. Two other wider sanitizer sources with upper-bit values
+exceeded 512MiB despite correct output. These are
+measured boundaries; broader optimization and scaling remain open under item10.
+Evidence: `build/wide-caller-receipts-20261129/`.
 
 All81 fresh mixed/control processes,60 preserved callback controls, six wide
 aliases and six normal/configured-sanitizer corpus batches meet their bounds.

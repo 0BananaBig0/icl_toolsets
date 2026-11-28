@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Mixed ordinary/callback groups preserve caller goals and real frame histories."""
 import json
+from pathlib import Path
 import subprocess
 import unittest
 
@@ -333,6 +334,51 @@ if {$::calls != 2} {error canceled_tail}
             self.assertEqual(row["callback_postconditions"], 256 if invoked else 0)
             self.assertEqual(row["original_operand_bits"], 4 * (64 * 4 + 12) if invoked else 64)
             self.assertEqual(row["fresh_getters"], 0 if row["mode"] == "observer-off" else 4)
+
+    def test_wide_scale_receipts_and_actual_upper_bit_goals(self):
+        output = self.root/'wide-scale'
+        command = ['python3',str(cli.ROOT/'tests/src/pattern/benchmark_mixed_callback_groups.py'),
+                   '--binary',str(cli.BIN),'--parent',str(cli.BIN),'--sanitized',str(cli.BIN),
+                   '--sizes','4','--width','32','--repeats','1','--output',str(output)]
+        result = subprocess.run(command,capture_output=True,text=True,timeout=90)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        receipt = output/'results.json'
+        rows = json.loads(receipt.read_text())['runs']
+        self.assertEqual(len(rows),11)
+        self.assertEqual(sum(row['owner']=='sanitized' for row in rows),3)
+        for row in rows:
+            invoked = row['mode'] in ('observed','observer-off')
+            self.assertEqual(row['width'],32)
+            self.assertEqual(row['declared_data_register_bits'],128)
+            self.assertEqual(row['primary_input_bits'],64)
+            self.assertEqual(row['original_operand_bits'],896 if invoked else 512)
+            self.assertEqual(row['apply_count'],24 if invoked else 8)
+            self.assertEqual(row['pio_frame_count'],20 if invoked else 8)
+            self.assertEqual(row['endpoint_writes'],16 if invoked else 4)
+            self.assertEqual(row['ordinary_spare_writes'],8)
+            self.assertEqual(row['callback_postconditions'],16 if invoked else 0)
+            actual = row['command']
+            data = Path(actual[actual.index('--output')+1]).read_text()
+            notes = [line[6:] for line in data.splitlines()
+                     if line.startswith('iNote ') and 'modeled ' not in line]
+            self.assertEqual(notes,[] if row['mode']=='observer-off' else
+                             ['2147483649','2147483650','2147483651','2147483652'])
+            words = [line.split()[2] for line in data.splitlines()
+                     if line.startswith(('iWrite p ','iWrite spare '))]
+            self.assertTrue(words)
+            self.assertTrue(all(len(word)==34 and word.startswith('0b1') for word in words))
+        before = receipt.read_bytes()
+        invalid = list(command)
+        invalid[invalid.index('--width')+1] = '2'
+        failed = subprocess.run(invalid,capture_output=True,text=True,timeout=10)
+        self.assertEqual(failed.returncode,2,failed.stdout+failed.stderr)
+        self.assertIn('width',failed.stderr)
+        self.assertEqual(receipt.read_bytes(),before)
+        minimum = list(command)
+        minimum[minimum.index('--width')+1] = '3'
+        minimum[minimum.index('--output')+1] = str(self.root/'minimum-scale')
+        accepted = subprocess.run(minimum,capture_output=True,text=True,timeout=90)
+        self.assertEqual(accepted.returncode,0,accepted.stdout+accepted.stderr)
 
     def test_retained_guards(self):
         mixed = MODEL.replace(" Alias spare_inv", " Alias mixed[7:0] = value, p;\n Alias spare_inv")
