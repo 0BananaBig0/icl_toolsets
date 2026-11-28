@@ -31,14 +31,20 @@ build/callback-fixture-labels-20261128.
 **Interfaces:** Existing JSON results and full native callback suite. One task,
 no inter-task dependencies or native APIs.
 
-- [ ] Add maintained full21row receipt regression; full normal module expected
+- [x] Add maintained full21row receipt regression; full normal module expected
  41methods/one assertion failure/zero errors on old driver.
-- [ ] Rename fixture_applies/fixture_operand_bits_per_apply only, clarify guide
+- [x] Rename fixture_applies/fixture_operand_bits_per_apply only, clarify guide
   paragraph without rewriting historical numbers; expected whole-module GREEN.
-- [ ] Run full module normal/static/default-leak SAN:123methods/zero skips and
+- [x] Run full module normal/static/default-leak SAN:123methods/zero skips and
  63real benchmark rows. Package six exact files; verify inputs/products,
  retained evidence/whitespace. Commit selected diff; task-done command:
  python3 tests/.task224-check.py.
-- [ ] Fresh whole-branch review; regrade and repair blocking findings once.
-- [ ] Merge and verify both normal/static full modules, push, archive owned state,
+- [x] Fresh whole-branch review; regrade and repair blocking findings once.
+- [x] Merge and verify both normal/static full modules, push, archive owned state,
  detach retained worktree and retire branch; close tracker and push.
+
+Completed at `2a72cb0`, merged and pushed as `eb84c39`. Independent
+review: 0 Critical, 0 Important, 1 new Minor issues. One inherited finding
+is resolved and 7 remain deferred. Seven qualification gates and five
+merged checks pass. All 117 stashes remain. Broader evidence is retained by
+identity. Evidence: `build/callback-fixture-labels-20261128/`.

@@ -3115,7 +3115,8 @@ execution, endpoint, postcondition and exact replay checks remain intact. The
 guide distinguishes current keys from archived Task153 keys and measurements.
 A maintained regression checks all21real rows across64/256/1024targets.
 
-One inherited finding is a candidate closure: 7 minus 1 leaves 6 before review.
+The inherited callback fixture-label finding is resolved. Independent review found
+0 Critical, 0 Important and 1 new Minor issues; 7 findings remain deferred.
 Qualification covers three full modules,123methods/zero skips and63actual
 benchmark rows on normal/static/default-leak SAN products. Current/current
 controls establish receipt/replay behavior; no historical speedup is claimed.
@@ -3127,3 +3128,13 @@ acceptance cap. Final peaks are 2.0246s/107256KiB normal,1.9244s/107344KiB stati
 and8.1867s/551452KiB sanitizer (about538.5MiB). These are measurements for the
 unchanged workload, not a512MiB memory qualification or speedup. Other benchmarks'
 limits remain unchanged. The maintained whole-driver test uses120s.
+
+Task224 is merged and pushed as `eb84c39`. All seven qualification gates pass:
+three reports contain 123 methods with zero skips, including 63 actual benchmark
+rows. Five merged checks pass, including two normal/static reports and 82 methods.
+All 4,135 inputs, 48 unchanged products and six package members match qualified bytes. Prior
+native/build/broad evidence remains retained by identity. All 117 stashes remain.
+Five owned ledger files and four helpers are archived; the completed branch is
+retired and the reusable detached worktree and siblings remain.
+Evidence: `build/callback-fixture-labels-20261128/`. Broader original tasks remain
+open; item 1 stays excluded.
