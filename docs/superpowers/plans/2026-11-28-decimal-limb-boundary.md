@@ -31,17 +31,17 @@ build/decimal-limb-boundary-20261128.
 **Interfaces:** EvaluateConstant, native default main and existing benchmark flags.
 One task; no inter-task dependencies.
 
-- [ ] Add TestDecimalLimbLimit and default-main call. Compile temporary single-
+- [x] Add TestDecimalLimbLimit and default-main call. Compile temporary single-
  guard mutant with parent/new native tests; expected parent0,new1 with missing
  expected rejection. Production source hash stays fixed.
-- [ ] Build/run correct normal and leak-enabled SAN full expression suites;
+- [x] Build/run correct normal and leak-enabled SAN full expression suites;
  expected both0 and accepted neighbor/rejected over-limit case. Run existing
  two Python harness methods and format/tidy/strict C++17 checks; expected0.
-- [ ] Archive/remove temporary copies, package four exact files and verify inputs,
+- [x] Archive/remove temporary copies, package four exact files and verify inputs,
  46unchanged/two rebuilt products,retained evidence/whitespace. Commit selected
  diff; task-done command: python3 tests/.task226-check.py.
-- [ ] Fresh whole-branch review; regrade and repair blocking findings once.
-- [ ] Merge, copy only qualified expression-test products if needed, verify,
+- [x] Fresh whole-branch review; regrade and repair blocking findings once.
+- [x] Merge, copy only qualified expression-test products if needed, verify,
  push, archive owned state and retire branch; close tracker and push.
 
 Quality scope: full-file tidy reports seven unchanged pre-existing missing-
@@ -49,3 +49,9 @@ brace warnings. Compare parent/current diagnostics exactly and run tidy with
 the actual changed-line filter; retain both full-file failure logs explicitly.
 Do not rewrite unrelated test bodies. All native/harness/format checks already
 passed; reuse them only with exact input/product/log identities.
+
+Completed at `9efa651`, merged and pushed as `1e72101`. Independent
+review:0Critical/0Important/1newMinor. One inherited finding is resolved and
+4 remain deferred. Thirteen scoped qualification gates and five merged
+checks pass. Full-file tidy retains seven pre-existing warnings; changed-line
+tidy passes. All117stashes remain. Evidence: `build/decimal-limb-boundary-20261128/`.

@@ -3185,7 +3185,8 @@ private disabled-guard mutant passes the old suite and fails the strengthened
 suite specifically on the missing expected rejection. Production source stays
 byte-identical; no cap, arithmetic behavior or dependency changes.
 
-One inherited finding is a candidate closure: 4 minus 1 leaves 3 before review.
+The inherited missing limb-growth regression is resolved. Independent review
+found 0 Critical, 0 Important and 1 new Minor issues; 4 findings remain deferred.
 Full normal and default-leak SAN expression suites and four Python benchmark-
 harness methods pass;24existing measured benchmark processes retain their
 checks. Affected format and strict C++17 checks pass; tidy passes on changed lines.
@@ -3195,3 +3196,17 @@ test binaries change among48products;4,134of4,135inputs are unaffected. Near-cap
 conversion remains quadratic; no speedup or general latency guarantee is claimed.
 Evidence: `build/decimal-limb-boundary-20261128/`. Broader original tasks remain
 open; item1 stays excluded.
+
+Task226 is merged and pushed as `1e72101`. All thirteen scoped qualification
+gates pass: two native expression suites, two Python harness methods in both
+configurations (four executions) and 24 benchmark processes. Five merged checks
+pass, including the copied qualified normal expression-test product, one native
+suite and two harness methods with
+12 benchmark processes. All 4,135 inputs, 48 products and four package members
+match qualified bytes; only two test binaries changed and 46 products remain
+unchanged. Full-file tidy retains seven proven pre-existing brace warnings;
+changed-line tidy, format and strict C++17 pass. All 117 stashes remain. Five
+owned ledger files and five helpers are archived; the completed branch is
+retired and the reusable detached worktree and siblings remain. Evidence:
+`build/decimal-limb-boundary-20261128/`. Broader original tasks remain open;
+item1 stays excluded.
