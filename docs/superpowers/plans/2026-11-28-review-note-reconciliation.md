@@ -31,14 +31,20 @@ build/review-note-reconciliation-20261128.
 **Interfaces:** Existing source/tests, Task224 raw metrics and integration history.
 No inter-task dependencies or implementation changes; no TDD behavior change.
 
-- [ ] Confirm fixed-point assertion and five stale integration statements;
+- [x] Confirm fixed-point assertion and five stale integration statements;
  run normal/SAN flatten suites plus three opaque-child modules and nine native
  CLI probes. Expected all actual0 for harness checks/57methods with zero skips,
  header-only physical success and stateful failures with retained output.
-- [ ] Correct normal/SAN rounding, reconcile integration prose and explain existing
+- [x] Correct normal/SAN rounding, reconcile integration prose and explain existing
  fixed-point/no-op contracts. Expected source/behavior unchanged.
-- [ ] Package four exact files, verify all inputs/products/retained evidence and
+- [x] Package four exact files, verify all inputs/products/retained evidence and
  whitespace, commit selected diff. Task-done command: python3 tests/.task225-check.py.
-- [ ] Fresh whole-branch review; regrade, settle declined scope and required fixes.
-- [ ] Merge, verify identities/prose, push, archive owned state and retire branch;
+- [x] Fresh whole-branch review; regrade, settle declined scope and required fixes.
+- [x] Merge, verify identities/prose, push, archive owned state and retire branch;
  close tracker and push while preserving worktree and siblings.
+
+Completed at `d0ab905`, merged and pushed as `ce88307`. Independent
+review: 0 Critical, 0 Important, 0 new Minor issues. Three inherited notes
+are closed and 4 remain deferred. Ten qualification gates and three
+merged checks pass. All 117 stashes remain. Broader evidence is retained by
+identity. Evidence: `build/review-note-reconciliation-20261128/`.

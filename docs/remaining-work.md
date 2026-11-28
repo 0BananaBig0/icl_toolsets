@@ -3157,9 +3157,21 @@ Two older review notes describe contracts already satisfied by existing code:
   ordinary and raw attempts still reject and preserve the old output. Accepting
   the empty file establishes no opaque physical execution capability.
 
-Three inherited notes are candidate closures: 7 minus 3 leaves 4 before review.
+The rounding note is corrected and two existing-contract notes are closed by
+review. Independent review found
+0 Critical, 0 Important and 0 new Minor issues; 4 findings remain deferred.
 Fresh evidence includes normal/SAN flatten suites, three opaque-child module
 reports57methods/zero skips and nine direct normal/static/SAN CLI cases. All
 4,135 inputs and48products remain unchanged. Evidence:
 `build/review-note-reconciliation-20261128/`. Broader original tasks remain open;
 item1 stays excluded.
+
+Task225 is merged and pushed as `ce88307`. All ten qualification gates pass:
+two native flatten suites, three reports/57methods without skips and nine direct
+physical cases. Three merged identity/evidence/whitespace checks pass. All 4,135
+inputs, 48 products and four package members match qualified bytes. Prior
+native/build/broad evidence remains retained by identity. All 117 stashes remain.
+Five owned ledger files and four helpers are archived; the completed branch is
+retired and the reusable detached worktree and siblings remain.
+Evidence: `build/review-note-reconciliation-20261128/`. Broader original tasks remain
+open; item 1 stays excluded.
