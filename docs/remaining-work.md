@@ -3086,9 +3086,21 @@ fills and the existing two capture stages are preserved. Maintained literal
 An exchanged-getter negative rejects the wrong lane's data and preserves old
 output; the old identical-payload fixture falsely accepted it.
 
-One inherited finding is a candidate closure: 8 minus 1 leaves 7 before review.
+The inherited equal-lane payload finding is resolved. Independent review found
+0 Critical, 0 Important and 0 new Minor issues; 7 findings remain deferred.
 Qualification covers three full modules, 54 methods without skips, full normal/
 static matrices and sanitizer smoke: 195 positive rows plus three real historical
 parent rejection controls. Replay limits stay at 45s/512MiB. No large sanitizer
 matrix or speedup is claimed. Evidence: `build/parallel-lane-payloads-20261128/`.
 Broader original tasks remain open; item 1 stays excluded.
+
+Task223 is merged and pushed as `6345e54`. All ten qualification gates pass:
+three reports contain 54 methods with zero skips. All 195 positive benchmark rows
+and three actual historical parent controls pass. Five merged checks pass,
+including two normal/static reports and 36 methods. All 4,135 inputs,
+48 unchanged products and five package members match qualified bytes. Prior
+native/build/broad evidence remains retained by identity. All 117 stashes remain.
+Five owned ledger files and four helpers are archived; the completed branch is
+retired and the reusable detached worktree and siblings remain.
+Evidence: `build/parallel-lane-payloads-20261128/`. Broader original tasks remain
+open; item 1 stays excluded.

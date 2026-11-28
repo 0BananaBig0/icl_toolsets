@@ -30,18 +30,18 @@ private tests/.task223-* helpers; build/parallel-lane-payloads-20261128.
 **Interfaces:** Existing inputs(widths,mode), native replay and immutable negative
 parent. No native API changes; one task, no inter-task dependencies.
 
-- [ ] Add literal parallel/scalar/opaque [4,4] controls and swapped-getter negative
+- [x] Add literal parallel/scalar/opaque [4,4] controls and swapped-getter negative
   in the existing module. Run normal full module: expected18methods/two assertion
   failures/zero harness errors before fixture changes.
-- [ ] Tag low payload bits before scalar collapse and use their concatenation.
+- [x] Tag low payload bits before scalar collapse and use their concatenation.
   Full normal module must pass18methods/zero skips.
-- [ ] Run full module normal/static/default-leak SAN, expected54methods/zero skips;
+- [x] Run full module normal/static/default-leak SAN, expected54methods/zero skips;
   full normal/static93row matrices and SAN9row smoke,195positive rows plus three
   real old-parent rejection controls. Package five exact files and check inputs,
   products/parent identity, retained evidence and whitespace. Commit selected
   diff; task-done command: python3 tests/.task223-check.py.
-- [ ] Fresh whole-branch review; regrade and repair blocking findings once.
-- [ ] Merge and verify both full normal/static modules, push, archive owned state,
+- [x] Fresh whole-branch review; regrade and repair blocking findings once.
+- [x] Merge and verify both full normal/static modules, push, archive owned state,
   detach retained worktree and retire branch; close tracker and push.
 
 Qualification correction: current implicit-lane outputs contain history-omission
@@ -50,3 +50,9 @@ occurrences while retaining exactly2*lane_count fields. The first full matrix
 passed90rows and then falsely rejected128valid commands plus quoted notes;
 archive that RED. The maintained positive control also covers implicit [4,4]
 captures0,8. Restart final suites and matrices; no native change or limit change.
+
+Completed at `f33b234`, merged and pushed as `6345e54`. Independent
+review: 0 Critical, 0 Important, 0 new Minor issues. One inherited finding
+is resolved and 7 remain deferred. Ten qualification gates and five
+merged checks pass. All 117 stashes remain. Broader evidence is retained by
+identity. Evidence: `build/parallel-lane-payloads-20261128/`.
