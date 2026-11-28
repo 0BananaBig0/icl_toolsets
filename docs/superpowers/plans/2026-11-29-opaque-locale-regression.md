@@ -27,15 +27,20 @@ native test plus tracker/spec/plan changes; four exact package members.
 owned tests/.task229-*;build/opaque-locale-regression-20261129.
 **Interfaces:** public parser signature and all production logic unchanged.
 
-- [ ] Retain parent native test source; build a private classic-locale producer
+- [x] Retain parent native test source; build a private classic-locale producer
  and prove old harness exits0. Add custom-facet test with exact client/child IDs
  and0b10xx0011 output; strengthened harness must exit1 on that private mutant.
-- [ ] Build real normal/SAN opaque test binaries; both full native suites must
+- [x] Build real normal/SAN opaque test binaries; both full native suites must
  pass with detect_leaks=1/halt_on_error=1. Verify production byte identity.
-- [ ] Run format,changed-line tidy,strict C++17,package four exact members;
+- [x] Run format,changed-line tidy,strict C++17,package four exact members;
  validate4,136inputs/48products,retained evidence and117stashes. Remove private
  nested sources before packaging. Commit;task-done:python3 tests/.task229-check.py.
-- [ ] Obtain one independent review; fix blockers in one test-first wave if
+- [x] Obtain one independent review; fix blockers in one test-first wave if
  needed,no rereview. Record Minors and every declined judgment explicitly.
-- [ ] Merge to master,verify copied qualified test product and native suite,
+- [x] Merge to master,verify copied qualified test product and native suite,
  push,archive owned state,retire branch and commit/push tracker closure.
+
+Completed at `2736aed`, merged and pushed as `d4270fa`. Final review
+disposition0Critical/0Important/1newMinor;one inherited finding resolved,
+2remain deferred. Eleven qualification gates/four merged checks pass;
+117stashes preserved. Evidence: `build/opaque-locale-regression-20261129/`.

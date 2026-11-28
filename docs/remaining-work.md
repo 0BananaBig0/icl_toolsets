@@ -3305,10 +3305,23 @@ A private producer pinned to classic locale passes the old harness but fails
 the strengthened harness on the new assertion,proving the test distinguishes
 the future regression noted in Task228 review.
 
-One inherited note is a candidate closure:2 minus1 leaves1 before review.
+The inherited custom-locale coverage finding is resolved. Final review
+disposition is0Critical/0Important/1newMinor;2findings remain deferred.
 Full normal/default-leak SAN opaque suites,relevant C++ quality,packaging and
 4,136input/48product identities are required. Only two opaque-test products
 change;46remain identical. Task228 broader full/native/CLI/source-build and
 pinned-reference evidence is retained by unchanged relevant inputs;none is
 relabeled fresh here. Evidence: `build/opaque-locale-regression-20261129/`.
 Broader original tasks remain open; coverage1 remains excluded.
+
+Task229 is merged and pushed as `d4270fa`. All11scoped gates pass:both
+full native opaque suites,three C++quality checks,source packaging and exact
+control/source/product identities. The private classic-locale producer passes
+the old harness and fails exactly the new assertion in the strengthened one;
+production bytes remain unchanged. Four merged checks pass,including the copied
+qualified normal test product and its full opaque suite. All4,136inputs,48products
+and four package members match qualified bytes;only two test binaries change
+and46products remain identical. All117stashes remain. Five owned ledger files
+and five helpers are archived;task branch retired and detached worktree/siblings
+preserved. Evidence: `build/opaque-locale-regression-20261129/`. Broader original
+tasks remain open; coverage1 stays excluded.
