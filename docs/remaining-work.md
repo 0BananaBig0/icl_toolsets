@@ -3222,7 +3222,10 @@ remains64; all24 parent/default fixture tuples remain byte-identical. Width2
 rejects before rewriting receipts; width3 and a32bit/four-target grid are covered
 by the maintained test. The mixed-alias fixture caller stays compatible.
 
-Two inherited notes are candidate closures: 4 minus 2 leaves 2 before review.
+The inherited width-measurement and harness-wording notes are resolved.
+After one verified repair, the review disposition is 0 Critical, 0 Important
+and 0 new Minor issues;
+2 findings remain deferred.
 Six full-module reports execute36distinct methods in three variants,108executions
 with zero skips. Ten three-repeat grid reports contain570actual processes across
 five widths and two current variants,including90real sanitizer rows. All retain
@@ -3239,3 +3242,15 @@ recorded grid already had correct actual widths. A new real-native corruption
 control reproduces the false acceptance,then full-width p/spare word validation
 rejects before receipt publication. The full mixed module now has20methods;
 one review repair wave is qualified without a second review.
+
+Task227 is merged and pushed as `9b0e5ae`. All twenty scoped gates pass,
+including six module reports with36distinct methods/108executions, ten grids
+with570measured processes/90realSAN rows, default24fixture comparisons and
+source packaging. Seven merged checks pass,including four full-module reports
+with72executions. All4,135inputs,48unchangedproducts and six package members
+match qualified bytes;117stashes remain. Larger discovery failures retain their
+original limits and payload provenance; general optimization remains item10.
+Five owned ledger files and four helpers are archived; the completed branch is
+retired and the reusable detached worktree and siblings remain. Evidence:
+`build/wide-caller-receipts-20261129/`. Broader original tasks remain open;
+item1 stays excluded.

@@ -30,19 +30,19 @@ tracker/spec/plan; private tests/.task227-*;build/wide-caller-receipts-20261129.
 **Interfaces:** fixture(targets,mode,width=4), actual receipt JSON and existing
 mixed-alias fixture caller. One task; no inter-task dependencies.
 
-- [ ] Add32bit/four-target maintained11row regression,full word/literal notes,
+- [x] Add32bit/four-target maintained11row regression,full word/literal notes,
  expected dimensions and invalid-width receipt preservation. Full normal module
  expected19methods/one assertion failure/zero errors on old --width parser.
-- [ ] Add width/probe values,correct counters and smallest-size SAN sample.
+- [x] Add width/probe values,correct counters and smallest-size SAN sample.
  Prove default4 fixture tuples identical to parent and full normal module GREEN.
-- [ ] Run full mixed modules normal/static/default-leak SAN:60executions/no skips.
+- [x] Run full mixed modules normal/static/default-leak SAN:60executions/no skips.
  Run ten wide-grid reports:five widths,two current variants,three repeats,
  targets4/16 and actual SAN sample4; expected570rows all under unchanged bounds.
  Run existing mixed-alias module normal/static/SAN; expected all methods0.
-- [ ] Clarify guide and Task226 wording;package six exact files,verify inputs/
+- [x] Clarify guide and Task226 wording;package six exact files,verify inputs/
  products/retained evidence/whitespace. Commit selected diff;task-done command:
  python3 tests/.task227-check.py. Fresh whole-branch review,one repair wave if needed.
-- [ ] Merge,verify,push,archive owned state,detach retained worktree and retire
+- [x] Merge,verify,push,archive owned state,detach retained worktree and retire
  branch;close tracker and push. Keep measured failures and broader open items.
 
 The maintained width test also executes minimum width3 successfully after
@@ -54,3 +54,8 @@ words before publishing a receipt. A maintained64bit run checks leading zeros;
 a wrapper delegates to the real native product and truncates only those words.
 The previous driver falsely accepts11rows; the repaired driver must reject
 before overwriting a retained receipt. Full mixed module now has20methods.
+
+Completed at `a8cbc3a`, merged and pushed as `9b0e5ae`. Final review
+disposition after one repair:0Critical/0Important/0newMinor. Two inherited findings resolved;
+2 remain deferred. Twenty scoped qualification gates and seven merged
+checks pass; all117stashes remain. Evidence: `build/wide-caller-receipts-20261129/`.
