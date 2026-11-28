@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Explicit callbacks execute endpoint PDL once at Apply and replay flat."""
+import json
+import subprocess
 import unittest
 
 import test_simultaneous_scan_chains as cli
@@ -57,6 +59,30 @@ class CallbackExecution(unittest.TestCase):
     setUp = cli.SimultaneousChains.setUp
     run_tool = cli.SimultaneousChains.run_tool
     replay = cli.SimultaneousChains.replay
+
+    def test_scale_receipt_labels_original_fixture_dimensions(self):
+        output = self.root/'scale-receipt'
+        result = subprocess.run(['python3',str(cli.ROOT/'tests/src/pattern/benchmark_callback_execution.py'),
+            '--binary',str(cli.BIN),'--parent',str(cli.BIN),'--output',str(output),
+            '--repeats','1'],capture_output=True,text=True,timeout=120)
+        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        rows = json.loads((output/'results.json').read_text())['runs']
+        self.assertEqual(len(rows),21)
+        combinations = [('parent','plain'),('current','plain'),('parent','unused'),
+                        ('current','unused'),('current','callbacks'),('current','flat'),
+                        ('current','generated')]
+        self.assertEqual({(row['owner'],row['mode'],row['targets']) for row in rows},
+                         {(owner,mode,size) for owner,mode in combinations for size in (64,256,1024)})
+        for row in rows:
+            self.assertNotIn('applies',row)
+            self.assertNotIn('operand_bits_per_apply',row)
+            self.assertIn('fixture_applies',row)
+            self.assertIn('fixture_operand_bits_per_apply',row)
+            self.assertEqual(row['fixture_applies'],4)
+            self.assertEqual(row['fixture_operand_bits_per_apply'],4*row['targets'])
+        print('callback fixture receipt '+json.dumps(dict(rows=len(rows),
+            peak_wall_seconds=max(row['wall_seconds'] for row in rows),
+            peak_rss_kib=max(row['rss_kib'] for row in rows))),flush=True)
 
     def notes(self, output):
         return [line[6:] for line in output.splitlines() if line.startswith(b"iNote ")]

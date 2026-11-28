@@ -3104,3 +3104,26 @@ Five owned ledger files and four helpers are archived; the completed branch is
 retired and the reusable detached worktree and siblings remain.
 Evidence: `build/parallel-lane-payloads-20261128/`. Broader original tasks remain
 open; item 1 stays excluded.
+
+## Task224 callback fixture receipt labels
+
+Explicit-callback benchmark receipts now call the original dimensions
+fixture_applies and fixture_operand_bits_per_apply. The four-group fixture
+values stay intact across callback-free controls and expanded generated replay;
+these fields no longer present those dimensions as actual work. All original
+execution, endpoint, postcondition and exact replay checks remain intact. The
+guide distinguishes current keys from archived Task153 keys and measurements.
+A maintained regression checks all21real rows across64/256/1024targets.
+
+One inherited finding is a candidate closure: 7 minus 1 leaves 6 before review.
+Qualification covers three full modules,123methods/zero skips and63actual
+benchmark rows on normal/static/default-leak SAN products. Current/current
+controls establish receipt/replay behavior; no historical speedup is claimed.
+Evidence: `build/callback-fixture-labels-20261128/`. Broader original tasks remain
+open; item1 stays excluded.
+
+The existing callback-execution driver has a 180s per-process timeout and no RSS
+acceptance cap. Final peaks are 2.0246s/107256KiB normal,1.9244s/107344KiB static
+and8.1867s/551452KiB sanitizer (about538.5MiB). These are measurements for the
+unchanged workload, not a512MiB memory qualification or speedup. Other benchmarks'
+limits remain unchanged. The maintained whole-driver test uses120s.

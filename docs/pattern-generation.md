@@ -8490,11 +8490,16 @@ The scale run passes 51 processes. At 64/256/1024 callback targets with four
 Apply groups, median source wall times are 0.2523/2.0236/25.9599 s and peak RSS
 is 77656/83520/107056 KiB. Matched parent/current callback-free controls at1024
 targets take0.0535/0.0550 s; unused-declaration controls take0.0634/0.0643 s.
-The controls each access one four-bit endpoint per Apply. The driver's
+The controls each access one four-bit endpoint per Apply. The archived driver's
 operand_bits_per_apply/applies fields describe the original callback fixture;
-the known Minor labeling issue remains deferred, and generated replay has its
-own expanded Apply structure. Input/binary/output hashes and exact commands
-are retained in scale/results.json.
+generated replay has its own expanded Apply structure. Input/binary/output
+hashes and exact commands are retained in scale/results.json.
+
+Current receipts use `fixture_applies` and `fixture_operand_bits_per_apply`
+(Task224) for those original fixture dimensions. Controls access one four-bit
+endpoint per group; generated replay has its expanded Apply structure. Use the
+recorded process time, RSS and hashes with that workload scope when comparing
+runs. The historical measurements above and their archived keys are unchanged.
 
 Task153 checkpoint; [Task154](#task154-primary-solver-state-in-callback-heavy-models)
 subsequently improves the same primary-scheduling case.
