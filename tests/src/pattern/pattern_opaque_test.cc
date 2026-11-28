@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: MIT
 #include "pattern/pattern_opaque.h"
 
+#include <algorithm>
+#include <array>
+#include <clocale>
 #include <functional>
 #include <iostream>
+#include <locale>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -208,6 +212,36 @@ void TestOpaqueHistoryNoteFields() {
                         "oversized",
                         {}}),
           "opaque history masks retain the one-megabit acceptance limit");
+}
+void TestOpaqueHistoryCustomLocale() {
+  pattern::Design design;
+  design.AddIcl("locale.icl", kOpaqueChild);
+  const auto netlist = pattern::Elaborate(design, "Top");
+  std::array<std::ctype_base::mask, std::ctype<char>::table_size> spaces{};
+  std::copy_n(std::ctype<char>::classic_table(), spaces.size(), spaces.begin());
+  spaces['@'] |= std::ctype_base::space;
+  struct RestoreLocales {
+    std::locale previous_cpp;
+    std::string previous_c = std::setlocale(LC_ALL, nullptr);
+    ~RestoreLocales() {
+      std::locale::global(previous_cpp);
+      std::setlocale(LC_ALL, previous_c.c_str());
+    }
+  };
+  const RestoreLocales restore;
+  std::locale::global(
+      std::locale(restore.previous_cpp, new std::ctype<char>(spaces.data())));
+  const auto parsed = pattern::ReadOpaqueChildHistoryNote(
+      netlist, {"iNote",
+                {"-comment",
+                 "modeled opaque child raw history "
+                 "@client@child.local@0b10xx0011@"},
+                "custom locale",
+                {}});
+  Require(parsed && parsed->root == netlist.node_ids.at("client") &&
+              parsed->client == netlist.node_ids.at("child.local") &&
+              parsed->expected == "0b10xx0011",
+          "opaque history uses custom locale whitespace");
 }
 std::vector<pattern::Operation> ParentWrite(const std::string& head,
                                             const std::string& tail = "19") {
@@ -999,8 +1033,9 @@ int main() {
   for (const auto test :
        {TestScalarCompletionDefaultStableUnknown,
         TestCompletionFailureAndCopies, TestNamedRequiredCompletionAndBudget,
-        TestOpaqueHistoryNoteFields, TestMultipleOpaqueChildDefaults,
-        TestOpaqueCrossingPreparation, TestMultipleOpaqueAggregateLimit,
+        TestOpaqueHistoryNoteFields, TestOpaqueHistoryCustomLocale,
+        TestMultipleOpaqueChildDefaults, TestOpaqueCrossingPreparation,
+        TestMultipleOpaqueAggregateLimit,
         TestMultipleOpaqueCopiesRollbackAndSubscriber,
         TestOpaqueHistorySnapshotCopiesResetAndSubscriber,
         TestRawHistoryScopeUsesWinningRequest,
