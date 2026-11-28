@@ -26,6 +26,25 @@ class ModeledParallelRaw(unittest.TestCase):
         self.assertIn(diagnostic, message)
         self.assertEqual(output.read_bytes(), b"old artifact\n")
 
+    def test_benchmark_payloads_distinguish_lanes_and_match_scalar(self):
+        from benchmark_modeled_parallel_raw import inputs
+        for mode, expected in [('parallel',[b'0x0',b'0x0',b'0x8',b'0x9']),
+                               ('scalar',[b'0x00',b'0x89']),
+                               ('implicit',[b'0x0',b'0x8']),
+                               ('opaque',[b'0xX',b'0xX',b'0xX',b'0xX'])]:
+            source, commands = inputs([4,4],mode)
+            output = self.replay(source.replace('Module Top','Module Chains'),commands)
+            self.assertEqual(self.notes(output),expected,mode)
+
+    def test_benchmark_rejects_exchanged_lane_histories(self):
+        from benchmark_modeled_parallel_raw import inputs
+        source, commands = inputs([4,4],'parallel')
+        commands = commands.replace('iGetReadData client -chain lane0','iGetReadData client -chain swap')
+        commands = commands.replace('iGetReadData client -chain lane1','iGetReadData client -chain lane0')
+        commands = commands.replace('iGetReadData client -chain swap','iGetReadData client -chain lane1')
+        self.assert_failure(source.replace('Module Top','Module Chains'),commands,
+                            'actual return mismatch 1/0')
+
     def test_actual_returns_care_counts_and_one_apply(self):
         output = self.replay(MODEL, START + """
 iScan client -chain first 4 -si 9 -so 15
