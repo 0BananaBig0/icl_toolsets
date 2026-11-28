@@ -19,6 +19,17 @@ void Require(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
 
+void TestBitInversionMarkers() {
+  const std::vector<std::pair<std::string, std::string>> cases{
+      {"01x?", "10x?"}, {"?x", "?x"}, {"", ""}};
+  for (const auto& [input, expected] : cases) {
+    Require(pattern::InvertBits(input, true) == expected,
+            "bit inversion preserves unknown and unobserved markers");
+    Require(pattern::InvertBits(input, false) == input,
+            "disabled bit inversion preserves the input");
+  }
+}
+
 void TestImpliedToTckValues() {
   pattern::Design design;
   design.AddIcl("implied_clock_values.icl",
@@ -1259,6 +1270,7 @@ int main(int argc, char* argv[]) {
       }
       return 0;
     }
+    TestBitInversionMarkers();
     TestMutableSymbolicState();
     TestLiteralWordBoundaries();
     TestSparseOneHotAgreement();

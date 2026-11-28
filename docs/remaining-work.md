@@ -3335,3 +3335,32 @@ values match its qualification and merged-check receipts. Its formatting Minor
 is resolved; the inherited Task152 TAP capture-sentinel finding remains
 deferred. This documentation correction changes no code or product bytes.
 Broader original tasks remain open; coverage item 1 stays excluded.
+
+## Task231 capture marker inversion
+
+The shared native bit inversion helper now complements only binary digits.
+Unknown `x` and unobserved `?` markers survive inversion, so existing capture
+completeness checks can still reject missing observations. All 22 production
+call sites use the same inline value utility. Supported routes already supply
+complete captures; this closes an internal invariant finding and introduces no
+new PDL literal, topology or timing behavior.
+
+The exact old-body relocation passes the full scheduler suite. A direct native
+marker assertion fails against that old body and passes after the binary-only
+change. The full repository check passes with 228 Python reports,
+3593 reported methods and zero skips, including the pinned ANTLR reference.
+All 15 native sanitizer suites and five full sanitizer CLI modules (68 methods)
+pass with leak detection enabled. Nine C++ quality checks pass. Qualification
+includes source archive build/install and exact comparison of six package members.
+
+Two three-repeat raw-history grids retain 114 actual processes, outputs and
+metrics within 10 seconds and 512 MiB per process. Parent controls use the
+retained real pre-change normal generator; the opaque case retains the existing
+parent-row omission. These measurements establish bounded compatibility, with
+no global speedup claim. All 4,136 input identities, 4,133 unaffected inputs,
+48 products and 117 stashes are checked. Evidence:
+`build/capture-marker-inversion-20261129/`.
+
+The last inherited review finding is a candidate closure: one minus one leaves
+zero before the fresh branch review. Broader original items 2–8 and 10–12 remain
+open; coverage item 1 remains excluded.
