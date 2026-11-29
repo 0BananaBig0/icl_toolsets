@@ -3414,6 +3414,21 @@ archive build/install and ten exact package members are part of qualification.
 All 4,136 inputs / 4,130 unaffected and 48 product identities are recorded, with
 117 stashes preserved. Evidence: `build/generic-access-link-export-20261129/`.
 
-No inherited review findings remain; the fresh branch review is pending.
+Final review disposition is 0 Critical, 0 Important and 2 new Minor
+findings; 2 findings remain deferred. No inherited review findings remain.
 Broader original items remain open, including standard-link export and wider
 source/vendor qualification. Coverage item 1 remains excluded.
+
+Task232 is merged and pushed as `7855e2c`. All 48 qualification gates pass,
+including the full repository check (228 Python reports,
+3593 reported methods, zero skips), 15 normal and 15 default-leak
+sanitizer native suites, 14 sanitizer audit methods, 12 quality checks and
+source archive build/install. All 12 measured processes meet 10 seconds and
+512 MiB. Seven merged checks pass: one native suite, 28 audit method executions
+and the complete model corpus. At the merge, all 4,136 inputs, 48 products and
+ten package members matched qualified bytes; 30 products changed.
+Six helpers and five owned ledger files are archived, all 117 stashes remain,
+and the merged branch is retired with the reusable detached worktree and
+sibling state preserved. Generic source preservation qualifies 22 additional
+models; it does not close the broader remaining source/vendor work or coverage
+item 1, which stays excluded.

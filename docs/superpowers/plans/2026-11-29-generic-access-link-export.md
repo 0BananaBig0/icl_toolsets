@@ -52,10 +52,15 @@ No new native test command-line interface is introduced.
   sanitizer corpus measurements), 12 quality checks, 12 bounded measured processes,
   source build/install, ten exact package members and 4,136 input identities.
   Required checks must pass without skips or relaxed bounds.
-- [ ] Read the full selected staged diff, commit, then task-done:
+- [x] Read the full selected staged diff, commit, then task-done:
   python3 tests/.task232-check.py. Obtain one fresh whole-branch review.
   Regrade findings; fix blocking findings in one verified test-first wave and
   defer Minors without a second review. Record every ruling and declined judgment.
-- [ ] Merge into master and verify source/product identities and affected
+- [x] Merge into master and verify source/product identities and affected
   native/audit behavior. Push, archive only owned state, detach the reusable
   worktree, safely retire the merged branch and commit/push closure bookkeeping.
+
+Completed at `9c7ca27`, merged and pushed as `7855e2c`. Final review:
+0 Critical, 0 Important, 2 new Minor findings; 2 remain deferred. All
+48 qualification gates and seven merged checks pass; 117 stashes preserved.
+Evidence: `build/generic-access-link-export-20261129/`.
