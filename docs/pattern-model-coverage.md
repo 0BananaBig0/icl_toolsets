@@ -86,6 +86,8 @@ fixed; one Minor is deferred. Broader item10 is pending.
 | Acceptance checks | Regression, sanitizers/style, independent review and fixed zero-op/caught-error/actual-ownership reset regressions | Strict coverage below100% lines/90% raw branches: Task137 96.68%/62.97% (17589/18193 lines,29784/47295 raw branches); item1 closure excluded by current user instruction; full vendor equivalence unverified |
 
 Current task status is maintained in [items2–15](remaining-work.md).
+The [configured TAP corpus replay](remaining-work.md#configured-standard-tap-corpus-replay)
+records nine BSDL-backed canonical flat ICL and PDL cases alongside the default model audit.
 Task137 also qualifies physical reset-masked scan loads on one bound TAP with
 scan-only storage, including actual fill after repeated reset and bypassed
 partial-X updates. Other physical-mode topologies/operations remain outside

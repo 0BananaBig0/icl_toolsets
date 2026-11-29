@@ -3487,3 +3487,20 @@ GCC 16.2.1 `-O2`, the `/usr/bin/time` maxima are 0.46 s and 126,644 KiB for
 128 driven registers (9,122 ICL bytes), and 0.17 s and 118,260 KiB for 1,024
 registers with three driven (24,776 ICL bytes). Each PDL input is 55,422 bytes.
 The parent rejects both readback workloads at the first wait.
+
+## Configured standard TAP corpus replay
+
+This increment advances items 11 and 12. Nine standard TAP fixtures from the
+default corpus have matching maintained BSDL and PDL. The configured check
+binds those models on source input and verifies byte-identical generated PDL
+and canonical flat ICL across original, flat, generated, and flat/generated
+forms. The flat forms use their serialized TAP models without loading BSDL
+again. Each case checks a specific payload read or write from its fixture.
+
+The default model audit still reports 1,054 canonical round trips, 22 standard
+TAP serialization boundaries, and 687 original elaboration failures. The
+configured check qualifies nine of the 22 with explicit models. A tenth
+matching case, `multiple_implicit.icl`, retains the missing explicit-reset
+connectivity diagnostic. Twelve cases have no matching configured pair in
+this check. Broader portable standard-link export and vendor equivalence
+remain open.

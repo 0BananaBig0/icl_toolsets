@@ -43,6 +43,55 @@ class TapPdlReplay(unittest.TestCase):
         self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'flat-replay.pdl',
                                             inputs=['--icl', 'debug/AccessTop.icl']))
 
+    def test_configured_corpus_flat_icl_and_pdl_are_canonical(self):
+        fixtures = FIXTURE.parent
+        cases = (
+            ('mixed_io/vendor.icl', 'mixed_io/vendor_primary.pdl',
+             'MixedPrimaryDataProbe', ('AccessProbe',), b'iRead core.value 0b0101'),
+            ('mixed_io/vendor.icl', 'mixed_io/vendor_scan.pdl',
+             'MixedScanDataProbe', ('AccessProbe',), b'iRead core.value 0b0101'),
+            ('multiple_taps/multiple_explicit.icl', 'multiple_taps/multiple_explicit.pdl',
+             'MultiTapTop', ('ProbeA', 'ProbeB'), b'iRead b.value 0b1010'),
+            ('multiple_taps/single_explicit.icl', 'multiple_taps/single_explicit.pdl',
+             'MultiTapTop', ('ProbeA',), b'iRead a.value 0b0101'),
+            ('multiple_taps/single_second_entity.icl', 'multiple_taps/single_second_entity.pdl',
+             'MultiTapTop', ('ProbeB',), b'iRead a.value 0b0101'),
+            ('port_control_merge/network.icl', 'port_control_merge/computed.pdl',
+             'PortControlTop', ('AccessProbe',), b'iRead core.a 0b1001'),
+            ('resources/slices.icl', 'resources/slice_partial_write.pdl',
+             'SliceTop', ('AccessProbe',), b'iWrite core.target 0b0101'),
+            ('resources/vendor.icl', 'resources/vendor_close_reopen.pdl',
+             'ResourceAccessTop', ('AccessProbe',), b'iWrite core.leaf.value 0b10100101'),
+            ('scan_data_registers/vendor.icl', 'scan_data_registers/vendor.pdl',
+             'ScanData', ('AccessProbe',), b'iRead core.value 0b0110'),
+        )
+        for index, (icl, pdl, top, entities, access) in enumerate(cases):
+            with self.subTest(icl=icl, pdl=pdl, top=top):
+                bsdl = (FIXTURE / 'simple.bsdl' if entities == ('AccessProbe',)
+                        else fixtures / 'multiple_taps/models.bsdl')
+                bound_inputs = ['--icl', fixtures / icl]
+                for entity in entities:
+                    bound_inputs.extend(('--bsdl', entity, bsdl))
+                options = ('--top_module', top, '--debug')
+                case = self.root / str(index)
+                generated = case / 'source/result.pdl'
+                self.run_tool(fixtures / pdl, generated, inputs=bound_inputs,
+                              extra=options)
+                pdl_bytes = generated.read_bytes()
+                flat = generated.parent / 'debug' / (top + '.icl')
+                flat_bytes = flat.read_bytes()
+                self.assertIn(access, pdl_bytes.splitlines())
+                for label, program, inputs in (
+                        ('flat', fixtures / pdl, ['--icl', flat]),
+                        ('generated', generated, bound_inputs),
+                        ('flat-generated', generated, ['--icl', flat])):
+                    with self.subTest(replay=label):
+                        output = case / label / 'result.pdl'
+                        self.run_tool(program, output, inputs=inputs, extra=options)
+                        self.assertEqual(output.read_bytes(), pdl_bytes)
+                        self.assertEqual((output.parent / 'debug' / flat.name).read_bytes(),
+                                         flat_bytes)
+
     def test_explicit_ir_preserves_comparison_and_group(self):
         for value in ('0b0001', '0bxx01', '0b1011'):
             with self.subTest(value=value):
