@@ -12,11 +12,13 @@
 #include <utility>
 
 #include "pattern/pattern_access_queue.h"
+#include "pattern/pattern_clock.h"
 #include "pattern/pattern_opaque.h"
 #include "pattern/pattern_resources.h"
 #include "pattern/pattern_scheduler.h"
 #include "pattern/pattern_state.h"
 #include "pattern/pattern_values.h"
+#include "pdl/pdl_document.h"
 
 namespace pattern {
 bool CanUsePrimaryCallbackReadback(const Netlist& netlist) {
@@ -59,6 +61,7 @@ class ModelReadback {
       : observation_netlist_(ObservationNetlist(netlist)),
         netlist_(observation_netlist_ ? *observation_netlist_ : netlist),
         physical_(physical),
+        clocks_(netlist_),
         reservations_(netlist_) {
     const bool opaque =
         netlist.scopes.size() == 1 && netlist.taps.empty() &&
@@ -166,6 +169,18 @@ class ModelReadback {
             op.command == "iMerge" && op.arguments.size() == 1 &&
             (op.arguments[0] == "-begin" || op.arguments[0] == "-end") &&
             !physical_;
+        if (!physical_ && op.command == "iRunLoop" &&
+            op.arguments.size() == 2 && op.arguments[0] == "-time") {
+          if (!pdl::IsTimeValue(op.arguments[1])) {
+            throw std::runtime_error(op.origin + ": invalid PDL time value");
+          }
+          try {
+            clocks_.CheckTimeWait();
+          } catch (const std::runtime_error& error) {
+            throw std::runtime_error(op.origin + ": " + error.what());
+          }
+          continue;
+        }
         if (!merge_marker && op.command != "iWrite" && op.command != "iRead" &&
             op.command != "iApply" && op.command != "iState" &&
             op.command != "iScan" && op.command != "iReset" &&
@@ -289,6 +304,14 @@ class ModelReadback {
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
     const auto& args = op.arguments;
+    if (op.command == "iRunLoop") {
+      if (!pending_.Empty() || !raw_pending_.empty()) {
+        throw std::runtime_error("iRunLoop has unapplied operations");
+      }
+      const auto holds = reservations_.CallbackValues(op, pending_);
+      clocks_.CheckTimeWait(holds ? *holds : reservations_.Values());
+      return;
+    }
     if (op.command == "iGetStatus") {
       if (args.size() != 2 || args[0] != "-clear" ||
           !ReadStatusClearNote(
@@ -488,6 +511,7 @@ class ModelReadback {
   std::optional<Netlist> observation_netlist_;
   const Netlist& netlist_;
   bool physical_;
+  SystemClocks clocks_;
   std::map<std::vector<std::string>, std::set<size_t>> callback_pending_;
   std::vector<bool> callback_storage_;
   std::vector<std::pair<std::string, std::string>> callback_unknown_;

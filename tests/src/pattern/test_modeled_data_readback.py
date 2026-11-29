@@ -47,6 +47,26 @@ iRead q 6; iApply; iNote [iGetReadData q -hex]; iNote [iGetStatus]
         self.assertIn(b"iNote 0x6", output)
         self.assertEqual(output.count(b"iNote 2\n"), 2)
 
+    def test_invariant_absolute_wait_keeps_actual_history(self):
+        source = BASE.replace("Module Chains {", "Module Chains { ClockPort clk;")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iWrite data 9; iWrite enable 1; iApply
+iRead q 0; iApply
+iRunLoop -time 1.25us
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
+iRead q 1; iApply
+iRunLoop -time 0ns
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]
+iNote [iGetStatus -clear]; iNote [iGetStatus]
+""")
+        notes = [line[6:] for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line]
+        self.assertEqual(
+            notes, [b"9", b"0b1001", b"2", b"9", b"0b1000",
+                    b'-comment "modeled readback status clear 3"', b"3", b"0"])
+        self.assertIn(b"iRunLoop -time 1.25us\n", output)
+        self.assertIn(b"iRunLoop -time 0ns\n", output)
+
     def test_undelivered_read_plane_keeps_later_manual_override(self):
         output = self.replay(BASE, """iPDLLevel 1
 iState enable 0; iState value 9; iRead value 0; iApply
@@ -273,6 +293,8 @@ iNote [iGetStatus]
                  "cannot justify"),
                 (BASE, "iReset; iRunLoop 1 -tck; " + read, True,
                  "does not support iRunLoop"),
+                (BASE.replace("Module Chains {", "Module Chains { TCKPort ck;"),
+                 "iRunLoop -time 10ns; " + read, True, "absolute period models"),
                 (callbacks.MODEL, "iRead first.observed 0; iApply", True,
                  "undefined iProc for callback"),
                 (callbacks.MODEL, "iWrite first.value 1; iApply", True,

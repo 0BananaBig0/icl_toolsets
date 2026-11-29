@@ -565,6 +565,8 @@ void Render(const std::string& source, const std::vector<Command>& commands,
 
 }  // namespace
 
+bool IsTimeValue(const std::string& text) { return IsTime(text); }
+
 int ClampIndentWidth(int requested) {
   return requested < 1 ? 2 : std::min(requested, 16);
 }

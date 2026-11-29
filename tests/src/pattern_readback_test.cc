@@ -1012,13 +1012,17 @@ Module Top {
     Require(bit.read == '1' && bit.miscompare == '1',
             "actual one differs from expected zero");
   }
+  operations.push_back({"iRunLoop", {"-time", "0ns"}, "test", {}});
+  update = readback(operations, false);
+  Require(update && update->bits.empty() && update->failures == 4,
+          "invariant wait publishes no delta and leaves the count intact");
   update = readback(operations, true);
   Require(update && update->bits.empty() && update->failures == 4,
           "repeated query delivers no stale delta and clears old count");
   update = readback(operations, false);
   Require(update && update->bits.empty() && update->failures == 0,
           "clear takes effect on the next query");
-  for (const std::string command : {"iMerge", "iClock"}) {
+  for (const std::string command : {"iMerge", "iClock", "iRunLoop"}) {
     const auto unsupported = pattern::MakeModeledReadback(netlist);
     bool rejected = false;
     try {
@@ -1029,6 +1033,28 @@ Module Top {
     }
     Require(rejected, "unsupported histories cannot produce observations");
   }
+  for (const std::string value : {"", "bogus", "-1ns", "1"}) {
+    const auto malformed = pattern::MakeModeledReadback(netlist);
+    bool rejected = false;
+    try {
+      malformed({{"iRunLoop", {"-time", value}, "malformed", {}}}, false);
+    } catch (const std::runtime_error& error) {
+      rejected = std::string(error.what()).find("invalid PDL time value") !=
+                 std::string::npos;
+    }
+    Require(rejected, "native histories reject malformed absolute durations");
+  }
+  const auto pending = pattern::MakeModeledReadback(netlist);
+  bool rejected = false;
+  try {
+    pending({{"iRead", {"q", "0"}, "unapplied", {}},
+             {"iRunLoop", {"-time", "1ns"}, "unapplied", {}}},
+            false);
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("unapplied operations") !=
+               std::string::npos;
+  }
+  Require(rejected, "modeled waits reject unapplied transactions");
 }
 void TestScheduledObservations() {
   pattern::Design design;

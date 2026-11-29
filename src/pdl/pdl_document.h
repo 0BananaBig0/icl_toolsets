@@ -16,6 +16,7 @@
 namespace pdl {
 // Tcl list syntax is shared by static validation and generator execution.
 std::vector<std::string> SplitList(const std::string& text, bool* valid);
+bool IsTimeValue(const std::string& text);
 std::string NormalizeClockPeriod(
     const std::string& value,
     const std::optional<std::string>& unit = std::nullopt);
