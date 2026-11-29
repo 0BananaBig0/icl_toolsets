@@ -8842,17 +8842,26 @@ per-file ordered overrides. Of these default models:
 
 | Actual outcome | Count | Meaning |
 |---|---:|---|
-| Required canonical roundtrip | 1032 | Real SerializeIcl, flat load/elaboration and repeated SerializeIcl bytes agree |
-| Explicitly unsupported serialization | 44 | Unbound AccessLinks |
+| Required canonical roundtrip | 1,054 | Real SerializeIcl, flat load/elaboration and repeated SerializeIcl bytes agree |
+| Explicitly unsupported serialization | 22 | Unbound standard TAP AccessLinks |
 | Original default elaboration failure | 687 | Reported actual errors; many fixtures are intentionally incomplete or require dependencies/parameters |
 
 PASS requires every pinned canonical model, exact unsupported boundaries,
 complete current file/module coverage and no internal map::at diagnostics.
 It does not assert that all parser-accepted grammar examples are runnable
-models, or prove physical/vendor equivalence. Unbound AccessLinks are checked
-before external model/BSDL binding; the report never invents a binding,
-dependency or parameter value. Valid instance specializations reached by a
-selected module use the existing elaborator.
+models, or prove physical/vendor equivalence. Unbound standard TAP AccessLinks
+retain their explicit serialization boundary before external model/BSDL binding;
+the report never invents a binding, dependency or parameter value. Valid instance
+specializations reached by a selected module use the existing elaborator.
+
+Generic AccessLink declarations preserve their controller identifier and every
+opaque payload byte through native `SerializeIcl`, flat parsing/elaboration and
+chained canonical export. Logical names and scopes survive repeated instances,
+separate source documents and Netlist copies. This adds source preservation;
+`BindAccessLinks` and the pattern generator still reject generic controllers
+because their behavior is unspecified. IEEE 1687-2014 clause 6.4.17, printed
+pages 133–135, leaves those payload semantics open. The 22 newly required
+canonical identities are listed in the maintained acceptance registry.
 
 Each registry identity combines corpus-relative file and effective qualified
 module key, preserving namespaces and ordered overrides. Parser fixture

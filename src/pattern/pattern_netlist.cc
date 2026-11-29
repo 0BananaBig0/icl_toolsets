@@ -1346,6 +1346,10 @@ class Elaborator {
         node.model = Model(node.kind);
         node.scope = scope_id;
         node.ast = ast;
+        if (node.model == ModelKind::kAccessLink &&
+            dynamic_cast<const icl::AstStatement*>(ast)) {
+          netlist_.generic_access_link_documents.emplace(ast, module.document);
+        }
         node.attributes = ReadAttributes(
             module, dynamic_cast<const icl::AstBlock*>(ast), scope_id);
         node.origin = module.Location(declaration.name_range.begin);

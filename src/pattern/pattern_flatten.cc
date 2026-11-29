@@ -290,6 +290,34 @@ std::string FlatKind(const std::string& kind, bool internal_input,
   return internal_input && !differential ? "DataOutPort" : kind;
 }
 
+std::string GenericAccessLink(const NetlistNode& node,
+                              const icl::ParsedDocument& document) {
+  const auto* statement = dynamic_cast<const icl::AstStatement*>(node.ast);
+  if (!statement) {
+    throw std::runtime_error(node.origin +
+                             ": invalid generic AccessLink source");
+  }
+  const auto range = document.Range(statement->span());
+  const auto& tokens = document.driver().unit().tokens();
+  const auto first =
+      std::lower_bound(tokens.begin(), tokens.end(), range.begin,
+                       [](const icl::SourceToken& token, size_t byte) {
+                         return token.begin < byte;
+                       });
+  if (first == tokens.end() || first->text != "AccessLink" ||
+      first + 1 == tokens.end() || (first + 1)->end > range.end) {
+    throw std::runtime_error(node.origin +
+                             ": invalid generic AccessLink source");
+  }
+  const auto& name = *(first + 1);
+  std::string result =
+      document.source().substr(range.begin, range.end - range.begin);
+  result.replace(name.begin - range.begin, name.end - name.begin,
+                 FlatName(node.name));
+  result.push_back('\n');
+  return result;
+}
+
 std::string Declaration(const Netlist& netlist, const NetlistNode& node) {
   const auto launch = node.properties.find("LaunchEdge");
   if (launch != node.properties.end() &&
@@ -308,6 +336,16 @@ std::string Declaration(const Netlist& netlist, const NetlistNode& node) {
         expression.end != expression.begin + 1 ||
         tokens[expression.begin].text != "Falling") {
       throw std::runtime_error(node.origin + ": invalid legacy LaunchEdge");
+    }
+  }
+  if (node.model == ModelKind::kAccessLink) {
+    const auto source = netlist.generic_access_link_documents.find(node.ast);
+    if (source != netlist.generic_access_link_documents.end()) {
+      if (!source->second) {
+        throw std::runtime_error(node.origin +
+                                 ": invalid generic AccessLink source");
+      }
+      return GenericAccessLink(node, *source->second);
     }
   }
   if ((node.model == ModelKind::kGroup && node.kind != "OneHotScanGroup" &&
