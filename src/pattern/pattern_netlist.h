@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -192,6 +193,9 @@ struct Netlist {
   std::map<std::string, size_t> node_ids;
   std::map<std::string, PortGroup> port_groups;
   std::map<std::string, TapRuntimeModel> taps;
+  // Opaque source stays tied to its AST document after logical scopes restore.
+  std::map<const icl::AstNode*, std::shared_ptr<const icl::ParsedDocument>>
+      generic_access_link_documents;
   const NetlistNode& NodeAt(const std::string& path) const;
   int64_t Integer(const Expression& expression) const;
   Constant Value(const Expression& expression, size_t width = 0) const;

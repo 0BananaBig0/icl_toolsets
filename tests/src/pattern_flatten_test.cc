@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pattern/pattern_access_link.h"
 #include "pattern/pattern_logic.h"
 #include "pattern/pattern_runtime.h"
 #include "utility/text_input.h"
@@ -15,6 +16,174 @@
 namespace {
 void Require(bool condition, const std::string& message) {
   if (!condition) throw std::runtime_error(message);
+}
+
+void RequireGenericControllerRejected(pattern::Design& design) {
+  bool rejected = false;
+  try {
+    pattern::BindAccessLinks(design, design.SelectTop("Top"));
+  } catch (const std::runtime_error& error) {
+    rejected =
+        std::string(error.what()).find("unsupported generic AccessLink") !=
+        std::string::npos;
+  }
+  Require(rejected,
+          "opaque generic source must not acquire controller behavior");
+}
+
+size_t CountGenericText(const std::string& text, const std::string& needle) {
+  size_t count = 0;
+  for (size_t at = 0; (at = text.find(needle, at)) != std::string::npos;
+       at += needle.size()) {
+    ++count;
+  }
+  return count;
+}
+
+void TestGenericAccessLinkRoundTrip() {
+  struct Case {
+    std::string type, name, body;
+  };
+  const std::vector<Case> cases{
+      {"Generic", "ctl", ""},
+      {"Generic", "ctl", "literal"},
+      {"Generic", "AccessLink",
+       " // } ignored\n/* { also ignored } */ nested { inner { leaf } }\n"},
+      {"Module", "AccessLink", R"( "quoted } { \" text" Module; )"},
+      {"AccessLink", "AccessLink", " AccessLink Of AccessLink; {nested} "},
+      {"DataRegister", "DataRegister", " opaque; \"UTF-8: \xc3\xa9\" "},
+      {"STD_1149_1", "legacy", " BSDL_Entity E; ScanPath {a; b;} "}};
+  for (const auto& item : cases) {
+    pattern::Design design;
+    design.AddIcl("generic_export.icl",
+                  "Module Top {AccessLink /* header { fakeName } */ " +
+                      item.name + " /* name */ Of /* type */ " + item.type +
+                      " {" + item.body + "}}");
+    RequireGenericControllerRejected(design);
+    auto original = pattern::Elaborate(design, "Top");
+    auto text = pattern::SerializeIcl(original);
+    for (int round = 0; round < 3; ++round) {
+      Require(CountGenericText(text, item.type + " {" + item.body + "}") == 1,
+              "generic controller and every opaque payload byte survive");
+      Require(text.find("/* header { fakeName } */") != std::string::npos &&
+                  text.find("/* name */") != std::string::npos,
+              "header comments do not identify the declaration name token");
+      pattern::Design flat;
+      flat.AddIcl("generic_export.flat.icl", text);
+      RequireGenericControllerRejected(flat);
+      auto restored = pattern::Elaborate(flat, "Top");
+      Require(
+          restored.NodeAt(item.name).model == pattern::ModelKind::kAccessLink &&
+              restored.NodeAt(item.name).scope == 0,
+          "generic links retain their logical name and kind");
+      const auto next = pattern::SerializeIcl(restored);
+      Require(next == text,
+              "generic export is a chained canonical fixed point");
+      text = next;
+    }
+  }
+  for (const std::string type : {"STD_1149_1_2001", "STD_1149_1_2013"}) {
+    pattern::Design design;
+    design.AddIcl("standard_export.icl",
+                  "Module Top {DataInPort enable; AccessLink tap Of " + type +
+                      " {BSDLEntity Chip; I {ActiveSignals {enable;}}}}");
+    bool rejected = false;
+    try {
+      pattern::SerializeIcl(pattern::Elaborate(design, "Top"));
+    } catch (const std::runtime_error& error) {
+      rejected =
+          std::string(error.what())
+              .find("flat serialization is not implemented for AccessLink") !=
+          std::string::npos;
+    }
+    Require(rejected, "standard TAP source retains its serialization boundary");
+  }
+}
+
+void TestGenericAccessLinkDocuments() {
+  auto network = [] {
+    pattern::Design design;
+    design.AddIcl("left.icl",
+                  "Module Left {AccessLink ctl Of Generic {left;}}");
+    design.AddIcl("right.icl",
+                  "Module Right {AccessLink ctl Of Generic {right;}}");
+    design.AddIcl("top.icl",
+                  "Module Top {Instance left Of Left; "
+                  "Instance right Of Right;}");
+    RequireGenericControllerRejected(design);
+    return pattern::Elaborate(design, "Top");
+  }();
+  auto copy = network;
+  network = {};
+  auto text = pattern::SerializeIcl(copy);
+  for (int round = 0; round < 3; ++round) {
+    auto restored = [&] {
+      pattern::Design flat;
+      flat.AddIcl("documents.flat.icl", text);
+      RequireGenericControllerRejected(flat);
+      return pattern::Elaborate(flat, "Top");
+    }();
+    for (const std::string scope : {"left", "right"}) {
+      const auto& node = restored.NodeAt(scope + ".ctl");
+      Require(restored.scopes.at(node.scope).path == scope &&
+                  CountGenericText(text, "Generic {" + scope + ";}") == 1,
+              "separate documents retain their own payload and logical scope");
+    }
+    const auto next = pattern::SerializeIcl(restored);
+    Require(
+        next == text,
+        "generic source survives copies, destroyed Designs and fake scopes");
+    copy = std::move(restored);
+    text = next;
+  }
+}
+
+void TestGenericAccessLinkScale() {
+  for (const auto& dimensions : std::vector<std::pair<size_t, size_t>>{
+           {1024 * 1024, 1}, {4 * 1024 * 1024, 1}, {4096, 128}}) {
+    const auto bytes = dimensions.first;
+    const auto instances = dimensions.second;
+    const std::string body(bytes, 'v');
+    auto network = [&] {
+      pattern::Design design;
+      std::string source =
+          "Module Leaf {AccessLink ctl Of Generic {" + body + "}} Module Top {";
+      for (size_t i = 0; i < instances; ++i) {
+        source += "Instance child" + std::to_string(i) + " Of Leaf;";
+      }
+      design.AddIcl("generic_scale.icl", source + "}");
+      return pattern::Elaborate(design, "Top");
+    }();
+    auto text = pattern::SerializeIcl(network);
+    size_t rounds = 0, links = 0;
+    for (; rounds < 3; ++rounds) {
+      auto restored = [&] {
+        pattern::Design flat;
+        flat.AddIcl("generic_scale.flat.icl", text);
+        return pattern::Elaborate(flat, "Top");
+      }();
+      links = 0;
+      for (const auto& node : restored.nodes) {
+        if (node.model == pattern::ModelKind::kAccessLink) ++links;
+      }
+      Require(links == instances &&
+                  CountGenericText(text, "Generic {" + body + "}") == links,
+              "large and repeated generic payloads retain every byte");
+      for (size_t i = 0; i < instances; ++i) {
+        const auto scope = "child" + std::to_string(i);
+        const auto& node = restored.NodeAt(scope + ".ctl");
+        Require(restored.scopes.at(node.scope).path == scope,
+                "repeated generic instances retain distinct scope identities");
+      }
+      const auto next = pattern::SerializeIcl(restored);
+      Require(next == text, "large generic exports remain canonical");
+      network = std::move(restored);
+      text = next;
+    }
+    std::cout << "generic flat: payload_bytes=" << body.size()
+              << " links=" << links << " output_bytes=" << text.size()
+              << " rounds=" << rounds << '\n';
+  }
 }
 
 void TestLegacyPortGroupRoundTrip() {
@@ -1443,6 +1612,9 @@ void TestChildInputDefaultMetadataGuards() {
 
 int main() {
   try {
+    TestGenericAccessLinkRoundTrip();
+    TestGenericAccessLinkDocuments();
+    TestGenericAccessLinkScale();
     TestChildInputDefaultBindings();
     TestChildInputDefaultMetadataGuards();
     TestSegmentedPortRoundTrip();

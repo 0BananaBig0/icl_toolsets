@@ -32,7 +32,10 @@ class ModelAuditTest(unittest.TestCase):
             "a.icl": "NameSpace N; Module A {} Module A {DataInPort p;} Module B {}",
             "b.icl": "NameSpace Q; Module A {ToSelectPort out;}",
             "c.icl": "Module Incomplete {Instance child Of Absent;}",
-            "d.icl": "Module Opaque {AccessLink tap Of Generic {opaque;}}",
+            "d.icl": ("Module UnboundTap {DataInPort enable; "
+                      "AccessLink tap Of STD_1149_1_2001 "
+                      "{BSDLEntity Chip; I {ActiveSignals {enable;}}}}"),
+            "e.icl": "Module GenericOpaque {AccessLink tap Of Generic {opaque;}}",
         }
         for name, source in sources.items():
             (self.root / name).write_text(source)
@@ -42,9 +45,9 @@ class ModelAuditTest(unittest.TestCase):
         self.registry = self.root / "registry.json"
         self.policy = {
             "schema": 1,
-            "required": ["a.icl::N::A", "a.icl::N::B", "b.icl::Q::A"],
+            "required": ["a.icl::N::A", "a.icl::N::B", "b.icl::Q::A", "e.icl::GenericOpaque"],
             "unsupported": {
-                "d.icl::Opaque": {
+                "d.icl::UnboundTap": {
                     "stage": "serialize",
                     "diagnostic": "flat serialization is not implemented for AccessLink",
                 }
@@ -57,7 +60,7 @@ class ModelAuditTest(unittest.TestCase):
 
     def records(self):
         result = subprocess.run(
-            [str(INVENTORY), *[str(self.root / name) for name in ("a.icl", "b.icl", "c.icl", "d.icl")]],
+            [str(INVENTORY), *[str(self.root / name) for name in ("a.icl", "b.icl", "c.icl", "d.icl", "e.icl")]],
             capture_output=True, text=True, check=True)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
@@ -71,8 +74,8 @@ class ModelAuditTest(unittest.TestCase):
         self.assertTrue(report["ok"], report["errors"])
         self.assertEqual((report["files"], report["effective_modules"],
                           report["canonical"], report["unsupported"],
-                          report["elaboration_failures"]), (4, 5, 3, 1, 1))
-        self.assertEqual(len(report["inputs"]), 4)
+                          report["elaboration_failures"]), (5, 6, 4, 1, 1))
+        self.assertEqual(len(report["inputs"]), 5)
         self.assertEqual(len(report["inventory_sha256"]), 64)
 
     @unittest.skipUnless(Path("/dev/full").exists(), "/dev/full is required")
@@ -131,15 +134,15 @@ class ModelAuditTest(unittest.TestCase):
         self.assertTrue(any("canonical" in error for error in report["errors"]))
 
     def test_unsupported_change_or_silent_promotion_requires_registry_update(self):
-        self.policy["unsupported"]["d.icl::Opaque"]["diagnostic"] = "wrong boundary"
+        self.policy["unsupported"]["d.icl::UnboundTap"]["diagnostic"] = "wrong boundary"
         self.registry.write_text(json.dumps(self.policy))
         self.assertFalse(self.audit()["ok"])
-        self.policy["unsupported"]["d.icl::Opaque"]["diagnostic"] = (
+        self.policy["unsupported"]["d.icl::UnboundTap"]["diagnostic"] = (
             "flat serialization is not implemented for AccessLink")
         self.registry.write_text(json.dumps(self.policy))
         records = self.records()
-        records[-1]["modules"][0] = {
-            "name": "Opaque", "stage": "canonical", "ok": True, "nodes": 1, "flat_bytes": 20}
+        records[3]["modules"][0] = {
+            "name": "UnboundTap", "stage": "canonical", "ok": True, "nodes": 1, "flat_bytes": 20}
         with patch.object(audit_module.subprocess, "run", return_value=self.fake(records)):
             report = self.audit()
         self.assertFalse(report["ok"])
@@ -163,7 +166,7 @@ class ModelAuditTest(unittest.TestCase):
     def test_malformed_registry_object_replaces_old_success(self):
         report = self.root / "report.json"
         report.write_text('{"ok":true,"old":true}')
-        self.policy["unsupported"]["d.icl::Opaque"] = None
+        self.policy["unsupported"]["d.icl::UnboundTap"] = None
         self.registry.write_text(json.dumps(self.policy))
         result = subprocess.run(
             [sys.executable, str(ROOT / "tests/src/pattern/audit_model_corpus.py"),
@@ -203,7 +206,7 @@ class ModelAuditTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.audit()
         records = self.records()
-        records[-1]["modules"][0]["error"] += "Extended"
+        records[3]["modules"][0]["error"] += "Extended"
         with patch.object(audit_module.subprocess, "run", return_value=self.fake(records)):
             self.assertFalse(self.audit()["ok"])
 

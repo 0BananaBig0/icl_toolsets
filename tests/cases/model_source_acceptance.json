@@ -3,7 +3,23 @@
   "scope": "Effective per-file module defaults, without invented dependencies, parameters or BSDL bindings.",
   "baseline": "Task156 parent24aac8a public-API corpus probe; required1004 canonical plus12 verified bare-To corrections; remaining56 unsupported boundaries explicit.",
   "required": [
+    "cases/ours/access_link/after_generic.icl::M",
+    "cases/ours/access_link/generic_adjacent.icl::M",
+    "cases/ours/access_link/generic_comments.icl::M",
+    "cases/ours/access_link/generic_empty.icl::M",
+    "cases/ours/access_link/generic_keyword_type.icl::M",
+    "cases/ours/access_link/generic_keywords.icl::M",
+    "cases/ours/access_link/generic_nested.icl::M",
+    "cases/ours/access_link/generic_quoted.icl::M",
+    "cases/ours/access_link/generic_raw.icl::M",
+    "cases/ours/access_link/generic_semicolon.icl::M",
+    "cases/ours/access_link/generic_type_link.icl::M",
+    "cases/ours/access_link/generic_type_module.icl::M",
+    "cases/ours/access_link/generic_type_register.icl::M",
+    "cases/ours/access_link/generic_unusual.icl::M",
     "cases/ours/access_link/keyword_inventory.icl::M",
+    "cases/ours/access_link/link_scope.icl::M",
+    "cases/ours/access_link/link_scope.icl::N",
     "cases/ours/address_port/attribute.icl::Example",
     "cases/ours/address_port/bare.icl::Example",
     "cases/ours/address_port/comments.icl::Example",
@@ -106,6 +122,7 @@
     "cases/ours/keyword_contexts/ToUpdateEnPort.icl::ContextToUpdateEnPort",
     "cases/ours/keyword_contexts/UpdateEnPort.icl::ContextUpdateEnPort",
     "cases/ours/keyword_contexts/WriteEnPort.icl::ContextWriteEnPort",
+    "cases/ours/keyword_contexts/access_link.icl::ContextAccessLink",
     "cases/ours/keyword_contexts/alias.icl::ContextAlias",
     "cases/ours/keyword_contexts/attribute.icl::ContextAttribute",
     "cases/ours/keyword_contexts/callback_namespace.icl::ContextCallbackNamespace",
@@ -397,6 +414,8 @@
     "cases/ours/shift_en_port/keywords.icl::Example",
     "cases/ours/shift_en_port/range.icl::Example",
     "cases/ours/shift_en_port/range_expression.icl::Example",
+    "cases/ours/syntax_edges/access_link/generic_between_modules.icl::EdgeAccessLinkGenericFirst",
+    "cases/ours/syntax_edges/access_link/generic_between_modules.icl::EdgeAccessLinkGenericSecond",
     "cases/ours/syntax_edges/alias/deep_hierarchy_slices.icl::EdgeAliasBranch",
     "cases/ours/syntax_edges/alias/deep_hierarchy_slices.icl::EdgeAliasLeaf",
     "cases/ours/syntax_edges/alias/deep_hierarchy_slices.icl::EdgeAliasRoot",
@@ -551,6 +570,8 @@
     "cases/pass/origen/e3.icl::SRegP1",
     "cases/pass/origen/e3.icl::SRegP2",
     "cases/pass/origen/e6.icl::SIB_mux_pre",
+    "cases/pass/ours/accesslink_generic_single_word.icl::m",
+    "cases/pass/ours/accesslink_nested.icl::m",
     "cases/pass/ours/all_13_port_kinds.icl::m",
     "cases/pass/ours/all_port_functions.icl::m",
     "cases/pass/ours/attribute_hierarchical.icl::m",
@@ -1032,6 +1053,7 @@
     "cases/upstream/lexical/number_api_22.icl::NumberTest",
     "cases/upstream/lexical/number_api_23.icl::NumberTest",
     "cases/upstream/lexical/number_api_24.icl::NumberTest",
+    "golden/ours_generic_accesslink.icl::M",
     "golden/portgroup_with_comment.icl::m",
     "golden/ragged_star_comment.icl::m",
     "golden/star_comment_alignment.icl::m"
@@ -1041,67 +1063,11 @@
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
-    "cases/ours/access_link/after_generic.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
     "cases/ours/access_link/basic.icl::M": {
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
     "cases/ours/access_link/comments.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_adjacent.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_comments.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_empty.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_keyword_type.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_keywords.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_nested.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_quoted.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_raw.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_semicolon.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_type_link.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_type_module.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_type_register.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/generic_unusual.icl::M": {
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
@@ -1114,14 +1080,6 @@
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
     "cases/ours/access_link/keywords.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/link_scope.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/access_link/link_scope.icl::N": {
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
@@ -1142,10 +1100,6 @@
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
     "cases/ours/access_link/trailing_list_comments.icl::M": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/keyword_contexts/access_link.icl::ContextAccessLink": {
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
@@ -1189,27 +1143,7 @@
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     },
-    "cases/ours/syntax_edges/access_link/generic_between_modules.icl::EdgeAccessLinkGenericFirst": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/ours/syntax_edges/access_link/generic_between_modules.icl::EdgeAccessLinkGenericSecond": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/pass/ours/accesslink_generic_single_word.icl::m": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "cases/pass/ours/accesslink_nested.icl::m": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
     "cases/standard/access_link/ieee_examples.icl::Top": {
-      "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
-    },
-    "golden/ours_generic_accesslink.icl::M": {
       "stage": "serialize",
       "diagnostic": "flat serialization is not implemented for AccessLink"
     }
