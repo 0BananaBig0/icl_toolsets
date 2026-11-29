@@ -173,6 +173,18 @@ Coverage includes the shared template headers and PDL sources; generated Tcl,
 Flex and Bison internals are excluded. The strict 100% line / 90% branch acceptance
 gate remains enabled even when unmet. Dated results are recorded below.
 
+### Live PDL editor check
+
+On 2026-11-30, Vim 9.2, coc.nvim at `799b7f4`, and Node.js 22.23.1 ran
+`pdl-lsp` 1.0.0 with the repository's filetype detection and
+[coc.nvim configuration](editor/coc-lsp.json). The session used a temporary
+editor configuration and data directory.
+
+All seven checks passed. Vim selected the PDL filetype, reported the invalid
+`iWrite` at the expected line, and preserved the invalid buffer during
+formatting. Formatting a valid buffer matched `pdl-format --indent 4` exactly.
+Definition, completion, and document symbols resolved the expected procedure.
+
 ### 2026-10-24 reference-lookup regression
 
 `test_pdl_document.py` checks exact reference locations for 32,000 declarations
@@ -224,9 +236,10 @@ No complete language-conformance claim follows from these measurements.
 Independent review found and regression-tested fixes for catch options-variable
 corruption, switch option-operand corruption, PDL definition/call namespace
 mixing, Tcl namespace-variable collisions and valid iScan line continuations.
-Level-0 command-substitution rejection was also added. Full runtime/vendor PDL
-conformance, Tcl 8.6, target-host static portability and a real PDL coc.nvim session
-remain unverified. These limits are not waived by a passing functional suite.
+Level-0 command-substitution rejection was also added. That run left full
+runtime/vendor PDL conformance, Tcl 8.6, target-host static portability and a
+real PDL coc.nvim session unverified. See the later
+[live editor check](#live-pdl-editor-check).
 
 `python3 tests/src/benchmark_pdl.py` (three runs, final executable):
 

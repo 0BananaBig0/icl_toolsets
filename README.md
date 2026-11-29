@@ -327,9 +327,10 @@ This comparison does not run RTL simulation.
 See [qualification, limitations and refresh commands](docs/tessent-goldens.md).
 
 Passing regression does not establish complete language conformance. The strict
-handwritten-code coverage target remains unmet. ICL has been tested in a live
-Vim/coc.nvim session; a full PDL coc.nvim session remains unverified. Detailed
-verification results and development requirements belong in [docs/](docs/README.md).
+handwritten-code coverage target remains unmet. ICL and PDL have been tested in
+live Vim/coc.nvim sessions. See the
+[PDL editor check](docs/pdl-tools.md#live-pdl-editor-check) and the
+[verification and requirements index](docs/README.md).
 
 ## Generate PDL patterns
 
@@ -540,10 +541,11 @@ SIB-opening commands.
 Before publishing it, the tool re-executes the rewritten PDL and verifies the
 operation sequence. Whole-loop prerequisites preserve repeated pending writes
 and entry prefixes; literal-site fallback retains repairable internal-reset loops.
-Repeated literal write/call sites can dispatch different releases from their
-once-evaluated argument lists, retaining caller scope and procedure bytes.
-Identical arguments requiring different releases, procedure-body repairs and
-unsafe queue changes retain diagnostics. See
+Repeated literal write/call sites can dispatch different releases from recorded
+invocations, including supported cases with identical evaluated arguments.
+Arguments are evaluated once, and caller scope and procedure bytes are preserved.
+Repairs that require procedure-body edits or unsafe queue changes retain
+diagnostics. See
 [local-reset behavior and limits](docs/pattern-generation.md#local-reset-output).
 
 Mixed DataRegister access can alternate primary-input and scan frames, including
@@ -570,10 +572,9 @@ This is an experimental retargeter. Common-phase multiple TAPs, qualified
 relative system-clock waits and bounded feedback reset handling are supported.
 Independent TAP phases/shared serial storage, general gated or serial-derived
 events, overlapping scan-return lanes, broader resource assignment/lifecycle,
-stateful absolute time, additional repairable local-reset rewriting and
-comprehensive vendor round-trip qualification remain unfinished. The
-[current completion tracker](docs/remaining-work.md) records the remaining
-items2–15; strict coverage closure is excluded from that work. Single-TAP shadow registers with phase-qualified capture, shift and
+stateful absolute time, and comprehensive vendor round-trip qualification
+remain unfinished. See the [current completion tracker](docs/remaining-work.md).
+Single-TAP shadow registers with phase-qualified capture, shift and
 update controls now use event scheduling and full concrete replay, including
 bypassed storage. Four slice-reservation probes have fresh Tessent 2026.2
 certificates in both directions. See [shadow-register support and bounds](docs/pattern-generation.md#hidden-serial-storage-events-2026-10-29).

@@ -3385,8 +3385,9 @@ every opaque payload byte while retaining logical names/scopes across repeated
 instances, separate documents, copies and destroyed Designs. An AST/document
 index shares source storage and survives restored synthetic scopes. No payload
 interpretation, controller behavior, PDL route or metadata version is added.
-Generic native binding and standard TAP serialization retain their existing
-errors, as required by the source-only scope of IEEE 1687-2014 clause 6.4.17.
+Native binding still rejects generic controllers, and the default-model flat
+exporter still rejects standard TAP links. These are current implementation
+limits.
 
 The old producer fails both new native and required-generic audit tests. The
 repaired full native suite and 14 audit methods pass. Exactly 22 former generic
@@ -3414,8 +3415,8 @@ archive build/install and ten exact package members are part of qualification.
 All 4,136 inputs / 4,130 unaffected and 48 product identities are recorded, with
 117 stashes preserved. Evidence: `build/generic-access-link-export-20261129/`.
 
-Final review disposition is 0 Critical, 0 Important and 2 new Minor
-findings; 2 findings remain deferred. No inherited review findings remain.
+The final review recorded 0 Critical, 0 Important and 2 new Minor findings,
+both deferred at the merge. No inherited review findings remained.
 Broader original items remain open, including standard-link export and wider
 source/vendor qualification. Coverage item 1 remains excluded.
 
@@ -3432,3 +3433,7 @@ and the merged branch is retired with the reusable detached worktree and
 sibling state preserved. Generic source preservation qualifies 22 additional
 models; it does not close the broader remaining source/vendor work or coverage
 item 1, which stays excluded.
+
+The follow-up closes both Task232 review findings. The separate-document
+regression checks each payload inside its expected declaration, and the tracker
+describes the retained rejection cases as implementation limits.

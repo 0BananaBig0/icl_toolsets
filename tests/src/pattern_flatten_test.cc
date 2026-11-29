@@ -125,9 +125,16 @@ void TestGenericAccessLinkDocuments() {
     }();
     for (const std::string scope : {"left", "right"}) {
       const auto& node = restored.NodeAt(scope + ".ctl");
-      Require(restored.scopes.at(node.scope).path == scope &&
-                  CountGenericText(text, "Generic {" + scope + ";}") == 1,
-              "separate documents retain their own payload and logical scope");
+      const auto& document =
+          *restored.generic_access_link_documents.at(node.ast);
+      const auto range = document.Range(node.ast->span());
+      const std::string expected = "Of Generic {" + scope + ";}";
+      Require(restored.scopes.at(node.scope).path == scope,
+              "generic AccessLink retains its logical scope");
+      Require(range.end - range.begin >= expected.size() &&
+                  document.source().compare(range.end - expected.size(),
+                                            expected.size(), expected) == 0,
+              scope + ".ctl retains its own generic AccessLink payload");
     }
     const auto next = pattern::SerializeIcl(restored);
     Require(
