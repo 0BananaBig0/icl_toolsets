@@ -468,7 +468,7 @@ atomic failures and source/flat/generated-PDL replay.
 | `iNote` | Retain literal notes in generated PDL. |
 | `iMerge` | Flatten nested blocks; order direct notes first; batch compatible register and connected/computed data/control-port accesses, including slices/aliases/X masks, using disjoint dependency ownership and serial fallback. |
 | `iTake`, `iRelease` | ScanRegisters, DataRegisters, DataInPort/DataOutPort, AddressPort/ReadEnPort/WriteEnPort, their indexed/alias resources and instance members; bit-level protection after applied writes or `iState`, inherited ownership and scoped release. All declared port kinds support membership; Tessent default-instance and persistent takes are supported within the input stream. Assignment/frequency and broader pattern-set lifecycle remain unsupported. |
-| System-clock commands | iClock/iClockOverride and relative waits work on qualified clock-only routes; restricted state-free absolute waits preserve literal time. General stateful time/clock events remain pending. |
+| System-clock commands | iClock/iClockOverride and relative waits work on qualified clock-only routes. Invariant absolute waits preserve literal time on storage-free models and callback-free DataRegisters without a modeled test clock. General stateful time and clock events remain pending. |
 | Observation getters | Explicit history and known-zero status remain available by default. --model_readback supplies actual PIO and serial-register observations, including bound TAPs and exact physical-PDL replay, with bitwise miscompares and failure counts; see [the example and limits](#task151-modeled-bound-tap-observations). Raw/interface/chain, timed and live-device observations remain open. |
 
 This table describes generator execution. The formatter and LSP have separate,
@@ -6881,6 +6881,12 @@ Independent Task131 whole-branch review at aac20fd approves the scoped merge wit
 
 
 ## Absolute-time waits without clock-driven state (2026-11-18)
+
+The DataRegister follow-up extends invariant waits to callback-free
+`DataRegister` storage on networks without a modeled test clock, TAP, scan
+interface, or AccessLink. The existing clock fanout and held-clock checks still
+apply. Native PDL retains the original duration and order. General waits that
+can advance stored state require an elapsed-time clock event model.
 
 Task132 preserves an exact validated iRunLoop -time value when the model has
 no register storage, TAPs, opaque interfaces or AccessLink nodes, and no clock/

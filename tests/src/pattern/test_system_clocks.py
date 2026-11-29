@@ -114,6 +114,38 @@ class SystemClocks(unittest.TestCase):
             with self.subTest(source=source, program=program):
                 self.rejected(source, program + '\n', diagnostic)
 
+    def test_absolute_wait_preserves_primary_data_register(self):
+        source = """Module Top {
+          ClockPort clk;
+          DataInPort data[3:0]; DataInPort enable;
+          DataRegister value[3:0] {
+            WriteDataSource data; WriteEnSource enable; ResetValue 4'b0;
+          }
+          DataOutPort observed[3:0] { Source value; }
+        }"""
+        result = self.replay(
+            source, 'iReset; iTake value; iWrite value 0xA; iApply; '
+            'iRunLoop -time 1.25us; iRead observed 0xA; iApply; '
+            'iRelease value; iWrite data 0x3; iApply; '
+            'iRunLoop -time 0ns; iRead observed 0x3; iApply\n')
+        self.assertIn('iRunLoop -time 1.25us\niRead observed 0b1010', result)
+        self.assertIn('iRunLoop -time 0ns\niRead observed 0b0011', result)
+
+    def test_absolute_wait_rejects_data_register_with_test_clock(self):
+        source = """Module Top {
+          TCKPort tck;
+          DataInPort data;
+          DataRegister value { WriteDataSource data; }
+        }"""
+        self.rejected(source, 'iRunLoop -time 10ns\n', 'absolute period models')
+
+    def test_absolute_wait_rejects_callback_storage(self):
+        for callback in ('ReadCallBack Top helper <R>;',
+                         'WriteCallBack Top helper <D>;'):
+            with self.subTest(callback=callback):
+                source = f'Module Top {{ DataRegister value {{ {callback} }} }}'
+                self.rejected(source, 'iRunLoop -time 10ns\n', 'absolute period models')
+
     def test_invariant_time_wait_scale(self):
         depth = 4096
         stages = ["ClockMux stage0 SelectedBy 1'b0 { 1'b0: root; }"]

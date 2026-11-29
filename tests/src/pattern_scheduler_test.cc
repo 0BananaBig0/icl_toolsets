@@ -3561,6 +3561,33 @@ void TestInvariantTimeWaits() {
     }
     if (!flat) source = pattern::SerializeIcl(netlist);
   }
+  std::string data_source = R"(Module Top {
+    ClockPort root;
+    DataInPort data[3:0]; DataInPort enable;
+    DataRegister r[3:0] {
+      WriteDataSource data; WriteEnSource enable; ResetValue 4'b0;
+    }
+    DataOutPort observed[3:0] { Source r; }
+  })";
+  for (bool flat : {false, true}) {
+    pattern::Design design;
+    design.AddIcl("data-register-time.icl", data_source);
+    const auto netlist = pattern::Elaborate(design, "Top");
+    pattern::ScanScheduler scheduler(netlist);
+    pattern::SystemClocks clocks(netlist);
+    scheduler.Reset();
+    for (const std::string value : {"1010", "0011"}) {
+      scheduler.Apply({{"iWrite", {"data", "0b" + value}, "time:test", {}},
+                       {"iWrite", {"enable", "1"}, "time:test", {}}});
+      Require(scheduler.Value("observed") == value,
+              "primary inputs set a known value before the wait");
+      clocks.CheckTimeWait();
+      clocks.Invalidate();
+      Require(scheduler.Value("observed") == value,
+              "clock-independent DataRegister retains its known value");
+    }
+    if (!flat) data_source = pattern::SerializeIcl(netlist);
+  }
   for (const std::string source :
        {"Module Top { ScanInPort si; ScanRegister r { ScanInSource si; } "
         "ScanOutPort so { Source r; } }",

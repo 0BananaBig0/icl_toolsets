@@ -631,13 +631,21 @@ void SystemClocks::BuildSafety() {
 void SystemClocks::CheckTimeWait(
     const std::map<size_t, std::string>& preserved) {
   if (!time_ready_) {
-    if (!netlist_.taps.empty() ||
-        std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
-                    [](const NetlistNode& node) {
-                      return node.model == ModelKind::kRegister ||
-                             node.model == ModelKind::kInterface ||
-                             node.model == ModelKind::kAccessLink;
-                    })) {
+    bool has_data_register = false;
+    bool has_test_clock = false;
+    bool unsupported = !netlist_.taps.empty();
+    for (const auto& node : netlist_.nodes) {
+      if (node.model == ModelKind::kRegister) {
+        has_data_register = true;
+        unsupported |= node.kind != "DataRegister" || node.read_callback ||
+                       node.write_callback;
+      }
+      unsupported |= node.model == ModelKind::kInterface ||
+                     node.model == ModelKind::kAccessLink;
+      has_test_clock |= node.kind == "TCKPort" || node.kind == "ToTCKPort";
+    }
+    // Scan update events are a separate input to DataRegister storage.
+    if (unsupported || (has_data_register && has_test_clock)) {
       throw std::runtime_error(
           "iRunLoop -time requires absolute period models and clock-event "
           "support for stateful or opaque hardware");

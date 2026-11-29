@@ -513,9 +513,10 @@ be known unsigned 64-bit integers, with no unapplied reads or writes.
 Checked system-clock waits (`iClock` followed by `iRunLoop COUNT -sck PORT`)
 support relative clock routes that do not drive modeled data or events.
 Absolute-time waits (`iRunLoop -time VALUE`) preserve the exact requested
-minimum delay on models without storage, opaque hardware, clock-driven data
-or forwarded test clocks. General clock events
-and stateful absolute-time execution remain unsupported; see the
+minimum delay on storage-free models and callback-free DataRegister networks
+without a modeled test clock. These waits still exclude opaque hardware,
+clock-driven data, and forwarded test clocks. General clock events and waits
+that advance stored state remain unsupported. See the
 [clock and time limits](docs/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
 
 | Option | Behavior |
