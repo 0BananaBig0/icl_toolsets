@@ -4505,38 +4505,45 @@ class ScanScheduler::Impl {
     return values;
   }
 
-  size_t ExactPrimaryDataPin(const DataRegisterPlan& data_plan,
-                             const std::map<size_t, std::string>& goals) const {
+  struct PrimaryDataLoad {
+    size_t pin;
+    std::string bits;
+  };
+  std::optional<PrimaryDataLoad> ExactPrimaryDataLoad(
+      const DataRegisterPlan& data_plan,
+      const std::map<size_t, std::string>& goals) const {
     if (goals.size() != 1 || data_plan.groups.size() != 1 ||
         data_plan.groups.front().feedback || data_reset_dependencies_) {
-      return kMissing;
+      return std::nullopt;
     }
     const auto& [id, goal] = *goals.begin();
     if (!data_plan.writes.count(id) || goal.find('x') != std::string::npos ||
         state_.Value(id) == goal) {
-      return kMissing;
+      return std::nullopt;
     }
     const auto& node = netlist_.nodes[id];
     if (node.reset &&
         (node.reset->node != kMissing || state_.Read(*node.reset) != '0')) {
-      return kMissing;
+      return std::nullopt;
     }
     const auto& data = node.inputs.at("WriteDataSource");
-    if (data.empty() || data.front().node == kMissing) return kMissing;
+    if (data.empty() || data.front().node == kMissing) return std::nullopt;
     const size_t pin = data.front().node;
     const auto& input = netlist_.nodes.at(pin);
     if (!PrimaryInput(input) || input.Width() != data.size()) {
-      return kMissing;
+      return std::nullopt;
     }
+    std::string bits(input.Width(), 'x');
     for (size_t offset = 0; offset < data.size(); ++offset) {
       const auto& bit = data[offset];
-      if (bit.node != pin || bit.inverted ||
-          Offset(input, bit.index) != offset) {
-        return kMissing;
-      }
+      if (bit.node != pin) return std::nullopt;
+      auto& value = bits.at(Offset(input, bit.index));
+      if (value != 'x') return std::nullopt;
+      value = goal[offset];
+      if (bit.inverted) value = value == '0' ? '1' : '0';
     }
-    // A single frame must supply the exact load through this whole pin.
-    return pin;
+    // Each input position occurs once, so the load fixes the entire pin.
+    return PrimaryDataLoad{pin, std::move(bits)};
   }
 
   std::vector<ScanStep> SolvePrimaryWrites(
@@ -4680,9 +4687,9 @@ class ScanScheduler::Impl {
         !data_reset_dependencies_ &&
         PrimaryInput(netlist_.nodes.at(goals.begin()->first)) &&
         goals.begin()->second.find('x') == std::string::npos;
-    const auto data_pin = ExactPrimaryDataPin(data_plan, goals);
+    const auto data_load = ExactPrimaryDataLoad(data_plan, goals);
     const bool data_pin_already_matches =
-        data_pin != kMissing && state_.Value(data_pin) == goals.begin()->second;
+        data_load && state_.Value(data_load->pin) == data_load->bits;
     for (size_t attempt = (try_read_only || try_requested_pin) ? 0 : 1;
          attempt <= limit; ++attempt) {
       const size_t horizon = std::max(size_t{1}, attempt);
@@ -4759,10 +4766,11 @@ class ScanScheduler::Impl {
           const auto& node = netlist_.nodes[id];
           const auto suffix = node.name + "_" + std::to_string(time);
           const auto goal = goals.find(id);
+          const bool exact_data_pin = data_load && id == data_load->pin;
           const std::string* fixed_goal = nullptr;
           if (horizon == 1) {
-            if (id == data_pin) {
-              fixed_goal = &goals.begin()->second;
+            if (exact_data_pin) {
+              fixed_goal = &data_load->bits;
             } else if ((requested_pin_only ||
                         !data_plan.feedback_reset_targets.empty()) &&
                        goal != goals.end() &&
@@ -4775,7 +4783,7 @@ class ScanScheduler::Impl {
           if (unrequested_pin) fixed_goal = &fill_.at(id);
           // Use literal values for pin assignments proved by the frame.
           const bool optional_data_drive =
-              id == data_pin && fixed_goal && data_pin_already_matches;
+              exact_data_pin && fixed_goal && data_pin_already_matches;
           const bool fixed_drive = fixed_goal && !optional_data_drive;
           const auto drive =
               read_only || unrequested_pin ? context_.bool_val(false)

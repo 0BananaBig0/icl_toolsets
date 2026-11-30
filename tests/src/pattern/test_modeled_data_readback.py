@@ -76,6 +76,40 @@ iNote [iGetReadData q -bin]; iNote [iGetStatus]
         self.assertIn(b"iWrite data 0b1000\niWrite enable 0b1\n", output)
         self.assertTrue(output.endswith(b"iNote 0b0001\niNote 1\n"))
 
+    def test_wide_reordered_source_uses_exact_pin_bits(self):
+        for data_source, pin_bits in (("data[0:4094]", "1" + "0" * 4094),
+                                      ("~data[0:4094]", "0" + "1" * 4094)):
+            source = BASE.replace("[3:0]", "[4094:0]").replace(
+                "WriteDataSource data;", f"WriteDataSource {data_source};")
+            for held in (False, True):
+                with self.subTest(data_source=data_source, held=held):
+                    setup = "iReset"
+                    expected = [b"iWrite enable 0b1"]
+                    if held:
+                        setup += f"; iTake data; iState data 0b{pin_bits}; iState enable 0"
+                    else:
+                        expected.insert(0, b"iWrite data 0b" + pin_bits.encode())
+                    output = self.replay(source, "iPDLLevel 1\n" + setup + """
+iWrite value 1; iApply
+iRead q[0] 0; iApply
+iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
+""")
+                    writes = [line for line in output.splitlines() if line.startswith(b"iWrite ")]
+                    self.assertEqual(writes, expected)
+                    self.assertTrue(output.endswith(b"iRead {q[0]} 0b0\niApply\niNote 0b1\niNote 1\n"))
+
+    def test_repeated_source_keeps_unmapped_held_bit(self):
+        source = BASE.replace("WriteDataSource data;",
+                              "WriteDataSource data[3:1], data[1];")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iTake data[0]; iState data[0] 1
+iWrite value 3; iApply
+iRead q 0; iApply
+iNote [iGetReadData q -bin]; iNote [iGetStatus]
+""")
+        self.assertIn(b"iWrite data 0b0011\niWrite enable 0b1\n", output)
+        self.assertTrue(output.endswith(b"iNote 0b0011\niNote 2\n"))
+
     def test_wide_held_data_pin_has_only_the_required_drive(self):
         for enable, width in ((True, 4095), (False, 4096)):
             with self.subTest(enable=enable):
