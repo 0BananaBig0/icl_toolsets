@@ -4869,8 +4869,16 @@ class ScanScheduler::Impl {
                   z3::implies(enabled, (load.bits & ~care.bits) ==
                                            (fills.at(id).bits & ~care.bits)));
             } else {
+              auto load_bits = load.bits;
+              const auto goal = goals.find(id);
+              if (horizon == 1 && !data_reset_dependencies_ &&
+                  goal != goals.end() &&
+                  goal->second.find('x') == std::string::npos) {
+                // An enabled write's load equals the fully known final goal.
+                load_bits = SymbolicValue::Literal(context_, goal->second).bits;
+              }
               data_deviations.push_back(
-                  ConditionalDeviation(enabled, load.bits ^ fills.at(id).bits));
+                  ConditionalDeviation(enabled, load_bits ^ fills.at(id).bits));
             }
           }
           auto fill = Choose(enabled, load, fills.at(id));

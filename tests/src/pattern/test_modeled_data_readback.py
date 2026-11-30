@@ -48,19 +48,22 @@ iRead q 6; iApply; iNote [iGetReadData q -hex]; iNote [iGetStatus]
         self.assertEqual(output.count(b"iNote 2\n"), 2)
 
     def test_fixed_route_observes_a_wide_active_data_register(self):
-        source = BASE.replace("[3:0]", "[1023:0]")
-        output = self.replay(source, """iPDLLevel 1
+        commands = """iPDLLevel 1
 iReset; iWrite value 1; iApply
 iRead q[0] 0; iApply
 iRunLoop -time 1.25us
 iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
-""")
-        writes = [line for line in output.splitlines() if line.startswith(b"iWrite ")]
-        self.assertEqual(writes, [b"iWrite data 0b" + b"0" * 1023 + b"1",
-                                  b"iWrite enable 0b1"])
-        self.assertEqual([line for line in output.splitlines() if line.startswith(b"iRead ")],
-                         [b"iRead {q[0]} 0b0"])
-        self.assertTrue(output.endswith(b"iRunLoop -time 1.25us\niNote 0b1\niNote 1\n"))
+"""
+        for width in (1024, 2048):
+            with self.subTest(width=width):
+                source = BASE.replace("[3:0]", f"[{width - 1}:0]")
+                output = self.replay(source, commands)
+                writes = [line for line in output.splitlines() if line.startswith(b"iWrite ")]
+                reads = [line for line in output.splitlines() if line.startswith(b"iRead ")]
+                self.assertEqual(writes, [b"iWrite data 0b" + b"0" * (width - 1) + b"1",
+                                          b"iWrite enable 0b1"])
+                self.assertEqual(reads, [b"iRead {q[0]} 0b0"])
+                self.assertTrue(output.endswith(b"iRunLoop -time 1.25us\niNote 0b1\niNote 1\n"))
 
     def test_invariant_absolute_wait_keeps_actual_history(self):
         source = BASE.replace("Module Chains {",
