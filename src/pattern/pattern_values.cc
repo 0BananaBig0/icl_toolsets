@@ -110,6 +110,24 @@ std::string PdlNumber(z3::context& context, const std::string& text,
   }
   return ResizePdlBits(std::move(bits), width);
 }
+const std::string* TckIdleCount(const std::vector<std::string>& arguments) {
+  if (arguments.size() == 1) return &arguments[0];
+  if (arguments.size() == 2) {
+    if (arguments[1] == "-tck") return &arguments[0];
+    if (arguments[0] == "-tck") return &arguments[1];
+  }
+  return nullptr;
+}
+uint64_t PdlCycleCount(z3::context& context, const std::string& text) {
+  if (text.find_first_of("xX", 2) != std::string::npos) {
+    throw std::runtime_error("iRunLoop cycle count must be known");
+  }
+  uint64_t cycles = 0;
+  for (char bit : PdlNumber(context, text, 64)) {
+    cycles = (cycles << 1) | (bit == '1');
+  }
+  return cycles;
+}
 std::string PdlDataValue(z3::context& context, const Netlist& netlist,
                          const PdlTarget& target, const std::string& text) {
   if (pdl::IsNumberLiteral(text)) {

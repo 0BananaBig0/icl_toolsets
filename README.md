@@ -494,8 +494,10 @@ including bound TAPs and existing scalar raw interface scans. Named opaque
 parallel chains return unknown data with separate variable-width histories.
 The mode returns bitwise miscompares and failure counts during generation.
 It is opt-in and uses modeled data. Clock-independent absolute waits
-preserve the observation history and failure count. Clock-driven timed
-histories and broader raw topologies remain open.
+preserve the observation history and failure count. For modeled standalone
+networks with an explicit scalar root client, reads after a TCK wait reflect
+the replayed idle clock edges.
+Other clock-driven histories and broader raw topologies remain open.
 See the [runnable readback examples](docs/pattern-generation.md#task152-raw-interface-and-chain-readback).
 
 One declared-width opaque scalar child can be traversed between modeled parent

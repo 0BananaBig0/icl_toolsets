@@ -12,6 +12,27 @@ BASE = """Module Chains {
  Alias inverted[3:0] = ~r;
 }"""
 
+IDLE_PORTS = """ScanInPort si; SelectPort sel; CaptureEnPort ce;
+ ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}"""
+IDLE_ROTATION = f"""Module RotatingScan {{
+ {IDLE_PORTS}
+ ScanRegister value[3:0] {{
+  ScanInSource si; CaptureSource value[2:0], value[3]; ResetValue 0;
+ }}
+ ScanOutPort so {{Source value[0];}}
+ DataOutPort q[3:0] {{Source value;}}
+}}
+Module Chains {{
+ {IDLE_PORTS}
+ Instance child Of RotatingScan {{
+  InputPort si = si; InputPort ck = ck; InputPort sel = 1'b1;
+  InputPort ce = 1'b1; InputPort se = 1'b0; InputPort ue = 1'b1;
+ }}
+ ScanOutPort so {{Source child.so;}}
+ DataOutPort observed[3:0] {{Source child.q;}}
+}}"""
+
 
 class ModeledScanReadback(unittest.TestCase):
     setUp = helpers.ModeledReadback.setUp
@@ -38,6 +59,43 @@ iRead r 0; iWrite r 6; iApply; iNote [iGetReadData r -dec]
 iRead r 0; iApply; iNote [iGetReadData r -dec]; iNote [iGetStatus]
 """)
         self.assertEqual(self.notes(output), [b"9", b"6", b"4"])
+
+    def test_tck_idle_changes_actual_storage_without_replacing_history(self):
+        output = self.replay(IDLE_ROTATION, """iPDLLevel 1
+iReset; iState child.value 8
+iRead observed 0; iApply
+iRunLoop 0
+iNote [iGetReadData observed -dec]
+iRunLoop -tck 0b1
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iRunLoop 0x2 -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"0b0001", b"4", b"3"])
+        for count in range(3):
+            self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
+
+    def test_tck_idle_errors_preserve_output(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(IDLE_ROTATION.replace("Module Chains {",
+                                             "Module Chains { ClockPort sck;"))
+        output = self.root / "result.pdl"
+        for commands, diagnostic in (
+                ("iTake child.value; iState child.value 8; iRunLoop 1",
+                 "changed reserved resource child.value"),
+                ("iRunLoop 0bX -tck", "cycle count must be known"),
+                ("iRunLoop 18446744073709551616", "truncates significant bits"),
+                ("iClock sck; iRunLoop 1 -sck sck", "does not support iClock histories"),
+                ("iRead observed 0; iRunLoop 1", "unapplied operations")):
+            with self.subTest(commands=commands):
+                pdl.write_text("iPDLLevel 1; iReset; " + commands +
+                               "; iRead observed 0; iApply; iGetReadData observed")
+                output.write_bytes(b"preserve")
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
 
     def test_path_inversions_and_ascending_declarations(self):
         for ascending in (False, True):

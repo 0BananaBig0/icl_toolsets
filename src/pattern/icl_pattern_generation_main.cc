@@ -719,46 +719,25 @@ std::string Generate(
           clocks.CheckTimeWait(preserved);
           clocks.Invalidate();
           result += Command({"iRunLoop", "-time", args[1]});
+        } else if (const auto* count = pattern::TckIdleCount(args)) {
+          const auto cycles = pattern::PdlCycleCount(context, *count);
+          scheduler.Idle(cycles, preserved);
+          clocks.Invalidate();
+          result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
+        } else if (args.size() == 3 && args[1] == "-sck") {
+          const auto cycles = pattern::PdlCycleCount(context, args[0]);
+          const auto& system_clock = args[2];
+          const auto wait =
+              clocks.Wait(system_clock, cycles, scheduler, preserved);
+          const bool retained =
+              retain_clocks && clocks.RetainsClockProgram(system_clock);
+          result += Command(
+              {"iRunLoop", std::to_string(retained ? cycles : wait.second),
+               "-sck",
+               retained ? clocks.TargetName(system_clock) : wait.first});
         } else {
-          std::string literal, system_clock;
-          if (args.size() == 3 && args[1] == "-sck") {
-            literal = args[0];
-            system_clock = args[2];
-          } else if (args.size() == 1) {
-            literal = args[0];
-          } else if (args.size() == 2 && args[1] == "-tck") {
-            literal = args[0];
-          } else if (args.size() == 2 && args[0] == "-tck") {
-            literal = args[1];
-          } else {
-            throw std::runtime_error(
-                "iRunLoop -time requires absolute period models");
-          }
-          if (literal.find_first_of("xX", 2) != std::string::npos) {
-            throw std::runtime_error("iRunLoop cycle count must be known");
-          }
-          const auto bits = pattern::PdlNumber(context, literal, 64);
-          uint64_t cycles = 0;
-          for (char bit : bits) {
-            if (bit == 'x') {
-              throw std::runtime_error("iRunLoop cycle count must be known");
-            }
-            cycles = (cycles << 1) | (bit == '1');
-          }
-          if (system_clock.empty()) {
-            scheduler.Idle(cycles, preserved);
-            clocks.Invalidate();
-            result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
-          } else {
-            const auto wait =
-                clocks.Wait(system_clock, cycles, scheduler, preserved);
-            const bool retained =
-                retain_clocks && clocks.RetainsClockProgram(system_clock);
-            result += Command(
-                {"iRunLoop", std::to_string(retained ? cycles : wait.second),
-                 "-sck",
-                 retained ? clocks.TargetName(system_clock) : wait.first});
-          }
+          throw std::runtime_error(
+              "iRunLoop -time requires absolute period models");
         }
       } else if (operation.command == "iState") {
         const bool controlling = operation.arguments.size() != 3 ||

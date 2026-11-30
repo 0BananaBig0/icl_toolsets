@@ -78,6 +78,15 @@ class ModelReadback {
     } else {
       scheduler_ = std::make_unique<ScanScheduler>(netlist_);
     }
+    supports_tck_history_ =
+        !physical_ && scheduler_ && !scheduler_->HasOpaqueChild() &&
+        !observation_netlist_ && netlist_.taps.empty() &&
+        std::any_of(
+            netlist_.nodes.begin(), netlist_.nodes.end(), [](const auto& node) {
+              return node.scope == 0 && node.scan_interface &&
+                     node.scan_interface->kind == ScanInterfaceKind::kClient &&
+                     node.scan_interface->chains.empty();
+            });
     if (!physical && CanUsePrimaryCallbackReadback(netlist)) {
       planning_ = std::make_unique<ScanScheduler>(netlist);
     }
@@ -179,6 +188,10 @@ class ModelReadback {
           } catch (const std::runtime_error& error) {
             throw std::runtime_error(op.origin + ": " + error.what());
           }
+          continue;
+        }
+        if (supports_tck_history_ && op.command == "iRunLoop" &&
+            TckIdleCount(op.arguments)) {
           continue;
         }
         if (!merge_marker && op.command != "iWrite" && op.command != "iRead" &&
@@ -309,7 +322,12 @@ class ModelReadback {
         throw std::runtime_error("iRunLoop has unapplied operations");
       }
       const auto holds = reservations_.CallbackValues(op, pending_);
-      clocks_.CheckTimeWait(holds ? *holds : reservations_.Values());
+      const auto& preserved = holds ? *holds : reservations_.Values();
+      if (const auto* count = TckIdleCount(args)) {
+        scheduler_->Idle(PdlCycleCount(context_, *count), preserved);
+      } else {
+        clocks_.CheckTimeWait(preserved);
+      }
       return;
     }
     if (op.command == "iGetStatus") {
@@ -524,6 +542,7 @@ class ModelReadback {
   ResourceReservations reservations_;
   QueuedAccesses pending_;
   size_t cursor_ = 0;
+  bool supports_tck_history_ = false;
   std::optional<uint64_t> failures_{0};
   ReadbackUpdates updates_;
   bool modeled_children_ = false;
