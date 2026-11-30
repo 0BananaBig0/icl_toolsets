@@ -242,10 +242,10 @@ iRelease b
         self.assert_failure(MODEL, START +
                             "iMerge -begin; iScan client -chain first 4 -si 1; "
                             "iApply; iMerge -end\n", "iMerge")
-        self.assert_failure(MODEL, START + "iRunLoop 1 -tck\n"
+        self.assert_failure(MODEL, START + "iRunLoop -time 1ns\n"
                             "iScan client -chain first 4 -si 1; iApply\n"
                             "iGetReadData client -chain first\n",
-                            "modeled readback")
+                            "requires absolute period models")
         wide = MODEL.replace("a[3:0]", "a[524288:0]").replace(
             "b[1:0]", "b[524288:0]").replace(
             "ResetValue 4'b0", "ResetValue 0").replace(
@@ -269,6 +269,57 @@ iScan client -chain first 4 -si 6; iApply
 iNote [iGetReadData client -chain first -dec]
 """)
         self.assertEqual(self.notes(output), [b"9"])
+
+    def test_tck_idle_replays_nested_capture_and_update(self):
+        source = scan.IDLE_ROTATING_CLIENT + """Module Chains {
+ ScanInPort si[1:0]; SelectPort sel; CaptureEnPort ce;
+ ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanInterface client {
+  Chain rotating {Port si[0]; Port so[0];}
+  Chain stable {Port si[1]; Port so[1];}
+  Port sel; Port ce; Port se; Port ue; Port ck;
+ }
+ Instance child Of RotatingScan {
+  InputPort si = si[0]; InputPort ck = ck; InputPort sel = 1'b1;
+  InputPort ce = 1'b1; InputPort se = 1'b0; InputPort ue = 1'b1;
+ }
+ ScanRegister control[1:0] {ScanInSource si[1]; CaptureSource control; ResetValue 0;}
+ ScanOutPort so[1:0] {Source control[0], child.so;}
+ DataOutPort observed[3:0] {Source child.q;}
+}"""
+        output = self.replay(source, START + """
+iState child.value 8
+iRead observed 0; iApply
+iRunLoop 1
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
+iRunLoop 2 -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"8", b"1", b"4", b"0b0100", b"3"])
+        self.assertIn(b"iRunLoop 1 -tck\n", output)
+        self.assertIn(b"iRunLoop 2 -tck\n", output)
+
+    def test_tck_idle_preserves_named_raw_history_until_next_scan(self):
+        output = self.replay(MODEL, START + """
+iScan client -chain first 4 -si 9 -so 0
+iScan client -chain second 2 -si 2 -so 0
+iApply
+iRunLoop 3 -tck
+iNote [iGetReadData client -chain first -dec]
+iNote [iGetReadData client -chain second -dec]
+iScan client -chain first 4 -si 6 -so 0
+iScan client -chain second 2 -si 1 -so 0
+iApply
+iNote [iGetReadData client -chain first -dec]
+iNote [iGetReadData client -chain second -dec]
+iNote [iGetMiscompares client -chain first -bin]
+iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"0", b"0", b"9", b"2", b"0b1001", b"3"])
+        self.assertIn(b"iRunLoop 3 -tck\n", output)
 
     def test_scalar_peer_does_not_enable_named_chain_system_clock_history(self):
         source = MODEL.replace("Module Chains {", """Module Chains {

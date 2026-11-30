@@ -496,7 +496,8 @@ The mode returns bitwise miscompares and failure counts during generation.
 It is opt-in and uses modeled data. Absolute and relative system-clock waits
 on clock-independent models preserve the observation history and failure count.
 Reads after a TCK wait reflect the replayed idle clock edges for modeled standalone
-networks with an explicit scalar root client and for reset, bound TAPs.
+networks with an explicit root client, including fixed named chains, and for
+reset, bound TAPs.
 Other clock-driven histories and broader raw topologies remain open.
 See the [runnable readback examples](docs/pattern-generation.md#task152-raw-interface-and-chain-readback).
 

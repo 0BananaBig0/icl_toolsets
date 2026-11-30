@@ -86,8 +86,7 @@ class ModelReadback {
                      [](const auto& node) {
                        return node.scope == 0 && node.scan_interface &&
                               node.scan_interface->kind ==
-                                  ScanInterfaceKind::kClient &&
-                              node.scan_interface->chains.empty();
+                                  ScanInterfaceKind::kClient;
                      }));
     supports_scan_sck_history_ =
         supports_tck_history_ &&
