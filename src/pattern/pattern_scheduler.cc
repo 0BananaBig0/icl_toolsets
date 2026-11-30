@@ -3029,9 +3029,17 @@ class ScanScheduler::Impl {
         std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
     // In definite Run-Test/Idle, low TMS keeps TAP phase and IR data fixed.
     bool find_period = cycles > limit && (!run || run->InRunTestIdle());
-    std::optional<NetworkState> checkpoint;
-    decltype(fill) checkpoint_fill;
-    size_t checkpoint_step = 0, next_checkpoint = 0;
+    struct IdleCheckpoint {
+      NetworkState state;
+      decltype(fill) scan_fill;
+      size_t step;
+    };
+    std::optional<IdleCheckpoint> first_checkpoint, checkpoint;
+    size_t next_checkpoint = 1;
+    const auto matches = [&](const std::optional<IdleCheckpoint>& saved) {
+      return saved && snapshot().SameState(saved->state) &&
+             fill == saved->scan_fill;
+    };
     const auto start = std::chrono::steady_clock::now();
     for (size_t step = 0; cycles != 0; ++step, --cycles) {
       if (step == limit ||
@@ -3067,17 +3075,24 @@ class ScanScheduler::Impl {
       // Every cycle starts/ends at the same idle protocol levels.
       // An identical complete state is a fixed point for all remaining cycles.
       if (snapshot().SameState(previous)) break;
-      if (find_period && checkpoint && snapshot().SameState(*checkpoint) &&
-          fill == checkpoint_fill) {
+      if (!find_period) continue;
+      const IdleCheckpoint* matched = nullptr;
+      if (matches(first_checkpoint)) {
+        matched = &*first_checkpoint;
+      } else if (matches(checkpoint)) {
+        matched = &*checkpoint;
+      }
+      if (matched) {
         // The traversed edges satisfied the reservations, and replay is
         // deterministic from this state. Keep the residual cycles.
-        const size_t period = step - checkpoint_step;
+        const size_t period = step - matched->step;
         cycles = (cycles - 1) % period + 1;
         find_period = false;
-      } else if (find_period && step == next_checkpoint) {
-        checkpoint.emplace(snapshot());
-        checkpoint_fill = fill;
-        checkpoint_step = step;
+      } else if (!first_checkpoint) {
+        // Keep the first completed cycle for periods near the edge limit.
+        first_checkpoint.emplace(IdleCheckpoint{snapshot(), fill, step});
+      } else if (step == next_checkpoint) {
+        checkpoint.emplace(IdleCheckpoint{snapshot(), fill, step});
         next_checkpoint = 2 * step + 1;
       }
     }

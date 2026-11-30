@@ -6917,7 +6917,10 @@ When a long standalone TCK wait repeats a complete modeled state and scan
 fill, the scheduler can skip verified whole periods and replay the remaining
 cycles. This preserves the exact final phase, including at the maximum
 64-bit count. The existing edge, work, and time limits still apply to the
-cycles needed to prove the period and replay the remainder.
+cycles needed to prove the period and replay the remainder. The scheduler
+retains the first completed cycle to detect periods near the edge limit.
+A second checkpoint advances at increasing intervals to detect periods
+entered after a transient.
 
 Bound TAPs can use the same period proof when every controller is in
 Run-Test/Idle at the start of the wait. Low TMS and unchanged reset

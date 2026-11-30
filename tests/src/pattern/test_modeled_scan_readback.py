@@ -135,6 +135,30 @@ iNote [iGetStatus]
         self.assertIn("TCK idle replay resource limit", self.run_tool(icl, pdl, ok=False))
         self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_long_rotation_can_repeat_the_first_checkpoint(self):
+        width = 3072
+        cycles = 18446744073709551615
+        phase = cycles % width
+        source = (IDLE_ROTATION.replace("[3:0]", f"[{width - 1}:0]")
+                  .replace("value[2:0], value[3]",
+                           f"value[{width - 2}:0], value[{width - 1}]")
+                  .replace(f"DataOutPort q[{width - 1}:0] {{Source value;}}",
+                           f"DataOutPort q {{Source value[{phase}];}}")
+                  .replace(f"DataOutPort observed[{width - 1}:0]",
+                           "DataOutPort observed"))
+        commands = """iPDLLevel 1
+iReset; iState child.value 1
+iRunLoop {} -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetStatus]
+"""
+        control = self.replay(source, commands.format(phase))
+        self.assertEqual(self.notes(control), [b"0b1", b"1"])
+        output = self.replay(source, commands.format(cycles))
+        self.assertEqual(output, control.replace(
+            f"iRunLoop {phase} -tck\n".encode(),
+            f"iRunLoop {cycles} -tck\n".encode()))
+
     def test_path_inversions_and_ascending_declarations(self):
         for ascending in (False, True):
             for inverted in (False, True):
