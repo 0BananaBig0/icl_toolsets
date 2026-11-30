@@ -2320,6 +2320,22 @@ class Elaborator {
     }
   }
 
+  bool ConnectVectorTmsOutput(NetlistNode* node) {
+    const auto found = kinds_.find({node->scope, "TMSPort"});
+    if (found == kinds_.end() || found->second.size() != 1) return false;
+    const size_t id = found->second.front();
+    const auto& source = netlist_.nodes[id];
+    if (source.Width() == 1 || source.Width() != node->Width()) return false;
+    auto& bits = node->inputs["Source"];
+    bits.reserve(node->Width());
+    const int64_t step = source.left <= source.right ? 1 : -1;
+    for (size_t offset = 0; offset < source.Width(); ++offset) {
+      const auto index = source.left + step * static_cast<int64_t>(offset);
+      bits.push_back({id, index, 'x', source.active_low != node->active_low});
+    }
+    return true;
+  }
+
   void InferResets() {
     size_t inferred_bits = 0;
     size_t tck_bits = 0;
@@ -2352,6 +2368,7 @@ class Elaborator {
                                    "register reset signal");
         }
         if (node.inputs.count("Source")) continue;
+        if (node.kind == "ToTMSPort" && ConnectVectorTmsOutput(&node)) continue;
         for (const std::string type : {"Reset", "TRST", "TMS"}) {
           const auto input = type + "Port", output = "To" + type + "Port";
           if (node.kind != input && node.kind != output) continue;

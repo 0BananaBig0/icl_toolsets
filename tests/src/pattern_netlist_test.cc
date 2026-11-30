@@ -660,6 +660,18 @@ void TestImpliedToTckBudget() {
   }
 }
 
+void TestImpliedToTmsVectorBoundaries() {
+  pattern::Design mismatch;
+  mismatch.AddIcl("tms_width.icl",
+                  "Module M { TMSPort control[5:4]; ToTMSPort out[2:0]; }");
+  Fails([&] { pattern::Elaborate(mismatch, "M"); }, "ambiguous source of out");
+
+  pattern::Design ambiguous;
+  ambiguous.AddIcl("ambiguous_tms.icl",
+                   "Module M { TMSPort a[1:0]; TMSPort b; ToTMSPort out[1:0]; }");
+  Fails([&] { pattern::Elaborate(ambiguous, "M"); }, "ambiguous source of out");
+}
+
 void TestResetSourceKinds() {
   for (const std::string declaration :
        {"ResetPort source;", "ToResetPort source;", "TRSTPort source;",
@@ -1807,12 +1819,18 @@ void TestInferredControlVectors() {
     Require(pattern::SerializeIcl(restored) == pattern::SerializeIcl(original),
             "inferred scalar-to-vector sources survive flat replay");
     for (bool wide_target : {false, true}) {
-      pattern::Design ambiguous;
-      ambiguous.AddIcl("ambiguous_inference.icl",
-                       "Module M { " + type + "Port source[4:5]; To" + type +
-                           "Port target" + (wide_target ? "[1:0]" : "") +
-                           "; }");
-      Fails([&] { pattern::Elaborate(ambiguous, "M"); }, "ambiguous source");
+      pattern::Design vector;
+      vector.AddIcl("vector_inference.icl",
+                    "Module M { " + type + "Port source[4:5]; To" + type +
+                        "Port target" + (wide_target ? "[1:0]" : "") + "; }");
+      if (type == "TMS" && wide_target) {
+        const auto resolved = pattern::Elaborate(vector, "M");
+        const auto& bits = resolved.NodeAt("target").inputs.at("Source");
+        Require(bits.size() == 2 && bits[0].index == 4 && bits[1].index == 5,
+                "implicit TMS vectors retain declaration order");
+      } else {
+        Fails([&] { pattern::Elaborate(vector, "M"); }, "ambiguous source");
+      }
     }
     for (bool ascending : {false, true}) {
       pattern::Design explicit_design;
@@ -4401,6 +4419,7 @@ int main() {
                           TestLoweredToTckSources,
                           TestImpliedToTckModels,
                           TestImpliedToTckBudget,
+                          TestImpliedToTmsVectorBoundaries,
                           TestResetSourceKinds,
                           TestResetPortPolarity,
                           TestFlatTrstPolarity,

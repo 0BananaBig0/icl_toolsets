@@ -133,6 +133,37 @@ void TestImpliedToTckValues() {
   }
 }
 
+void TestImpliedToTmsVectorValues() {
+  pattern::Design design;
+  design.AddIcl("implied_tms_values.icl", R"(
+Module Child {
+  TMSPort control[0:1];
+  ToTMSPort forwarded[7:6];
+}
+Module M {
+  TMSPort control[5:4];
+  ToTMSPort forwarded[0:1];
+  Instance child Of Child { InputPort control = control; }
+}
+)");
+  const auto original = pattern::Elaborate(design, "M");
+  const auto text = pattern::SerializeIcl(original);
+  pattern::Design flat;
+  flat.AddIcl("flat.icl", text);
+  const auto replay = pattern::Elaborate(flat, "M");
+  Require(pattern::SerializeIcl(replay) == text,
+          "implicit TMS vector sources remain canonical on flat replay");
+  for (const auto* netlist : {&original, &replay}) {
+    pattern::NetworkState state(*netlist);
+    for (const auto* value : {"10", "01", "1x", "x0"}) {
+      state.Drive(netlist->node_ids.at("control"), value);
+      Require(state.Value(netlist->node_ids.at("forwarded")) == value &&
+                  state.Value(netlist->node_ids.at("child.forwarded")) == value,
+              "implicit TMS vectors follow declaration order in both scopes");
+    }
+  }
+}
+
 void TestRegisterEvents() {
   pattern::Design design;
   design.AddIcl("events.icl", R"(
@@ -1753,6 +1784,7 @@ int main() {
   try {
     TestCompleteShift();
     TestImpliedToTckValues();
+    TestImpliedToTmsVectorValues();
     TestEquivalentClockBatch();
     TestIndependentTapPhases();
     TestSimultaneousClientUpdates();
