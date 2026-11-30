@@ -198,6 +198,7 @@ class ModelReadback {
         }
         if (!physical_ && scheduler_ &&
             ((op.command == "iClock" && op.arguments.size() == 1) ||
+             op.command == "iClockOverride" ||
              (op.command == "iRunLoop" && op.arguments.size() == 3 &&
               op.arguments[1] == "-sck"))) {
           try {
@@ -332,6 +333,10 @@ class ModelReadback {
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
     const auto& args = op.arguments;
+    if (op.command == "iClockOverride") {
+      clocks_.Override(op, context_);
+      return;
+    }
     if (op.command == "iClock") {
       clocks_.Check(args.at(0), *scheduler_);
       return;

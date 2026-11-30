@@ -87,6 +87,46 @@ iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
         self.assertIn(b"iClock root\niRunLoop 9 -sck root\n", output)
         self.assertIn(b"iRunLoop 0 -sck root\n", output)
 
+    def test_invariant_clock_override_uses_last_checked_route(self):
+        source = BASE.replace("Module Chains {", """Module Chains {
+ ClockPort first; ClockPort second;
+ ToClockPort slow {Source first; FreqDivider 2;}
+""")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iState value 9; iRead q 0; iApply
+iClock slow; iRunLoop 2 -sck slow
+iClockOverride slow -source second -freqDivider 3
+iRunLoop 2 -sck slow
+iNote [iGetReadData q -dec]; iNote [iGetStatus]
+iClock slow; iRunLoop 2 -sck slow
+iRead q 1; iApply
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
+""")
+        waits = [line for line in output.splitlines() if line.startswith(b"iRunLoop")]
+        self.assertEqual(waits, [b"iRunLoop 4 -sck first", b"iRunLoop 4 -sck first",
+                                 b"iRunLoop 6 -sck second"])
+        notes = [line[6:] for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line]
+        self.assertEqual(notes, [b"9", b"2", b"9", b"0b1000", b"3"])
+
+    def test_invariant_period_override_and_restoration_preserve_history(self):
+        source = BASE.replace("Module Chains {", """Module Chains {
+ ToClockPort osc {Period 11ns;}
+""")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iState value 9; iRead q 0; iApply
+iClock osc; iRunLoop 2 -sck osc
+iClockOverride osc -period 3 ns; iClock osc; iRunLoop 5 -sck osc
+iClockOverride osc; iClock osc; iRunLoop 7 -sck osc
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
+""")
+        for period, count in ((b"3", b"5"), (b"11", b"7")):
+            self.assertIn(b"iClockOverride osc -period " + period + b" ns\n"
+                          b"iClock osc\niRunLoop " + count + b" -sck osc\n", output)
+        notes = [line[6:] for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line]
+        self.assertEqual(notes, [b"9", b"0b1001", b"2"])
+
     def test_system_clock_validation_preserves_output(self):
         source = BASE.replace("Module Chains {", """Module Chains {
  ClockPort first; ClockPort second; DataInPort select;

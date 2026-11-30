@@ -1089,6 +1089,45 @@ Module Top {
     Require(rejected, "system-clock wait observes the changed mux selector");
   }
 }
+void TestModeledClockOverridePreservesCheckedVersion() {
+  pattern::Design design;
+  design.AddIcl("clock.icl", R"(
+Module Top {
+ ClockPort pin;
+ ToClockPort out {Source pin;}
+})");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  const auto readback = pattern::MakeModeledReadback(netlist);
+  const pattern::Operation check{"iClock", {"out"}, "test", {}};
+  const pattern::Operation wait{
+      "iRunLoop", {"18446744073709551615", "-sck", "out"}, "test", {}};
+  std::vector<pattern::Operation> operations{
+      check, {"iClockOverride", {"out", "-freqDivider", "2"}, "test", {}},
+      wait};
+  const auto* updates = readback(operations, false);
+  Require(updates && updates->bits.empty() && updates->failures == 0,
+          "override leaves the old checked route and read history intact");
+  operations.push_back(check);
+  operations.push_back(wait);
+  bool overflow = false;
+  try {
+    readback(operations, false);
+  } catch (const std::runtime_error& error) {
+    overflow = std::string(error.what()).find("cycle count limit exceeded") !=
+               std::string::npos;
+  }
+  Require(overflow, "rechecking a clock uses the overridden divider");
+
+  const auto invalid = pattern::MakeModeledReadback(netlist);
+  bool rejected = false;
+  try {
+    invalid({{"iClockOverride", {"pin", "-period", "3ns"}, "test", {}}}, false);
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("requires a ToClockPort") !=
+               std::string::npos;
+  }
+  Require(rejected, "modeled clock overrides validate the target kind");
+}
 void TestScheduledObservations() {
   pattern::Design design;
   design.AddIcl("frames.icl", R"(
@@ -1508,6 +1547,7 @@ int main() {
     TestReadModel();
     TestModeledReadback();
     TestModeledClockWaitUsesCurrentRoute();
+    TestModeledClockOverridePreservesCheckedVersion();
     TestScheduledObservations();
     TestSerialEventOracle();
     TestFastObserverExceptions();
