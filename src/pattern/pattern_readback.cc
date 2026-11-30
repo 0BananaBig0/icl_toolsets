@@ -79,9 +79,9 @@ class ModelReadback {
       scheduler_ = std::make_unique<ScanScheduler>(netlist_);
     }
     supports_tck_history_ =
-        !physical_ && scheduler_ && !scheduler_->HasOpaqueChild() &&
+        scheduler_ && !scheduler_->HasOpaqueChild() &&
         !observation_netlist_ &&
-        (!netlist_.taps.empty() ||
+        (physical_ || !netlist_.taps.empty() ||
          std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
                      [](const auto& node) {
                        return node.scope == 0 && node.scan_interface &&
@@ -349,7 +349,7 @@ class ModelReadback {
       const auto holds = reservations_.CallbackValues(op, pending_);
       const auto& preserved = holds ? *holds : reservations_.Values();
       if (const auto* count = TckIdleCount(args)) {
-        scheduler_->Idle(PdlCycleCount(context_, *count), preserved);
+        scheduler_->Idle(PdlCycleCount(context_, *count), preserved, physical_);
         clocks_.Invalidate();
       } else if (args.size() == 3 && args[1] == "-sck") {
         clocks_.Wait(args[2], PdlCycleCount(context_, args[0]), *scheduler_,

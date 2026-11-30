@@ -164,6 +164,22 @@ iRead core.r 6; iApply; iNote [iGetReadData core.r -dec]
         self.assertEqual(self.notes(output), [b"9", b"2", b"6"])
         self.assertEqual(output.count(b"iApply"), 4)
 
+    def test_physical_tck_wait_preserves_the_exact_scan_and_readback(self):
+        output = self.replay("""iReset
+iWrite tap.INSTRUCTION 3; iApply
+iWrite core.r 9; iApply
+iRead core.r 0; iApply
+iRunLoop 0
+iRunLoop -tck 3
+iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
+iRead core.r 1; iApply
+iNote [iGetReadData core.r -dec]; iNote [iGetMiscompares core.r -bin]
+iNote [iGetStatus]
+""", physical=True)
+        self.assertEqual(self.notes(output), [b"9", b"2", b"9", b"0b00001000", b"3"])
+        self.assertIn(b"iRunLoop 0 -tck\niRunLoop 3 -tck\n", output)
+        self.assertEqual(output.count(b"iApply"), 4)
+
     def test_default_physical_diagnostics_preserve_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(self.source())
@@ -287,7 +303,7 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(self.source())
         pdl.write_text("iReset; iWrite core.r 9; iApply; iRead core.r 0; iApply; "
-                       "iRunLoop 1 -tck; iGetStatus")
+                       "iRunLoop -time 1ns; iGetStatus")
         output = self.root / "result.pdl"
         output.write_bytes(b"preserve")
         self.assertIn("modeled readback", self.run_tool(icl, pdl, physical=True, ok=False))

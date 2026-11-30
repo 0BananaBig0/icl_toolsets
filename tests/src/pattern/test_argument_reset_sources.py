@@ -193,7 +193,7 @@ Module Network {
         cases = (
             (commands.replace('iWrite core.b.value 3', 'iWrite core.b.value 0b00x1', 1),
              'binary scan loads'),
-            (commands + 'iRunLoop 1 -tck\n', 'unsupported operation in physical PDL'),
+            (commands + 'iRunLoop 1 -sck clock\n', 'unsupported operation in physical PDL'),
             (commands + 'iState core.control 0\n', 'unsupported operation in physical PDL'),
         )
         for source, message in cases:
@@ -203,6 +203,18 @@ Module Network {
                                        '--pdl', 'source.pdl', '--bsdl', 'AccessProbe',
                                        bsdl, '--output', 'out.pdl', ok=False)
                 self.assertIn(message, result.stdout)
+
+    def test_physical_tck_wait_preserves_exact_plain_pdl(self):
+        icl, bsdl, commands = self.physical_fixture()
+        (self.root / 'source.pdl').write_text(
+            commands + 'iRunLoop 18446744073709551615 -tck\n')
+        args = ('--physical_pdl', '--icl', icl,
+                '--bsdl', 'AccessProbe', bsdl)
+        self.run_tool(*args, '--pdl', 'source.pdl', '--output', 'out.pdl')
+        result = (self.root / 'out.pdl').read_text()
+        self.assertIn('iRunLoop 18446744073709551615 -tck\n', result)
+        self.run_tool(*args, '--pdl', 'out.pdl', '--output', 'replay.pdl')
+        self.assertEqual((self.root / 'replay.pdl').read_text(), result)
 
     def test_physical_mode_requires_tap_and_no_end_states(self):
         icl, bsdl, _ = self.physical_fixture()
@@ -216,6 +228,10 @@ Module Network {
         result = self.run_tool('--physical_pdl', '--icl', icl,
                                '--pdl', 'source.pdl', ok=False)
         self.assertIn('exact physical TAP CSU', result.stdout)
+        (self.root / 'source.pdl').write_text('iReset; iRunLoop 1 -tck\n')
+        result = self.run_tool('--physical_pdl', '--icl', icl,
+                               '--pdl', 'source.pdl', ok=False)
+        self.assertIn('physical PDL waits require one bound TAP route', result.stdout)
 
     def test_physical_repeated_reset_retains_unreset_fill(self):
         icl, bsdl, _ = self.physical_fixture()

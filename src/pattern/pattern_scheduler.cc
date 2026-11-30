@@ -2975,9 +2975,16 @@ class ScanScheduler::Impl {
     }
   }
 
-  void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved) {
+  void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
+            bool physical) {
     if (opaque_model_) {
       throw std::runtime_error("timed opaque child execution is unsupported");
+    }
+    if (physical && (netlist_.taps.size() != 1 || roots_.size() != 1)) {
+      throw std::runtime_error("physical PDL waits require one bound TAP route");
+    }
+    if (physical && !end_states_.empty()) {
+      throw std::runtime_error("physical PDL cannot use iApplyEndState");
     }
     if (cycles == 0) return;
     if (tap_ && !tap_ready_) {
@@ -3051,6 +3058,9 @@ class ScanScheduler::Impl {
       // Every cycle starts/ends at the same idle protocol levels.
       // An identical complete state is a fixed point for all remaining cycles.
       if (snapshot().SameState(previous)) break;
+    }
+    if (physical) {
+      for (size_t id : registers_) fill.at(id) = snapshot().Value(id);
     }
     state_.Restore(snapshot());
     execution_ = std::move(run);
@@ -9015,9 +9025,10 @@ void ScanScheduler::Reset(bool synchronous, bool physical) {
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::Idle(uint64_t cycles,
-                         const std::map<size_t, std::string>& preserved) {
+                         const std::map<size_t, std::string>& preserved,
+                         bool physical) {
   impl_->InvalidateRawRoute();
-  impl_->Idle(cycles, preserved);
+  impl_->Idle(cycles, preserved, physical);
 }
 void ScanScheduler::Assume(const std::string& target, const std::string& bits) {
   impl_->InvalidateRawRoute();

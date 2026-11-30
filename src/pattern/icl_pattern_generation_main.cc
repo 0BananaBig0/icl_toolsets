@@ -366,7 +366,8 @@ std::string Generate(
                                            "iRelease", "iGetStatus"};
     for (const auto& op : operations) {
       if (op.callback) continue;
-      if (!allowed.count(op.command)) {
+      if (!allowed.count(op.command) &&
+          !(op.command == "iRunLoop" && pattern::TckIdleCount(op.arguments))) {
         throw std::runtime_error(
             op.origin +
             ": unsupported operation in physical PDL: " + op.command);
@@ -721,7 +722,7 @@ std::string Generate(
           result += Command({"iRunLoop", "-time", args[1]});
         } else if (const auto* count = pattern::TckIdleCount(args)) {
           const auto cycles = pattern::PdlCycleCount(context, *count);
-          scheduler.Idle(cycles, preserved);
+          scheduler.Idle(cycles, preserved, physical);
           clocks.Invalidate();
           result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
         } else if (args.size() == 3 && args[1] == "-sck") {

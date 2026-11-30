@@ -6903,8 +6903,11 @@ client or bound TAP. Positive TAP waits require an explicit `iReset`. A wait
 leaves the previous applied read history intact. The next applied read can
 observe clock-driven changes. Fixed modeled standalone named chains also replay
 TCK cycles and retain separate raw histories per chain. A qualified system
-clock and its override can appear between applied raw scans. Opaque, callback,
-and physical-PDL wait histories remain open.
+clock and its override can appear between applied raw scans. Physical PDL
+accepts literal TCK waits on one bound TAP route and retains exact scan-load
+state across the wait. A positive wait requires reset before the first edge.
+Physical absolute and system-clock waits, opaque waits, and callback wait
+histories remain open.
 
 Task132 preserves an exact validated iRunLoop -time value when the model has
 no register storage, TAPs, opaque interfaces or AccessLink nodes, and no clock/

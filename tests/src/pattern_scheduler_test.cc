@@ -1360,7 +1360,18 @@ void TestRawTapDrScans() {
               "raw DR equals ordinary proof and independent literal endpoints");
     }
   }
-  scheduler.Idle(1);
+  bool held_clock_rejected = false;
+  try {
+    scheduler.Idle(1, {{tap.pins.at("tap_scan_clock"), "0"}}, true);
+  } catch (const std::runtime_error& error) {
+    held_clock_rejected =
+        std::string(error.what()).find("reserved resource") != std::string::npos;
+  }
+  const auto& clock = netlist.nodes.at(tap.pins.at("tap_scan_clock")).name;
+  Require(held_clock_rejected && scheduler.Value("core.r") == "10010110" &&
+              scheduler.Value(clock) == "0",
+          "failed physical idle cannot change held clock or scan state");
+  scheduler.Idle(1, {}, true);
   cycle('0');
   Require(scheduler.Value("core.r") == "10010110" &&
               literal.Value("core.r") == "10010110",
