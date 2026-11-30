@@ -47,6 +47,21 @@ iRead q 6; iApply; iNote [iGetReadData q -hex]; iNote [iGetStatus]
         self.assertIn(b"iNote 0x6", output)
         self.assertEqual(output.count(b"iNote 2\n"), 2)
 
+    def test_fixed_route_observes_a_wide_active_data_register(self):
+        source = BASE.replace("[3:0]", "[1023:0]")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iWrite value 1; iApply
+iRead q[0] 0; iApply
+iRunLoop -time 1.25us
+iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
+""")
+        writes = [line for line in output.splitlines() if line.startswith(b"iWrite ")]
+        self.assertEqual(writes, [b"iWrite data 0b" + b"0" * 1023 + b"1",
+                                  b"iWrite enable 0b1"])
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b"iRead ")],
+                         [b"iRead {q[0]} 0b0"])
+        self.assertTrue(output.endswith(b"iRunLoop -time 1.25us\niNote 0b1\niNote 1\n"))
+
     def test_invariant_absolute_wait_keeps_actual_history(self):
         source = BASE.replace("Module Chains {",
                               "Module Chains { ClockPort clk; TCKPort unused;")

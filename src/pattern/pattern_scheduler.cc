@@ -4571,7 +4571,7 @@ class ScanScheduler::Impl {
       }
     }
     const DataReadRoutes* routes = nullptr;
-    bool fixed_primary_choices = true;
+    bool fixed_read_routes = true;
     std::map<size_t, std::set<size_t>> pending_reads;
     if (!reads.empty()) {
       if (!data_read_routes_) {
@@ -4584,8 +4584,8 @@ class ScanScheduler::Impl {
             throw std::runtime_error("unobservable data read target " +
                                      netlist_.nodes[id].name);
           }
-          fixed_primary_choices = fixed_primary_choices &&
-                                  routes->routes.at({id, index}).size() == 1;
+          fixed_read_routes =
+              fixed_read_routes && routes->routes.at({id, index}).size() == 1;
           if (netlist_.nodes[id].kind == "DataRegister") {
             pending_reads[id].insert(id);
           } else {
@@ -4612,6 +4612,7 @@ class ScanScheduler::Impl {
     };
     std::vector<size_t> pins;
     size_t total_bits = 0;
+    bool fixed_primary_choices = fixed_read_routes;
     for (const auto& [name, id] : netlist_.node_ids) {
       if (!PrimaryInput(netlist_.nodes[id])) continue;
       pins.push_back(id);
@@ -4633,9 +4634,12 @@ class ScanScheduler::Impl {
     const auto started = std::chrono::steady_clock::now();
     const size_t limit =
         data_plan.order.empty() && !data_reset_dependencies_ ? 1 : kMaxSteps;
-    const bool try_read_only = !data_plan.feedback_reset_targets.empty() &&
-                               goals.empty() && !reads.empty() &&
-                               !NeedsEndState(end_goals);
+    // A feasible observation with no pin drives already minimizes the event
+    // and data-deviation costs. Fixed routes preserve the read choice.
+    const bool try_read_only =
+        goals.empty() && !reads.empty() && !NeedsEndState(end_goals) &&
+        ((fixed_read_routes && !data_plan.order.empty()) ||
+         !data_plan.feedback_reset_targets.empty());
     for (size_t attempt = try_read_only ? 0 : 1; attempt <= limit; ++attempt) {
       const size_t horizon = std::max(size_t{1}, attempt);
       const bool read_only = attempt == 0;
