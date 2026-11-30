@@ -93,6 +93,8 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
         for commands, diagnostic in (
                 ("iTake child.value; iState child.value 8; iRunLoop 1",
                  "changed reserved resource child.value"),
+                ("iTake child.value; iState child.value 8; iRunLoop 18446744073709551615",
+                 "changed reserved resource child.value"),
                 ("iRunLoop 0bX -tck", "cycle count must be known"),
                 ("iRunLoop 18446744073709551616", "truncates significant bits"),
                 ("iClock sck; iRunLoop 1 -sck sck", "system-clock root has unsupported fanout"),
@@ -104,6 +106,34 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
                 output.write_bytes(b"preserve")
                 self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
                 self.assertEqual(output.read_bytes(), b"preserve")
+
+    def test_long_periodic_tck_waits_replay_the_exact_final_phase(self):
+        output = self.replay(IDLE_ROTATION, """iPDLLevel 1
+iReset; iState child.value 8
+iRead observed 0; iApply
+iRunLoop 18446744073709551615 -tck
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
+iRunLoop 18446744073709551614 -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"8", b"4", b"1", b"0b0001", b"3"])
+        self.assertIn(b"iRunLoop 18446744073709551615 -tck\n", output)
+        self.assertIn(b"iRunLoop 18446744073709551614 -tck\n", output)
+
+    def test_unproven_tck_period_preserves_existing_output(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(IDLE_ROTATION.replace("[3:0]", "[4096:0]").replace(
+            "value[2:0], value[3]", "value[4095:0], value[4096]"))
+        pdl.write_text("iPDLLevel 1; iReset; iState child.value 1; "
+                       "iRunLoop 18446744073709551615 -tck; "
+                       "iRead observed[0] 0; iApply; iGetReadData observed[0]")
+        output = self.root / "result.pdl"
+        output.write_bytes(b"preserve")
+        self.assertIn("TCK idle replay resource limit", self.run_tool(icl, pdl, ok=False))
+        self.assertEqual(output.read_bytes(), b"preserve")
 
     def test_path_inversions_and_ascending_declarations(self):
         for ascending in (False, True):

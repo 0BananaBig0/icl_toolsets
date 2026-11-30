@@ -6909,6 +6909,12 @@ state across the wait. A positive wait requires reset before the first edge.
 Physical absolute and system-clock waits, opaque waits, and callback wait
 histories remain open.
 
+When a long standalone TCK wait repeats a complete modeled state and scan
+fill, the scheduler can skip verified whole periods and replay the remaining
+cycles. This preserves the exact final phase, including at the maximum
+64-bit count. The existing edge, work, and time limits still apply to the
+cycles needed to prove the period and replay the remainder.
+
 Task132 preserves an exact validated iRunLoop -time value when the model has
 no register storage, TAPs, opaque interfaces or AccessLink nodes, and no clock/
 TCK source feeding unsupported data/control or test-clock output logic.

@@ -129,14 +129,17 @@ class ClientScanControls(unittest.TestCase):
         inverted = ('Module ClockForward { ClockPort incoming; ToTCKPort out { Source ~incoming; } } '
                     + inverted)
         inverted = inverted.replace('InputPort ck = ck;', 'InputPort ck = clock_forward.out;')
+        wide = (self.idle_network().replace('[3:0]', '[4096:0]')
+                .replace("ResetValue 4'b0", 'ResetValue 0')
+                .replace('value[2:0], value[3]', 'value[4095:0], value[4096]'))
         cases = (
             (self.idle_network(),
              'iReset; iTake child.value; iState child.value 8; iRunLoop 1;',
              'reserved'),
             (inverted,
              'iReset; iState child.value 8; iRunLoop 1;', 'inverted'),
-            (self.idle_network(),
-             'iReset; iState child.value 8; iRunLoop 18446744073709551615;',
+            (wide,
+             'iReset; iState child.value 1; iRunLoop 18446744073709551615;',
              'resource limit'),
         )
         for source, body, message in cases:

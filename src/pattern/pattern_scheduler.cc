@@ -3023,6 +3023,10 @@ class ScanScheduler::Impl {
     const size_t limit = std::min<size_t>(
         4096,
         std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
+    bool find_period = !run && cycles > limit;
+    std::optional<NetworkState> checkpoint;
+    decltype(fill) checkpoint_fill;
+    size_t checkpoint_step = 0, next_checkpoint = 0;
     const auto start = std::chrono::steady_clock::now();
     for (size_t step = 0; cycles != 0; ++step, --cycles) {
       if (step == limit ||
@@ -3058,6 +3062,19 @@ class ScanScheduler::Impl {
       // Every cycle starts/ends at the same idle protocol levels.
       // An identical complete state is a fixed point for all remaining cycles.
       if (snapshot().SameState(previous)) break;
+      if (find_period && checkpoint && snapshot().SameState(*checkpoint) &&
+          fill == checkpoint_fill) {
+        // The traversed edges satisfied the reservations, and stand-alone
+        // replay is deterministic from this state. Keep the residual cycles.
+        const size_t period = step - checkpoint_step;
+        cycles = (cycles - 1) % period + 1;
+        find_period = false;
+      } else if (find_period && step == next_checkpoint) {
+        checkpoint.emplace(snapshot());
+        checkpoint_fill = fill;
+        checkpoint_step = step;
+        next_checkpoint = 2 * step + 1;
+      }
     }
     if (physical) {
       for (size_t id : registers_) fill.at(id) = snapshot().Value(id);

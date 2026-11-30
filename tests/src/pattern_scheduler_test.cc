@@ -7079,15 +7079,12 @@ void TestStandaloneIdle() {
   scheduler.Idle(2);
   Require(scheduler.Value("core.r") == "100",
           "changing idle state is not skipped");
-  rejected = false;
-  try {
-    scheduler.Idle(std::numeric_limits<uint64_t>::max());
-  } catch (const std::exception& error) {
-    rejected =
-        std::string(error.what()).find("resource limit") != std::string::npos;
-  }
-  Require(rejected && scheduler.Value("core.r") == "100",
-          "nonconverging standalone idle rolls back");
+  scheduler.Idle(std::numeric_limits<uint64_t>::max() - 1);
+  Require(scheduler.Value("core.r") == "010",
+          "period-three idle preserves the two-cycle residual");
+  scheduler.Idle(std::numeric_limits<uint64_t>::max() - 2);
+  Require(scheduler.Value("core.r") == "100",
+          "a later periodic idle starts at the committed phase");
   scheduler.Assume("sel", "0");
   scheduler.Idle(2);
   Require(scheduler.Value("core.r") == "100",
