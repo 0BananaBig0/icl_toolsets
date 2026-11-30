@@ -270,8 +270,9 @@ iNote [iGetReadData client -chain first -dec]
 """)
         self.assertEqual(self.notes(output), [b"9"])
 
-    def test_tck_idle_replays_nested_capture_and_update(self):
+    def test_independent_sck_and_tck_replay_nested_capture_and_update(self):
         source = scan.IDLE_ROTATING_CLIENT + """Module Chains {
+ ClockPort root; ToClockPort slow {Source root; FreqDivider 3;}
  ScanInPort si[1:0]; SelectPort sel; CaptureEnPort ce;
  ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
  ScanInterface client {
@@ -290,6 +291,8 @@ iNote [iGetReadData client -chain first -dec]
         output = self.replay(source, START + """
 iState child.value 8
 iRead observed 0; iApply
+iClock slow; iRunLoop 7 -sck slow
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
 iRunLoop 1
 iNote [iGetReadData observed -dec]
 iRead observed 0; iApply; iNote [iGetReadData observed -dec]
@@ -298,16 +301,21 @@ iRead observed 0; iApply
 iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
 iNote [iGetStatus]
 """)
-        self.assertEqual(self.notes(output), [b"8", b"1", b"4", b"0b0100", b"3"])
+        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"4", b"0b0100", b"4"])
+        self.assertIn(b"iClock root\niRunLoop 21 -sck root\n", output)
         self.assertIn(b"iRunLoop 1 -tck\n", output)
         self.assertIn(b"iRunLoop 2 -tck\n", output)
 
-    def test_tck_idle_preserves_named_raw_history_until_next_scan(self):
-        output = self.replay(MODEL, START + """
+    def test_idle_waits_preserve_named_raw_history_until_next_scan(self):
+        source = MODEL.replace("Module Chains {", """Module Chains {
+  ClockPort sck; ToClockPort slow {Source sck; FreqDivider 2;}
+""")
+        output = self.replay(source, START + """
 iScan client -chain first 4 -si 9 -so 0
 iScan client -chain second 2 -si 2 -so 0
 iApply
 iRunLoop 3 -tck
+iClockOverride slow -freqDivider 3; iClock slow; iRunLoop 4 -sck slow
 iNote [iGetReadData client -chain first -dec]
 iNote [iGetReadData client -chain second -dec]
 iScan client -chain first 4 -si 6 -so 0
@@ -320,8 +328,9 @@ iNote [iGetStatus]
 """)
         self.assertEqual(self.notes(output), [b"0", b"0", b"9", b"2", b"0b1001", b"3"])
         self.assertIn(b"iRunLoop 3 -tck\n", output)
+        self.assertIn(b"iClock sck\niRunLoop 12 -sck sck\n", output)
 
-    def test_scalar_peer_does_not_enable_named_chain_system_clock_history(self):
+    def test_system_clock_wait_on_named_chain_with_scalar_peer(self):
         source = MODEL.replace("Module Chains {", """Module Chains {
   ClockPort sck;
   ScanInPort si2; ScanRegister r {ScanInSource si2; CaptureSource r; ResetValue 0;}
@@ -329,10 +338,27 @@ iNote [iGetStatus]
   SelectPort sel2; CaptureEnPort ce2; ShiftEnPort se2; UpdateEnPort ue2; TCKPort ck2;
   ScanInterface peer {Port si2; Port so2; Port sel2; Port ce2; Port se2; Port ue2; Port ck2;}
 """)
-        self.assert_failure(source, START + """
+        output = self.replay(source, START + """
 iClock sck; iRunLoop 7 -sck sck
 iState b 2; iRead b 0; iApply; iNote [iGetReadData b -dec]
-""", "does not support iClock histories")
+""")
+        self.assertEqual(self.notes(output), [b"2"])
+        self.assertIn(b"iRunLoop 7 -sck sck\n", output)
+
+    def test_named_system_clock_wait_rejects_scan_control_fanout(self):
+        source = MODEL.replace("Module Chains {", """Module Chains {
+ ClockPort sck; ToTCKPort forwarded {Source sck;}
+""")
+        self.assert_failure(source, START + """
+iClock sck; iRunLoop 7 -sck sck
+iScan client -chain first 4 -si 1; iApply
+iGetReadData client -chain first
+""", "system-clock root has unsupported fanout")
+        safe = MODEL.replace("Module Chains {", "Module Chains { ClockPort sck;")
+        self.assert_failure(safe, START + """
+iClock sck; iScan client -chain first 4 -si 1
+iRunLoop 7 -sck sck; iApply
+""", "iRunLoop has unapplied operations")
 
     def test_common_select_bits_and_unused_vector_state(self):
         variants = (
