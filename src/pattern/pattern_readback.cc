@@ -80,13 +80,15 @@ class ModelReadback {
     }
     supports_tck_history_ =
         !physical_ && scheduler_ && !scheduler_->HasOpaqueChild() &&
-        !observation_netlist_ && netlist_.taps.empty() &&
-        std::any_of(
-            netlist_.nodes.begin(), netlist_.nodes.end(), [](const auto& node) {
-              return node.scope == 0 && node.scan_interface &&
-                     node.scan_interface->kind == ScanInterfaceKind::kClient &&
-                     node.scan_interface->chains.empty();
-            });
+        !observation_netlist_ &&
+        (!netlist_.taps.empty() ||
+         std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
+                     [](const auto& node) {
+                       return node.scope == 0 && node.scan_interface &&
+                              node.scan_interface->kind ==
+                                  ScanInterfaceKind::kClient &&
+                              node.scan_interface->chains.empty();
+                     }));
     if (!physical && CanUsePrimaryCallbackReadback(netlist)) {
       planning_ = std::make_unique<ScanScheduler>(netlist);
     }

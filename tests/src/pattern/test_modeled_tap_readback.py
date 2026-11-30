@@ -5,6 +5,7 @@ import unittest
 
 import test_simultaneous_scan_chains as cli
 import test_modeled_readback as history
+from test_modeled_scan_readback import IDLE_ROTATING_CLIENT
 import test_multiple_tap_scheduling as multiple
 
 FIXTURE = cli.ROOT / "tests/cases/ours/pattern_generation/access_link"
@@ -33,6 +34,20 @@ class ModeledTapReadback(unittest.TestCase):
             "ScanRegister r[7:0] { ScanInSource si; }",
             "ScanRegister r[7:0] {ScanInSource si; CaptureSource r; ResetValue 0;} "
             "Alias inverted[7:0] = ~r;")
+
+    def rotating_source(self):
+        return IDLE_ROTATING_CLIENT + """Module AccessTop {
+  Instance child Of RotatingScan {
+    InputPort sel = 1'b1; InputPort ce = 1'b1;
+    InputPort se = 1'b0; InputPort ue = 1'b1;
+  }
+  DataOutPort observed[3:0] { Source child.q; }
+  AccessLink tap Of STD_1149_1_2001 {
+    BSDLEntity AccessProbe;
+    IJTAG_ON { ScanInterface { child.client; } }
+    IJTAG_OFF { ScanInterface { child.client; } }
+  }
+}"""
 
     def replay(self, body, source=None, top="AccessTop", bsdl=None, physical=False):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
@@ -130,11 +145,13 @@ iRead core.value 6; iApply; iNote [iGetReadData core.value -dec]
             with self.subTest(shared_tms=shared_tms):
                 output = self.replay("""iReset
 iWrite c0.value 9; iWrite c1.value 66; iApply -together
+iRunLoop 3 -tck
 iRead c0.value 0; iRead c1.value 0; iApply -together
 iNote [iGetReadData c0.value -dec]; iNote [iGetReadData c1.value -dec]
 iNote [iGetStatus]
 """, source, top="MultiTapTop", bsdl=[("Probe0", bsdl), ("Probe1", bsdl)])
                 self.assertEqual(self.notes(output), [b"9", b"66", b"4"])
+                self.assertIn(b"iRunLoop 3 -tck\n", output)
 
     def test_physical_exact_csu_accepts_counted_mismatch(self):
         output = self.replay("""iReset
@@ -228,14 +245,47 @@ if {$calls != 1} {error {value evaluated twice}}
             self.assertIn("synthetic TAP data registers", error)
             self.assertEqual(output.read_bytes(), b"preserve")
 
-    def test_unsupported_history_preserves_existing_output(self):
+    def test_tck_idle_changes_bound_tap_state_without_replacing_history(self):
+        source = self.rotating_source()
+        output = self.replay("""iReset; iState child.value 8
+iRead observed 0; iApply
+iRunLoop 0
+iNote [iGetReadData observed -dec]
+iRunLoop -tck 1
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iRunLoop 2 -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetStatus]
+""", source)
+        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"0b0001", b"4", b"3"])
+        for count in range(3):
+            self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
+
+    def test_tck_idle_requires_reset_and_preserves_held_state(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.rotating_source())
+        output = self.root / "result.pdl"
+        for commands, diagnostic in (
+                ("iRunLoop 1", "TCK idle replay requires explicit iReset"),
+                ("iReset; iTake child.value; iState child.value 8; iRunLoop 1",
+                 "changed reserved resource child.value")):
+            with self.subTest(commands=commands):
+                pdl.write_text("iPDLLevel 1; " + commands +
+                               "; iRead observed 0; iApply; iGetReadData observed")
+                output.write_bytes(b"preserve")
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
+
+    def test_physical_wait_history_preserves_existing_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(self.source())
         pdl.write_text("iReset; iWrite core.r 9; iApply; iRead core.r 0; iApply; "
                        "iRunLoop 1 -tck; iGetStatus")
         output = self.root / "result.pdl"
         output.write_bytes(b"preserve")
-        self.assertIn("modeled readback", self.run_tool(icl, pdl, ok=False))
+        self.assertIn("modeled readback", self.run_tool(icl, pdl, physical=True, ok=False))
         self.assertEqual(output.read_bytes(), b"preserve")
 
 

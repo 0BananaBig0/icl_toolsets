@@ -469,7 +469,7 @@ atomic failures and source/flat/generated-PDL replay.
 | `iMerge` | Flatten nested blocks; order direct notes first; batch compatible register and connected/computed data/control-port accesses, including slices/aliases/X masks, using disjoint dependency ownership and serial fallback. |
 | `iTake`, `iRelease` | ScanRegisters, DataRegisters, DataInPort/DataOutPort, AddressPort/ReadEnPort/WriteEnPort, their indexed/alias resources and instance members; bit-level protection after applied writes or `iState`, inherited ownership and scoped release. All declared port kinds support membership; Tessent default-instance and persistent takes are supported within the input stream. Assignment/frequency and broader pattern-set lifecycle remain unsupported. |
 | System-clock commands | iClock/iClockOverride and relative waits work on qualified clock-only routes. Invariant absolute waits preserve literal time on storage-free models and callback-free DataRegisters without a modeled test clock. General stateful time and clock events remain pending. |
-| Observation getters | Explicit history and known-zero status remain available by default. --model_readback supplies actual PIO and serial-register observations, bitwise miscompares and failure counts, including bound TAPs and exact physical-PDL replay. Invariant absolute waits preserve modeled histories and counts. Standalone TCK waits with an explicit scalar root client update modeled state for later reads. Broader raw, clock-driven timed and live-device observations remain open. See [the example and limits](#task151-modeled-bound-tap-observations). |
+| Observation getters | Explicit history and known-zero status remain available by default. --model_readback supplies actual PIO and serial-register observations, bitwise miscompares and failure counts, including bound TAPs and exact physical-PDL replay. Invariant absolute waits preserve modeled histories and counts. TCK waits update modeled state for later reads on explicit scalar root clients and reset, bound TAPs. Broader raw, clock-driven timed and live-device observations remain open. See [the example and limits](#task151-modeled-bound-tap-observations). |
 
 This table describes generator execution. The formatter and LSP have separate,
 broader syntax support and never execute PDL.
@@ -6892,10 +6892,11 @@ In `--model_readback` mode, an invariant absolute wait preserves actual
 modeled observations, miscompare masks, and accumulated failure counts.
 The readback path applies the same topology and reservation checks as
 generation. TCK cycle waits also replay idle edges on modeled standalone
-networks with an explicit scalar root ScanInterface. A wait leaves the previous
-applied read history intact. The next applied read can observe clock-driven
-changes. TAP, named-chain, opaque, callback and physical-PDL wait histories
-remain open.
+networks with an explicit scalar root `ScanInterface` and on bound TAPs with
+common idle phases. Positive TAP waits require an explicit `iReset`. A wait
+leaves the previous applied read history intact. The next applied read can
+observe clock-driven changes. Named-chain, opaque, callback and physical-PDL
+wait histories remain open.
 
 Task132 preserves an exact validated iRunLoop -time value when the model has
 no register storage, TAPs, opaque interfaces or AccessLink nodes, and no clock/

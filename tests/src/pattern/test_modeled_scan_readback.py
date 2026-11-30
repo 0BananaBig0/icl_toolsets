@@ -15,7 +15,7 @@ BASE = """Module Chains {
 IDLE_PORTS = """ScanInPort si; SelectPort sel; CaptureEnPort ce;
  ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
  ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}"""
-IDLE_ROTATION = f"""Module RotatingScan {{
+IDLE_ROTATING_CLIENT = f"""Module RotatingScan {{
  {IDLE_PORTS}
  ScanRegister value[3:0] {{
   ScanInSource si; CaptureSource value[2:0], value[3]; ResetValue 0;
@@ -23,7 +23,8 @@ IDLE_ROTATION = f"""Module RotatingScan {{
  ScanOutPort so {{Source value[0];}}
  DataOutPort q[3:0] {{Source value;}}
 }}
-Module Chains {{
+"""
+IDLE_ROTATION = IDLE_ROTATING_CLIENT + f"""Module Chains {{
  {IDLE_PORTS}
  Instance child Of RotatingScan {{
   InputPort si = si; InputPort ck = ck; InputPort sel = 1'b1;
