@@ -48,7 +48,8 @@ iRead q 6; iApply; iNote [iGetReadData q -hex]; iNote [iGetStatus]
         self.assertEqual(output.count(b"iNote 2\n"), 2)
 
     def test_invariant_absolute_wait_keeps_actual_history(self):
-        source = BASE.replace("Module Chains {", "Module Chains { ClockPort clk;")
+        source = BASE.replace("Module Chains {",
+                              "Module Chains { ClockPort clk; TCKPort unused;")
         output = self.replay(source, """iPDLLevel 1
 iReset; iWrite data 9; iWrite enable 1; iApply
 iRead q 0; iApply
@@ -377,8 +378,9 @@ iNote [iGetStatus]
                  "cannot justify"),
                 (BASE, "iReset; iRunLoop 1 -tck; " + read, True,
                  "does not support iRunLoop"),
-                (BASE.replace("Module Chains {", "Module Chains { TCKPort ck;"),
-                 "iRunLoop -time 10ns; " + read, True, "absolute period models"),
+                (BASE.replace("Module Chains {", "Module Chains { TCKPort ck; "
+                              "ToTCKPort forwarded { Source ck; }"),
+                 "iRunLoop -time 10ns; " + read, True, "unsupported clock fanout"),
                 (callbacks.MODEL, "iRead first.observed 0; iApply", True,
                  "undefined iProc for callback"),
                 (callbacks.MODEL, "iWrite first.value 1; iApply", True,

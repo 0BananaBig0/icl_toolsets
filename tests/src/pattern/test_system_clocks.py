@@ -116,7 +116,7 @@ class SystemClocks(unittest.TestCase):
 
     def test_absolute_wait_preserves_primary_data_register(self):
         source = """Module Top {
-          ClockPort clk;
+          ClockPort clk; TCKPort unused;
           DataInPort data[3:0]; DataInPort enable;
           DataRegister value[3:0] {
             WriteDataSource data; WriteEnSource enable; ResetValue 4'b0;
@@ -131,13 +131,17 @@ class SystemClocks(unittest.TestCase):
         self.assertIn('iRunLoop -time 1.25us\niRead observed 0b1010', result)
         self.assertIn('iRunLoop -time 0ns\niRead observed 0b0011', result)
 
-    def test_absolute_wait_rejects_data_register_with_test_clock(self):
-        source = """Module Top {
-          TCKPort tck;
-          DataInPort data;
-          DataRegister value { WriteDataSource data; }
-        }"""
-        self.rejected(source, 'iRunLoop -time 10ns\n', 'absolute period models')
+    def test_absolute_wait_rejects_data_register_with_forwarded_test_clock(self):
+        for port, diagnostic in (('ToTCKPort', 'unsupported clock fanout'),
+                                 ('ToClockPort', 'unsupported test-clock forwarding')):
+            with self.subTest(port=port):
+                source = f"""Module Top {{
+                  TCKPort tck;
+                  {port} forwarded {{ Source tck; }}
+                  DataInPort data;
+                  DataRegister value {{ WriteDataSource data; }}
+                }}"""
+                self.rejected(source, 'iRunLoop -time 10ns\n', diagnostic)
 
     def test_absolute_wait_rejects_callback_storage(self):
         for callback in ('ReadCallBack Top helper <R>;',

@@ -632,30 +632,37 @@ void SystemClocks::CheckTimeWait(
     const std::map<size_t, std::string>& preserved) {
   if (!time_ready_) {
     bool has_data_register = false;
-    bool has_test_clock = false;
     bool unsupported = !netlist_.taps.empty();
     for (const auto& node : netlist_.nodes) {
       if (node.model == ModelKind::kRegister) {
-        has_data_register = true;
+        has_data_register |= node.kind == "DataRegister";
         unsupported |= node.kind != "DataRegister" || node.read_callback ||
                        node.write_callback;
       }
       unsupported |= node.model == ModelKind::kInterface ||
                      node.model == ModelKind::kAccessLink;
-      has_test_clock |= node.kind == "TCKPort" || node.kind == "ToTCKPort";
     }
-    // Scan update events are a separate input to DataRegister storage.
-    if (unsupported || (has_data_register && has_test_clock)) {
+    if (unsupported) {
       throw std::runtime_error(
           "iRunLoop -time requires absolute period models and clock-event "
           "support for stateful or opaque hardware");
     }
+    // DataRegister updates through the scan path require a ScanRegister event.
     BuildSafety();
     for (const auto& bit : unsafe_) {
       const auto& node = netlist_.nodes.at(bit.first);
       if (ClockPort(node) || node.kind == "TCKPort") {
         throw std::runtime_error(
             "absolute-time wait has unsupported clock fanout: " + Name(bit));
+      }
+    }
+    if (has_data_register) {
+      for (const auto& [bit, outputs] : fanout_) {
+        if (netlist_.nodes.at(bit.first).kind == "TCKPort") {
+          throw std::runtime_error(
+              "absolute-time wait has unsupported test-clock forwarding: " +
+              Name(bit));
+        }
       }
     }
     for (const auto& node : netlist_.nodes) {
