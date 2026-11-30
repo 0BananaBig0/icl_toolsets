@@ -246,11 +246,14 @@ if {$calls != 1} {error {value evaluated twice}}
             self.assertEqual(output.read_bytes(), b"preserve")
 
     def test_tck_idle_changes_bound_tap_state_without_replacing_history(self):
-        source = self.rotating_source()
+        source = self.rotating_source().replace("Module AccessTop {",
+                                                "Module AccessTop { ClockPort sck;")
         output = self.replay("""iReset; iState child.value 8
 iRead observed 0; iApply
 iRunLoop 0
 iNote [iGetReadData observed -dec]
+iClock sck; iRunLoop 7 -sck sck
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
 iRunLoop -tck 1
 iNote [iGetReadData observed -dec]
 iRead observed 0; iApply
@@ -259,7 +262,9 @@ iRunLoop 2 -tck
 iRead observed 0; iApply
 iNote [iGetReadData observed -dec]; iNote [iGetStatus]
 """, source)
-        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"0b0001", b"4", b"3"])
+        self.assertEqual(self.notes(output),
+                         [b"8", b"8", b"8", b"1", b"0b0001", b"4", b"4"])
+        self.assertIn(b"iClock sck\niRunLoop 7 -sck sck\n", output)
         for count in range(3):
             self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
 

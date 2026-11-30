@@ -62,11 +62,14 @@ iRead r 0; iApply; iNote [iGetReadData r -dec]; iNote [iGetStatus]
         self.assertEqual(self.notes(output), [b"9", b"6", b"4"])
 
     def test_tck_idle_changes_actual_storage_without_replacing_history(self):
-        output = self.replay(IDLE_ROTATION, """iPDLLevel 1
+        source = IDLE_ROTATION.replace("Module Chains {", "Module Chains { ClockPort sck;")
+        output = self.replay(source, """iPDLLevel 1
 iReset; iState child.value 8
 iRead observed 0; iApply
 iRunLoop 0
 iNote [iGetReadData observed -dec]
+iClock sck; iRunLoop 7 -sck sck
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
 iRunLoop -tck 0b1
 iNote [iGetReadData observed -dec]
 iRead observed 0; iApply
@@ -75,21 +78,25 @@ iRunLoop 0x2 -tck
 iRead observed 0; iApply
 iNote [iGetReadData observed -dec]; iNote [iGetStatus]
 """)
-        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"0b0001", b"4", b"3"])
+        self.assertEqual(self.notes(output),
+                         [b"8", b"8", b"8", b"1", b"0b0001", b"4", b"4"])
+        self.assertIn(b"iClock sck\niRunLoop 7 -sck sck\n", output)
         for count in range(3):
             self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
 
     def test_tck_idle_errors_preserve_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
-        icl.write_text(IDLE_ROTATION.replace("Module Chains {",
-                                             "Module Chains { ClockPort sck;"))
+        icl.write_text(IDLE_ROTATION.replace("Module Chains {", """Module Chains {
+ ClockPort sck; ToTCKPort forwarded {Source sck;}
+"""))
         output = self.root / "result.pdl"
         for commands, diagnostic in (
                 ("iTake child.value; iState child.value 8; iRunLoop 1",
                  "changed reserved resource child.value"),
                 ("iRunLoop 0bX -tck", "cycle count must be known"),
                 ("iRunLoop 18446744073709551616", "truncates significant bits"),
-                ("iClock sck; iRunLoop 1 -sck sck", "does not support iClock histories"),
+                ("iClock sck; iRunLoop 1 -sck sck", "system-clock root has unsupported fanout"),
+                ("iRunLoop -time 1ns", "requires absolute period models"),
                 ("iRead observed 0; iRunLoop 1", "unapplied operations")):
             with self.subTest(commands=commands):
                 pdl.write_text("iPDLLevel 1; iReset; " + commands +

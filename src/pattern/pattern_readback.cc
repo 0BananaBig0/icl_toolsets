@@ -89,6 +89,13 @@ class ModelReadback {
                                   ScanInterfaceKind::kClient &&
                               node.scan_interface->chains.empty();
                      }));
+    supports_scan_sck_history_ =
+        supports_tck_history_ &&
+        std::none_of(netlist_.nodes.begin(), netlist_.nodes.end(),
+                     [](const auto& node) {
+                       return node.scan_interface &&
+                              !node.scan_interface->chains.empty();
+                     });
     if (!physical && CanUsePrimaryCallbackReadback(netlist)) {
       planning_ = std::make_unique<ScanScheduler>(netlist);
     }
@@ -201,8 +208,10 @@ class ModelReadback {
              op.command == "iClockOverride" ||
              (op.command == "iRunLoop" && op.arguments.size() == 3 &&
               op.arguments[1] == "-sck"))) {
+          // Qualified scan models use route-level SCK fanout validation in
+          // SystemClocks, with TCK edges replayed by separate TCK waits.
           try {
-            clocks_.CheckTimeWait();
+            if (!supports_scan_sck_history_) clocks_.CheckTimeWait();
           } catch (const std::runtime_error& error) {
             throw std::runtime_error(
                 op.origin + ": modeled readback does not support " +
@@ -574,6 +583,7 @@ class ModelReadback {
   QueuedAccesses pending_;
   size_t cursor_ = 0;
   bool supports_tck_history_ = false;
+  bool supports_scan_sck_history_ = false;
   std::optional<uint64_t> failures_{0};
   ReadbackUpdates updates_;
   bool modeled_children_ = false;

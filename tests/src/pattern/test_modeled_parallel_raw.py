@@ -270,6 +270,19 @@ iNote [iGetReadData client -chain first -dec]
 """)
         self.assertEqual(self.notes(output), [b"9"])
 
+    def test_scalar_peer_does_not_enable_named_chain_system_clock_history(self):
+        source = MODEL.replace("Module Chains {", """Module Chains {
+  ClockPort sck;
+  ScanInPort si2; ScanRegister r {ScanInSource si2; CaptureSource r; ResetValue 0;}
+  ScanOutPort so2 {Source r;}
+  SelectPort sel2; CaptureEnPort ce2; ShiftEnPort se2; UpdateEnPort ue2; TCKPort ck2;
+  ScanInterface peer {Port si2; Port so2; Port sel2; Port ce2; Port se2; Port ue2; Port ck2;}
+""")
+        self.assert_failure(source, START + """
+iClock sck; iRunLoop 7 -sck sck
+iState b 2; iRead b 0; iApply; iNote [iGetReadData b -dec]
+""", "does not support iClock histories")
+
     def test_common_select_bits_and_unused_vector_state(self):
         variants = (
             MODEL.replace("SelectPort sel;", "SelectPort sel[1:0];").replace(
