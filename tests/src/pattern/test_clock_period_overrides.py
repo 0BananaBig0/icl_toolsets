@@ -530,9 +530,8 @@ iRead observed 9; iApply
         output = self.replay(source, program)
         self.assertIn('iClock slow', output)
         self.assertIn('iRunLoop 5 -sck slow', output)
-        # Modeled histories still exclude clocks; exercise actual PIO separately.
-        icl, pdl = self.files(source, 'iState bus 0; iWrite bus 9; iApply; '
-                              'iRead observed 0; iApply; ' +
+        modeled_program = program.replace('iRead observed 9', 'iRead observed 0')
+        icl, pdl = self.files(source, modeled_program +
                               'iNote actual=[iGetReadData observed -bin]; '
                               'iNote [iGetStatus -clear]; iNote [iGetStatus]\n')
         generated = self.root / 'modeled/result.pdl'
@@ -549,15 +548,9 @@ iRead observed 9; iApply
             data = target.read_text()
             self.assertIn('iNote actual=0b1001', data)
             self.assertIn('iNote 2\niNote 0', data)
-        icl, pdl = self.files(source, program + 'iNote [iGetReadData observed -bin]\n')
-        target = self.root / 'guarded.pdl'
-        target.write_text('previous artifact\n')
-        run = subprocess.run([str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
-                              '--top_module', 'Top', '--output', str(target),
-                              '--model_readback'], text=True, capture_output=True, timeout=45)
-        self.assertNotEqual(run.returncode, 0)
-        self.assertIn('does not support iClock histories', run.stdout + run.stderr)
-        self.assertEqual(target.read_text(), 'previous artifact\n')
+            self.assertIn('iClock slow', data)
+            self.assertIn('iRunLoop 5 -sck slow', data)
+            self.assertIn('iRunLoop 7 -sck fast', data)
 
     def test_local_reset_inserts_release_before_clock_proc(self):
         source = (helpers.ROOT / 'tests/cases/ours/pattern_generation/data_reset_dependencies.icl').read_text()
