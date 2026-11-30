@@ -118,6 +118,10 @@ const std::string* TckIdleCount(const std::vector<std::string>& arguments) {
   }
   return nullptr;
 }
+const std::string* SckWaitTarget(const std::vector<std::string>& arguments) {
+  return arguments.size() == 3 && arguments[1] == "-sck" ? &arguments[2]
+                                                         : nullptr;
+}
 uint64_t PdlCycleCount(z3::context& context, const std::string& text) {
   if (text.find_first_of("xX", 2) != std::string::npos) {
     throw std::runtime_error("iRunLoop cycle count must be known");

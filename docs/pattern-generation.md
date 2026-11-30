@@ -6905,9 +6905,13 @@ observe clock-driven changes. Fixed modeled standalone named chains also replay
 TCK cycles and retain separate raw histories per chain. A qualified system
 clock and its override can appear between applied raw scans. Physical PDL
 accepts literal TCK waits on one bound TAP route and retains exact scan-load
-state across the wait. A positive wait requires reset before the first edge.
-Physical absolute and system-clock waits, opaque waits, and callback wait
-histories remain open.
+state across the wait. A positive TCK wait requires reset before the first edge.
+On the same bound TAP route, physical PDL also accepts `iClock` followed by
+`iRunLoop count -sck clock` on a direct root ClockPort bit. The clock must pass the
+existing fanout and held-level checks. The wait preserves the exact root cycle
+count, modeled scan state, and prior read history. Physical derived-clock
+waits, overrides, absolute time, opaque waits, and callback wait histories remain
+open.
 
 When a long standalone TCK wait repeats a complete modeled state and scan
 fill, the scheduler can skip verified whole periods and replay the remaining

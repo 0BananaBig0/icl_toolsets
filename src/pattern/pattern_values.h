@@ -32,6 +32,7 @@ struct PdlTarget {
 std::string PdlNumber(z3::context& context, const std::string& text,
                       size_t width);
 const std::string* TckIdleCount(const std::vector<std::string>& arguments);
+const std::string* SckWaitTarget(const std::vector<std::string>& arguments);
 uint64_t PdlCycleCount(z3::context& context, const std::string& text);
 // iRead/iWrite use the RefEnum of the named target, not its alias source.
 std::string PdlDataValue(z3::context& context, const Netlist& netlist,

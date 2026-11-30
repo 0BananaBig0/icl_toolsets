@@ -27,7 +27,8 @@ class SystemClocks {
   // Prepare the complete stream; real operations retain operand validation.
   void RetainClockPrograms(const std::vector<Operation>& operations);
   bool RetainsClockProgram(const std::string& target) const;
-  std::string Check(const std::string& target, const ScanScheduler& scheduler);
+  std::string Check(const std::string& target, const ScanScheduler& scheduler,
+                    bool physical = false);
   std::pair<std::string, uint64_t> Wait(
       const std::string& target, uint64_t cycles,
       const ScanScheduler& scheduler,

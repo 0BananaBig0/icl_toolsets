@@ -195,11 +195,12 @@ class ModelReadback {
             TckIdleCount(op.arguments)) {
           continue;
         }
+        const bool system_clock =
+            (op.command == "iClock" && op.arguments.size() == 1) ||
+            (op.command == "iRunLoop" && SckWaitTarget(op.arguments));
+        if (physical_ && supports_tck_history_ && system_clock) continue;
         if (!physical_ && scheduler_ &&
-            ((op.command == "iClock" && op.arguments.size() == 1) ||
-             op.command == "iClockOverride" ||
-             (op.command == "iRunLoop" && op.arguments.size() == 3 &&
-              op.arguments[1] == "-sck"))) {
+            (system_clock || op.command == "iClockOverride")) {
           // Qualified scan models use route-level SCK fanout validation in
           // SystemClocks, with TCK edges replayed by separate TCK waits.
           try {
@@ -339,7 +340,7 @@ class ModelReadback {
       return;
     }
     if (op.command == "iClock") {
-      clocks_.Check(args.at(0), *scheduler_);
+      clocks_.Check(args.at(0), *scheduler_, physical_);
       return;
     }
     if (op.command == "iRunLoop") {
@@ -351,8 +352,8 @@ class ModelReadback {
       if (const auto* count = TckIdleCount(args)) {
         scheduler_->Idle(PdlCycleCount(context_, *count), preserved, physical_);
         clocks_.Invalidate();
-      } else if (args.size() == 3 && args[1] == "-sck") {
-        clocks_.Wait(args[2], PdlCycleCount(context_, args[0]), *scheduler_,
+      } else if (const auto* target = SckWaitTarget(args)) {
+        clocks_.Wait(*target, PdlCycleCount(context_, args[0]), *scheduler_,
                      preserved);
       } else {
         clocks_.CheckTimeWait(preserved);

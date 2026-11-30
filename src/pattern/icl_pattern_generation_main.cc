@@ -361,13 +361,15 @@ std::string Generate(
   pattern::ScanScheduler::Observation observe;
   if (modeled_readback) observe = [](const auto&, const auto&) {};
   if (physical) {
-    const std::set<std::string> allowed = {"iWrite",   "iRead",     "iApply",
-                                           "iReset",   "iNote",     "iTake",
-                                           "iRelease", "iGetStatus"};
+    const std::set<std::string> allowed = {"iWrite",   "iRead",      "iApply",
+                                           "iReset",   "iNote",      "iTake",
+                                           "iRelease", "iGetStatus", "iClock"};
     for (const auto& op : operations) {
       if (op.callback) continue;
       if (!allowed.count(op.command) &&
-          !(op.command == "iRunLoop" && pattern::TckIdleCount(op.arguments))) {
+          !(op.command == "iRunLoop" &&
+            (pattern::TckIdleCount(op.arguments) ||
+             pattern::SckWaitTarget(op.arguments)))) {
         throw std::runtime_error(
             op.origin +
             ": unsupported operation in physical PDL: " + op.command);
@@ -702,7 +704,7 @@ std::string Generate(
         }
       } else if (operation.command == "iClock") {
         const auto& target = operation.arguments.at(0);
-        const auto root = clocks.Check(target, scheduler);
+        const auto root = clocks.Check(target, scheduler, physical);
         const bool retained =
             retain_clocks && clocks.RetainsClockProgram(target);
         result +=
@@ -725,17 +727,16 @@ std::string Generate(
           scheduler.Idle(cycles, preserved, physical);
           clocks.Invalidate();
           result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
-        } else if (args.size() == 3 && args[1] == "-sck") {
+        } else if (const auto* system_clock = pattern::SckWaitTarget(args)) {
           const auto cycles = pattern::PdlCycleCount(context, args[0]);
-          const auto& system_clock = args[2];
           const auto wait =
-              clocks.Wait(system_clock, cycles, scheduler, preserved);
+              clocks.Wait(*system_clock, cycles, scheduler, preserved);
           const bool retained =
-              retain_clocks && clocks.RetainsClockProgram(system_clock);
+              retain_clocks && clocks.RetainsClockProgram(*system_clock);
           result += Command(
               {"iRunLoop", std::to_string(retained ? cycles : wait.second),
                "-sck",
-               retained ? clocks.TargetName(system_clock) : wait.first});
+               retained ? clocks.TargetName(*system_clock) : wait.first});
         } else {
           throw std::runtime_error(
               "iRunLoop -time requires absolute period models");

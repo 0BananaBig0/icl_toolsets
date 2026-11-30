@@ -66,6 +66,7 @@ class ScanScheduler {
   std::optional<RawHistoryProjection> ModeledRawHistory(
       const Operation& note, const Operation& root_scan);
   void Reset(bool synchronous = false, bool physical = false);
+  void CheckPhysicalWait() const;
   // Preserved values use 'x' for unprotected bits, '0'/'1' for held bits.
   void Idle(uint64_t cycles,
             const std::map<size_t, std::string>& preserved = {},

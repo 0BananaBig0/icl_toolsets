@@ -680,9 +680,15 @@ void SystemClocks::CheckTimeWait(
   }
 }
 std::string SystemClocks::Check(const std::string& target,
-                                const ScanScheduler& scheduler) {
+                                const ScanScheduler& scheduler, bool physical) {
+  if (physical) scheduler.CheckPhysicalWait();
   const auto bit = Target(ClockTargetName(target));
   const auto route = Resolve(bit, scheduler, version_);
+  if (physical &&
+      (bit != route.root || netlist_.nodes.at(bit.first).kind != "ClockPort")) {
+    throw std::runtime_error(
+        "physical PDL iClock requires a direct root ClockPort: " + target);
+  }
   BuildSafety();
   if (unsafe_.count(route.root)) {
     throw std::runtime_error("system-clock root has unsupported fanout: " +

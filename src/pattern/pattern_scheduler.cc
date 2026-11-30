@@ -2975,17 +2975,21 @@ class ScanScheduler::Impl {
     }
   }
 
+  void CheckPhysicalWait() const {
+    if (netlist_.taps.size() != 1 || roots_.size() != 1) {
+      throw std::runtime_error(
+          "physical PDL waits require one bound TAP route");
+    }
+    if (!end_states_.empty()) {
+      throw std::runtime_error("physical PDL cannot use iApplyEndState");
+    }
+  }
   void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
             bool physical) {
     if (opaque_model_) {
       throw std::runtime_error("timed opaque child execution is unsupported");
     }
-    if (physical && (netlist_.taps.size() != 1 || roots_.size() != 1)) {
-      throw std::runtime_error("physical PDL waits require one bound TAP route");
-    }
-    if (physical && !end_states_.empty()) {
-      throw std::runtime_error("physical PDL cannot use iApplyEndState");
-    }
+    if (physical) CheckPhysicalWait();
     if (cycles == 0) return;
     if (tap_ && !tap_ready_) {
       throw std::runtime_error("TCK idle replay requires explicit iReset");
@@ -9042,6 +9046,7 @@ void ScanScheduler::Reset(bool synchronous, bool physical) {
   impl_->Reset(synchronous, physical);
   impl_->ResetOpaqueState();
 }
+void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
 void ScanScheduler::Idle(uint64_t cycles,
                          const std::map<size_t, std::string>& preserved,
                          bool physical) {

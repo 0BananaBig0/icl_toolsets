@@ -193,7 +193,7 @@ Module Network {
         cases = (
             (commands.replace('iWrite core.b.value 3', 'iWrite core.b.value 0b00x1', 1),
              'binary scan loads'),
-            (commands + 'iRunLoop 1 -sck clock\n', 'unsupported operation in physical PDL'),
+            (commands + 'iRunLoop -time 1us\n', 'unsupported operation in physical PDL'),
             (commands + 'iState core.control 0\n', 'unsupported operation in physical PDL'),
         )
         for source, message in cases:
@@ -223,12 +223,16 @@ Module Network {
         result = self.run_tool('--physical_pdl', '--icl', icl, '--pdl', 'source.pdl',
                                '--bsdl', 'AccessProbe', bsdl, ok=False)
         self.assertIn('cannot use iApplyEndState', result.stdout)
-        icl.write_text('Module Network { DataInPort pin; }')
+        icl.write_text('Module Network { DataInPort pin; ClockPort sample; }')
         (self.root / 'source.pdl').write_text('iWrite pin 1; iApply\n')
         result = self.run_tool('--physical_pdl', '--icl', icl,
                                '--pdl', 'source.pdl', ok=False)
         self.assertIn('exact physical TAP CSU', result.stdout)
         (self.root / 'source.pdl').write_text('iReset; iRunLoop 1 -tck\n')
+        result = self.run_tool('--physical_pdl', '--icl', icl,
+                               '--pdl', 'source.pdl', ok=False)
+        self.assertIn('physical PDL waits require one bound TAP route', result.stdout)
+        (self.root / 'source.pdl').write_text('iClock sample; iRunLoop 1 -sck sample\n')
         result = self.run_tool('--physical_pdl', '--icl', icl,
                                '--pdl', 'source.pdl', ok=False)
         self.assertIn('physical PDL waits require one bound TAP route', result.stdout)

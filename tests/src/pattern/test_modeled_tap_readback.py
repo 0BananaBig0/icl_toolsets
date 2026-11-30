@@ -191,6 +191,53 @@ iNote [iGetStatus]
         self.assertIn("TAP capture comparison differs", error)
         self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_physical_root_system_clock_wait_preserves_scan_and_history(self):
+        source = self.source().replace("Module AccessTop {",
+                                       "Module AccessTop { ClockPort sample;")
+        output = self.replay("""iReset
+iWrite tap.INSTRUCTION 3; iApply
+iWrite core.r 9; iApply
+iRead core.r 0; iApply
+iClock sample
+iRunLoop 0 -sck sample
+iRunLoop 18446744073709551615 -sck sample
+iRunLoop 2 -tck
+iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
+iRead core.r 1; iApply
+iNote [iGetReadData core.r -dec]; iNote [iGetMiscompares core.r -bin]
+iNote [iGetStatus]
+""", source, physical=True)
+        self.assertEqual(self.notes(output), [b"9", b"2", b"9", b"0b00001000", b"3"])
+        self.assertIn(b"iClock sample\niRunLoop 0 -sck sample\n"
+                      b"iRunLoop 18446744073709551615 -sck sample\n"
+                      b"iRunLoop 2 -tck\n", output)
+        self.assertEqual(output.count(b"iApply"), 4)
+
+    def test_physical_system_clock_wait_rejects_unqualified_targets(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.source().replace("Module AccessTop {", """Module AccessTop {
+  ClockPort sample;
+  ToClockPort derived { Source sample; FreqDivider 2; }
+  ClockPort unsafe;
+  ToTCKPort forwarded { Source unsafe; }
+"""))
+        for commands, diagnostic in (
+                ("iRunLoop 0 -sck sample", "requires prior iClock"),
+                ("iClock derived; iRunLoop 2 -sck derived", "physical PDL iClock requires"),
+                ("iClock unsafe; iRunLoop 2 -sck unsafe", "system-clock root has unsupported fanout")):
+            for modeled in (False, True):
+                with self.subTest(commands=commands, modeled=modeled):
+                    body = ("iPDLLevel 1\niReset\niRead tap.INSTRUCTION 1; iApply\n"
+                            + commands + "\n")
+                    pdl.write_text(body +
+                                   ("iNote [iGetReadData tap.INSTRUCTION -bin]\n"
+                                    if modeled else ""))
+                    output = self.root / "result.pdl"
+                    output.write_bytes(b"preserve")
+                    error = self.run_tool(icl, pdl, physical=True, modeled=modeled, ok=False)
+                    self.assertIn(diagnostic, error)
+                    self.assertEqual(output.read_bytes(), b"preserve")
+
     def test_no_query_and_default_matching_controls(self):
         for physical in (False, True):
             icl, pdl = self.root / "source.icl", self.root / "source.pdl"
