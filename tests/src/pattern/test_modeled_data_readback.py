@@ -76,6 +76,36 @@ iNote [iGetReadData q -bin]; iNote [iGetStatus]
         self.assertIn(b"iWrite data 0b1000\niWrite enable 0b1\n", output)
         self.assertTrue(output.endswith(b"iNote 0b0001\niNote 1\n"))
 
+    def test_wide_held_data_pin_has_only_the_required_drive(self):
+        for enable, width in ((True, 4095), (False, 4096)):
+            with self.subTest(enable=enable):
+                source = BASE.replace("[3:0]", f"[{width - 1}:0]")
+                setup = "iReset; iTake data; iState data 1"
+                if enable:
+                    setup += "; iState enable 0"
+                    expected_write = b"iWrite enable 0b1"
+                else:
+                    source = source.replace(" DataInPort enable;", "").replace(
+                        " WriteEnSource enable;", "")
+                    expected_write = b"iWrite data 0b" + b"0" * (width - 1) + b"1"
+                output = self.replay(source, "iPDLLevel 1\n" + setup + """
+iWrite value 1; iApply
+iRead q[0] 0; iApply
+iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
+""")
+                writes = [line for line in output.splitlines() if line.startswith(b"iWrite ")]
+                self.assertEqual(writes, [expected_write])
+                self.assertTrue(output.endswith(b"iRead {q[0]} 0b0\niApply\niNote 0b1\niNote 1\n"))
+
+    def test_explicit_enable_prepares_unknown_data(self):
+        output = self.replay(BASE, """iPDLLevel 1
+iReset; iWrite enable 1; iApply
+iRead q[0] 0; iApply
+iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
+""")
+        self.assertIn(b"iWrite data 0b0000\niWrite enable 0b1\n", output)
+        self.assertTrue(output.endswith(b"iNote 0b0\niNote 0\n"))
+
     def test_invariant_absolute_wait_keeps_actual_history(self):
         source = BASE.replace("Module Chains {",
                               "Module Chains { ClockPort clk; TCKPort unused;")
