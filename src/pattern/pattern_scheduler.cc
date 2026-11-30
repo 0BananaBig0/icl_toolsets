@@ -3023,7 +3023,8 @@ class ScanScheduler::Impl {
     const size_t limit = std::min<size_t>(
         4096,
         std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
-    bool find_period = !run && cycles > limit;
+    // In definite Run-Test/Idle, low TMS keeps TAP phase and IR data fixed.
+    bool find_period = cycles > limit && (!run || run->InRunTestIdle());
     std::optional<NetworkState> checkpoint;
     decltype(fill) checkpoint_fill;
     size_t checkpoint_step = 0, next_checkpoint = 0;
@@ -3064,8 +3065,8 @@ class ScanScheduler::Impl {
       if (snapshot().SameState(previous)) break;
       if (find_period && checkpoint && snapshot().SameState(*checkpoint) &&
           fill == checkpoint_fill) {
-        // The traversed edges satisfied the reservations, and stand-alone
-        // replay is deterministic from this state. Keep the residual cycles.
+        // The traversed edges satisfied the reservations, and replay is
+        // deterministic from this state. Keep the residual cycles.
         const size_t period = step - checkpoint_step;
         cycles = (cycles - 1) % period + 1;
         find_period = false;

@@ -88,6 +88,14 @@ TapExecution::TapExecution(const Netlist& netlist)
     }
   }
 }
+bool TapExecution::InRunTestIdle() const {
+  return !controllers_.empty() &&
+         std::all_of(controllers_.begin(), controllers_.end(),
+                     [](const auto& tap) {
+                       return tap.second.Controller().PossibleStates() ==
+                              TapStateBit(TapState::kRunTestIdle);
+                     });
+}
 void TapExecution::Synchronize(const std::string& name,
                                bool instruction_changed) {
   const auto& tap = netlist_.taps.at(name);

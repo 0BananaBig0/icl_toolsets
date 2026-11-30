@@ -1246,6 +1246,8 @@ Module AccessTop {
   pattern::TapExecution run(network.netlist), copy(restored.netlist);
   Require(run.Value("core.r") == "xxxxxxxx",
           "TAP construction does not reset child hardware");
+  Require(!run.InRunTestIdle() && !copy.InRunTestIdle(),
+          "unknown controllers are not established idle states");
   run.Drive("TRST", "0");
   copy.Drive("TRST", "0");
   run.Drive("TRST", "1");
@@ -1263,7 +1265,12 @@ Module AccessTop {
             "flat topology and runtime produce identical events");
   };
   cycle('0');
-  for (char tms : std::string("1100")) cycle(tms);
+  Require(run.InRunTestIdle() && copy.InRunTestIdle(),
+          "released TAPs enter definite idle on the first low-TMS cycle");
+  cycle('1');
+  Require(!run.InRunTestIdle() && !copy.InRunTestIdle(),
+          "a TAP starting a scan has left idle");
+  for (char tms : std::string("100")) cycle(tms);
   const std::string instruction = "1100";  // IJTAG_ON = 0011, LSB first.
   for (size_t i = 0; i < instruction.size(); ++i)
     cycle(i + 1 == instruction.size() ? '1' : '0', instruction[i]);

@@ -7258,13 +7258,16 @@ void TestChangingIdleState() {
     std::ifstream file(directory + name);
     return std::string(std::istreambuf_iterator<char>(file), {});
   };
-  for (bool periodic : {false, true}) {
+  for (const auto& [width, periodic] :
+       {std::pair{3U, false}, std::pair{3U, true}, std::pair{4097U, true}}) {
     auto source = read("simple.icl");
-    source.replace(source.find("r[7:0]"), 6, "r[2:0]");
-    source.insert(
-        source.find("ScanInSource si;") +
-            std::string("ScanInSource si;").size(),
-        periodic ? " CaptureSource r[1:0], r[2];" : " CaptureSource 3'b000;");
+    source.replace(source.find("r[7:0]"), 6,
+                   "r[" + std::to_string(width - 1) + ":0]");
+    source.insert(source.find("ScanInSource si;") +
+                      std::string("ScanInSource si;").size(),
+                  periodic ? " CaptureSource r[" + std::to_string(width - 2) +
+                                 ":0], r[" + std::to_string(width - 1) + "];"
+                           : " CaptureSource 3'b000;");
     source.insert(source.find("InputPort mode"),
                   "InputPort select = 1'b1; InputPort capture = 1'b1; "
                   "InputPort shift = 1'b0; InputPort update = 1'b1; ");
@@ -7274,7 +7277,7 @@ void TestChangingIdleState() {
     const auto network = pattern::ElaborateTapNetwork(design, "AccessTop");
     pattern::ScanScheduler scheduler(network.netlist);
     scheduler.Idle(0);
-    Require(scheduler.Value("core.r") == "xxx",
+    Require(scheduler.Value("core.r") == std::string(width, 'x'),
             "zero cycles must not initialize hardware");
     bool rejected = false;
     try {
@@ -7286,23 +7289,19 @@ void TestChangingIdleState() {
     Require(rejected,
             "nonzero idle cycles require established controller state");
     scheduler.Reset();
-    scheduler.Assume("core.r", "100");
+    const auto initial = '1' + std::string(width - 1, '0');
+    const auto rotated = std::string(width - 1, '0') + '1';
+    scheduler.Assume("core.r", initial);
     rejected = false;
     try {
-      scheduler.Idle(1, {{network.netlist.node_ids.at("core.r"), "100"}});
+      scheduler.Idle(1, {{network.netlist.node_ids.at("core.r"), initial}});
     } catch (const std::exception& error) {
       rejected = std::string(error.what()).find("reserved resource core.r") !=
                  std::string::npos;
     }
-    Require(rejected && scheduler.Value("core.r") == "100",
+    Require(rejected && scheduler.Value("core.r") == initial,
             "reserved idle failure must not publish transient hardware state");
-    if (periodic) {
-      scheduler.Idle(1);
-      Require(scheduler.Value("core.r") == "001",
-              "idle capture/update follows actual pin controls");
-      scheduler.Idle(2);
-      Require(scheduler.Value("core.r") == "100",
-              "changing idle state is not skipped as stable");
+    if (width > 4096) {
       rejected = false;
       try {
         scheduler.Idle(std::numeric_limits<uint64_t>::max());
@@ -7310,12 +7309,21 @@ void TestChangingIdleState() {
         rejected = std::string(error.what()).find("resource limit") !=
                    std::string::npos;
       }
-      Require(rejected && scheduler.Value("core.r") == "100",
-              "bounded nonconverging replay must fail without partial state "
-              "changes");
+      Require(rejected && scheduler.Value("core.r") == initial,
+              "an unproved rotation fails without partial state changes");
       scheduler.Idle(1);
-      Require(scheduler.Value("core.r") == "001",
+      Require(scheduler.Value("core.r") == rotated,
               "failed idle replay also preserves executor state");
+    } else if (periodic) {
+      scheduler.Idle(1);
+      Require(scheduler.Value("core.r") == rotated,
+              "idle capture/update follows actual pin controls");
+      scheduler.Idle(2);
+      Require(scheduler.Value("core.r") == initial,
+              "changing idle state is not skipped as stable");
+      scheduler.Idle(std::numeric_limits<uint64_t>::max() - 1);
+      Require(scheduler.Value("core.r") == "010",
+              "period-three bound TAP replay preserves its residual");
     } else {
       scheduler.Idle(std::numeric_limits<uint64_t>::max());
       Require(scheduler.Value("core.r") == "000",

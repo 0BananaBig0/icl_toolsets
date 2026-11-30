@@ -6915,6 +6915,11 @@ cycles. This preserves the exact final phase, including at the maximum
 64-bit count. The existing edge, work, and time limits still apply to the
 cycles needed to prove the period and replay the remainder.
 
+Bound TAPs can use the same period proof when every controller is in
+Run-Test/Idle at the start of the wait. Low TMS and unchanged reset
+inputs keep the controller phase and active instruction fixed. The scheduler
+stores and compares checkpoints after complete idle cycles.
+
 Task132 preserves an exact validated iRunLoop -time value when the model has
 no register storage, TAPs, opaque interfaces or AccessLink nodes, and no clock/
 TCK source feeding unsupported data/control or test-clock output logic.

@@ -18,6 +18,7 @@ class TapExecution {
   using InterfacePorts =
       std::map<std::string, std::set<std::pair<size_t, int64_t>>>;
   const NetworkState& State() const { return state_; }
+  bool InRunTestIdle() const;
   std::set<size_t> TakeResetEvents() { return state_.TakeResetEvents(); }
   NetworkState::ControlEvents TakeControlEvents() {
     return state_.TakeControlEvents();

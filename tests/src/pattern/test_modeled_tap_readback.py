@@ -299,6 +299,21 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
                 self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
                 self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_periodic_tck_wait_uses_the_exact_bound_tap_phase(self):
+        output = self.replay("""iReset; iState child.value 8
+iRead observed 0; iApply
+iRunLoop 18446744073709551615 -tck
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply; iNote [iGetReadData observed -dec]
+iRunLoop 18446744073709551614 -tck
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iNote [iGetStatus]
+""", self.rotating_source())
+        self.assertEqual(self.notes(output), [b"8", b"4", b"1", b"0b0001", b"3"])
+        self.assertIn(b"iRunLoop 18446744073709551615 -tck\n", output)
+        self.assertIn(b"iRunLoop 18446744073709551614 -tck\n", output)
+
     def test_physical_wait_history_preserves_existing_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(self.source())
