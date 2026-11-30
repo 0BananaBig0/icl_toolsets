@@ -191,39 +191,56 @@ iNote [iGetStatus]
         self.assertIn("TAP capture comparison differs", error)
         self.assertEqual(output.read_bytes(), b"preserve")
 
-    def test_physical_root_system_clock_wait_preserves_scan_and_history(self):
-        source = self.source().replace("Module AccessTop {",
-                                       "Module AccessTop { ClockPort sample;")
-        output = self.replay("""iReset
+    def test_physical_unit_system_clock_wait_preserves_scan_and_history(self):
+        source = self.source().replace("Module AccessTop {", """Module AccessTop {
+  ClockPort sample;
+  ToClockPort forwarded { Source sample; }
+""")
+        commands = """iReset
 iWrite tap.INSTRUCTION 3; iApply
 iWrite core.r 9; iApply
 iRead core.r 0; iApply
-iClock sample
-iRunLoop 0 -sck sample
-iRunLoop 18446744073709551615 -sck sample
+iClock {clock}
+iRunLoop 0 -sck {clock}
+iRunLoop 18446744073709551615 -sck {clock}
 iRunLoop 2 -tck
 iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
 iRead core.r 1; iApply
 iNote [iGetReadData core.r -dec]; iNote [iGetMiscompares core.r -bin]
 iNote [iGetStatus]
-""", source, physical=True)
-        self.assertEqual(self.notes(output), [b"9", b"2", b"9", b"0b00001000", b"3"])
+"""
+        direct = self.replay(commands.format(clock="sample"), source, physical=True)
+        self.assertEqual(self.notes(direct), [b"9", b"2", b"9", b"0b00001000", b"3"])
         self.assertIn(b"iClock sample\niRunLoop 0 -sck sample\n"
                       b"iRunLoop 18446744073709551615 -sck sample\n"
-                      b"iRunLoop 2 -tck\n", output)
-        self.assertEqual(output.count(b"iApply"), 4)
+                      b"iRunLoop 2 -tck\n", direct)
+        self.assertEqual(direct.count(b"iApply"), 4)
+        self.assertEqual(self.replay(commands.format(clock="forwarded"), source,
+                                     physical=True), direct)
 
     def test_physical_system_clock_wait_rejects_unqualified_targets(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
-        icl.write_text(self.source().replace("Module AccessTop {", """Module AccessTop {
+        divider = """Module Divider {
+  ClockPort input;
+  ToClockPort divided { Source input; FreqDivider 2; }
+}
+"""
+        icl.write_text(divider + self.source().replace("Module AccessTop {", """Module AccessTop {
   ClockPort sample;
   ToClockPort derived { Source sample; FreqDivider 2; }
+  Instance divider Of Divider { InputPort input = sample; }
+  ToClockPort phase_unknown { Source divider.divided; FreqMultiplier 2; }
+  ToClockPort oscillator { Period 10ns; }
+  ToClockPort inverted { Source ~sample; }
   ClockPort unsafe;
   ToTCKPort forwarded { Source unsafe; }
 """))
         for commands, diagnostic in (
                 ("iRunLoop 0 -sck sample", "requires prior iClock"),
                 ("iClock derived; iRunLoop 2 -sck derived", "physical PDL iClock requires"),
+                ("iClock phase_unknown", "physical PDL iClock requires"),
+                ("iClock oscillator", "physical PDL iClock requires"),
+                ("iClock inverted", "physical PDL iClock requires"),
                 ("iClock unsafe; iRunLoop 2 -sck unsafe", "system-clock root has unsupported fanout")):
             for modeled in (False, True):
                 with self.subTest(commands=commands, modeled=modeled):
@@ -236,6 +253,49 @@ iNote [iGetStatus]
                     output.write_bytes(b"preserve")
                     error = self.run_tool(icl, pdl, physical=True, modeled=modeled, ok=False)
                     self.assertIn(diagnostic, error)
+                    self.assertEqual(output.read_bytes(), b"preserve")
+
+    def test_physical_system_clock_wait_rechecks_the_applied_phase(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        converter = """Module HalfClock {
+  ClockPort ck;
+  ToClockPort divided { Source ck; FreqDivider 2; }
+}
+Module ClockConvert {
+  ClockPort ck;
+  Instance half Of HalfClock { InputPort ck = ck; }
+  ToClockPort twice { Source half.divided; FreqMultiplier 2; }
+}
+"""
+        source = converter + self.source().replace(
+            "  ScanOutPort so", "  DataOutPort phase { Source r[0]; }\n  ScanOutPort so"
+        ).replace("Module AccessTop {", """Module AccessTop {
+  ClockPort sample;
+  Instance converted Of ClockConvert { InputPort ck = sample; }
+  ClockMux route SelectedBy core.phase { 1'b0: sample; 1'b1: alternate; }
+  ToClockPort forwarded { Source route; }
+""")
+        commands = """iPDLLevel 1
+iReset
+iWrite tap.INSTRUCTION 3; iApply
+iWrite core.r 8; iApply
+iRead core.r 8; iApply
+iClock forwarded
+iWrite core.r 9; iApply
+iRunLoop 2 -sck forwarded
+"""
+        for alternate in ("~sample", "converted.twice"):
+            icl.write_text(source.replace("alternate", alternate))
+            pdl.write_text(commands)
+            self.run_tool(icl, pdl, modeled=False)
+            for modeled in (False, True):
+                with self.subTest(alternate=alternate, modeled=modeled):
+                    pdl.write_text(commands +
+                                   ("iNote [iGetReadData core.r -bin]\n" if modeled else ""))
+                    output = self.root / "result.pdl"
+                    output.write_bytes(b"preserve")
+                    error = self.run_tool(icl, pdl, physical=True, modeled=modeled, ok=False)
+                    self.assertIn("system-clock route phase changed since iClock", error)
                     self.assertEqual(output.read_bytes(), b"preserve")
 
     def test_no_query_and_default_matching_controls(self):

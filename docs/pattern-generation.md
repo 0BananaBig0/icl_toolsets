@@ -6907,10 +6907,13 @@ clock and its override can appear between applied raw scans. Physical PDL
 accepts literal TCK waits on one bound TAP route and retains exact scan-load
 state across the wait. A positive TCK wait requires reset before the first edge.
 On the same bound TAP route, physical PDL also accepts `iClock` followed by
-`iRunLoop count -sck clock` on a direct root ClockPort bit. The clock must pass the
-existing fanout and held-level checks. The wait preserves the exact root cycle
-count, modeled scan state, and prior read history. Physical derived-clock
-waits, overrides, absolute time, opaque waits, and callback wait histories remain
+`iRunLoop count -sck clock` on a direct or forwarded external ClockPort route
+with one-to-one frequency and unchanged phase. The clock must pass the
+existing fanout and held-level checks. Retargeting preserves the exact root
+cycle count, modeled scan state, and prior read history. A route with a changed
+phase or inversion requires a new `iClock` before waiting. The modeled SCK
+wait leaves TCK unchanged. Physical waits with converted frequency, unknown
+phase, overrides, absolute time, opaque waits, and callback histories remain
 open.
 
 When a long standalone TCK wait repeats a complete modeled state and scan

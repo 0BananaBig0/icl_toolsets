@@ -691,17 +691,20 @@ std::string SystemClocks::Check(const std::string& target,
   if (physical) scheduler.CheckPhysicalWait();
   const auto bit = Target(ClockTargetName(target));
   const auto route = Resolve(bit, scheduler, version_);
-  if (physical &&
-      (bit != route.root || netlist_.nodes.at(bit.first).kind != "ClockPort")) {
+  if (physical && (netlist_.nodes.at(route.root.first).kind != "ClockPort" ||
+                   route.inverted || route.phase_origin != route.root ||
+                   route.multiplier != 1 || route.divider != 1)) {
     throw std::runtime_error(
-        "physical PDL iClock requires a direct root ClockPort: " + target);
+        "physical PDL iClock requires a phase-preserving unit ClockPort "
+        "route: " +
+        target);
   }
   BuildSafety();
   if (unsafe_.count(route.root)) {
     throw std::runtime_error("system-clock root has unsupported fanout: " +
                              Name(route.root));
   }
-  checked_[bit] = {route, version_};
+  checked_[bit] = {route, version_, physical};
   return Name(route.root);
 }
 std::pair<std::string, uint64_t> SystemClocks::Wait(
@@ -718,6 +721,12 @@ std::pair<std::string, uint64_t> SystemClocks::Wait(
       route.divider != previous.divider) {
     throw std::runtime_error(
         "system-clock source or ratio changed since iClock; repeat iClock");
+  }
+  if (checked->second.physical &&
+      (route.phase_origin != previous.phase_origin ||
+       route.inverted != previous.inverted)) {
+    throw std::runtime_error(
+        "system-clock route phase changed since iClock; repeat iClock");
   }
   if (cycles) {
     std::set<Bit> held;

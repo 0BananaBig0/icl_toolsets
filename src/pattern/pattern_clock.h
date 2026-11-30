@@ -48,6 +48,7 @@ class SystemClocks {
   struct Checked {
     Route route;
     size_t version = 0;
+    bool physical = false;
   };
   struct Definition {
     size_t version = 0;
