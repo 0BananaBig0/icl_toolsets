@@ -4505,6 +4505,43 @@ class ScanScheduler::Impl {
     return values;
   }
 
+  size_t RequiredPrimaryDataPin(
+      const DataRegisterPlan& data_plan,
+      const std::map<size_t, std::string>& goals) const {
+    if (goals.size() != 1 || data_plan.groups.size() != 1 ||
+        data_plan.groups.front().feedback || data_reset_dependencies_) {
+      return kMissing;
+    }
+    const auto& [id, goal] = *goals.begin();
+    if (!data_plan.writes.count(id) || goal.find('x') != std::string::npos ||
+        state_.Value(id) == goal) {
+      return kMissing;
+    }
+    const auto& node = netlist_.nodes[id];
+    if (node.reset &&
+        (node.reset->node != kMissing || state_.Read(*node.reset) != '0')) {
+      return kMissing;
+    }
+    const auto& data = node.inputs.at("WriteDataSource");
+    if (data.empty() || data.front().node == kMissing) return kMissing;
+    const size_t pin = data.front().node;
+    const auto& input = netlist_.nodes.at(pin);
+    if (!PrimaryInput(input) || input.Width() != data.size() ||
+        state_.Value(pin) == goal) {
+      return kMissing;
+    }
+    for (size_t offset = 0; offset < data.size(); ++offset) {
+      const auto& bit = data[offset];
+      if (bit.node != pin || bit.inverted ||
+          Offset(input, bit.index) != offset) {
+        return kMissing;
+      }
+    }
+    // One frame must load the goal through this pin, whose current value
+    // cannot supply it.
+    return pin;
+  }
+
   std::vector<ScanStep> SolvePrimaryWrites(
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
@@ -4640,6 +4677,7 @@ class ScanScheduler::Impl {
         goals.empty() && !reads.empty() && !NeedsEndState(end_goals) &&
         ((fixed_read_routes && !data_plan.order.empty()) ||
          !data_plan.feedback_reset_targets.empty());
+    const auto required_data_pin = RequiredPrimaryDataPin(data_plan, goals);
     for (size_t attempt = try_read_only ? 0 : 1; attempt <= limit; ++attempt) {
       const size_t horizon = std::max(size_t{1}, attempt);
       const bool read_only = attempt == 0;
@@ -4714,18 +4752,24 @@ class ScanScheduler::Impl {
           const auto& node = netlist_.nodes[id];
           const auto suffix = node.name + "_" + std::to_string(time);
           const auto goal = goals.find(id);
-          const bool fixed = !data_plan.feedback_reset_targets.empty() &&
-                             horizon == 1 && goal != goals.end() &&
-                             goal->second.find('x') == std::string::npos;
-          // A single frame must drive every explicit pin goal to its exact
-          // value.
+          const std::string* fixed_goal = nullptr;
+          if (horizon == 1) {
+            if (id == required_data_pin) {
+              fixed_goal = &goals.begin()->second;
+            } else if (!data_plan.feedback_reset_targets.empty() &&
+                       goal != goals.end() &&
+                       goal->second.find('x') == std::string::npos) {
+              fixed_goal = &goal->second;
+            }
+          }
+          // Use literal values for pin assignments proved by the frame.
           const auto drive =
-              read_only ? context_.bool_val(false)
-              : fixed   ? context_.bool_val(true)
-                        : context_.bool_const(("drive_" + suffix).c_str());
+              read_only    ? context_.bool_val(false)
+              : fixed_goal ? context_.bool_val(true)
+                           : context_.bool_const(("drive_" + suffix).c_str());
           const auto bits =
-              fixed
-                  ? SymbolicValue::Literal(context_, goal->second).bits
+              fixed_goal
+                  ? SymbolicValue::Literal(context_, *fixed_goal).bits
                   : context_.bv_const(("pin_" + suffix).c_str(), node.Width());
           const auto known = ~context_.bv_val(0, node.Width());
           next.insert_or_assign(id, Choose(drive, {bits, known}, state.at(id)));

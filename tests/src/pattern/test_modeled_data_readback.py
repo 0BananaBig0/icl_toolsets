@@ -54,7 +54,7 @@ iRead q[0] 0; iApply
 iRunLoop -time 1.25us
 iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
 """
-        for width in (1024, 2048):
+        for width in (1024, 2048, 4095):
             with self.subTest(width=width):
                 source = BASE.replace("[3:0]", f"[{width - 1}:0]")
                 output = self.replay(source, commands)
@@ -64,6 +64,17 @@ iNote [iGetReadData q[0] -bin]; iNote [iGetStatus]
                                           b"iWrite enable 0b1"])
                 self.assertEqual(reads, [b"iRead {q[0]} 0b0"])
                 self.assertTrue(output.endswith(b"iRunLoop -time 1.25us\niNote 0b1\niNote 1\n"))
+
+    def test_logical_write_preserves_reversed_source_order(self):
+        source = BASE.replace("WriteDataSource data;",
+                              "WriteDataSource data[0], data[1], data[2], data[3];")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iWrite value 1; iApply
+iRead q 0; iApply
+iNote [iGetReadData q -bin]; iNote [iGetStatus]
+""")
+        self.assertIn(b"iWrite data 0b1000\niWrite enable 0b1\n", output)
+        self.assertTrue(output.endswith(b"iNote 0b0001\niNote 1\n"))
 
     def test_invariant_absolute_wait_keeps_actual_history(self):
         source = BASE.replace("Module Chains {",
