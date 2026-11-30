@@ -196,6 +196,19 @@ class ModelReadback {
             TckIdleCount(op.arguments)) {
           continue;
         }
+        if (!physical_ && scheduler_ &&
+            ((op.command == "iClock" && op.arguments.size() == 1) ||
+             (op.command == "iRunLoop" && op.arguments.size() == 3 &&
+              op.arguments[1] == "-sck"))) {
+          try {
+            clocks_.CheckTimeWait();
+          } catch (const std::runtime_error& error) {
+            throw std::runtime_error(
+                op.origin + ": modeled readback does not support " +
+                op.command + " histories on this clock model: " + error.what());
+          }
+          continue;
+        }
         if (!merge_marker && op.command != "iWrite" && op.command != "iRead" &&
             op.command != "iApply" && op.command != "iState" &&
             op.command != "iScan" && op.command != "iReset" &&
@@ -319,6 +332,10 @@ class ModelReadback {
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
     const auto& args = op.arguments;
+    if (op.command == "iClock") {
+      clocks_.Check(args.at(0), *scheduler_);
+      return;
+    }
     if (op.command == "iRunLoop") {
       if (!pending_.Empty() || !raw_pending_.empty()) {
         throw std::runtime_error("iRunLoop has unapplied operations");
@@ -327,6 +344,10 @@ class ModelReadback {
       const auto& preserved = holds ? *holds : reservations_.Values();
       if (const auto* count = TckIdleCount(args)) {
         scheduler_->Idle(PdlCycleCount(context_, *count), preserved);
+        clocks_.Invalidate();
+      } else if (args.size() == 3 && args[1] == "-sck") {
+        clocks_.Wait(args[2], PdlCycleCount(context_, args[0]), *scheduler_,
+                     preserved);
       } else {
         clocks_.CheckTimeWait(preserved);
       }
@@ -485,8 +506,10 @@ class ModelReadback {
         raw_pending_.clear();
         raw_pending_bits_ = 0;
       }
+      clocks_.Invalidate();
     } else if (op.command == "iReset") {
       scheduler_->Reset(!args.empty(), physical_);
+      clocks_.Invalidate();
       if (planning_) planning_->Reset(!args.empty(), false);
       MaskCallbackStorage();
       reservations_.Reset();
@@ -508,6 +531,7 @@ class ModelReadback {
         scheduler_->Assume(
             args[0], bits,
             reservations_.CallbackConstraints(op, pending_, scheduler_.get()));
+        clocks_.Invalidate();
         pending_.Assume(target, bits);
         reservations_.Assigned({op}, *scheduler_);
       } else {

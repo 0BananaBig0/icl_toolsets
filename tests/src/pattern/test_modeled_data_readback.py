@@ -67,6 +67,50 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
         self.assertIn(b"iRunLoop -time 1.25us\n", output)
         self.assertIn(b"iRunLoop -time 0ns\n", output)
 
+    def test_invariant_system_clock_wait_preserves_actual_history(self):
+        source = BASE.replace("Module Chains {", """Module Chains {
+ ClockPort root;
+ ToClockPort slow {Source root; FreqDivider 3;}
+""")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iWrite data 9; iWrite enable 1; iApply
+iRead q 0; iApply
+iClock slow; iRunLoop 3 -sck slow
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
+iRead q 1; iApply
+iRunLoop 0 -sck slow
+iNote [iGetReadData q -dec]; iNote [iGetMiscompares q -bin]; iNote [iGetStatus]
+""")
+        notes = [line[6:] for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line]
+        self.assertEqual(notes, [b"9", b"0b1001", b"2", b"9", b"0b1000", b"3"])
+        self.assertIn(b"iClock root\niRunLoop 9 -sck root\n", output)
+        self.assertIn(b"iRunLoop 0 -sck root\n", output)
+
+    def test_system_clock_validation_preserves_output(self):
+        source = BASE.replace("Module Chains {", """Module Chains {
+ ClockPort first; ClockPort second; DataInPort select;
+ ClockMux clock_route SelectedBy select {1'b0: first; 1'b1: second;}
+ ToClockPort clock_out {Source clock_route;}
+""")
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(source)
+        target = self.root / "result.pdl"
+        for commands, diagnostic in (
+                ("iRunLoop 0 -sck first", "requires prior iClock"),
+                ("iClock first; iRead q 0; iRunLoop 0 -sck first", "unapplied operations"),
+                ("iClock first; iRunLoop 0bx -sck first", "cycle count must be known"),
+                ("iState select 0; iClock clock_out; iState select 1; iRunLoop 1 -sck clock_out",
+                 "changed since iClock"),
+                ("iState select 0; iClock clock_out; iWrite select 1; iApply; iRunLoop 1 -sck clock_out",
+                 "changed since iClock")):
+            with self.subTest(commands=commands):
+                pdl.write_text("iPDLLevel 1; iReset; " + commands +
+                               "; iRead q 0; iApply; iGetReadData q")
+                target.write_bytes(b"preserve")
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(target.read_bytes(), b"preserve")
+
     def test_undelivered_read_plane_keeps_later_manual_override(self):
         output = self.replay(BASE, """iPDLLevel 1
 iState enable 0; iState value 9; iRead value 0; iApply

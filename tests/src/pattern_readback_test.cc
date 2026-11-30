@@ -996,6 +996,7 @@ void TestModeledReadback() {
   pattern::Design design;
   design.AddIcl("model.icl", R"(
 Module Top {
+ ClockPort clk;
  DataInPort p[3:0]; DataOutPort q[3:0] {Source p;}
 })");
   const auto netlist = pattern::Elaborate(design, "Top");
@@ -1016,6 +1017,11 @@ Module Top {
   update = readback(operations, false);
   Require(update && update->bits.empty() && update->failures == 4,
           "invariant wait publishes no delta and leaves the count intact");
+  operations.push_back({"iClock", {"clk"}, "test", {}});
+  operations.push_back({"iRunLoop", {"3", "-sck", "clk"}, "test", {}});
+  update = readback(operations, false);
+  Require(update && update->bits.empty() && update->failures == 4,
+          "system-clock wait preserves the count without publishing a delta");
   update = readback(operations, true);
   Require(update && update->bits.empty() && update->failures == 4,
           "repeated query delivers no stale delta and clears old count");
@@ -1055,6 +1061,33 @@ Module Top {
                std::string::npos;
   }
   Require(rejected, "modeled waits reject unapplied transactions");
+}
+void TestModeledClockWaitUsesCurrentRoute() {
+  pattern::Design design;
+  design.AddIcl("clock.icl", R"(
+Module Top {
+ ClockPort a; ClockPort b; DataInPort select;
+ ClockMux route SelectedBy select {1'b0: a; 1'b1: b;}
+ ToClockPort out {Source route;}
+})");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  for (const std::string change : {"iState", "iWrite"}) {
+    const auto readback = pattern::MakeModeledReadback(netlist);
+    std::vector<pattern::Operation> operations{
+        {"iState", {"select", "0"}, "test", {}},
+        {"iClock", {"out"}, "test", {}},
+        {change, {"select", "1"}, "test", {}}};
+    if (change == "iWrite") operations.push_back({"iApply", {}, "test", {}});
+    operations.push_back({"iRunLoop", {"1", "-sck", "out"}, "test", {}});
+    bool rejected = false;
+    try {
+      readback(operations, false);
+    } catch (const std::runtime_error& error) {
+      rejected = std::string(error.what()).find("changed since iClock") !=
+                 std::string::npos;
+    }
+    Require(rejected, "system-clock wait observes the changed mux selector");
+  }
 }
 void TestScheduledObservations() {
   pattern::Design design;
@@ -1474,6 +1507,7 @@ int main() {
     TestCallbackHistoryBoundary();
     TestReadModel();
     TestModeledReadback();
+    TestModeledClockWaitUsesCurrentRoute();
     TestScheduledObservations();
     TestSerialEventOracle();
     TestFastObserverExceptions();

@@ -493,10 +493,10 @@ Use --model_readback for concrete PIO and serial-register observations,
 including bound TAPs and existing scalar raw interface scans. Named opaque
 parallel chains return unknown data with separate variable-width histories.
 The mode returns bitwise miscompares and failure counts during generation.
-It is opt-in and uses modeled data. Clock-independent absolute waits
-preserve the observation history and failure count. Reads after a TCK wait
-reflect the replayed idle clock edges for modeled standalone networks with an
-explicit scalar root client and for reset, bound TAPs.
+It is opt-in and uses modeled data. Absolute and relative system-clock waits
+on clock-independent models preserve the observation history and failure count.
+Reads after a TCK wait reflect the replayed idle clock edges for modeled standalone
+networks with an explicit scalar root client and for reset, bound TAPs.
 Other clock-driven histories and broader raw topologies remain open.
 See the [runnable readback examples](docs/pattern-generation.md#task152-raw-interface-and-chain-readback).
 
