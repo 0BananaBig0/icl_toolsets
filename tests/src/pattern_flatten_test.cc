@@ -4,6 +4,7 @@
 
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -1228,7 +1229,8 @@ void TestInstanceMetadataValidation() {
     return pattern::Elaborate(design, "Top");
   };
   const auto old = load("[" + root + "]");
-  Require(old.scopes[0].instance_attributes.empty(),
+  Require(old.scopes[0].instance_attributes.empty() &&
+              old.scopes[0].broadcast_interfaces.empty(),
           "earlier four-field scope metadata remains readable");
   const auto addressed =
       load("[" + root + R"(,["child","Top",[],[],[],[false,true,"1000"]]])");
@@ -1243,6 +1245,12 @@ void TestInstanceMetadataValidation() {
   const std::vector<std::pair<std::string, std::string>> invalid = {
       {R"([["","Top",[],[],[],null]])", "root cannot"},
       {R"([["","Top",[],[],[]]])", "scope fields"},
+      {"[" + root + R"(,["child","Top",[],[],[],null,[]]])",
+       "empty flat broadcast"},
+      {"[" + root + R"(,["child","Top",[],[],[],null,["a.b"]]])",
+       "invalid flat broadcast"},
+      {"[" + root + R"(,["child","Top",[],[],[],null,["a","a"]]])",
+       "invalid flat broadcast"},
       {"[" + root + R"(,["child","Top",[],[],[["a",null],["a",null]],null]])",
        "scope attribute"},
       {"[" + root + R"(,["child","Top",[],[],[["bad.name",null]],null]])",
@@ -1298,6 +1306,75 @@ Module Top {
       "flat replay preserves per-instance attributes and parent evaluation");
   Require(pattern::SerializeIcl(flat) == text,
           "instance attribute metadata is byte stable");
+}
+
+void TestInstanceBroadcastInterfaces() {
+  const std::string head = R"(
+Module Leaf {
+  ScanInPort si; ScanOutPort so {Source si;} SelectPort sel;
+  ScanInterface A {Port si; Port so; Port sel;}
+  ScanInterface B {Port si; Port so; Port sel;}
+}
+Module Top {
+  SelectPort pick;
+  Instance left Of Leaf { InputPort sel = pick;
+)";
+  const std::string tail = "} Instance right Of Leaf {InputPort sel = pick;} }";
+  const auto load = [](const std::string& source) {
+    pattern::Design design;
+    design.AddIcl("broadcast.icl", source);
+    return pattern::Elaborate(design, "Top");
+  };
+  const auto plain = pattern::SerializeIcl(load(head + tail));
+  const auto named =
+      load(head + "AllowBroadcastOnScanInterface B, /* gap */ A;" + tail);
+  const auto text = pattern::SerializeIcl(named);
+  Require(text != plain,
+          "a child broadcast declaration survives canonical serialization");
+  const auto restored = load(text);
+  for (const auto* model : {&named, &restored}) {
+    const auto& left = model->scopes.at(model->NodeAt("left.A").scope);
+    const auto& right = model->scopes.at(model->NodeAt("right.A").scope);
+    Require(left.broadcast_interfaces == std::set<std::string>{"A", "B"} &&
+                right.broadcast_interfaces.empty() &&
+                model->scopes.front().broadcast_interfaces.empty(),
+            "broadcast interface names belong only to the declaring instance");
+  }
+  Require(pattern::SerializeIcl(restored) == text,
+          "broadcast declarations survive repeated flat serialization");
+}
+
+void TestLegacyFlatBroadcastProvenance() {
+  const auto load = [](const std::string& source) {
+    pattern::Design design;
+    design.AddIcl("implicit_host.icl", source);
+    return pattern::Elaborate(design, "Top");
+  };
+  const auto model = load(R"(
+Module Host { ScanInPort ret; ToSelectPort gate;
+  ScanInterface host { Port ret; Port gate; } }
+Module Top { Instance c Of Host; }
+)");
+  const auto fresh = pattern::SerializeIcl(model);
+  const std::string marker = R"(,\"broadcast_declarations_known\":true)";
+  const auto pos = fresh.find(marker);
+  Require(pos != std::string::npos,
+          "flat implicit host records that source broadcast declarations were "
+          "checked");
+  auto legacy = fresh;
+  legacy.erase(pos, marker.size());
+  const auto old = load(legacy);
+  Require(
+      !old.broadcast_declarations_known && pattern::SerializeIcl(old) == legacy,
+      "re-export of an older flat host cannot certify missing broadcast "
+      "declarations");
+  const auto restored = load(fresh);
+  Require(restored.broadcast_declarations_known &&
+              pattern::SerializeIcl(restored) == fresh,
+          "new broadcast provenance survives canonical flat replay");
+  Require(pattern::SerializeIcl(load("Module Top { DataInPort pin; }"))
+                  .find(marker) == std::string::npos,
+          "ordinary designs retain their flat encoding");
 }
 
 void TestOneHotScanGroups() {
@@ -1805,6 +1882,8 @@ int main() {
               "unsupported addressed members must not disappear from flat ICL");
     }
     TestInstanceAttributeReplay();
+    TestInstanceBroadcastInterfaces();
+    TestLegacyFlatBroadcastProvenance();
     TestInstanceMetadataValidation();
     std::cout << "PASS: canonical flat ICL and original PDL binding\n";
   } catch (const std::exception& error) {

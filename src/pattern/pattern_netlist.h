@@ -160,6 +160,7 @@ struct InstanceScope {
   Attributes attributes;
   Attributes instance_attributes;
   std::optional<Constant> address_value;
+  std::set<std::string> broadcast_interfaces;
 };
 
 struct TapDatapathNodes {
@@ -196,6 +197,9 @@ struct Netlist {
   // Opaque source stays tied to its AST document after logical scopes restore.
   std::map<const icl::AstNode*, std::shared_ptr<const icl::ParsedDocument>>
       generic_access_link_documents;
+  // Legacy flat models cannot establish the absence of broadcast declarations
+  // when an implicit host select depends on that fact.
+  bool broadcast_declarations_known = true;
   const NetlistNode& NodeAt(const std::string& path) const;
   int64_t Integer(const Expression& expression) const;
   Constant Value(const Expression& expression, size_t width = 0) const;

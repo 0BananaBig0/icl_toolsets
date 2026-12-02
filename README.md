@@ -523,8 +523,8 @@ support relative clock routes that do not drive modeled data or events.
 Absolute-time waits (`iRunLoop -time VALUE`) preserve the exact requested
 minimum delay on storage-free models and clock-independent DataRegister
 networks. A wait does not invoke register callbacks. Logical PDL also accepts
-one initialized TAP in Run-Test/Idle when either TCK edge preserves its
-complete scan state. Counted standalone TCK waits can advance independently
+initialized TAPs sharing one TCK in Run-Test/Idle when both clock edges
+preserve the complete scan state. Counted standalone TCK waits can advance independently
 gated registers on opposite phases of the same root clock. See the
 [clock and time limits](docs/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
 

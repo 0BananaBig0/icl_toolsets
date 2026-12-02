@@ -162,8 +162,24 @@ bool DefaultInput(const NetlistNode& node) {
          node.constants.count("DefaultLoadValue");
 }
 
+bool HasImplicitHostSelect(const Netlist& netlist, const NetlistNode& node) {
+  if (!node.scope || !node.scan_interface ||
+      node.scan_interface->kind != ScanInterfaceKind::kHost ||
+      node.scan_interface->ports.size() != 2) {
+    return false;
+  }
+  bool returned = false, implicit = false;
+  for (const auto& bit : node.scan_interface->ports) {
+    const auto& port = netlist.nodes.at(bit.node);
+    returned |= port.kind == "ScanInPort";
+    implicit |= port.kind == "ToSelectPort" && !port.inputs.count("Source");
+  }
+  return returned && implicit;
+}
+
 Json Metadata(const Netlist& netlist) {
   Json::Elements scopes, nodes, modules, contributors;
+  bool implicit_host = false;
   for (const auto& module : netlist.module_parameters) {
     Json::Elements parameters;
     for (const auto& parameter : module.second) {
@@ -181,16 +197,28 @@ Json Metadata(const Netlist& netlist) {
     Json::Elements fields{
         Json::String(scope.path), Json::String(scope.definition.name()),
         Json::Array(std::move(parameters)), AttributeValues(scope.attributes)};
-    if (!scope.instance_attributes.empty() || scope.address_value) {
+    if (!scope.instance_attributes.empty() || scope.address_value ||
+        !scope.broadcast_interfaces.empty()) {
       fields.push_back(AttributeValues(scope.instance_attributes));
       fields.push_back(scope.address_value ? Value(*scope.address_value)
                                            : Json::Null());
+    }
+    if (!scope.broadcast_interfaces.empty()) {
+      Json::Elements interfaces;
+      for (const auto& name : scope.broadcast_interfaces) {
+        interfaces.push_back(Json::String(name));
+      }
+      fields.push_back(Json::Array(std::move(interfaces)));
     }
     scopes.push_back(Json::Array(std::move(fields)));
   }
   // Nested registers can change node IDs when width-sorted groups are parsed.
   for (const auto& entry : netlist.node_ids) {
     const auto& node = netlist.nodes.at(entry.second);
+    if (!implicit_host && netlist.broadcast_declarations_known &&
+        netlist.taps.empty()) {
+      implicit_host = HasImplicitHostSelect(netlist, node);
+    }
     for (size_t i = 0; i < node.one_hot_sources.size(); ++i) {
       const auto& source = node.one_hot_sources[i];
       if (source.kind == OneHotSourceKind::kInstance) {
@@ -243,6 +271,9 @@ Json Metadata(const Netlist& netlist) {
                        {"modules", Json::Array(std::move(modules))},
                        {"scopes", Json::Array(std::move(scopes))},
                        {"nodes", Json::Array(std::move(nodes))}};
+  if (implicit_host) {
+    fields.emplace_back("broadcast_declarations_known", Json::Bool(true));
+  }
   if (!contributors.empty()) {
     fields.emplace_back("instance_contributors",
                         Json::Array(std::move(contributors)));
@@ -860,6 +891,8 @@ bool RestoreFlatOrigins(Netlist* netlist) {
       !modules) {
     throw std::runtime_error("unsupported flat origin metadata version");
   }
+  const auto* broadcast = json.Find("broadcast_declarations_known");
+  netlist->broadcast_declarations_known = broadcast && Boolean(*broadcast);
   const auto& scope_data = Array(*scope_json);
   const auto& node_data = Array(*node_json, netlist->nodes.size());
   if (scope_data.empty() || scope_data.size() > 1000000) {
@@ -897,7 +930,7 @@ bool RestoreFlatOrigins(Netlist* netlist) {
   }
   for (const auto& item : scope_data) {
     const auto& fields = Array(item);
-    if (fields.size() != 4 && fields.size() != 6) {
+    if (fields.size() != 4 && fields.size() != 6 && fields.size() != 7) {
       throw std::runtime_error("invalid flat scope fields");
     }
     InstanceScope scope;
@@ -948,7 +981,7 @@ bool RestoreFlatOrigins(Netlist* netlist) {
       throw std::runtime_error("missing flat parameter value");
     }
     scope.attributes = ReadAttributes(fields[3]);
-    if (fields.size() == 6) {
+    if (fields.size() >= 6) {
       if (scopes.empty()) {
         throw std::runtime_error("flat root cannot have instance properties");
       }
@@ -960,6 +993,18 @@ bool RestoreFlatOrigins(Netlist* netlist) {
               "flat instance AddressValue must be numeric");
         }
         count_address(*scope.address_value);
+      }
+      if (fields.size() == 7) {
+        const auto& interfaces = Array(fields[6]);
+        if (interfaces.empty())
+          throw std::runtime_error("empty flat broadcast interface list");
+        for (const auto& entry : interfaces) {
+          const auto name = String(entry);
+          if (!Identifier(name) ||
+              !scope.broadcast_interfaces.insert(name).second) {
+            throw std::runtime_error("invalid flat broadcast interface name");
+          }
+        }
       }
     }
     if (scopes.empty() &&

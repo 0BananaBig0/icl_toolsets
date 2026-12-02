@@ -74,8 +74,12 @@ def origin_files(root, origin):
 
 
 def materialize_origin(root, origin, inventory):
+    return materialize_modules(root, origin_files(root, origin), inventory)
+
+
+def materialize_modules(root, modules, inventory):
+    """Reconstruct ordered module definitions from their deduplicated fixtures."""
     from import_eda_corpus import module_id
-    modules = origin_files(root, origin)
     names = list(dict.fromkeys('tests/cases/' + m['path'] for m in modules))
     paths = [input_path(root, name) for name in names]
     run = subprocess.run([str(inventory), *map(str, paths)],

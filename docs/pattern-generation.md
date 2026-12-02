@@ -525,6 +525,11 @@ broader syntax support and never execute PDL.
   are rejected before a mixed alias can partially change valid targets.
   This does not widen the ordinary serial backend's event model: explicit
   scan-interface controls still require qualified controller/interface event bindings.
+  A nested host can forward a serial branch to a client when its scan
+  and select wiring identifies the receiving interface. Capture, shift and
+  update use the receiver's controls. An undriven host select can follow the
+  active serial path for one eligible non-broadcast receiver. For that case,
+  regenerate older flat ICL from source to retain the broadcast declarations.
   Hardware starts unknown; ResetValue metadata is never treated as a power-on
   reset. A child-module iReset is rejected instead of promoted to a global reset.
   Reset discards pending reads/writes and clears resource ownership; it does
@@ -6889,9 +6894,10 @@ An unused TCK input is permitted because the model has no scan update events.
 The existing clock fanout, forwarding, and held-clock checks still apply. Native PDL retains the original duration and order. General waits that
 can advance stored state require an elapsed-time clock event model.
 
-A single initialized TAP with ScanRegister storage can retain a logical
-absolute wait in Run-Test/Idle with TMS low. The generator tests a rising
-edge and a falling edge on a copy of the applied hardware state. Both must
+Initialized TAPs with ScanRegister storage can retain a logical absolute wait
+when they share one root TCK, all controllers are in Run-Test/Idle and every
+TMS pin is low. The generator tests a rising edge and a falling edge on a
+copy of the applied hardware state across all controllers. Both edges must
 preserve the register values, shift shadows, event history and reservations.
 It also checks that TCK is used only as a test clock and that functional
 clocks have no data or control fanout. The emitted delay preserves the exact
@@ -9768,7 +9774,10 @@ retain their existing contracts.
 This support follows transparent write-data paths and single-input
 `LogicSignal` expressions whose two binary results differ. For example,
 writing 1 through `value[0] ^ 1'b1` requests 0 from the callback for
-`value[0]`. Compatible bits combine into one invocation. Multi-input logic,
+`value[0]`. Whole-word equality and inequality with one cared literal bit
+also identify a single callback operand. For example, writing 1 through
+`value == 4'bxxx0` requests 0 at the word's rightmost bit. Compatible bits
+combine into one invocation. General multi-input logic,
 mux-selected callback data, callback-dependent enables or addresses, automatic serial prerequisites
 and general cyclic staged scheduling remain open. Native proof still rejects
 shared-enable collateral unknowns when the matched explicit sequence also

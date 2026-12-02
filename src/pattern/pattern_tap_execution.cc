@@ -50,6 +50,12 @@ TapExecution::TapExecution(const Netlist& netlist)
   // Associate only SelectPorts listed by an interface containing this register.
   // A stand-alone SelectPort has DataInPort semantics (IEEE 6.4.6.11).
   for (const auto& interface : EffectiveScanInterfaces(netlist)) {
+    // Forwarding to a downstream client does not give the host's serial
+    // output a second set of capture, shift or update controls.
+    if (netlist.taps.empty() &&
+        interface.interface.kind == ScanInterfaceKind::kHost) {
+      continue;
+    }
     const auto bind = [&](const std::vector<BitReference>& chain) {
       std::map<size_t, char> members;
       std::set<std::pair<size_t, int64_t>> stops;

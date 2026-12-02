@@ -95,6 +95,44 @@ iNote [iGetReadData endpoint -bin]; iNote [iGetReadData q -bin]
 iNote [iGetStatus]
 ''', [b'0b0010', b'0bxxxx', b'1'])
 
+    def test_masked_vector_comparison_supplies_one_callback_bit(self):
+        for ascending in (False, True):
+            with self.subTest(ascending=ascending):
+                source = MODEL.replace(' DataRegister dest', """
+ LogicSignal low_zero { value == 4'bxxx0; }
+ LogicSignal next_one { value != 4'bxx0x; }
+ DataRegister dest""").replace('WriteDataSource value; WriteEnSource en;}',
+                               'WriteDataSource value[3:2], next_one, low_zero; WriteEnSource en;}', 1)
+                if ascending:
+                    source = (source.replace('DataRegister value[3:0]', 'DataRegister value[0:3]')
+                              .replace('value[3:2]', 'value[0:1]')
+                              .replace("== 4'bxxx0", "!= 4'bxxx1")
+                              .replace("!= 4'bxx0x", "== 4'bxx1x"))
+                self.continued(source, PROCS + """iReset; iWrite dest 3; iApply
+if {$::calls != 1} {error "expected one combined callback"}
+""", """iRead endpoint 0; iRead q 0bx; iApply
+iNote [iGetReadData endpoint -bin]; iNote [iGetReadData q -bin]
+iNote [iGetStatus]
+""", [b'0b0010', b'0bxxxx', b'1'])
+
+    def test_ambiguous_or_constant_mask_does_not_choose_callback_bits(self):
+        icl, pdl, output = (self.root / name for name in
+                            ('source.icl', 'source.pdl', 'result.pdl'))
+        for mask in ('xx01', 'xxxx'):
+            with self.subTest(mask=mask):
+                icl.write_text(MODEL.replace(' DataRegister dest', f"""
+ LogicSignal compare {{ value == 4'b{mask}; }}
+ DataRegister one {{WriteDataSource compare; WriteEnSource en;}}
+ DataRegister dest"""))
+                pdl.write_text('iPDLLevel 1\niProcsForModule Chains\n'
+                               'iProc store {data reg} {error {unexpected-callback}}\n'
+                               'iReset; iWrite one 0; iApply\n')
+                output.write_bytes(b'preserved')
+                error = self.run_tool(icl, pdl, ok=False)
+                self.assertIn('cannot justify primary-input write requirements', error)
+                self.assertNotIn('unexpected-callback', error)
+                self.assertEqual(output.read_bytes(), b'preserved')
+
     def test_callback_local_queries_keep_real_old_reset_and_endpoint_data(self):
         source=MODEL.replace('WriteEnSource en;}','WriteEnSource en; ResetValue 0;}')
         self.continued(source,'''iProc store {data reg} {

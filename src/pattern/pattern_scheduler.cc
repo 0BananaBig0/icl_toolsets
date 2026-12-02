@@ -551,7 +551,9 @@ class ScanScheduler::Impl {
         {"ShiftEnPort", "shift"},
         {"UpdateEnPort", "update"},
         {"TCKPort", "clock"}};
+    const auto path_selects = HostBranchSelects(interfaces, clients.size());
     for (const auto& binding : interfaces) {
+      if (binding.interface.kind == ScanInterfaceKind::kHost) continue;
       if (binding.interface.kind != ScanInterfaceKind::kClient) {
         throw std::runtime_error(
             binding.origin +
@@ -591,6 +593,23 @@ class ScanScheduler::Impl {
     }
     if (client_controls_) {
       register_ports_ = TapExecution(netlist).RegisterInterfaces();
+      // IEEE 1687 6.4.6.11(b,c): the receiver's undriven select follows
+      // membership in the active chain, just like an omitted select.
+      if (!path_selects.empty()) {
+        for (auto& [id, bindings] : register_ports_) {
+          for (auto& ports : bindings) {
+            const auto select = ports.find("SelectPort");
+            if (select != ports.end() && select->second.size() == 1 &&
+                path_selects.count(*select->second.begin())) {
+              if (bindings.size() != 1) {
+                throw std::runtime_error(netlist.nodes[id].origin +
+                                         ": ambiguous host branch selection");
+              }
+              ports.erase(select);
+            }
+          }
+        }
+      }
     }
     if (opaque_model_) {
       RawTemplate();
@@ -601,6 +620,160 @@ class ScanScheduler::Impl {
                              {{"", interval.default_load}}}));
       }
     }
+  }
+
+  std::set<Key> HostBranchSelects(
+      const std::vector<ScanInterfaceBinding>& interfaces,
+      size_t root_clients) const {
+    const auto host = [](const auto& binding) {
+      return binding.interface.kind == ScanInterfaceKind::kHost;
+    };
+    if (std::none_of(interfaces.begin(), interfaces.end(), host)) return {};
+    const bool broadcast = std::any_of(
+        netlist_.scopes.begin(), netlist_.scopes.end(),
+        [](const auto& scope) { return !scope.broadcast_interfaces.empty(); });
+    using Ports = std::map<std::string, Key>;
+    const auto lane = [&](const auto& binding) {
+      Ports ports;
+      for (const auto& bit : binding.interface.ports) {
+        const auto& kind = netlist_.nodes.at(bit.node).kind;
+        if (!ports.emplace(kind, Key{bit.node, bit.index}).second)
+          return Ports{};
+      }
+      return ports;
+    };
+    const auto source = [&](Key pin) -> const BitReference* {
+      const auto& node = netlist_.nodes.at(pin.first);
+      const auto found = node.inputs.find("Source");
+      return found == node.inputs.end()
+                 ? nullptr
+                 : &found->second.at(Offset(node, pin.second));
+    };
+    // Index receivers by their serial return. Only clients on a host branch
+    // can establish its selection, including several clients linked in series.
+    struct Receiver {
+      size_t scope;
+      Key input, select;
+    };
+    std::map<Key, std::vector<Receiver>> receivers;
+    std::map<size_t, std::vector<Receiver>> clients;
+    std::map<Key, size_t> select_uses;
+    for (const auto& binding : interfaces) {
+      if (binding.interface.kind != ScanInterfaceKind::kClient) continue;
+      const auto ports = lane(binding);
+      if (!ports.count("ScanInPort") || !ports.count("ScanOutPort") ||
+          !ports.count("SelectPort"))
+        continue;
+      const auto select = ports.at("SelectPort"),
+                 input = ports.at("ScanInPort");
+      Receiver receiver{binding.scope, input, select};
+      clients[binding.scope].push_back(receiver);
+      receivers[ports.at("ScanOutPort")].push_back(receiver);
+    }
+    for (const auto& node : netlist_.nodes) {
+      const auto found = node.inputs.find("Source");
+      if (found == node.inputs.end()) continue;
+      for (const auto& bit : found->second) {
+        if (bit.node != kMissing &&
+            netlist_.nodes[bit.node].kind == "ToSelectPort") {
+          ++select_uses[{bit.node, bit.index}];
+        }
+      }
+    }
+    std::set<Key> inferred;
+    size_t work = 1048576;
+    for (const auto& binding : interfaces) {
+      if (!host(binding)) continue;
+      const auto fail = [&] {
+        throw std::runtime_error(
+            binding.origin +
+            ": interface controls require event scheduling integration");
+      };
+      const auto debit = [&] {
+        if (work == 0) fail();
+        --work;
+      };
+      const auto select_wire = [&](Key from, Key to) {
+        while (from != to) {
+          debit();
+          const auto* ref = source(from);
+          if (!ref || ref->inverted || ref->node == kMissing) return false;
+          const auto& kind = netlist_.nodes[ref->node].kind;
+          if (kind != "SelectPort" && kind != "ToSelectPort") return false;
+          from = {ref->node, ref->index};
+        }
+        return true;
+      };
+      const auto ports = lane(binding);
+      if (binding.scope == 0 || root_clients != 1 || roots_.size() != 1 ||
+          opaque_model_ || broadcast || binding.interface.default_load ||
+          !ports.count("ScanInPort") || !ports.count("ToSelectPort") ||
+          clients[binding.scope].size() != 1)
+        fail();
+      const auto gate = ports.at("ToSelectPort");
+      const auto* driver = source(gate);
+      const bool implicit = !driver;
+      Key send;
+      if (implicit) {
+        const auto& owner = clients[binding.scope].front();
+        if (!netlist_.broadcast_declarations_known || ports.size() != 2 ||
+            select_uses[gate] != 1 || clients[0].size() != 1 ||
+            !select_wire(owner.select, clients[0].front().select))
+          fail();
+        const auto* ingress = source(owner.input);
+        if (!ingress || ingress->inverted || ingress->node == kMissing) fail();
+        send = {ingress->node, ingress->index};
+      } else {
+        if (ports.size() != 3 || !ports.count("ScanOutPort") ||
+            (driver->node == kMissing && driver->constant != '0' &&
+             driver->constant != '1'))
+          fail();
+        send = ports.at("ScanOutPort");
+        const auto* ingress = source(send);
+        if (!ingress || ingress->node == kMissing) fail();
+      }
+      const auto start = ids_.find(ports.at("ScanInPort")),
+                 stop = ids_.find(send);
+      if (start == ids_.end() || stop == ids_.end() || start == stop) fail();
+      const auto segment = [&](size_t output, size_t input) {
+        std::vector<size_t> pending{output};
+        std::set<size_t> visited;
+        while (!pending.empty()) {
+          debit();
+          const size_t id = pending.back();
+          pending.pop_back();
+          if (!visited.insert(id).second || id == input) continue;
+          if (graph_[id].edges.empty()) return std::set<size_t>{};
+          for (const auto& edge : graph_[id].edges)
+            pending.push_back(edge.next);
+        }
+        return visited;
+      };
+      const auto branch = segment(start->second, stop->second);
+      bool connected = false;
+      for (size_t id : branch) {
+        const auto bit = graph_[id].bit;
+        const auto found = receivers.find({bit.node, bit.index});
+        if (found == receivers.end()) continue;
+        for (const auto& receiver : found->second) {
+          debit();
+          const auto input = ids_.find(receiver.input);
+          if (receiver.scope == binding.scope || input == ids_.end() ||
+              !branch.count(input->second))
+            continue;
+          const auto* driver = source(receiver.select);
+          if (implicit && (!driver || Key{driver->node, driver->index} != gate))
+            continue;
+          if (select_wire(receiver.select, gate) &&
+              !segment(id, input->second).empty()) {
+            connected = true;
+            if (implicit) inferred.insert(receiver.select);
+          }
+        }
+      }
+      if (!connected) fail();
+    }
+    return inferred;
   }
 
   void CheckIndependentChains(
@@ -3122,12 +3295,16 @@ class ScanScheduler::Impl {
   void CheckStationaryTap(
       const std::map<size_t, std::string>& preserved) const {
     if (opaque_model_ || !tap_ready_ || !execution_ ||
-        tap_clocks_.size() != 1 || netlist_.taps.size() != 1 ||
+        tap_clocks_.size() != 1 ||
         !execution_->InRunTestIdle() ||
-        state_.Value(netlist_.taps.begin()->second.pins.at("tap_scan_mode")) !=
-            "0") {
+        std::any_of(netlist_.taps.begin(), netlist_.taps.end(),
+                    [&](const auto& tap) {
+                      return state_.Value(tap.second.pins.at("tap_scan_mode")) !=
+                             "0";
+                    })) {
       throw std::runtime_error(
-          "absolute-time wait requires one initialized TAP in Run-Test/Idle");
+          "absolute-time wait requires initialized TAPs in Run-Test/Idle on "
+          "one shared TCK");
     }
     // A minimum delay gives no edge count. Both phases must preserve the
     // complete idle state, including shift shadows and pending event history.

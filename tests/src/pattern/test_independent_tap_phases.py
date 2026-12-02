@@ -165,6 +165,47 @@ class IndependentTapPhases(unittest.TestCase):
                  if line.startswith('iNote ') and 'modeled ' not in line]
         self.assertEqual(notes, ['0b00011010011', '0b00011010011', '5', '0'])
 
+    def test_absolute_wait_preserves_both_tap_histories_on_shared_clock(self):
+        source, models = helpers.network()
+        source = source.replace('ScanInSource si; ResetValue 0;',
+                                'ScanInSource si; CaptureSource value; ResetValue 0;')
+        text = self.replay_source(
+            source, models, 2,
+            'iPDLLevel 1; iReset; iWrite c0.value 9; iWrite c1.value 85; iApply; '
+            'iTake c1.value; iRead c0.value 0; iRead c1.value 0; iApply; '
+            'iRunLoop -time 1.25us; iNote [iGetReadData c0.value -dec]; '
+            'iNote [iGetReadData c1.value -dec]; iNote [iGetStatus]; '
+            'iRead c1.value 85; iApply; iNote [iGetReadData c1.value -dec]; '
+            'iRelease c1.value;\n', extra=('--model_readback',))
+        notes = [line[6:] for line in text.splitlines()
+                 if line.startswith('iNote ') and 'modeled ' not in line]
+        self.assertEqual(notes, ['9', '85', '6', '85'])
+        self.assertIn('iRunLoop -time 1.25us', text)
+
+    def test_absolute_wait_requires_initialized_taps_and_one_clock(self):
+        for separate_clocks, setup in ((False, ''), (True, 'iReset; ')):
+            with self.subTest(separate_clocks=separate_clocks):
+                source, models = helpers.network(separate_clocks=separate_clocks)
+                pdl = self.prepare(source, models, 2, setup + 'iRunLoop -time 1ns;\n')
+                output = self.root / 'result.pdl'
+                output.write_bytes(b'preserved')
+                self.assertIn('absolute-time wait', self.run_tool(pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b'preserved')
+
+    def test_absolute_wait_rejects_changing_storage_on_second_tap(self):
+        source, models = helpers.network((4, 4))
+        source = source.replace('ScanInSource si; ResetValue 0;',
+                                'ScanInSource si; CaptureSource ~value; ResetValue 0;')
+        source = source.replace('InputPort reset = TRST1;',
+                                "InputPort reset = TRST1; InputPort select = 1'b1; "
+                                "InputPort capture = 1'b1; InputPort update = 1'b1; "
+                                "InputPort shift = 1'b0;")
+        pdl = self.prepare(source, models, 2, 'iReset; iRunLoop -time 1ns;\n')
+        output = self.root / 'result.pdl'
+        output.write_bytes(b'preserved')
+        self.assertIn('state-changing TAP idle edge', self.run_tool(pdl, ok=False))
+        self.assertEqual(output.read_bytes(), b'preserved')
+
     def test_local_reset_rewrite_retains_mixed_update(self):
         source, models = helpers.network()
         pdl = self.prepare(source, models, 2,

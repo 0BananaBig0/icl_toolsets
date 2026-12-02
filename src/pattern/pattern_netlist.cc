@@ -1316,7 +1316,8 @@ class Elaborator {
     const auto& description = Describe(module);
     const size_t scope_id = netlist_.scopes.size();
     scope_ids_.emplace(path, scope_id);
-    netlist_.scopes.push_back({path, module, parent, {}, {}, {}, {}, {}, {}});
+    netlist_.scopes.push_back(
+        {path, module, parent, {}, {}, {}, {}, {}, {}, {}});
     if (parent != std::numeric_limits<size_t>::max()) {
       netlist_.scopes[parent].children.push_back(scope_id);
     }
@@ -1471,6 +1472,16 @@ class Elaborator {
             if (dynamic_cast<const icl::AstComment*>(item)) continue;
             auto expression = Tokens(module, *item, scope_id);
             const auto& tokens = SourceTokens(netlist_, scope_id);
+            if (tokens[expression.begin].text ==
+                "AllowBroadcastOnScanInterface") {
+              // The grammar supplies alternating interface names and commas.
+              for (size_t i = expression.begin + 1; i + 1 < expression.end;
+                   i += 2) {
+                netlist_.scopes[child_scope].broadcast_interfaces.insert(
+                    tokens[i].text);
+              }
+              continue;
+            }
             if (tokens[expression.begin].text == "AddressValue") {
               ++expression.begin;
               --expression.end;

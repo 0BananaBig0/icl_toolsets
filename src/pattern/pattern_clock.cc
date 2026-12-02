@@ -636,8 +636,8 @@ void SystemClocks::BuildSafety() {
 void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
                                  const ScanScheduler* scheduler) {
   const bool tap_wait = !netlist_.taps.empty();
-  if (tap_wait && (!scheduler || netlist_.taps.size() != 1)) {
-    throw std::runtime_error("absolute-time wait requires one modeled TAP");
+  if (tap_wait && !scheduler) {
+    throw std::runtime_error("absolute-time wait requires modeled TAP state");
   }
   if (!time_ready_) {
     bool has_data_register = false;

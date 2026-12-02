@@ -8,6 +8,9 @@ import time
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tests'))
+from tessent_oracle import origin_files
+
 BIN = pathlib.Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else ROOT / 'build/icl-pattern-generation'
 PORTS = '''ScanInPort si; SelectPort sel; CaptureEnPort ce;
   ShiftEnPort se; UpdateEnPort ue; TCKPort ck;'''
@@ -36,9 +39,10 @@ class ClientScanControls(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = pathlib.Path(temporary.name)
 
-    def run_tool(self, icl, pdl, output='result.pdl', extra=(), ok=True, timeout=45):
+    def run_tool(self, icl, pdl, output='result.pdl', extra=(), ok=True, timeout=45,
+                 top='ClientTop'):
         result = subprocess.run([str(BIN), '--icl', str(icl), '--pdl', str(pdl),
-                                 '--top_module', 'ClientTop', '--output', str(self.root / output),
+                                 '--top_module', top, '--output', str(self.root / output),
                                  '--debug', *map(str, extra)], text=True, capture_output=True, timeout=timeout)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / output).read_bytes() if ok else result.stdout + result.stderr
@@ -55,6 +59,108 @@ class ClientScanControls(unittest.TestCase):
         if reset:
             self.assertEqual(original, self.run_tool(icl, self.root / 'reset.pdl', 'reset/result.pdl'))
         return original
+
+    def test_nested_host_branch_selection(self):
+        # Every module of this ordered EDA input has one canonical source file.
+        origin = 'test/tessent_ijtag/test_multi_from_so_sib/chip_top.icl'
+        source = '\n'.join((ROOT / 'tests/cases' / module['path']).read_text()
+                           for module in origin_files(ROOT, origin))
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        icl.write_text(source)
+        body = (ROOT / 'tests/cases/pdl_eda/tessent/patterns_ead355c089124c05.pdl').read_text()
+        pdl.write_text('iPDLLevel 1\niReset\n' + body + '\niNote [iGetStatus]\n')
+        mode = ('--model_readback',)
+        original = self.run_tool(icl, pdl, top='chip', extra=mode)
+        self.assertIn(b'iNote 0\n', original)
+        generated = self.root / 'result.pdl'
+        flat = self.root / 'debug/chip.icl'
+        for design, pattern, directory in ((flat, pdl, 'flat'), (icl, generated, 'replay'),
+                                            (flat, generated, 'flat-replay')):
+            self.assertEqual(original, self.run_tool(design, pattern, directory + '/result.pdl',
+                                                     top='chip', extra=mode))
+
+        for unsupported in (
+            source.replace('ToSelectPort ijtag_to_sel { Source enable; }',
+                           'ToSelectPort ijtag_to_sel;'),
+            source.replace('InputPort capture_sel = PMC.capture_to_sel;',
+                           'InputPort capture_sel = PMC.counter_to_sel;'),
+        ):
+            icl.write_text(unsupported)
+            error = self.run_tool(icl, pdl, top='chip', extra=mode, ok=False)
+            self.assertIn('interface controls require event scheduling integration', error)
+            self.assertEqual(original, generated.read_bytes())
+
+    def test_nested_host_without_a_receiver(self):
+        host = '''Module Host {
+          ScanInPort ret; ScanOutPort send { Source value[0]; }
+          ToSelectPort gate { Source 1'b0; }
+          ScanRegister value[3:0] { ScanInSource ret; CaptureSource value; ResetValue 0; }
+          ScanInterface fwd { Port ret; Port send; Port gate; }
+        }'''
+        top = NETWORK.replace('ScanRegister value[3:0] { ScanInSource si; ResetValue 4\'b0; }',
+                              'Instance orphan Of Host { InputPort ret = si; }')
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        icl.write_text(host + top.replace('Source value[0];', 'Source orphan.send;'))
+        pdl.write_text('iReset; iWrite orphan.value 9; iApply;')
+        self.assertIn('interface controls require event scheduling integration',
+                      self.run_tool(icl, pdl, ok=False))
+
+    def test_implicit_host_select_tracks_return_path(self):
+        sib = f'''Module Sib {{ {PORTS}
+          ScanInPort ret; ToSelectPort selected;
+          ScanMux branch SelectedBy opened {{ 1'b0: si; 1'b1: ret; }}
+          ScanRegister opened {{ ScanInSource branch; CaptureSource opened; ResetValue 0; }}
+          ScanOutPort so {{ Source opened; }}
+          {INTERFACE}
+          ScanInterface host {{ Port ret; Port selected; }}
+        }}'''
+        controls = 'InputPort ck = ck; InputPort ce = ce; InputPort se = se; InputPort ue = ue;'
+        source = (NETWORK.replace('ClientTop', 'Leaf').replace("ResetValue 4'b0;",
+                                                               'CaptureSource value; ResetValue 0;')
+                  + sib + f'''Module ClientTop {{ {PORTS}
+                    Instance bridge Of Sib {{ InputPort si = si; InputPort ret = leaf.so;
+                                              InputPort sel = sel; {controls} }}
+                    Instance leaf Of Leaf {{ InputPort si = si; InputPort sel = bridge.selected;
+                                             {controls} }}
+                    ScanOutPort so {{ Source bridge.so; }} {INTERFACE}
+                  }}''')
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        icl.write_text(source)
+        pdl.write_text('iPDLLevel 1; iReset; iWrite leaf.value 9; iApply; '
+                       'iRead leaf.value 9; iApply; iNote [iGetReadData leaf.value -bin]; '
+                       'iNote [iGetStatus];')
+        mode = ('--model_readback',)
+        result = self.run_tool(icl, pdl, extra=mode)
+        self.assertIn(b'iNote 0b1001\niNote 0\n', result)
+        flat = self.root / 'debug/ClientTop.icl'
+        generated = self.root / 'result.pdl'
+        for design, pattern, directory in ((flat, pdl, 'flat'), (icl, generated, 'replay'),
+                                            (flat, generated, 'flat-replay')):
+            self.assertEqual(result, self.run_tool(design, pattern, directory + '/result.pdl',
+                                                   extra=mode))
+        marker = r',\"broadcast_declarations_known\":true'
+        self.assertIn(marker, flat.read_text())
+        legacy = self.root / 'legacy.icl'
+        legacy.write_text(flat.read_text().replace(marker, ''))
+        self.assertIn('interface controls require event scheduling integration',
+                      self.run_tool(legacy, pdl, extra=mode, ok=False))
+        for unsupported in (
+            source.replace('ToSelectPort selected;', "ToSelectPort selected { Source 1'bx; }"),
+            source.replace('Instance leaf Of Leaf {', 'Instance leaf Of Leaf { '
+                           'AllowBroadcastOnScanInterface client;'),
+            source.replace('InputPort ret = leaf.so;', 'InputPort ret = si;'),
+        ):
+            icl.write_text(unsupported)
+            self.assertIn('interface controls require event scheduling integration',
+                          self.run_tool(icl, pdl, extra=mode, ok=False))
+            self.assertEqual(result, generated.read_bytes())
+        before, leaf = source.split('Instance leaf Of Leaf')
+        icl.write_text(before + 'Instance leaf Of Leaf' +
+                       leaf.replace('InputPort ce = ce;', "InputPort ce = 1'b1;"))
+        pdl.write_text('iReset; iState bridge.opened 1; iState leaf.value 9; iRunLoop 1;')
+        self.assertIn('idle implicit selection requires one proven route',
+                      self.run_tool(icl, pdl, ok=False))
+        self.assertEqual(result, generated.read_bytes())
 
     def nested(self, connection='sel'):
         child = NETWORK.replace('ClientTop', 'Child')

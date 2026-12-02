@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tests"))
 import audit_icl_corpus as parser_audit
+import tessent_oracle
 
 SPEC = importlib.util.spec_from_file_location(
     "model_audit", ROOT / "tests/src/pattern/audit_model_corpus.py")
@@ -255,6 +256,35 @@ class ModelAuditTest(unittest.TestCase):
         second = subprocess.run(command, capture_output=True, text=True)
         self.assertNotEqual(second.returncode, 0)
         self.assertFalse(json.loads(report.read_text())["ok"])
+
+
+class ConfiguredSlmModels(unittest.TestCase):
+    def test_vendor_ordered_model_roundtrips(self):
+        manifest = json.loads((ROOT / "tests/cases/eda_sources.json").read_bytes())
+        definitions = {module["id"]: module for module in manifest["modules"]}
+        base = Path("syn_slm/all_out/1_pmm_ip_generation_with_1687_and_apb_sim")
+        for flow, subdir, count in (("gate", "icl", 38), ("gate", "tai_icl", 18),
+                                    ("rtl", "icl", 33), ("rtl", "tai_icl", 13)):
+            with self.subTest(flow=flow, subdir=subdir), tempfile.TemporaryDirectory() as tmp:
+                directory = base / f"tessent_analysis_{flow}_icl" / subdir
+                # setup_pmm_icl.tcl and tessent_analysis_tai_icl.tcl both use lsort.
+                sources = sorted((source for source in manifest["sources"]
+                                  if Path(source["path"]).parent == directory),
+                                 key=lambda source: source["path"])
+                self.assertEqual(len(sources), count)
+                modules = [definitions[key] for source in sources for key in source["modules"]]
+                model = Path(tmp) / "configured.icl"
+                model.write_bytes(tessent_oracle.materialize_modules(ROOT, modules, PARSER_INVENTORY))
+                report = json.loads(subprocess.check_output([INVENTORY, model], timeout=30))
+                self.assertNotIn("load_error", report)
+                self.assertCountEqual((row["name"] for row in report["modules"]),
+                                      (module["name"] for module in modules))
+                for row in report["modules"]:
+                    self.assertTrue(row["ok"], row)
+                top = ("wrapped_pmm_ip" if subdir == "icl" else
+                       "PATH_MONITOR_CONTROLLER_PATH_MONITOR_CONTROLLER_TAI")
+                sizes = {row["name"]: row["nodes"] for row in report["modules"]}
+                self.assertEqual(sizes[top], 730 if subdir == "icl" else 398)
 
 
 if __name__ == "__main__":

@@ -35,15 +35,15 @@ the latest supported cases, vendor comparison and outstanding dependencies.
 | Items | Behavior verified | Remaining work |
 |---|---|---|
 | 2, 8 | Fixed shared return lanes accept an explicitly constant active enable. Hierarchical registers on fixed, disjoint named raw chains preserve ordering, inversion and actual readback. | Dynamic overlapping returns, independent TAP phases, multi-TAP raw scans and parallel opaque children. Direct intermediate register-bit scan sources are constrained by IEEE 1687-2014 §6.3.12(c). |
-| 3, 5 | Counted standalone waits sample opposite child-clock edges from the same prior state. A held register bit can clock a child with stable controls and capture data. Absolute waits on one initialized TAP in Run-Test/Idle check that both phases preserve its complete state. | Clock feedback with reconvergent paths, cascades, changing capture data, and time-dependent behavior requiring an external waveform. |
-| 4, 6 | A write through single-input Boolean logic can determine a callback operand. Primary callback readback supports independent relative clocks and invariant absolute waits. Modeled endpoint observations retain their known or unknown values through replay. | General symbolic/serial callback prerequisites, physical callback output, broader timed/interface histories and live transport. |
+| 3, 5 | Counted standalone waits sample opposite child-clock edges from the same prior state. A held register bit can clock a child with stable controls and capture data. Absolute waits on initialized TAPs sharing one TCK in Run-Test/Idle check that both phases preserve all controllers and scan storage. | Clock feedback with reconvergent paths, cascades, changing capture data, and time-dependent behavior requiring an external waveform. |
+| 4, 6 | A write through single-input Boolean logic or a vector comparison with one cared bit can determine a callback operand. Primary callback readback supports independent relative clocks and invariant absolute waits. Modeled endpoint observations retain their known or unknown values through replay. | General symbolic/serial callback prerequisites, physical callback output, broader timed/interface histories and live transport. |
 | 7 | Nested merged calls with a taken clock maintain their individual frequencies through serialization. The regression checks the exact root wait counts before release and after an override. | Cross-pattern-set ownership, setup/end lifetimes and wider TAP/scan ownership. |
 | 10 | A one-frame logical register write can infer a complete input word from agreeing repeated or inverted bit references and matching constants. Unmapped bits and inconsistent requirements return to the ordinary solver. | General scheduling, merging and larger mixed topologies under the existing resource limits. |
 | 11, 12 | The 1,334-file default-model audit now records 1,065 canonical models, 11 unbound hierarchical links and 687 original elaboration failures. Eleven standalone standard-link models preserve their public names through export. Nine hierarchical fixtures replay with companion BSDL and PDL. A tenth dual-TAP model reloads from flat ICL with its bindings. | The dual-TAP PDL requires explicit reset connectivity. The remaining IEEE example needs the companion chip2542 BSDL and generic controller behavior. Broader model and vendor qualification remains open. |
 
 Of the 687 standalone elaboration failures, 316 reported a missing module.
-With documented companion inputs, 74 of those 316 models round-tripped.
-They include 54 imported EDA modules, 3 benchmark modules, 15 local pattern
+With documented companion inputs, 82 of those 316 models round-tripped.
+They include 62 imported EDA modules, 3 benchmark modules, 15 local pattern
 fixtures, and both namespace examples in IEEE 1687-2014 §6.4.4. Five local
 models used companion BSDL. These figures describe configured models and are separate from the
 standalone totals above. Source order comes from `tests/cases/eda_sources.json`,
@@ -51,12 +51,46 @@ the pattern oracle manifest, benchmark fixture headers, and the standard’s
 File 1 and File 2 example. The EDA, benchmark and local fixture results
 are in `build/remaining-work-20261202/{results,bench,groups}.json`.
 
-Two chip programs with documented source order still stop at interface-event
-scheduling. For `ScanAddressBoundary`, the original write reaches the native
+Eight of the 62 EDA results use four modular SLM configurations. The gate
+Tessent log records the 38-file `read_icl` invocation. The gate and RTL
+drivers use Tcl `lsort` on the ICL directory for each configuration.
+The gate design, gate TAI, RTL design and RTL TAI respectively contain 38,
+18, 33 and 13 modules. All 102 round-tripped from the original inputs and
+from their repository definitions. The maintained
+[configured-model regression](../tests/tests/src/pattern/test_audit_model_corpus.py)
+reconstructs the groups offline and checks the full and TAI topologies at
+730 and 398 nodes.
+
+Each of the 11 remaining unbound standard links selects a child instance.
+IEEE 1687-2014 §6.4.17 requires that instance when binding the link. In the
+single-explicit fixture, removing the child makes binding with the supplied
+ProbeA BSDL fail on the missing instance. Substituting its encoded flat name
+also fails. Ten fixtures have BSDL for binding before flat export. The
+`chip2542` example still needs its BSDL and a definition of its generic link.
+
+The two imported chip programs now replay with their archived input order.
+The nested host in `tessent_multi_from_so` supplies the serial branch and
+selection wiring. Each of the two SIBs in `tessent_iwrite` has one eligible
+receiver with an undriven select. IEEE 1687-2014 §6.4.6.11 assigns selection according to
+the active serial path in that case. The dynamic and static generators
+each emitted 17 applies for the multi-return program and 8 for iWrite, with identical bytes on original, flat, and generated replay.
+The archived Tessent exports also replayed, with 15 and 5 applies. The
+iWrite sensor contributes six unknown read bits because it has no modeled
+data source.
+
+For `ScanAddressBoundary`, the original write reaches the native
 32-scan limit. A separate probe with an explicit initial `iReset` produces the
 same 18-bit controller load as the archived Tessent export. The original PDL
 fixture has no initial reset. `AddressOverflow` retains the documented
 [computed address width rule](tessent-oracle.md#address-domain-probes-2026-10-25).
+
+An absolute wait on one shared TCK checks one rising and one falling edge
+across all controllers. Three fresh runs at each duration (1 ns and
+1,000,000,000,000 ns) took 0.02 s with two TAPs and 0.03 s with sixteen TAPs
+on x86-64 Linux; peak RSS was 51,580 KiB. Each TAP had an eight-bit data
+register and a four-bit instruction register. A regression where only the
+second TAP changes its shift storage rejects the wait and preserves the
+previous output.
 
 The wide-load regression uses a 4,095-bit register fed by a 4,092-bit input,
 a repeated inverted bit and a constant. On x86-64 Linux with GCC 16.2.1
@@ -77,9 +111,10 @@ exports differ in duration and do not establish timing equivalence.
 The four inputs, exports and vendor logs are in
 `build/clock-ownership-20261202/{sequential,merged}/{source,generated}/`.
 
-The dynamic and static generator builds each passed 1,671 tests across 98
-suites. The remaining `make check` targets passed, and all six reference
-ANTLR tests ran with the pinned parser and runtime.
+The updated dynamic and static generators each passed 1,679 tests across
+98 suites. The remaining `make check` targets passed. The 44 chip-program
+checks include the two archived Tessent exports. The preceding 1,671-test run also executed all six reference
+ANTLR tests with the pinned parser and runtime.
 
 The shared formatter CLI also rejects explicit stdin together with a filename
 before processing either input or overwriting a requested output.

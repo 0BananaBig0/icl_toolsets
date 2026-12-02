@@ -38,6 +38,42 @@ std::string CommandName(std::string name) {
   if (name.rfind("::", 0) == 0) name.erase(0, 2);
   return name;
 }
+
+std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
+  const auto& inputs = node.inputs.at("LogicDependencies");
+  if (inputs.size() == 1) {
+    const char low = EvaluateLogic(node, [](const auto&) { return '0'; });
+    const char high = EvaluateLogic(node, [](const auto&) { return '1'; });
+    if (!((low == '0' && high == '1') || (low == '1' && high == '0'))) {
+      return std::nullopt;
+    }
+    auto bit = inputs.front();
+    bit.inverted = low == '1';
+    return bit;
+  }
+  const auto& compare = node.logic.back();
+  if (compare.operation != LogicOperation::kEqual &&
+      compare.operation != LogicOperation::kNotEqual) {
+    return std::nullopt;
+  }
+  const auto& word = node.logic.at(compare.left);
+  const auto& pattern = node.logic.at(compare.right);
+  if (word.operation != LogicOperation::kSignal ||
+      pattern.operation != LogicOperation::kLiteral) {
+    return std::nullopt;
+  }
+  // A wildcard comparison with one cared bit is an identity or an inversion.
+  const auto& mask = pattern.literal.data;
+  const auto index = mask.find_first_not_of('x');
+  if (index == std::string::npos ||
+      mask.find_first_not_of('x', index + 1) != std::string::npos) {
+    return std::nullopt;
+  }
+  auto bit = word.signals.at(index);
+  const char invert_on = compare.operation == LogicOperation::kEqual ? '0' : '1';
+  if (mask[index] == invert_on) bit.inverted = !bit.inverted;
+  return bit;
+}
 }  // namespace
 
 class Runtime::Impl {
@@ -701,17 +737,10 @@ class Runtime::Impl {
         break;
       }
       if (node.model == ModelKind::kLogic) {
-        const auto& inputs = node.inputs.at("LogicDependencies");
-        if (inputs.size() != 1) break;
-        // A scalar function with distinct binary results fixes its input.
-        const auto low = EvaluateLogic(node, [](const auto&) { return '0'; });
-        const auto high = EvaluateLogic(node, [](const auto&) { return '1'; });
-        if (!((low == '0' && high == '1') || (low == '1' && high == '0'))) {
-          break;
-        }
-        const bool inverted = bit.inverted != (low == '1');
-        bit = inputs.front();
-        bit.inverted = inverted;
+        auto input = LogicCallbackInput(node);
+        if (!input) break;
+        input->inverted = input->inverted != bit.inverted;
+        bit = *input;
         continue;
       }
       const char* role = nullptr;
