@@ -50,6 +50,44 @@ void TestOrderedOverrides() {
           "explicit named namespace");
 }
 
+void TestSkipChildBlocks() {
+  pattern::Design design;
+  design.AddIcl("child.icl", "NameSpace vendor; Module Leaf {}");
+  design.AddIcl(
+      "marked.icl",
+      "/*\n//tessent_pragma child_block_beginning\n*/\n"
+      "NameSpace vendor; Module Top {\n"
+      "  Attribute sample = \"//tessent_pragma child_block_beginning\";\n"
+      "  //tessent_pragma child_block_beginning\n"
+      "  Instance child Of Leaf;\n"
+      "}\n"
+      "//tessent_pragma child_block_beginning_extra\n"
+      "Module BeforeBoundary {}\n"
+      "  //  tessent_pragma\tchild_block_beginning \r\n"
+      "Module Leaf { invalid suffix @; }",
+      true);
+  Require(design.modules().size() == 3 && design.warnings().empty(),
+          "only the top-level pragma cuts off child definitions");
+  Require(design.modules().count("vendor::BeforeBoundary") == 1,
+          "keep definitions after marker-like comments");
+  const auto& top = design.SelectTop("vendor::Top");
+  Require(design.ResolveInstance(top, top.instances.at(0)).path == "child.icl",
+          "the retained parent resolves the separately loaded child");
+
+  design.AddIcl("unmarked.icl", "Module Unmarked {}", true);
+  Require(design.modules().count("Unmarked") == 1,
+          "selected files without a marker load everything");
+
+  Fails(
+      [&] {
+        design.AddIcl("invalid.icl",
+                      "Module Invalid { DataInPort ; }\n"
+                      "//tessent_pragma child_block_beginning\n",
+                      true);
+      },
+      "invalid.icl:1:");
+}
+
 void TestTopAfterReplacement() {
   pattern::Design design;
   design.AddIcl("original.icl",
@@ -135,6 +173,7 @@ void TestBsdlRegistry() {
 int main() {
   try {
     TestOrderedOverrides();
+    TestSkipChildBlocks();
     TestTopAfterReplacement();
     TestNamespaces();
     TestErrors();

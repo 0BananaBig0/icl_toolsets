@@ -526,6 +526,7 @@ modeling. See the
 | Option | Behavior |
 |---|---|
 | `--icl FILE...` | Load ICL in order; later module definitions override earlier ones with warnings. |
+| `--skip_child_blocks FILE...`, `--skip FILE...` | For these paths from `--icl`, stop at the first top-level `//tessent_pragma child_block_beginning` comment. A file without the pragma loads in full. |
 | `--pdl FILE...` | Execute PDL in source order; procedure replacements affect subsequent calls. |
 | `--bsdl ENTITY FILE` | Load an AccessLink BSDL model; repeat for additional models. |
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
