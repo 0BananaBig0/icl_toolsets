@@ -754,18 +754,50 @@ void RestoreTaps(Netlist* netlist, const Json& json) {
     netlist->taps.emplace(path, std::move(tap));
   }
 }
+const icl::AstStatement* FlatOriginsAttribute(const ModuleDefinition& root) {
+  const icl::AstStatement* metadata = nullptr;
+  for (const auto* item : root.ast->body()) {
+    const auto* statement = dynamic_cast<const icl::AstStatement*>(item);
+    if (statement && statement->named_kind() == icl::NamedKind::kAttribute &&
+        statement->name() == kOrigins) {
+      metadata = statement;
+    }
+  }
+  return metadata;
+}
+
+// A standalone link declaration is already flat. Keeping the public names
+// lets a later BSDL binding resolve exactly the same pins and instructions.
+bool IsUnboundLinkModule(const Netlist& netlist) {
+  if (netlist.scopes.size() != 1 || netlist.module_parameters.size() != 1 ||
+      !netlist.module_parameters.begin()->second.empty() ||
+      !netlist.taps.empty()) {
+    return false;
+  }
+  bool standard = false;
+  for (const auto& node : netlist.nodes) {
+    if (node.model != ModelKind::kAccessLink) return false;
+    if (dynamic_cast<const icl::AstBlock*>(node.ast)) standard = true;
+  }
+  return standard;
+}
 }  // namespace
 
 std::string SerializeIcl(const Netlist& netlist) {
   ValidatePortGroupMembers(netlist);
-  const auto metadata = Metadata(netlist).Serialize();
-  if (metadata.size() > kMaxMetadataBytes) {
-    throw std::runtime_error("flat origin metadata limit exceeded");
-  }
+  const bool unbound_links = IsUnboundLinkModule(netlist);
   std::string text = ModuleText(netlist.top_module);
   text.erase(text.size() - 1);
-  text +=
-      "\nAttribute " + std::string(kOrigins) + " = " + Quote(metadata) + ";\n";
+  // Restored link declarations still carry the physical names from their AST.
+  if (!unbound_links ||
+      FlatOriginsAttribute(netlist.scopes.front().definition)) {
+    const auto metadata = Metadata(netlist).Serialize();
+    if (metadata.size() > kMaxMetadataBytes) {
+      throw std::runtime_error("flat origin metadata limit exceeded");
+    }
+    text += "\nAttribute " + std::string(kOrigins) + " = " + Quote(metadata) +
+            ";\n";
+  }
   text += RenderAttributes(netlist.scopes[0].attributes);
   std::set<size_t> nested;
   for (const auto& node : netlist.nodes) {
@@ -778,7 +810,15 @@ std::string SerializeIcl(const Netlist& netlist) {
     }
   }
   for (size_t id = 0; id < netlist.nodes.size(); ++id) {
-    if (!nested.count(id)) text += Declaration(netlist, netlist.nodes[id]);
+    const auto& node = netlist.nodes[id];
+    if (unbound_links) {
+      const auto& document = *netlist.scopes.front().definition.document;
+      const auto range = document.Range(node.ast->span());
+      text.append(document.source(), range.begin, range.end - range.begin);
+      text += '\n';
+    } else if (!nested.count(id)) {
+      text += Declaration(netlist, node);
+    }
   }
   text += "}\n";
   const auto formatted = icl::FormatDocument(text, {});
@@ -791,14 +831,7 @@ std::string SerializeIcl(const Netlist& netlist) {
 
 bool RestoreFlatOrigins(Netlist* netlist) {
   const auto root = netlist->scopes.at(0).definition;
-  const icl::AstStatement* metadata = nullptr;
-  for (const auto* item : root.ast->body()) {
-    const auto* statement = dynamic_cast<const icl::AstStatement*>(item);
-    if (statement && statement->named_kind() == icl::NamedKind::kAttribute &&
-        statement->name() == kOrigins) {
-      metadata = statement;
-    }
-  }
+  const auto* metadata = FlatOriginsAttribute(root);
   if (!metadata) return false;
   if (netlist->scopes.size() != 1) {
     throw std::runtime_error(

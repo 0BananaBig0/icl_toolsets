@@ -301,7 +301,7 @@ ScanControl EffectiveScanControl(
     const std::vector<TapExecution::InterfacePorts>& interfaces,
     const ScanControl& fallback,
     const std::map<std::pair<size_t, int64_t>, char>& clocks,
-    const std::function<char(const BitReference&)>& read) {
+    const std::function<char(const BitReference&)>& read, bool implicit_clock) {
   ScanControl combined{'0', '0', '0', '1'};
   const auto accumulate = [&](const TapExecution::InterfacePorts& interface) {
     const auto control = [&](const std::string& kind, char missing) {
@@ -324,6 +324,8 @@ ScanControl EffectiveScanControl(
       for (const auto& pin : clock_ports->second) {
         enabled = And(enabled, clocks.at(pin));
       }
+    } else if (!implicit_clock) {
+      return;
     }
     combined.capture =
         Or(combined.capture,

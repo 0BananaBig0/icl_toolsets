@@ -220,7 +220,7 @@ iRelease b
             (MODEL.replace("Source a[0], b[0]", "Source a[0], a[0]"),
              "shared"),
             (MODEL.replace("ScanOutPort so[5:4] {",
-                           "ScanOutPort so[5:4] {Enable 1'b1;"), "parallel raw"),
+                           "ScanOutPort so[5:4] {Enable b[0];"), "parallel raw"),
             (MODEL.replace("ScanInPort", "ScanRegister hidden "
                            "{ScanInSource si[3]; ResetValue 0;} ScanInPort", 1),
              "parallel raw"),
@@ -232,6 +232,28 @@ iRelease b
                 self.assert_failure(source, START +
                           "iScan client -chain first 4 -si 9; iApply\n",
                           diagnostic)
+
+    def test_named_chain_through_child_and_enabled_return(self):
+        cell = """Module Cell {
+          ScanInPort si; ScanOutPort so { Source ~r[0]; }
+          ScanRegister r[3:0] { ScanInSource ~si; CaptureSource r; ResetValue 0; }
+        }
+        """
+        reg = "ScanRegister a[3:0] { ScanInSource si[3]; CaptureSource a; ResetValue 4'b0; }"
+        source = MODEL.replace(reg, "Instance child Of Cell { InputPort si = si[3]; }")
+        source = cell + source.replace("Source a[0], b[0];", "Source child.so, b[0];")
+        for enable in ("", "Enable 1'b1;"):
+            with self.subTest(enable=enable):
+                output = self.replay(source.replace("Source ~r[0];", "Source ~r[0];" + enable),
+                                     START + """
+iScan client -chain first 4 -si 9; iScan client -chain second 2 -si 2; iApply
+iNote [iGetReadData client -chain first -dec]
+iScan client -chain first 4 -si 6; iApply
+iNote [iGetReadData client -chain first -dec]
+iRead child.r 0bx; iRead b 0bx; iApply
+iNote [iGetReadData child.r -dec]; iNote [iGetReadData b -dec]
+""")
+                self.assertEqual(self.notes(output), [b"15", b"9", b"9", b"2"])
 
 
     def test_physical_merge_timing_and_resource_limits_stay_rejected(self):

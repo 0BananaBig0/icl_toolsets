@@ -128,6 +128,10 @@ pdl-format --check *.pdl
 pdl-format --indent 4 < procedures.pdl
 ```
 
+With either formatter, use `--stdin` (or `-i`) by itself to select standard
+input explicitly. Combining it with a file operand exits with status 2 before
+reading input or writing output.
+
 CLI indentation defaults to two spaces, with a maximum of 16. The CLI does not
 read vimrc or `.clang-format`. Use [LSP formatting](#vimneovim-with-cocnvim) to
 reuse editor indentation settings without specifying `--indent`.
@@ -517,10 +521,11 @@ be known unsigned 64-bit integers, with no unapplied reads or writes.
 Checked system-clock waits (`iClock` followed by `iRunLoop COUNT -sck PORT`)
 support relative clock routes that do not drive modeled data or events.
 Absolute-time waits (`iRunLoop -time VALUE`) preserve the exact requested
-minimum delay on storage-free models and callback-free DataRegister networks.
-An unused TCK input can be present. Opaque hardware, clock-driven data,
-forwarded test clocks, and waits that advance stored state require additional
-modeling. See the
+minimum delay on storage-free models and clock-independent DataRegister
+networks. A wait does not invoke register callbacks. Logical PDL also accepts
+one initialized TAP in Run-Test/Idle when either TCK edge preserves its
+complete scan state. Counted standalone TCK waits can advance independently
+gated registers on opposite phases of the same root clock. See the
 [clock and time limits](docs/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
 
 | Option | Behavior |

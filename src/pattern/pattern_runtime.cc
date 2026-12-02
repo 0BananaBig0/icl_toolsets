@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "pattern/pattern_access_queue.h"
+#include "pattern/pattern_logic.h"
 #include "pattern/pattern_netlist.h"
 #include "pattern/pattern_opaque.h"
 #include "pattern/pattern_readback.h"
@@ -698,6 +699,20 @@ class Runtime::Impl {
       if (node.write_callback) {
         result = bit;
         break;
+      }
+      if (node.model == ModelKind::kLogic) {
+        const auto& inputs = node.inputs.at("LogicDependencies");
+        if (inputs.size() != 1) break;
+        // A scalar function with distinct binary results fixes its input.
+        const auto low = EvaluateLogic(node, [](const auto&) { return '0'; });
+        const auto high = EvaluateLogic(node, [](const auto&) { return '1'; });
+        if (!((low == '0' && high == '1') || (low == '1' && high == '0'))) {
+          break;
+        }
+        const bool inverted = bit.inverted != (low == '1');
+        bit = inputs.front();
+        bit.inverted = inverted;
+        continue;
       }
       const char* role = nullptr;
       if (node.kind == "DataRegister" &&

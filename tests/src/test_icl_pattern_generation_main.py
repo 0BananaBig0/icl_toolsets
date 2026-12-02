@@ -45,7 +45,7 @@ class Generator(unittest.TestCase):
         self.assertIn("--icl", help_text)
         self.assertIn("source overrides expand native ICL defaults", help_text)
         self.assertIn("Independent clock paths may use root-relative lowering.", help_text)
-        self.assertIn("callback-free DataRegisters and no test clock", help_text)
+        self.assertIn("Run-Test/Idle edges preserve the complete scan state", help_text)
         self.assertNotIn("source overrides require source and both frequency factors", help_text)
         self.assertIn("icl-pattern-generation", self.run_tool("--version").stdout)
 
@@ -1623,7 +1623,7 @@ Module Network {
         for source, message in (
                 ("iRunLoop 1", "explicit iReset"),
                 ("iReset; iWrite core.r 1; iRunLoop 1", "unapplied"),
-                ("iReset; iRunLoop -time 10ns", "absolute period models"),
+                ("iRunLoop -time 10ns", "initialized TAP in Run-Test/Idle"),
                 ("iReset; iRunLoop 1 -sck clock", "unknown PDL target clock"),
                 ("iReset; iRunLoop 0xX00000000000000000", "must be known"),
                 ("iReset; iRunLoop 18446744073709551616", "truncates significant bits")):

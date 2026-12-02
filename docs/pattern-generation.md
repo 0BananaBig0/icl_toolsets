@@ -6882,11 +6882,38 @@ Independent Task131 whole-branch review at aac20fd approves the scoped merge wit
 
 ## Absolute-time waits without clock-driven state (2026-11-18)
 
-The DataRegister follow-up extends invariant waits to callback-free
-`DataRegister` storage on networks without a TAP, scan interface, or AccessLink.
+Logical absolute waits support clock-independent `DataRegister` storage on
+networks without a TAP, scan interface, or AccessLink. Register callbacks
+run on accesses. A wait leaves the previous access history intact.
 An unused TCK input is permitted because the model has no scan update events.
 The existing clock fanout, forwarding, and held-clock checks still apply. Native PDL retains the original duration and order. General waits that
 can advance stored state require an elapsed-time clock event model.
+
+A single initialized TAP with ScanRegister storage can retain a logical
+absolute wait in Run-Test/Idle with TMS low. The generator tests a rising
+edge and a falling edge on a copy of the applied hardware state. Both must
+preserve the register values, shift shadows, event history and reservations.
+It also checks that TCK is used only as a test clock and that functional
+clocks have no data or control fanout. The emitted delay preserves the exact
+time operand. A rotating register whose next value depends on how many tester
+edges occur fails this check, even for a minimum delay of zero.
+
+For counted standalone TCK waits the scheduler samples each local clock
+before and after the root transition. A gated, inverted clock can update
+one register on the same edge that another captures its old value. A closed
+gate suppresses that register's event.
+
+A standalone child TCK wired directly to one held ScanRegister bit can
+advance after the root edge updates that bit. With constant active select,
+capture and update enables, inactive shift enable and constant capture data,
+the rising child edge captures its input. The later falling child edge
+commits the captured bits. Root cycles between those events preserve the
+child shift storage. This applies after reset on scan-only models with
+constant or global reset sources. Both the intermediate and final states
+must satisfy ownership constraints. An active clock with unknown edge
+direction, a changing capture input on a register-generated clock, a
+further cascade or a gate whose root and select change together requires
+additional timing information or event modeling.
 
 In `--model_readback` mode, an invariant absolute wait preserves actual
 modeled observations, miscompare masks, and accumulated failure counts.
@@ -9738,13 +9765,19 @@ already completed frames remain completed. Namespace binding, selected-bit
 ordering, once-only expressions, split files and caller-local reset rewriting
 retain their existing contracts.
 
-This support follows transparent write-data paths. Logic/mux-selected callback
-data, callback-dependent enables or addresses, automatic serial prerequisites
+This support follows transparent write-data paths and single-input
+`LogicSignal` expressions whose two binary results differ. For example,
+writing 1 through `value[0] ^ 1'b1` requests 0 from the callback for
+`value[0]`. Compatible bits combine into one invocation. Multi-input logic,
+mux-selected callback data, callback-dependent enables or addresses, automatic serial prerequisites
 and general cyclic staged scheduling remain open. Native proof still rejects
 shared-enable collateral unknowns when the matched explicit sequence also
 cannot execute. Plain expected reads do not request controlling callback writes.
-Actually invoked automatic callback histories reject `--model_readback`;
-physical callback output retains its guard. Callback-containing calls inside
+In primary networks, `--model_readback` replays the expanded frames.
+It reports actual primary endpoint values and preserves unknown callback
+storage. A relative system-clock wait checks the requested route. An absolute
+wait checks all modeled clock fanout for possible state changes.
+Physical callback output retains its guard. Callback-containing calls inside
 `iMerge` use the [serial fallback described below](#callbacks-within-merge-calls). If filtering leaves no invocation, native raw/together/
 AccessTogether/iMerge semantics apply. Complete cared destination masks matching
 immediate controlling `iState` declarations need no load; these ordinary hints

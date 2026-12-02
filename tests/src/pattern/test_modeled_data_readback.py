@@ -110,6 +110,20 @@ iNote [iGetReadData q -bin]; iNote [iGetStatus]
         self.assertIn(b"iWrite data 0b0011\niWrite enable 0b1\n", output)
         self.assertTrue(output.endswith(b"iNote 0b0011\niNote 2\n"))
 
+    def test_wide_register_load_with_repeated_and_constant_bits(self):
+        source = BASE.replace("data[3:0]", "data[4091:0]").replace("[3:0]", "[4094:0]")
+        source = source.replace("WriteDataSource data;",
+                                "WriteDataSource 1'b1, data, ~data[0], data[0];")
+        # The low three register bits are one pin bit and its complement.
+        goal = "1" + "0" * 4091 + "101"
+        result = self.replay(source, f"""iPDLLevel 1
+iReset; iWrite value 0b{goal}; iApply
+iRead q[2:0] 0; iApply
+iNote [iGetReadData q[2:0] -bin]; iNote [iGetStatus]
+""")
+        self.assertIn(b"iWrite data 0b" + b"0" * 4091 + b"1\n", result)
+        self.assertTrue(result.endswith(b"iNote 0b101\niNote 2\n"))
+
     def test_wide_held_data_pin_has_only_the_required_drive(self):
         for enable, width in ((True, 4095), (False, 4096)):
             with self.subTest(enable=enable):

@@ -11,6 +11,7 @@
 #include "pattern/pattern_access_link.h"
 #include "pattern/pattern_logic.h"
 #include "pattern/pattern_runtime.h"
+#include "pattern/pattern_tap.h"
 #include "utility/text_input.h"
 
 namespace {
@@ -98,6 +99,114 @@ void TestGenericAccessLinkRoundTrip() {
     }
     Require(rejected, "standard TAP source retains its serialization boundary");
   }
+}
+
+std::string ReadPatternFixture(const std::string& path) {
+  std::ifstream input("tests/cases/ours/pattern_generation/" + path);
+  std::string text;
+  Require(input.good() && toolsets::ReadTextStream(input, &text), path);
+  return text;
+}
+
+void TestUnboundStandardLinkModule() {
+  const auto bsdl = ReadPatternFixture("access_link/simple.bsdl");
+  for (const std::string revision : {"STD_1149_1_2001", "STD_1149_1_2013"}) {
+    pattern::Design source;
+    source.AddIcl("links.icl",
+                  "NameSpace N; Module Top { Attribute flag; "
+                  "AccessLink /* header */ port Of " +
+                      revision +
+                      " { BSDLEntity AccessProbe; IJTAG_ON { "
+                      "ActiveSignals { enable; bus[3:0]; } } } }");
+    const auto text =
+        pattern::SerializeIcl(pattern::Elaborate(source, "N::Top"));
+    pattern::Design flat;
+    flat.AddIcl("links.flat.icl", text);
+    const auto netlist = pattern::Elaborate(flat, "N::Top");
+    Require(netlist.NodeAt("port").model == pattern::ModelKind::kAccessLink &&
+                netlist.scopes[0].attributes.count("flag") &&
+                text.find("/* header */") != std::string::npos &&
+                pattern::SerializeIcl(netlist) == text,
+            "standalone unbound link keeps its identity and canonical source");
+    bool missing_bsdl = false;
+    try {
+      pattern::BindAccessLinks(flat, flat.SelectTop("N::Top"));
+    } catch (const std::runtime_error& error) {
+      missing_bsdl = std::string(error.what())
+                         .find("no BSDL model loaded for entity AccessProbe") !=
+                     std::string::npos;
+    }
+    Require(missing_bsdl, "unbound export does not synthesize BSDL semantics");
+    flat.AddBsdl("companion.bsdl", bsdl, "AccessProbe");
+    const auto links = pattern::BindAccessLinks(flat, flat.SelectTop("N::Top"));
+    Require(links.size() == 1 && links[0].name == "port" &&
+                links[0].standard == revision &&
+                links[0].instructions.size() == 1 &&
+                links[0].instructions[0].name == "IJTAG_ON" &&
+                links[0].instructions[0].active_signals.size() == 2 &&
+                links[0].instructions[0].active_signals[0].text == "enable" &&
+                links[0].instructions[0].active_signals[1].text == "bus[3:0]",
+            "flat declarations can bind to the supplied instruction model");
+  }
+}
+
+void TestUnboundStandardLinkReferences() {
+  pattern::Design design;
+  design.AddIcl("foreign.icl", R"(
+    Module Top {
+      AccessLink tap Of STD_1149_1_2001 {
+        BSDLEntity AccessProbe;
+        IJTAG_ON { ScanInterface { /* retain this reference */ absent.client; } }
+      }
+      AccessLink second Of STD_1149_1_2013 {
+        BSDLEntity AnotherEntity;
+        IJTAG_ON { ScanInterface { other.client; } }
+      }
+    })");
+  const auto text = pattern::SerializeIcl(pattern::Elaborate(design, "Top"));
+  pattern::Design flat;
+  flat.AddIcl("foreign.flat.icl", text);
+  const auto model = pattern::Elaborate(flat, "Top");
+  Require(model.nodes.size() == 2 && model.NodeAt("tap").scope == 0 &&
+              model.NodeAt("second").scope == 0 &&
+              text.find("absent.client") != std::string::npos &&
+              text.find("other.client") != std::string::npos &&
+              text.find("AnotherEntity") != std::string::npos &&
+              pattern::SerializeIcl(model) == text,
+          "unbound references retain their individual link and instance names");
+  flat.AddBsdl("companion.bsdl", ReadPatternFixture("access_link/simple.bsdl"),
+               "AccessProbe");
+  bool missing_instance = false;
+  try {
+    pattern::BindAccessLinks(flat, flat.SelectTop("Top"));
+  } catch (const std::runtime_error& error) {
+    missing_instance =
+        std::string(error.what()).find("unknown instance absent") !=
+        std::string::npos;
+  }
+  Require(missing_instance,
+          "an external BSDL cannot supply a missing ICL instance");
+}
+
+void TestImplicitMultiTapModelExport() {
+  pattern::Design source;
+  source.AddIcl("multiple_implicit.icl",
+                ReadPatternFixture("multiple_taps/multiple_implicit.icl"));
+  const auto bsdl = ReadPatternFixture("multiple_taps/models.bsdl");
+  for (const auto entity : {"ProbeA", "ProbeB"}) {
+    source.AddBsdl("models.bsdl", bsdl, entity);
+  }
+  const auto network = pattern::ElaborateTapNetwork(source, "MultiTapTop");
+  const auto text = pattern::SerializeIcl(network.netlist);
+  pattern::Design flat;
+  flat.AddIcl("implicit.flat.icl", text);
+  const auto replay = pattern::ElaborateTapNetwork(flat, "MultiTapTop");
+  Require(
+      replay.netlist.taps.size() == 2 &&
+          replay.netlist.taps.at("tapA").bsdl.entity == "ProbeA" &&
+          replay.netlist.taps.at("tapB").bsdl.entity == "ProbeB" &&
+          pattern::SerializeIcl(replay.netlist) == text,
+      "implicit-reset fixture exports both bound TAPs in canonical flat ICL");
 }
 
 void TestGenericAccessLinkDocuments() {
@@ -976,6 +1085,29 @@ std::string WithMetadata(const std::string& body, const std::string& nodes,
          "\"; " + body + " }";
 }
 
+void TestRestoredUnboundStandardLinkNames() {
+  pattern::Design design;
+  design.AddIcl(
+      "mapped.icl",
+      WithMetadata(
+          "AccessLink n746170 Of STD_1149_1_2001 { "
+          "BSDLEntity Chip; I { ActiveSignals {enable;} } }",
+          R"([["n746170","tap",0,"AccessLink",false,null,[],false]])"));
+  const auto original = pattern::Elaborate(design, "Top");
+  Require(original.node_ids.count("tap"), "source has a restored link name");
+  const auto text = pattern::SerializeIcl(original);
+  pattern::Design flat;
+  flat.AddIcl("mapped.flat.icl", text);
+  const auto replay = pattern::Elaborate(flat, "Top");
+  Require(replay.node_ids.count("tap") && !replay.node_ids.count("n746170"),
+          "a restored standard link keeps its logical identity after export");
+  Require(
+      text.find("AccessLink n746170") != std::string::npos &&
+          text.find("enable;") != std::string::npos &&
+          pattern::SerializeIcl(replay) == text,
+      "canonical export preserves the physical declaration and its references");
+}
+
 void TestIndependentResetDomains() {
   pattern::Design design;
   design.AddIcl("resets.icl", R"(
@@ -1620,6 +1752,10 @@ void TestChildInputDefaultMetadataGuards() {
 int main() {
   try {
     TestGenericAccessLinkRoundTrip();
+    TestUnboundStandardLinkModule();
+    TestUnboundStandardLinkReferences();
+    TestRestoredUnboundStandardLinkNames();
+    TestImplicitMultiTapModelExport();
     TestGenericAccessLinkDocuments();
     TestGenericAccessLinkScale();
     TestChildInputDefaultBindings();

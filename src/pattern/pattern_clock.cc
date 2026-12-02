@@ -586,11 +586,14 @@ void SystemClocks::BuildSafety() {
   };
   for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
     const auto& node = netlist_.nodes[id];
-    const auto edges = [&](const std::vector<BitReference>& bits,
-                           bool routing) {
+    const auto edges = [&](const std::vector<BitReference>& bits, bool routing,
+                           bool tck_port = false) {
       for (size_t i = 0; i < bits.size(); ++i) {
         const auto& source = bits[i];
         if (source.node >= netlist_.nodes.size()) continue;
+        if (!tck_port && netlist_.nodes[source.node].kind == "TCKPort") {
+          tck_data_fanout_ = true;
+        }
         if (routing) {
           const Bit destination{id, Index(node, i)};
           upstream[destination].emplace_back(source.node, source.index);
@@ -600,8 +603,10 @@ void SystemClocks::BuildSafety() {
       }
     };
     for (const auto& [role, bits] : node.inputs) {
-      edges(bits, (role == "Source" || role == "DifferentialInvOf") &&
-                      (ClockPort(node) || node.model == ModelKind::kAlias));
+      edges(bits,
+            (role == "Source" || role == "DifferentialInvOf") &&
+                (ClockPort(node) || node.model == ModelKind::kAlias),
+            role == "Source" && node.kind == "TCKPort");
     }
     for (const auto& choice : node.choices) {
       edges(choice.source, node.kind == "ClockMux");
@@ -610,11 +615,11 @@ void SystemClocks::BuildSafety() {
       edges(instruction.signals, false);
     }
     for (const auto& source : node.one_hot_sources) edges(source.bits, false);
-    if (node.reset) mark(*node.reset);
+    if (node.reset) edges({*node.reset}, false);
     if (node.scan_interface) {
-      edges(node.scan_interface->ports, false);
+      edges(node.scan_interface->ports, false, true);
       for (const auto& chain : node.scan_interface->chains) {
-        edges(chain.ports, false);
+        edges(chain.ports, false, true);
       }
     }
   }
@@ -628,18 +633,23 @@ void SystemClocks::BuildSafety() {
   }
   safety_ready_ = true;
 }
-void SystemClocks::CheckTimeWait(
-    const std::map<size_t, std::string>& preserved) {
+void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
+                                 const ScanScheduler* scheduler) {
+  const bool tap_wait = !netlist_.taps.empty();
+  if (tap_wait && (!scheduler || netlist_.taps.size() != 1)) {
+    throw std::runtime_error("absolute-time wait requires one modeled TAP");
+  }
   if (!time_ready_) {
     bool has_data_register = false;
-    bool unsupported = !netlist_.taps.empty();
+    bool unsupported = false;
     for (const auto& node : netlist_.nodes) {
       if (node.model == ModelKind::kRegister) {
         has_data_register |= node.kind == "DataRegister";
-        unsupported |= node.kind != "DataRegister" || node.read_callback ||
-                       node.write_callback;
+        // A wait issues no register access that could invoke a PDL callback.
+        unsupported |= tap_wait ? node.kind != "ScanRegister"
+                                : node.kind != "DataRegister";
       }
-      unsupported |= node.model == ModelKind::kInterface ||
+      unsupported |= (!tap_wait && node.model == ModelKind::kInterface) ||
                      node.model == ModelKind::kAccessLink;
     }
     if (unsupported) {
@@ -649,9 +659,13 @@ void SystemClocks::CheckTimeWait(
     }
     // DataRegister updates through the scan path require a ScanRegister event.
     BuildSafety();
+    if (tap_wait && tck_data_fanout_) {
+      throw std::runtime_error(
+          "absolute-time wait observes the free TCK level");
+    }
     for (const auto& bit : unsafe_) {
       const auto& node = netlist_.nodes.at(bit.first);
-      if (ClockPort(node) || node.kind == "TCKPort") {
+      if (ClockPort(node) || (!tap_wait && node.kind == "TCKPort")) {
         throw std::runtime_error(
             "absolute-time wait has unsupported clock fanout: " + Name(bit));
       }
@@ -666,6 +680,14 @@ void SystemClocks::CheckTimeWait(
       }
     }
     for (const auto& node : netlist_.nodes) {
+      if (tap_wait && node.kind == "TCKPort" && node.inputs.count("Source")) {
+        const auto& bits = node.inputs.at("Source");
+        if (bits.size() == 1 && !bits.front().inverted &&
+            bits.front().node < netlist_.nodes.size() &&
+            netlist_.nodes[bits.front().node].kind == "TCKPort") {
+          continue;
+        }
+      }
       if (node.kind == "ToTCKPort" ||
           (node.kind == "TCKPort" && node.inputs.count("Source"))) {
         throw std::runtime_error(
@@ -685,6 +707,7 @@ void SystemClocks::CheckTimeWait(
           Name({id, Index(node, bit)}));
     }
   }
+  if (tap_wait) scheduler->CheckStationaryTap(preserved);
 }
 std::string SystemClocks::Check(const std::string& target,
                                 const ScanScheduler& scheduler, bool physical) {

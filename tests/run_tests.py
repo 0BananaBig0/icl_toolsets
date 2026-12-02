@@ -294,6 +294,14 @@ def main():
         stdin_long = runner.run(['--stdin'], stdin_text=BASE).stdout
         check('CLI | -i == --stdin',
               bool(stdin_short) and stdin_short == stdin_long)
+        with open(out2) as handle:
+            before = handle.read()
+        for spelling in ('-i', '--stdin'):
+            mixed = runner.run([spelling, paths[0], '-o', out2], stdin_text=BASE)
+            with open(out2) as handle:
+                check('CLI | reject ' + spelling + ' with named input before writing',
+                      mixed.returncode == 2 and '--stdin' in mixed.stderr
+                      and not mixed.stdout and handle.read() == before)
 
         bad = os.path.join(tmp, 'bad.icl')
         with open(bad, 'w', encoding='utf-8') as handle:

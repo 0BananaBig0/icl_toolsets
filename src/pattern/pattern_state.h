@@ -16,6 +16,7 @@
 namespace pattern {
 struct ScanControl {
   char capture = '0', shift = '0', update = '0', select = '0';
+  bool opposite_edge = false;
 };
 class SignalEvaluator;
 struct DataRegisterPlan;
@@ -38,8 +39,9 @@ class NetworkState {
   char Read(const BitReference& bit, bool scan = false) const;
   std::string ReadBits(const std::vector<BitReference>& bits,
                        bool scan = false) const;
+  // An independent clock event leaves unlisted registers' shift shadows intact.
   void Clock(const std::map<size_t, ScanControl>& controls, bool rising,
-             const Check& check = {});
+             const Check& check = {}, bool only_listed = false);
   // Fast-forward a caller-proven complete chain overwrite. Controls/resets must
   // remain invariant with no omitted side effects. All local preconditions are
   // checked before mutation; update storage changes only at its later edge.
@@ -67,7 +69,7 @@ class NetworkState {
  private:
   friend class SignalEvaluator;
   void ClockRegisters(const std::map<size_t, ScanControl>& controls,
-                      bool rising);
+                      bool rising, bool only_listed);
   void UpdateDataRegisters(char event, const Check& check);
   void ResetFeedback(const DataRegisterGroup& group, size_t* remaining,
                      const Check& check);

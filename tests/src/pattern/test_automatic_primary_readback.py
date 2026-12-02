@@ -82,6 +82,19 @@ iNote [iGetMiscompares q -bin]; iNote [iGetStatus -clear]; iNote [iGetStatus]
         output=self.run_tool(icl,self.root/'prefix.pdl','observed.pdl',extra=('--pdl',str(tail)))
         self.assertEqual(self.notes(output),[b'9',b'0bxxxx',b'0b0000',b'0',b'0'])
 
+    def test_automatic_write_through_one_input_logic(self):
+        source = MODEL.replace(' DataRegister dest', '''
+ LogicSignal reversed { (value[0] ^ 1'b1) & 1'b1; }
+ LogicSignal direct { value[1] | value[1]; }
+ DataRegister dest''').replace('WriteDataSource value; WriteEnSource en;}',
+                               'WriteDataSource value[3:2], direct, reversed; WriteEnSource en;}', 1)
+        self.continued(source, PROCS + '''iReset; iWrite dest 3; iApply
+if {$::calls != 1} {error "expected one combined callback"}
+''', '''iRead endpoint 0; iRead q 0bx; iApply
+iNote [iGetReadData endpoint -bin]; iNote [iGetReadData q -bin]
+iNote [iGetStatus]
+''', [b'0b0010', b'0bxxxx', b'1'])
+
     def test_callback_local_queries_keep_real_old_reset_and_endpoint_data(self):
         source=MODEL.replace('WriteEnSource en;}','WriteEnSource en; ResetValue 0;}')
         self.continued(source,'''iProc store {data reg} {
@@ -194,8 +207,32 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
             self.assertEqual(reset.read_bytes(),pdl.read_bytes())
             self.assertEqual(self.run_tool(model,reset,'reset/replayed.pdl'),reference)
 
+    def test_callback_history_across_independent_clocks(self):
+        source = MODEL.replace(' DataInPort en;', '''
+ ClockPort clk; ToClockPort slow {Source clk; FreqDivider 2;}
+ TCKPort tck; DataInPort en;''')
+        self.continued(source, PROCS + '''iReset; iWrite dest 9; iApply
+iClock slow; iRunLoop 3 -sck slow; iRunLoop -time 10ns
+if {$::calls != 1} {error "callback repeated"}
+''', '''iRead endpoint 0; iRead q 0bx; iApply
+iNote [iGetReadData endpoint -bin]; iNote [iGetReadData q -bin]
+iNote [iGetStatus]
+''', [b'0b1001', b'0bxxxx', b'2'])
+
+    def test_relative_callback_wait_checks_only_the_requested_clock(self):
+        source = MODEL.replace(' DataInPort en;', '''
+ ClockPort safe; ClockPort unused; ToTCKPort forwarded {Source unused;}
+ DataInPort en;''')
+        self.continued(source, PROCS + '''iReset; iWrite dest 9; iApply
+iClock safe; iRunLoop 1 -sck safe
+''', '''iRead endpoint 9; iApply; iNote [iGetReadData endpoint -dec]
+''', [b'9'])
+        self.rejected_suffix(source, 'iReset; iWrite dest 9; iApply\n',
+                             'iClock unused; iRunLoop 1 -sck unused\n', 'fanout')
+
     def test_clock_and_physical_boundaries_reject_without_getters(self):
-        cases=((MODEL.replace(' DataInPort en;',' TCKPort tck; DataInPort en;'),()),
+        cases=((MODEL.replace(' DataInPort en;',
+                              ' TCKPort tck; ScanInPort si; DataInPort en;'),()),
                (MODEL,('--physical_pdl',)))
         for source,extra in cases:
             with self.subTest(extra=extra):

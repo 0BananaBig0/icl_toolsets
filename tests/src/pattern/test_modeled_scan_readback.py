@@ -84,6 +84,110 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
         for count in range(3):
             self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
 
+    def opposite_clock_source(self):
+        stage = IDLE_ROTATING_CLIENT.replace("ScanInPort si;", "ScanInPort si; DataInPort seed[3:0];")
+        stage = stage.replace("CaptureSource value[2:0], value[3]", "CaptureSource seed")
+        return stage + f"""Module ClockForward {{
+ ClockPort incoming; ToTCKPort out {{ Source incoming; }}
+}}
+Module Chains {{
+ {IDLE_PORTS}
+ DataInPort enabled;
+ ClockMux gate SelectedBy enabled {{ 1'b0: 1'b0; 1'b1: ~ck; }}
+ Instance forwarded Of ClockForward {{ InputPort incoming = gate; }}
+ Instance rev Of RotatingScan {{
+   InputPort si = si; InputPort ck = forwarded.out; InputPort seed = 4'b1010;
+   InputPort sel = 1'b1; InputPort ce = 1'b1; InputPort se = 1'b0; InputPort ue = 1'b1;
+ }}
+ Instance fwd Of RotatingScan {{
+   InputPort si = rev.so; InputPort ck = ck; InputPort seed = rev.q;
+   InputPort sel = 1'b1; InputPort ce = 1'b1; InputPort se = 1'b0; InputPort ue = 1'b1;
+ }}
+ ScanOutPort so {{Source fwd.so;}}
+ DataOutPort observed[3:0] {{Source fwd.q;}}
+ DataOutPort reverse[3:0] {{Source rev.q;}}
+}}"""
+
+    def test_opposite_local_idle_edges_use_one_capture_snapshot(self):
+        output = self.replay(self.opposite_clock_source(), """iPDLLevel 1
+iReset; iState rev.value 8; iState enabled 1
+iRunLoop 1 -tck
+iRead observed; iRead reverse; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
+iRunLoop 1 -tck
+iRead observed; iRead reverse; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
+iRunLoop 1 -tck
+iRead observed; iApply
+iNote [iGetReadData observed -bin]
+""")
+        self.assertEqual(self.notes(output), [b"0b1000", b"0bxxxx", b"0bxxxx",
+                                              b"0b1010", b"0b1010"])
+
+    def test_closed_inverting_clock_gate_preserves_only_its_register(self):
+        stopped = self.replay(self.opposite_clock_source(), """iPDLLevel 1
+iReset; iState enabled 0; iState rev.value 8
+iRunLoop 3 -tck
+iRead observed; iRead reverse; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
+""")
+        self.assertEqual(self.notes(stopped), [b"0b1000", b"0b1000"])
+
+    def test_clock_gate_rejects_a_second_edge_from_a_scan_update(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.opposite_clock_source().replace("SelectedBy enabled", "SelectedBy fwd.q[3]"))
+        pdl.write_text("iPDLLevel 1; iReset; iState fwd.value 0; iState rev.value 8; "
+                       "iRunLoop 1 -tck; iRead observed; iApply; iGetReadData observed")
+        old = self.root / "result.pdl"
+        old.write_bytes(b"preserve")
+        self.assertIn("derived TCK transition", self.run_tool(icl, pdl, ok=False))
+        self.assertEqual(old.read_bytes(), b"preserve")
+
+    def register_clock_source(self):
+        source = self.opposite_clock_source().replace(
+            "InputPort ck = forwarded.out;", "InputPort ck = fwd.q[3];")
+        source = source.replace("DataInPort enabled;", "DataInPort enabled; DataInPort drive[3:0];")
+        return source.replace("InputPort seed = rev.q;", "InputPort seed = drive;")
+
+    def test_scan_update_drives_a_child_capture_then_update(self):
+        output = self.replay(self.register_clock_source(), """iPDLLevel 1
+iReset; iState fwd.value 0; iState rev.value 3
+iState drive 8; iRunLoop 1 -tck
+iRead observed; iRead reverse; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
+iRunLoop 2 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead observed; iRead reverse; iApply
+iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
+""")
+        self.assertEqual(self.notes(output), [b"0b1000", b"0b0011", b"0b0000", b"0b1010"])
+
+    def test_registered_clock_rejects_changing_capture_or_held_update(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        output = self.root / "result.pdl"
+        for source, hold, diagnostic in (
+                (self.register_clock_source().replace("InputPort seed = 4'b1010;",
+                                                       "InputPort seed = fwd.q;"),
+                 "", "derived TCK transition"),
+                (self.register_clock_source(), "iTake rev.value; ", "reserved")):
+            with self.subTest(diagnostic=diagnostic):
+                icl.write_text(source)
+                pdl.write_text("iPDLLevel 1; iReset; iState fwd.value 0; " + hold +
+                               "iState rev.value 3; iState drive 8; iRunLoop 1; "
+                               "iState drive 0; iRunLoop 1; iRead reverse; iApply; iGetReadData reverse")
+                output.write_bytes(b"preserve")
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
+
+    def test_unselected_client_ignores_unknown_tck_direction(self):
+        source = IDLE_ROTATION.replace("InputPort ck = ck; InputPort sel = 1'b1;",
+                                       "InputPort ck = 1'bx; InputPort sel = 1'b0;")
+        result = self.replay(source, """iPDLLevel 1
+iReset; iState child.value 8; iRunLoop 1 -tck
+iRead observed; iApply; iNote [iGetReadData observed -dec]
+""")
+        self.assertEqual(self.notes(result), [b"8"])
+
     def test_tck_idle_errors_preserve_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(IDLE_ROTATION.replace("Module Chains {", """Module Chains {

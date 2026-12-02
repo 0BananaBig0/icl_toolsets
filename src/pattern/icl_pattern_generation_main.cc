@@ -719,7 +719,10 @@ std::string Generate(
         }
         const auto& args = operation.arguments;
         if (args.size() == 2 && args[0] == "-time") {
-          clocks.CheckTimeWait(preserved);
+          if (!pending_scans.empty()) {
+            throw std::runtime_error("iRunLoop has unapplied operations");
+          }
+          clocks.CheckTimeWait(preserved, physical ? nullptr : &scheduler);
           clocks.Invalidate();
           result += Command({"iRunLoop", "-time", args[1]});
         } else if (const auto* count = pattern::TckIdleCount(args)) {
@@ -952,12 +955,10 @@ int main(int argc, char** argv) {
            "Period-connected paths retain logical clock statements; mixed\n"
            "source overrides expand native ICL defaults when representable.\n"
            "Independent clock paths may use root-relative lowering.\n"
-           "Absolute-time waits support storage-free models.\n"
-           "With storage, waits require callback-free DataRegisters and no "
-           "test clock.\n"
-           "Clock-driven data and forwarded test clocks are excluded.\n"
-           "General clock events and waits that advance state remain "
-           "unsupported.\n"
+           "Absolute-time waits support clock-independent data and one "
+           "logical\n"
+           "TAP whose Run-Test/Idle edges preserve the complete scan state.\n"
+           "Standalone TCK waits replay independently gated local edges.\n"
            "Independent register and data/control-port iMerge calls can "
            "combine\n"
            "ordered applies, including reads, slices, aliases and masks.\n";

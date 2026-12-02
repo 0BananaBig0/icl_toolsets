@@ -472,20 +472,22 @@ void NetworkState::UpdateDataRegisters(char event, const Check& check) {
   Reset();
 }
 void NetworkState::Clock(const std::map<size_t, ScanControl>& controls,
-                         bool rising, const Check& check) {
+                         bool rising, const Check& check, bool only_listed) {
   char data_update = '0';
-  if (has_data_registers_ && !rising) {
+  if (has_data_registers_) {
     for (const auto& [id, control] : controls) {
-      data_update = Or(data_update, And(control.select, control.update));
+      if (rising == control.opposite_edge) {
+        data_update = Or(data_update, And(control.select, control.update));
+      }
     }
   }
   if (data_update == '0') {
-    ClockRegisters(controls, rising);
+    ClockRegisters(controls, rising, only_listed);
     return;
   }
   DataRegisters();
   NetworkState next(*this);
-  next.ClockRegisters(controls, rising);
+  next.ClockRegisters(controls, rising, only_listed);
   next.UpdateDataRegisters(data_update, check);
   Restore(next);
 }
@@ -514,7 +516,7 @@ void NetworkState::ShiftComplete(
   for (const auto& [id, bits] : loads) SetRegister(id, bits, Value(id));
 }
 void NetworkState::ClockRegisters(const std::map<size_t, ScanControl>& controls,
-                                  bool rising) {
+                                  bool rising, bool only_listed) {
   SignalEvaluator values(*this);
   std::map<size_t, std::string> next_shift, next_update;
   ControlEvents events;
@@ -531,7 +533,7 @@ void NetworkState::ClockRegisters(const std::map<size_t, ScanControl>& controls,
     if (And(control.select, control.update) != '0') {
       updated.insert(id);
     }
-    if (rising) {
+    if (rising != control.opposite_edge) {
       if (capture == '1' && shift == '1') {
         throw std::runtime_error(
             node.origin +
@@ -576,7 +578,11 @@ void NetworkState::ClockRegisters(const std::map<size_t, ScanControl>& controls,
       continue;
     }
     const auto found = controls.find(id);
-    if (!rising || found == controls.end() ||
+    if (only_listed && found == controls.end()) {
+      updated.insert(id);
+      continue;
+    }
+    if (found == controls.end() || rising == found->second.opposite_edge ||
         (And(found->second.select, found->second.capture) == '0' &&
          And(found->second.select, found->second.shift) == '0')) {
       next_shift[id].assign(netlist_.nodes.at(id).Width(), 'x');

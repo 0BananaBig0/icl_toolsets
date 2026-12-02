@@ -143,12 +143,30 @@ class SystemClocks(unittest.TestCase):
                 }}"""
                 self.rejected(source, 'iRunLoop -time 10ns\n', diagnostic)
 
-    def test_absolute_wait_rejects_callback_storage(self):
+    def test_absolute_wait_leaves_callback_storage_idle(self):
         for callback in ('ReadCallBack Top helper <R>;',
                          'WriteCallBack Top helper <D>;'):
             with self.subTest(callback=callback):
                 source = f'Module Top {{ DataRegister value {{ {callback} }} }}'
-                self.rejected(source, 'iRunLoop -time 10ns\n', 'absolute period models')
+                output = self.replay(source, 'iRunLoop -time 10ns\n')
+                self.assertIn('iRunLoop -time 10ns\n', output)
+
+    def test_merged_calls_preserve_taken_clock_frequency(self):
+        source = """Module Top {
+ ClockPort root; ToClockPort out { Source root; FreqDivider 2; }
+}"""
+        output = self.replay(source, """iProc held {} {
+ iTake out; iClock out; iRunLoop 3 -sck out
+ iRunLoop 4 -sck out; iRelease out
+}
+iProc change {} {
+ iClockOverride out -freqDivider 5; iClock out; iRunLoop 2 -sck out
+}
+iProc nested {} { iMerge -begin; iCall held; iCall change; iMerge -end }
+iMerge -begin; iCall nested; iCall held; iMerge -end
+""")
+        waits = [line for line in output.splitlines() if line.startswith('iRunLoop')]
+        self.assertEqual(waits, [f'iRunLoop {n} -sck root' for n in (6, 8, 10, 15, 20)])
 
     def test_invariant_time_wait_scale(self):
         depth = 4096

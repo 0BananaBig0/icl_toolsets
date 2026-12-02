@@ -39,7 +39,7 @@ class FormatCli {
       "Reads from stdin when no FILE is given.\n"
       "\n"
       "options:\n"
-      "  -i, --stdin          read from stdin (explicit)\n"
+      "  -i, --stdin          read from stdin (cannot be combined with FILE)\n"
       "  -w, --write          rewrite files in place (default: print to "
       "stdout)\n"
       "  -o FILE              write the result to FILE (single input only)\n"
@@ -110,6 +110,10 @@ class FormatCli {
       }
     }
 
+    if (options->from_stdin && !options->inputs.empty()) {
+      *error = "--stdin cannot be combined with a file operand";
+      return false;
+    }
     if (options->write && options->check) {
       *error = "--write and --check are mutually exclusive";
       return false;

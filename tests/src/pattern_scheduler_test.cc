@@ -304,7 +304,7 @@ void TestParallelRawTopologyGuards() {
   for (const auto& model :
        {replace(ParallelRawModel(), "], b[", "], a["),
         replace(ParallelRawModel(), "ScanOutPort so[5:4] {",
-                "ScanOutPort so[5:4] {Enable 1'b1;"),
+                "ScanOutPort so[5:4] {Enable 1'bx;"),
         replace(ParallelRawModel(), "Port si[2];", "Port si[3];")}) {
     bool rejected = false;
     try {

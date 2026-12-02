@@ -33,7 +33,8 @@ class SystemClocks {
       const std::string& target, uint64_t cycles,
       const ScanScheduler& scheduler,
       const std::map<size_t, std::string>& preserved = {});
-  void CheckTimeWait(const std::map<size_t, std::string>& preserved = {});
+  void CheckTimeWait(const std::map<size_t, std::string>& preserved = {},
+                     const ScanScheduler* scheduler = nullptr);
   // Call after changing applied hardware state, not after merely queueing
   // writes.
   void Invalidate();
@@ -68,6 +69,7 @@ class SystemClocks {
   mutable std::optional<bool> flat_origins_;
   bool safety_ready_ = false;
   bool time_ready_ = false;
+  bool tck_data_fanout_ = false;
   std::set<Bit> unsafe_;
   std::map<Bit, std::set<Bit>> fanout_;
   std::set<Bit> lowered_programs_;

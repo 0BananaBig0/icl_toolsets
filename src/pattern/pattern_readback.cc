@@ -26,9 +26,7 @@ bool CanUsePrimaryCallbackReadback(const Netlist& netlist) {
   if (!netlist.taps.empty()) return false;
   for (const auto& node : netlist.nodes) {
     if (node.scan_interface || node.model == ModelKind::kAccessLink ||
-        node.kind.rfind("Scan", 0) == 0 ||
-        node.kind.find("Clock") != std::string::npos ||
-        node.kind.find("TCK") != std::string::npos) {
+        node.kind.rfind("Scan", 0) == 0) {
       return false;
     }
     callback = callback || node.write_callback.has_value();
@@ -184,11 +182,6 @@ class ModelReadback {
           if (!pdl::IsTimeValue(op.arguments[1])) {
             throw std::runtime_error(op.origin + ": invalid PDL time value");
           }
-          try {
-            clocks_.CheckTimeWait();
-          } catch (const std::runtime_error& error) {
-            throw std::runtime_error(op.origin + ": " + error.what());
-          }
           continue;
         }
         if (supports_tck_history_ && op.command == "iRunLoop" &&
@@ -204,7 +197,7 @@ class ModelReadback {
           // Qualified scan models use route-level SCK fanout validation in
           // SystemClocks, with TCK edges replayed by separate TCK waits.
           try {
-            if (!supports_tck_history_) clocks_.CheckTimeWait();
+            if (!supports_tck_history_ && !planning_) clocks_.CheckTimeWait();
           } catch (const std::runtime_error& error) {
             throw std::runtime_error(
                 op.origin + ": modeled readback does not support " +
@@ -356,7 +349,8 @@ class ModelReadback {
         clocks_.Wait(*target, PdlCycleCount(context_, args[0]), *scheduler_,
                      preserved);
       } else {
-        clocks_.CheckTimeWait(preserved);
+        clocks_.CheckTimeWait(preserved, scheduler_.get());
+        clocks_.Invalidate();
       }
       return;
     }

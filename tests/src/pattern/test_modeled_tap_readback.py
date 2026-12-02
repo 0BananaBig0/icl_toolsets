@@ -406,6 +406,31 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
                 self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
                 self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_absolute_wait_on_stationary_bound_tap_preserves_actual_history(self):
+        output = self.replay("""iReset
+iWrite core.r 9; iApply
+iRead core.r 0; iApply
+iRunLoop 1 -tck
+iRunLoop -time 1.25us
+iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
+iRead core.r 1; iApply
+iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"9", b"2", b"9", b"3"])
+        self.assertIn(b"iRunLoop -time 1.25us\n", output)
+
+    def test_absolute_wait_rejects_changing_or_uninitialized_tap(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.rotating_source())
+        output = self.root / "result.pdl"
+        for setup in ("", "iReset; iState child.value 8; "):
+            with self.subTest(setup=setup):
+                pdl.write_text("iPDLLevel 1; " + setup +
+                               "iRunLoop -time 0ns; iRead observed 0; iApply; iGetStatus")
+                output.write_bytes(b"preserve")
+                self.assertIn("absolute", self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
+
     def test_periodic_tck_wait_uses_the_exact_bound_tap_phase(self):
         output = self.replay("""iReset; iState child.value 8
 iRead observed 0; iApply

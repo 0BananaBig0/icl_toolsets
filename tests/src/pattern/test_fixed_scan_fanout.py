@@ -124,9 +124,17 @@ Module Chains { ScanInPort si;
     def test_retained_intermediate_and_gated_boundaries(self):
         for source, diagnostic in (
                 (SHARED.replace('ScanInSource a[0]', 'ScanInSource a[1]'), 'rightmost bit'),
-                (SHARED.replace('Source b[0];', "Source b[0]; Enable 1'b1;"),
+                (SHARED.replace('Source b[0];', "Source b[0]; Enable a[0];"),
                  'overlapping-event')):
             self.reject(source, 'iWrite a 13; iWrite b 5; iApply;', diagnostic)
+
+    def test_permanently_enabled_overlapping_returns(self):
+        source = SHARED.replace('Source b[0];', "Source ~b[0]; Enable 1'b1;")
+        self.assert_prefix_notes(source, 'iReset; iWrite a 13; iWrite b 5; iApply; '
+                                 'iRead a 0; iRead b 0; iApply;\n',
+                                 'iNote [iGetReadData a -bin]; iNote [iGetReadData b -bin]; '
+                                 'iNote [iGetStatus];\n',
+                                 [b'0b1101', b'0b0101', b'5'])
 
     def test_primary_only_and_partial_writes(self):
         source = UNEQUAL.replace('ScanInPort si;',

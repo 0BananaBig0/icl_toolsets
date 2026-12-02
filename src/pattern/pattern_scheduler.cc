@@ -395,7 +395,7 @@ class ScanScheduler::Impl {
               const auto& vertex = graph_[id];
               if (vertex.edges.size() != 1 ||
                   vertex.edges.front().choice != kMissing ||
-                  netlist.nodes[vertex.bit.node].inputs.count("Enable")) {
+                  !PermanentlyEnabled(netlist.nodes[vertex.bit.node])) {
                 throw std::runtime_error(
                     "shared scan inputs or storage require overlapping-event "
                     "scheduling");
@@ -1638,6 +1638,13 @@ class ScanScheduler::Impl {
     size_t client = kMissing;
     std::map<std::string, ParallelRawField> fields;
   };
+  bool PermanentlyEnabled(const NetlistNode& node) const {
+    const auto enable = node.inputs.find("Enable");
+    if (enable == node.inputs.end()) return true;
+    const auto& bit = enable->second.at(0);
+    return bit.node == kMissing && bit.virtual_signal == VirtualSignal::kNone &&
+           state_.Read(bit) == '1';
+  }
   bool ParallelRawTarget(const Operation& operation) const {
     if (operation.arguments.empty()) return false;
     const size_t target = operation.arguments[0] == "-ir" ? 1 : 0;
@@ -1656,8 +1663,7 @@ class ScanScheduler::Impl {
           "parallel raw scan requires fixed disjoint root chains and direct "
           "common controls");
     };
-    if (!netlist_.taps.empty() || netlist_.scopes.size() != 1 ||
-        registers_.empty()) {
+    if (!netlist_.taps.empty() || registers_.empty()) {
       fail();
     }
     const auto interfaces = EffectiveScanInterfaces(netlist_);
@@ -1669,7 +1675,7 @@ class ScanScheduler::Impl {
     ParallelRawProfile profile;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       const auto& node = netlist_.nodes[id];
-      if (node.scope != 0 || node.constants.count("iApplyEndState") ||
+      if (node.constants.count("iApplyEndState") ||
           node.model == ModelKind::kAccessLink ||
           (node.model == ModelKind::kRegister && node.kind != "ScanRegister" &&
            node.kind != "DataRegister") ||
@@ -1748,7 +1754,7 @@ class ScanScheduler::Impl {
         if (current.bit.node == kMissing) fail();
         const auto& node = netlist_.nodes.at(current.bit.node);
         if (node.model == ModelKind::kMux || node.model == ModelKind::kLogic ||
-            node.inputs.count("Enable") || current.edges.size() != 1 ||
+            !PermanentlyEnabled(node) || current.edges.size() != 1 ||
             current.edges[0].choice != kMissing) {
           fail();
         }
@@ -2910,11 +2916,90 @@ class ScanScheduler::Impl {
     global_resets_ = "00";
     state_.Reset();
   }
+  // A single held bit driving TCK through wires has no clock/data
+  // reconvergence. Constant capture controls and data make the generated edge
+  // independent of settling order at every receiver.
+  bool ConstantIdleReceiver(size_t id,
+                            const TapExecution::InterfacePorts& ports) const {
+    try {
+      for (const auto& [role, wanted] : {std::pair{"SelectPort", '1'},
+                                         {"CaptureEnPort", '1'},
+                                         {"ShiftEnPort", '0'},
+                                         {"UpdateEnPort", '1'}}) {
+        const auto control = ports.find(role);
+        if (control == ports.end()) return false;
+        for (const auto& [node, index] : control->second) {
+          const auto bit = EndStateSource({node, index}, kMissing);
+          if (bit.node != kMissing ||
+              bit.virtual_signal != VirtualSignal::kNone ||
+              state_.Read(bit) != wanted)
+            return false;
+        }
+      }
+      const auto& inputs = netlist_.nodes[id].inputs;
+      const auto capture = inputs.find("CaptureSource");
+      if (capture == inputs.end()) return false;
+      for (auto bit : capture->second) {
+        bit = EndStateSource(bit);
+        if (bit.node != kMissing || bit.virtual_signal != VirtualSignal::kNone)
+          return false;
+      }
+      return true;
+    } catch (const std::runtime_error&) {
+      return false;
+    }
+  }
+  using IdleClockRegisters = std::map<Key, std::vector<size_t>>;
+  IdleClockRegisters IdleRegisterClocks() const {
+    IdleClockRegisters result;
+    for (const auto& node : netlist_.nodes) {
+      if (node.kind == "DataRegister" ||
+          (node.reset && node.reset->node != kMissing))
+        return result;
+    }
+    for (const auto& pin : client_clocks_) {
+      const auto& clock = netlist_.nodes[pin.first];
+      const auto source = clock.inputs.find("Source");
+      if (source == clock.inputs.end()) continue;
+      try {
+        const auto bit =
+            EndStateSource(source->second.at(Offset(clock, pin.second)));
+        if (bit.node != kMissing &&
+            netlist_.nodes[bit.node].kind == "ScanRegister") {
+          result.emplace(pin, std::vector<size_t>{});
+        }
+      } catch (const std::runtime_error&) {
+        // Muxes, gates and computed sources retain the timing guard.
+      }
+    }
+    if (result.empty()) return result;
+    for (const auto& [id, interfaces] : register_ports_) {
+      for (const auto& ports : interfaces) {
+        const auto clocks = ports.find("TCKPort");
+        if (clocks == ports.end()) continue;
+        for (const auto& pin : clocks->second) {
+          const auto found = result.find(pin);
+          if (found == result.end()) continue;
+          if (interfaces.size() == 1 && clocks->second.size() == 1 &&
+              ConstantIdleReceiver(id, ports)) {
+            found->second.push_back(id);
+          } else {
+            result.erase(found);
+          }
+        }
+      }
+    }
+    return result;
+  }
   void ClientIdleCycle(NetworkState* state,
                        const std::function<void(const NetworkState&)>& check) {
     const std::vector<TapExecution::InterfacePorts> empty;
+    if (!idle_register_clocks_) idle_register_clocks_ = IdleRegisterClocks();
+    const auto& generated = *idle_register_clocks_;
     for (bool rising : {true, false}) {
-      std::map<Key, char> clocks;
+      std::map<Key, char> clocks, reverse_clocks;
+      bool has_reverse = false;
+      std::vector<std::pair<Key, char>> connected_levels;
       for (const auto& pin : client_clocks_) {
         clocks.emplace(pin, state->Read({pin.first, pin.second}));
       }
@@ -2928,14 +3013,18 @@ class ScanScheduler::Impl {
       }
       for (auto& [pin, before] : clocks) {
         const char after = state->Read({pin.first, pin.second});
-        const char from = rising ? '0' : '1', to = rising ? '1' : '0';
-        if (before == to && after == from) {
-          throw std::runtime_error(
-              "inverted client TCK phase is not supported");
+        if (netlist_.nodes[pin.first].inputs.count("Source")) {
+          connected_levels.emplace_back(pin, after);
         }
-        before = before == to || after == from   ? '0'
-                 : before == from && after == to ? '1'
+        const char from = rising ? '0' : '1', to = rising ? '1' : '0';
+        const bool forward = before != to && after != from;
+        const bool reverse = before != from && after != to;
+        before = !forward && !reverse            ? '0'
+                 : before != 'x' && after != 'x' ? '1'
                                                  : 'x';
+        reverse_clocks.emplace(pin, reverse ? before : '0');
+        if (!forward) before = '0';
+        has_reverse |= reverse;
       }
       check(*state);
       std::map<size_t, ScanControl> controls;
@@ -2944,37 +3033,127 @@ class ScanScheduler::Impl {
         const auto found = register_ports_.find(id);
         const auto& ports =
             found == register_ports_.end() ? empty : found->second;
-        const auto off = EffectiveScanControl(netlist_, *state, ports,
-                                              {'0', '0', '0', '0'}, clocks);
-        const auto on = EffectiveScanControl(netlist_, *state, ports,
-                                             {'0', '0', '0', '1'}, clocks);
-        if (off.capture == on.capture && off.shift == on.shift &&
-            off.update == on.update) {
-          controls.emplace(id, off);
-          continue;
-        }
-        if (!active) {
-          active = ActivePath(*state);
-          bool selected = active.has_value();
-          for (const auto& [port, index] : idle_selects_) {
-            const auto& node = netlist_.nodes.at(port);
-            if (node.inputs.count("Source") || state->IsDriven(port)) {
-              selected = selected && state->Read({port, index}) == '1';
+        const auto selected_control = [&](const std::map<Key, char>& edges,
+                                          bool implicit_clock) {
+          const auto get = [&](char select) {
+            return EffectiveScanControl(netlist_, *state, ports,
+                                        {'0', '0', '0', select}, edges, {},
+                                        implicit_clock);
+          };
+          const auto off = get('0'), on = get('1');
+          if (off.capture == on.capture && off.shift == on.shift &&
+              off.update == on.update) {
+            return off;
+          }
+          if (!active) {
+            active = ActivePath(*state);
+            bool selected = active.has_value();
+            for (const auto& [port, index] : idle_selects_) {
+              const auto& node = netlist_.nodes.at(port);
+              if (node.inputs.count("Source") || state->IsDriven(port)) {
+                selected = selected && state->Read({port, index}) == '1';
+              }
+            }
+            if (!selected) {
+              throw std::runtime_error(
+                  "standalone idle implicit selection requires one proven "
+                  "route "
+                  "and known-active explicit interface selects");
             }
           }
-          if (!selected) {
-            throw std::runtime_error(
-                "standalone idle implicit selection requires one proven route "
-                "and known-active explicit interface selects");
+          return active->count(id) ? on : off;
+        };
+        auto control = selected_control(clocks, true);
+        if (has_reverse) {
+          const auto reverse = selected_control(reverse_clocks, false);
+          if (reverse.capture != '0' || reverse.shift != '0' ||
+              reverse.update != '0') {
+            if (control.capture != '0' || control.shift != '0' ||
+                control.update != '0') {
+              throw std::runtime_error(
+                  "active standalone idle register has ambiguous TCK edge "
+                  "direction");
+            }
+            control = reverse;
+            control.opposite_edge = true;
           }
         }
-        controls.emplace(id, active->count(id) ? on : off);
+        controls.emplace(id, control);
       }
-      state->Clock(controls, rising, check);
-      check(*state);
+      // The external edge cannot clock these receivers directly. Preserve their
+      // shift shadows until their own leading or trailing edge occurs.
+      for (const auto& [pin, ids] : generated) {
+        for (size_t id : ids) controls.erase(id);
+      }
+      const auto changed = [&](const NetworkState& current,
+                               bool allow_registered) {
+        check(current);
+        std::map<size_t, ScanControl> events;
+        for (auto& [pin, level] : connected_levels) {
+          const char next = current.Read({pin.first, pin.second});
+          if (next == level) continue;
+          const auto it = generated.find(pin);
+          if (!allow_registered || global_resets_ != "00" ||
+              it == generated.end() || it->second.empty() || level == 'x' ||
+              next == 'x') {
+            throw std::runtime_error(
+                "standalone idle register event caused a derived TCK "
+                "transition");
+          }
+          for (size_t id : it->second) {
+            events.emplace(id, ScanControl{'1', '0', '1', '1', next == '0'});
+          }
+          level = next;
+        }
+        return events;
+      };
+      const auto check_edge = [&](const NetworkState& current) {
+        changed(current, false);
+      };
+      state->Clock(controls, rising, check_edge, !generated.empty());
+      auto events = changed(*state, true);
+      if (!events.empty()) {
+        state->Clock(events, true, check_edge, true);
+        changed(*state, false);
+      }
     }
   }
 
+  void CheckStationaryTap(
+      const std::map<size_t, std::string>& preserved) const {
+    if (opaque_model_ || !tap_ready_ || !execution_ ||
+        tap_clocks_.size() != 1 || netlist_.taps.size() != 1 ||
+        !execution_->InRunTestIdle() ||
+        state_.Value(netlist_.taps.begin()->second.pins.at("tap_scan_mode")) !=
+            "0") {
+      throw std::runtime_error(
+          "absolute-time wait requires one initialized TAP in Run-Test/Idle");
+    }
+    // A minimum delay gives no edge count. Both phases must preserve the
+    // complete idle state, including shift shadows and pending event history.
+    TapExecution trial(*execution_);
+    trial.TakeResetEvents();
+    trial.TakeControlEvents();
+    NetworkState expected(trial.State());
+    const auto clock = *tap_clocks_.begin();
+    auto held = preserved;
+    const auto check = [&](const NetworkState& current) {
+      CheckPreserved(current, held, preserved);
+    };
+    for (bool rising : {true, false}) {
+      expected.Drive(clock, rising ? "1" : "0");
+      if (rising) {
+        trial.RisingEdge(tap_clocks_, check);
+      } else {
+        trial.FallingEdge(tap_clocks_, check);
+      }
+      check(trial.State());
+      if (!trial.InRunTestIdle() || !trial.State().SameState(expected)) {
+        throw std::runtime_error(
+            "absolute-time wait has a state-changing TAP idle edge");
+      }
+    }
+  }
   void CheckPhysicalWait() const {
     if (netlist_.taps.size() != 1 || roots_.size() != 1) {
       throw std::runtime_error(
@@ -4527,22 +4706,34 @@ class ScanScheduler::Impl {
       return std::nullopt;
     }
     const auto& data = node.inputs.at("WriteDataSource");
-    if (data.empty() || data.front().node == kMissing) return std::nullopt;
-    const size_t pin = data.front().node;
+    const auto first =
+        std::find_if(data.begin(), data.end(),
+                     [](const auto& bit) { return bit.node != kMissing; });
+    if (first == data.end()) return std::nullopt;
+    const size_t pin = first->node;
     const auto& input = netlist_.nodes.at(pin);
-    if (!PrimaryInput(input) || input.Width() != data.size()) {
+    if (!PrimaryInput(input) || input.Width() > data.size()) {
       return std::nullopt;
     }
     std::string bits(input.Width(), 'x');
     for (size_t offset = 0; offset < data.size(); ++offset) {
       const auto& bit = data[offset];
+      if (bit.node == kMissing) {
+        if (bit.virtual_signal != VirtualSignal::kNone ||
+            state_.Read(bit) != goal[offset]) {
+          return std::nullopt;
+        }
+        continue;
+      }
       if (bit.node != pin) return std::nullopt;
       auto& value = bits.at(Offset(input, bit.index));
-      if (value != 'x') return std::nullopt;
-      value = goal[offset];
-      if (bit.inverted) value = value == '0' ? '1' : '0';
+      const char required =
+          bit.inverted ? (goal[offset] == '0' ? '1' : '0') : goal[offset];
+      if (value != 'x' && value != required) return std::nullopt;
+      value = required;
     }
-    // Each input position occurs once, so the load fixes the entire pin.
+    // Repeats can agree on one value. Unmapped pin bits still need the solver.
+    if (bits.find('x') != std::string::npos) return std::nullopt;
     return PrimaryDataLoad{pin, std::move(bits)};
   }
 
@@ -9112,6 +9303,7 @@ class ScanScheduler::Impl {
   std::map<size_t, std::string> client_pins_;
   std::map<size_t, std::set<size_t>> client_pin_bits_;
   std::set<Key> client_clocks_;
+  std::optional<IdleClockRegisters> idle_register_clocks_;
   std::set<Key> idle_selects_;
   std::map<size_t, std::vector<TapExecution::InterfacePorts>> register_ports_;
   std::unique_ptr<DataReadRoutes> data_read_routes_, scan_read_routes_,
@@ -9149,6 +9341,10 @@ void ScanScheduler::Reset(bool synchronous, bool physical) {
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
+void ScanScheduler::CheckStationaryTap(
+    const std::map<size_t, std::string>& preserved) const {
+  impl_->CheckStationaryTap(preserved);
+}
 void ScanScheduler::Idle(uint64_t cycles,
                          const std::map<size_t, std::string>& preserved,
                          bool physical) {

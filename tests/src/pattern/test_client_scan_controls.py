@@ -121,14 +121,28 @@ class ClientScanControls(unittest.TestCase):
         self.replay(source, 'iReset; iState enable 0bX; iState child.value 8; '
                     'iRunLoop 1;\n')
 
-    def test_idle_failures_preserve_pattern_and_debug(self):
-        # The explicit ToTCK Source extension retains the backend phase check.
+    def test_inverted_forwarding_updates_before_first_capture(self):
         inverted = self.idle_network().replace(
             'DataInPort enable;',
             'DataInPort enable; Instance clock_forward Of ClockForward { InputPort incoming = ck; }')
         inverted = ('Module ClockForward { ClockPort incoming; ToTCKPort out { Source ~incoming; } } '
                     + inverted)
         inverted = inverted.replace('InputPort ck = ck;', 'InputPort ck = clock_forward.out;')
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        icl.write_text(inverted)
+        pdl.write_text('iPDLLevel 1; iReset; iState child.value 8; '
+                       'iRead observed; iApply; iNote [iGetReadData observed -bin]; '
+                       'iRunLoop 1; iRead observed; iApply; iNote [iGetReadData observed -bin]')
+        modeled = ('--model_readback',)
+        output = self.run_tool(icl, pdl, extra=modeled)
+        self.assertIn(b'iNote 0b1000\n', output)
+        self.assertIn(b'iNote 0bxxxx\n', output)
+        self.assertEqual(output, self.run_tool(self.root / 'debug/ClientTop.icl', pdl,
+                                              'flat/result.pdl', extra=modeled))
+        self.assertEqual(output, self.run_tool(icl, self.root / 'result.pdl',
+                                              'replay/result.pdl', extra=modeled))
+
+    def test_idle_failures_preserve_pattern_and_debug(self):
         wide = (self.idle_network().replace('[3:0]', '[4096:0]')
                 .replace("ResetValue 4'b0", 'ResetValue 0')
                 .replace('value[2:0], value[3]', 'value[4095:0], value[4096]'))
@@ -136,8 +150,6 @@ class ClientScanControls(unittest.TestCase):
             (self.idle_network(),
              'iReset; iTake child.value; iState child.value 8; iRunLoop 1;',
              'reserved'),
-            (inverted,
-             'iReset; iState child.value 8; iRunLoop 1;', 'inverted'),
             (wide,
              'iReset; iState child.value 1; iRunLoop 18446744073709551615;',
              'resource limit'),

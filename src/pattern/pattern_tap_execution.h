@@ -78,6 +78,7 @@ ScanControl EffectiveScanControl(
     const std::vector<TapExecution::InterfacePorts>& interfaces,
     const ScanControl& fallback,
     const std::map<std::pair<size_t, int64_t>, char>& clocks,
-    const std::function<char(const BitReference&)>& read = {});
+    const std::function<char(const BitReference&)>& read = {},
+    bool implicit_clock = true);
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_TAP_EXECUTION_H_
