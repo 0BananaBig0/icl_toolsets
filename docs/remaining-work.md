@@ -73,13 +73,21 @@ The [December 3 results](#december-3-vendor-comparison-and-native-replay) update
 
 | Case | Verified result | Remaining limit |
 |---|---|---|
-| Legacy dual AccessLink | Tessent 2026.2 exported each original device separately with its original BSDL, TAP pins, instrument and explicit reset connection. A board using those exports retained the common TCK and independent TAP controls. Tessent generated PDL and STIL for the original requests to write 5 and 10 and compare both registers. Both native builds replayed the vendor PDL identically on the hierarchy, flat ICL and generated PDL. Tessent accepted the native PDL and retained both writes and comparisons. | The original module with two AccessLinks still crashes in `set_current_design`. Elaborating the implicit-reset devices separately reports `ICL124-1` on each child ResetPort. |
-| TCK rates | Tessent 2026.2 accepted consecutive 100 ns and 200 ns pattern sets on the distinct-TCK board. The second set used `-no_initial_ireset`. The combined STIL preserved both waveform tables, and the PDL retained both instrument accesses and reads. | Each timeplate applies its period to both TCK pins. Different pulse counts within one timeplate still fail with `W39-1`. |
-| IEEE 1687 example | The repository and installed-source searches identified the illustrative clause and scanned 157 BSDL candidate files in the EDA tool and user workspace directories. | Executable comparison still needs the `chip2542` BSDL. The example's TDO source also needs a concrete implementation for scan replay. |
+| Legacy dual AccessLink | Tessent 2026.2 can elaborate each original device with its matching BSDL, then elaborate the board in the same setup session. The board preserves common TCK, independent TAP controls, the writes of 5 and 10, and both register compares. The vendor PDL and STIL vectors match the prior per-device export flow. Both native builds replay the PDL on source and flat ICL. | The original module with two AccessLinks still crashes in `set_current_design`. Loading both BSDL inputs before selecting a device leaves the first device's TAP definition unresolved. The implicit-reset devices still report `ICL124-1`. |
+| TCK rates | Tessent 2026.2 accepted consecutive 100 ns and 200 ns pattern sets. The second set carried TAP state with `-no_initial_ireset`. The combined STIL preserved both waveform tables and both instrument accesses and reads. | Each timeplate applies its period to both TCK pins. Unequal pulse counts trigger `W39-1` by default. Exporting with W39 set to Warning produced incorrect scan behavior in pin replay. |
+| IEEE 1687 example | The repository and installed-source searches checked 157 BSDL candidates. The public example names `chip2542` and `ijtag_en`. No companion BSDL appeared in the IEEE download index or the public search. | Executable comparison still needs the `chip2542` BSDL. The example's TDO source also needs a concrete implementation for scan replay. [IEEE 1687 §6.4.17](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8), [IEEE downloads](https://standards.ieee.org/downloads/) |
 
 The follow-up input models, Tcl drivers, PDL, STIL, and diagnostics are in
 `build/tessent-tap-followup-20261203/`. The preceding qualification receipts
 are in `build/tessent-tap-closure-20261203/`.
+
+The latest receipts are in `build/tessent-tap-qualification-20261203/`.
+The W39 warning and baseline runs exported identical PDL. Independent STIL
+decoding found 56 CKA and 112 CKB rising edges across 56 vectors in the warning
+run, compared with 56 rising edges per clock in the baseline. Pin replay used
+an explicit held-value capture source on both test registers. The 100 ns
+baseline passed all 16 TDO compares and left B at `1010`. At 100 ns/50 ns,
+B failed five compares and finished at `0000`. Source and flat ICL agreed.
 
 A single native job now accepts interleaved raw IR and BYPASS scans on the
 two independent Tessent-inserted TAPs. Each scan has its own `iApply`.

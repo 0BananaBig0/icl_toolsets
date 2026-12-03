@@ -11604,6 +11604,26 @@ modules under a board top. Preserve the original TCK, TMS, TDI, TDO and
 reset connections. The legacy example needs an explicit child ResetPort
 connection on each device.
 
+Tessent 2026.2 also supports this sequence in one `patterns -ijtag` setup
+session. Put each device and its AccessLink in a separate ICL file and load
+any shared leaf definitions once. Select each device immediately after
+reading its matching BSDL. The board ICL connects the elaborated TAP pins
+and reset ports. Omit bindings for unused BSDL pins that the resulting ICL
+does not declare.
+
+```tcl
+set_context patterns -ijtag
+read_icl explicitA.icl -bsdl_file ProbeA.bsdl
+set_current_design OriginalA
+read_icl explicitB.icl -force -bsdl_file ProbeB.bsdl
+set_current_design OriginalB
+read_icl board-no-functional-pin.icl -force
+set_current_design MultiTapTop
+```
+
+The board then proceeds to analysis. It generated the same PDL and STIL
+vectors as the separate `write_icl -hierarchical` flow.
+
 To run different tester rates in sequence, set the rate on each Tessent
 pattern set. In `patterns -ijtag` analysis on the expanded distinct-clock
 board, the following generates one STIL file with two waveform tables.
@@ -11624,7 +11644,10 @@ write_patterns combined.stil -stil -pattern_sets {first second}
 ```
 
 Both TCK pins follow the current pattern set's period. The second set carries
-the TAP state from the first. [Vendor results](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
+the TAP state from the first. Downgrading `W39` allowed a 100 ns/50 ns STIL
+export, but its faster TAP failed instruction and data comparisons during
+pin replay. Use the independently scheduled STIL example below for concurrent
+rates. [Vendor results](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
 
 ### Timed RTL reference for independent TAPs
 
