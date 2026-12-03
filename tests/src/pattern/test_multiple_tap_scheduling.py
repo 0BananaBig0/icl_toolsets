@@ -55,6 +55,194 @@ class MultipleTaps(unittest.TestCase):
     setUp = helpers.TapPdlReplay.setUp
     run_tool = helpers.TapPdlReplay.run_tool
 
+    def test_inserted_controller_ir_and_bypass_without_bsdl(self):
+        corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
+        for chip, controller, fsm in (('chip', 'fb33604de4d0ce75', 'bf20eb113a8d5606'),
+                                      ('cpu', 'b7af6fb4632f65f4', 'd07eb7cc9449614a')):
+            top = chip + '_top_rtl1_tessent_tap_main'
+            self.inputs = ['--top_module', top, '--icl', str(corpus / (top + '_' + controller + '.icl')),
+                           str(corpus / (top + '_fsm_' + fsm + '.icl'))]
+            main = self.root / 'source.pdl'
+            main.write_text('iPDLLevel 1\niReset\niScan -ir tap_client 4 -si 15 -so 1\niApply\n'
+                            'iScan tap_client 1 -si 1 -so 0\niApply\n'
+                            'iNote [iGetReadData tap_client -bin]\n')
+            with self.subTest(chip=chip):
+                opts = ('--model_readback', '--physical_pdl')
+                output = self.run_tool(main, extra=('--debug', *opts))
+                self.assertIn('iNote 0b0', output)
+                self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl', extra=opts))
+                self.assertEqual(output, self.run_tool(main, 'flat.pdl', inputs=['--icl', f'debug/{top}.icl'],
+                                                       extra=opts))
+                wrapper = self.root / 'wrapper.icl'
+                wrapper.write_text(f"""Module Socket {{
+  TCKPort ck; TMSPort ms; TRSTPort rst; ScanInPort si;
+  ScanOutPort so {{ Source controller.tdo; }}
+  ScanInterface boundary {{ Port ck; Port ms; Port rst; Port si; Port so; }}
+  Instance controller Of {top} {{
+    InputPort tck = ck; InputPort tms = ms; InputPort trst = rst; InputPort tdi = si;
+    InputPort host_1_from_so = instrument.so;
+  }}
+  Instance instrument Of Instrument {{
+    InputPort si = si; InputPort ck = ck; InputPort sel = controller.host_1_to_sel;
+    InputPort ce = controller.capture_dr_en; InputPort se = controller.shift_dr_en;
+    InputPort ue = controller.update_dr_en;
+  }}
+}}
+Module Instrument {{
+  ScanInPort si; TCKPort ck; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue;
+  ScanRegister value[3:0] {{ ScanInSource si; CaptureSource value; ResetValue 0; }}
+  ScanOutPort so {{ Source value[0]; }}
+  ScanInterface client {{ Port si; Port so; Port ck; Port sel; Port ce; Port se; Port ue; }}
+}}
+""")
+                self.inputs[1] = 'Socket'
+                self.inputs.append(str(wrapper))
+                main.write_text('iPDLLevel 1\niReset\niScan -ir boundary 4 -si 0 -so 1\niApply\n'
+                                'iScan boundary 4 -si 9\niApply\niScan boundary 4 -si 9 -so 9\niApply\n'
+                                'iNote [iGetReadData boundary -bin]\n')
+                bound = self.run_tool(main, extra=('--debug', *opts))
+                self.assertIn('iNote 0b1001', bound)
+                self.assertEqual(bound, self.run_tool(self.root / 'result.pdl', 'socket-replay.pdl',
+                                                      extra=opts))
+                self.assertEqual(bound, self.run_tool(main, 'socket-flat.pdl',
+                                                      inputs=['--icl', 'debug/Socket.icl'], extra=opts))
+
+    def test_inserted_internal_scans_preserve_external_data_register(self):
+        corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
+        top = 'chip_top_rtl1_tessent_tap_main'
+        wrapper = self.root / 'socket.icl'
+        self.inputs = ['--top_module', 'Socket', '--icl',
+                       str(corpus / (top + '_fb33604de4d0ce75.icl')),
+                       str(corpus / (top + '_fsm_bf20eb113a8d5606.icl')), str(wrapper)]
+        source = f"""Module Socket {{
+  TCKPort ck; TMSPort ms; TRSTPort rst; ScanInPort si; ClockPort functional;
+  Instance orphan Of Orphan;
+  ScanOutPort so {{ Source controller.tdo; }}
+  ScanInterface boundary {{ Port ck; Port ms; Port rst; Port si; Port so; }}
+  Instance controller Of {top} {{
+    InputPort tck = ck; InputPort tms = ms; InputPort trst = rst; InputPort tdi = si;
+    InputPort host_1_from_so = branch.so;
+  }}
+  Instance branch Of Branch {{
+    InputPort si = si; InputPort returned = side.so; InputPort sel = controller.host_1_to_sel;
+  }}
+  Instance side Of Side {{
+    InputPort si = si; InputPort ck = ck; InputPort functional = functional;
+    InputPort ce = controller.capture_dr_en; InputPort se = controller.shift_dr_en;
+    InputPort ue = controller.update_dr_en; InputPort sel = branch.gate;
+  }}
+}}
+Module Branch {{
+  ScanInPort si; ScanInPort returned; ToSelectPort gate; SelectPort sel;
+  ScanOutPort so {{ Source sib; }}
+  ScanInterface client {{ Port si; Port so; Port sel; }}
+  ScanInterface host {{ Port returned; Port gate; }}
+  ScanRegister sib {{ ScanInSource mux; ResetValue 0; }}
+  ScanMux mux SelectedBy sib {{ 1'b0 : si; 1'b1 : returned; }}
+}}
+Module Orphan {{
+  ScanInPort returned; ToSelectPort gate;
+  ScanInterface host {{ Port returned; Port gate; }}
+}}
+Module Side {{
+  ScanInPort si; TCKPort ck; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue;
+  ClockPort functional;
+  ScanRegister value {{ ScanInSource si; CaptureSource value; ResetValue 0; }}
+  ScanOutPort so {{ Source value; }}
+  ScanInterface client {{ Port si; Port so; Port ck; Port sel; Port ce; Port se; Port ue; }}
+  DataRegister sentinel {{ WriteDataSource 1'b1; WriteEnSource 1'b1; ResetValue 0; }}
+}}
+"""
+        wrapper.write_text(source)
+        main = self.root / 'source.pdl'
+        main.write_text('iPDLLevel 1\niReset\niTake side.sentinel\n'
+                        'iScan -ir boundary 4 -si 15 -so 1\niApply\n'
+                        'iNote [iGetReadData boundary -bin]\n'
+                        'iScan boundary 1 -si 1 -so 0\niApply\n'
+                        'iNote [iGetReadData boundary -bin]\n')
+        opts = ('--model_readback', '--physical_pdl')
+        output = self.run_tool(main, extra=('--debug', *opts))
+        self.assertIn('iNote 0b0001', output)
+        self.assertIn('iNote 0b0\n', output)
+        generated = self.root / 'result.pdl'
+        self.assertEqual(output, self.run_tool(generated, 'replay.pdl', extra=opts))
+        flat = ['--icl', 'debug/Socket.icl']
+        self.assertEqual(output, self.run_tool(main, 'flat.pdl', inputs=flat, extra=opts))
+        self.assertEqual(output, self.run_tool(generated, 'flat-replay.pdl', inputs=flat, extra=opts))
+        old_flat = self.root / 'legacy.icl'
+        metadata = (self.root / flat[1]).read_text()
+        marker = r',\"broadcast_declarations_known\":true'
+        self.assertIn(marker, metadata)
+        old_flat.write_text(metadata.replace(marker, '', 1))
+        self.assertIn('external scan event', self.run_tool(
+            main, inputs=['--icl', str(old_flat)], extra=opts, ok=False))
+        for old, new, diagnostic in (
+                ('functional = functional', 'functional = ck', 'data clock'),
+                ('sel = branch.gate', "sel = 1'b1", 'external scan event'),
+                ('sel = branch.gate', "sel = 1'bx", 'external scan event'),
+                ('sel = branch.gate', 'sel = orphan.gate', 'external scan event')):
+            with self.subTest(new=new):
+                wrapper.write_text(source.replace(old, new))
+                self.assertIn(diagnostic, self.run_tool(main, extra=opts, ok=False))
+                self.assertEqual(generated.read_text(), output)
+
+    def test_tessent_exported_controllers_and_board_procedures(self):
+        fixture = helpers.FIXTURE.parent / 'tessent_hierarchical_tap'
+        for case, lanes in (('singleA', 'A'), ('singleB', 'B'), ('boardA', 'A'),
+                            ('board_shared', 'AB'), ('board_distinct', 'AB')):
+            with self.subTest(case=case):
+                board = case.startswith('board')
+                top = 'Board' if board else 'Chip' + lanes
+                self.inputs = ['--top_module', top, '--icl']
+                self.inputs += [str(fixture / ('single' + lane) / 'complete.icl') for lane in lanes]
+                if board:
+                    self.inputs.append(str(fixture / case / 'board.icl'))
+                for lane in lanes:
+                    self.inputs += ['--bsdl', 'Probe' + lane, str(fixture / ('Probe' + lane + '.bsdl'))]
+                writes = [('c' + lane + '.' if board else '') + 'a.value' for lane in lanes]
+                main = self.root / 'source.pdl'
+                main.write_text('iPDLLevel 1\niReset\n' +
+                                ''.join(f'iWrite {name} 5\niApply\n' for name in writes))
+                # Tessent produced the same sequential export for both clock wirings.
+                oracle_case = 'board_shared' if case == 'board_distinct' else case
+                oracle = fixture / oracle_case / 'result.pdl'
+                call = self.root / 'call.pdl'
+                call.write_text(f'iPDLLevel 1\niProcsForModule {top}\niCall test\n')
+                for is_export in (False, True):
+                    source = call if is_export else main
+                    definitions = ['--pdl', str(oracle)] if is_export else []
+                    output = self.run_tool(source, inputs=self.inputs + definitions, extra=('--debug',))
+                    for name in writes:
+                        self.assertIn(f'iWrite {name} 0b0101\n', output)
+                        if is_export:
+                            instruction = name.removesuffix('a.value') + 'tapA.INSTRUCTION'
+                            self.assertIn(f'iWrite {instruction} 0b0100\n', output)
+                            self.assertIn(f'iRead {instruction} 0b0001\n', output)
+                    generated = self.root / 'result.pdl'
+                    self.assertEqual(output, self.run_tool(generated, 'replay.pdl'))
+                    flat = ['--icl', f'debug/{top}.icl']
+                    self.assertEqual(output, self.run_tool(source, 'flat.pdl', inputs=flat + definitions))
+                    self.assertEqual(output, self.run_tool(generated, 'flat-replay.pdl', inputs=flat))
+
+    def test_inserted_controller_rejects_false_decoder_and_masked_data_route(self):
+        corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
+        top = 'chip_top_rtl1_tessent_tap_main'
+        source = (corpus / (top + '_fb33604de4d0ce75.icl')).read_text()
+        bad = self.root / 'controller.icl'
+        self.inputs = ['--icl', str(bad), str(corpus / (top + '_fsm_bf20eb113a8d5606.icl'))]
+        main = self.root / 'source.pdl'
+        main.write_text('iPDLLevel 1\niReset\niScan -ir tap_client 4 -si 15 -so 1\niApply\n')
+        for old, new, error in (('instruction == HOSTIJTAG_1;', 'instruction == CLAMP;',
+                                 'decoder and DR mux disagree'),
+                                ("4'b0000 : host_1_from_so;", "'bx : bypass;\n4'b0000 : host_1_from_so;",
+                                 'masked DR route')):
+            with self.subTest(error=error):
+                self.assertIn(old, source)
+                bad.write_text(source.replace(old, new, 1))
+                (self.root / 'result.pdl').write_text('old artifact\n')
+                self.assertIn(error, self.run_tool(main, extra=('--physical_pdl',), ok=False))
+                self.assertEqual((self.root / 'result.pdl').read_text(), 'old artifact\n')
+
     def prepare(self, source, models, count, body):
         icl, bsdl, pdl = (self.root / name for name in ('network.icl', 'models.bsdl', 'source.pdl'))
         icl.write_text(source)

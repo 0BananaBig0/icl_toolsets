@@ -36,6 +36,8 @@ class TapExecution {
   }
   // Instruction function can be known while its held encoding is uncertain.
   std::optional<size_t> SelectedBuiltinBypass(const std::string& tap) const;
+  // The external TDO on a Tessent controller holds its serial bit while TCK
+  // is high. The output-enable pin, when declared, is a separate signal.
   char ReadTdo(const std::string& tap) const;
   void Assume(size_t node, const std::string& value);
   explicit TapExecution(const Netlist& netlist);
@@ -48,30 +50,46 @@ class TapExecution {
   void RisingEdge(const std::string& clock);
   void FallingEdge(const std::string& clock);
   // One observed logical edge across equivalent, unconnected root TCK ports.
+  void PrepareInternalScan();
   void RisingEdge(const std::set<size_t>& clocks,
-                  const NetworkState::Check& check = {});
+                  const NetworkState::Check& check = {}, bool internal = false);
   void FallingEdge(const std::set<size_t>& clocks,
-                   const NetworkState::Check& check = {});
+                   const NetworkState::Check& check = {},
+                   bool internal = false);
   std::string Value(const std::string& path, bool scan = false) const;
 
  private:
+  char SerialTdo(const std::string& tap) const;
+  std::vector<std::pair<size_t, char>> ClosingTdo(
+      const std::map<size_t, std::string>& inputs) const;
   void Edge(const std::set<size_t>& clock_ids, bool rising,
-            const NetworkState::Check& check = {});
+            const NetworkState::Check& check = {}, bool internal = false);
   void GlobalReset();
   void Synchronize(const std::string& name, bool instruction_changed = true);
   void Trace(BitReference output, char selected, std::map<size_t, char>* active,
              bool all = false,
-             const std::set<std::pair<size_t, int64_t>>& stops = {}) const;
+             const std::set<std::pair<size_t, int64_t>>& stops = {},
+             std::set<std::pair<size_t, int64_t>>* pins = nullptr,
+             size_t* work = nullptr) const;
   std::map<size_t, char> Active(const TapRuntimeModel& tap) const;
   std::map<size_t, ScanControl> Controls(
       const TapRuntimeModel& tap, const TapActions& actions,
-      const std::map<std::pair<size_t, int64_t>, char>& clocks) const;
+      const std::map<std::pair<size_t, int64_t>, char>& clocks,
+      bool internal) const;
   const Netlist& netlist_;
   NetworkState state_;
   std::map<std::string, TapInstructionRegister> controllers_;
+  struct TdoLatch {
+    std::string tap;
+    char held = 'x';
+  };
+  std::map<size_t, TdoLatch> tdo_latches_;
+  std::map<size_t, size_t> tdo_ports_;
   std::map<size_t, std::optional<size_t>> builtin_bypass_;
   std::map<size_t, std::set<size_t>> owned_registers_;
   std::map<size_t, std::vector<InterfacePorts>> register_ports_;
+  bool internal_prepared_ = false;
+  std::set<size_t> internal_inactive_selects_;
 };
 ScanControl EffectiveScanControl(
     const Netlist& netlist, const NetworkState& state,

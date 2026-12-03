@@ -1,0 +1,16 @@
+iProcsForModule Board
+
+iProc test {} {
+
+   iReset
+   iScan -ir IFA -chain default 4 -si 0b0011 -so 0b0001
+   iApply
+
+   iScan -ir IFB -chain default 4 -si 0b1111 -so 0b0001
+   iApply
+
+   iScan IFB -chain default 1 -si 0b1 -so 0b0
+   iApply
+
+
+}

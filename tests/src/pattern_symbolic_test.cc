@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -12,7 +13,9 @@
 
 #include "pattern/pattern_design.h"
 #include "pattern/pattern_state.h"
+#include "pattern/pattern_tap.h"
 #include "pattern/pattern_values.h"
+#include "utility/text_input.h"
 
 namespace {
 void Require(bool condition, const char* message) {
@@ -53,6 +56,48 @@ void TestImpliedToTckValues() {
       Require(solver.check() == z3::unsat,
               "implied ToTCK scalar forwarding preserves symbolic values and "
               "unknowns");
+    }
+  }
+}
+
+void TestTapOutputScanValues() {
+  const std::string base =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  const auto read = [&](const std::string& file) {
+    std::ifstream stream(base + file);
+    std::string text;
+    Require(stream.good() && toolsets::ReadTextStream(stream, &text),
+            "read exported TAP fixture");
+    return text;
+  };
+  pattern::Design design;
+  design.AddIcl("complete.icl", read("singleA/complete.icl"));
+  design.AddBsdl("ProbeA.bsdl", read("ProbeA.bsdl"), "ProbeA");
+  const auto network = pattern::ElaborateTapNetwork(design, "ChipA");
+  const auto& tap = network.netlist.taps.at("tapA");
+  z3::context context;
+  const std::map<size_t, pattern::SymbolicValue> shifts;
+  const auto literal = [&](char level) {
+    return pattern::SymbolicValue::Literal(context, std::string(1, level));
+  };
+  pattern::SymbolicNetwork state(
+      network.netlist, context,
+      {{tap.ir_select, literal('1')}, {*tap.test_logic_reset, literal('0')}},
+      "xx", &shifts);
+  for (const std::string levels : {"10", "01", "x1", "1x"}) {
+    if (levels != "10") {
+      state.Assign({{tap.ir_select, literal(levels[0])},
+                    {*tap.test_logic_reset, literal(levels[1])}});
+    }
+    for (bool scan : {false, true}) {
+      for (const auto& [id, level] :
+           {std::make_pair(tap.ir_select, levels[0]),
+            std::make_pair(*tap.test_logic_reset, levels[1])}) {
+        const auto actual = state.Value(id, scan), expected = literal(level);
+        Require(z3::eq(actual.bits.simplify(), expected.bits) &&
+                    z3::eq(actual.known.simplify(), expected.known),
+                "TAP outputs follow their assigned levels on both planes");
+      }
     }
   }
 }
@@ -1271,6 +1316,7 @@ int main(int argc, char* argv[]) {
       return 0;
     }
     TestBitInversionMarkers();
+    TestTapOutputScanValues();
     TestMutableSymbolicState();
     TestLiteralWordBoundaries();
     TestSparseOneHotAgreement();

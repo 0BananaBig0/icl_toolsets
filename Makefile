@@ -127,6 +127,8 @@ PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_bsdl.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_access_link.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tap.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tap_network.cc
+PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tessent_tap.cc
+PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tessent_icl_tap.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_state.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tap_execution.cc
 PATTERN_OBJECTS := $(patsubst $(SRC_DIR)/%.cc,$(BUILD_DIR)/%.o,$(PATTERN_SOURCES))
@@ -1136,6 +1138,7 @@ python3 tests/src/pattern/test_native_tap_ir.py $1
 python3 tests/src/pattern/test_automatic_child_raw.py $1
 python3 tests/src/pattern/test_unknown_tap_si.py $1
 python3 tests/src/pattern/test_multiple_tap_scheduling.py $1
+python3 tests/src/pattern/test_raw_board_tap.py $1
 python3 tests/src/pattern/test_independent_tap_phases.py $1
 python3 tests/src/pattern/test_apply_end_state.py $1
 python3 tests/src/pattern/test_data_register_scheduling.py $1

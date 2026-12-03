@@ -1,0 +1,14 @@
+iProcsForModule ChipA
+
+iProc test {} {
+
+   iReset
+   iWrite tapA.INSTRUCTION[3:0] 0b0100
+   iRead  tapA.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite a.value[3:0] 0b0101
+   iApply
+
+
+}

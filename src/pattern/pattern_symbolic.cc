@@ -120,6 +120,11 @@ SymbolicNetwork::SymbolicNetwork(const Netlist& netlist, z3::context& context,
     }
   }
 }
+bool SymbolicNetwork::IsDrivenPort(size_t id) const {
+  const auto& node = netlist_.nodes.at(id);
+  return (IsInputPort(node.kind) && !node.inputs.count("Source")) ||
+         netlist_.IsTapFsmOutput(id);
+}
 void SymbolicNetwork::CheckAssignment(size_t id,
                                       const SymbolicValue& value) const {
   const auto& node = netlist_.nodes.at(id);
@@ -127,8 +132,7 @@ void SymbolicNetwork::CheckAssignment(size_t id,
       !value.bits.is_bv() || !value.known.is_bv() ||
       value.bits.get_sort().bv_size() != node.Width() ||
       value.known.get_sort().bv_size() != node.Width() ||
-      (node.model != ModelKind::kRegister &&
-       (!IsInputPort(node.kind) || node.inputs.count("Source")))) {
+      (node.model != ModelKind::kRegister && !IsDrivenPort(id))) {
     throw std::runtime_error(node.origin +
                              ": invalid symbolic state assignment");
   }
@@ -142,8 +146,7 @@ void SymbolicNetwork::Assign(
     for (auto it = cache_.begin(); it != cache_.end();) {
       const auto& node = netlist_.nodes.at(it->first.first);
       if (node.model == ModelKind::kRegister ||
-          (!it->first.second && IsInputPort(node.kind) &&
-           !node.inputs.count("Source"))) {
+          (!it->first.second && IsDrivenPort(it->first.first))) {
         ++it;
       } else {
         it = cache_.erase(it);
@@ -376,8 +379,7 @@ SymbolicValue SymbolicNetwork::Compute(size_t id, bool scan) {
       SymbolicValue::Literal(context_, std::string(node.Width(), 'x'));
   if (node.model == ModelKind::kRegister) return unknown;
   const auto driven = cache_.find({id, false});
-  if (driven != cache_.end() && IsInputPort(node.kind) &&
-      !node.inputs.count("Source")) {
+  if (driven != cache_.end() && IsDrivenPort(id)) {
     return driven->second;
   }
   if (node.model == ModelKind::kLogic) return Logic(node);

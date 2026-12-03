@@ -344,6 +344,18 @@ void NetworkState::Drive(size_t id, const std::string& value) {
   }
   driven_[id] = value;
 }
+void NetworkState::SetTapOutput(size_t id, const std::string& value) {
+  const auto& node = netlist_.nodes.at(id);
+  if (node.kind == "DataInPort") {
+    Drive(id, value);
+    return;
+  }
+  Validate(value, node.Width());
+  if (!netlist_.IsTapFsmOutput(id)) {
+    throw std::runtime_error(node.origin + ": invalid TAP controller output");
+  }
+  driven_[id] = value;
+}
 void NetworkState::Assume(size_t id, const std::string& value) {
   ValidateStateAssumption(netlist_, id);
   if (netlist_.nodes[id].model == ModelKind::kRegister) {

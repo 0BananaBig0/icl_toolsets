@@ -1,0 +1,24 @@
+entity ProbeA is
+  generic (PHYSICAL_PIN_MAP : string := "PACK");
+  port (TDIA, TMSA, TCKA, TRSTA, PIN : in bit; TDOA : out bit);
+  use STD_1149_1_2001.all;
+  attribute COMPONENT_CONFORMANCE of ProbeA : entity is "STD_1149_1_2001";
+  attribute PIN_MAP of ProbeA : entity is PHYSICAL_PIN_MAP;
+  constant PACK : PIN_MAP_STRING := "TDIA:1, TMSA:2, TCKA:3, TRSTA:4, PIN:5, TDOA:6";
+  attribute TAP_SCAN_IN of TDIA : signal is true;
+  attribute TAP_SCAN_OUT of TDOA : signal is true;
+  attribute TAP_SCAN_MODE of TMSA : signal is true;
+  attribute TAP_SCAN_CLOCK of TCKA : signal is (10.0e6, BOTH);
+  attribute TAP_SCAN_RESET of TRSTA : signal is true;
+  attribute INSTRUCTION_LENGTH of ProbeA : entity is 4;
+  attribute INSTRUCTION_OPCODE of ProbeA : entity is
+    "BYPASS (1111), EXTEST (0000), SAMPLE (0001), IDCODE (0010), " &
+    "IJTAG_ON (0011), IJTAG_OFF (0100)";
+  attribute INSTRUCTION_CAPTURE of ProbeA : entity is "0001";
+  attribute IDCODE_REGISTER of ProbeA : entity is
+    "0001" & "0000000000000000" & "00000000001" & "1";
+  attribute REGISTER_ACCESS of ProbeA : entity is
+    "BOUNDARY (EXTEST, SAMPLE), BYPASS (BYPASS), DEVICE_ID (IDCODE)";
+  attribute BOUNDARY_LENGTH of ProbeA : entity is 1;
+  attribute BOUNDARY_REGISTER of ProbeA : entity is "0 (BC_1, PIN, input, X)";
+end ProbeA;

@@ -1,0 +1,481 @@
+// Copyright 2026 The ICL Toolsets Authors.
+// SPDX-License-Identifier: MIT
+#include <filesystem>
+#include <stdexcept>
+
+#include "pattern/pattern_tap.h"
+
+namespace pattern {
+namespace {
+using Pins = std::map<std::string, size_t>;
+
+void Require(bool condition, const std::string& message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
+std::string Attribute(const InstanceScope& scope, const std::string& name) {
+  const auto found = scope.attributes.find(name);
+  if (found == scope.attributes.end() || !found->second ||
+      !found->second->is_string)
+    return {};
+  return found->second->data;
+}
+
+bool Direct(const BitReference& bit) {
+  return bit.node != std::numeric_limits<size_t>::max() && !bit.inverted &&
+         bit.virtual_signal == VirtualSignal::kNone;
+}
+
+bool WholeRegister(const Netlist& netlist,
+                   const std::vector<BitReference>& bits, size_t id) {
+  const auto& reg = netlist.nodes[id];
+  if (bits.size() != reg.Width()) return false;
+  auto index = reg.left;
+  for (const auto& bit : bits) {
+    if (!Direct(bit) || bit.node != id || bit.index != index) return false;
+    if (index != reg.right) index += reg.left < reg.right ? 1 : -1;
+  }
+  return true;
+}
+
+const std::vector<BitReference>& Bits(const NetlistNode& node,
+                                      const std::string& property) {
+  const auto found = node.inputs.find(property);
+  Require(found != node.inputs.end(), node.name + " is missing " + property);
+  return found->second;
+}
+
+size_t Driver(const Netlist& netlist, const NetlistNode& node,
+              const std::string& property = "Source") {
+  const auto& bits = Bits(node, property);
+  Require(bits.size() == 1 && Direct(bits[0]) &&
+              bits[0].index == netlist.nodes.at(bits[0].node).right,
+          node.name + " requires a direct non-inverted serial connection");
+  return bits[0].node;
+}
+
+std::string Literal(const NetlistNode& node, const std::string& property) {
+  std::string data;
+  for (const auto& bit : Bits(node, property)) {
+    Require(bit.node == std::numeric_limits<size_t>::max() && !bit.inverted &&
+                bit.virtual_signal == VirtualSignal::kNone,
+            node.name + " requires a constant " + property);
+    data += bit.constant;
+  }
+  return data;
+}
+
+std::map<std::string, size_t> MuxRoutes(const Netlist& netlist,
+                                        const NetlistNode& mux) {
+  Require(mux.kind == "ScanMux" && mux.Width() == 1,
+          mux.name + " must be a scalar ScanMux");
+  std::map<std::string, size_t> routes;
+  for (const auto& choice : mux.choices) {
+    Require(choice.source.size() == 1 && Direct(choice.source[0]) &&
+                choice.source[0].index ==
+                    netlist.nodes.at(choice.source[0].node).right,
+            mux.name + " requires direct least-significant register/port bits");
+    for (const auto& code : choice.codes) {
+      Require(code.data.find_first_not_of("01") == std::string::npos &&
+                  routes.emplace(code.data, choice.source[0].node).second,
+              mux.name + " requires unique binary instruction selections");
+    }
+  }
+  return routes;
+}
+
+const std::map<std::string, std::string> kRoles = {
+    {"ScanInPort", "tap_scan_in"},
+    {"ScanOutPort", "tap_scan_out"},
+    {"TCKPort", "tap_scan_clock"},
+    {"TMSPort", "tap_scan_mode"},
+    {"TRSTPort", "tap_scan_reset"}};
+
+Pins ClientPins(const Netlist& netlist, const InstanceScope& scope) {
+  Pins pins;
+  bool found = false;
+  for (const auto& member : scope.members) {
+    const auto& node = netlist.nodes[member.second];
+    if (!node.scan_interface ||
+        node.scan_interface->kind != ScanInterfaceKind::kClientTap)
+      continue;
+    Require(!found && node.scan_interface->chains.empty(),
+            "requires one scalar client-TAP ScanInterface");
+    found = true;
+    for (const auto& ref : node.scan_interface->ports) {
+      const auto& pin = netlist.nodes.at(ref.node);
+      const auto role = kRoles.find(pin.kind);
+      Require(role != kRoles.end() && pin.Width() == 1 &&
+                  pins.emplace(role->second, ref.node).second,
+              "unsupported or duplicate client-TAP port");
+    }
+  }
+  Require(found, "missing client-TAP ScanInterface");
+  return pins;
+}
+
+// Index each direct output crossing once. Input ports have a unique upstream
+// Source; outputs must have a unique same-kind route to the tester boundary.
+class BoundaryPins {
+ public:
+  explicit BoundaryPins(const Netlist& netlist) : netlist_(netlist) {
+    for (size_t id = 0; id < netlist.nodes.size(); ++id) {
+      const auto& node = netlist.nodes[id];
+      if (node.kind != "ScanOutPort" || node.Width() != 1 ||
+          node.inputs.count("Enable"))
+        continue;
+      const auto source = node.inputs.find("Source");
+      if (source == node.inputs.end() || source->second.size() != 1 ||
+          !Direct(source->second[0]))
+        continue;
+      const auto driver = source->second[0].node;
+      const auto& child = netlist.nodes.at(driver);
+      if (child.kind == node.kind && child.Width() == 1 &&
+          netlist.scopes.at(child.scope).parent == node.scope) {
+        outputs_[driver].push_back(id);
+      }
+    }
+  }
+
+  Pins Resolve(const InstanceScope& wrapper, const Pins& local,
+               std::map<std::string, std::string>* chip_names) const {
+    const auto& chip = netlist_.scopes.at(wrapper.parent);
+    Pins result;
+    for (const auto& [role, id] : local) {
+      auto at = id;
+      const auto& pin = netlist_.nodes[at];
+      Require(!pin.inputs.count("Enable"), pin.name + " has a conditional pin");
+      auto scope = pin.scope;
+      while (scope) {
+        if (role == "tap_scan_out") {
+          const auto next = outputs_.find(at);
+          Require(next != outputs_.end() && next->second.size() == 1,
+                  pin.name + " has no unique board scan output");
+          at = next->second.front();
+        } else {
+          at = Driver(netlist_, netlist_.nodes[at]);
+        }
+        const auto& up = netlist_.nodes[at];
+        const auto parent = netlist_.scopes[scope].parent;
+        Require(up.kind == pin.kind && up.Width() == 1 && up.scope == parent &&
+                    !up.inputs.count("Enable"),
+                pin.name + " has no direct same-kind board pin");
+        scope = parent;
+        if (scope == wrapper.parent) {
+          const auto prefix = chip.path.empty() ? 0 : chip.path.size() + 1;
+          chip_names->emplace(role, up.name.substr(prefix));
+        }
+      }
+      Require(
+          role == "tap_scan_out" || !netlist_.nodes[at].inputs.count("Source"),
+          pin.name + " does not reach an independently driven board pin");
+      result.emplace(role, at);
+    }
+    return result;
+  }
+
+ private:
+  const Netlist& netlist_;
+  std::map<size_t, std::vector<size_t>> outputs_;
+};
+
+void BindFsm(const Netlist& netlist, const Pins& local, TapRuntimeModel* tap) {
+  const auto& select = netlist.nodes[tap->ir_select];
+  const auto& fsm = netlist.scopes[select.scope];
+  Require(select.kind == "ToIRSelectPort" && select.Width() == 1 &&
+              !select.inputs.count("Source") &&
+              fsm.parent == netlist.nodes[tap->instruction_register].scope,
+          "IR/DR selector does not belong to a typed child eTAP controller");
+  std::set<std::string> inputs;
+  for (const auto& [name, id] : fsm.members) {
+    const auto& port = netlist.nodes[id];
+    if (id == tap->ir_select) continue;
+    if (port.kind == "ToResetPort") {
+      Require(!tap->test_logic_reset && port.Width() == 1 &&
+                  Bits(port, "Source").size() == 1 &&
+                  Bits(port, "Source").front().virtual_signal ==
+                      VirtualSignal::kGlobalReset &&
+                  Bits(port, "Source").front().inverted == port.active_low,
+              "unsupported explicit or ambiguous eTAP reset output");
+      tap->test_logic_reset = id;
+      continue;
+    }
+    const auto role = kRoles.find(port.kind);
+    Require(role != kRoles.end() && port.kind != "ScanInPort" &&
+                port.kind != "ScanOutPort" && port.Width() == 1 &&
+                inputs.insert(role->second).second &&
+                Driver(netlist, port) == local.at(role->second),
+            "embedded TAP requires a direct clock, mode and optional reset");
+  }
+  Require(inputs.size() + 2 == local.size() && fsm.children.empty(),
+          "incomplete or unsupported embedded TAP controller");
+}
+
+void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
+                   const NetlistNode& dr_mux, TapRuntimeModel* tap) {
+  const auto& ir = netlist.nodes[tap->instruction_register];
+  const auto& bsdl = tap->bsdl;
+  Require(tap->test_logic_reset && ir.reset &&
+              ir.reset->node == *tap->test_logic_reset &&
+              ir.reset->index == netlist.nodes[*tap->test_logic_reset].left &&
+              ir.reset->inverted ==
+                  netlist.nodes[*tap->test_logic_reset].active_low,
+          "IR reset is not controlled by its own TAP");
+  const auto reset = ir.constants.find("ResetValue");
+  const auto& reset_codes = bsdl.opcodes.at(bsdl.idcode ? "IDCODE" : "BYPASS");
+  Require(ir.kind == "ScanRegister" && ir.Width() == bsdl.instruction_width &&
+              Driver(netlist, ir, "ScanInSource") == tap->scan_input &&
+              Literal(ir, "CaptureSource") == bsdl.capture && ir.enumeration &&
+              reset != ir.constants.end() && reset_codes.size() == 1 &&
+              reset->second.Sized(ir.Width()).data == reset_codes.front() &&
+              WholeRegister(netlist, Bits(dr_mux, "SelectedBy"),
+                            tap->instruction_register),
+          "instruction register capture, reset, serial input or selection "
+          "conflicts with BSDL");
+  const auto& enums = netlist.nodes.at(*ir.enumeration).constants;
+  auto routes = MuxRoutes(netlist, dr_mux);
+  std::map<size_t, size_t> host_selects;
+  for (const auto& member : wrapper.members) {
+    const auto& node = netlist.nodes[member.second];
+    if (!node.scan_interface ||
+        node.scan_interface->kind != ScanInterfaceKind::kHost)
+      continue;
+    std::optional<size_t> input, select;
+    for (const auto& ref : node.scan_interface->ports) {
+      const auto& port = netlist.nodes.at(ref.node);
+      if (port.kind == "ScanInPort") {
+        Require(!input && port.Width() == 1, "ambiguous host return");
+        input = ref.node;
+      } else if (port.kind == "ToSelectPort") {
+        Require(!select && port.Width() == 1, "ambiguous host selection");
+        select = Driver(netlist, port);
+      }
+    }
+    Require(input && select && host_selects.emplace(*input, *select).second,
+            "host lacks a unique return and instruction selection");
+  }
+  std::set<size_t> selected_hosts;
+  for (const auto& [instruction, codes] : bsdl.opcodes) {
+    const auto symbol = enums.find(instruction);
+    Require(codes.size() == 1 && symbol != enums.end() &&
+                symbol->second.Sized(ir.Width()).data == codes.front(),
+            "instruction opcode enum conflicts with BSDL " + instruction);
+    const auto route = routes.find(codes.front());
+    Require(route != routes.end(), "missing DR route for " + instruction);
+    const size_t id = route->second;
+    const auto& source = netlist.nodes[id];
+    Require(source.scope == ir.scope, "DR selection leaves controller scope");
+    const auto host = host_selects.find(id);
+    const auto association = bsdl.registers.find(instruction);
+    const auto standard = StandardTapRegisters().find(instruction);
+    const bool mandated = standard != StandardTapRegisters().end();
+    if (host != host_selects.end()) {
+      Require(!mandated && association == bsdl.registers.end(),
+              "instrument selection conflicts with BSDL register association");
+      const auto& decoder = netlist.nodes.at(host->second);
+      const auto& logic = decoder.logic;
+      Require(
+          decoder.kind == "LogicSignal" && logic.size() == 3 &&
+              logic[2].operation == LogicOperation::kEqual &&
+              logic[2].left == 0 && logic[2].right == 1 &&
+              logic[0].operation == LogicOperation::kSignal &&
+              WholeRegister(netlist, logic[0].signals,
+                            tap->instruction_register) &&
+              logic[1].operation == LogicOperation::kLiteral &&
+              logic[1].literal.data == codes.front(),
+          "host select does not decode its routed instruction " + instruction);
+      tap->instruction_selects.emplace(instruction, host->second);
+      tap->scan_returns.emplace(instruction, id);
+      selected_hosts.insert(id);
+    } else {
+      static const std::map<std::string, std::string> attributes = {
+          {"BYPASS", "tessent_bypass_reg"},
+          {"BOUNDARY", "tessent_boundary_scan_reg"},
+          {"DEVICE_ID", "tessent_device_id_reg"}};
+      Require(mandated || association != bsdl.registers.end(),
+              "missing BSDL DR association " + instruction);
+      const auto reg = association == bsdl.registers.end()
+                           ? BsdlRegister{standard->second, std::nullopt}
+                           : association->second;
+      Require(
+          !mandated || reg.name == standard->second,
+          "invalid BSDL association for standard instruction " + instruction);
+      const auto attr = attributes.find(reg.name);
+      Require(attr != attributes.end() &&
+                  wrapper.members.at(Attribute(wrapper, attr->second)) == id &&
+                  source.kind == "ScanRegister" &&
+                  Driver(netlist, source, "ScanInSource") == tap->scan_input,
+              "data register path conflicts with BSDL " + instruction);
+      const auto width =
+          reg.name == "BOUNDARY"
+              ? bsdl.boundary_width
+              : std::optional<size_t>(reg.name == "BYPASS" ? 1 : 32);
+      Require(width && *width == source.Width() &&
+                  (!reg.width || reg.width == width),
+              "data register width conflicts with BSDL");
+      if (reg.name == "BYPASS")
+        Require(Literal(source, "CaptureSource") == "0",
+                "invalid BYPASS capture");
+      if (instruction == "IDCODE")
+        Require(bsdl.idcode && Literal(source, "CaptureSource") == *bsdl.idcode,
+                "invalid IDCODE capture");
+      if (instruction == "USERCODE")
+        Require(
+            bsdl.usercode && Literal(source, "CaptureSource") == *bsdl.usercode,
+            "invalid USERCODE capture");
+      if (reg.capture)
+        Require(Literal(source, "CaptureSource") == *reg.capture,
+                "invalid BSDL register capture");
+      tap->data_registers.emplace(reg.name, id);
+    }
+    routes.erase(route);
+  }
+  Require(routes.empty() && selected_hosts.size() == host_selects.size() &&
+              enums.size() == bsdl.opcodes.size() &&
+              tap->data_registers.count("BYPASS"),
+          "incomplete exported DR routing");
+}
+
+size_t BindIr(const Netlist& netlist, const InstanceScope& wrapper,
+              const Pins& local, TapRuntimeModel* tap) {
+  tap->scan_input = local.at("tap_scan_in");
+  tap->scan_output = local.at("tap_scan_out");
+  tap->instruction_register =
+      wrapper.members.at(Attribute(wrapper, "tessent_instruction_reg"));
+  const auto& ir_mux =
+      netlist.nodes.at(Driver(netlist, netlist.nodes[tap->scan_output]));
+  tap->ir_select = Driver(netlist, ir_mux, "SelectedBy");
+  const auto routes = MuxRoutes(netlist, ir_mux);
+  Require(ir_mux.scope == netlist.nodes[tap->scan_input].scope &&
+              routes.size() == 2 &&
+              routes.at("1") == tap->instruction_register &&
+              netlist.nodes.at(routes.at("0")).scope == ir_mux.scope,
+          "IR select does not switch between the declared instruction and data "
+          "paths");
+  BindFsm(netlist, local, tap);
+  return routes.at("0");
+}
+
+TapRuntimeModel Bind(const Netlist& netlist, const InstanceScope& wrapper,
+                     const Pins& local, const Pins& pins, const BsdlTap& bsdl) {
+  TapRuntimeModel tap;
+  tap.pins = pins;
+  tap.bsdl = bsdl;
+  const auto dr_mux = BindIr(netlist, wrapper, local, &tap);
+  BindRegisters(netlist, wrapper, netlist.nodes[dr_mux], &tap);
+  return tap;
+}
+}  // namespace
+
+std::vector<TessentIclTapInput> FindTessentIclTapInputs(
+    const Netlist& netlist) {
+  std::vector<TessentIclTapInput> result;
+  std::optional<BoundaryPins> boundary;
+  for (size_t id = 0; id < netlist.scopes.size(); ++id) {
+    const auto& scope = netlist.scopes[id];
+    if (Attribute(scope, "tessent_instrument_type") != "mentor::ijtag_node" ||
+        Attribute(scope, "tessent_instrument_subtype") != "tap_controller")
+      continue;
+    try {
+      TapRuntimeModel tap;
+      const auto local = ClientPins(netlist, scope);
+      if (scope.path.empty()) {
+        tap.pins = local;
+        for (const auto& [role, pin_id] : local) {
+          const auto& pin = netlist.nodes[pin_id];
+          Require(!pin.inputs.count("Enable") &&
+                      (role == "tap_scan_out" || !pin.inputs.count("Source")),
+                  pin.name + " must be an unconditional root TAP pin");
+        }
+      } else {
+        if (!boundary) boundary.emplace(netlist);
+        std::map<std::string, std::string> chip_names;
+        tap.pins = boundary->Resolve(scope, local, &chip_names);
+      }
+      const auto mux = BindIr(netlist, scope, local, &tap);
+      result.push_back({id, mux, std::move(tap)});
+    } catch (const std::out_of_range&) {
+      throw std::runtime_error("incomplete Tessent inserted TAP model " +
+                               scope.definition.name());
+    }
+  }
+  return result;
+}
+
+void BindTessentTaps(Netlist* netlist,
+                     const std::map<std::string, BsdlTap>& bsdls) {
+  // Use each restored BSDL if the caller did not supply it. A different
+  // relocation of identical bytes preserves the original flat provenance.
+  std::map<std::string, const BsdlTap*> models;
+  for (const auto& [key, saved] : netlist->generated_tap_bsdls)
+    models.emplace(CanonicalBsdlName(saved.entity), &saved);
+  for (const auto& [key, given] : bsdls) {
+    const auto inserted =
+        models.emplace(CanonicalBsdlName(given.entity), &given);
+    Require(inserted.second || inserted.first->second->source == given.source,
+            "supplied BSDL conflicts with flat TAP entity " + given.entity);
+  }
+  if (models.empty() && netlist->generated_tap_controls.empty()) return;
+  std::map<std::map<std::string, std::string>, std::vector<const BsdlTap*>>
+      by_pins;
+  for (const auto& [key, bsdl] : models) by_pins[bsdl->ports].push_back(bsdl);
+  std::optional<BoundaryPins> boundary;
+  size_t remaining_bytes = 16 * 1024 * 1024;
+  for (const auto& wrapper : netlist->scopes) {
+    if (models.empty() || wrapper.path.empty() ||
+        Attribute(wrapper, "tessent_instrument_type") != "mentor::jtag_bscan" ||
+        Attribute(wrapper, "tessent_instrument_subtype") != "tap")
+      continue;
+    const auto& chip = netlist->scopes.at(wrapper.parent);
+    const auto filename = Attribute(chip, "bsdl_file");
+    if (filename.empty()) continue;
+    try {
+      if (!boundary) boundary.emplace(*netlist);
+      const auto local = ClientPins(*netlist, wrapper);
+      std::map<std::string, std::string> names;
+      const auto pins = boundary->Resolve(wrapper, local, &names);
+      const auto found = by_pins.find(names);
+      Require(found != by_pins.end(),
+              "no supplied BSDL matches the declared device TAP pins");
+      std::optional<TapRuntimeModel> chosen;
+      bool named = false, ambiguous = false;
+      std::string mismatch;
+      for (const auto* bsdl : found->second) {
+        Require(bsdl->source.size() <= remaining_bytes,
+                "aggregate BSDL model size limit exceeded");
+        remaining_bytes -= bsdl->source.size();
+        const bool match_name =
+            std::filesystem::path(bsdl->source_path).filename() ==
+            std::filesystem::path(filename).filename();
+        if (chosen && named && !match_name) continue;
+        try {
+          auto model = Bind(*netlist, wrapper, local, pins, *bsdl);
+          if (chosen && named == match_name) {
+            ambiguous = true;
+          } else {
+            chosen = std::move(model);
+            named = match_name;
+            ambiguous = false;
+          }
+        } catch (const std::exception& error) {
+          mismatch = error.what();
+        }
+      }
+      Require(chosen.has_value(),
+              "no supplied BSDL matches the exported TAP: " + mismatch);
+      Require(!ambiguous,
+              "multiple supplied BSDL models match the exported TAP");
+      const auto controls = netlist->generated_tap_controls.find(wrapper.path);
+      if (controls != netlist->generated_tap_controls.end()) {
+        chosen->controls = controls->second;
+      }
+      BindTessentTapClients(netlist, &*chosen);
+      Require(netlist->taps.emplace(wrapper.path, std::move(*chosen)).second,
+              "duplicate controller path");
+    } catch (const std::exception& error) {
+      throw std::runtime_error(wrapper.path +
+                               ": exported Tessent TAP: " + error.what());
+    }
+  }
+}
+}  // namespace pattern

@@ -417,14 +417,7 @@ class Builder {
     std::map<std::string, size_t> widths;
     std::map<std::string, std::string> routes;
     size_t remaining_bits = kMaxActiveBits;
-    // IEEE 1149.1-2001 B.8.13.3(a): these associations may be omitted,
-    // but explicit ones must agree with the standard instruction.
-    static const std::map<std::string, std::string> kStandardRegisters = {
-        {"BYPASS", "BYPASS"},     {"CLAMP", "BYPASS"},
-        {"HIGHZ", "BYPASS"},      {"EXTEST", "BOUNDARY"},
-        {"INTEST", "BOUNDARY"},   {"PRELOAD", "BOUNDARY"},
-        {"SAMPLE", "BOUNDARY"},   {"IDCODE", "DEVICE_ID"},
-        {"USERCODE", "DEVICE_ID"}};
+    const auto& kStandardRegisters = StandardTapRegisters();
     std::map<std::string, std::vector<std::string>> register_instructions;
     std::set<std::string> explicit_captures;
     for (const auto& [instruction, codes] : link_.bsdl->opcodes) {
@@ -710,9 +703,26 @@ class Builder {
   size_t next_name_ = 0;
 };
 }  // namespace
+char TapController::EmbeddedIrSelect(bool include_select_ir) const {
+  using S = TapState;
+  return StateActive(states_,
+                     (include_select_ir ? TapStateBit(S::kSelectIr) : 0) |
+                         TapStateBit(S::kCaptureIr) | TapStateBit(S::kShiftIr) |
+                         TapStateBit(S::kExit1Ir) | TapStateBit(S::kPauseIr) |
+                         TapStateBit(S::kExit2Ir) | TapStateBit(S::kUpdateIr));
+}
+char TapController::InState(TapState state) const {
+  return StateActive(states_, TapStateBit(state));
+}
 TapActions TapController::SetTrst(char value) {
   ValidateTapInput(value);
   trst_ = value;
+  if (trst_ != '1') {
+    for (char* enable : {&registered_capture_dr_, &registered_shift_dr_,
+                         &registered_tdo_enable_}) {
+      if (*enable != '0') *enable = trst_ == '0' ? '0' : 'x';
+    }
+  }
   if (value == '0') states_ = TapStateBit(TapState::kTestLogicReset);
   if (value == 'x') states_ |= TapStateBit(TapState::kTestLogicReset);
   TapActions actions;
@@ -766,6 +776,9 @@ TapActions TapController::FallingEdge() {
   actions.reset_ir = StateActive(states_, TapStateBit(S::kTestLogicReset));
   tdo_enabled_ =
       StateActive(states_, TapStateBit(S::kShiftIr) | TapStateBit(S::kShiftDr));
+  registered_capture_dr_ = InState(S::kCaptureDr);
+  registered_shift_dr_ = InState(S::kShiftDr);
+  registered_tdo_enable_ = tdo_enabled_;
   ir_select_ = states_ == TapStateBit(S::kShiftIr)   ? '1'
                : states_ == TapStateBit(S::kShiftDr) ? '0'
                                                      : 'x';

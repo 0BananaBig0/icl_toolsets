@@ -7320,7 +7320,15 @@ untouched.
 
 A full-width `iScan -ir` loads the bound instruction register. A full-width
 `iScan` loads the active data route, including a modeled IDCODE or BYPASS
-register. Each apply executes one effective raw setup. A later setup for the
+register. On a board with multiple bound TAPs, name the root client-TAP
+ScanInterface in each raw scan. For example, `iScan -ir IFB 4 -si 15 -so 1`
+addresses the second chip in the Tessent two-chip fixture. Start with `iReset`.
+Each scan pulses its controller's TCK. A peer sharing that TCK stays in
+Run-Test/Idle while its separate TMS is held low. Controllers that share both
+TCK and TMS require a joint scan sequence. The targeted form supports one
+binary scan of a known route in scan-only storage.
+
+Each apply executes one effective raw setup. A later setup for the
 same target and chain replaces the queued setup, and `iReset` discards it.
 Keep ordinary `iRead` and `iWrite` operations in separate applies from raw
 scans. Supply binary input bits and
@@ -11427,6 +11435,57 @@ Python logic and the three native binaries retain their qualified identities.
 The owned task branch is deleted;the reused worktree is detached;117stashes
 are preserved. Six inherited findings are resolved and31remain deferred.
 Broader original requirements and excluded1 remain open.
+
+### Tessent-generated TAP controllers
+
+For a design exported with Tessent Shell 2026.2 `write_icl -hierarchical`,
+supply the chip ICL, its original BSDL entity, and any enclosing board ICL.
+The generator binds the exported instruction register, opcode muxes, and
+typed TAP FSM to the TDI, TDO, TCK, TMS and optional TRST pins. The fixture
+below uses separate scan inputs and returns for each chip. From the repository
+root, replay the two-chip Tessent procedure with these commands.
+
+```sh
+fixture=tests/cases/ours/pattern_generation/tessent_hierarchical_tap
+work=$(mktemp -d)
+printf 'iPDLLevel 1\niProcsForModule Board\niCall test\n' > "$work/board-call.pdl"
+build/icl-pattern-generation --top_module Board \
+  --icl "$fixture/singleA/complete.icl" "$fixture/singleB/complete.icl" \
+        "$fixture/board_distinct/board.icl" \
+  --bsdl ProbeA "$fixture/ProbeA.bsdl" --bsdl ProbeB "$fixture/ProbeB.bsdl" \
+  --pdl "$fixture/board_shared/result.pdl" "$work/board-call.pdl" \
+  --debug --output "$work/board.pdl"
+```
+
+Tessent emitted the same sequential PDL for the shared-clock and separate-clock
+boards. It loads opcode `0100`, compares IR capture to `0001`, and writes
+`0101` to each instrument. The flat ICL in `$work/debug/Board.icl` retains the
+BSDL and revalidates the TAP and host wiring on reload. It can replay
+`$work/board.pdl` without the original BSDL files.
+
+Tessent's DFT-inserted `mentor::ijtag_node` / `tap_controller` family carries
+its instruction encodings, IR capture and reset, BYPASS route, and state
+encoding in ICL. Load the controller module together with its matching FSM
+module. These inputs suffice for an IR capture or BYPASS scan without a BSDL
+file. For example, the chip and CPU corpus controllers each accept the following
+PDL with `--physical_pdl`.
+
+```tcl
+iPDLLevel 1
+iReset
+iScan -ir tap_client 4 -si 15 -so 1
+iApply
+iScan tap_client 1 -si 1 -so 0
+iApply
+```
+
+The first operation checks IR capture and loads the all-ones BYPASS opcode.
+The second checks that the one-bit BYPASS register captured zero.
+The same operations work at the `tap` interface of the complete Tessent
+`chip_top` design. For these internal scans, the generator checks that
+external scan receivers stay inactive and that writable data registers have
+independent clocks. A receiver with a forced or ambiguous select, or a
+functional clock wired to TAP stimulus, can prevent the transaction.
 
 ### Independent IR and DR phases across TAPs (2026-11-26)
 

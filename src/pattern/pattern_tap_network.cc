@@ -82,30 +82,58 @@ void Connect(Netlist* netlist, Endpoint destination, Endpoint source,
 
 class SerialAssembler {
  public:
-  explicit SerialAssembler(Netlist* netlist) : netlist_(*netlist) {
-    for (const auto& item : netlist_.node_ids) {
-      names_.insert(item.first);
+  explicit SerialAssembler(Netlist* netlist) : netlist_(*netlist) {}
+
+  void AddControls(size_t scope, const std::string& origin,
+                   TapRuntimeModel* runtime) {
+    for (const auto* role : {"capture", "shift", "update"}) {
+      NetlistNode port;
+      port.kind = "DataInPort";
+      port.scope = scope;
+      port.origin = origin;
+      runtime->controls.emplace(role, AddNode(std::move(port), role));
     }
-    for (const auto& item : netlist_.port_groups) {
-      names_.insert(item.first);
+  }
+
+  size_t SelectSignal(size_t scope, const std::string& origin,
+                      const std::set<size_t>& sources) {
+    NetlistNode selected;
+    selected.kind = "LogicSignal";
+    selected.model = ModelKind::kLogic;
+    selected.scope = scope;
+    selected.origin = origin;
+    std::vector<size_t> terms;
+    for (size_t id : sources) {
+      terms.push_back(selected.logic.size());
+      selected.logic.push_back({LogicOperation::kSignal,
+                                0,
+                                0,
+                                1,
+                                {},
+                                {{id, netlist_.nodes.at(id).left}}});
+      selected.inputs["LogicDependencies"].push_back(
+          {id, netlist_.nodes.at(id).left});
     }
-    for (const auto& scope : netlist_.scopes) {
-      names_.insert(scope.path);
+    while (terms.size() > 1) {
+      std::vector<size_t> next;
+      for (size_t i = 0; i < terms.size(); i += 2) {
+        if (i + 1 == terms.size()) {
+          next.push_back(terms[i]);
+        } else {
+          next.push_back(selected.logic.size());
+          selected.logic.push_back(
+              {LogicOperation::kOr, terms[i], terms[i + 1], 1, {}, {}});
+        }
+      }
+      terms = std::move(next);
     }
-    const auto& parameters = netlist_.module_parameters.at(netlist_.top_module);
-    names_.insert(parameters.begin(), parameters.end());
+    return AddNode(std::move(selected), "select");
   }
 
   void Add(const AccessLink& link, TapRuntimeModel* runtime) {
     const auto tap = static_cast<const TapDatapathNodes&>(*runtime);
     const size_t scope = netlist_.nodes.at(tap.instruction_register).scope;
-    for (const auto* role : {"capture", "shift", "update"}) {
-      NetlistNode port;
-      port.kind = "DataInPort";
-      port.scope = scope;
-      port.origin = link.origin;
-      runtime->controls.emplace(role, AddNode(std::move(port), role));
-    }
+    AddControls(scope, link.origin, runtime);
     const auto endpoint = [&](size_t id) {
       return Endpoint{id, netlist_.nodes.at(id).left};
     };
@@ -186,32 +214,7 @@ class SerialAssembler {
       }
     }
     for (const auto& [destination, sources] : selects) {
-      NetlistNode selected;
-      selected.kind = "LogicSignal";
-      selected.model = ModelKind::kLogic;
-      selected.scope = scope;
-      selected.origin = link.origin;
-      std::vector<size_t> terms;
-      for (size_t id : sources) {
-        terms.push_back(selected.logic.size());
-        selected.logic.push_back(
-            {LogicOperation::kSignal, 0, 0, 1, {}, {{id, 0}}});
-        selected.inputs["LogicDependencies"].push_back({id, 0});
-      }
-      while (terms.size() > 1) {
-        std::vector<size_t> next;
-        for (size_t i = 0; i < terms.size(); i += 2) {
-          if (i + 1 == terms.size()) {
-            next.push_back(terms[i]);
-          } else {
-            next.push_back(selected.logic.size());
-            selected.logic.push_back(
-                {LogicOperation::kOr, terms[i], terms[i + 1], 1, {}, {}});
-          }
-        }
-        terms = std::move(next);
-      }
-      const auto id = AddNode(std::move(selected), "select");
+      const auto id = SelectSignal(scope, link.origin, sources);
       Connect(&netlist_, destination, endpoint(id), &remaining_);
       rewrites_.push_back({destination, endpoint(id), "ToSelectPort"});
     }
@@ -227,7 +230,7 @@ class SerialAssembler {
       NetlistNode mux;
       do {
         mux.name = "IclPatternScanRoute" + std::to_string(next_name_++);
-      } while (!names_.insert(mux.name).second);
+      } while (!NameAvailable(0, mux.name));
       mux.kind = "ScanMux";
       mux.model = ModelKind::kMux;
       mux.origin = link.origin;
@@ -300,6 +303,21 @@ class SerialAssembler {
   }
 
  private:
+  bool NameAvailable(size_t scope, const std::string& path) {
+    if (netlist_.node_ids.count(path) || netlist_.port_groups.count(path)) {
+      return false;
+    }
+    auto [entry, first] = child_names_.try_emplace(scope);
+    if (first) {
+      for (size_t child : netlist_.scopes.at(scope).children) {
+        entry->second.insert(netlist_.scopes.at(child).path);
+      }
+    }
+    return !entry->second.count(path) &&
+           (scope != 0 ||
+            !netlist_.module_parameters.at(netlist_.top_module).count(path));
+  }
+
   size_t Output(size_t source, const std::string& kind) {
     const auto found = outputs_.find(source);
     if (found != outputs_.end()) return found->second;
@@ -330,7 +348,7 @@ class SerialAssembler {
     do {
       member = "IclPatternControl" + suffix + std::to_string(next_name_++);
       node.name = path.empty() ? member : path + "." + member;
-    } while (!names_.insert(node.name).second);
+    } while (!NameAvailable(node.scope, node.name));
     const size_t id = netlist_.nodes.size();
     if (id >= kMaxObjects) {
       throw std::runtime_error("ICL object expansion limit exceeded");
@@ -348,11 +366,326 @@ class SerialAssembler {
   std::vector<Rewrite> rewrites_;
   std::vector<std::pair<size_t, size_t>> selectors_;
   std::map<size_t, size_t> outputs_;
-  std::set<std::string> names_;
+  std::map<size_t, std::set<std::string>> child_names_;
   std::set<Endpoint> driven_;
   size_t remaining_ = kMaxRoutingBits;
   size_t next_name_ = 0;
 };
+using PortIds = std::map<std::string, size_t>;
+
+void CheckHost(bool valid, const NetlistNode& node, const std::string& detail) {
+  if (!valid) {
+    throw std::runtime_error(node.origin + ": " + node.name +
+                             ": Tessent TAP host " + detail);
+  }
+}
+
+bool IsBit(const Netlist& netlist, const BitReference& bit, size_t id) {
+  return bit.node == id && bit.index == netlist.nodes.at(id).right &&
+         !bit.inverted && bit.virtual_signal == VirtualSignal::kNone;
+}
+
+size_t ScalarDriver(const Netlist& netlist, const NetlistNode& node,
+                    const std::string& role = "Source") {
+  const auto source = node.inputs.find(role);
+  CheckHost(source != node.inputs.end() && source->second.size() == 1, node,
+            "requires one " + role);
+  const auto bit = source->second.front();
+  CheckHost(bit.node < netlist.nodes.size() && IsBit(netlist, bit, bit.node),
+            node, "requires a direct " + role);
+  return bit.node;
+}
+
+PortIds ScalarPorts(const Netlist& netlist, const NetlistNode& interface) {
+  const auto& lane = *interface.scan_interface;
+  CheckHost(lane.chains.empty() && !lane.default_load, interface,
+            "requires one scalar serial lane");
+  PortIds result;
+  for (const auto& bit : lane.ports) {
+    const auto& port = netlist.nodes.at(bit.node);
+    CheckHost(port.Width() == 1 && IsBit(netlist, bit, bit.node) &&
+                  result.emplace(port.kind, bit.node).second,
+              interface, "requires distinct scalar port roles");
+  }
+  return result;
+}
+
+// Build each scope's interface index only when a TAP reaches one of its pins.
+class TapLanes {
+ public:
+  explicit TapLanes(const Netlist& netlist) : netlist_(netlist) {}
+
+  const NetlistNode& Containing(size_t port, ScanInterfaceKind kind) {
+    const auto& pin = netlist_.nodes.at(port);
+    auto [entry, inserted] = scopes_.try_emplace(pin.scope);
+    auto& lanes = entry->second;
+    if (inserted) {
+      for (const auto& [name, id] : netlist_.scopes.at(pin.scope).members) {
+        const auto& node = netlist_.nodes.at(id);
+        if (!node.scan_interface) continue;
+        for (const auto& bit : node.scan_interface->ports) {
+          auto [p, unique] = lanes.emplace(
+              std::make_pair(node.scan_interface->kind, bit.node), id);
+          if (!unique) p->second = std::numeric_limits<size_t>::max();
+        }
+      }
+    }
+    const auto found = lanes.find({kind, port});
+    CheckHost(found != lanes.end() && found->second < netlist_.nodes.size(),
+              pin, "serial endpoint requires one matching interface");
+    return netlist_.nodes.at(found->second);
+  }
+
+ private:
+  const Netlist& netlist_;
+  std::map<size_t, std::map<std::pair<ScanInterfaceKind, size_t>, size_t>>
+      scopes_;
+};
+
+void CheckFixedClientChain(const Netlist& netlist, const PortIds& ports) {
+  auto current =
+      ScalarDriver(netlist, netlist.nodes.at(ports.at("ScanOutPort")));
+  const auto stop = ports.at("ScanInPort");
+  std::set<size_t> visited;
+  while (current != stop) {
+    const auto& reg = netlist.nodes.at(current);
+    CheckHost(reg.scope == netlist.nodes.at(stop).scope &&
+                  reg.kind == "ScanRegister" && visited.insert(current).second,
+              reg, "return must traverse the receiver's fixed scan registers");
+    current = ScalarDriver(netlist, reg, "ScanInSource");
+  }
+}
+
+void CheckHostMux(const Netlist& netlist, size_t input,
+                  const std::map<size_t, size_t>& sends) {
+  const auto& pin = netlist.nodes.at(input);
+  const auto driver = ScalarDriver(netlist, pin);
+  if (sends.size() == 1 && sends.begin()->second == driver) return;
+  const auto& mux = netlist.nodes.at(driver);
+  const auto selectors = mux.inputs.find("SelectedBy");
+  CheckHost(mux.kind == "ScanMux" && mux.Width() == 1 &&
+                selectors != mux.inputs.end() &&
+                selectors->second.size() == sends.size(),
+            pin, "input mux must select its instruction-specific scan outputs");
+  std::set<size_t> matched;
+  for (const auto& choice : mux.choices) {
+    CheckHost(choice.source.size() == 1, mux, "requires a scalar mux source");
+    for (const auto& code : choice.codes) {
+      const auto one = code.data.find('1');
+      CheckHost(code.data.size() == sends.size() && one < sends.size() &&
+                    code.data.find('1', one + 1) == std::string::npos &&
+                    code.data.find_first_not_of("x1") == std::string::npos,
+                mux, "requires one instruction gate per mux choice");
+      const auto gate = selectors->second.at(one);
+      const auto send = sends.find(gate.node);
+      CheckHost(send != sends.end() && IsBit(netlist, gate, gate.node) &&
+                    IsBit(netlist, choice.source.front(), send->second) &&
+                    matched.insert(gate.node).second,
+                mux, "instruction gate does not match the serial send");
+    }
+  }
+  CheckHost(matched.size() == sends.size(), mux,
+            "incomplete instruction gates");
+}
+
+bool IsSelectUnion(const Netlist& netlist, size_t driver,
+                   const std::set<size_t>& gates) {
+  if (gates.size() == 1) return driver == *gates.begin();
+  const auto& logic = netlist.nodes.at(driver);
+  if (logic.kind != "LogicSignal" || logic.logic.empty()) return false;
+  std::vector<size_t> pending{logic.logic.size() - 1};
+  std::set<size_t> visited, actual;
+  while (!pending.empty()) {
+    const auto index = pending.back();
+    pending.pop_back();
+    if (!visited.insert(index).second) continue;
+    const auto& op = logic.logic.at(index);
+    if (op.operation == LogicOperation::kOr) {
+      pending.push_back(op.left);
+      pending.push_back(op.right);
+    } else if (op.operation == LogicOperation::kSignal &&
+               op.signals.size() == 1 && gates.count(op.signals[0].node) &&
+               IsBit(netlist, op.signals[0], op.signals[0].node)) {
+      actual.insert(op.signals[0].node);
+    } else {
+      return false;
+    }
+  }
+  return actual == gates;
+}
+
+}  // namespace
+
+void BindTessentTapClients(Netlist* netlist, TapRuntimeModel* tap) {
+  const auto scope = netlist->nodes.at(tap->instruction_register).scope;
+  const auto parent = netlist->scopes.at(scope).parent;
+  const std::string origin =
+      netlist->nodes.at(tap->instruction_register).origin;
+  const bool restored = !tap->controls.empty();
+  SerialAssembler assembler(netlist);
+  if (!restored) assembler.AddControls(scope, origin, tap);
+  size_t remaining = kMaxRoutingBits;
+  const auto bind = [&](size_t to, size_t from) {
+    auto& port = netlist->nodes.at(to);
+    if (restored || port.inputs.count("Source")) {
+      CheckHost(ScalarDriver(*netlist, port) == from, port,
+                "control source differs from its controller");
+    } else {
+      Connect(netlist, {to, port.left}, {from, netlist->nodes.at(from).left},
+              &remaining);
+    }
+  };
+  const std::map<std::string, std::string> roles = {
+      {"CaptureEnPort", "capture"},
+      {"ShiftEnPort", "shift"},
+      {"UpdateEnPort", "update"}};
+  struct Receiver {
+    PortIds ports;
+    std::map<size_t, size_t> sends;
+    std::map<std::string, std::set<size_t>> actions;
+  };
+  std::map<size_t, Receiver> receivers;
+  TapLanes lanes(*netlist);
+  for (const auto& [instruction, returned] : tap->scan_returns) {
+    const auto& host = lanes.Containing(returned, ScanInterfaceKind::kHost);
+    const auto ports = ScalarPorts(*netlist, host);
+    const auto client_out = ScalarDriver(*netlist, netlist->nodes.at(returned));
+    const auto& client =
+        lanes.Containing(client_out, ScanInterfaceKind::kClient);
+    CheckHost(ports.count("ScanOutPort") && ports.count("ToSelectPort") &&
+                  netlist->scopes.at(client.scope).parent == parent &&
+                  netlist->scopes.at(client.scope).broadcast_interfaces.empty(),
+              host, "requires a non-broadcast sibling receiver");
+    const size_t gate = ports.at("ToSelectPort"),
+                 send = ports.at("ScanOutPort");
+    CheckHost(ScalarDriver(*netlist, netlist->nodes.at(gate)) ==
+                      tap->instruction_selects.at(instruction) &&
+                  ScalarDriver(*netlist, netlist->nodes.at(send)) ==
+                      tap->scan_input &&
+                  !netlist->nodes.at(send).inputs.count("Enable") &&
+                  !netlist->nodes.at(client_out).inputs.count("Enable"),
+              host,
+              "selection and serial send must belong to this instruction");
+    auto& receiver = receivers[client_out];
+    if (receiver.ports.empty()) {
+      receiver.ports = ScalarPorts(*netlist, client);
+      for (const auto kind :
+           {"ScanInPort", "ScanOutPort", "SelectPort", "CaptureEnPort",
+            "ShiftEnPort", "UpdateEnPort", "TCKPort"}) {
+        CheckHost(receiver.ports.count(kind), client,
+                  "missing client " + std::string(kind));
+      }
+      CheckFixedClientChain(*netlist, receiver.ports);
+    }
+    CheckHost(receiver.sends.emplace(gate, send).second, host,
+              "repeated instruction select");
+    for (const auto& [kind, role] : roles) {
+      CheckHost(ports.count("To" + kind), host, "missing host To" + kind);
+      const auto id = ports.at("To" + kind);
+      CheckHost(restored || !netlist->nodes.at(id).inputs.count("Source"), host,
+                "requires unsourced controller actions");
+      bind(id, tap->controls.at(role));
+      receiver.actions[kind].insert(id);
+    }
+  }
+  if (receivers.empty()) return;
+  // A contextual clock connection in the common parent preserves flat ICL
+  // scoping, including a chip instanced below a multi-TAP board.
+  auto tck = tap->pins.at("tap_scan_clock");
+  if (netlist->nodes.at(tck).scope != parent) {
+    const auto& interface =
+        lanes.Containing(tap->scan_input, ScanInterfaceKind::kClientTap);
+    const auto pins = ScalarPorts(*netlist, interface);
+    CheckHost(pins.count("TCKPort"), interface, "missing controller clock");
+    tck = ScalarDriver(*netlist, netlist->nodes.at(pins.at("TCKPort")));
+    CheckHost(netlist->nodes.at(tck).scope == parent, interface,
+              "requires a local common parent TCK");
+  }
+  for (const auto& [output, receiver] : receivers) {
+    CheckHostMux(*netlist, receiver.ports.at("ScanInPort"), receiver.sends);
+    bind(receiver.ports.at("TCKPort"), tck);
+    for (const auto& [kind, actions] : receiver.actions) {
+      const auto client = receiver.ports.at(kind);
+      const auto& pin = netlist->nodes.at(client);
+      if (restored || pin.inputs.count("Source")) {
+        CheckHost(actions.count(ScalarDriver(*netlist, pin)), pin,
+                  "receiver action comes from a different host or phase");
+      } else {
+        bind(client, *actions.begin());
+      }
+    }
+    const size_t select = receiver.ports.at("SelectPort");
+    std::set<size_t> gates;
+    for (const auto& [gate, send] : receiver.sends) gates.insert(gate);
+    if (restored || netlist->nodes.at(select).inputs.count("Source")) {
+      const auto driver = ScalarDriver(*netlist, netlist->nodes.at(select));
+      CheckHost(IsSelectUnion(*netlist, driver, gates),
+                netlist->nodes.at(select),
+                "receiver select differs from the instruction gates");
+    } else {
+      const auto driver = gates.size() == 1
+                              ? *gates.begin()
+                              : assembler.SelectSignal(parent, origin, gates);
+      bind(select, driver);
+    }
+  }
+}
+
+namespace {
+void BindStateOutputs(const Netlist& netlist, TapRuntimeModel* tap) {
+  if (netlist.nodes[tap->ir_select].kind != "ToIRSelectPort") return;
+  const auto& scope =
+      netlist.scopes.at(netlist.nodes[tap->instruction_register].scope);
+  const auto subtype = scope.attributes.find("tessent_instrument_subtype");
+  tap->inserted_controller = subtype != scope.attributes.end() &&
+                             subtype->second && subtype->second->is_string &&
+                             subtype->second->data == "tap_controller";
+  for (const auto& [name, id] : scope.members) {
+    const auto& port = netlist.nodes[id];
+    const auto modifier = port.attributes.find("function_modifier");
+    if (modifier == port.attributes.end() || !modifier->second ||
+        !modifier->second->is_string || port.inputs.count("Source"))
+      continue;
+    const auto& role = modifier->second->data;
+    if (role != "tdo_enable_active_high" && role != "tap_fsm_state") continue;
+    if (port.kind != "DataOutPort" || port.inputs.count("Enable"))
+      throw std::runtime_error(port.origin + ": invalid TAP status output");
+    if (role == "tdo_enable_active_high") {
+      const auto target = port.attributes.find("associated_scan_port_list");
+      if (tap->tdo_enable || port.Width() != 1 ||
+          target == port.attributes.end() || !target->second ||
+          !target->second->is_string ||
+          !scope.members.count(target->second->data) ||
+          scope.members.at(target->second->data) != tap->scan_output)
+        throw std::runtime_error(port.origin +
+                                 ": invalid TAP TDO enable association");
+      tap->tdo_enable = id;
+      continue;
+    }
+    if (tap->state_output || !port.enumeration || port.Width() != 4)
+      throw std::runtime_error(port.origin + ": invalid TAP state output");
+    const auto& encoding = netlist.nodes.at(*port.enumeration).constants;
+    std::set<std::string> used;
+    // Same order as TapState and the controller transition table.
+    for (const auto* state :
+         {"test_logic_reset", "run_test_idle", "select_dr", "capture_dr",
+          "shift_dr", "exit1_dr", "pause_dr", "exit2_dr", "update_dr",
+          "select_ir", "capture_ir", "shift_ir", "exit1_ir", "pause_ir",
+          "exit2_ir", "update_ir"}) {
+      const auto code = encoding.find(state);
+      if (code == encoding.end() || code->second.is_string)
+        throw std::runtime_error(port.origin + ": missing TAP state encoding " +
+                                 state);
+      auto bits = code->second.Sized(port.Width()).data;
+      if (bits.find_first_not_of("01") != std::string::npos ||
+          !used.insert(bits).second)
+        throw std::runtime_error(port.origin +
+                                 ": ambiguous TAP state encoding");
+      tap->state_codes.emplace_back(std::move(bits));
+    }
+    tap->state_output = id;
+  }
+}
 }  // namespace
 
 TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
@@ -393,10 +726,19 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
   }
   TapNetwork result;
   result.netlist = Elaborate(design, module.name(), definitions, ports);
+  BindTessentTaps(&result.netlist, design.bsdl_taps());
+  BindTessentIclTaps(&result.netlist);
+  for (const auto& [path, controls] : result.netlist.generated_tap_controls) {
+    const auto tap = result.netlist.taps.find(path);
+    if (tap == result.netlist.taps.end() || tap->second.controls != controls)
+      throw std::runtime_error(
+          "flat controller metadata does not match a bound Tessent TAP");
+  }
+  for (auto& [name, model] : result.netlist.taps) {
+    BindStateOutputs(result.netlist, &model);
+    result.taps.emplace(name, model);
+  }
   if (links.empty()) {
-    for (const auto& [name, model] : result.netlist.taps) {
-      result.taps.emplace(name, model);
-    }
     return result;
   }
   // Check actual selected bits before any generated TAP wiring is installed.

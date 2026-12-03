@@ -175,6 +175,11 @@ struct TapDatapathNodes {
 
 struct TapRuntimeModel : TapDatapathNodes {
   BsdlTap bsdl;
+  bool inserted_controller = false;
+  std::optional<size_t> test_logic_reset, state_output, tdo_enable;
+  // State encodings in the IEEE transition-table order, from the port's
+  // RefEnum.
+  std::vector<std::string> state_codes;
   std::map<std::string, size_t> pins;
   std::map<std::string, size_t> controls;
 };
@@ -194,12 +199,17 @@ struct Netlist {
   std::map<std::string, size_t> node_ids;
   std::map<std::string, PortGroup> port_groups;
   std::map<std::string, TapRuntimeModel> taps;
+  // Restored inputs for rebinding Tessent's explicit TAP datapath on flat
+  // replay.
+  std::map<std::string, BsdlTap> generated_tap_bsdls;
+  std::map<std::string, std::map<std::string, size_t>> generated_tap_controls;
   // Opaque source stays tied to its AST document after logical scopes restore.
   std::map<const icl::AstNode*, std::shared_ptr<const icl::ParsedDocument>>
       generic_access_link_documents;
   // Legacy flat models cannot establish the absence of broadcast declarations
   // when an implicit host select depends on that fact.
   bool broadcast_declarations_known = true;
+  bool IsTapFsmOutput(size_t id) const;
   const NetlistNode& NodeAt(const std::string& path) const;
   int64_t Integer(const Expression& expression) const;
   Constant Value(const Expression& expression, size_t width = 0) const;

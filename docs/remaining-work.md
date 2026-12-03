@@ -34,7 +34,7 @@ The [December 3 results](#december-3-vendor-comparison-and-native-replay) update
 
 | Items | Verified result | Remaining boundary |
 |---|---|---|
-| 2, 8 | Physical replay accepts one effective binary IR or DR scan on a reset-initialized, bound root TAP per apply. Three archived Tessent programs replay with every cared comparison. On a fourth, the model reports an unknown capture where Tessent expects zero. | Independent TAP timing, multi-TAP raw scans, overlapping return lanes and parallel opaque children. |
+| 2, 8 | Physical replay accepts one effective binary IR or DR scan on a reset-initialized, bound root TAP per apply. Three archived Tessent programs replay with every cared comparison. On a fourth, the model reports an unknown capture where Tessent expects zero. | Simultaneous raw operations on multiple TAPs, overlapping return lanes, and parallel opaque children. A named lane now supports one physical raw operation per apply on the qualified boards below. |
 | 3, 5 | A counted standalone TCK wait replays cascaded register-driven clocks. The leading edge samples held primary data and the trailing edge commits that sample even if the pin has since changed. | Clock/data reconvergence, multiple transitions on the same generated clock per external phase, and absolute waits that depend on an external waveform. |
 | 4, 6 | Physical modeled IR/DR reads retain their actual values and miscompare history. Tessent 2026.2 rejects the archived self-fed and mutually fed DataRegister examples during elaboration, and rejects the read-callback fixture at ICL input. | General callback and timed histories remain open. Live readback requires a transport and target capable of returning aligned TDO or pin samples. |
 | 7 | The same first and second PDL files used in the Tessent pattern-set experiment also reproduce the held, released and reset results in one native session. For the default-reset case, an explicit `iReset` is placed between input files. | Named pattern-set boundaries, setup/end procedures and wider TAP ownership remain open. |
@@ -46,12 +46,40 @@ exported with its BSDL-generated TAP hierarchy using `write_icl -hierarchical`.
 Sequential writes on boards with shared and distinct TCK pins produced identical
 four-apply PDL. Both boards rejected the two data writes in one `iApply -together`.
 These jobs supplied no distinct frequencies or phase offsets. Both native builds
-replay the individual chip programs with the original BSDL. They reject the
-expanded board on its multiple scan outputs. Even an expanded single chip
-requires nested host-interface event scheduling. The exported FSM declares
-`irSel` and `tlr` without source expressions or a transition table. The
-inputs, all ten vendor jobs and the native replay commands are in
-`build/independent-tap-vendor-20261203/`.
+now replay the archived Tessent PDL on the expanded chips, the one-chip board, and both two-chip boards. Each two-chip program
+checks capture of both instruction registers and writes both instrument
+registers. Replay gives the same generated PDL on the original hierarchy and
+its debug flat ICL. A separate native pin-level regression advances only CKA,
+checks CKB's held shift bit, and distinguishes the local TAP reset output
+from the instrument's explicit TRST. See the [tracked Tessent fixtures](../tests/cases/ours/pattern_generation/tessent_hierarchical_tap/)
+and the [usage guide](pattern-generation.md#tessent-generated-tap-controllers).
+
+All twelve fresh Tessent Shell 2026.2 runs completed. The five source programs
+reproduced the archived exports, and Tessent accepted all five native programs.
+On the two-chip boards, the original uses opcode `0100` and the native
+generator chooses `0011`. Both select the same instrument and deliver the
+same writes. Tessent re-exports the native board program in seven applies,
+compared with four for the original. The two raw-scan jobs produced
+byte-identical PDL across shared and distinct TCK wiring. The [probe driver](../tests/src/pattern/probe_tessent_hierarchical_tap.tcl)
+uses the tracked inputs to reproduce these runs.
+
+The inserted `chip_top_rtl1_tessent_tap_main` controller was also checked
+against its Tessent 2026.2 Verilog. All 509 sampled pin snapshots matched
+across all 16 states. The comparison covered both TCK edges, asynchronous
+TRST, the declared state code, capture/shift/update enables, TDO enable,
+IR selection and test-logic reset. The two clock-buffer types used zero-delay
+buffer models in this functional simulation.
+
+Tessent also replayed two procedures on the complete `chip_top` ICL at
+`set_design_level chip`. The raw procedure compares IR capture to `0001`,
+loads `1111` and compares the one-bit BYPASS capture to zero. Native physical
+replay on the complete design and its debug flat ICL preserves both compares.
+The instrument
+procedure loads `HOSTIJTAG_1` (`0000`), opens the SRI SIB and reads it back.
+Native logical replay completes the explicit IR transaction and the extracted
+TAP/FSM/SIB path. On the complete chip, logical planning for the SIB write
+reaches the solver time limit. The vendor procedures and logs are in
+`build/tessent-inserted-tap-20261203/fullchip*`.
 
 In `patterns -scan`, Tessent applies a persistent take from the setup iProc
 again at the end iProc. Holding the two-bit gate at zero during setup blocked

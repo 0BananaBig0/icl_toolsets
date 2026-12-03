@@ -44,6 +44,7 @@ class SymbolicNetwork {
   void Assign(const std::map<size_t, SymbolicValue>& assignments);
 
  private:
+  bool IsDrivenPort(size_t id) const;
   void CheckAssignment(size_t node, const SymbolicValue& value) const;
   SymbolicValue Compute(size_t node, bool scan);
   SymbolicValue Logic(const NetlistNode& node);

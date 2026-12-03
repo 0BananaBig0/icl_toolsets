@@ -43,6 +43,9 @@ struct BsdlTap {
 // Semantic BSDL identifiers are case insensitive; ICL signal names are not.
 std::string CanonicalBsdlName(std::string value);
 
+// IEEE 1149.1 mandatory data-register associations, keyed by instruction.
+const std::map<std::string, std::string>& StandardTapRegisters();
+
 // Extracts static TAP metadata, not a full VHDL/BSDL conformance verdict.
 // Does not execute code or load external packages. Required unresolved values
 // fail explicitly. Returned metadata owns its strings independently of text.

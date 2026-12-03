@@ -1421,6 +1421,87 @@ void TestDatapathInsertion() {
       "inserted datapath preserves qualified connections through flat replay");
 }
 
+void TestTessentHostControls() {
+  const std::string base =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  const auto original = Read(base + "singleA/complete.icl");
+  const auto assemble = [&](const std::string& source) {
+    pattern::Design design;
+    design.AddBsdl("ProbeA.bsdl", Read(base + "ProbeA.bsdl"), "ProbeA");
+    design.AddIcl("complete.icl", source);
+    return pattern::ElaborateTapNetwork(design, "ChipA");
+  };
+  const auto network = assemble(original);
+  Require(network.netlist.taps.count("tapA"),
+          "exported host/client controls need a bound TAP");
+  const auto& tap = network.netlist.taps.at("tapA");
+  pattern::NetworkState state(network.netlist);
+  const auto value = [&](const std::string& name) {
+    return state.Value(network.netlist.node_ids.at(name));
+  };
+  for (const auto phase : {"capture", "shift", "update"}) {
+    for (const auto& [role, rail] : tap.controls) {
+      state.Drive(rail, role == phase ? "1" : "0");
+    }
+    for (const auto role : {"capture", "shift", "update"}) {
+      const auto expected = std::string(role) == phase ? "1" : "0";
+      Require(
+          value("a." + std::string(role)) == expected &&
+              value("tapA.IJTAG_ON_" + std::string(role) + "_en") == expected &&
+              value("tapA.IJTAG_OFF_" + std::string(role) + "_en") == expected,
+          "exported host actions and their receiver follow the same edge");
+    }
+  }
+  for (const auto code : {"0011", "0100", "1111"}) {
+    state.SetRegister(tap.instruction_register, code, code);
+    Require(value("a.select") == (std::string(code) == "1111" ? "0" : "1"),
+            "the shared receiver is selected by either attached instruction");
+  }
+  for (const auto level : {"0", "1"}) {
+    state.Drive(tap.pins.at("tap_scan_clock"), level);
+    Require(value("a.clock") == level, "receiver follows its own TAP clock");
+  }
+  auto restored = network.netlist;
+  auto& restored_tap = restored.taps.at("tapA");
+  const auto original_size = restored.nodes.size();
+  pattern::BindTessentTapClients(&restored, &restored_tap);
+  Require(restored.nodes.size() == original_size,
+          "restored host routes reuse their action and select nodes");
+  const auto rejects_changed_source = [&](const std::string& name, size_t id) {
+    auto copy = restored;
+    copy.nodes.at(copy.node_ids.at(name)).inputs.at("Source") = {{id, 0}};
+    try {
+      pattern::BindTessentTapClients(&copy, &copy.taps.at("tapA"));
+    } catch (const std::runtime_error&) {
+      return true;
+    }
+    return false;
+  };
+  Require(rejects_changed_source("tapA.IJTAG_OFF_capture_en",
+                                 tap.controls.at("shift")) &&
+              rejects_changed_source(
+                  "a.select", restored.node_ids.at("tapA.IJTAG_ON_select")),
+          "restored controls must have the original phases and all opcodes");
+  for (const auto& source :
+       {Replace(original, "2'bx1 : tapA.IJTAG_OFF_to_scan_in",
+                "2'bx1 : tapA.IJTAG_ON_to_scan_in"),
+        Replace(Replace(original, "ScanInPort si;",
+                        "ScanInPort si; ScanInPort other;"),
+                "ScanInSource si;", "ScanInSource other;"),
+        Replace(original, "InputPort si = tessent_access_link_mux0;",
+                "InputPort si = tessent_access_link_mux0; InputPort clock = "
+                "1'b0;")}) {
+    bool rejected = false;
+    try {
+      assemble(source);
+    } catch (const std::runtime_error& error) {
+      rejected = std::string(error.what()).find("Tessent TAP host") !=
+                 std::string::npos;
+    }
+    Require(rejected,
+            "malformed host, shifted lane or receiving clock rejected");
+  }
+}
 void TestSerialNetwork() {
   pattern::Design design;
   design.AddIcl("network.icl", Read(kDirectory + "simple.icl"));
@@ -1950,6 +2031,76 @@ void TestSerialScaleAndBudget() {
   throw std::runtime_error("expected serial route resource limit");
 }
 
+void TestMaterializedTapBinding() {
+  const std::string base =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  pattern::Design design;
+  for (const auto lane : {"A", "B"}) {
+    const auto entity = std::string("Probe") + lane;
+    const auto bsdl = base + entity + ".bsdl";
+    const auto chip = base + "single" + lane + "/complete.icl";
+    design.AddBsdl(std::string("relocated-") + lane + ".vhd", Read(bsdl),
+                   entity);
+    design.AddIcl(chip, Read(chip));
+  }
+  const auto board = base + "board_shared/board.icl";
+  design.AddIcl(board, Read(board));
+  const auto network = pattern::ElaborateTapNetwork(design, "Board");
+  Require(network.netlist.taps.size() == 2,
+          "materialized Board has two bound IEEE TAP controllers");
+  for (const auto lane : {"A", "B"}) {
+    const auto path = std::string("c") + lane + ".tapA";
+    const auto& tap = network.netlist.taps.at(path);
+    const auto& ids = network.netlist.node_ids;
+    Require(
+        tap.ir_select == ids.at(path + ".fsm.irSel") &&
+            tap.instruction_register == ids.at(path + ".INSTRUCTION") &&
+            tap.scan_returns.at("IJTAG_ON") ==
+                ids.at(path + ".IJTAG_ON_from_scan_out") &&
+            tap.pins.at("tap_scan_clock") == ids.at("CK") &&
+            tap.pins.at("tap_scan_out") == ids.at(std::string("DOUT") + lane),
+        "TAP uses its real register, FSM, serial return and board pins");
+  }
+
+  const auto flat = pattern::SerializeIcl(network.netlist);
+  pattern::Design replay;
+  replay.AddIcl("board-flat.icl", flat);
+  const auto restored = pattern::ElaborateTapNetwork(replay, "Board");
+  Require(restored.netlist.taps.size() == 2 &&
+              flat == pattern::SerializeIcl(restored.netlist),
+          "flat Board rebinds and reproduces the complete materialized TAPs");
+  replay.AddBsdl("supplied-again.bsdl", Read(base + "ProbeA.bsdl"), "ProbeA");
+  Require(pattern::ElaborateTapNetwork(replay, "Board").taps.size() == 2,
+          "reloaded identical BSDL agrees with the embedded definition");
+
+  const auto source = Read(base + "singleA/complete.icl");
+  const auto reject = [&](const std::string& text, const std::string& reason) {
+    pattern::Design invalid;
+    invalid.AddBsdl("ProbeA.bsdl", Read(base + "ProbeA.bsdl"), "ProbeA");
+    invalid.AddIcl("chip.icl", text);
+    try {
+      pattern::ElaborateTapNetwork(invalid, "ChipA");
+    } catch (const std::exception& error) {
+      Require(std::string(error.what()).find(reason) != std::string::npos,
+              "expected " + reason + ", got " + error.what());
+      return;
+    }
+    throw std::runtime_error("materialized TAP accepted " + reason);
+  };
+  reject(Replace(source, "INSTRUCTION == IJTAG_ON", "INSTRUCTION == IJTAG_OFF"),
+         "host select does not decode its routed instruction");
+  reject(Replace(Replace(source, "Module ProbeA_bsdl_tap {",
+                         "Module ProbeA_bsdl_tap { ResetPort unrelated_reset;"),
+                 "Instance tapA Of ProbeA_bsdl_tap {",
+                 "Instance tapA Of ProbeA_bsdl_tap { InputPort unrelated_reset "
+                 "= 1'b0;"),
+         "IR reset is not controlled by its own TAP");
+  reject(Replace(source, "CaptureSource 4'b0001", "CaptureSource 4'b0101"),
+         "conflicts with BSDL");
+  reject(Replace(source, "4'b0010 : DEVICE_ID[0]", "4'b0010 : DEVICE_ID[1]"),
+         "least-significant");
+}
+
 }  // namespace
 int main(int argc, char* argv[]) {
   try {
@@ -1958,6 +2109,8 @@ int main(int argc, char* argv[]) {
       return 0;
     }
     Require(argc == 1, "expected --capture-scale or no arguments");
+    TestTessentHostControls();
+    TestMaterializedTapBinding();
     TestSerialNetwork();
     TestRuntimeMetadataValidation();
     TestSerialOrderAndPins();

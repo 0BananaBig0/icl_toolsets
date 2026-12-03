@@ -1068,6 +1068,37 @@ void TestRawTapMultipleDrScans() {
           "later full nine-bit route authoritatively owns its new pre-CSU "
           "register");
 }
+void TestInsertedBypassPreservesDataRegister() {
+  const std::string top = "chip_top_rtl1_tessent_tap_main";
+  pattern::Design design;
+  for (const auto& suffix : {"_fb33604de4d0ce75", "_fsm_bf20eb113a8d5606"}) {
+    const auto name = top + suffix + ".icl";
+    std::ifstream file("tests/cases/pass/tessent/eda/" + name);
+    design.AddIcl(name, std::string(std::istreambuf_iterator<char>(file), {}));
+  }
+  design.AddIcl("socket.icl", R"(Module Socket {
+    TCKPort ck; TMSPort ms; TRSTPort reset; ScanInPort si;
+    ScanOutPort so { Source controller.tdo; }
+    ScanInterface client { Port ck; Port ms; Port reset; Port si; Port so; }
+    Instance controller Of chip_top_rtl1_tessent_tap_main {
+      InputPort tdi = si; InputPort tms = ms; InputPort trst = reset; InputPort tck = ck;
+    }
+    DataRegister sentinel { WriteEnSource 1'b1; WriteDataSource 1'b1; ResetValue 0; }
+  })");
+  const auto model = pattern::ElaborateTapNetwork(design, "Socket").netlist;
+  pattern::ScanScheduler scheduler(model);
+  scheduler.Reset();
+  scheduler.Assume("sentinel", "0");
+  const auto held = model.node_ids.at("sentinel");
+  for (const pattern::Operation& scan : std::vector<pattern::Operation>{
+           {"iScan", {"-ir", "client", "4", "-si", "15", "-so", "1"}, "IR", {}},
+           {"iScan", {"client", "1", "-si", "1", "-so", "0"}, "BYPASS", {}}}) {
+    scheduler.ApplyRawScans({scan}, {{held, "0"}}, nullptr, nullptr, {}, true);
+    Require(scheduler.Value("sentinel") == "0",
+            "physical internal scan preserves a write-enabled instrument "
+            "DataRegister");
+  }
+}
 void TestNoIdBuiltinBypassAliases() {
   const std::string folder =
       "tests/cases/ours/pattern_generation/raw_tap_builtin_dr/";
@@ -1364,8 +1395,8 @@ void TestRawTapDrScans() {
   try {
     scheduler.Idle(1, {{tap.pins.at("tap_scan_clock"), "0"}}, true);
   } catch (const std::runtime_error& error) {
-    held_clock_rejected =
-        std::string(error.what()).find("reserved resource") != std::string::npos;
+    held_clock_rejected = std::string(error.what()).find("reserved resource") !=
+                          std::string::npos;
   }
   const auto& clock = netlist.nodes.at(tap.pins.at("tap_scan_clock")).name;
   Require(held_clock_rejected && scheduler.Value("core.r") == "10010110" &&
@@ -8320,6 +8351,7 @@ int main(int argc, char* argv[]) {
         TestRawScanReservations();
         TestRawPortReservationScale();
         TestNoIdBuiltinBypassAliases();
+        TestInsertedBypassPreservesDataRegister();
         return 0;
       }
       if (argc == 2 && std::string(argv[1]) == "--clock-snapshots") {
@@ -8362,6 +8394,7 @@ int main(int argc, char* argv[]) {
     TestSharedControlLoadPreservation();
     TestPhysicalTapResetLoads();
     TestNoIdBuiltinBypassAliases();
+    TestInsertedBypassPreservesDataRegister();
     TestRawTapUnknownInput();
     TestRawTapUnknownStableRollback();
     TestPrimaryDataEvents();

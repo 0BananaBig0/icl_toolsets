@@ -1515,6 +1515,211 @@ Module Clients {
           "one shared clock falling edge updates both standalone clients");
 }
 
+void TestInsertedTapStatePins() {
+  const std::string base = "tests/cases/pass/tessent/eda/";
+  for (const std::string chip : {"chip", "cpu"}) {
+    const std::string top = chip + "_top_rtl1_tessent_tap_main";
+    const auto controller_file =
+        top +
+        (chip == "chip" ? "_fb33604de4d0ce75.icl" : "_b7af6fb4632f65f4.icl");
+    const auto fsm = top + (chip == "chip" ? "_fsm_bf20eb113a8d5606.icl"
+                                           : "_fsm_d07eb7cc9449614a.icl");
+    pattern::Design design;
+    for (const auto& file : {controller_file, fsm})
+      design.AddIcl(file, ReadFile(base + file));
+    const auto source = pattern::ElaborateTapNetwork(design, top);
+    Require(source.taps.size() == 1, "recognize the inserted TAP controller");
+    pattern::Design flat;
+    flat.AddIcl("flat.icl", pattern::SerializeIcl(source.netlist));
+    const auto restored = pattern::ElaborateTapNetwork(flat, top);
+    for (const auto* model : {&source.netlist, &restored.netlist}) {
+      pattern::TapExecution run(*model);
+      run.Drive("trst", "0");
+      run.FallingEdge("tck");
+      Require(run.Value("fsm_state") == "1111" && run.Value("tdo_en") == "0",
+              "reset state and TDO output enable follow the declared TAP");
+      run.Drive("trst", "1");
+      const std::string modes = "01001";
+      const std::vector<std::string> states{"1110", "0111", "0110", "0010",
+                                            "0001"};
+      for (size_t i = 0; i < modes.size(); ++i) {
+        run.Drive("tms", std::string(1, modes[i]));
+        run.RisingEdge("tck");
+        Require(run.Value("fsm_state") == states[i],
+                "TAP state follows its RefEnum");
+        Require(
+            run.Value("capture_dr_en") == (i == 3 ? "1" : "0") &&
+                run.Value("tdo_en") == (i == 4 ? "1" : "0"),
+            "inserted TAP holds its negative-edge enables across rising TCK");
+        run.FallingEdge("tck");
+        Require(run.Value("tdo_en") == (i == 3 ? "1" : "0"),
+                "TDO enable follows the shift window");
+        Require(run.Value("capture_dr_en") == (i == 2 ? "1" : "0"),
+                "capture enable is retimed on falling TCK");
+      }
+      for (char mode : std::string("1011")) {
+        run.Drive("tms", std::string(1, mode));
+        run.RisingEdge("tck");
+        run.FallingEdge("tck");
+      }
+      Require(run.Value("fsm_state") == "0100" && run.Value("fsm.irSel") == "0",
+              "inserted TAP keeps the data path in Select-IR");
+      for (unsigned step = 0; step < 2; ++step) {
+        run.Drive("tms", "0");
+        run.RisingEdge("tck");
+        run.FallingEdge("tck");
+      }
+      Require(run.Value("tdo_en") == "1" && run.Value("fsm.irSel") == "1",
+              "inserted TAP shifts its instruction");
+      const auto& tap_name = model->taps.begin()->first;
+      Require(run.ReadTdo(tap_name) == '1', "TDO presents the captured IR LSB");
+      run.RisingEdge("tck");
+      Require(run.Value("tdo") == "1" && run.ReadTdo(tap_name) == '1',
+              "inserted TAP holds TDO while high");
+      run.FallingEdge("tck");
+      Require(run.ReadTdo(tap_name) == '0', "next IR bit is visible while low");
+      run.ApplyInputs({{model->node_ids.at("trst"), "0"}});
+      Require(
+          run.Value("tdo_en") == "0" && run.Value("test_logic_reset") == "0",
+          "inserted TAP disables TDO immediately on external reset");
+    }
+  }
+}
+
+void TestExportedTdoPhase() {
+  const std::string base =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  pattern::Design design;
+  design.AddIcl("complete.icl", ReadFile(base + "singleA/complete.icl"));
+  design.AddBsdl("ProbeA.bsdl", ReadFile(base + "ProbeA.bsdl"), "ProbeA");
+  const auto source = pattern::ElaborateTapNetwork(design, "ChipA");
+  pattern::Design flat;
+  flat.AddIcl("flat.icl", pattern::SerializeIcl(source.netlist));
+  const auto restored = pattern::ElaborateTapNetwork(flat, "ChipA");
+  for (const auto* model : {&source.netlist, &restored.netlist}) {
+    pattern::TapExecution run(*model);
+    run.Drive("TRSTA", "0");
+    run.Drive("TRSTA", "1");
+    run.Drive("TDIA", "0");
+    const auto sample = [&](char expected) {
+      Require(run.ReadTdo("tapA") == expected &&
+                  run.Value("TDOA") == std::string(1, expected) &&
+                  run.Value("TDOA", true) == std::string(1, expected) &&
+                  run.Value("tapA.tdo") == std::string(1, expected),
+              "TDO holds its previous bit until the falling edge");
+    };
+    // Capture the BSDL IDCODE ending in ...0011. Each rising edge consumes a
+    // bit. Only the falling edge publishes the next serial bit at the pin.
+    for (char mode : std::string("01000")) {
+      run.Drive("TMSA", std::string(1, mode));
+      run.RisingEdge("TCKA");
+      run.FallingEdge("TCKA");
+    }
+    sample('1');
+    run.RisingEdge("TCKA");
+    sample('1');
+    run.ApplyInputs({{model->node_ids.at("TDIA"), "1"}});
+    sample('1');
+    run.FallingEdge("TCKA");
+    sample('0');
+    run.Drive("TCKA", "x");
+    sample('0');
+    run.Drive("TCKA", "1");
+    sample('0');
+    run.Drive("TCKA", "0");
+    // The IR capture pattern ends in 01. A parallel pin application can
+    // close the TDO latch without advancing the controller.
+    for (char mode : std::string("111100")) {
+      run.Drive("TMSA", std::string(1, mode));
+      run.RisingEdge("TCKA");
+      run.FallingEdge("TCKA");
+    }
+    sample('1');
+    run.ApplyInputs({{model->node_ids.at("TCKA"), "1"}});
+    run.Drive("TRSTA", "0");
+    sample('1');
+  }
+}
+
+void TestExportedTapControllerOutputs() {
+  const std::string fixture =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  pattern::Design design;
+  for (const auto* file : {"singleA/complete.icl", "singleB/complete.icl",
+                           "board_distinct/board.icl"}) {
+    design.AddIcl(file, ReadFile(fixture + file));
+  }
+  for (const std::string entity : {"ProbeA", "ProbeB"}) {
+    design.AddBsdl(entity + ".bsdl", ReadFile(fixture + entity + ".bsdl"),
+                   entity);
+  }
+  const auto source = pattern::ElaborateTapNetwork(design, "Board");
+  Require(source.taps.size() == 2, "both exported TAP FSMs must be bound");
+  pattern::Design flat;
+  flat.AddIcl("flat.icl", pattern::SerializeIcl(source.netlist));
+  const auto restored = pattern::ElaborateTapNetwork(flat, "Board");
+  for (const auto* model : {&source.netlist, &restored.netlist}) {
+    pattern::TapExecution run(*model);
+    run.Drive("RSA", "0");
+    Require(run.Value("cA.tapA.fsm.tlr") == "1" &&
+                run.Value("cA.tapA.fsm.irSel") == "0" &&
+                run.Value("cB.tapA.fsm.tlr") == "x" &&
+                run.Value("cA.tapA.IJTAG_ON_reset_inv") == "0" &&
+                run.Value("cA.tapA.IJTAG_ON_capture_en") == "0",
+            "only the reset TAP enters Test-Logic-Reset asynchronously");
+    run.Drive("RSB", "0");
+    run.Drive("RSA", "1");
+    run.Drive("RSB", "1");
+    // Idle, Select-DR, Select-IR, Capture, Shift, Exit1, Pause, Exit2, Update,
+    // Idle.
+    const std::string tms = "0110010110";
+    const std::string ir = "0011111110";
+    for (size_t i = 0; i < tms.size(); ++i) {
+      run.Drive("MSA", std::string(1, tms[i]));
+      run.RisingEdge("CKA");
+      Require(run.Value("cA.tapA.fsm.irSel") == std::string(1, ir[i]) &&
+                  run.Value("cA.tapA.fsm.tlr") == "0" &&
+                  run.Value("cB.tapA.fsm.tlr") == "1",
+              "typed TAP outputs follow only their local rising clock edge");
+      run.FallingEdge("CKA");
+    }
+    run.Assume(model->node_ids.at("cA.a.value"), "1011");
+    run.Drive("MSA", "1");
+    for (int i = 0; i < 5; ++i) {
+      run.RisingEdge("CKA");
+      run.FallingEdge("CKA");
+    }
+    Require(
+        run.Value("cA.tapA.fsm.tlr") == "1" &&
+            run.Value("cA.a.value") == "1011",
+        "TMS resets its TAP without asserting the explicit instrument TRST");
+    run.Drive("DINB", "1");
+    const auto clock_b = [&](char tms_b) {
+      run.Drive("MSB", std::string(1, tms_b));
+      run.RisingEdge("CKB");
+      run.FallingEdge("CKB");
+    };
+    for (char mode : std::string("01100000110")) clock_b(mode);
+    Require(run.Value("cB.tapA.INSTRUCTION") == "1111", "BYPASS is selected");
+    clock_b('1');
+    clock_b('0');
+    Require(run.Value("cB.tapA.IJTAG_OFF_capture_en") == "1",
+            "capture phase at host");
+    clock_b('0');
+    Require(run.Value("cB.tapA.IJTAG_OFF_shift_en") == "1",
+            "shift phase at host");
+    clock_b('1');
+    clock_b('1');
+    Require(run.Value("cB.tapA.IJTAG_OFF_update_en") == "1",
+            "update phase at host");
+    Require(run.Value("cB.tapA.BYPASS", true) == "1", "updated serial bit");
+    run.RisingEdge("CKA");
+    run.FallingEdge("CKA");
+    Require(run.Value("cB.tapA.BYPASS", true) == "1",
+            "an edge on another TAP cannot invalidate a held shift bit");
+  }
+}
+
 void TestIndependentTapPhases() {
   const std::string fixture =
       "tests/cases/ours/pattern_generation/multiple_taps/";
@@ -1794,6 +1999,9 @@ int main() {
     TestImpliedToTmsVectorValues();
     TestEquivalentClockBatch();
     TestIndependentTapPhases();
+    TestExportedTdoPhase();
+    TestExportedTapControllerOutputs();
+    TestInsertedTapStatePins();
     TestSimultaneousClientUpdates();
     for (const auto* control : {"capture", "shift", "update"}) {
       TestSharedTapEdge(true, control);

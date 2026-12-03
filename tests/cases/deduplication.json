@@ -693,9 +693,14 @@
           "path": "cases/ours/pattern_generation/multiple_taps/single_second_entity.icl",
           "module_index": 0,
           "sha256": "cba49b561f171568bf2da0c208fb0c55994c59ee99d53a05fe71b1b80d450d0c"
+        },
+        {
+          "path": "cases/ours/pattern_generation/tessent_hierarchical_tap/leaf.icl",
+          "module_index": 0,
+          "sha256": "93acb6427376053951d0ed982ee21eff123463fc22adac2a4116ec0b1a49d515"
         }
       ],
-      "reason": "The identical TapCell definition is retained in four self-contained vendor loading probes: one explicit TAP, two explicit TAPs, two implicit-reset TAPs, and a single TAP using the second BSDL entity. Keeping the submitted source bytes preserves the observed loading failures and the successful single-entity control."
+      "reason": "The identical TapCell definition is retained in four self-contained vendor loading probes: one explicit TAP, two explicit TAPs, two implicit-reset TAPs, and a single TAP using the second BSDL entity. Keeping the submitted source bytes preserves the observed loading failures and the successful single-entity control. The separate leaf.icl is the input used to generate both hierarchical chip exports."
     },
     {
       "id": "019c26f8a5b4e61ba45fae470bd0261460de936a45675658145470407af4bc6d",
@@ -840,6 +845,24 @@
         }
       ],
       "reason": "Preserve independently sourced complete Origen and IJTAG_extension examples. The latter also tests a long prefix of commented-out modules; the complete file exercises their interaction with live definitions."
+    },
+    {
+      "id": "4b09f4fa959071789b1705aafb06ffa316341368cbb9cf7518b7179d7182809d",
+      "name": "TapCell",
+      "namespace": "",
+      "occurrences": [
+        {
+          "path": "cases/ours/pattern_generation/tessent_hierarchical_tap/singleA/complete.icl",
+          "module_index": 1,
+          "sha256": "8bab8b2b9dc1bda90bdd4d18a668d7f26c903ad7264a5ac72533398feba6acca"
+        },
+        {
+          "path": "cases/ours/pattern_generation/tessent_hierarchical_tap/singleB/complete.icl",
+          "module_index": 1,
+          "sha256": "cf6100f723090815756baa7800200398008abd77cf41226a557ac4e96e8607ad"
+        }
+      ],
+      "reason": "The two complete Tessent chip exports each include the same instrument definition. Retain both original files so each chip and the enclosing boards can replay the exported procedures."
     },
     {
       "id": "5949da659b168bae419e74dbdf843178a83366cd1ce5167ba871851ea1635be8",

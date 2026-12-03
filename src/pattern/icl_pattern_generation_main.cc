@@ -382,7 +382,7 @@ std::string Generate(
                                            "iReset",   "iNote",      "iTake",
                                            "iRelease", "iGetStatus", "iClock"};
     for (const auto& op : operations) {
-      if (op.callback || (op.command == "iScan" && netlist.taps.size() == 1))
+      if (op.callback || (op.command == "iScan" && !netlist.taps.empty()))
         continue;
       if (!allowed.count(op.command) &&
           !(op.command == "iRunLoop" &&
@@ -945,7 +945,7 @@ int main(int argc, char** argv) {
            "these --icl files\n"
            "  --skip_child_block FILE...  Alias for --skip_child_blocks\n"
            "  --skip FILE...       Alias for --skip_child_blocks\n"
-           "  --bsdl ENTITY FILE   Load an AccessLink BSDL model (repeatable)\n"
+           "  --bsdl ENTITY FILE   Load a TAP BSDL model (repeatable)\n"
            "  --top_module NAME    Select the elaborated top (default: unique "
            "root)\n"
            "  --output PATH        Output PDL (default: out/<top>.pdl)\n"

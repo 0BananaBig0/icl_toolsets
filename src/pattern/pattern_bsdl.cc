@@ -14,6 +14,17 @@ std::string CanonicalBsdlName(std::string value) {
   }
   return value;
 }
+const std::map<std::string, std::string>& StandardTapRegisters() {
+  // IEEE 1149.1-2001 B.8.13.3(a): these associations may be omitted,
+  // but explicit ones must agree with the standard instruction.
+  static const std::map<std::string, std::string> kStandardRegisters = {
+      {"BYPASS", "BYPASS"},     {"CLAMP", "BYPASS"},
+      {"HIGHZ", "BYPASS"},      {"EXTEST", "BOUNDARY"},
+      {"INTEST", "BOUNDARY"},   {"PRELOAD", "BOUNDARY"},
+      {"SAMPLE", "BOUNDARY"},   {"IDCODE", "DEVICE_ID"},
+      {"USERCODE", "DEVICE_ID"}};
+  return kStandardRegisters;
+}
 namespace {
 constexpr size_t kMaxSourceBytes = 16 * 1024 * 1024;
 constexpr size_t kMaxValueBytes = 4 * 1024 * 1024;

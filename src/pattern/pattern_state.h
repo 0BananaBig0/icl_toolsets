@@ -33,6 +33,10 @@ class NetworkState {
   using ControlEvents = std::map<size_t, std::optional<std::string>>;
   explicit NetworkState(const Netlist& netlist);
   void Drive(size_t node, const std::string& value);
+  void SetTapOutput(size_t node, const std::string& value);
+  void SetTapOutput(size_t node, char level) {
+    SetTapOutput(node, std::string(1, level));
+  }
   // Update the assumed snapshot without clock edges or reset propagation.
   void Assume(size_t node, const std::string& value);
   std::string Value(size_t node, bool scan = false) const;

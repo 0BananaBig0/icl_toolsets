@@ -43,6 +43,7 @@ class Design {
   const std::map<std::string, ModuleDefinition>& modules() const {
     return modules_;
   }
+  const std::map<std::string, BsdlTap>& bsdl_taps() const { return bsdl_taps_; }
   const std::vector<std::string>& warnings() const { return warnings_; }
 
  private:

@@ -179,7 +179,11 @@ bool HasImplicitHostSelect(const Netlist& netlist, const NetlistNode& node) {
 
 Json Metadata(const Netlist& netlist) {
   Json::Elements scopes, nodes, modules, contributors;
-  bool implicit_host = false;
+  // Internal scans on an inserted TAP also use the original instance
+  // broadcast declarations to qualify inactive downstream interfaces.
+  bool save_broadcasts = netlist.broadcast_declarations_known &&
+                         netlist.taps.size() == 1 &&
+                         netlist.taps.begin()->second.inserted_controller;
   for (const auto& module : netlist.module_parameters) {
     Json::Elements parameters;
     for (const auto& parameter : module.second) {
@@ -215,9 +219,9 @@ Json Metadata(const Netlist& netlist) {
   // Nested registers can change node IDs when width-sorted groups are parsed.
   for (const auto& entry : netlist.node_ids) {
     const auto& node = netlist.nodes.at(entry.second);
-    if (!implicit_host && netlist.broadcast_declarations_known &&
+    if (!save_broadcasts && netlist.broadcast_declarations_known &&
         netlist.taps.empty()) {
-      implicit_host = HasImplicitHostSelect(netlist, node);
+      save_broadcasts = HasImplicitHostSelect(netlist, node);
     }
     for (size_t i = 0; i < node.one_hot_sources.size(); ++i) {
       const auto& source = node.one_hot_sources[i];
@@ -271,15 +275,20 @@ Json Metadata(const Netlist& netlist) {
                        {"modules", Json::Array(std::move(modules))},
                        {"scopes", Json::Array(std::move(scopes))},
                        {"nodes", Json::Array(std::move(nodes))}};
-  if (implicit_host) {
+  if (save_broadcasts) {
     fields.emplace_back("broadcast_declarations_known", Json::Bool(true));
   }
   if (!contributors.empty()) {
     fields.emplace_back("instance_contributors",
                         Json::Array(std::move(contributors)));
   }
-  if (!netlist.taps.empty()) {
-    Json::Elements taps;
+  if (!netlist.taps.empty() || !netlist.generated_tap_controls.empty()) {
+    Json::Elements taps, controllers, models;
+    std::map<std::string, const BsdlTap*> bsdls;
+    for (const auto& [entity, bsdl] : netlist.generated_tap_bsdls) {
+      bsdls.emplace(entity, &bsdl);
+    }
+    auto controls = netlist.generated_tap_controls;
     const auto name = [&](size_t id) {
       return Json::String(netlist.nodes.at(id).name);
     };
@@ -291,6 +300,13 @@ Json Metadata(const Netlist& netlist) {
       return Json::Array(std::move(entries));
     };
     for (const auto& [path, tap] : netlist.taps) {
+      if (netlist.nodes.at(tap.ir_select).kind == "ToIRSelectPort") {
+        if (!tap.bsdl.source.empty()) {
+          bsdls.emplace(CanonicalBsdlName(tap.bsdl.entity), &tap.bsdl);
+        }
+        controls.emplace(path, tap.controls);
+        continue;
+      }
       taps.push_back(Json::Array(
           {Json::String(path), Json::String(tap.bsdl.source_path),
            Json::String(tap.bsdl.entity), Json::String(tap.bsdl.source),
@@ -299,7 +315,22 @@ Json Metadata(const Netlist& netlist) {
            mapping(tap.instruction_selects), mapping(tap.data_registers),
            mapping(tap.scan_returns), mapping(tap.controls)}));
     }
-    fields.emplace_back("taps", Json::Array(std::move(taps)));
+    if (!taps.empty())
+      fields.emplace_back("taps", Json::Array(std::move(taps)));
+    if (!controls.empty()) {
+      for (const auto& [entity, bsdl] : bsdls) {
+        models.push_back(Json::Array({Json::String(bsdl->source_path),
+                                      Json::String(bsdl->entity),
+                                      Json::String(bsdl->source)}));
+      }
+      for (const auto& [path, rails] : controls) {
+        controllers.push_back(
+            Json::Array({Json::String(path), mapping(rails)}));
+      }
+      fields.emplace_back("tessent_taps",
+                          Json::Array({Json::Array(std::move(models)),
+                                       Json::Array(std::move(controllers))}));
+    }
   }
   return Json::Object(std::move(fields));
 }
@@ -641,6 +672,41 @@ BitReference ReadReference(const Netlist& netlist, const Json& json,
   return bit;
 }
 void RestoreTaps(Netlist* netlist, const Json& json) {
+  if (const auto* saved = json.Find("tessent_taps")) {
+    const auto& data = Array(*saved, 2);
+    for (const auto& item : Array(data[0])) {
+      const auto& fields = Array(item, 3);
+      auto bsdl =
+          ReadBsdlTap(String(fields[0]), String(fields[2]), String(fields[1]));
+      const auto entity = CanonicalBsdlName(bsdl.entity);
+      if (!netlist->generated_tap_bsdls.emplace(entity, std::move(bsdl)).second)
+        throw std::runtime_error("duplicate flat Tessent TAP BSDL");
+    }
+    std::set<size_t> used;
+    for (const auto& item : Array(data[1])) {
+      const auto& fields = Array(item, 2);
+      const auto path = String(fields[0]);
+      std::map<std::string, size_t> controls;
+      for (const auto& rail : Array(fields[1], 3)) {
+        const auto& pair = Array(rail, 2);
+        const auto role = String(pair[0]);
+        const auto id = netlist->node_ids.at(String(pair[1]));
+        const auto& node = netlist->nodes.at(id);
+        if ((role != "capture" && role != "shift" && role != "update") ||
+            node.kind != "DataInPort" || node.Width() != 1 ||
+            node.inputs.count("Source") ||
+            netlist->scopes.at(node.scope).path != path ||
+            !used.insert(id).second || !controls.emplace(role, id).second) {
+          throw std::runtime_error("invalid flat Tessent TAP control boundary");
+        }
+      }
+      if (!netlist->generated_tap_controls.emplace(path, std::move(controls))
+               .second)
+        throw std::runtime_error("duplicate flat Tessent TAP controller");
+    }
+    if (netlist->generated_tap_controls.empty())
+      throw std::runtime_error("empty flat Tessent TAP binding");
+  }
   const auto* entries = json.Find("taps");
   if (!entries) {
     return;

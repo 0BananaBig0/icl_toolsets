@@ -2874,6 +2874,18 @@ std::vector<BitReference> Netlist::ResolveSignal(
   return result;
 }
 
+bool Netlist::IsTapFsmOutput(size_t id) const {
+  const auto& node = nodes.at(id);
+  if (node.kind != "ToIRSelectPort" && node.kind != "ToResetPort" &&
+      node.kind != "DataOutPort")
+    return false;
+  for (const auto& [name, tap] : taps) {
+    if (tap.ir_select == id || tap.test_logic_reset == id ||
+        tap.state_output == id || tap.tdo_enable == id)
+      return true;
+  }
+  return false;
+}
 const NetlistNode& Netlist::NodeAt(const std::string& path) const {
   const auto found = node_ids.find(path);
   if (found == node_ids.end()) {
