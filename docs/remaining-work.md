@@ -111,6 +111,18 @@ exports differ in duration and do not establish timing equivalence.
 The four inputs, exports and vendor logs are in
 `build/clock-ownership-20261202/{sequential,merged}/{source,generated}/`.
 
+On December 3, Tessent Shell 2026.2 ran the same two named pattern sets
+three times using the `SliceTop` model. In the first set a procedure took
+`core.gate -persistent`, wrote zero, and applied it. With
+`open_pattern_set second -no_initial_ireset`, the tool rejected the write
+of 5 to `core.target`: reaching it requires setting `core.gate[0]` to one.
+The log reported both gate bits held at zero. Releasing the gate in the
+second set allowed the write. Opening the second set with its default reset
+also allowed it. Both successful exports contain the gate-opening apply
+and the target write. The commands, exports, and logs are in
+`build/pattern-set-ownership-20261203/{carry,released,default}/`.
+The native generator currently treats all `--pdl` files as one session.
+
 The updated dynamic and static generators each passed 1,679 tests across
 98 suites. The remaining `make check` targets passed. The 44 chip-program
 checks include the two archived Tessent exports. The preceding 1,671-test run also executed all six reference
