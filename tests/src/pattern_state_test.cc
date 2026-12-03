@@ -1641,6 +1641,102 @@ void TestExportedTdoPhase() {
   }
 }
 
+void TestMidpointTapPinEdges() {
+  const std::string base =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  const auto board = ReadFile(base + "board_midpoint/board.icl");
+  const auto load = [&](const std::string& wiring) {
+    pattern::Design design;
+    for (const auto* file : {"singleA/complete.icl", "singleB/complete.icl"})
+      design.AddIcl(file, ReadFile(base + file));
+    for (const std::string entity : {"ProbeA", "ProbeB"})
+      design.AddBsdl(entity + ".bsdl", ReadFile(base + entity + ".bsdl"),
+                     entity);
+    design.AddIcl("board.icl", wiring);
+    return design;
+  };
+  auto extended = board;
+  extended.insert(extended.rfind('}'), R"(
+    Instance extra Of TapCell;
+    AccessLink third Of STD_1149_1_2001 {
+      BSDLEntity AccessProbe;
+      IJTAG_ON { ScanInterface {extra.client;} }
+      IJTAG_OFF { ScanInterface {extra.client;} }
+    })");
+  auto three = load(extended);
+  three.AddBsdl("simple.bsdl", ReadFile(base + "../access_link/simple.bsdl"),
+                "AccessProbe");
+  std::string error;
+  try {
+    pattern::ElaborateTapNetwork(three, "Board");
+  } catch (const std::exception& e) {
+    error = e.what();
+  }
+  Require(error.find("two devices") != std::string::npos,
+          ("only a two-device midpoint can bind: " + error).c_str());
+  auto design = load(board);
+  const auto source = pattern::ElaborateTapNetwork(design, "Board");
+  pattern::Design flat;
+  flat.AddIcl("flat.icl", pattern::SerializeIcl(source.netlist));
+  const auto restored = pattern::ElaborateTapNetwork(flat, "Board");
+  for (const auto* net : {&source.netlist, &restored.netlist}) {
+    const auto& b = net->taps.at("cB.tapA");
+    Require(b.pins.at("tap_scan_in") == net->node_ids.at("DINA"),
+            "both logical interfaces use the physical board input");
+    const std::set<size_t> clocks{net->node_ids.at("CKA"),
+                                  net->node_ids.at("CKB")};
+    for (bool simultaneous : {false, true}) {
+      pattern::TapExecution run(*net);
+      Require(!run.RegisterOwners()
+                   .at(b.instruction_register)
+                   .count(net->node_ids.at("cA.a.value")),
+              "the downstream TAP cannot clock the upstream instrument");
+      for (const auto* reset : {"RSA", "RSB"}) {
+        run.Drive(reset, "0");
+        run.Drive(reset, "1");
+      }
+      for (const auto* clock : {"CKA", "CKB"}) run.Drive(clock, "0");
+      const auto cycle = [&](char mode, char bit) {
+        run.Drive("MSA", std::string(1, mode));
+        run.Drive("MSB", std::string(1, mode));
+        run.Drive("DINA", std::string(1, bit));
+        const auto before = run.Value("DOUTA");
+        if (simultaneous) {
+          run.RisingEdge(clocks);
+        } else {
+          run.RisingEdge("CKA");
+          Require(
+              run.Value("cB.tapA.tdi") == before &&
+                  run.Value("cB.TDIB") == before &&
+                  run.Value("cB.tapA.IJTAG_ON_to_scan_in") == before,
+              "B ingress holds the physical A output while A clock is high");
+          run.RisingEdge("CKB");
+        }
+        run.FallingEdge(clocks);
+      };
+      for (char mode : std::string("01100")) cycle(mode, '0');
+      // Load B's IJTAG_ON (0011), then A's BYPASS (1111), low bit first.
+      const std::string ir = "11001111";
+      for (size_t i = 0; i < ir.size(); ++i)
+        cycle(i + 1 == ir.size() ? '1' : '0', ir[i]);
+      cycle('1', '0');
+      cycle('0', '0');
+      Require(run.Value("cA.tapA.INSTRUCTION") == "1111" &&
+                  run.Value("cB.tapA.INSTRUCTION") == "0011",
+              "IR data passes through the upstream capture/shift register");
+      for (char mode : std::string("100")) cycle(mode, '0');
+      // One bypass bit precedes B's four-bit instrument.
+      const std::string dr = "10101";
+      for (size_t i = 0; i < dr.size(); ++i)
+        cycle(i + 1 == dr.size() ? '1' : '0', dr[i]);
+      cycle('1', '0');
+      cycle('0', '0');
+      Require(run.Value("cB.a.value") == "0101",
+              "B instrument receives A's pre-edge BYPASS serial output");
+    }
+  }
+}
+
 void TestExportedTapControllerOutputs() {
   const std::string fixture =
       "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
@@ -2000,6 +2096,7 @@ int main() {
     TestEquivalentClockBatch();
     TestIndependentTapPhases();
     TestExportedTdoPhase();
+    TestMidpointTapPinEdges();
     TestExportedTapControllerOutputs();
     TestInsertedTapStatePins();
     TestSimultaneousClientUpdates();

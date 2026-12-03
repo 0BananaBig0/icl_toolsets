@@ -11463,6 +11463,37 @@ boards. It loads opcode `0100`, compares IR capture to `0001`, and writes
 BSDL and revalidates the TAP and host wiring on reload. It can replay
 `$work/board.pdl` without the original BSDL files.
 
+The `board_midpoint` fixture connects the tester's DINA to A.TDI and
+A.TDO to both DOUTA and B.TDI. B.TDO drives DOUTB. Its two named
+interfaces give different scan lengths.
+
+| Interface | Return | IR bits | DR bits with A in BYPASS and B in IDCODE |
+|---|---|---:|---:|
+| `IFA` | DOUTA | 4 | 1 |
+| `IFB` | DOUTB | 8 | 33 |
+
+For example, after `iReset`, the first scan below loads A's BYPASS opcode
+and B's IDCODE opcode. The second compares B's 32-bit IDCODE and A's
+one-bit BYPASS capture. B supplies the first bit at DOUTB.
+
+```tcl
+iScan -ir IFB 8 -si 0xf2 -so 0x11
+iApply
+iScan IFB 33 -si 0 -so 0x10000003
+iApply
+```
+
+For an ordinary instrument write on B, the generator can select SAMPLE on
+A and include A's boundary register in the same data scan. To replay the
+four frames exported by Tessent, use `board_midpoint/board.icl` and
+`board_midpoint/result.pdl` in the command above. The supported midpoint
+has two bound TAPs, a directly forwarded scalar connection, distinct TMS
+pins and separately driven reset pins when both are present. A scan register
+outside both serial returns must have an independent clock or controls that
+keep capture, shift and update inactive during the scan. The diagnostic names
+any register whose isolation cannot be established. Register PDL and raw
+interface scans use one IR or DR phase per frame.
+
 Tessent's DFT-inserted `mentor::ijtag_node` / `tap_controller` family carries
 its instruction encodings, IR capture and reset, BYPASS route, and state
 encoding in ICL. Load the controller module together with its matching FSM

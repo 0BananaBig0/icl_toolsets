@@ -138,7 +138,8 @@ class BoundaryPins {
   }
 
   Pins Resolve(const InstanceScope& wrapper, const Pins& local,
-               std::map<std::string, std::string>* chip_names) const {
+               std::map<std::string, std::string>* chip_names,
+               std::optional<size_t>* serial_return = nullptr) const {
     const auto& chip = netlist_.scopes.at(wrapper.parent);
     Pins result;
     for (const auto& [role, id] : local) {
@@ -157,6 +158,16 @@ class BoundaryPins {
         }
         const auto& up = netlist_.nodes[at];
         const auto parent = netlist_.scopes[scope].parent;
+        if (serial_return && role == "tap_scan_in" && scope == wrapper.parent &&
+            parent == 0 && up.kind == "ScanOutPort" && up.scope != scope &&
+            netlist_.scopes[up.scope].parent == parent && up.Width() == 1 &&
+            !up.inputs.count("Enable")) {
+          const auto next = outputs_.find(at);
+          Require(next != outputs_.end() && next->second.size() == 1,
+                  pin.name + " requires an exposed serial predecessor output");
+          *serial_return = next->second.front();
+          break;  // Complete the tester input after both devices are bound.
+        }
         Require(up.kind == pin.kind && up.Width() == 1 && up.scope == parent &&
                     !up.inputs.count("Enable"),
                 pin.name + " has no direct same-kind board pin");
@@ -166,9 +177,9 @@ class BoundaryPins {
           chip_names->emplace(role, up.name.substr(prefix));
         }
       }
-      Require(
-          role == "tap_scan_out" || !netlist_.nodes[at].inputs.count("Source"),
-          pin.name + " does not reach an independently driven board pin");
+      Require(scope || role == "tap_scan_out" ||
+                  !netlist_.nodes[at].inputs.count("Source"),
+              pin.name + " does not reach an independently driven board pin");
       result.emplace(role, at);
     }
     return result;
@@ -421,6 +432,7 @@ void BindTessentTaps(Netlist* netlist,
   for (const auto& [key, bsdl] : models) by_pins[bsdl->ports].push_back(bsdl);
   std::optional<BoundaryPins> boundary;
   size_t remaining_bytes = 16 * 1024 * 1024;
+  std::map<std::string, size_t> serial_returns;
   for (const auto& wrapper : netlist->scopes) {
     if (models.empty() || wrapper.path.empty() ||
         Attribute(wrapper, "tessent_instrument_type") != "mentor::jtag_bscan" ||
@@ -433,7 +445,9 @@ void BindTessentTaps(Netlist* netlist,
       if (!boundary) boundary.emplace(*netlist);
       const auto local = ClientPins(*netlist, wrapper);
       std::map<std::string, std::string> names;
-      const auto pins = boundary->Resolve(wrapper, local, &names);
+      std::optional<size_t> serial_return;
+      const auto pins =
+          boundary->Resolve(wrapper, local, &names, &serial_return);
       const auto found = by_pins.find(names);
       Require(found != by_pins.end(),
               "no supplied BSDL matches the declared device TAP pins");
@@ -472,10 +486,51 @@ void BindTessentTaps(Netlist* netlist,
       BindTessentTapClients(netlist, &*chosen);
       Require(netlist->taps.emplace(wrapper.path, std::move(*chosen)).second,
               "duplicate controller path");
+      if (serial_return) serial_returns.emplace(wrapper.path, *serial_return);
     } catch (const std::exception& error) {
       throw std::runtime_error(wrapper.path +
                                ": exported Tessent TAP: " + error.what());
     }
+  }
+  if (serial_returns.empty()) return;
+  Require(serial_returns.size() == 1 && netlist->taps.size() == 2,
+          "serial board TAP requires two devices and one midpoint");
+  const auto& [downstream, midpoint] = *serial_returns.begin();
+  auto& receiver = netlist->taps.at(downstream);
+  for (const auto& [name, upstream] : netlist->taps) {
+    if (name == downstream) continue;
+    Require(upstream.pins.at("tap_scan_out") == midpoint &&
+                upstream.pins.at("tap_scan_mode") !=
+                    receiver.pins.at("tap_scan_mode") &&
+                (!upstream.pins.count("tap_scan_reset") ||
+                 !receiver.pins.count("tap_scan_reset") ||
+                 upstream.pins.at("tap_scan_reset") !=
+                     receiver.pins.at("tap_scan_reset")),
+            "serial board TAP requires a bound midpoint and independent "
+            "control pins");
+    receiver.serial_predecessor = name;
+    receiver.pins.at("tap_scan_in") = upstream.pins.at("tap_scan_in");
+  }
+  for (const auto& [name, tap] : netlist->taps) {
+    size_t matches = 0;
+    for (const auto& [member, id] : netlist->scopes.front().members) {
+      const auto& interface = netlist->nodes[id].scan_interface;
+      if (!interface || interface->kind != ScanInterfaceKind::kClientTap ||
+          !interface->chains.empty())
+        continue;
+      Pins pins;
+      for (const auto& bit : interface->ports) {
+        if (!Direct(bit)) break;
+        const auto& node = netlist->nodes.at(bit.node);
+        const auto role = kRoles.find(node.kind);
+        if (node.scope || node.Width() != 1 || bit.index != node.right ||
+            role == kRoles.end() ||
+            !pins.emplace(role->second, bit.node).second)
+          break;
+      }
+      if (pins.size() == interface->ports.size() && pins == tap.pins) ++matches;
+    }
+    Require(matches == 1, name + " requires one matching board TAP interface");
   }
 }
 }  // namespace pattern

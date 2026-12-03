@@ -1,0 +1,24 @@
+iProcsForModule Board
+
+iProc test {} {
+
+   iReset
+   iWrite cA.tapA.INSTRUCTION[3:0] 0b0100
+   iRead  cA.tapA.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite cA.a.value[3:0] 0b0101
+   iApply
+
+   iWrite cA.tapA.INSTRUCTION[3:0] 0b0001
+   iRead  cA.tapA.INSTRUCTION[3:0] 0b0001
+   iWrite cB.tapA.INSTRUCTION[3:0] 0b0100
+   iRead  cB.tapA.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite cA.tapA.BOUNDARY 0b0
+   iWrite cB.a.value[3:0] 0b1010
+   iApply
+
+
+}

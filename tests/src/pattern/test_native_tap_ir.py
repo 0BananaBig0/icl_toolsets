@@ -35,6 +35,38 @@ class NativeTapIr(unittest.TestCase):
         self.assertIn('iRead tap.INSTRUCTION 0b1111', result)
         self.assertIn('iWrite tap.INSTRUCTION 0b0010', result)
 
+    def test_held_instruction_excludes_every_serial_opcode(self):
+        fixtures = ir.FIXTURE.parent
+        model = fixtures / 'resources/slices.icl'
+        bsdl = fixtures / 'access_link/simple.bsdl'
+        self.inputs = ['--icl', str(model), '--bsdl', 'AccessProbe', str(bsdl)]
+        source = self.root / 'held.pdl'
+
+        def program(bits):
+            source.write_text('iPDLLevel 1\niProcsForModule SliceTop\niReset\n'
+                              f'iTake tap.INSTRUCTION{bits}\niWrite tap.INSTRUCTION 15\niApply\n'
+                              'iWrite core.target 5\niApply\n')
+
+        # The two instruction names are alternate routes to the same instrument.
+        program('[2]')
+        output = self.run_tool(source, extra=('--debug',))
+        self.assertIn('iWrite tap.INSTRUCTION 0b0100', output)
+        flat = ['--icl', 'debug/SliceTop.icl']
+        self.assertEqual(output, self.run_tool(source, 'flat.pdl', inputs=flat))
+        for inputs, bits, mask in ((self.inputs, '', '1111'), (flat, '[3]', '1xxx')):
+            program(bits)
+            error = self.run_tool(source, inputs=inputs, ok=False)
+            self.assertIn(f'reserved tap.INSTRUCTION = {mask} excludes every serial route to core.target',
+                          error)
+            self.assertEqual((self.root / 'result.pdl').read_text(), output)
+
+        # A wildcard alternate opcode also remains eligible for a partial take.
+        alternatives = self.root / 'alternatives.bsdl'
+        alternatives.write_text(bsdl.read_text().replace('IJTAG_OFF (0100)', 'IJTAG_OFF (0100, 1X01)'))
+        program('[3]')
+        result = self.run_tool(source, inputs=[*self.inputs[:-1], str(alternatives)])
+        self.assertRegex(result, r'iWrite tap.INSTRUCTION 0b1[01]01')
+
     def test_unknown_instruction_recovers_without_extra_comparisons(self):
         result = self.replay('iReset; '
             'iScan -ir jtag 4 -si 0bx011 -so 0bxx01; iApply; '

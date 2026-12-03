@@ -57,8 +57,14 @@ size_t Offset(const NetlistNode& node, int64_t index) {
 // chain length. Each node/mode is evaluated once per event snapshot.
 class SignalEvaluator {
  public:
-  explicit SignalEvaluator(const NetworkState& state)
-      : state_(state), netlist_(state.netlist_), one_hot_(netlist_) {}
+  explicit SignalEvaluator(const NetworkState& state,
+                           const std::map<size_t, char>& sampled_pins = {})
+      : state_(state), netlist_(state.netlist_), one_hot_(netlist_) {
+    for (const auto& [id, value] : sampled_pins) {
+      cache_.emplace(Key{id, false}, std::string(1, value));
+      cache_.emplace(Key{id, true}, std::string(1, value));
+    }
+  }
   char Read(const BitReference& bit, bool scan = false) {
     char result = 'x';
     if (bit.node == kMissing) {
@@ -365,11 +371,13 @@ void NetworkState::Assume(size_t id, const std::string& value) {
     Drive(id, value);
   }
 }
-std::string NetworkState::Value(size_t node, bool scan) const {
-  return SignalEvaluator(*this).Value(node, scan);
+std::string NetworkState::Value(
+    size_t node, bool scan, const std::map<size_t, char>& sampled_pins) const {
+  return SignalEvaluator(*this, sampled_pins).Value(node, scan);
 }
-char NetworkState::Read(const BitReference& bit, bool scan) const {
-  return SignalEvaluator(*this).Read(bit, scan);
+char NetworkState::Read(const BitReference& bit, bool scan,
+                        const std::map<size_t, char>& sampled_pins) const {
+  return SignalEvaluator(*this, sampled_pins).Read(bit, scan);
 }
 std::string NetworkState::ReadBits(const std::vector<BitReference>& bits,
                                    bool scan) const {
@@ -484,7 +492,8 @@ void NetworkState::UpdateDataRegisters(char event, const Check& check) {
   Reset();
 }
 void NetworkState::Clock(const std::map<size_t, ScanControl>& controls,
-                         bool rising, const Check& check, bool only_listed) {
+                         bool rising, const Check& check, bool only_listed,
+                         const std::map<size_t, char>& sampled_pins) {
   char data_update = '0';
   if (has_data_registers_) {
     for (const auto& [id, control] : controls) {
@@ -494,12 +503,12 @@ void NetworkState::Clock(const std::map<size_t, ScanControl>& controls,
     }
   }
   if (data_update == '0') {
-    ClockRegisters(controls, rising, only_listed);
+    ClockRegisters(controls, rising, only_listed, sampled_pins);
     return;
   }
   DataRegisters();
   NetworkState next(*this);
-  next.ClockRegisters(controls, rising, only_listed);
+  next.ClockRegisters(controls, rising, only_listed, sampled_pins);
   next.UpdateDataRegisters(data_update, check);
   Restore(next);
 }
@@ -528,8 +537,9 @@ void NetworkState::ShiftComplete(
   for (const auto& [id, bits] : loads) SetRegister(id, bits, Value(id));
 }
 void NetworkState::ClockRegisters(const std::map<size_t, ScanControl>& controls,
-                                  bool rising, bool only_listed) {
-  SignalEvaluator values(*this);
+                                  bool rising, bool only_listed,
+                                  const std::map<size_t, char>& sampled_pins) {
+  SignalEvaluator values(*this, sampled_pins);
   std::map<size_t, std::string> next_shift, next_update;
   ControlEvents events;
   std::set<size_t> updated;

@@ -1,0 +1,6 @@
+iPDLLevel 1
+iReset
+iWrite cA.a.value 5
+iApply
+iWrite cB.a.value 10
+iApply

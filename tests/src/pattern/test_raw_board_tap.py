@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Raw IR/DR scans address individual tester interfaces on a two-chip board."""
+"""Two-chip TAP scheduling on independent and cascaded serial paths."""
 import unittest
 
 import test_tap_pdl_replay as tap
@@ -27,6 +27,151 @@ class RawBoardTap(unittest.TestCase):
         path = self.root / 'source.pdl'
         path.write_text('iPDLLevel 1\niProcsForModule Board\niReset\n' + body)
         return path
+
+    def midpoint_replay(self, source, mode=(), procedure=None):
+        pdl = ['--pdl', procedure] if procedure else []
+        text = self.run_tool(source, inputs=self.inputs + pdl, extra=('--debug', *mode))
+        flat = ['--icl', 'debug/Board.icl']
+        self.assertEqual(text, self.run_tool(source, 'flat.pdl', inputs=flat + pdl, extra=mode))
+        generated = self.root / 'result.pdl'
+        self.assertEqual(text, self.run_tool(generated, 'again.pdl', extra=mode))
+        self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl', inputs=flat, extra=mode))
+        return text
+
+    def test_midpoint_instrument_writes(self):
+        self.board('board_midpoint')
+        source = FIXTURE / 'board_midpoint/source.pdl'
+        text = self.midpoint_replay(source)
+        first = text.index('iWrite cA.a.value 0b0101')
+        last = text.index('iWrite cB.a.value 0b1010')
+        self.assertLess(first, last)
+        self.assertIn('iApply\n', text[first:last])
+        downstream = next(frame for frame in text.split('iApply\n')
+                          if 'iWrite cB.a.value 0b1010' in frame)
+        self.assertRegex(downstream, r'(?m)^iWrite cA\..+ 0b[01]+$')
+
+    def test_midpoint_tessent_instruction_and_data_frames(self):
+        self.board('board_midpoint')
+        oracle = FIXTURE / 'board_midpoint/result.pdl'
+        call = self.root / 'call.pdl'
+        call.write_text('iPDLLevel 1\niProcsForModule Board\niCall test\n')
+        text = self.midpoint_replay(call, procedure=oracle)
+
+        # Tessent uses SAMPLE (one boundary bit in A) while accessing B.
+        # Normalize only PDL whitespace, full-width slice spelling and order
+        # within an apply. The four physical frame boundaries are significant.
+        def frames(program):
+            result, frame = [], set()
+            for line in program.splitlines():
+                tokens = line.split()
+                if tokens[:1] in (['iRead'], ['iWrite']):
+                    operation, name, bits = tokens
+                    frame.add((operation, name.split('[')[0], bits))
+                elif tokens == ['iApply']:
+                    result.append(frame)
+                    frame = set()
+            return result
+
+        expected = frames(oracle.read_text())
+        actual = frames(text)
+        self.assertEqual(len(expected), 4)
+        self.assertEqual(len(actual), len(expected))
+        for got, wanted in zip(actual, expected):
+            self.assertTrue(wanted <= got, (wanted, got))
+            for op, name, value in got - wanted:
+                self.assertEqual((op, name.rsplit('.', 1)[-1], value),
+                                 ('iRead', 'INSTRUCTION', '0b0001'))
+
+    def test_midpoint_raw_serial_order_and_capture(self):
+        self.board('board_midpoint')
+        # In the complete DINA-to-DOUTB path, A supplies the most significant
+        # bits of each PDL word. Reversing IDCODE and BYPASS in the two IRs
+        # moves the known zero BYPASS capture between the two ends of the DR.
+        idcode = 0x10000003
+        scans = f"""iScan -ir IFB 8 -si 0xf2 -so 0x11; iApply
+iScan IFB 33 -si 0 -so {idcode}; iApply
+iNote [iGetReadData IFB -bin]
+iScan -ir IFB 8 -si 0x2f -so 0x11; iApply
+iScan IFB 33 -si 0 -so {idcode << 1}; iApply
+iNote [iGetReadData IFB -bin]
+"""
+        text = self.midpoint_replay(self.source(scans), ('--physical_pdl', '--model_readback'))
+        self.assertEqual([line for line in text.splitlines() if line.startswith('iNote 0b')],
+                         [f'iNote 0b{idcode:033b}', f'iNote 0b{idcode << 1:033b}'])
+
+        setup = 'iScan -ir IFB 8 -si 0xf2 -so 0x11; iApply\n'
+        for wrong in (idcode << 1, (1 << 32) | idcode):
+            with self.subTest(wrong=wrong):
+                source = self.source(setup + f'iScan IFB 33 -si 0 -so {wrong}; iApply\n')
+                err = self.run_tool(source, extra=('--physical_pdl',), ok=False)
+                self.assertIn('expected', err)
+                self.assertIn('observed', err)
+
+    def test_midpoint_downstream_write_preserves_upstream_instrument(self):
+        self.board('board_midpoint')
+        # The original instrument has no CaptureSource. Use explicit
+        # self-capture here to observe the retained state of both devices.
+        for lane in 'AB':
+            original = FIXTURE / ('single' + lane) / 'complete.icl'
+            source = original.read_text()
+            reg = 'ScanRegister value[3:0] {'
+            self.assertEqual(source.count(reg), 1)
+            feedback = self.root / ('feedback' + lane + '.icl')
+            feedback.write_text(source.replace(reg, reg + ' CaptureSource value;'))
+            self.inputs[self.inputs.index(original)] = feedback
+        program = self.source('''iWrite cA.a.value 5; iApply
+iWrite cB.a.value 10; iApply
+iRead cA.a.value 5; iApply
+iNote [iGetReadData cA.a.value -bin]
+iRead cB.a.value 10; iApply
+iNote [iGetReadData cB.a.value -bin]
+''')
+        output = self.midpoint_replay(program, ('--model_readback',))
+        self.assertEqual([line for line in output.splitlines() if line.startswith('iNote 0b')],
+                         ['iNote 0b0101', 'iNote 0b1010'])
+
+    def test_midpoint_partial_read_keeps_the_requested_logical_comparison(self):
+        self.board('board_midpoint')
+        program = self.source('iWrite cB.a.value 10; iApply\niRead cB.a.value[1] 1; iApply\n')
+        output = self.midpoint_replay(program)
+        reads = [line.split()[1:] for line in output.splitlines()
+                 if line.startswith('iRead ') and 'cB.a.value' in line]
+        self.assertEqual(reads, [['{cB.a.value[1]}', '0b1']])
+        strict = self.run_tool(self.root / 'result.pdl', 'strict.pdl', extra=('--physical_pdl',),
+                               ok=False)
+        self.assertIn('expected 1, observed x', strict)
+
+    def test_midpoint_scan_cannot_ignore_taken_storage_on_the_same_clock(self):
+        self.board('board_midpoint')
+        original = FIXTURE / 'singleA/complete.icl'
+        source = original.read_text()
+        receiver = '   Instance a Of TapCell {'
+        self.assertEqual(source.count(receiver), 1)
+        extra = self.root / 'extra.icl'
+        extra.write_text(source.replace(receiver, """   Instance extra Of TapCell {
+      InputPort reset = TRSTA;
+      InputPort clock = TCKA;
+      InputPort si = TDIA;
+      InputPort select = 1'b1;
+      InputPort capture = 1'b0;
+      InputPort shift = 1'b1;
+      InputPort update = 1'b1;
+   }
+""" + receiver))
+        self.inputs[self.inputs.index(original)] = extra
+        program = self.source('iTake cA.extra.value\niScan -ir IFB 8 -si 0xf2 -so 0x11; iApply\n')
+        error = self.run_tool(program, extra=('--physical_pdl',), ok=False)
+        self.assertIn('cA.extra.value', error)
+
+        # The same unused return and clock are legal when all of this
+        # receiver's storage events are disabled at the source.
+        active = extra.read_text()
+        for control in ('shift', 'update'):
+            active = active.replace(f"InputPort {control} = 1'b1;",
+                                    f"InputPort {control} = 1'b0;")
+        extra.write_text(active)
+        output = self.run_tool(program, extra=('--physical_pdl',))
+        self.assertIn('iScan -ir IFB 8 -si 0b11110010 -so 0b00010001', output)
 
     def test_tessent_two_chip_raw_procedure(self):
         oracle = FIXTURE / 'board_shared/raw.pdl'

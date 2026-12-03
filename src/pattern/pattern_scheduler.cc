@@ -162,6 +162,14 @@ class ScanScheduler::Impl {
       tap_ = &netlist.taps.begin()->second;
       for (const auto& [name, tap] : netlist.taps) {
         instruction_registers_.emplace(tap.instruction_register, &tap);
+        if (tap.serial_predecessor) {
+          if (cascade_tail_ || netlist.taps.size() != 2 ||
+              !netlist.taps.count(*tap.serial_predecessor) ||
+              *tap.serial_predecessor == name) {
+            throw std::runtime_error("unsupported cascaded TAP topology");
+          }
+          cascade_tail_ = &name;
+        }
         for (const auto& [role, id] : tap.pins) tap_pins_.insert(id);
         for (const auto& [reg, id] : tap.data_registers) {
           tap_data_registers_.insert(id);
@@ -277,7 +285,8 @@ class ScanScheduler::Impl {
     for (size_t id = 0; id < netlist.nodes.size(); ++id) {
       const auto& node = netlist.nodes[id];
       if (tap_ && node.scope == 0 && node.kind == "TCKPort" &&
-          !node.inputs.count("Source")) {
+          !node.inputs.count("Source") &&
+          (!cascade_tail_ || tap_pins_.count(id))) {
         tap_clocks_.insert(id);
       }
       if (node.model == ModelKind::kRegister || node.kind == "DataInPort" ||
@@ -821,10 +830,16 @@ class ScanScheduler::Impl {
       const std::map<Key, Key>& inputs,
       std::map<size_t, size_t>* registers = nullptr) const {
     std::vector<size_t> owner(graph_.size(), kMissing);
+    size_t midpoint_ingress = kMissing;
+    if (cascade_tail_) {
+      const auto port = netlist_.taps.at(*cascade_tail_).scan_input;
+      midpoint_ingress = ids_.at({port, netlist_.nodes[port].left});
+    }
     for (size_t root : roots_) owner[root] = root;
     for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
       const size_t id = *it;
-      if (owner[id] == kMissing) continue;
+      // The downstream lane joins the already validated upstream device here.
+      if (owner[id] == kMissing || id == midpoint_ingress) continue;
       const auto& vertex = graph_[id];
       if (vertex.input) {
         const auto& output = graph_[owner[id]].bit;
@@ -2218,6 +2233,45 @@ class ScanScheduler::Impl {
     }
     return result;
   }
+  ConcretePath DeviceScanPath(const NetworkState& state,
+                              const TapRuntimeModel& tap, bool instruction) {
+    auto snapshot = state;
+    snapshot.SetTapOutput(tap.ir_select, instruction ? '1' : '0');
+    const auto port = [&](size_t id) {
+      return ids_.at({id, netlist_.nodes[id].left});
+    };
+    auto path = TraceSerialPath(snapshot, port(tap.scan_output), true,
+                                port(tap.scan_input));
+    if (path.input.node != tap.scan_input || path.registers.empty())
+      throw std::runtime_error("incomplete serial path through cascaded TAP");
+    std::set<size_t> seen;
+    for (const auto& [id, inverted] : path.registers) {
+      const auto owner = register_taps_.find(id);
+      if (owner == register_taps_.end() ||
+          owner->second != tap.instruction_register ||
+          !seen.insert(id).second ||
+          instruction != (id == tap.instruction_register))
+        throw std::runtime_error(
+            "ambiguous register ownership in cascaded TAP path");
+    }
+    return path;
+  }
+
+  ConcretePath CascadePath(const std::string& name, bool instruction) {
+    const auto& tap = netlist_.taps.at(name);
+    auto path = DeviceScanPath(state_, tap, instruction);
+    if (tap.serial_predecessor) {
+      const auto& upstream = netlist_.taps.at(*tap.serial_predecessor);
+      const auto prefix = DeviceScanPath(state_, upstream, instruction);
+      for (const auto& [id, inverted] : prefix.registers)
+        path.registers.emplace_back(id, inverted != path.inverted);
+      path.width += prefix.width;
+      path.inverted = path.inverted != prefix.inverted;
+    }
+    const size_t input = tap.pins.at("tap_scan_in");
+    path.input = {input, netlist_.nodes[input].left};
+    return path;
+  }
   ConcretePath RawTapPath(bool instruction = false, bool preserve_cause = false,
                           const std::string* lane = nullptr) {
     const auto& name = lane ? *lane : netlist_.taps.begin()->first;
@@ -2225,6 +2279,7 @@ class ScanScheduler::Impl {
     if (!tap_ready_) {
       throw std::runtime_error("TAP raw data scan requires iReset first");
     }
+    if (cascade_tail_) return CascadePath(name, instruction);
     const auto fail = [] {
       throw std::runtime_error(
           "raw TAP data requires a known complete register route");
@@ -2284,10 +2339,10 @@ class ScanScheduler::Impl {
     auto normalized = pattern::NormalizeScan(context_, data.arguments[0], data);
     if (!defer_length) {
       const auto width =
-          instruction
+          instruction && !cascade_tail_
               ? netlist_.nodes[netlist_.taps.at(lane).instruction_register]
                     .Width()
-              : RawTapPath(false, false, &lane).width;
+              : RawTapPath(instruction, false, &lane).width;
       if (normalized.arguments[1] != std::to_string(width)) {
         throw std::runtime_error(
             "raw TAP scan length differs from bound register length");
@@ -2342,7 +2397,9 @@ class ScanScheduler::Impl {
     request.lane = RawTapClient(request.operation.arguments[offset]);
     const auto& tap = netlist_.taps.at(request.lane);
     ConcretePath path;
-    if (instruction) {
+    if (cascade_tail_) {
+      path = RawTapPath(instruction, false, &request.lane);
+    } else if (instruction) {
       path.registers = {{tap.instruction_register, false}};
       path.width = netlist_.nodes[tap.instruction_register].Width();
     } else {
@@ -2360,7 +2417,7 @@ class ScanScheduler::Impl {
     size_t begin = path.width;
     for (const auto& [id, suffix] : path.registers) {
       if (tap_data_registers_.count(id)) {
-        if (path.registers.size() != 1) {
+        if (!cascade_tail_ && path.registers.size() != 1) {
           throw std::runtime_error(
               "mixed builtin raw TAP paths are unsupported");
         }
@@ -4422,7 +4479,8 @@ class ScanScheduler::Impl {
       std::optional<size_t> permitted_tap_data = std::nullopt,
       const Observation& observe = {}, const std::string* lane = nullptr,
       bool internal = false) {
-    const bool exact = physical || permitted_tap_data.has_value();
+    const bool cascade = lane && cascade_tail_;
+    const bool exact = physical || permitted_tap_data.has_value() || cascade;
     // An isolated IR/BYPASS scan traverses one known register and at most
     // six TAP navigation cycles, irrespective of the inactive chain lengths.
     const auto cycles =
@@ -4438,16 +4496,29 @@ class ScanScheduler::Impl {
     std::vector<BitReference> observed_bits;
     std::string observed_values;
     try {
-      const auto only_ir = [&](const auto& entry) {
-        return entry.first == tap.instruction_register;
+      const auto ir = [&](size_t id) {
+        return id == tap.instruction_register ||
+               (tap.serial_predecessor &&
+                id == netlist_.taps.at(*tap.serial_predecessor)
+                          .instruction_register);
       };
+      const auto only_ir = [&](const auto& entry) { return ir(entry.first); };
       const bool instruction =
-          required == std::set<size_t>{tap.instruction_register} &&
+          std::all_of(required.begin(), required.end(), ir) &&
           std::all_of(goals.begin(), goals.end(), only_ir) &&
           std::all_of(expected.begin(), expected.end(), only_ir);
       const auto path = RawTapPath(instruction, physical, lane);
-      if (!internal &&
-          !NativeTapControls(path, !instruction, lane ? &tap : nullptr)) {
+      if (tap.serial_predecessor) {
+        for (const auto& member : {*tap.serial_predecessor, name}) {
+          const auto& device = netlist_.taps.at(member);
+          const auto local = DeviceScanPath(state_, device, instruction);
+          if (!NativeTapControls({}, false, &device) ||
+              (!instruction && !NativeTapControls(local, true, &device)))
+            throw std::runtime_error(
+                "cascaded TAP controls do not match the selected path");
+        }
+      } else if (!internal && !NativeTapControls(path, !instruction,
+                                                 lane ? &tap : nullptr)) {
         if (physical) {
           throw std::runtime_error(
               "physical TAP controls do not match direct scan phases");
@@ -4466,7 +4537,7 @@ class ScanScheduler::Impl {
       step.output = endpoint(tap.pins.at("tap_scan_out"));
       step.together = together && !goals.empty();
       for (const auto& [id, suffix] : path.registers) {
-        if (tap_data_registers_.count(id) &&
+        if (!cascade_tail_ && tap_data_registers_.count(id) &&
             permitted_tap_data != std::optional<size_t>{id}) {
           if (physical) {
             throw std::runtime_error(
@@ -4476,7 +4547,21 @@ class ScanScheduler::Impl {
         }
         const auto& name = netlist_.nodes[id].name;
         const auto goal = goals.find(id);
-        const auto bits = goal == goals.end() ? WriteFill(id) : goal->second;
+        auto bits = goal != goals.end() ? goal->second
+                    : cascade           ? state_.Value(id)
+                                        : WriteFill(id);
+        if (goal == goals.end() && CascadeBoundary(id)) {
+          // SAMPLE shifts through A without driving its pins. Tessent pads
+          // unspecified boundary loads with zero in this transit frame.
+          const auto ir = register_taps_.at(id);
+          const auto& opcodes = instruction_registers_.at(ir)->bsdl.opcodes;
+          const auto codes = opcodes.find("SAMPLE");
+          const auto code = state_.Value(ir);
+          if (codes != opcodes.end() &&
+              std::find(codes->second.begin(), codes->second.end(), code) !=
+                  codes->second.end())
+            std::replace(bits.begin(), bits.end(), 'x', '0');
+        }
         if (bits.find_first_not_of("01") != std::string::npos) {
           if (physical) {
             throw std::runtime_error(
@@ -4532,7 +4617,7 @@ class ScanScheduler::Impl {
       if (observe) returned.reserve(step.serial.size());
       const auto sample = [&](size_t tick, const NetworkState&) {
         const char expected_bit = step.serial_expected[tick];
-        if (!observe && expected_bit == 'x') return;
+        if (!observe && (expected_bit == 'x' || (cascade && !physical))) return;
         const char observed = run->ReadTdo(name);
         if (observe) {
           returned += observed;
@@ -4549,9 +4634,9 @@ class ScanScheduler::Impl {
       const std::vector<std::pair<BitReference, ScanLane>> lanes = {
           {path.input,
            {step.input, step.output, step.serial, step.serial_expected}}};
-      const auto [writable, reset_held] =
-          ReplayTapStep(step, lanes, controls, run.get(), check, sample,
-                        lane ? &tap : nullptr, internal);
+      const auto [writable, reset_held] = ReplayTapStep(
+          step, lanes, controls, run.get(), check, sample,
+          lane && !tap.serial_predecessor ? &tap : nullptr, internal);
       const auto history = run->TakeControlEvents();
       const auto resets = run->TakeResetEvents();
       if (!exact && !resets.empty()) return std::nullopt;
@@ -4600,7 +4685,7 @@ class ScanScheduler::Impl {
       fill_ = std::move(fill);
       result.push_back(std::move(step));
     } catch (const std::runtime_error&) {
-      if (physical) throw;
+      if (physical || cascade) throw;
       return std::nullopt;
     }
     if (!observed_bits.empty()) observe(observed_bits, observed_values);
@@ -6389,11 +6474,11 @@ class ScanScheduler::Impl {
     }
   }
   ConcretePath TraceSerialPath(const NetworkState& snapshot, size_t root,
-                               bool check_enables) {
+                               bool check_enables, size_t stop = kMissing) {
     std::vector<std::pair<size_t, bool>> registers;
     bool inverted = false;
     size_t vertex = root;
-    while (!graph_[vertex].input) {
+    while (vertex != stop && !graph_[vertex].input) {
       const auto& current = graph_[vertex];
       if (current.bit.node == kMissing) {
         throw std::runtime_error("solver chose disconnected serial input");
@@ -7539,6 +7624,66 @@ class ScanScheduler::Impl {
     }
   }
 
+  void CheckHeldTapInstruction(
+      size_t target, const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired) const {
+    if (netlist_.taps.size() != 1 || roots_.size() != 1 || opaque_model_ ||
+        graph_[roots_.front()].bit.node != tap_->pins.at("tap_scan_out"))
+      return;
+    const size_t ir = tap_->instruction_register;
+    const auto held = preserved.find(ir);
+    const auto owner = register_taps_.find(target);
+    if (held == preserved.end() || held->second != desired.at(ir) ||
+        held->second.find_first_of("01") == std::string::npos ||
+        Masked(state_.Value(ir), held->second) != held->second ||
+        target == ir || tap_data_registers_.count(target) ||
+        owner == register_taps_.end() || owner->second != ir)
+      return;
+
+    // Compare only literal opcode bits selected directly by the held IR.
+    // Leave every other select (including SIBs) unconstrained. An absent
+    // path in this overapproximation is impossible for any setup sequence.
+    const auto permits = [&](const NetlistNode& mux, const Edge& edge) {
+      if (mux.kind != "ScanMux") return true;
+      const auto& selectors = mux.inputs.at("SelectedBy");
+      const auto& codes = mux.choices.at(edge.choice).codes;
+      return std::any_of(codes.begin(), codes.end(), [&](const Constant& code) {
+        for (size_t i = 0; i < selectors.size(); ++i) {
+          const auto& bit = selectors[i];
+          if (bit.node != ir || code.data[i] == 'x') continue;
+          const char locked =
+              held->second.at(Offset(netlist_.nodes[ir], bit.index));
+          if (locked == 'x') continue;
+          const bool required_one = (code.data[i] == '1') != bit.inverted;
+          if (required_one != (locked == '1')) return false;
+        }
+        return true;
+      });
+    };
+    std::vector<bool> unrestricted(graph_.size()), permitted(graph_.size());
+    for (const size_t id : order_) {
+      const auto& vertex = graph_[id];
+      if (vertex.bit.node == target) {
+        unrestricted[id] = permitted[id] = true;
+      } else {
+        for (const auto& edge : vertex.edges) {
+          if (!unrestricted[edge.next]) continue;
+          unrestricted[id] = true;
+          if (permitted[edge.next] &&
+              permits(netlist_.nodes[vertex.bit.node], edge)) {
+            permitted[id] = true;
+            break;
+          }
+        }
+      }
+    }
+    const auto root = roots_.front();
+    if (unrestricted[root] && !permitted[root])
+      throw std::runtime_error(
+          "reserved " + netlist_.nodes[ir].name + " = " + held->second +
+          " excludes every serial route to " + netlist_.nodes[target].name);
+  }
+
   void UpdatePortFill(const NetworkState& replay,
                       const std::map<size_t, std::string>& goals,
                       const std::set<size_t>& ports,
@@ -7576,6 +7721,161 @@ class ScanScheduler::Impl {
                              SymbolicValue::Literal(context_, fill_.at(id)));
     }
     return {std::move(state), std::move(fills)};
+  }
+  bool CascadeBoundary(size_t id) const {
+    if (!cascade_tail_) return false;
+    const auto& tail = netlist_.taps.at(*cascade_tail_);
+    const auto& storage =
+        netlist_.taps.at(*tail.serial_predecessor).data_registers;
+    const auto boundary = storage.find("BOUNDARY");
+    return boundary != storage.end() && boundary->second == id;
+  }
+
+  // Select a BSDL instruction whose local DR route reaches every requested
+  // register. For transit through the midpoint, SAMPLE leaves chip IO passive.
+  std::string CascadeOpcode(const TapRuntimeModel& tap,
+                            const std::set<size_t>& needed,
+                            const std::map<size_t, std::string>& preserved) {
+    const size_t ir = tap.instruction_register;
+    std::vector<std::string> candidates;
+    const auto sample = tap.bsdl.opcodes.find("SAMPLE");
+    if (needed.empty() && sample != tap.bsdl.opcodes.end())
+      candidates = sample->second;
+    candidates.push_back(state_.Value(ir));
+    for (const auto& [name, output] : tap.scan_returns) {
+      const auto& codes = tap.bsdl.opcodes.at(name);
+      candidates.insert(candidates.end(), codes.begin(), codes.end());
+    }
+    // Direct register PDL from Tessent can explicitly request the boundary
+    // cell.
+    if (sample != tap.bsdl.opcodes.end())
+      candidates.insert(candidates.end(), sample->second.begin(),
+                        sample->second.end());
+    std::set<std::string> tried;
+    for (const auto& code : candidates) {
+      if (code.find_first_not_of("01") != std::string::npos ||
+          !tried.insert(code).second)
+        continue;
+      if (tried.size() > 1048576 / netlist_.nodes.size())
+        throw std::runtime_error(
+            "cascaded TAP instruction search exceeds work limit");
+      const auto lock = preserved.find(ir);
+      if (lock != preserved.end() && Masked(code, lock->second) != lock->second)
+        continue;
+      NetworkState preview(state_);
+      preview.SetRegister(ir, preview.Value(ir, true), code);
+      try {
+        const auto route = DeviceScanPath(preview, tap, false);
+        std::set<size_t> active;
+        for (const auto& [id, inverted] : route.registers) {
+          if (tap_data_registers_.count(id) && !CascadeBoundary(id)) break;
+          active.insert(id);
+        }
+        if (active.size() == route.registers.size() &&
+            std::includes(active.begin(), active.end(), needed.begin(),
+                          needed.end()))
+          return code;
+      } catch (const std::runtime_error&) {
+        // Other declared instructions may select a complete path.
+      }
+    }
+    throw std::runtime_error("no accessible cascaded TAP instruction for " +
+                             netlist_.nodes[ir].name);
+  }
+
+  std::vector<ScanStep> SolveCascade(
+      const std::map<size_t, std::string>& goals,
+      const std::map<size_t, std::string>& expected,
+      const std::set<size_t>& required, bool together,
+      const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired, bool physical,
+      const Observation& observe) {
+    const auto& tail = netlist_.taps.at(*cascade_tail_);
+    const auto& head_name = *tail.serial_predecessor;
+    const auto& head = netlist_.taps.at(head_name);
+    std::map<size_t, std::set<size_t>> by_owner;
+    for (size_t id : required) {
+      const auto owner = register_taps_.find(id);
+      if (owner == register_taps_.end())
+        throw std::runtime_error("register has no cascaded TAP owner: " +
+                                 netlist_.nodes[id].name);
+      by_owner[owner->second].insert(id);
+    }
+    const bool both = by_owner.count(tail.instruction_register);
+    const auto& lane = both ? *cascade_tail_ : head_name;
+    const bool instruction = required.count(head.instruction_register) ||
+                             required.count(tail.instruction_register);
+    Impl trial(*this);
+    std::vector<ScanStep> steps;
+    const auto scan = [&](const auto& loads, const auto& reads,
+                          const auto& wanted, const std::string& endpoint,
+                          bool grouped, const Observation& observation,
+                          bool strict) {
+      auto result =
+          trial.TryNativeTapScan(loads, reads, wanted, grouped, preserved,
+                                 desired, strict, {}, observation, &endpoint);
+      if (!result)
+        throw std::runtime_error(
+            "cascaded TAP access requires an exact serial route");
+      for (const auto& [name, bits] : result->front().writes) {
+        const size_t id = netlist_.node_ids.at(name);
+        if (trial.state_.Value(id) != bits)
+          throw std::runtime_error("cascaded TAP update differs for " + name);
+      }
+      steps.push_back(std::move(result->front()));
+    };
+    if (!physical && !instruction) {
+      std::map<size_t, std::string> codes, captures;
+      std::set<size_t> changed;
+      for (const auto* device : {&head, &tail}) {
+        if (device == &tail && !both) break;
+        const size_t ir = device->instruction_register;
+        codes[ir] = CascadeOpcode(*device, by_owner[ir], preserved);
+        captures[ir] = device->bsdl.capture;
+        if (codes[ir] != state_.Value(ir)) changed.insert(ir);
+      }
+      if (!changed.empty()) {
+        const bool update_both = changed.count(tail.instruction_register);
+        if (!update_both) {
+          codes.erase(tail.instruction_register);
+          captures.erase(tail.instruction_register);
+        }
+        scan(codes, captures, changed, update_both ? lane : head_name, false,
+             {}, true);
+      }
+    }
+    // Raw iScan handles arbitrary built-in DRs separately. Every register
+    // emitted as an iWrite here must be addressable on the next PDL replay.
+    for (const auto& [id, inverted] :
+         trial.CascadePath(lane, instruction).registers)
+      if (tap_data_registers_.count(id) && !CascadeBoundary(id))
+        throw std::runtime_error(
+            "cascaded register access selects synthetic TAP data storage");
+    std::vector<BitReference> captured;
+    std::string values;
+    const Observation sample =
+        observe ? Observation{[&](const auto& bits, const auto& data) {
+          captured = bits;
+          values = data;
+        }}
+                : Observation{};
+    scan(goals, expected, required, lane, together, sample, physical);
+    if (both) {
+      for (size_t id :
+           execution_->RegisterOwners().at(head.instruction_register)) {
+        if (!goals.count(id) && !tap_data_registers_.count(id) &&
+            id != head.instruction_register &&
+            state_.Value(id) != trial.state_.Value(id))
+          throw std::runtime_error(
+              "cascaded TAP access changed upstream register " +
+              netlist_.nodes[id].name);
+      }
+    }
+    state_.Restore(trial.state_);
+    execution_ = std::move(trial.execution_);
+    fill_ = std::move(trial.fill_);
+    if (!captured.empty()) observe(captured, values);
+    return steps;
   }
   std::vector<ScanStep> Solve(
       const std::vector<Operation>& operations, bool together,
@@ -7754,7 +8054,7 @@ class ScanScheduler::Impl {
               "write target requires a register or data port; reads require "
               "observable storage or outputs");
         }
-        if (tap_data_registers_.count(ref.node) &&
+        if (tap_data_registers_.count(ref.node) && !CascadeBoundary(ref.node) &&
             permitted_tap_data != std::optional<size_t>{ref.node}) {
           throw std::runtime_error(
               "synthetic TAP data registers are not PDL targets");
@@ -8007,6 +8307,27 @@ class ScanScheduler::Impl {
     CheckScanConnectivity(required);
     const auto desired_preserved =
         DesiredPreserved(preserved, end_goals, explicit_writes, operations);
+    if (tap_ && preserved.count(tap_->instruction_register) && !mixed &&
+        required.size() == 1 && !goals.count(tap_->instruction_register)) {
+      const size_t target = *required.begin();
+      if (explicit_goals.count(target) || expected.count(target))
+        CheckHeldTapInstruction(target, preserved, desired_preserved);
+    }
+    if (cascade_tail_) {
+      if (required.empty() || mixed || !data_plan.order.empty() ||
+          !data_reads.empty() || !end_states_.empty() || !fixed_loads.empty())
+        throw std::runtime_error(
+            "cascaded TAP access requires scan-only register operations");
+      auto steps = SolveCascade(goals, expected, required, together, preserved,
+                                desired_preserved, physical, observe);
+      if (scoped_reads) {
+        auto& reads = steps.back().expected;
+        reads.clear();
+        for (const auto& [id, comparison] : expected)
+          AppendReadScope(netlist_.nodes[id], comparison, read_scope, &reads);
+      }
+      return steps;
+    }
     if (independent_instructions && !physical && !event_mode && allow_greedy &&
         max_steps > 1) {
       std::vector<Operation> preparation;
@@ -9658,6 +9979,7 @@ class ScanScheduler::Impl {
   bool raw_gated_ = false;
   std::map<size_t, RawSegment> raw_segments_;
   size_t raw_profile_work_ = 0;
+  const std::string* cascade_tail_ = nullptr;
   bool parallel_chains_ = false;
   std::vector<std::vector<ConcretePath>> shared_input_paths_;
   std::set<size_t> fanout_reset_checks_;

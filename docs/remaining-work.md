@@ -34,7 +34,7 @@ The [December 3 results](#december-3-vendor-comparison-and-native-replay) update
 
 | Items | Verified result | Remaining boundary |
 |---|---|---|
-| 2, 8 | Physical replay accepts one effective binary IR or DR scan on a reset-initialized, bound root TAP per apply. Three archived Tessent programs replay with every cared comparison. In the fourth, Tessent preserves the two source PDL comparisons on an instrument register with an unspecified capture source. The native modeled value is unknown on both reads. | Overlapping return lanes and parallel opaque children remain open. On the qualified two-chip boards, native and Tessent both require separate applies for raw scans on different named TAPs. |
+| 2, 8 | Physical replay accepts one effective binary IR or DR scan on a reset-initialized, bound root TAP per apply. Three archived Tessent programs replay with every cared comparison. In the fourth, Tessent preserves the two source PDL comparisons on an instrument register with an unspecified capture source. The native modeled value is unknown on both reads. | The exposed midpoint of two cascaded Tessent TAPs now replays downstream IR and DR at their combined widths. Other overlapping returns and parallel opaque children remain open. On the qualified two-chip boards, native and Tessent both require separate applies for raw scans on different named TAPs. |
 | 3, 5 | A counted standalone TCK wait replays cascaded register-driven clocks. The leading edge samples held primary data and the trailing edge commits that sample even if the pin has since changed. | Clock/data reconvergence, multiple transitions on the same generated clock per external phase, and absolute waits that depend on an external waveform. |
 | 4, 6 | Physical modeled IR/DR reads retain their actual values and miscompare history. Tessent 2026.2 rejects the archived self-fed and mutually fed DataRegister examples during elaboration, and rejects the read-callback fixture at ICL input. | General callback and timed histories remain open. Live readback requires a transport and target capable of returning aligned TDO or pin samples. |
 | 7 | The same first and second PDL files used in the Tessent pattern-set experiment also reproduce the held, released and reset results in one native session. For the default-reset case, an explicit `iReset` is placed between input files. | Named pattern-set boundaries, setup/end procedures and wider TAP ownership remain open. |
@@ -166,10 +166,19 @@ Tessent also accepted a board where A.TDO drives both DOUTA and B.TDI.
 DINA→DOUTA accesses A alone. DINA→DOUTB shifts through A and then B. To
 write B, the STIL loads the combined IR word `0001_0100` and the combined
 data word `0_1010`, through A's one-bit BOUNDARY and B's four-bit instrument.
-Native binding rejects B.TDI because it requires a directly forwarded board
-input. Supporting that board requires serial replay through the upstream TAP,
-including its register in the scan width. The six jobs and waveform tables
-are in `build/tessent-board-timing-20261203/`.
+Native replay now binds the midpoint on both the chip hierarchy and flat ICL.
+A downstream read samples the upstream TDO before the receiving edge. The
+pin-level regression covers aligned and staggered TCK edges, including the
+latched TDO while A.TCK is high. With IDCODE selected on one device and
+BYPASS on the other, swapping the instructions moves the one-bit BYPASS
+capture to the other end of the 33-bit word. An explicit self-capture
+control reads A back as 5 after writing B to 10. The [midpoint fixture](../tests/cases/ours/pattern_generation/tessent_hierarchical_tap/board_midpoint/)
+contains the source and Tessent export. Tessent 2026.2 accepted native
+output for the two ordinary writes, replay of its four-frame procedure and
+the asymmetric raw scans. Re-export reproduced the reference PDL bytes.
+The STIL port order, loads, unloads, timing and physical vector statements
+matched for those programs. Waveforms and reverse-run receipts are in
+`build/tessent-board-timing-20261203/midpoint-native-comparison/`.
 
 **TAP ownership.** Tessent 2026.2 and native PDL gave the same access
 outcome in seven tests that reserved the TAP instruction itself. A persistent
@@ -178,7 +187,10 @@ pattern-set boundary and across setup/end calls. Explicit release, ordinary
 procedure exit, or a reset allowed the access in the corresponding controls.
 The port-only RTL emitted a TDO mismatch during setup, so the setup/end
 result establishes procedure expansion and ownership. Tessent identified
-the held IR bits. Native reached its solver limit on the blocked cases.
+the held IR bits. Native now reports the reserved IR, its held bit mask and
+the unreachable register when those bits exclude every instruction route to
+a single requested instrument register. An inconclusive route check leaves
+the ordinary scheduling search available.
 For the tested BSDL the access opcodes are `0011` and `0100`. Holding bit 2
 at one permits `0100`, while holding bit 3 at one excludes both opcodes.
 

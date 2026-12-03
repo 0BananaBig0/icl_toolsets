@@ -1,5 +1,6 @@
 // Copyright 2026 The ICL Toolsets Authors.
 // SPDX-License-Identifier: MIT
+#include <algorithm>
 #include <limits>
 #include <set>
 #include <stdexcept>
@@ -728,6 +729,14 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
   result.netlist = Elaborate(design, module.name(), definitions, ports);
   BindTessentTaps(&result.netlist, design.bsdl_taps());
   BindTessentIclTaps(&result.netlist);
+  if (result.netlist.taps.size() + links.size() > 2 &&
+      std::any_of(result.netlist.taps.begin(), result.netlist.taps.end(),
+                  [](const auto& tap) {
+                    return tap.second.serial_predecessor.has_value();
+                  })) {
+    throw std::runtime_error(
+        "serial board TAP requires two devices and one midpoint");
+  }
   for (const auto& [path, controls] : result.netlist.generated_tap_controls) {
     const auto tap = result.netlist.taps.find(path);
     if (tap == result.netlist.taps.end() || tap->second.controls != controls)

@@ -59,6 +59,8 @@ class TapExecution {
   std::string Value(const std::string& path, bool scan = false) const;
 
  private:
+  void CheckCascadeIsolation() const;
+  std::map<size_t, char> SampleSerialWire() const;
   char SerialTdo(const std::string& tap) const;
   std::vector<std::pair<size_t, char>> ClosingTdo(
       const std::map<size_t, std::string>& inputs) const;
@@ -85,6 +87,7 @@ class TapExecution {
   };
   std::map<size_t, TdoLatch> tdo_latches_;
   std::map<size_t, size_t> tdo_ports_;
+  std::optional<std::string> serial_driver_;
   std::map<size_t, std::optional<size_t>> builtin_bypass_;
   std::map<size_t, std::set<size_t>> owned_registers_;
   std::map<size_t, std::vector<InterfacePorts>> register_ports_;

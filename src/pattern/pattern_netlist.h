@@ -180,6 +180,8 @@ struct TapRuntimeModel : TapDatapathNodes {
   // State encodings in the IEEE transition-table order, from the port's
   // RefEnum.
   std::vector<std::string> state_codes;
+  // The local TDI receives this TAP's physical TDO. pins retains tester pins.
+  std::optional<std::string> serial_predecessor;
   std::map<std::string, size_t> pins;
   std::map<std::string, size_t> controls;
 };
