@@ -175,7 +175,7 @@ struct TapDatapathNodes {
 
 struct TapRuntimeModel : TapDatapathNodes {
   BsdlTap bsdl;
-  bool inserted_controller = false;
+  bool inserted_controller = false, exported_boundary_scan = false;
   std::optional<size_t> test_logic_reset, state_output, tdo_enable;
   // State encodings in the IEEE transition-table order, from the port's
   // RefEnum.
@@ -201,6 +201,8 @@ struct Netlist {
   std::map<std::string, size_t> node_ids;
   std::map<std::string, PortGroup> port_groups;
   std::map<std::string, TapRuntimeModel> taps;
+  // Bound controller names in upstream-to-downstream order for a serial board.
+  std::vector<std::string> serial_taps;
   // Restored inputs for rebinding Tessent's explicit TAP datapath on flat
   // replay.
   std::map<std::string, BsdlTap> generated_tap_bsdls;

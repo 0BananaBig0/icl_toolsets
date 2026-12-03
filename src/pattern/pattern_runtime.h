@@ -86,6 +86,9 @@ class Runtime {
   Runtime& operator=(const Runtime&) = delete;
   void Execute(const std::string& path, const std::string& text);
   // Validate the complete ordered stream, allowing queues across input files.
+  bool HasPending() const;
+  const std::string& TopPrefix() const;
+  void CheckBoundary();
   void Finish();
   const std::vector<Operation>& operations() const;
   const std::vector<std::string>& warnings() const;

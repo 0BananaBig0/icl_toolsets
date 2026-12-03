@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Common-phase TAP lanes retain shared state and canonical PDL replay."""
+import json
 import re
 import time
 import unittest
@@ -107,6 +108,48 @@ Module Instrument {{
                 self.assertEqual(bound, self.run_tool(main, 'socket-flat.pdl',
                                                       inputs=['--icl', 'debug/Socket.icl'], extra=opts))
 
+    def test_fullchip_inserted_sri_sib(self):
+        cases = helpers.ROOT / 'tests/cases'
+        manifest = json.loads((cases / 'eda_sources.json').read_text())
+        chip = next(item for item in manifest['sources'] if item['path'].endswith(
+            '/chip_top_rtl2.dft_inserted_design/chip_top.icl'))
+        modules = {item['id']: item['path'] for item in manifest['modules']}
+        self.inputs = ['--top_module', 'chip_top', '--icl',
+                       *(cases / modules[mid] for mid in chip['modules'])]
+        sib = 'chip_top_rtl1_tessent_sib_sri_inst.sib'
+        ir = 'chip_top_rtl1_tessent_tap_main_inst.instruction'
+        program = self.root / 'source.pdl'
+        program.write_text(f'iPDLLevel 1\niReset\niWrite {sib} 1\niApply\n'
+                           f'iRead {sib} 1\niApply\niNote [iGetReadData {sib} -bin]\n')
+        options = ('--model_readback',)
+        output = self.run_tool(program, extra=('--debug', *options))
+        oracle = helpers.FIXTURE.parent / 'tessent_hierarchical_tap/fullchip/sri.pdl'
+        def writes(program):
+            return [sorted(tuple(line.replace('[3:0]', '').split())
+                           for line in frame.splitlines() if line.strip().startswith('iWrite'))
+                    for frame in program.split('iApply')[:-1]]
+
+        self.assertEqual(writes(output), writes(oracle.read_text()))
+        self.assertIn(f'iRead {ir} 0b0001', output)
+        self.assertIn(f'iRead {sib} 0b1', output)
+        self.assertIn('iNote 0b1', output)
+        generated = self.root / 'result.pdl'
+        flat = ['--icl', 'debug/chip_top.icl']
+        self.assertEqual(output, self.run_tool(generated, 'replay.pdl', extra=options))
+        self.assertEqual(output, self.run_tool(program, 'flat.pdl', inputs=flat, extra=options))
+        self.assertEqual(output, self.run_tool(generated, 'flat-replay.pdl', inputs=flat, extra=options))
+
+        # Every exported compare must match the bit that actually leaves TDO.
+        call = self.root / 'call.pdl'
+        call.write_text('iPDLLevel 1\niProcsForModule chip_top\niCall test\n')
+        physical = ('--physical_pdl',)
+        self.run_tool(call, 'vendor.pdl', inputs=self.inputs + ['--pdl', oracle], extra=physical)
+        changed = self.root / 'wrong.pdl'
+        changed.write_text(oracle.read_text().replace('iRead  ' + sib + ' 0b0',
+                                                      'iRead  ' + sib + ' 0b1'))
+        error = self.run_tool(call, inputs=self.inputs + ['--pdl', changed], extra=physical, ok=False)
+        self.assertIn('TAP capture comparison differs at serial bit 0: expected 1, observed 0', error)
+
     def test_inserted_internal_scans_preserve_external_data_register(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         top = 'chip_top_rtl1_tessent_tap_main'
@@ -176,6 +219,15 @@ Module Side {{
         old_flat.write_text(metadata.replace(marker, '', 1))
         self.assertIn('external scan event', self.run_tool(
             main, inputs=['--icl', str(old_flat)], extra=opts, ok=False))
+        instrument = self.root / 'instrument.pdl'
+        instrument.write_text('iPDLLevel 1\niReset\niTake side.sentinel\n'
+                              'iWrite controller.instruction 0\niApply\n'
+                              'iWrite branch.sib 1\niApply\n'
+                              'iWrite side.value 1\niApply\niRead side.value 1\niApply\n')
+        instrument_output = self.run_tool(instrument, 'instrument-out.pdl', extra=opts)
+        self.assertIn('iRead side.value 0b1', instrument_output)
+        self.assertEqual(instrument_output, self.run_tool(instrument, 'instrument-flat.pdl',
+                                                          inputs=flat, extra=opts))
         for old, new, diagnostic in (
                 ('functional = functional', 'functional = ck', 'data clock'),
                 ('sel = branch.gate', "sel = 1'b1", 'external scan event'),
@@ -184,6 +236,8 @@ Module Side {{
             with self.subTest(new=new):
                 wrapper.write_text(source.replace(old, new))
                 self.assertIn(diagnostic, self.run_tool(main, extra=opts, ok=False))
+                self.assertIn(diagnostic if diagnostic == "data clock" else "scan event differs",
+                              self.run_tool(instrument, extra=opts, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
     def test_tessent_exported_controllers_and_board_procedures(self):

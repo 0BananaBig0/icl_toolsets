@@ -50,7 +50,6 @@ TapExecution::TapExecution(const Netlist& netlist)
         port = netlist.nodes.at(port).inputs.at("Source").front().node;
       }
     }
-    if (tap.serial_predecessor) serial_driver_ = tap.serial_predecessor;
     Synchronize(name);
     std::map<size_t, char> owned;
     const auto stops = SerialIngress(netlist, tap);
@@ -110,10 +109,10 @@ TapExecution::TapExecution(const Netlist& netlist)
       }
     }
   }
-  if (serial_driver_) CheckCascadeIsolation();
+  if (!netlist_.serial_taps.empty()) CheckCascadeIsolation();
 }
 void TapExecution::CheckCascadeIsolation() const {
-  // A register outside both serial returns may still see the board TCK and
+  // A register outside the serial returns may still see the board TCK and
   // CSU. Prove it stays idle for every input and storage value.
   std::optional<NetworkState> unknown;
   std::map<std::pair<size_t, int64_t>, char> clocks;
@@ -249,41 +248,57 @@ std::optional<size_t> TapExecution::SelectedBuiltinBypass(
   return builtin_bypass_.at(netlist_.taps.at(name).instruction_register);
 }
 char TapExecution::ReadTdo(const std::string& name) const {
+  if (netlist_.serial_taps.empty()) return LatchedTdo(name, {});
+  return SampleSerialWire().at(netlist_.taps.at(name).scan_output);
+}
+char TapExecution::LatchedTdo(const std::string& name,
+                              const std::map<size_t, char>& sampled) const {
   const auto& tap = netlist_.taps.at(name);
   const auto latch = tdo_latches_.find(tap.pins.at("tap_scan_out"));
-  if (latch == tdo_latches_.end()) return SerialTdo(name);
+  if (latch == tdo_latches_.end()) return SerialTdo(name, sampled);
   const char clock = state_.Value(tap.pins.at("tap_scan_clock")).front();
   if (clock == '1') return latch->second.held;
-  const char open = SerialTdo(name);
+  const char open = SerialTdo(name, sampled);
   return clock == '0' || open == latch->second.held ? open : 'x';
 }
-char TapExecution::SerialTdo(const std::string& name) const {
+char TapExecution::SerialTdo(const std::string& name,
+                             const std::map<size_t, char>& sampled) const {
   const auto& tap = netlist_.taps.at(name);
   const auto bypass = SelectedBuiltinBypass(name);
   if (bypass && controllers_.at(name).Controller().IrSelect() == '0') {
     return state_.Read({*bypass, netlist_.nodes.at(*bypass).right}, true);
   }
   const auto output = tap.pins.at("tap_scan_out");
+  const BitReference bit{output, netlist_.nodes.at(output).left};
   if (tap.serial_predecessor) {
-    return state_.Read({output, netlist_.nodes.at(output).left}, true,
-                       SampleSerialWire());
+    const auto driver = netlist_.taps.at(*tap.serial_predecessor).scan_output;
+    return state_.Read(bit, true, {{driver, sampled.at(driver)}});
   }
-  return state_.Read({output, netlist_.nodes.at(output).left}, true);
+  return state_.Read(bit, true);
 }
 std::map<size_t, char> TapExecution::SampleSerialWire() const {
-  if (!serial_driver_) return {};
-  return {{netlist_.taps.at(*serial_driver_).scan_output,
-           ReadTdo(*serial_driver_)}};
+  std::map<size_t, char> sampled;
+  // The latch of each predecessor is sampled before any device advances.
+  for (const auto& name : netlist_.serial_taps)
+    sampled.emplace(netlist_.taps.at(name).scan_output,
+                    LatchedTdo(name, sampled));
+  return sampled;
 }
 std::vector<std::pair<size_t, char>> TapExecution::ClosingTdo(
     const std::map<size_t, std::string>& inputs) const {
   std::vector<std::pair<size_t, char>> samples;
+  std::map<size_t, char> sampled;
   for (const auto& [id, latch] : tdo_latches_) {
     const auto clock = netlist_.taps.at(latch.tap).pins.at("tap_scan_clock");
     const auto input = inputs.find(clock);
     if (input != inputs.end() && input->second != "0" &&
         state_.Value(clock) != "1") {
-      samples.emplace_back(id, ReadTdo(latch.tap));
+      if (sampled.empty() && !netlist_.serial_taps.empty())
+        sampled = SampleSerialWire();
+      samples.emplace_back(
+          id, sampled.empty()
+                  ? LatchedTdo(latch.tap, sampled)
+                  : sampled.at(netlist_.taps.at(latch.tap).scan_output));
     }
   }
   return samples;
@@ -353,17 +368,18 @@ std::string TapExecution::Value(const std::string& path, bool scan) const {
   const auto id = netlist_.node_ids.at(path);
   const auto output = tdo_ports_.find(id);
   if (output == tdo_ports_.end()) {
-    if (!serial_driver_ || netlist_.nodes[id].model == ModelKind::kRegister)
+    if (netlist_.serial_taps.empty() ||
+        netlist_.nodes[id].model == ModelKind::kRegister)
       return state_.Value(id, scan);
     return state_.Value(id, scan, SampleSerialWire());
   }
   return std::string(1, ReadTdo(tdo_latches_.at(output->second).tap));
 }
-void TapExecution::Trace(BitReference output, char selected,
-                         std::map<size_t, char>* active, bool all,
-                         const std::set<std::pair<size_t, int64_t>>& stops,
-                         std::set<std::pair<size_t, int64_t>>* pins,
-                         size_t* work) const {
+void TapExecution::Trace(
+    BitReference output, char selected, std::map<size_t, char>* active,
+    bool all, const std::set<std::pair<size_t, int64_t>>& stops,
+    std::set<std::pair<size_t, int64_t>>* pins, size_t* work,
+    std::map<std::pair<size_t, int64_t>, char>* active_pins) const {
   std::vector<std::pair<BitReference, char>> pending{{output, selected}};
   std::map<std::pair<size_t, int64_t>, char> visited;
   while (!pending.empty()) {
@@ -380,6 +396,10 @@ void TapExecution::Trace(BitReference output, char selected,
     }
     const auto key = std::make_pair(bit.node, bit.index);
     if (pins) pins->insert(key);
+    if (active_pins) {
+      auto [pin, fresh] = active_pins->emplace(key, gate);
+      if (!fresh) pin->second = Or(pin->second, gate);
+    }
     if (stops.count(key)) {
       continue;
     }
@@ -433,7 +453,9 @@ void TapExecution::Trace(BitReference output, char selected,
     }
   }
 }
-std::map<size_t, char> TapExecution::Active(const TapRuntimeModel& tap) const {
+std::map<size_t, char> TapExecution::Active(
+    const TapRuntimeModel& tap,
+    std::map<std::pair<size_t, int64_t>, char>* active_pins) const {
   const auto bypass = builtin_bypass_.at(tap.instruction_register);
   if (bypass) return {{*bypass, '1'}};
   std::map<size_t, char> active;
@@ -442,7 +464,7 @@ std::map<size_t, char> TapExecution::Active(const TapRuntimeModel& tap) const {
     const auto& port = netlist_.nodes.at(id);
     Trace({id, port.left},
           state_.Value(tap.instruction_selects.at(instruction)).at(0), &active,
-          false, stops);
+          false, stops, nullptr, nullptr, active_pins);
   }
   const auto codes = state_.Value(tap.instruction_register);
   const auto& kStandard = StandardTapRegisters();
@@ -524,7 +546,9 @@ std::map<size_t, ScanControl> TapExecution::Controls(
     const TapRuntimeModel& tap, const TapActions& actions,
     const std::map<std::pair<size_t, int64_t>, char>& clocks,
     bool internal) const {
-  const auto active = Active(tap);
+  std::map<std::pair<size_t, int64_t>, char> active_pins;
+  const auto active = Active(
+      tap, internal && !instrument_route_.empty() ? &active_pins : nullptr);
   const bool isolated =
       internal && (builtin_bypass_.at(tap.instruction_register) ||
                    state_.Value(tap.ir_select) == "1");
@@ -536,9 +560,17 @@ std::map<size_t, ScanControl> TapExecution::Controls(
         netlist_, state_, ports,
         {actions.capture_dr, actions.shift_dr, actions.update_dr, selected},
         clocks, [&](const BitReference& pin) {
-          return isolated && internal_inactive_selects_.count(pin.node)
-                     ? '0'
-                     : state_.Read(pin);
+          if (internal) {
+            const auto host = host_select_returns_.find(pin.node);
+            if (host != host_select_returns_.end()) {
+              if (isolated) return '0';
+              if (!instrument_route_.empty()) {
+                const auto gate = active_pins.find(host->second);
+                return gate == active_pins.end() ? '0' : gate->second;
+              }
+            }
+          }
+          return state_.Read(pin);
         });
     // The inserted BYPASS is one capture/shift flip-flop in Tessent RTL.
     // Its Update-DR transition never clocks an instrument DataRegister.
@@ -562,7 +594,18 @@ std::map<size_t, ScanControl> TapExecution::Controls(
   }
   return result;
 }
-void TapExecution::PrepareInternalScan() {
+void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
+  instrument_route_ = instruments;
+  if (!instruments.empty()) {
+    std::set<size_t> clocked;
+    for (const auto& node : netlist_.nodes)
+      if (node.kind == "ClockPort") clocked.insert(node.scope);
+    for (const auto& node : netlist_.nodes)
+      if (node.kind == "DataRegister" && node.inputs.count("WriteDataSource") &&
+          !clocked.count(node.scope))
+        throw std::runtime_error("inserted TAP cannot isolate data clock of " +
+                                 node.name);
+  }
   if (internal_prepared_) return;
   if (netlist_.taps.size() != 1 ||
       !netlist_.taps.begin()->second.inserted_controller)
@@ -641,6 +684,7 @@ void TapExecution::PrepareInternalScan() {
     }
   }
   std::map<size_t, std::set<Pin>> branches;
+  std::map<size_t, Pin> returns;
   for (const auto& binding : interfaces) {
     if (binding.interface.kind != ScanInterfaceKind::kHost ||
         !binding.interface.chains.empty() ||
@@ -680,7 +724,10 @@ void TapExecution::PrepareInternalScan() {
       continue;
     std::set<Pin> branch;
     Trace(*returned, '1', &members, true, {stop}, &branch, &work);
-    if (branch.count(stop)) branches.emplace(gate->node, std::move(branch));
+    if (branch.count(stop)) {
+      branches.emplace(gate->node, std::move(branch));
+      returns.emplace(gate->node, Pin{returned->node, returned->index});
+    }
   }
   for (const auto& binding : interfaces) {
     if (binding.interface.kind != ScanInterfaceKind::kClient ||
@@ -709,7 +756,7 @@ void TapExecution::PrepareInternalScan() {
       if (auto branch = branches.find(id); branch != branches.end()) {
         if (branch->second.count(serial.at("ScanInPort")) &&
             branch->second.count(serial.at("ScanOutPort")))
-          internal_inactive_selects_.insert(*select);
+          host_select_returns_.emplace(*select, returns.at(id));
         break;
       }
       const auto& node = netlist_.nodes[id];
@@ -736,7 +783,7 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
       throw std::runtime_error(
           "TAP edge requires unconnected scalar root TCK ports");
     }
-    if (serial_driver_ &&
+    if (!netlist_.serial_taps.empty() &&
         std::none_of(netlist_.taps.begin(), netlist_.taps.end(),
                      [&](const auto& tap) {
                        return tap.second.pins.at("tap_scan_clock") == id;
@@ -753,7 +800,7 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
   // Sample child clocks only after every equivalent root reaches each level.
   for (size_t id : clock_ids) state_.Drive(id, rising ? "0" : "1");
   // Sample the physical inter-device wire while all controllers still see the
-  // old edge. If the upstream clock is already high its latch holds the bit.
+  // old edge. If an upstream clock is already high its latch holds the bit.
   const auto sampled_pins = SampleSerialWire();
   // The generated output latch is transparent while TCK is low. Close it
   // before the rising edge shifts the register or changes the IR/DR mux.
@@ -761,7 +808,7 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
     for (auto& [id, latch] : tdo_latches_) {
       const auto& tap = netlist_.taps.at(latch.tap);
       if (clock_ids.count(tap.pins.at("tap_scan_clock"))) {
-        latch.held = SerialTdo(latch.tap);
+        latch.held = SerialTdo(latch.tap, sampled_pins);
       }
     }
   }
@@ -826,7 +873,17 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
       }
     }
   }
-  if (internal) {
+  if (internal && !instrument_route_.empty()) {
+    const auto& actions = changed.at(0).second;
+    for (const auto& [id, event] : controls) {
+      const bool on_path = instrument_route_.count(id);
+      if (rising ? event.capture != (on_path ? actions.capture_dr : '0') ||
+                       event.shift != (on_path ? actions.shift_dr : '0')
+                 : event.update != (on_path ? actions.update_dr : '0'))
+        throw std::runtime_error("inserted TAP scan event differs at " +
+                                 netlist_.nodes[id].name);
+    }
+  } else if (internal) {
     const auto& tap = netlist_.taps.begin()->second;
     const auto bypass = tap.data_registers.at("BYPASS");
     for (const auto& [id, event] : controls) {
@@ -844,7 +901,8 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
   }
   GlobalReset();
   state_.Clock(controls, rising, check,
-               internal || changed.size() < netlist_.taps.size(), sampled_pins);
+               internal || changed.size() < netlist_.taps.size(), sampled_pins,
+               !(internal && !instrument_route_.empty()));
   for (const auto& [name, actions] : changed) {
     Synchronize(name, actions.reset_ir != '0' || actions.update_ir != '0');
   }

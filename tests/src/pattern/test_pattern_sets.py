@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Tessent pattern-set boundaries and test setup/end ownership."""
+import unittest
+
+import test_tap_pdl_replay as tap
+
+
+class PatternSets(unittest.TestCase):
+
+    def setUp(self):
+        tap.TapPdlReplay.setUp(self)
+        fixtures = tap.FIXTURE.parent
+        self.inputs = ['--icl', fixtures / 'resources/slices.icl', '--bsdl',
+                       'AccessProbe', fixtures / 'access_link/simple.bsdl']
+        self.procs = self.file('defs.pdl', '''iPDLLevel 1
+iProcsForModule SliceTop
+iProc lock {} { iTake tap.INSTRUCTION -persistent; iWrite tap.INSTRUCTION 15; iApply }
+iProc scoped {} { iTake tap.INSTRUCTION; iWrite tap.INSTRUCTION 15; iApply }
+iProc need {v} { iWrite core.target $v; iApply }
+iProc free {} { iRelease tap.INSTRUCTION; iCall need 5 }
+iProc held_open {} { iTake core.gate -persistent; iWrite core.gate 1; iApply }
+iProc observe_open {} { iRead core.target; iApply }
+iProc open_gate {} { iWrite core.gate 1; iApply }
+''')
+
+    def file(self, name, data):
+        path = self.root / name
+        path.write_text(data)
+        return path
+
+    def run_tool(self, extra, ok=True, output='result.pdl'):
+        return tap.TapPdlReplay.run_tool(self, self.procs, output, extra=extra, ok=ok)
+
+    def test_pending_close_carry_and_default_reset(self):
+        lock = self.file('first.pdl', 'iTake tap.INSTRUCTION -persistent\niWrite tap.INSTRUCTION 15\n')
+        need = self.file('second.pdl', 'iCall need 5\n')
+        flags = ['--pattern_set', 'first', '--pdl', lock, '--pattern_set', 'second']
+        self.assertIn('reserved tap.INSTRUCTION', self.run_tool(
+            flags + ['--no_initial_ireset', '--pdl', need], ok=False))
+        output = self.run_tool(flags + ['--pdl', need, '--local_reset', 'portable.pdl'])
+        self.assertEqual(output.count('iReset\n'), 2)
+        self.assertIn('iWrite core.target 0b0101', output)
+        self.assertEqual(output, self.run_tool(['--pdl', self.root / 'portable.pdl'], output='again.pdl'))
+        self.assertIn('duplicate pattern set', self.run_tool(flags[:4] + ['--pattern_set', 'first'], ok=False))
+
+    def test_top_level_and_procedure_takes_across_sets(self):
+        need = self.file('next.pdl', 'iCall need 5\n')
+        for name, start, blocked in [
+                ('plain', 'iTake tap.INSTRUCTION; iWrite tap.INSTRUCTION 15; iApply', True),
+                ('scoped', 'iCall scoped', False)]:
+            first = self.file(name + '.pdl', start + '\n')
+            result = self.run_tool(['--pattern_set', 'first', '--pdl', first,
+                                    '--pattern_set', 'second', '--no_initial_ireset',
+                                    '--pdl', need], ok=not blocked)
+            self.assertIn('reserved tap.INSTRUCTION' if blocked else 'iWrite core.target 0b0101', result)
+
+    def test_merge_stays_within_one_set(self):
+        first = self.file('begin.pdl', 'iMerge -begin; iCall open_gate\n')
+        second = self.file('end.pdl', 'iCall need 5; iMerge -end\n')
+        flags = ['--pattern_set', 'first', '--pdl', first]
+        self.assertIn('unclosed iMerge', self.run_tool(
+            flags + ['--pattern_set', 'second', '--no_initial_ireset', '--pdl', second], ok=False))
+        self.assertIn('iWrite core.target 0b0101', self.run_tool(flags + ['--pdl', second]))
+
+    def test_carried_initial_configuration(self):
+        opened = self.file('open.pdl', 'iCall open_gate\n')
+        access = self.file('access.pdl', 'iCall need 5\n')
+        for mode, expected in [('initial', '0b01'), ('reset', '0b00')]:
+            result = self.run_tool(['--pattern_set', 'opening', '--pdl', opened,
+                                    '--pattern_set', 'access', '--no_initial_ireset',
+                                    '--network_end_state', mode, '--pdl', access])
+            writes = [line.split()[-1] for line in result.splitlines()
+                      if line.startswith('iWrite core.gate ')]
+            self.assertEqual(writes[-1], expected)
+            second = result.split('pattern set access', 1)[1]
+            self.assertEqual('iWrite tap.INSTRUCTION 0b0010' in second, mode == 'reset')
+            self.assertIn('iWrite core.target 0b0101', second)
+
+    def test_registered_calls_use_real_ownership(self):
+        def flags(start, end):
+            return ['--test_setup_icall', start, '--test_setup_network_end_state', 'keep',
+                    '--test_end_icall', *end, '--test_end_network_end_state', 'keep']
+        self.assertIn('reserved tap.INSTRUCTION', self.run_tool(flags('lock', ['need', '5']), ok=False))
+        for start, end in [('scoped', ['need', '5']), ('lock', ['free'])]:
+            self.assertIn('iWrite core.target 0b0101', self.run_tool(flags(start, end)))
+
+    def test_end_restores_route_after_held_setup(self):
+        result = self.run_tool(['--test_setup_icall', 'held_open',
+                                '--test_setup_network_end_state', 'keep',
+                                '--test_end_icall', 'observe_open'])
+        read = result.index('iRead core.target')
+        self.assertIn('iWrite core.gate 0b01', result[:read])
+        self.assertIn('iWrite core.gate 0b00', result[read:])
+
+    def test_cleanup_restores_route_and_preserves_payload(self):
+        first = self.file('open.pdl', 'iCall need 5\n')
+        for setting in ('initial', 'reset'):
+            result = self.run_tool(['--pattern_set', 'demo', '--network_end_state', setting,
+                                    '--pdl', first])
+            gate_writes = [line for line in result.splitlines() if line.startswith('iWrite core.gate ')]
+            self.assertEqual(gate_writes[-1], 'iWrite core.gate 0b00')
+            self.assertIn('iWrite core.target 0b0101', result)
+            self.assertEqual(result.count('iReset\n'), 1)
+            self.assertNotIn('iWrite core.target 0b0000', result)
+        for mode, wanted in [('keep', False), ('reset', False), ('reset_all', True)]:
+            result = self.run_tool(['--test_setup_icall', 'open_gate',
+                                    '--test_setup_network_end_state', mode])
+            self.assertEqual('iWrite core.gate 0b00' in result, wanted)
+
+
+if __name__ == '__main__':
+    unittest.main()

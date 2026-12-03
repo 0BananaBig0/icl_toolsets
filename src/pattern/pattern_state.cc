@@ -493,9 +493,10 @@ void NetworkState::UpdateDataRegisters(char event, const Check& check) {
 }
 void NetworkState::Clock(const std::map<size_t, ScanControl>& controls,
                          bool rising, const Check& check, bool only_listed,
-                         const std::map<size_t, char>& sampled_pins) {
+                         const std::map<size_t, char>& sampled_pins,
+                         bool clock_data_registers) {
   char data_update = '0';
-  if (has_data_registers_) {
+  if (has_data_registers_ && clock_data_registers) {
     for (const auto& [id, control] : controls) {
       if (rising == control.opposite_edge) {
         data_update = Or(data_update, And(control.select, control.update));

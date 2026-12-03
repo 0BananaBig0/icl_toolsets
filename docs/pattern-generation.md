@@ -10,6 +10,61 @@ across different TAPs; see [the phase constraints below](#independent-ir-and-dr-
 It also schedules supported primary-pin and mixed primary/scan DataRegister operations. It is
 **not yet the complete retargeter described in the requirements**.
 
+## Named pattern sets and scan setup/end procedures
+
+Use `--pattern_set NAME` before the PDL files that belong to each set. The
+generator writes the sets in order to one PDL output and marks each boundary
+with an `iNote`. Files before the first set can define procedures. Opening a
+set issues an `iReset` by default. Use `--no_initial_ireset` on a set to carry
+the previous set’s hardware state and outstanding reservations into it.
+Closing a set applies pending accesses.
+
+```sh
+build/icl-pattern-generation --icl design.icl --pdl procedures.pdl \
+  --pattern_set configure --pdl open.pdl \
+  --pattern_set measure --no_initial_ireset --network_end_state initial \
+  --pdl readback.pdl --output session.pdl
+```
+
+The default `--network_end_state keep` leaves the configuration in place.
+`reset` restores routing bits to known reset values. `initial` restores their
+known values at entry to the set. Both modes preserve routing bits explicitly
+written or reserved by the caller. An end-state operation can close a gate in
+the same scan that delivers the payload.
+
+For scan setup and end procedures, register their calls on the command line
+after supplying their PDL definitions. A procedure-scoped take ends on return.
+A persistent take from setup also constrains the end procedure until released.
+
+```sh
+build/icl-pattern-generation --icl design.icl --pdl procedures.pdl \
+  --test_setup_icall open_gate 1 --test_setup_network_end_state keep \
+  --test_end_icall read_target --test_end_network_end_state reset_all \
+  --output setup-end.pdl
+```
+
+Setup defaults to `reset` and end to `reset_all`. Both accept `keep`.
+`reset_all` also restores explicitly written, unreserved routing bits.
+A persistent setup reservation applies during the end procedure. Its gate
+can be restored during final cleanup after the end procedure has used it.
+
+## Comparing local-reset designs with Tessent
+
+Supply the original logical program to the native generator with
+`--local_reset released.pdl --output native.pdl`. Feed **released.pdl** to
+Tessent as the reference input. It retains the original procedure definitions,
+SIB and TDR accesses and their order, and inserts the writes and applies needed
+to deassert the modeled local-reset TDRs. Use `native.pdl` for the separate
+reverse check of the scheduled output. A reset wired directly to TAP
+test-logic reset needs no reset-TDR write. To prepare the TAP-bound reset
+fixture and its Tessent Tcl driver, run the oracle in comparison mode.
+
+```sh
+python3 tests/tessent_oracle.py prepare \
+  --manifest tests/cases/ours/pattern_generation/local_reset/oracle_cases.json \
+  --generator build/icl-pattern-generation --output /tmp/ijtag-reset-comparison
+```
+
 ## Current verification
 
 Task167 supports actual native logical merge histories and preserves
@@ -11486,13 +11541,26 @@ iApply
 For an ordinary instrument write on B, the generator can select SAMPLE on
 A and include A's boundary register in the same data scan. To replay the
 four frames exported by Tessent, use `board_midpoint/board.icl` and
-`board_midpoint/result.pdl` in the command above. The supported midpoint
-has two bound TAPs, a directly forwarded scalar connection, distinct TMS
-pins and separately driven reset pins when both are present. A scan register
-outside both serial returns must have an independent clock or controls that
-keep capture, shift and update inactive during the scan. The diagnostic names
+`board_midpoint/result.pdl` in the command above. The `board_cascade`
+fixture extends this connection to three chips. A scan at IFC passes through
+A, B and C. A scan at IFB passes through A and B while C stays in idle.
+With BYPASS, IDCODE and BYPASS loaded respectively, IFC captures 34 bits.
+Each chip forwards a scalar TDO to the next chip's TDI. The board exposes
+each return and controls each chip's TMS and reset pins independently.
+The `board_serial` fixture shares TCK, TMS and TRST and exposes only the
+last chip’s TDO. Unaddressed chips in that chain use BYPASS when their
+reservations allow it. Forked returns can use separate scan loads for one
+ordinary `iApply`. Writes on different branches cannot share one scan load
+with `iApply -together`.
+A scan register outside the serial returns must have an independent clock
+or controls that keep capture, shift and update inactive during the scan. The diagnostic names
 any register whose isolation cannot be established. Register PDL and raw
 interface scans use one IR or DR phase per frame.
+
+On Tessent-exported chips with independent data paths, writes to instruments
+on separate named TAP interfaces require ordinary `iApply`. A request to
+commit both writes with `iApply -together` reports that the writes require
+different scan loads.
 
 Tessent's DFT-inserted `mentor::ijtag_node` / `tap_controller` family carries
 its instruction encodings, IR capture and reset, BYPASS route, and state

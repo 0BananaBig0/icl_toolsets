@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two-chip TAP scheduling on independent and cascaded serial paths."""
+"""Board TAP scheduling on independent and cascaded serial paths."""
 import unittest
 
 import test_tap_pdl_replay as tap
@@ -37,6 +37,104 @@ class RawBoardTap(unittest.TestCase):
         self.assertEqual(text, self.run_tool(generated, 'again.pdl', extra=mode))
         self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl', inputs=flat, extra=mode))
         return text
+
+    def test_three_device_cascade_uses_only_prefix_to_return(self):
+        self.board('board_cascade')
+        raw = self.source("""iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply
+iScan IFC 34 -si 0 -so 0x20000006; iApply
+iNote [iGetReadData IFC -bin]
+iScan -ir IFB 8 -si 0x2f -so 0x11; iApply
+iScan IFB 33 -si 0 -so 0x20000006; iApply
+iScan IFC 34 -si 0 -so 0x4000000c; iApply
+iNote [iGetReadData IFC -bin]
+""")
+        text = self.midpoint_replay(raw, ('--physical_pdl', '--model_readback'))
+        self.assertEqual([line for line in text.splitlines() if line.startswith('iNote 0b')],
+                         [f'iNote 0b{word:034b}' for word in (0x20000006, 0x4000000c)])
+
+    def test_three_device_cascade_configures_instruments(self):
+        self.board('board_cascade')
+        text = self.midpoint_replay(self.source(
+            'iWrite cA.a.value 5; iApply\niWrite cC.a.value 12; iApply\n'
+            'iWrite cB.a.value 10; iApply\n'))
+        c = next(frame for frame in text.split('iApply\n') if 'iWrite cC.a.value 0b1100' in frame)
+        self.assertIn('iWrite cA.tapA.BOUNDARY 0b0', c)
+        self.assertIn('iWrite cB.tapA.BOUNDARY 0b0', c)
+        b = next(frame for frame in text.split('iApply\n') if 'iWrite cB.a.value 0b1010' in frame)
+        self.assertNotIn('iWrite cC.', b)
+
+    def test_exported_independent_devices_reject_joint_write(self):
+        for wiring in ('board_shared', 'board_distinct'):
+            with self.subTest(wiring=wiring):
+                self.board(wiring)
+                source = self.source('iWrite cA.a.value 5; iWrite cB.a.value 10; iApply -together\n')
+                err = self.run_tool(source, ok=False)
+                self.assertIn('one scan load', err)
+
+                reads = self.source('iRead cA.a.value; iRead cB.a.value; iApply -together\n')
+                output = self.run_tool(reads)
+                self.assertIn('iRead cA.a.value', output)
+                self.assertIn('iRead cB.a.value', output)
+
+    def test_shared_clock_serial_chain_with_only_final_return(self):
+        self.board('board_serial')
+        raw = self.source('iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply\n'
+                          'iScan IFC 34 -si 0 -so 0x20000006; iApply\n'
+                          'iNote [iGetReadData IFC -bin]\n')
+        text = self.midpoint_replay(raw, ('--physical_pdl', '--model_readback'))
+        self.assertIn(f'iNote 0b{0x20000006:034b}', text)
+        instrument = self.source('iWrite cA.a.value 5; iApply\n'
+                                 'iWrite cC.a.value 12; iApply\n'
+                                 'iWrite cB.a.value 10; iApply\n')
+        logical = self.midpoint_replay(instrument)
+        self.assertIn("iWrite cB.tapA.BYPASS 0b0", logical)
+        for lane, value in [('A',5), ('B',10), ('C',12)]:
+            self.assertIn(f'iWrite c{lane}.a.value 0b{value:04b}', logical)
+
+    def test_shared_serial_chain_held_bypass(self):
+        self.board('board_serial')
+        source = self.source('iTake cB.tapA.INSTRUCTION; iWrite cB.tapA.INSTRUCTION 15; iApply\n'
+                             'iWrite cC.a.value 10; iApply\n')
+        result = self.midpoint_replay(source)
+        self.assertIn('iWrite cB.tapA.BYPASS 0b0', result)
+        self.assertIn('iWrite cC.a.value 0b1010', result)
+
+    def test_branched_returns_split_an_ordinary_apply(self):
+        self.board('board_cascade')
+        original = FIXTURE / 'board_cascade/board.icl'
+        fork = self.root / 'fork.icl'
+        fork.write_text(original.read_text().replace('TDIA = cB.TDOB', 'TDIA = cA.TDOA'))
+        self.inputs[self.inputs.index(original)] = fork
+        writes = 'iWrite cB.a.value 10; iWrite cC.a.value 3; iApply'
+        text = self.midpoint_replay(self.source(writes + '\niRead cB.a.value; iRead cC.a.value; iApply\n'))
+        self.assertIn('iWrite cB.a.value 0b1010', text)
+        self.assertIn('iWrite cC.a.value 0b0011', text)
+        self.assertIn('iRead cB.a.value 0bxxxx', text)
+        self.assertIn('iRead cC.a.value 0bxxxx', text)
+        self.assertIn('one scan load', self.run_tool(self.source(writes + ' -together\n'), ok=False))
+        self.check_vendor_cascade(FIXTURE / 'board_cascade/fork.pdl')
+        ir = 'iWrite cA.tapA.INSTRUCTION 0b0100'
+        mixed = self.midpoint_replay(self.source(ir + '; ' + writes + '\n'))
+        self.assertEqual([line for line in mixed.splitlines()
+                          if line.startswith('iWrite cA.tapA.INSTRUCTION ')][-1], ir)
+
+    def check_vendor_cascade(self, procedure):
+        call = self.root / 'call.pdl'
+        call.write_text('iPDLLevel 1\niProcsForModule Board\niCall verify\n')
+        return self.midpoint_replay(call, ('--physical_pdl',), procedure)
+
+    def test_tessent_three_device_cascade_procedures(self):
+        for wiring in ('board_cascade', 'board_serial'):
+            with self.subTest(wiring=wiring):
+                self.board(wiring)
+                procedure = FIXTURE / wiring / 'result.pdl'
+                self.check_vendor_cascade(procedure)
+                wrong = self.root / 'wrong.pdl'
+                wrong.write_text(procedure.read_text().replace('iRead  cB.tapA.BYPASS 0b0',
+                                                               'iRead  cB.tapA.BYPASS 0b1', 1))
+                err = self.run_tool(self.root / 'call.pdl', inputs=self.inputs + ['--pdl', wrong],
+                                    extra=('--physical_pdl',), ok=False)
+                self.assertIn('expected 1, observed 0', err)
 
     def test_midpoint_instrument_writes(self):
         self.board('board_midpoint')

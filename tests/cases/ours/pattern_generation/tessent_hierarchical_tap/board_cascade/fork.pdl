@@ -1,0 +1,40 @@
+iProcsForModule Board
+
+iProc verify {} {
+
+   iReset
+   iWrite cA.tapA.INSTRUCTION[3:0] 0b0000
+   iRead  cA.tapA.INSTRUCTION[3:0] 0b0001
+   iWrite cB.tapA.INSTRUCTION[3:0] 0b0100
+   iRead  cB.tapA.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite cA.tapA.BOUNDARY 0b0
+   iWrite cB.a.value[3:0] 0b1010
+   iApply
+
+   iWrite cA.tapA.INSTRUCTION[3:0] 0b1111
+   iRead  cA.tapA.INSTRUCTION[3:0] 0b0001
+   iWrite cC.tapA.INSTRUCTION[3:0] 0b0100
+   iRead  cC.tapA.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite cA.tapA.BYPASS 0b0
+   iRead  cA.tapA.BYPASS 0b0
+   iWrite cC.a.value[3:0] 0b0011
+   iApply
+
+   iWrite cA.tapA.BYPASS 0b0
+   iRead  cA.tapA.BYPASS 0b0
+   iWrite cB.a.value[3:0] 0b1010
+   iRead  cB.a.value[3:0]
+   iApply
+
+   iWrite cA.tapA.BYPASS 0b0
+   iRead  cA.tapA.BYPASS 0b0
+   iWrite cC.a.value[3:0] 0b0011
+   iRead  cC.a.value[3:0]
+   iApply
+
+
+}

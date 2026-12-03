@@ -25,3 +25,21 @@ same dofile with `CASE=board_midpoint` and
 `REPLAY="$FIXTURE/board_midpoint/source.pdl"`. The input writes 5 to A,
 then 10 to B. The vendor's final two frames load the combined IR word
 `0001_0100` and shift `0_1010` through A.BOUNDARY and B's instrument.
+
+The `board_cascade` model adds a third chip, C, using the exported ChipA
+definition. Its board interfaces IFA, IFB and IFC reach respectively one, two
+and three chips. The raw PDL regression loads `F2F` through IFC to select
+BYPASS, IDCODE and BYPASS in physical order. The 34-bit capture is
+`0x20000006`. Scanning through IFB next leaves C in idle. The ordinary
+register regression writes A, C and then B, checking which boundary register
+loads accompany each instrument access.
+
+The `board_serial` case shares TCK, TMS and TRST and exposes only C's TDO.
+The recorded procedure writes A to 5, C to 12 and B to 10. It uses
+BYPASS through most transit devices and SAMPLE through C on the last
+write. Tessent also accepts the native output, which uses BYPASS on C
+during the last write. The fixture suite replays that
+procedure and the `board_cascade` reference on the original and flat
+ICL. The forked procedure uses the same model with C.TDI connected to A.TDO.
+It writes B to 10 and C to 3 during an ordinary apply. Its two loads are
+required because B and C have separate returns.

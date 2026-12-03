@@ -22,9 +22,10 @@ the generated `local_reset.pdl`. Tessent 2026.2 accepted the explicit TAP case
 on 2026-10-27. Those independent-source traces differed under the historical
 strict policy. On 2026-10-28, the flat generator output was re-exported by Tessent
 with matching ordered apply groups and certified as
-`tests/golden/tessent_roundtrip/transitive_releases-forward`. Reverse preparation
-of the original source remains blocked because Tessent does not insert reset
-releases. The CLI regression checks source/flat replay and output idempotency.
+`tests/golden/tessent_roundtrip/transitive_releases-forward`. The Tessent 2026.2 rerun with the explicit reset releases exported
+`tessent-released.pdl`. The original PDL failed with local reset asserted.
+The CLI regression checks the exact source rewrite, source and flat output
+idempotency, and physical replay of the Tessent export on both ICL forms.
 
 `alternatives.icl` reuses `Leaf` from `nested.icl` and has two OR-combined reset
 release paths. Resource regressions take one path (with/without a prior applied

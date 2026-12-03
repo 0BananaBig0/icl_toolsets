@@ -70,7 +70,8 @@ std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
     return std::nullopt;
   }
   auto bit = word.signals.at(index);
-  const char invert_on = compare.operation == LogicOperation::kEqual ? '0' : '1';
+  const char invert_on =
+      compare.operation == LogicOperation::kEqual ? '0' : '1';
   if (mask[index] == invert_on) bit.inverted = !bit.inverted;
   return bit;
 }
@@ -168,7 +169,9 @@ class Runtime::Impl {
     }
   }
 
-  void Finish() {
+  bool HasPending() const { return pending_; }
+  const std::string& TopPrefix() const { return frames_.front().prefix; }
+  void CheckBoundary() {
     if (failed_) {
       throw std::runtime_error("PDL runtime cannot finish after an error");
     }
@@ -190,6 +193,9 @@ class Runtime::Impl {
       }
       throw std::runtime_error(message);
     }
+  }
+  void Finish() {
+    CheckBoundary();
     finished_ = true;
   }
 
@@ -2345,6 +2351,9 @@ Runtime::~Runtime() = default;
 void Runtime::Execute(const std::string& path, const std::string& text) {
   impl_->Execute(path, text);
 }
+bool Runtime::HasPending() const { return impl_->HasPending(); }
+const std::string& Runtime::TopPrefix() const { return impl_->TopPrefix(); }
+void Runtime::CheckBoundary() { impl_->CheckBoundary(); }
 void Runtime::Finish() { impl_->Finish(); }
 const std::vector<Operation>& Runtime::operations() const {
   return impl_->operations();

@@ -138,6 +138,8 @@ class ScanScheduler {
       std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
       const RawObservation& observe, bool physical);
   std::string Value(const std::string& target) const;
+  // Bits that steer scan muxes and (in scan procedures) select interfaces.
+  std::map<size_t, std::string> RoutingBits(bool interfaces) const;
   // Reset-only control writes, grouped by dependency depth; no SIB setup.
   // Unwritten masks use '1' for taken bits that must not be assigned.
   std::vector<std::vector<Operation>> ResetPrerequisites(

@@ -50,7 +50,9 @@ class TapExecution {
   void RisingEdge(const std::string& clock);
   void FallingEdge(const std::string& clock);
   // One observed logical edge across equivalent, unconnected root TCK ports.
-  void PrepareInternalScan();
+  // A nonempty instrument route requires matching physical CSU events on
+  // every receiver and a separate functional clock for writable DataRegisters.
+  void PrepareInternalScan(const std::set<size_t>& instruments = {});
   void RisingEdge(const std::set<size_t>& clocks,
                   const NetworkState::Check& check = {}, bool internal = false);
   void FallingEdge(const std::set<size_t>& clocks,
@@ -61,19 +63,25 @@ class TapExecution {
  private:
   void CheckCascadeIsolation() const;
   std::map<size_t, char> SampleSerialWire() const;
-  char SerialTdo(const std::string& tap) const;
+  char SerialTdo(const std::string& tap,
+                 const std::map<size_t, char>& sampled) const;
+  char LatchedTdo(const std::string& tap,
+                  const std::map<size_t, char>& sampled) const;
   std::vector<std::pair<size_t, char>> ClosingTdo(
       const std::map<size_t, std::string>& inputs) const;
   void Edge(const std::set<size_t>& clock_ids, bool rising,
             const NetworkState::Check& check = {}, bool internal = false);
   void GlobalReset();
   void Synchronize(const std::string& name, bool instruction_changed = true);
-  void Trace(BitReference output, char selected, std::map<size_t, char>* active,
-             bool all = false,
-             const std::set<std::pair<size_t, int64_t>>& stops = {},
-             std::set<std::pair<size_t, int64_t>>* pins = nullptr,
-             size_t* work = nullptr) const;
-  std::map<size_t, char> Active(const TapRuntimeModel& tap) const;
+  void Trace(
+      BitReference output, char selected, std::map<size_t, char>* active,
+      bool all = false, const std::set<std::pair<size_t, int64_t>>& stops = {},
+      std::set<std::pair<size_t, int64_t>>* pins = nullptr,
+      size_t* work = nullptr,
+      std::map<std::pair<size_t, int64_t>, char>* active_pins = nullptr) const;
+  std::map<size_t, char> Active(
+      const TapRuntimeModel& tap,
+      std::map<std::pair<size_t, int64_t>, char>* active_pins = nullptr) const;
   std::map<size_t, ScanControl> Controls(
       const TapRuntimeModel& tap, const TapActions& actions,
       const std::map<std::pair<size_t, int64_t>, char>& clocks,
@@ -87,12 +95,12 @@ class TapExecution {
   };
   std::map<size_t, TdoLatch> tdo_latches_;
   std::map<size_t, size_t> tdo_ports_;
-  std::optional<std::string> serial_driver_;
   std::map<size_t, std::optional<size_t>> builtin_bypass_;
   std::map<size_t, std::set<size_t>> owned_registers_;
   std::map<size_t, std::vector<InterfacePorts>> register_ports_;
+  std::set<size_t> instrument_route_;
   bool internal_prepared_ = false;
-  std::set<size_t> internal_inactive_selects_;
+  std::map<size_t, std::pair<size_t, int64_t>> host_select_returns_;
 };
 ScanControl EffectiveScanControl(
     const Netlist& netlist, const NetworkState& state,

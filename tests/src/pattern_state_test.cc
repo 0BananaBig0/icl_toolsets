@@ -1672,8 +1672,8 @@ void TestMidpointTapPinEdges() {
   } catch (const std::exception& e) {
     error = e.what();
   }
-  Require(error.find("two devices") != std::string::npos,
-          ("only a two-device midpoint can bind: " + error).c_str());
+  Require(error.find("outside the bound network") != std::string::npos,
+          ("an unrelated TAP must have a bound serial path: " + error).c_str());
   auto design = load(board);
   const auto source = pattern::ElaborateTapNetwork(design, "Board");
   pattern::Design flat;

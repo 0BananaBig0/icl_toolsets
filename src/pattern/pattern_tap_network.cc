@@ -729,13 +729,11 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
   result.netlist = Elaborate(design, module.name(), definitions, ports);
   BindTessentTaps(&result.netlist, design.bsdl_taps());
   BindTessentIclTaps(&result.netlist);
-  if (result.netlist.taps.size() + links.size() > 2 &&
-      std::any_of(result.netlist.taps.begin(), result.netlist.taps.end(),
-                  [](const auto& tap) {
-                    return tap.second.serial_predecessor.has_value();
-                  })) {
+  if (!result.netlist.serial_taps.empty() &&
+      result.netlist.taps.size() + links.size() !=
+          result.netlist.serial_taps.size()) {
     throw std::runtime_error(
-        "serial board TAP requires two devices and one midpoint");
+        "serial board TAP has a controller outside the bound network");
   }
   for (const auto& [path, controls] : result.netlist.generated_tap_controls) {
     const auto tap = result.netlist.taps.find(path);

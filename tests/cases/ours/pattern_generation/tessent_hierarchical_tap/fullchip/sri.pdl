@@ -1,0 +1,35 @@
+iProcsForModule chip_top
+
+iProc test {} {
+
+   iReset
+   iWrite chip_top_rtl1_tessent_tap_main_inst.instruction[3:0] 0b0000
+   iRead  chip_top_rtl1_tessent_tap_main_inst.instruction[3:0] 0b0001
+   iApply
+
+   iWrite chip_top_rtl1_tessent_sib_sri_inst.sib 0b1
+   iRead  chip_top_rtl1_tessent_sib_sri_inst.sib 0b0
+   iApply
+
+   iWrite chip_top_rtl1_tessent_sib_sri_ctrl_inst.sib 0b0
+   iRead  chip_top_rtl1_tessent_sib_sri_ctrl_inst.sib 0b0
+   iWrite chip_top_rtl1_tessent_sib_pb3_inst.sib 0b0
+   iRead  chip_top_rtl1_tessent_sib_pb3_inst.sib 0b0
+   iWrite chip_top_rtl1_tessent_sib_pb2_inst.sib 0b0
+   iRead  chip_top_rtl1_tessent_sib_pb2_inst.sib 0b0
+   iWrite chip_top_rtl1_tessent_sib_pb1_inst.sib 0b0
+   iRead  chip_top_rtl1_tessent_sib_pb1_inst.sib 0b0
+   iWrite chip_top_rtl2_tessent_sib_ssn_inst.sib 0b0
+   iRead  chip_top_rtl2_tessent_sib_ssn_inst.sib 0b0
+   iWrite chip_top_rtl2_tessent_sib_edt_inst.sib 0b0
+   iRead  chip_top_rtl2_tessent_sib_edt_inst.sib 0b0
+   iWrite chip_top_rtl2_tessent_sib_occ_inst.sib 0b0
+   iRead  chip_top_rtl2_tessent_sib_occ_inst.sib 0b0
+   iWrite chip_top_rtl2_tessent_sib_sri_ctrl_inst.sib 0b0
+   iRead  chip_top_rtl2_tessent_sib_sri_ctrl_inst.sib 0b0
+   iWrite chip_top_rtl1_tessent_sib_sri_inst.sib 0b1
+   iRead  chip_top_rtl1_tessent_sib_sri_inst.sib 0b1
+   iApply
+
+
+}

@@ -1520,8 +1520,9 @@ Module Network {
                       "--output", "result.pdl", "--local_reset", "reset.pdl", "--debug")
         original = (self.root / "result.pdl").read_bytes()
         rewritten = (self.root / "reset.pdl").read_text()
-        self.assertIn("iWrite core.root 0b1\niApply\niWrite core.branch.release 0b1\niApply\n", rewritten)
-        self.assertNotIn("iWrite core.gate", rewritten)
+        source = (fixture / "local_reset/vendor.pdl").read_text()
+        release = "iWrite core.root 0b1\niApply\niWrite core.branch.release 0b1\niApply\n"
+        self.assertEqual(rewritten, source.replace("iReset\n", "iReset\n" + release, 1))
         self.run_tool(*inputs, "--pdl", "reset.pdl", "--output", "reset-result.pdl",
                       "--local_reset", "reset-again.pdl")
         self.assertEqual(rewritten, (self.root / "reset-again.pdl").read_text())
@@ -1532,6 +1533,18 @@ Module Network {
                       "--output", "flat/result.pdl", "--debug")
         self.assertEqual(original, (self.root / "flat/result.pdl").read_bytes())
         self.assertEqual(flat.read_bytes(), (self.root / "flat/debug/ResetAccessTop.icl").read_bytes())
+        (self.root / "call.pdl").write_text("iPDLLevel 1\niProcsForModule ResetAccessTop\niCall oracle\n")
+        vendor = fixture / "local_reset/tessent-released.pdl"
+        self.run_tool(*inputs, "--physical_pdl", "--pdl", vendor, "call.pdl",
+                      "--output", "vendor-physical.pdl")
+        self.run_tool("--icl", flat, "--physical_pdl", "--pdl", vendor, "call.pdl",
+                      "--output", "vendor-flat.pdl")
+        self.assertEqual((self.root / "vendor-physical.pdl").read_bytes(),
+                         (self.root / "vendor-flat.pdl").read_bytes())
+        physical = (self.root / "vendor-physical.pdl").read_text()
+        self.assertIn("iWrite core.a.value 0b1010", physical)
+        self.assertIn("iWrite core.b.value 0b0011", physical)
+
 
     def test_local_reset_prefix_and_called_body_failure(self):
         fixture = pathlib.Path(__file__).resolve().parents[1] / "cases/ours/pattern_generation/local_reset/nested.icl"

@@ -34,17 +34,72 @@
 #include "utility/text_input.h"
 
 namespace {
+struct PatternSet {
+  std::string name, end_state;
+  size_t first_file;
+  bool reset = true;
+};
 struct Options {
   std::vector<std::string> icl, pdl;
   std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
   std::string top, output, log, local_reset;
+  std::vector<PatternSet> sets;
+  std::vector<std::string> setup, end;
+  std::string setup_state, end_state;
   bool debug = false, physical = false, model_readback = false;
 };
 Options Parse(int argc, char** argv) {
   Options result;
   for (int i = 1; i < argc; ++i) {
     const std::string option = argv[i];
+    const auto value_arg = [&]() -> std::string {
+      if (i + 1 == argc || std::string(argv[i + 1]).empty() ||
+          std::string(argv[i + 1]).rfind("--", 0) == 0)
+        throw std::runtime_error("missing value for " + option);
+      return argv[++i];
+    };
+    if (option == "--pattern_set") {
+      const auto name = value_arg();
+      if (std::any_of(result.sets.begin(), result.sets.end(),
+                      [&](const auto& set) { return set.name == name; }))
+        throw std::runtime_error("duplicate pattern set " + name);
+      result.sets.push_back({name, "", result.pdl.size()});
+      continue;
+    }
+    if (option == "--no_initial_ireset" || option == "--network_end_state") {
+      if (result.sets.empty())
+        throw std::runtime_error(option + " requires --pattern_set");
+      auto& set = result.sets.back();
+      if (option == "--no_initial_ireset")
+        set.reset = false;
+      else {
+        set.end_state = value_arg();
+        if (set.end_state != "keep" && set.end_state != "reset" &&
+            set.end_state != "initial")
+          throw std::runtime_error("invalid pattern-set network end state " +
+                                   set.end_state);
+      }
+      continue;
+    }
+    if (option == "--test_setup_icall" || option == "--test_end_icall") {
+      auto& call = option == "--test_setup_icall" ? result.setup : result.end;
+      call = {"iCall", value_arg()};
+      while (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0)
+        call.emplace_back(argv[++i]);
+      continue;
+    }
+    if (option == "--test_setup_network_end_state" ||
+        option == "--test_end_network_end_state") {
+      auto& mode = option == "--test_setup_network_end_state"
+                       ? result.setup_state
+                       : result.end_state;
+      mode = value_arg();
+      if (mode != "keep" && mode != "reset" && mode != "reset_all")
+        throw std::runtime_error("invalid scan procedure network end state " +
+                                 mode);
+      continue;
+    }
     if (option == "--model_readback") {
       result.model_readback = true;
       continue;
@@ -106,6 +161,13 @@ Options Parse(int argc, char** argv) {
     *value = argv[++i];
     if (value->empty()) throw std::runtime_error("empty value for " + option);
   }
+  if ((!result.setup_state.empty() && result.setup.empty()) ||
+      (!result.end_state.empty() && result.end.empty()))
+    throw std::runtime_error(
+        "scan procedure end state requires its registered iCall");
+  if (!result.sets.empty() && (!result.setup.empty() || !result.end.empty()))
+    throw std::runtime_error(
+        "named IJTAG sets and scan setup/end procedures use separate contexts");
   if (result.icl.empty() || result.pdl.empty()) {
     throw std::runtime_error("--icl and --pdl inputs are required");
   }
@@ -357,6 +419,13 @@ InvocationState InvocationEdits(
   }
   return {setup, cleanup, verify};
 }
+struct PhaseCheckpoint {
+  size_t cursor = 0;
+  std::unique_ptr<pattern::ScanScheduler> scheduler;
+  std::unique_ptr<pattern::ResourceReservations> reservations;
+  std::unique_ptr<pattern::SystemClocks> clocks;
+  std::set<std::pair<size_t, int64_t>> written;
+};
 std::string Generate(
     const pattern::Netlist& netlist,
     const std::vector<pattern::Operation>& operations,
@@ -368,7 +437,7 @@ std::string Generate(
     bool finalize = true, const pattern::SystemClocks* initial_clocks = nullptr,
     ResetVariants* variants = nullptr, bool physical = false,
     ResetOccurrences* occurrences = nullptr, bool modeled_readback = false,
-    bool retain_clocks = false) {
+    bool retain_clocks = false, PhaseCheckpoint* phase = nullptr) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -394,7 +463,7 @@ std::string Generate(
       }
     }
   }
-  if (!physical) {
+  if (!physical && !phase) {
     if (const auto opaque = GenerateOpaque(netlist, operations)) {
       if (rewritten) *rewritten = operations;
       return *opaque;
@@ -620,6 +689,12 @@ std::string Generate(
           throw std::runtime_error(
               "raw scans with callback caller goals are unsupported");
         }
+        if (phase) {
+          const auto [bits, values] = pending.WriteModel();
+          for (size_t i = 0; i < bits.size(); ++i)
+            if (values[i] != 'x')
+              phase->written.emplace(bits[i].node, bits[i].index);
+        }
         const bool together =
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
@@ -647,13 +722,22 @@ std::string Generate(
           std::set<size_t> assigned;
           std::vector<pattern::ScanStep> preparations;
           auto applied = scheduler.ApplyRawScans(
-              scans, preserved, preserved.empty() ? nullptr : &assigned,
-              &preparations,
+              scans, preserved,
+              preserved.empty() && !phase ? nullptr : &assigned, &preparations,
               modeled_readback
                   ? pattern::ScanScheduler::RawObservation{[](const auto&,
                                                               const auto&) {}}
                   : pattern::ScanScheduler::RawObservation{},
               physical);
+          if (phase)
+            for (size_t id : assigned) {
+              const auto& n = netlist.nodes[id];
+              for (size_t bit = 0; bit < n.Width(); ++bit) {
+                const auto delta = static_cast<int64_t>(bit);
+                phase->written.emplace(
+                    id, n.left + (n.left <= n.right ? delta : -delta));
+              }
+            }
           reservations.AssignedScans(assigned, scheduler);
           append_steps(preparations);
           for (const auto& scan : applied) {
@@ -707,6 +791,7 @@ std::string Generate(
       } else if (operation.command == "iReset") {
         const bool synchronous = !operation.arguments.empty();
         scheduler.Reset(synchronous, physical);
+        if (phase) phase->written.clear();
         clocks.Invalidate();
         reservations.Reset();
         pending.Clear();
@@ -854,6 +939,13 @@ std::string Generate(
     throw std::runtime_error("generated PDL failed shared parser: " +
                              validated.error_message());
   }
+  if (phase) {
+    reservations.Enter({});
+    phase->scheduler = std::make_unique<pattern::ScanScheduler>(scheduler);
+    phase->reservations =
+        std::make_unique<pattern::ResourceReservations>(reservations);
+    phase->clocks = std::make_unique<pattern::SystemClocks>(clocks);
+  }
   return result;
 }
 std::string GenerateMerged(const pattern::Netlist& netlist,
@@ -906,6 +998,180 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
     return generate(pattern::MergeOperations(netlist, operations, false));
   }
 }
+// Reuse the generator's state machine at explicit lifecycle boundaries. Each
+// checkpoint advances only over operations added since the preceding boundary.
+void AdvancePhase(const pattern::Netlist& netlist,
+                  const pattern::Runtime& runtime, bool physical, bool modeled,
+                  PhaseCheckpoint& phase) {
+  const auto& all = runtime.operations();
+  if (phase.scheduler && phase.cursor == all.size()) return;
+  std::vector<pattern::Operation> next(all.begin() + phase.cursor, all.end());
+  if (std::any_of(next.begin(), next.end(),
+                  [](const auto& op) { return op.command == "iMerge"; }))
+    next = pattern::MergeOperations(netlist, next, false);
+  Generate(netlist, next, nullptr, nullptr, nullptr, phase.scheduler.get(),
+           phase.reservations.get(), false, phase.clocks.get(), nullptr,
+           physical, nullptr, modeled, false, &phase);
+  phase.cursor = all.size();
+}
+
+using RoutingValues = std::map<size_t, std::string>;
+RoutingValues TakeRoutingSnapshot(const pattern::Netlist& netlist,
+                                  const pattern::ScanScheduler& state,
+                                  bool interfaces) {
+  auto values = state.RoutingBits(interfaces);
+  for (auto& [id, mask] : values) {
+    const auto value = state.Value(netlist.nodes.at(id).name);
+    for (size_t i = 0; i < mask.size(); ++i)
+      mask[i] = mask[i] == '1' ? value[i] : 'x';
+  }
+  return values;
+}
+
+std::string RestoreRouting(const pattern::Netlist& netlist,
+                           const RoutingValues& targets,
+                           const PhaseCheckpoint& phase,
+                           const std::string& mode, bool end) {
+  const auto& held = phase.reservations->Values();
+  const auto unwritten = phase.reservations->UnwrittenBits();
+  std::set<size_t> instructions;
+  for (const auto& [name, tap] : netlist.taps)
+    instructions.insert(tap.instruction_register);
+  std::string data, ir;
+  for (const auto& [id, wanted] : targets) {
+    const auto& node = netlist.nodes.at(id);
+    const auto now = phase.scheduler->Value(node.name);
+    std::string bits = now;
+    for (size_t i = 0; i < bits.size(); ++i) {
+      const auto delta = static_cast<int64_t>(i);
+      const auto index = node.left + (node.left <= node.right ? delta : -delta);
+      const bool explicit_write = phase.written.count({id, index});
+      const bool taken = (held.count(id) && held.at(id)[i] != 'x') ||
+                         (unwritten.count(id) && unwritten.at(id)[i] == '1');
+      // A setup take still constrains the end iCall. In reset_all cleanup,
+      // the end procedure retains configuration it has itself taken and set.
+      const bool protect = mode == "reset_all"
+                               ? taken && (!end || explicit_write)
+                               : taken || explicit_write;
+      if (!protect && wanted[i] != 'x') bits[i] = wanted[i];
+    }
+    if (bits == now) continue;
+    auto& out = instructions.count(id) ? ir : data;
+    // Write only changed bits; padding a slice with an unknown can otherwise
+    // overwrite a sibling bit that the caller deliberately left unspecified.
+    for (size_t i = 0; i < bits.size();) {
+      if (bits[i] == now[i]) {
+        ++i;
+        continue;
+      }
+      size_t j = i + 1;
+      while (j < bits.size() && bits[j] != now[j]) ++j;
+      auto target = node.name;
+      const auto index = [&](size_t n) {
+        const auto d = static_cast<int64_t>(n);
+        return node.left + (node.left <= node.right ? d : -d);
+      };
+      if (i || j < bits.size()) {
+        target += "[" + std::to_string(index(i));
+        if (j - i > 1) target += ":" + std::to_string(index(j - 1));
+        target += "]";
+      }
+      out += Command({"iWrite", target, "0b" + bits.substr(i, j - i)});
+      i = j;
+    }
+  }
+  if (!data.empty()) data += "iApply\n";
+  if (!ir.empty()) ir += "iApply\n";
+  return data + ir;
+}
+
+void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
+                  pattern::Runtime& runtime,
+                  std::vector<std::string>& sources) {
+  const auto execute = [&](const std::string& origin, const std::string& text) {
+    runtime.Execute(origin, text);
+    if (!options.local_reset.empty()) sources.push_back(text);
+  };
+  const auto at_root = [&](const std::string& origin, std::string text) {
+    const auto prefix = runtime.TopPrefix();
+    if (!prefix.empty())
+      text = Command({"iPrefix", "-"}) + text + Command({"iPrefix", prefix});
+    execute(origin, text);
+  };
+  size_t file = 0;
+  const auto files_until = [&](size_t limit) {
+    while (file < limit) {
+      const auto& path = options.pdl[file++];
+      execute(path, Read(path));
+    }
+  };
+  PhaseCheckpoint phase;
+  const auto advance = [&] {
+    AdvancePhase(netlist, runtime, options.physical, options.model_readback,
+                 phase);
+  };
+  std::optional<RoutingValues> reset, initial;
+  const auto begin = [&](const std::string& mode, bool named) {
+    if (mode.empty() || mode == "keep") return;
+    advance();
+    phase.written.clear();
+    if (mode == "initial")
+      initial = TakeRoutingSnapshot(netlist, *phase.scheduler, false);
+    else if (!reset) {
+      // Capture the bound IR reset code through the existing controller.
+      pattern::ScanScheduler defaults(netlist);
+      defaults.Reset(false);
+      reset = TakeRoutingSnapshot(netlist, defaults, !named);
+      auto masks = defaults.RoutingBits(!named);
+      for (auto& [id, bits] : *reset) {
+        const auto& node = netlist.nodes.at(id);
+        const auto declared = node.constants.find("ResetValue");
+        if (declared == node.constants.end()) continue;
+        for (size_t i = 0; i < bits.size(); ++i)
+          if (masks.at(id)[i] == '1') bits[i] = declared->second.data[i];
+      }
+    }
+  };
+  const auto close = [&](const std::string& origin, const std::string& mode,
+                         bool end) {
+    if (runtime.HasPending()) execute(origin, "iApply\n");
+    runtime.CheckBoundary();
+    if (mode.empty() || mode == "keep") return;
+    advance();
+    const auto cleanup = RestoreRouting(
+        netlist, mode == "initial" ? *initial : *reset, phase, mode, end);
+    if (!cleanup.empty()) at_root(origin, cleanup);
+  };
+  for (size_t i = 0; i < options.sets.size(); ++i) {
+    const auto& set = options.sets[i];
+    files_until(set.first_file);
+    const std::string origin = "pattern set " + set.name;
+    runtime.CheckBoundary();
+    execute(origin, Command({"iNote", "-comment", origin}) +
+                        (set.reset ? "iReset\n" : ""));
+    begin(set.end_state, true);
+    files_until(i + 1 < options.sets.size() ? options.sets[i + 1].first_file
+                                            : options.pdl.size());
+    close(origin, set.end_state, false);
+  }
+  files_until(options.pdl.size());
+  if (options.setup.empty() && options.end.empty()) return;
+  runtime.CheckBoundary();
+  execute("scan test setup", "iReset\n");
+  const auto procedure = [&](const std::vector<std::string>& call,
+                             const std::string& mode, bool end) {
+    if (call.empty()) return;
+    const std::string origin = end ? "test end iCall" : "test setup iCall";
+    begin(mode, false);
+    at_root(origin, Command(call));
+    close(origin, mode, end);
+  };
+  procedure(options.setup,
+            options.setup_state.empty() ? "reset" : options.setup_state, false);
+  procedure(options.end,
+            options.end_state.empty() ? "reset_all" : options.end_state, true);
+}
+
 void CheckPaths(const std::vector<std::string>& inputs,
                 const std::vector<std::string>& outputs) {
   std::vector<std::filesystem::path> previous;
@@ -941,6 +1207,17 @@ int main(int argc, char** argv) {
         << "\n"
            "Usage: icl-pattern-generation --icl FILE... --pdl FILE... "
            "[options]\n"
+           "  --pattern_set NAME [--no_initial_ireset] [--network_end_state "
+           "keep|initial|reset]\n"
+           "                       Group following --pdl files until the next "
+           "set or end of input\n"
+           "  --test_setup_icall PROC [ARG...] --test_end_icall PROC [ARG...]\n"
+           "                       Run registered scan setup/end procedures "
+           "after loading PDL\n"
+           "  --test_setup_network_end_state MODE | "
+           "--test_end_network_end_state MODE\n"
+           "                       keep, reset, or reset_all (defaults: reset, "
+           "reset_all)\n"
            "  --skip_child_blocks FILE...  Skip Tessent child sections in "
            "these --icl files\n"
            "  --skip_child_block FILE...  Alias for --skip_child_blocks\n"
@@ -967,8 +1244,8 @@ int main(int argc, char** argv) {
            "Current logical scheduling: standalone client chains, TAP scans,\n"
            "mixed IR/DR groups across distinct TAPs, mixed data access,\n"
            "logic/one-hot paths and local resets.\n"
-           "Multiple TAPs require equivalent TCKs, disjoint lanes and explicit "
-           "reset paths.\n"
+           "Multiple TAPs support independent lanes and qualified serial board "
+           "connections.\n"
            "Mixed IR/DR groups require distinct TMS pins.\n"
            "Simultaneous clients require SelectPort, disjoint lanes and shared "
            "phase/TCK pins.\n"
@@ -1051,11 +1328,7 @@ int main(int argc, char** argv) {
                              status_readback, history_readback);
     std::vector<std::string> sources;
     std::string local_reset;
-    for (const auto& path : options.pdl) {
-      const auto source = Read(path);
-      runtime.Execute(path, source);
-      if (!options.local_reset.empty()) sources.push_back(source);
-    }
+    ExecuteInput(options, network.netlist, runtime, sources);
     runtime.Finish();
     if (runtime.CallbacksExecuted()) {
       if (options.model_readback &&
@@ -1093,13 +1366,22 @@ int main(int argc, char** argv) {
           modeled_operations.end());
       output_operations = &modeled_operations;
     }
+    // Boundary snapshots and the final pattern must use the same merge order.
+    const bool ordered_phases =
+        (!options.setup.empty() && options.setup_state != "keep") ||
+        (!options.end.empty() && options.end_state != "keep") ||
+        std::any_of(options.sets.begin(), options.sets.end(),
+                    [](const auto& set) {
+                      return !set.end_state.empty() && set.end_state != "keep";
+                    });
     auto pdl =
         options.physical
             ? Generate(network.netlist, *output_operations, nullptr, nullptr,
                        nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
                        nullptr, options.model_readback)
             : GenerateMerged(network.netlist, *output_operations,
-                             options.model_readback, !merge_readback_requested);
+                             options.model_readback,
+                             !merge_readback_requested && !ordered_phases);
     if (!options.local_reset.empty()) {
       const auto verify_source =
           [&](const std::string& source,
@@ -1220,7 +1502,7 @@ int main(int argc, char** argv) {
           }
           pdl =
               GenerateMerged(network.netlist, expected, options.model_readback,
-                             !merge_readback_requested);
+                             !merge_readback_requested && !ordered_phases);
         }
         return rewritten_source;
       };

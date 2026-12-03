@@ -48,7 +48,8 @@ class NetworkState {
   // An independent clock event leaves unlisted registers' shift shadows intact.
   void Clock(const std::map<size_t, ScanControl>& controls, bool rising,
              const Check& check = {}, bool only_listed = false,
-             const std::map<size_t, char>& sampled_pins = {});
+             const std::map<size_t, char>& sampled_pins = {},
+             bool clock_data_registers = true);
   // Fast-forward a caller-proven complete chain overwrite. Controls/resets must
   // remain invariant with no omitted side effects. All local preconditions are
   // checked before mutation; update storage changes only at its later edge.
