@@ -81,13 +81,24 @@ The follow-up input models, Tcl drivers, PDL, STIL, and diagnostics are in
 `build/tessent-tap-followup-20261203/`. The preceding qualification receipts
 are in `build/tessent-tap-closure-20261203/`.
 
+A single native job now accepts interleaved raw IR and BYPASS scans on the
+two independent Tessent-inserted TAPs. Each scan has its own `iApply`.
+Tessent 2026.2 accepted both source and native PDL and exported identical
+PDL and STIL vectors. Both native builds replayed the Tessent export to the
+same physical PDL. Tessent rejected scans for different interfaces in one
+`iApply`. Native checks also reject shared TDI, an incomplete active DR route
+and a wrong TDO comparison. The vendor input removed empty namespace
+directives from the archived controller extracts. See the [board regression](../tests/src/pattern/test_raw_board_tap.py)
+and the vendor receipts in `build/tessent-dual-inserted-tap-20261203/`.
+
 A timed Icarus Verilog comparison used two copies of the Tessent 2026.2
 inserted TAP controller with independent 100 ns and 200 ns TCK periods and a
 25 ns start offset. Both source and flat native ICL agreed with the RTL on
 all 186 pin events and 19 checked TDO bits. The probe applied an asynchronous
 reset to one TAP while its peer's TCK was high. Both models rejected a
-deliberately changed TDO comparison. The check replays separately scheduled
-per-TAP scans against the timed board model. [Run the optional RTL check](pattern-generation.md#timed-rtl-reference-for-independent-taps)
+deliberately changed TDO comparison. The check obtains both TAPs' frames
+from one generator invocation and schedules the pin events in the timed
+board harness. [Run the optional RTL check](pattern-generation.md#timed-rtl-reference-for-independent-taps)
 
 The unequal-rate trace also passes through an independent STIL compiler and
 back into RTL simulation. A common 25 ns vector period preserves 100 ns CKA

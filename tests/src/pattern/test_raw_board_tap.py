@@ -38,6 +38,51 @@ class RawBoardTap(unittest.TestCase):
         self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl', inputs=flat, extra=mode))
         return text
 
+    def test_independent_inserted_taps_replay_separate_applies(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        inputs = ['--icl', tap.ROOT / 'tests/src/pattern/timed_tap_board.icl',
+                  corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                  corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        source = self.root / 'inserted.pdl'
+        body = """iPDLLevel 1
+iProcsForModule TimedTaps
+iReset
+iScan -ir ifA 4 -si 0 -so 1; iApply
+iScan -ir ifB 4 -si 15 -so 1; iApply
+iScan ifB 1 -si 1 -so 0; iApply
+iScan -ir ifA 4 -si 15 -so 1; iApply
+iScan ifA 1 -si 0 -so 0; iApply
+"""
+        source.write_text(body)
+        for mode in ((), ('--physical_pdl',)):
+            expected = self.run_tool(source, inputs=inputs, extra=('--debug', *mode))
+            self.assertEqual(expected.count('iApply\n'), 5)
+            self.assertIn('iScan -ir ifA 4 -si 0b0000 -so 0b0001', expected)
+            self.assertIn('iScan ifB 1 -si 0b1 -so 0b0', expected)
+            flat = ['--icl', 'debug/TimedTaps.icl']
+            self.assertEqual(expected, self.run_tool(source, 'flat.pdl', inputs=flat, extra=mode))
+            self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                     inputs=flat, extra=mode))
+        failures = (
+            (body.replace('ifB 1 -si 1 -so 0', 'ifB 1 -si 1 -so 1'),
+             'expected 1, observed 0'),
+            (body.replace('ifA 4 -si 0 -so 1; iApply', 'ifA 4 -si 0 -so 1'),
+             'physical raw TAP scans require one scan per apply'),
+            (body.replace('iScan ifB 1', 'iScan ifA 1', 1),
+             'raw TAP data requires a known complete register route'),
+        )
+        for program, diagnostic in failures:
+            source.write_text(program)
+            error = self.run_tool(source, inputs=inputs, extra=('--physical_pdl',), ok=False)
+            self.assertIn(diagnostic, error)
+        shared_input = self.root / 'shared_tdi.icl'
+        shared_input.write_text(inputs[1].read_text().replace('  ScanInPort diB;\n', '')
+                                .replace('diB', 'diA'))
+        source.write_text(body)
+        error = self.run_tool(source, inputs=['--icl', shared_input, *inputs[2:]],
+                              extra=('--physical_pdl',), ok=False)
+        self.assertIn('shared scan inputs or storage', error)
+
     def test_three_device_cascade_uses_only_prefix_to_return(self):
         self.board('board_cascade')
         raw = self.source("""iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply

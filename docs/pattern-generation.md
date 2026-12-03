@@ -11586,6 +11586,13 @@ external scan receivers stay inactive and that writable data registers have
 independent clocks. A receiver with a forced or ambiguous select, or a
 functional clock wired to TAP stimulus, can prevent the transaction.
 
+For two inserted controllers with independent scan inputs and storage, name
+the board interfaces in one PDL job and put each IR or DR scan in its own
+`iApply`. The controller instances can share constant values on unused host
+returns. A DR scan must still select a complete route at its own TAP. Tessent
+Shell 2026.2 exported the same scans from the source and generated PDL and
+rejected a single `iApply` containing scans for different interfaces.
+
 ### Legacy device binding and tester rates
 
 For a board made from multiple standard AccessLinks, Tessent Shell 2026.2
@@ -11628,7 +11635,8 @@ Use the optional Icarus Verilog check with the Tessent 2026.2
 make pattern-timed-tap-check TESSENT_TAP_RTL=/path/to/chip_top_rtl1_tessent_tap_main.v
 ```
 
-The check obtains each TAP's physical IR and DR frames from the generator.
+The check obtains both TAPs' physical IR and DR frames in one generator run,
+using separate `iApply` calls for the named interfaces.
 It drives two copies of the controller at 100 ns and 200 ns with a 25 ns
 start offset, then resets the first controller while the second TCK is high.
 The simulator and native pin replay compare TAP state, instructions, controls

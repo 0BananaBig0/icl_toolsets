@@ -852,6 +852,11 @@ class ScanScheduler::Impl {
         }
       }
       for (const auto& edge : vertex.edges) {
+        // TAP mux alternatives can end at the same interned literal (or
+        // disconnected terminal). Such a leaf has no lane-owned storage.
+        // Concrete scan replay still requires a route to the selected TDI.
+        if (netlist_.taps.size() > 1 && graph_[edge.next].bit.node == kMissing)
+          continue;
         if (owner[edge.next] != kMissing && owner[edge.next] != owner[id]) {
           throw std::runtime_error(
               "shared scan inputs or storage require overlapping-event "
