@@ -58,7 +58,11 @@ again at the end iProc. Holding the two-bit gate at zero during setup blocked
 the end procedure's target write. An ordinary, procedure-scoped take allowed
 the write, as did explicitly releasing the persistent gate in the end iProc.
 Tessent expanded both successful setup/end pairs. Native sequential iCalls
-matched all three ownership outcomes. The scan probe uses a port-only RTL
+matched all three ownership outcomes. With the setup network end state set
+to `keep` and the end network end state set to `reset_all`, the persistent
+case loaded the gate with `01` during the end transaction and then `00`.
+The ordinary case loaded only `00`. The final exported scan closes the
+gate in both cases. The scan probe uses a port-only RTL
 stand-in and reports a setup TDO mismatch, so it verifies ownership and
 procedure expansion only. In the separate named-set probe, an ordinary
 top-level take persisted into the next set opened with `-no_initial_ireset`.
