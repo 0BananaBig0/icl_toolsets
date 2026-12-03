@@ -288,8 +288,8 @@ iNote [iGetReadData jtag -bin]; iNote [iGetStatus]
                 vendor = (archive / 'vendor.pdl.expected').read_text()
                 pdl = self.root / 'source.pdl'
                 pdl.write_text('iPDLLevel 1\n' + vendor + '\niCall oracle\n')
-                # This model omits the CaptureSource of core.r. Tessent exported
-                # a cared zero for that bit, while the actual ICL capture is X.
+                # The raw IR fixture omits the CaptureSource of core.r.
+                # Its exported iRead carries the source PDL's comparison.
                 modeled = case == 'raw_tap_ir'
                 if modeled:
                     error = self.run_tool(source, pdl, top=top, bsdl=bsdl, modeled=False,
@@ -305,6 +305,27 @@ iNote [iGetReadData jtag -bin]; iNote [iGetStatus]
                 for design, program, bindings in ((flat, pdl, []), (source, self.root / 'result.pdl', bsdl)):
                     self.assertEqual(result, self.run_tool(design, program, output='again/result.pdl',
                                                           top=top, bsdl=bindings, modeled=modeled, physical=True))
+
+    def test_tdr_capture_after_tap_ir_selection(self):
+        fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir/model.icl'
+        original = fixture.read_text()
+        program = """iReset
+iScan -ir jtag 4 -si 3 -so 0bxx01; iApply
+iWrite core.r 0xa5; iRead core.r 0; iApply
+iNote [iGetReadData core.r -bin]
+iScan -ir jtag 4 -si 4 -so 0bxx01; iApply
+iWrite tap.INSTRUCTION 3; iRead tap.INSTRUCTION 1; iApply
+iWrite core.r 0xa5; iRead core.r 0xa5; iApply
+iNote [iGetReadData core.r -bin]
+"""
+        for capture, observations in (
+                ('', [b'0bxxxxxxxx', b'0bxxxxxxxx']),
+                ('CaptureSource r;', [b'0b00000000', b'0b10100101']),
+                ("CaptureSource 8'h3c;", [b'0b00111100', b'0b00111100'])):
+            with self.subTest(capture=capture):
+                source = original.replace('ScanInSource si;', 'ScanInSource si; ' + capture)
+                output = self.case(program, source=source, physical=True)
+                self.assertEqual(self.notes(output), observations)
 
     def test_physical_raw_validation_preserves_prior_output(self):
         fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
