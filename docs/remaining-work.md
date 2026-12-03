@@ -69,16 +69,17 @@ The [December 3 results](#december-3-vendor-comparison-and-native-replay) update
   from the original procedure.
   [Native regression](../tests/src/test_icl_pattern_generation_main.py)
 
-The vendor comparison has two remaining evidence limits. Tessent Shell
-2026.2 rejects different TCK pulse counts within one timeplate, including
-explicit frequency multiplier and divider runs. The tested phase offsets
-with one pulse per TCK remain supported. The legacy two-AccessLink fixture
-still fails during separate BSDL binding or crashes at elaboration, depending
-on how it is loaded. The exact IEEE example still needs the `chip2542` BSDL
-and its companion controller model.
+### Follow-up on the three TAP reference cases
 
-The Tessent inputs, exports, diagnostics and exit codes are retained under
-`build/tessent-tap-closure-20261203/`.
+| Case | Verified result | Remaining limit |
+|---|---|---|
+| Legacy dual AccessLink | Tessent 2026.2 exported each original device separately with its original BSDL, TAP pins, instrument and explicit reset connection. A board using those exports retained the common TCK and independent TAP controls. Tessent generated PDL and STIL for the original requests to write 5 and 10 and compare both registers. Both native builds replayed the vendor PDL identically on the hierarchy, flat ICL and generated PDL. Tessent accepted the native PDL and retained both writes and comparisons. | The original module with two AccessLinks still crashes in `set_current_design`. Elaborating the implicit-reset devices separately reports `ICL124-1` on each child ResetPort. |
+| TCK rates | Tessent 2026.2 accepted consecutive 100 ns and 200 ns pattern sets on the distinct-TCK board. The second set used `-no_initial_ireset`. The combined STIL preserved both waveform tables, and the PDL retained both instrument accesses and reads. | Each timeplate applies its period to both TCK pins. Different pulse counts within one timeplate still fail with `W39-1`. |
+| IEEE 1687 example | The repository and installed-source searches identified the illustrative clause and scanned 157 BSDL candidate files in the EDA tool and user workspace directories. | Executable comparison still needs the `chip2542` BSDL. The example's TDO source also needs a concrete implementation for scan replay. |
+
+The follow-up input models, Tcl drivers, PDL, STIL, and diagnostics are in
+`build/tessent-tap-followup-20261203/`. The preceding qualification receipts
+are in `build/tessent-tap-closure-20261203/`.
 
 ## December 3 vendor comparison and native replay
 

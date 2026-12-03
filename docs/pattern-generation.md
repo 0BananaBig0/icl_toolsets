@@ -11586,6 +11586,39 @@ external scan receivers stay inactive and that writable data registers have
 independent clocks. A receiver with a forced or ambiguous select, or a
 functional clock wired to TAP stimulus, can prevent the transaction.
 
+### Legacy device binding and tester rates
+
+For a board made from multiple standard AccessLinks, Tessent Shell 2026.2
+can expand the original devices individually. In `patterns -ijtag` setup,
+read a device ICL with its matching `read_icl -bsdl_file` input, select that
+device with `set_current_design`, and export it with
+`write_icl -hierarchical`. Repeat per device and assemble the exported
+modules under a board top. Preserve the original TCK, TMS, TDI, TDO and
+reset connections. The legacy example needs an explicit child ResetPort
+connection on each device.
+
+To run different tester rates in sequence, set the rate on each Tessent
+pattern set. In `patterns -ijtag` analysis on the expanded distinct-clock
+board, the following generates one STIL file with two waveform tables.
+
+```tcl
+open_pattern_set first -tester_period 100ns -tck_ratio 1
+iWrite cA.a.value 5
+iApply
+close_pattern_set
+open_pattern_set second -no_initial_ireset -tester_period 200ns -tck_ratio 1
+iWrite cB.a.value 10
+iApply
+iRead cA.a.value
+iRead cB.a.value
+iApply
+close_pattern_set
+write_patterns combined.stil -stil -pattern_sets {first second}
+```
+
+Both TCK pins follow the current pattern set's period. The second set carries
+the TAP state from the first. [Vendor results](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
+
 ### Independent IR and DR phases across TAPs (2026-11-26)
 
 A simultaneous group may update one TAP's instruction register and an instrument
