@@ -32,8 +32,10 @@ std::string ModuleDefinition::Location(size_t byte) const {
          std::to_string(byte - *(line - 1) + 1);
 }
 
-void Design::AddIcl(const std::string& path, const std::string& text) {
-  const auto document = std::make_shared<icl::ParsedDocument>(text);
+void Design::AddIcl(const std::string& path, const std::string& text,
+                    bool skip_child_blocks) {
+  const auto document =
+      std::make_shared<icl::ParsedDocument>(text, skip_child_blocks);
   if (!document->ok()) {
     const auto& driver = document->driver();
     throw std::runtime_error(

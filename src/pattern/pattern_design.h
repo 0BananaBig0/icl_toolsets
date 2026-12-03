@@ -30,7 +30,8 @@ struct ModuleDefinition {
 // Runtime loading has ordered replacement semantics; editor workspaces do not.
 class Design {
  public:
-  void AddIcl(const std::string& path, const std::string& text);
+  void AddIcl(const std::string& path, const std::string& text,
+              bool skip_child_blocks = false);
   // BSDL has separate identities; duplicate entities are rejected, not
   // replaced.
   void AddBsdl(const std::string& path, const std::string& text,

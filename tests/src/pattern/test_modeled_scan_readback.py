@@ -162,6 +162,46 @@ iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
 """)
         self.assertEqual(self.notes(output), [b"0b1000", b"0b0011", b"0b0000", b"0b1010"])
 
+    def test_register_clock_samples_primary_data_only_on_capture(self):
+        source = self.register_clock_source().replace(
+            "DataInPort enabled;", "DataInPort enabled; DataInPort payload[3:0];"
+        ).replace("InputPort seed = 4'b1010;", "InputPort seed = ~payload;")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iState fwd.value 0; iState rev.value 3
+iState drive 8; iState payload 5; iRunLoop 1 -tck
+iState payload 12; iState drive 0; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+iState drive 8; iRunLoop 1 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+""")
+        self.assertEqual(self.notes(output), [b"0b1010", b"0b0011"])
+
+    def test_cascaded_registered_clocks_preserve_capture_until_falling_edge(self):
+        source = self.register_clock_source().replace(
+            "DataInPort enabled;", "DataInPort enabled; DataInPort middle[3:0];"
+        ).replace("InputPort seed = 4'b1010;", "InputPort seed = middle;")
+        source = source.replace("ScanOutPort so {Source fwd.so;}", """
+ Instance last Of RotatingScan {
+   InputPort si = fwd.so; InputPort ck = rev.q[3]; InputPort seed = 4'b1101;
+   InputPort sel = 1'b1; InputPort ce = 1'b1; InputPort se = 1'b0; InputPort ue = 1'b1;
+ }
+ ScanOutPort so {Source last.so;}
+ DataOutPort result[3:0] {Source last.q;}
+""")
+        output = self.replay(source, """iPDLLevel 1
+iReset; iState fwd.value 0; iState rev.value 0; iState last.value 1
+iState middle 8; iState drive 8; iRunLoop 1 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead reverse; iRead result; iApply
+iNote [iGetReadData reverse -bin]; iNote [iGetReadData result -bin]
+iState middle 0; iState drive 8; iRunLoop 1 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead reverse; iRead result; iApply
+iNote [iGetReadData reverse -bin]; iNote [iGetReadData result -bin]
+""")
+        self.assertEqual(self.notes(output), [b"0b1000", b"0b0001", b"0b0000", b"0b1101"])
+
     def test_registered_clock_rejects_changing_capture_or_held_update(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         output = self.root / "result.pdl"

@@ -36,6 +36,7 @@
 namespace {
 struct Options {
   std::vector<std::string> icl, pdl;
+  std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
   std::string top, output, log, local_reset;
   bool debug = false, physical = false, model_readback = false;
@@ -67,13 +68,21 @@ Options Parse(int argc, char** argv) {
       i += 2;
       continue;
     }
-    if (option == "--icl" || option == "--pdl") {
+    const bool skip_child_blocks = option == "--skip_child_blocks" ||
+                                   option == "--skip_child_block" ||
+                                   option == "--skip";
+    if (option == "--icl" || option == "--pdl" || skip_child_blocks) {
       auto& files = option == "--icl" ? result.icl : result.pdl;
-      const size_t before = files.size();
+      const int before = i;
       while (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0) {
-        files.push_back(argv[++i]);
+        const char* path = argv[++i];
+        if (skip_child_blocks) {
+          result.skip_child_blocks.emplace(path);
+        } else {
+          files.emplace_back(path);
+        }
       }
-      if (files.size() == before) {
+      if (i == before) {
         throw std::runtime_error("missing files for " + option);
       }
       continue;
@@ -99,6 +108,14 @@ Options Parse(int argc, char** argv) {
   }
   if (result.icl.empty() || result.pdl.empty()) {
     throw std::runtime_error("--icl and --pdl inputs are required");
+  }
+  if (!result.skip_child_blocks.empty()) {
+    const std::set<std::string> inputs(result.icl.begin(), result.icl.end());
+    for (const auto& path : result.skip_child_blocks) {
+      if (!inputs.count(path)) {
+        throw std::runtime_error(path + " is not in --icl");
+      }
+    }
   }
   if (result.physical && !result.local_reset.empty()) {
     throw std::runtime_error("--physical_pdl cannot use --local_reset");
@@ -365,7 +382,8 @@ std::string Generate(
                                            "iReset",   "iNote",      "iTake",
                                            "iRelease", "iGetStatus", "iClock"};
     for (const auto& op : operations) {
-      if (op.callback) continue;
+      if (op.callback || (op.command == "iScan" && netlist.taps.size() == 1))
+        continue;
       if (!allowed.count(op.command) &&
           !(op.command == "iRunLoop" &&
             (pattern::TckIdleCount(op.arguments) ||
@@ -606,6 +624,10 @@ std::string Generate(
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
           if (!pending.Empty()) {
+            if (physical)
+              throw std::runtime_error(
+                  "physical raw scans require a separate iApply from ordinary "
+                  "accesses");
             if (together) {
               throw std::runtime_error(
                   "mixed raw preparation cannot use iApply -together");
@@ -630,7 +652,8 @@ std::string Generate(
               modeled_readback
                   ? pattern::ScanScheduler::RawObservation{[](const auto&,
                                                               const auto&) {}}
-                  : pattern::ScanScheduler::RawObservation{});
+                  : pattern::ScanScheduler::RawObservation{},
+              physical);
           reservations.AssignedScans(assigned, scheduler);
           append_steps(preparations);
           for (const auto& scan : applied) {
@@ -918,6 +941,10 @@ int main(int argc, char** argv) {
         << "\n"
            "Usage: icl-pattern-generation --icl FILE... --pdl FILE... "
            "[options]\n"
+           "  --skip_child_blocks FILE...  Skip Tessent child sections in "
+           "these --icl files\n"
+           "  --skip_child_block FILE...  Alias for --skip_child_blocks\n"
+           "  --skip FILE...       Alias for --skip_child_blocks\n"
            "  --bsdl ENTITY FILE   Load an AccessLink BSDL model (repeatable)\n"
            "  --top_module NAME    Select the elaborated top (default: unique "
            "root)\n"
@@ -977,7 +1004,10 @@ int main(int argc, char** argv) {
     // Log output becomes writable only after alias validation.
     log_path = options.log;
     pattern::Design design;
-    for (const auto& path : options.icl) design.AddIcl(path, Read(path));
+    for (const auto& path : options.icl) {
+      design.AddIcl(path, Read(path),
+                    options.skip_child_blocks.count(path) != 0);
+    }
     for (const auto& [entity, path] : options.bsdl) {
       design.AddBsdl(path, Read(path), entity);
     }

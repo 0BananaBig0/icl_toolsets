@@ -6911,15 +6911,18 @@ gate suppresses that register's event.
 
 A standalone child TCK wired directly to one held ScanRegister bit can
 advance after the root edge updates that bit. With constant active select,
-capture and update enables, inactive shift enable and constant capture data,
-the rising child edge captures its input. The later falling child edge
+capture and update enables and inactive shift enable, the rising child edge
+captures constants or primary inputs connected through aliases and data ports.
+A primary input may change between that edge and the following update. The later falling child edge
 commits the captured bits. Root cycles between those events preserve the
-child shift storage. This applies after reset on scan-only models with
+child shift storage. A falling edge that changes a second register-driven
+TCK starts the next group of child clock events. Receivers in each group
+sample the same prior state. This applies after reset on scan-only models with
 constant or global reset sources. Both the intermediate and final states
 must satisfy ownership constraints. An active clock with unknown edge
-direction, a changing capture input on a register-generated clock, a
-further cascade or a gate whose root and select change together requires
-additional timing information or event modeling.
+direction, capture data that reconverges with its clock, two transitions on
+one generated TCK in a single external phase, or a gate whose clock and select
+change together requires additional timing information or event modeling.
 
 In `--model_readback` mode, an invariant absolute wait preserves actual
 modeled observations, miscompare masks, and accumulated failure counts.
@@ -7315,8 +7318,22 @@ use the known retained fill, which local reset events update. The existing
 clock; an unrepresentable route or failed compare leaves output artifacts
 untouched.
 
+A full-width `iScan -ir` loads the bound instruction register. A full-width
+`iScan` loads the active data route, including a modeled IDCODE or BYPASS
+register. Each apply executes one effective raw setup. A later setup for the
+same target and chain replaces the queued setup, and `iReset` discards it.
+Keep ordinary `iRead` and `iWrite` operations in separate applies from raw
+scans. Supply binary input bits and
+use `x` in `-so` for bits excluded from comparison. With `--model_readback`,
+`iGetReadData` and `iGetMiscompares` use the pre-update serial output. Four
+archived Tessent 2026.2 programs exercise IR, single-register DR,
+multiple-register DR, and built-in IDCODE/BYPASS replay. The IR program
+also tests a register with no `CaptureSource`. Tessent exported a cared zero
+there. The model captures `x`, which fails literal comparison and stays
+unknown with `--model_readback`.
+
 Physical mode adds no setup scans and does not merge applies. It rejects mixed
-data access, AccessTogether aliases, iApplyEndState defaults, raw scans,
+data access, AccessTogether aliases, iApplyEndState defaults,
 iState, waits, clocks and source-preserving `--local_reset`. Use ordinary mode
 to schedule instrument goals and generate reset prerequisites first.
 
@@ -8404,7 +8421,8 @@ interface name. Values substituted by Tcl execute once, including across PDL
 input files. A subscriber exception propagates after an accepted transaction
 commits; its assigned outputs and state remain committed.
 
-Physical PDL continues to reject raw iScan. Existing ordinary physical modeled
+At this checkpoint physical PDL rejected raw iScan. The current single-TAP
+binary raw replay contract is described under physical PDL above. Ordinary physical modeled
 comparisons still count actual failures. Unsupported modeled parallel/multiple-
 TAP raw routes, opaque children, raw merge, timed histories, applied callbacks
 and device transport remain open. The existing mode note is retained for

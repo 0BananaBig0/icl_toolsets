@@ -465,6 +465,11 @@ class ModelReadback {
             }
           };
       const bool together = ValidatePdlApplyOptions(args);
+      if (physical_ && !raw_pending_.empty() && !pending_.Empty()) {
+        throw std::runtime_error(
+            "physical raw scans require a separate iApply from ordinary "
+            "accesses");
+      }
       if (together && !raw_pending_.empty() && !pending_.Empty()) {
         throw std::runtime_error(
             "mixed raw preparation cannot use iApply -together");
@@ -500,9 +505,11 @@ class ModelReadback {
         std::vector<ScanStep> preparations;
         scheduler_->ApplyRawScans(
             scans, preserved, preserved.empty() ? nullptr : &assigned,
-            &preparations, [&](const auto& scan, const auto& actual) {
+            &preparations,
+            [&](const auto& scan, const auto& actual) {
               ObserveRaw(scan, actual);
-            });
+            },
+            physical_);
         reservations_.AssignedScans(assigned, *scheduler_);
         raw_pending_.clear();
         raw_pending_bits_ = 0;

@@ -227,7 +227,7 @@ class ModeledRawTapReadback(unittest.TestCase):
             bsdl=[(entity, fixture / "model.bsdl")], physical=physical)
 
     def test_ir_dr_latest_width_actual(self):
-        for physical in (False,):
+        for physical in (False, True):
             with self.subTest(physical=physical):
                 output = self.case("""iReset
 iScan -ir jtag 4 -si 3 -so 0; iApply
@@ -276,19 +276,77 @@ iNote [iGetReadData jtag -bin]; iNote [iGetStatus]
         # a contributes MSBs with the two inversions cancelling; b is inverted.
         self.assertEqual(self.notes(output), [b"0b10101001", b"4"])
 
-    def test_physical_raw_dialect_stays_rejected(self):
-        fixture = tap.cli.ROOT / "tests/cases/ours/pattern_generation/raw_tap_ir"
-        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
-        icl.write_text((fixture / "model.icl").read_text())
-        pdl.write_text("iPDLLevel 1; iReset; iScan -ir jtag 4 -si 3; iApply")
-        output = self.root / "result.pdl"
-        output.write_bytes(b"retained output")
-        message = self.run_tool(
-            icl, pdl, top="RawIrTop",
-            bsdl=[("RawIrProbe", fixture / "model.bsdl")],
-            physical=True, ok=False)
-        self.assertIn("unsupported operation in physical PDL: iScan", message)
-        self.assertEqual(output.read_bytes(), b"retained output")
+    def test_physical_archived_tessent_raw_exports(self):
+        for case, top, entity in (('raw_tap_ir', 'RawIrTop', 'RawIrProbe'),
+                                  ('raw_tap_dr', 'RawDrTop', 'RawDrProbe'),
+                                  ('raw_tap_multiple_dr', 'MultipleDrTop', 'MultipleDrProbe'),
+                                  ('raw_tap_builtin_dr', 'BuiltinDrTop', 'BuiltinDrProbe')):
+            with self.subTest(case=case):
+                archive = tap.cli.ROOT / 'tests/golden/tessent_roundtrip' / (case + '-forward')
+                source = archive / 'inputs/design_0.icl.expected'
+                bsdl = [(entity, archive / 'inputs/model.bsdl.expected')]
+                vendor = (archive / 'vendor.pdl.expected').read_text()
+                pdl = self.root / 'source.pdl'
+                pdl.write_text('iPDLLevel 1\n' + vendor + '\niCall oracle\n')
+                # This model omits the CaptureSource of core.r. Tessent exported
+                # a cared zero for that bit, while the actual ICL capture is X.
+                modeled = case == 'raw_tap_ir'
+                if modeled:
+                    error = self.run_tool(source, pdl, top=top, bsdl=bsdl, modeled=False,
+                                          physical=True, ok=False)
+                    self.assertIn('expected 0, observed x', error)
+                result = self.run_tool(source, pdl, top=top, bsdl=bsdl, modeled=modeled, physical=True)
+                self.assertEqual(result.count(b'iApply\n'), vendor.count('iApply\n'))
+                def scans(text):
+                    return [line.lower().replace(' -chain default', '').split()
+                            for line in text.splitlines() if line.lstrip().startswith('iScan ')]
+                self.assertEqual(scans(result.decode()), scans(vendor))
+                flat = self.root / ('debug/' + top + '.icl')
+                for design, program, bindings in ((flat, pdl, []), (source, self.root / 'result.pdl', bsdl)):
+                    self.assertEqual(result, self.run_tool(design, program, output='again/result.pdl',
+                                                          top=top, bsdl=bindings, modeled=modeled, physical=True))
+
+    def test_physical_raw_validation_preserves_prior_output(self):
+        fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
+        pdl, out = self.root / 'source.pdl', self.root / 'result.pdl'
+        out.write_bytes(b'prior')
+        cases = (
+            ('iScan -ir jtag 4 -si 0bx011', 'binary', True),
+            ('iWrite tap.INSTRUCTION 3; iScan -ir jtag 4 -si 3', 'separate', True),
+            ('iScan -ir jtag 4 -si 3; iScan jtag 8 -si 0', 'mixed raw IR and data scans', False),
+            ('iScan -ir jtag 3 -si 3', 'length differs', False),
+            ('iScan -ir jtag 4 -si 3 -so 0', 'expected 0, observed 1', False),
+        )
+        for commands, reason, modeled in cases:
+            with self.subTest(commands=commands):
+                pdl.write_text('iPDLLevel 1; iReset; ' + commands + '; iApply')
+                message = self.run_tool(fixture / 'model.icl', pdl, top='RawIrTop',
+                                        bsdl=[('RawIrProbe', fixture / 'model.bsdl')],
+                                        physical=True, modeled=modeled, ok=False)
+                self.assertIn(reason, message)
+                self.assertEqual(out.read_bytes(), b'prior')
+
+    def test_physical_raw_applies_only_latest_setup_and_reset_cancels_it(self):
+        fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
+        args = dict(top='RawIrTop', bsdl=[('RawIrProbe', fixture / 'model.bsdl')])
+        icl, pdl, out = fixture / 'model.icl', self.root / 'source.pdl', self.root / 'result.pdl'
+        stale = 'iScan -ir jtag 3 -si 0bx11 -so 0;'
+        valid = 'iScan -ir jtag 4 -si 3 -so 1;'
+        for modeled in (False, True):
+            with self.subTest(modeled=modeled):
+                getter = 'iNote [iGetReadData jtag -bin];' if modeled else ''
+                for setup in (stale + valid, valid + stale + 'iReset;' + valid):
+                    pdl.write_text('iPDLLevel 1; iReset; ' + setup + 'iApply; ' + getter)
+                    result = self.run_tool(icl, pdl, physical=True, modeled=modeled, **args)
+                    self.assertEqual(result.count(b'iScan -ir'), 1)
+                    self.assertIn(b'-si 0b0011 -so 0b0001', result)
+                    if modeled:
+                        self.assertEqual(self.notes(result), [b'0b0001'])
+                pdl.write_text('iPDLLevel 1; iReset; ' + valid + stale + 'iApply; ' + getter)
+                out.write_bytes(b'prior')
+                error = self.run_tool(icl, pdl, physical=True, modeled=modeled, ok=False, **args)
+                self.assertIn('length differs', error)
+                self.assertEqual(out.read_bytes(), b'prior')
 
     def test_implicit_unnamed_and_default_alias(self):
         fixture = tap.cli.ROOT / "tests/cases/ours/pattern_generation/raw_tap_ir"

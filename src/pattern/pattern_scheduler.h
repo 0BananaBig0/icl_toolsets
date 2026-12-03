@@ -132,6 +132,11 @@ class ScanScheduler {
       std::set<size_t>* assigned = nullptr,
       std::vector<ScanStep>* preparations = nullptr,
       const RawObservation& observe = {});
+  std::vector<Operation> ApplyRawScans(
+      const std::vector<Operation>& operations,
+      const std::map<size_t, std::string>& preserved,
+      std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
+      const RawObservation& observe, bool physical);
   std::string Value(const std::string& target) const;
   // Reset-only control writes, grouped by dependency depth; no SIB setup.
   // Unwritten masks use '1' for taken bits that must not be assigned.
@@ -142,6 +147,11 @@ class ScanScheduler {
   void CheckLocalResets(const std::vector<Operation>& operations) const;
 
  private:
+  Operation ApplyScansWithMode(const std::vector<Operation>& operations,
+                               const std::map<size_t, std::string>& preserved,
+                               std::set<size_t>* assigned,
+                               std::vector<ScanStep>* preparations,
+                               const RawObservation& observe, bool physical);
   class Impl;
   std::unique_ptr<Impl> impl_;
 };

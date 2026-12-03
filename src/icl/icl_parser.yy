@@ -258,6 +258,7 @@ file
     { driver.unit().top_level().push_back($2); }
   | file COMMENT
     {
+      if (driver.IsChildBlockBoundary($2)) YYACCEPT;
       // Unlike the nested bodies below, the top-level rule has no vector to
       // append to, so the comment must be pushed onto the unit explicitly.
       driver.unit().top_level().push_back(

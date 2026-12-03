@@ -17,13 +17,14 @@ class ScanDataRegisters(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = pathlib.Path(temp.name)
         self.icl = FIXTURES / 'selectable.icl'
+        self.top = 'ScanData'
 
     def run_tool(self, body=None, source='source.pdl', output='result.pdl',
                  icl=None, ok=True, extra=()):
         if body is not None:
-            (self.root / source).write_text('iProcsForModule ScanData\n' + body)
+            (self.root / source).write_text(f'iProcsForModule {self.top}\n' + body)
         result = subprocess.run([str(BIN), '--icl', str(icl or self.icl),
-                                 '--top_module', 'ScanData', '--pdl', source,
+                                 '--top_module', self.top, '--pdl', source,
                                  '--output', output, *extra], cwd=self.root,
                                 capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
@@ -41,6 +42,45 @@ class ScanDataRegisters(unittest.TestCase):
         self.assertNotIn('iWrite value', text)
         self.assertEqual(text.count('iApply\n'), 2)
         self.replay(text)
+
+    def test_addressed_write_with_omitted_scan_reset(self):
+        fixture = FIXTURES.parent / 'address_domains'
+        self.top = 'ScanAddressBoundary'
+        self.icl = self.root / 'network.icl'
+        network = (fixture / 'leaf.icl').read_text() + (fixture / 'scan_boundary.icl').read_text()
+        self.icl.write_text(network)
+        source = fixture / 'write_target.pdl'
+        original = self.run_tool(source=source, extra=('--debug',))
+        # Tessent 2026.2 generated the same one-frame write with -no_initial_ireset.
+        self.assertEqual(original.splitlines(), ['iPDLLevel 0', 'iProcsForModule ScanAddressBoundary',
+                                                 'iWrite control 0b100101100100000101', 'iApply'])
+        flat = 'debug/ScanAddressBoundary.icl'
+        for design, program in ((flat, source), (self.icl, 'result.pdl'), (flat, 'result.pdl')):
+            self.assertEqual(original, self.run_tool(icl=design, source=program, output='replay.pdl'))
+
+        observed = self.root / 'observed.pdl'
+        observed.write_text('iPDLLevel 1\niRead control; iApply; iNote [iGetReadData control -bin]\n'
+                            + source.read_text() +
+                            'iRead target 0x96; iApply; iNote [iGetReadData target -bin]; '
+                            'iNote [iGetStatus]\n')
+        modeled = ('--model_readback',)
+        expected = self.run_tool(source=observed, output='modeled.pdl', extra=modeled)
+        self.assertIn('iNote 0b' + 'x' * 18 + '\n', expected)
+        self.assertIn('iNote 0b10010110\niNote 0\n', expected)
+        for design, program in ((flat, observed), (self.icl, 'modeled.pdl'), (flat, 'modeled.pdl')):
+            self.assertEqual(expected, self.run_tool(icl=design, source=program,
+                                                     output='replay.pdl', extra=modeled))
+
+        explicit_reset = network.replace('Module ScanAddressBoundary {',
+                                         'Module ScanAddressBoundary { ResetPort rst;')
+        disconnected = network.replace('ScanInPort si;', 'ScanInPort si; ScanInPort other;')
+        for unsupported in (explicit_reset, disconnected.replace('ScanInSource si;', 'ScanInSource other;')):
+            self.icl.write_text(unsupported)
+            self.assertIn('reachability not proved', self.run_tool(source=source, ok=False))
+            self.assertEqual((self.root / 'result.pdl').read_text(), original)
+        self.icl.write_text(explicit_reset)
+        reset = self.run_tool('iReset\n' + source.read_text())
+        self.assertIn('iReset\niWrite control 0b100101100100000101\niApply\n', reset)
 
     def test_eight_addressed_registers_and_replay(self):
         self.icl = FIXTURES / 'addressed_eight.icl'

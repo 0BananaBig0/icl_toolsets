@@ -10,8 +10,8 @@ This is the current completion tracker. Earlier plans and dated evidence remain
 historical records; their unchecked boxes are not automatically a current task
 list. Completing one supported case does not complete a broad item below.
 
-The [December 2 results](#december-2-implementation-and-qualification) list
-the latest supported cases, vendor comparison and outstanding dependencies.
+The [December 3 results](#december-3-vendor-comparison-and-native-replay) update the
+[December 2 inventory](#december-2-implementation-and-qualification).
 
 | Item | Required result | Status / acceptance |
 |---|---|---|
@@ -29,6 +29,63 @@ the latest supported cases, vendor comparison and outstanding dependencies.
 | 13 | Concrete physical replay diagnostics | Completed in Task139 after independent review and one verified fix pass. Serial bit/expected/observed, named closed routes, unknown loads and original reservation causes are covered; ordinary fallback and failed-output protection are preserved. |
 | 14 | Execute five optional reference-ANTLR cases | Completed in Task138. All six existing adapter methods executed without skips using the pinned reference and matching runtime; commands below. |
 | 15 | Reconcile current documentation/checklists | Completed in Task138. Current guide/model/README summaries distinguish completed support and remaining work; historical plans link here. |
+
+## December 3 vendor comparison and native replay
+
+| Items | Verified result | Remaining boundary |
+|---|---|---|
+| 2, 8 | Physical replay accepts one effective binary IR or DR scan on a reset-initialized, bound root TAP per apply. Three archived Tessent programs replay with every cared comparison. On a fourth, the model reports an unknown capture where Tessent expects zero. | Independent TAP timing, multi-TAP raw scans, overlapping return lanes and parallel opaque children. |
+| 3, 5 | A counted standalone TCK wait replays cascaded register-driven clocks. The leading edge samples held primary data and the trailing edge commits that sample even if the pin has since changed. | Clock/data reconvergence, multiple transitions on the same generated clock per external phase, and absolute waits that depend on an external waveform. |
+| 4, 6 | Physical modeled IR/DR reads retain their actual values and miscompare history. Tessent 2026.2 rejects the archived self-fed and mutually fed DataRegister examples during elaboration, and rejects the read-callback fixture at ICL input. | General callback and timed histories remain open. Live readback requires a transport and target capable of returning aligned TDO or pin samples. |
+| 7 | The same first and second PDL files used in the Tessent pattern-set experiment also reproduce the held, released and reset results in one native session. For the default-reset case, an explicit `iReset` is placed between input files. | Named pattern-set boundaries, setup/end procedures and wider TAP ownership remain open. |
+| 10 | The original `ScanAddressBoundary` write now emits the archived 18-bit controller word `0b100101100100000101` in one apply. Before the write, the 18 capture bits are unknown. Afterward, the addressed read returns `0x96`. An explicit undriven reset or a disconnected client input still prevents the write. | General scheduling and merging of large mixed networks remain open. |
+| 11, 12 | The dual-TAP fixture with explicit reset wiring replays on both builds. The implicit fixture declares two child reset pins without associating them with drivers. Archived Tessent 2026.2 runs crash during `set_current_design` on both dual variants. A single-TAP control passes. | The vendor crash prevents a dual-TAP comparison. A search of 160 BSDL-family files in the Tessent installation and three example trees found no `chip2542` entity. IEEE 1687 §6.4.17 gives the example name but omits the required BSDL and generic controller definition. |
+
+Tessent 2026.2 can also elaborate a two-chip board when each chip is first
+exported with its BSDL-generated TAP hierarchy using `write_icl -hierarchical`.
+Sequential writes on boards with shared and distinct TCK pins produced identical
+four-apply PDL. Both boards rejected the two data writes in one `iApply -together`.
+These jobs supplied no distinct frequencies or phase offsets. Both native builds
+replay the individual chip programs with the original BSDL. They reject the
+expanded board on its multiple scan outputs. Even an expanded single chip
+requires nested host-interface event scheduling. The exported FSM declares
+`irSel` and `tlr` without source expressions or a transition table. The
+inputs, all ten vendor jobs and the native replay commands are in
+`build/independent-tap-vendor-20261203/`.
+
+In `patterns -scan`, Tessent applies a persistent take from the setup iProc
+again at the end iProc. Holding the two-bit gate at zero during setup blocked
+the end procedure's target write. An ordinary, procedure-scoped take allowed
+the write, as did explicitly releasing the persistent gate in the end iProc.
+Tessent expanded both successful setup/end pairs. Native sequential iCalls
+matched all three ownership outcomes. The scan probe uses a port-only RTL
+stand-in and reports a setup TDO mismatch, so it verifies ownership and
+procedure expansion only. In the separate named-set probe, an ordinary
+top-level take persisted into the next set opened with `-no_initial_ireset`.
+An ordinary take inside a called iProc ended on return. The inputs and logs
+are in `build/pattern-set-ownership-20261203/setup-end/`.
+
+A four-stage registered-clock cascade with an inverted sibling matched 384
+independently calculated readbacks over 96 cycles. Both builds also rejected a
+reserved update at the deepest receiver and preserved the prior output.
+The source and generated-on-flat replay pair took 4.3–4.5 seconds on x86-64
+Linux. At each external phase the scheduler checks connected clocks once per
+active layer and allows at most one transition per generated pin.
+
+Tessent 2026.2 also verified the per-file child-block boundary. An ordinary
+`read_icl` loaded both `Retained` and `Child`. Reading the same definitions
+with `-skip_child_blocks` returned only `Retained`. A third selected input with
+invalid syntax after the pragma also returned only `Retained`. The scripts and logs
+are in `build/skip-child-read-20261203/`. The native CLI accepts
+`--skip_child_block`, `--skip_child_blocks` and `--skip` on paths in the
+ordered `--icl` list.
+
+The dynamic and static generators each passed 1,686 tests in 98 suites.
+The 32-TAP scheduling case and the 1,024-bit ordinary-read benchmark first
+exceeded their limits under parallel load. Both complete suites then passed
+on each build when run serially with the original limits. The remaining
+`make check` targets passed, including all six tests with the pinned reference
+ANTLR parser. Results and binary hashes are in `build/remaining-work-20261203/`.
 
 ## December 2 implementation and qualification
 

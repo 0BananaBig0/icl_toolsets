@@ -15,6 +15,7 @@
 #define ICL_TOOLSETS_SRC_ICL_ICL_DRIVER_H_
 
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -26,7 +27,8 @@ namespace icl {
 
 class IclDriver {
  public:
-  IclDriver() = default;
+  explicit IclDriver(bool skip_child_blocks = false)
+      : skip_child_blocks_(skip_child_blocks) {}
 
   IclDriver(const IclDriver&) = delete;
   IclDriver& operator=(const IclDriver&) = delete;
@@ -34,6 +36,7 @@ class IclDriver {
   // ---- factory helpers used by the grammar actions ----
   AstUnit& unit() { return unit_; }
   const AstUnit& unit() const { return unit_; }
+  bool IsChildBlockBoundary(std::string_view comment) const;
 
   AstStatement* MakeStatement(const std::string& text, SourceSpan span) {
     return unit_.Make<AstStatement>(text, span);
@@ -240,6 +243,7 @@ class IclDriver {
   std::unordered_set<std::string> instruction_names_;
   std::unordered_set<std::string> access_link_names_;
 
+  const bool skip_child_blocks_;
   bool has_error_ = false;
   SourceSpan error_span_;
   std::string error_message_;

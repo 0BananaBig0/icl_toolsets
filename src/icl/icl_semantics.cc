@@ -136,8 +136,10 @@ const std::vector<std::string>& IclKeywords() {
   return kWords;
 }
 
-ParsedDocument::ParsedDocument(std::string text)
-    : source_(std::move(text)), utf16_index_(source_) {
+ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks)
+    : source_(std::move(text)),
+      utf16_index_(source_),
+      driver_(skip_child_blocks) {
   line_starts_.push_back(0);
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);

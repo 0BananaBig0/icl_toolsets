@@ -404,8 +404,9 @@ TAP, with one CSU per nonempty `iApply` and comparisons before update. Generated
 output retains the shifted bits and must be replayed with the same option.
 Ordinary mode continues treating `iWrite` as a final register-value objective.
 Physical mode requires binary loads, direct common TAP controls and explicit
-`iReset`; it rejects mixed data access, AccessTogether aliases, end-state
-defaults, raw scans and `--local_reset`.
+`iReset`. A full-width `iScan -ir` or `iScan` on the root TAP can occupy its
+own apply. Mixed data access, AccessTogether aliases, end-state defaults and
+`--local_reset` remain unsupported.
 
 The PDL must contain `iReset` before the first TAP transaction. `iReset -sync`
 uses five TMS-high cycles even when TRST exists. The scheduler selects IR/DR
@@ -531,14 +532,23 @@ gated registers on opposite phases of the same root clock. See the
 | Option | Behavior |
 |---|---|
 | `--icl FILE...` | Load ICL in order; later module definitions override earlier ones with warnings. |
+| `--skip_child_blocks FILE...`, `--skip_child_block FILE...`, `--skip FILE...` | For these paths from `--icl`, stop at the first top-level `//tessent_pragma child_block_beginning` comment. A file without the pragma loads in full. |
 | `--pdl FILE...` | Execute PDL in source order; procedure replacements affect subsequent calls. |
 | `--bsdl ENTITY FILE` | Load an AccessLink BSDL model; repeat for additional models. |
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
-| `--physical_pdl` | Replay binary scan loads as one exact CSU per nonempty apply on a supported single bound TAP; use the same option for generated-output replay. |
+| `--physical_pdl` | Replay register loads and full-width binary raw scans as one exact CSU per nonempty apply on a supported single bound TAP. Use the same option for generated-output replay. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |
+
+To skip child blocks in three selected files, list all five ICL files in their
+read order and use the same path spellings for the selection.
+
+```sh
+icl-pattern-generation --icl aaa.icl yyy.icl zzz.icl xxx.icl cccc.icl \
+  --skip xxx.icl yyy.icl zzz.icl --pdl test.pdl
+```
 
 Repeated caller sites can use recorded invocation order when identical arguments
 need different releases; procedure text remains unchanged.

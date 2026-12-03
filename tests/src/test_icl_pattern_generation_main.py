@@ -43,6 +43,9 @@ class Generator(unittest.TestCase):
     def test_help_version(self):
         help_text = self.run_tool("--help").stdout
         self.assertIn("--icl", help_text)
+        self.assertIn("--skip_child_blocks", help_text)
+        self.assertIn("--skip_child_block ", help_text)
+        self.assertIn("--skip ", help_text)
         self.assertIn("source overrides expand native ICL defaults", help_text)
         self.assertIn("Independent clock paths may use root-relative lowering.", help_text)
         self.assertIn("share one TCK and preserve all scan state in Run-Test/Idle", help_text)
@@ -69,6 +72,47 @@ class Generator(unittest.TestCase):
                 self.assertIn(context, result.stdout + result.stderr)
                 for name in outputs:
                     self.assertEqual((self.root / name).read_text(), "previous artifact\n")
+
+    def test_skip_child_blocks_uses_icl_read_order(self):
+        marker = "//tessent_pragma child_block_beginning"
+        sources = {
+            "aaa.icl": "Module Leaf { DataInPort initial; }",
+            "yyy.icl": "Module Leaf { DataInPort middle; }\n" + marker + "\n"
+                       "Module Leaf { DataInPort skipped_y; }",
+            "zzz.icl": marker + "\nModule Leaf { DataInPort skipped_z; }",
+            "xxx.icl": "Module Leaf { DataInPort selected; }\n" + marker + "\n"
+                       "Module Leaf { DataInPort skipped_x; }",
+            "cccc.icl": "Module Network { DataInPort data; Instance child Of Leaf { "
+                        "InputPort selected = data; } Instance aux Of Auxiliary; }\n"
+                        + marker + "\nModule Auxiliary {}",
+        }
+        for name, text in sources.items():
+            (self.root / name).write_text(text)
+        (self.root / "source.pdl").write_text("iProcsForModule Network\niNote retained\n")
+        result = self.run_tool(
+            "--icl", *sources, "--skip_child_blocks", "xxx.icl", "yyy.icl",
+            "--skip_child_block", "zzz.icl", "--skip", "xxx.icl", "--pdl", "source.pdl",
+            "--output", "result.pdl")
+        overrides = [line for line in result.stdout.splitlines() if " overrides " in line]
+        self.assertEqual(len(overrides), 2)
+        self.assertRegex(overrides[0], r"yyy[.]icl:1:.* overrides aaa[.]icl:1:")
+        self.assertRegex(overrides[1], r"xxx[.]icl:1:.* overrides yyy[.]icl:1:")
+        self.assertIn("iNote retained", (self.root / "result.pdl").read_text())
+
+    def test_skip_child_blocks_usage_errors(self):
+        for option in ("--skip_child_blocks", "--skip_child_block", "--skip"):
+            for arguments, expected in (
+                    ((option,), "missing files for " + option),
+                    ((option, "missing.icl"), "missing.icl is not in --icl")):
+                with self.subTest(arguments=arguments):
+                    output = self.root / "result.pdl"
+                    output.write_text("previous artifact\n")
+                    result = self.run_tool(
+                        "--icl", "source.icl", "--pdl", "source.pdl",
+                        "--output", output, *arguments, ok=False)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(expected, result.stdout + result.stderr)
+                    self.assertEqual(output.read_text(), "previous artifact\n")
 
     def test_missing_or_nul_inputs_preserve_outputs(self):
         (self.root / "debug").mkdir()

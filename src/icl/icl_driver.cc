@@ -433,6 +433,23 @@ void IclDriver::CheckAddressContext(const std::string& header,
   }
 }
 
+bool IclDriver::IsChildBlockBoundary(std::string_view comment) const {
+  if (!skip_child_blocks_ || comment.substr(0, 2) != "//") return false;
+  constexpr std::string_view kSpace = " \t\r";
+  comment.remove_prefix(2);
+  const auto first = comment.find_first_not_of(kSpace);
+  if (first == comment.npos) return false;
+  comment.remove_prefix(first);
+  const auto split = comment.find_first_of(kSpace);
+  if (split == comment.npos || comment.substr(0, split) != "tessent_pragma") {
+    return false;
+  }
+  const auto argument = comment.find_first_not_of(kSpace, split);
+  if (argument == comment.npos) return false;
+  comment.remove_suffix(comment.size() - comment.find_last_not_of(kSpace) - 1);
+  return comment.substr(argument) == "child_block_beginning";
+}
+
 bool IclDriver::Parse(const std::string& text, std::string* error) {
   // Scan straight from memory via flex's buffer API, so no temporary file is
   // ever created and the input buffer is never written to.

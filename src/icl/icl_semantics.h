@@ -48,7 +48,7 @@ struct NameUse {
 // Owns the single parse used by formatting, diagnostics and language services.
 class ParsedDocument {
  public:
-  explicit ParsedDocument(std::string source);
+  explicit ParsedDocument(std::string source, bool skip_child_blocks = false);
   size_t Offset(int line, int byte_column) const;
   ByteRange Range(SourceSpan span) const;
   int ModuleAt(size_t offset) const;
