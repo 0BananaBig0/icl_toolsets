@@ -11637,6 +11637,21 @@ shift edge. The native test runs both hierarchical and flat ICL, and a
 deliberately wrong comparison must fail in both RTL and native replay.
 The simulation uses zero-delay stubs for the clock and control buffers.
 
+### STIL vectors for independent TCK rates
+
+The [two-rate STIL example](../tests/src/pattern/timed_tap_two_rate.stil)
+replays the timed RTL check using a common 25 ns tester-vector period and
+separate CKA and CKB levels. CKA rises every 100 ns and CKB every 200 ns.
+The TDO compares are strobed 1 ns before their respective shift edges.
+
+The independent Semi-ATE STIL compiler decoded 216 vectors. RTL replay
+preserved all 164 digital pin transitions, passed all 19 TDO compares,
+and matched 162 native pin snapshots at shared timestamps. Changing a
+clock edge or a TDO expectation fails the verification. The compiler
+version, command and traces are in `build/tessent-timed-tap-stil-20261203/`.
+The example uses 2 ns TRST pulses and zero-delay buffer models. A physical
+run requires the tester pin map and the DUT's pulse, setup and hold limits.
+
 ### Independent IR and DR phases across TAPs (2026-11-26)
 
 A simultaneous group may update one TAP's instruction register and an instrument

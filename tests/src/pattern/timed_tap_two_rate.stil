@@ -1,0 +1,248 @@
+STIL 1.0;
+Signals {
+  CKA In; CKB In;
+  DINA In; DINB In;
+  MSA In; MSB In;
+  RSA In; RSB In;
+  DOUTA Out; DOUTB Out;
+}
+SignalGroups {
+  Clocks = 'CKA + CKB';
+  DataMode = 'DINA + DINB + MSA + MSB';
+  Resets = 'RSA + RSB';
+  Returns = 'DOUTA + DOUTB';
+  Inputs = 'Clocks + DataMode + Resets';
+}
+Timing TAPTiming {
+  WaveformTable W25 {
+    Period '25ns';
+    Waveforms {
+      Clocks { 01 { '0ns' D/U; } }
+      DataMode { 01 { '15ns' D/U; } }
+      Resets { 1 { '0ns' U; } P { '0ns' U; '4ns' D; '6ns' U; } }
+      Returns { LHX { '24ns' L/H/X; } }
+    }
+  }
+}
+PatternBurst TAPBurst { PatList { IndependentTAPs; } }
+PatternExec { Timing TAPTiming; PatternBurst TAPBurst; }
+Pattern IndependentTAPs {
+  W W25;
+  V { Inputs = 000011P1; Returns = XX; }
+  V { Inputs = 0000011P; Returns = XX; }
+  V { Inputs = 10000011; Returns = XX; }
+  V { Inputs = 11000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01001011; Returns = XX; }
+  V { Inputs = 11001011; Returns = XX; }
+  V { Inputs = 10001011; Returns = XX; }
+  V { Inputs = 00001011; Returns = XX; }
+  V { Inputs = 00001011; Returns = XX; }
+  V { Inputs = 10001111; Returns = XX; }
+  V { Inputs = 11001111; Returns = XX; }
+  V { Inputs = 01001111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01100111; Returns = HX; }
+  V { Inputs = 11100111; Returns = XX; }
+  V { Inputs = 10100111; Returns = XX; }
+  V { Inputs = 00100111; Returns = XX; }
+  V { Inputs = 00100111; Returns = LX; }
+  V { Inputs = 10100011; Returns = XX; }
+  V { Inputs = 11100011; Returns = XX; }
+  V { Inputs = 01100011; Returns = XX; }
+  V { Inputs = 01100011; Returns = LX; }
+  V { Inputs = 11100011; Returns = XX; }
+  V { Inputs = 10100011; Returns = XX; }
+  V { Inputs = 00100011; Returns = XX; }
+  V { Inputs = 00101011; Returns = LX; }
+  V { Inputs = 10101011; Returns = XX; }
+  V { Inputs = 11101011; Returns = XX; }
+  V { Inputs = 01101011; Returns = XX; }
+  V { Inputs = 01001011; Returns = XX; }
+  V { Inputs = 11001011; Returns = XX; }
+  V { Inputs = 10001011; Returns = XX; }
+  V { Inputs = 00001011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 10010011; Returns = XH; }
+  V { Inputs = 11010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01011011; Returns = XX; }
+  V { Inputs = 11011011; Returns = XX; }
+  V { Inputs = 10011011; Returns = XX; }
+  V { Inputs = 00011011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 10010011; Returns = XL; }
+  V { Inputs = 11010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 11010011; Returns = XX; }
+  V { Inputs = 10010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00111011; Returns = LX; }
+  V { Inputs = 10111011; Returns = XL; }
+  V { Inputs = 11111011; Returns = XX; }
+  V { Inputs = 01111011; Returns = XX; }
+  V { Inputs = 01011011; Returns = XX; }
+  V { Inputs = 11011011; Returns = XX; }
+  V { Inputs = 10011011; Returns = XX; }
+  V { Inputs = 00011011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 10010111; Returns = XL; }
+  V { Inputs = 11010111; Returns = XX; }
+  V { Inputs = 01010111; Returns = XX; }
+  V { Inputs = 01011111; Returns = XX; }
+  V { Inputs = 11011111; Returns = XX; }
+  V { Inputs = 10011111; Returns = XX; }
+  V { Inputs = 00011111; Returns = XX; }
+  V { Inputs = 00010111; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00001111; Returns = LX; }
+  V { Inputs = 10001011; Returns = XX; }
+  V { Inputs = 11001011; Returns = XX; }
+  V { Inputs = 01001011; Returns = XX; }
+  V { Inputs = 01001011; Returns = XX; }
+  V { Inputs = 11001011; Returns = XX; }
+  V { Inputs = 10001011; Returns = XX; }
+  V { Inputs = 00001011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01001111; Returns = XX; }
+  V { Inputs = 11001111; Returns = XX; }
+  V { Inputs = 10001111; Returns = XX; }
+  V { Inputs = 00001111; Returns = XX; }
+  V { Inputs = 00001111; Returns = XX; }
+  V { Inputs = 10001011; Returns = XX; }
+  V { Inputs = 11001011; Returns = XX; }
+  V { Inputs = 01001011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 11000011; Returns = XX; }
+  V { Inputs = 10000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 10000011; Returns = XX; }
+  V { Inputs = 11000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = HX; }
+  V { Inputs = 11000011; Returns = XX; }
+  V { Inputs = 10000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = LX; }
+  V { Inputs = 10000111; Returns = XL; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = LX; }
+  V { Inputs = 11000111; Returns = XX; }
+  V { Inputs = 10000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00001111; Returns = LX; }
+  V { Inputs = 10001111; Returns = XX; }
+  V { Inputs = 11001111; Returns = XX; }
+  V { Inputs = 01001111; Returns = XX; }
+  V { Inputs = 01001111; Returns = XX; }
+  V { Inputs = 11001111; Returns = XX; }
+  V { Inputs = 10001111; Returns = XX; }
+  V { Inputs = 00001111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 10000011; Returns = XX; }
+  V { Inputs = 11000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 010001P1; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XH; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XL; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XL; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 01010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00010011; Returns = XX; }
+  V { Inputs = 00000111; Returns = XL; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 01000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000111; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 01000011; Returns = XX; }
+  V { Inputs = 00000011; Returns = XX; }
+  Stop;
+}

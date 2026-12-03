@@ -89,6 +89,12 @@ reset to one TAP while its peer's TCK was high. Both models rejected a
 deliberately changed TDO comparison. The check replays separately scheduled
 per-TAP scans against the timed board model. [Run the optional RTL check](pattern-generation.md#timed-rtl-reference-for-independent-taps)
 
+The unequal-rate trace also passes through an independent STIL compiler and
+back into RTL simulation. A common 25 ns vector period preserves 100 ns CKA
+and 200 ns CKB across 216 vectors. All 19 TDO strobes pass after decoding
+the file. Physical ATE validation still requires a target tester and DUT
+timing data. [STIL fixture and verification](pattern-generation.md#stil-vectors-for-independent-tck-rates)
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |
