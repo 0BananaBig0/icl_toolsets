@@ -1105,6 +1105,15 @@ check check-dynamic check-static: pattern-opaque-check
 
 PATTERN_GENERATOR := $(BUILD_DIR)/icl-pattern-generation
 PATTERN_GENERATOR_STATIC := $(PATTERN_GENERATOR)-static
+.PHONY: pattern-timed-tap-check
+pattern-timed-tap-check: $(PATTERN_GENERATOR) $(BUILD_DIR)/timed-tap-trace
+	@test -f "$(TESSENT_TAP_RTL)" || { echo 'Set TESSENT_TAP_RTL to chip_top_rtl1_tessent_tap_main.v'; exit 1; }
+	@python3 tests/src/pattern/test_timed_tap_replay.py --generator $(PATTERN_GENERATOR) \
+	  --native $(BUILD_DIR)/timed-tap-trace --rtl "$(TESSENT_TAP_RTL)" \
+	  $(if $(TAP_TIMED_OUTPUT),--output "$(TAP_TIMED_OUTPUT)")
+$(BUILD_DIR)/timed-tap-trace: tests/src/pattern/timed_tap_trace.cc $(TAP_TEST_OBJECTS)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
+
 $(BUILD_DIR)/pattern/icl_pattern_generation_main.o: CPPFLAGS += $(TCL_CFLAGS) $(Z3_CFLAGS)
 $(PATTERN_GENERATOR): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o $(PATTERN_OBJECTS) $(SOLVER_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(BUILD_DIR)/utility/json.o | check-z3 check-tcl
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@

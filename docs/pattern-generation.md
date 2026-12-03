@@ -11619,6 +11619,24 @@ write_patterns combined.stil -stil -pattern_sets {first second}
 Both TCK pins follow the current pattern set's period. The second set carries
 the TAP state from the first. [Vendor results](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
 
+### Timed RTL reference for independent TAPs
+
+Use the optional Icarus Verilog check with the Tessent 2026.2
+`chip_top_rtl1_tessent_tap_main.v` instrument source, including its FSM.
+
+```sh
+make pattern-timed-tap-check TESSENT_TAP_RTL=/path/to/chip_top_rtl1_tessent_tap_main.v
+```
+
+The check obtains each TAP's physical IR and DR frames from the generator.
+It drives two copies of the controller at 100 ns and 200 ns with a 25 ns
+start offset, then resets the first controller while the second TCK is high.
+The simulator and native pin replay compare TAP state, instructions, controls
+and enabled TDO after each input event. TDO comparisons sample before the
+shift edge. The native test runs both hierarchical and flat ICL, and a
+deliberately wrong comparison must fail in both RTL and native replay.
+The simulation uses zero-delay stubs for the clock and control buffers.
+
 ### Independent IR and DR phases across TAPs (2026-11-26)
 
 A simultaneous group may update one TAP's instruction register and an instrument

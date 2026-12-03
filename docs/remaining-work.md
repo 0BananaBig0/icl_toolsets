@@ -81,6 +81,14 @@ The follow-up input models, Tcl drivers, PDL, STIL, and diagnostics are in
 `build/tessent-tap-followup-20261203/`. The preceding qualification receipts
 are in `build/tessent-tap-closure-20261203/`.
 
+A timed Icarus Verilog comparison used two copies of the Tessent 2026.2
+inserted TAP controller with independent 100 ns and 200 ns TCK periods and a
+25 ns start offset. Both source and flat native ICL agreed with the RTL on
+all 186 pin events and 19 checked TDO bits. The probe applied an asynchronous
+reset to one TAP while its peer's TCK was high. Both models rejected a
+deliberately changed TDO comparison. The check replays separately scheduled
+per-TAP scans against the timed board model. [Run the optional RTL check](pattern-generation.md#timed-rtl-reference-for-independent-taps)
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |
