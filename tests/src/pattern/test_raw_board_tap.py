@@ -669,6 +669,63 @@ iRead tdrA.value 9; iApply
         self.assertEqual(output, path.read_text())
         self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
 
+    def test_stil_exports_clocked_reset_with_tied_inactive_trst(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        original = FIXTURE / 'inserted_board/board.icl'
+        board = self.root / 'tied-reset.icl'
+        model = (original.read_text().replace('  TRSTPort rsB;\n', '')
+                 .replace('InputPort trst = rsB;', "InputPort trst = 1'b1;")
+                 .replace('InputPort reset = rsB;', 'InputPort reset = tapB.test_logic_reset;')
+                 .replace('Port rsB; ', ''))
+        board.write_text(model)
+        self.inputs = ['--icl', board,
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        program = self.root / 'reset.pdl'
+        program.write_text('''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1
+iWrite tapB.instruction 0; iRead tapB.instruction 1
+iApply -together
+iWrite tdrA.value 5; iRead tdrA.value 0
+iWrite tdrB.value 10; iRead tdrB.value 0
+iApply -together
+iReset -sync
+iWrite tapA.instruction 0; iRead tapA.instruction 1
+iWrite tapB.instruction 0; iRead tapB.instruction 1
+iApply -together
+iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
+''')
+        stil = self.root / 'reset.stil'
+        options = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        pdl = self.run_tool(program, extra=('--debug', *options))
+        self.assertEqual(pdl, self.run_tool(program, 'ordinary.pdl'))
+        self.assertIn('iReset -sync\n', pdl)
+        output = stil.read_text()
+        self.assertNotIn('"rsB"', output)
+        vectors = re.findall(r'V \{ "ckA" = ([0P]); "ckB" = ([0P]); '
+                             r'Drives = ([01]+); Returns = ([LHX]+); \}', output)
+        self.assertEqual(len(vectors), 52)
+        tms_reset = [('P', 'P', '11010', 'XX')] * 5 + [('P', 'P', '10000', 'XX')]
+        self.assertEqual(vectors[:7], [('0', '0', '00000', 'XX')] + tms_reset)
+        self.assertEqual(vectors[26:33], [('0', '0', '10000', 'XX')] + tms_reset)
+        self.assertEqual(sum(bit != 'X' for row in vectors for bit in row[3]), 32)
+        flat = '--icl', 'debug/TimedTaps.icl'
+        self.assertEqual(pdl, self.run_tool(program, 'flat.pdl', inputs=flat, extra=options))
+        self.assertEqual(output, stil.read_text())
+        cold = self.root / 'cold-sync.pdl'
+        cold.write_text('iPDLLevel 1\niReset -sync\n'
+                        'iWrite tapB.instruction 0; iRead tapB.instruction 1; iApply\n')
+        cold_stil = self.root / 'cold-sync.stil'
+        self.run_tool(cold, 'cold.pdl', extra=('--stil', cold_stil, *options[2:]))
+        self.assertIn('V { "ckA" = 0; "ckB" = 0; Drives = 10000; Returns = XX; }',
+                      cold_stil.read_text())
+        board.write_text(model.replace("InputPort trst = 1'b1;", "InputPort trst = 1'b0;"))
+        self.assertIn('requires a direct non-inverted serial connection', self.run_tool(
+            program, extra=options, ok=False))
+        self.assertEqual(output, stil.read_text())
+        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
+
     def test_stil_retains_concrete_route_preparation(self):
         original = (FIXTURE.parent / 'resources/vendor.icl').read_text()
         registers = []

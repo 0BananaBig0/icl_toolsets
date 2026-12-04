@@ -54,6 +54,14 @@ size_t Driver(const Netlist& netlist, const NetlistNode& node,
   return bits[0].node;
 }
 
+bool TiedHigh(const NetlistNode& node) {
+  const auto source = node.inputs.find("Source");
+  if (source == node.inputs.end() || source->second.size() != 1) return false;
+  const auto& bit = source->second.front();
+  return bit.node == std::numeric_limits<size_t>::max() && !bit.inverted &&
+         bit.virtual_signal == VirtualSignal::kNone && bit.constant == '1';
+}
+
 std::string Literal(const NetlistNode& node, const std::string& property) {
   std::string data;
   for (const auto& bit : Bits(node, property)) {
@@ -139,7 +147,8 @@ class BoundaryPins {
 
   Pins Resolve(const InstanceScope& wrapper, const Pins& local,
                std::map<std::string, std::string>* chip_names,
-               std::optional<size_t>* serial_return = nullptr) const {
+               std::optional<size_t>* serial_return = nullptr,
+               bool allow_tied_trst = false) const {
     const auto& chip = netlist_.scopes.at(wrapper.parent);
     Pins result;
     for (const auto& [role, id] : local) {
@@ -147,6 +156,7 @@ class BoundaryPins {
       const auto& pin = netlist_.nodes[at];
       Require(!pin.inputs.count("Enable"), pin.name + " has a conditional pin");
       auto scope = pin.scope;
+      bool tied_trst = false;
       while (scope) {
         if (role == "tap_scan_out") {
           const auto next = outputs_.find(at);
@@ -160,6 +170,11 @@ class BoundaryPins {
                   pin.name + " has no unique board scan output");
           at = next->second.front();
         } else {
+          if (allow_tied_trst && role == "tap_scan_reset" &&
+              TiedHigh(netlist_.nodes[at])) {
+            tied_trst = true;
+            break;
+          }
           at = Driver(netlist_, netlist_.nodes[at]);
         }
         const auto& up = netlist_.nodes[at];
@@ -183,6 +198,7 @@ class BoundaryPins {
           chip_names->emplace(role, up.name.substr(prefix));
         }
       }
+      if (tied_trst) continue;
       Require(scope || role == "tap_scan_out" ||
                   !netlist_.nodes[at].inputs.count("Source"),
               pin.name + " does not reach an independently driven board pin");
@@ -408,7 +424,8 @@ std::vector<TessentIclTapInput> FindTessentIclTapInputs(
       } else {
         if (!boundary) boundary.emplace(netlist);
         std::map<std::string, std::string> chip_names;
-        tap.pins = boundary->Resolve(scope, local, &chip_names);
+        tap.pins = boundary->Resolve(scope, local, &chip_names, nullptr,
+                                     /*allow_tied_trst=*/true);
       }
       const auto mux = BindIr(netlist, scope, local, &tap);
       result.push_back({id, mux, std::move(tap)});

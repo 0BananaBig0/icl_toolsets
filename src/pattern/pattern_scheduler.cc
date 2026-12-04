@@ -3217,10 +3217,17 @@ class ScanScheduler::Impl {
         }
       }
       if (!asserted.empty()) run->Drive(asserted);
+      if (synchronous && !trst.empty()) run->Drive(trst);
       if (vectors) vectors->push_back(stil_->Capture(run->State(), {}));
-      if (!trst.empty()) run->Drive(trst);
+      if (!synchronous && !trst.empty()) run->Drive(trst);
+      std::function<void(const NetworkState&)> record;
+      if (vectors) {
+        record = [&](const NetworkState& state) {
+          vectors->push_back(stil_->Capture(state, tap_clocks_));
+        };
+      }
       if (clock_reset) {
-        for (int i = 0; i < 5; ++i) Cycle(run.get(), '1');
+        for (int i = 0; i < 5; ++i) Cycle(run.get(), '1', {}, {}, record);
       }
       auto fill = initial_fill_;
       // IR reset is driven by the controller, not an ICL ResetValue property.
@@ -3237,13 +3244,7 @@ class ScanScheduler::Impl {
         }
       }
       if (!released.empty()) run->Drive(released);
-      if (vectors) {
-        Cycle(run.get(), '0', {}, {}, [&](const NetworkState& state) {
-          vectors->push_back(stil_->Capture(state, tap_clocks_));
-        });
-      } else {
-        Cycle(run.get(), '0');
-      }
+      Cycle(run.get(), '0', {}, {}, record);
       if (physical) {
         for (size_t id : registers_) fill.at(id) = run->State().Value(id);
       }

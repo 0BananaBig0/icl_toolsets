@@ -56,15 +56,15 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
                                            tap.pins.at("tap_scan_clock")) -
                           clocks_.begin();
     const auto reset = tap.pins.find("tap_scan_reset");
-    if (reset == tap.pins.end())
-      throw std::runtime_error("STIL requires a bound TRST on each TAP");
-    check_pin(reset->second);
-    if (resets.insert(reset->second).second) {
-      if (!inputs.insert(reset->second).second)
-        throw std::runtime_error(
-            "STIL requires separate TAP reset and data pins");
-      drives_.push_back(reset->second);
-      drive_domains_.push_back(clocks_.size());
+    if (reset != tap.pins.end()) {
+      check_pin(reset->second);
+      if (resets.insert(reset->second).second) {
+        if (!inputs.insert(reset->second).second)
+          throw std::runtime_error(
+              "STIL requires separate TAP reset and data pins");
+        drives_.push_back(reset->second);
+        drive_domains_.push_back(clocks_.size());
+      }
     }
     for (const auto* role : {"tap_scan_mode", "tap_scan_in"}) {
       const auto id = tap.pins.at(role);

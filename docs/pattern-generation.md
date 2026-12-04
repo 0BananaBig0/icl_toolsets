@@ -11781,12 +11781,15 @@ clock pulse. A failed cared comparison prevents publication of both patterns.
 Use register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
 `iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
 update edge for supported IR and DR groups. The board needs independently
-driven TMS and TDI and independently observed TDO for
-each TAP, and a bound asynchronous TRST on every TAP. TRST can be shared.
-The exporter supports scan storage and scalar root TAP pins. Include an
-initial `iReset` to establish the board state. Raw scans, waits, callbacks,
-serial TAP chains, modeled readback and local-reset PDL generation are outside
-this mode.
+driven TMS and TDI and independently observed TDO for each TAP. Bound TRST
+pins can be shared. A Tessent-inserted TAP can have TRST tied high internally.
+When a TAP has no driven TRST, `iReset` applies any wired TRST first, then
+clocks five TMS-high cycles and one idle cycle. `iReset -sync` emits the same
+clocked sequence with wired TRST held inactive. Instrument reset follows the
+reset sources declared in ICL. The exporter supports scan storage and scalar
+root TAP pins. Include an initial reset to establish the board state. Raw
+scans, waits, callbacks, serial TAP chains, modeled readback and local-reset
+PDL generation are outside this mode.
 
 For an ordered sequence on a board with separate TCK pins, use physical
 register PDL with one TAP per apply and select a timeplate for each rate.
@@ -11799,9 +11802,9 @@ icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl program.pdl \
 ```
 
 Each override takes the exact root TCK pin name and four times in the same
-order as `--stil_timing`. Each `iReset` and its first idle pulse use the
-default timeplate. Scan vectors pulse only the clocks advanced by concrete
-replay.
+order as `--stil_timing`. Reset vectors, including any TMS-high clocks and
+the first idle pulse, use the default timeplate. Scan vectors pulse only the
+clocks advanced by concrete replay.
 
 For concurrent unequal rates, omit `--physical_pdl` and group the register
 accesses in an explicit `iApply -together`. The exporter shifts each

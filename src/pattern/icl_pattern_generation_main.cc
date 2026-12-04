@@ -506,8 +506,7 @@ std::string Generate(
     const std::set<std::string> allowed = {
         "iWrite", "iRead", "iApply", "iReset", "iNote", "iTake", "iRelease"};
     for (const auto& op : operations) {
-      if (op.callback || !allowed.count(op.command) ||
-          (op.command == "iReset" && !op.arguments.empty()))
+      if (op.callback || !allowed.count(op.command))
         throw std::runtime_error(op.origin + ": unsupported STIL operation " +
                                  op.command);
     }
