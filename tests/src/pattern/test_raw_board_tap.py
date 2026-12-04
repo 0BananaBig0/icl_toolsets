@@ -412,6 +412,53 @@ iScan IFB 1 -si 0 -so 0; iApply
                 self.assertEqual(text, self.run_tool(source, 'flat.pdl', inputs=flat, extra=mode))
                 self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl', inputs=flat, extra=mode))
 
+    def test_physical_register_applies_on_inserted_tap_board(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        controller = corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl'
+        fsm = corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl'
+        board = FIXTURE / 'inserted_board/board.icl'
+        shared = self.root / 'shared.icl'
+        shared.write_text(board.read_text().replace('  TCKPort ckB;\n', '')
+                          .replace('ckB', 'ckA'))
+        program = self.root / 'inserted.pdl'
+        body = '''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1; iApply
+iWrite tdrA.value 5; iRead tdrA.value 0; iApply
+iWrite tapB.instruction 0; iRead tapB.instruction 1; iApply
+iWrite tdrB.value 10; iRead tdrB.value 0; iApply
+iRead tdrA.value 5; iApply
+iRead tdrB.value 10; iApply
+'''
+        mode = ('--physical_pdl',)
+        for model in (board, shared):
+            with self.subTest(model=model.name):
+                self.inputs = ['--icl', model, controller, fsm]
+                program.write_text(body)
+                output = self.run_tool(program, extra=('--debug', *mode))
+                self.assertEqual(output.count('iApply\n'), 6)
+                self.assertIn('iWrite tapB.instruction 0b0000\n', output)
+                self.assertIn('iRead tdrA.value 0b0101\n', output)
+                self.assertIn('iRead tdrB.value 0b1010\n', output)
+                flat = ['--icl', 'debug/TimedTaps.icl']
+                self.assertEqual(output, self.run_tool(program, 'flat.pdl', inputs=flat, extra=mode))
+                self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                       inputs=flat, extra=mode))
+                for bad, diagnostic in (
+                        (body.replace('iRead tdrB.value 10', 'iRead tdrB.value 11'),
+                         'expected 1, observed 0'),
+                        (body.replace('iRead tdrA.value 5; iApply', 'iRead tdrA.value 5'),
+                         'one exact physical TAP CSU')):
+                    program.write_text(bad)
+                    self.assertIn(diagnostic, self.run_tool(program, extra=mode, ok=False))
+
+        crossed = self.root / 'peer_clock.icl'
+        crossed.write_text(board.read_text().replace('InputPort ck = ckB;', 'InputPort ck = ckA;'))
+        program.write_text(body)
+        error = self.run_tool(program, inputs=['--icl', crossed, controller, fsm],
+                              extra=mode, ok=False)
+        self.assertIn('cannot isolate peer controls of tapB', error)
+
     def test_modeled_returns_belong_to_the_addressed_lane(self):
         self.board('board_distinct')
         source = self.source('''

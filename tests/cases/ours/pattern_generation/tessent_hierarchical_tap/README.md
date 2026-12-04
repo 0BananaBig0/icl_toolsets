@@ -43,3 +43,11 @@ procedure and the `board_cascade` reference on the original and flat
 ICL. The forked procedure uses the same model with C.TDI connected to A.TDO.
 It writes B to 10 and C to 3 during an ordinary apply. Its two loads are
 required because B and C have separate returns.
+
+The `inserted_board` model instantiates two copies of the Tessent-generated
+`chip_top_rtl1_tessent_tap_main` controller and connects a four-bit TDR to
+each `HOSTIJTAG_1` return. Use the controller and matching FSM from the
+Tessent ICL corpus. The physical register regression loads instruction 0
+on each TAP, writes 5 and 10 to the TDRs, and compares their capture values.
+It repeats on a shared TCK with separate TMS signals and checks that replay
+rejects a TDR clock driven by the other TAP's domain.

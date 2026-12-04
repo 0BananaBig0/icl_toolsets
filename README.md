@@ -401,7 +401,8 @@ icl-pattern-generation --icl design.icl --bsdl DEVICE device.bsdl \
 Vendor-exported physical patterns can contain scan loads discarded by local reset.
 Use `--physical_pdl` to replay those loads literally, with one CSU per nonempty
 `iApply` and comparisons before update. Each register apply can target a single
-bound TAP or one Tessent BSDL-exported TAP on a board with independent scan paths.
+bound TAP or one Tessent TAP on a board with independent scan paths. Board
+replay supports BSDL-exported and DFT-inserted Tessent controllers.
 Generated output retains the shifted bits and must be replayed with the same option.
 Ordinary mode continues treating `iWrite` as a final register-value objective.
 Physical mode requires binary loads, direct common TAP controls and explicit
@@ -546,7 +547,7 @@ gated registers on opposite phases of the same root clock. See the
 | `--bsdl ENTITY FILE` | Load the BSDL model for an AccessLink or a Tessent BSDL-derived TAP. Repeat for additional entities. |
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
-| `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent BSDL-exported TAP on an independent board. Raw scans take a full-width binary load on a named TAP interface. Use the same option for generated-output replay. |
+| `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent TAP on an independent board, including BSDL-exported and inserted controllers. Raw scans take a full-width binary load on a named TAP interface. Use the same option for generated-output replay. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |

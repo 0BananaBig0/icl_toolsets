@@ -8732,7 +8732,8 @@ class ScanScheduler::Impl {
               std::find_if(netlist_.taps.begin(), netlist_.taps.end(),
                            [&](const auto& entry) {
                              const auto& tap = entry.second;
-                             return tap.exported_boundary_scan &&
+                             return (tap.exported_boundary_scan ||
+                                     tap.inserted_controller) &&
                                     tap.instruction_register == owner->second;
                            });
           if (target != netlist_.taps.end()) lane = &target->first;

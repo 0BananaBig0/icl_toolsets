@@ -134,6 +134,14 @@ test registers. Without a capture source, strict replay reports the
 observed `x`. The inputs and results are in
 `build/tessent-legacy-physical-replay-20261204/`.
 
+Exact register replay also works on a scan-only board with two Tessent
+DFT-inserted TAPs and a four-bit TDR on each `HOSTIJTAG_1` route. The test
+writes 5 and 10, compares both held values, and rejects a peer TDR driven by
+the wrong TAP clock. For each clock wiring, Tessent 2026.2 produced the same
+56 STIL vectors from raw scans, register PDL and the native physical output.
+The native builds replayed the vendor PDL on hierarchical and flat ICL.
+The fixture and receipts are in `build/tessent-inserted-physical-replay-20261204/`.
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |

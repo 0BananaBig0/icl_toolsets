@@ -7367,8 +7367,9 @@ replay; this interpretation is opt-in and does not alter ordinary PDL.
 For these exact register applies, use scan-only storage (no DataRegister
 declarations), a reset-initialized bound root TAP, a known current scan route
 and direct capture/shift/update/clock controls. On independent boards with
-Tessent BSDL-exported controllers, each apply addresses registers belonging
-to one TAP. A peer that shares TCK needs its own TMS and stays in Run-Test/Idle.
+Tessent BSDL-exported or DFT-inserted controllers, each apply addresses
+registers belonging to one TAP. A peer that shares TCK needs its own TMS
+and stays in Run-Test/Idle.
 Explicit writes must be binary. Reads may contain X comparison masks. Partial
 and omitted loads use the known retained fill, which local reset events update.
 The existing 1,048,576 event-work bound applies. Resource preservation is checked on every
