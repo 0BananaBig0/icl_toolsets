@@ -160,8 +160,15 @@ Tessent board used 100 ns and 200 ns timeplates in one 58-vector STIL file.
 Decoding and replay matched 176 pin-event snapshots and 24 TDO strobes on
 the generated RTL and both ICL forms. Each TAP had 29 rising edges including
 the reset pulse, and the instruments finished at 5 and 10. Physical PDL
-requires one TAP per apply. Concurrent unequal-rate CLI export and target
-tester qualification remain open. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
+requires one TAP per apply.
+
+In ordinary register PDL, explicit `iApply -together` can now use unequal
+rates on isolated TAP domains. The 100 ns and 200 ns inserted-TAP fixture
+compiled to 138 STIL vectors. The RTL and both ICL forms matched 140 snapshots
+and 24 TDO strobes. The two TDRs updated together at 3750 ns, and the mixed
+DR/IR group committed together at 5750 ns. A peer capture dependency blocks
+concurrent export. Target tester qualification still needs the actual timing
+and pin map. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
 
 ## December 3 vendor comparison and native replay
 

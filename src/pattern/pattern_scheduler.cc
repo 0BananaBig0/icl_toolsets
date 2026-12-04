@@ -9514,9 +9514,9 @@ class ScanScheduler::Impl {
         auto step =
             parallel ? ReplayParallel(frame, model, &replay, tap_replay.get(),
                                       replayed_preserved, desired_preserved)
-                     : Replay(frame, model, expected, required, events, &replay,
-                              tap_replay.get(), replayed_preserved,
-                              desired_preserved, observe);
+                     : Replay(frame, model, expected, required, events,
+                              together, &replay, tap_replay.get(),
+                              replayed_preserved, desired_preserved, observe);
         for (size_t id : replay.TakeResetEvents()) reset.insert(id);
         const auto control_events = replay.TakeControlEvents();
         for (const auto& [id, drive] : frame.drives) {
@@ -9975,7 +9975,7 @@ class ScanScheduler::Impl {
   }
   ScanStep Replay(const Frame& frame, const z3::model& model,
                   const std::map<size_t, std::string>& expected,
-                  const std::set<size_t>& required, bool events,
+                  const std::set<size_t>& required, bool events, bool together,
                   NetworkState* replay, TapExecution* tap_replay,
                   std::map<size_t, std::string>& preserved,
                   const std::map<size_t, std::string>& desired_preserved,
@@ -10177,8 +10177,14 @@ class ScanScheduler::Impl {
     }
     std::set<size_t> writable, reset_held;
     if (tap_replay) {
+      std::unique_ptr<TapExecution> retiming;
+      if (stil_ && together && lanes.size() > 1 &&
+          stil_->HasDifferentTimeplates())
+        retiming = std::make_unique<TapExecution>(*tap_replay);
       std::tie(writable, reset_held) =
           ReplayTapStep(step, lanes, controls, tap_replay, check, sample);
+      if (retiming)
+        stil_->Retime(&step.tap_vectors, *retiming, *tap_replay, check);
       replay->Restore(tap_replay->State());
     } else {
       std::set<size_t> active;

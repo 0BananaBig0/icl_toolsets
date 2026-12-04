@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -18,6 +19,7 @@ class TapExecution;
 
 struct TapVector {
   std::string clocks, drives, compares;
+  uint64_t duration = 0;
 };
 
 // The scheduler captures vectors on its trial ScanSteps. Only committed steps
@@ -31,6 +33,10 @@ class TapStil {
                     const std::set<size_t>& clocks) const;
   void Compare(const TapExecution& run, const std::string& pin, char value,
                TapVector* vector) const;
+  bool HasDifferentTimeplates() const;
+  void Retime(std::vector<TapVector>* vectors, TapExecution& start,
+              const TapExecution& reference,
+              const std::function<void(const NetworkState&)>& check) const;
   void Append(const std::vector<TapVector>& vectors, bool reset = false);
   std::string Finish();
 
@@ -39,13 +45,19 @@ class TapStil {
     std::string tap;
     size_t index;
   };
+  void CheckIsolation(const TapExecution& run) const;
+  size_t AddTable(const Timing& timing, bool levels);
   const Netlist& netlist_;
   std::vector<size_t> clocks_, drives_, returns_, clock_tables_;
+  std::vector<size_t> drive_domains_, return_domains_;
+  std::vector<Timing> timings_;
   std::vector<std::string> clock_names_, table_names_;
   std::map<std::string, Return> return_pins_;
-  std::string drive_group_, return_group_, text_;
+  std::map<uint64_t, size_t> event_tables_;
+  std::string drive_group_, return_group_, text_, patterns_;
   size_t current_table_ = 0;
   bool has_vectors_ = false;
+  mutable bool isolation_checked_ = false;
 };
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_STIL_H_

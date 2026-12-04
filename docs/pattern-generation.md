@@ -11801,9 +11801,16 @@ icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl program.pdl \
 Each override takes the exact root TCK pin name and four times in the same
 order as `--stil_timing`. Each `iReset` and its first idle pulse use the
 default timeplate. Scan vectors pulse only the clocks advanced by concrete
-replay. Ordinary retargeting can pulse multiple clocks even for a single
-register access. All clocks pulsed in the same replay cycle must use the
-same timeplate. The per-pin options set rates for ordered scans.
+replay.
+
+For concurrent unequal rates, omit `--physical_pdl` and group the register
+accesses in an explicit `iApply -together`. The exporter shifts each
+independent TAP at its configured rate, preserves its TDO strobe offset, and
+aligns the Update falling edges. It emits STIL vectors at the resulting pin
+event timestamps and verifies the retimed sequence against the same ICL
+model. Clock domains in this mode must have independent scan and control
+paths. They can share a stable root TRST. An ordinary single-lane apply can
+pulse multiple clocks and still requires matching timeplates on those clocks.
 
 Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)

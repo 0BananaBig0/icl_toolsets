@@ -583,6 +583,90 @@ iRead tdrB.value 10; iApply
         self.run_tool(program, extra=ordinary_stil)
         self.assertEqual(stil.read_text().count('"ckA" = P; "ckB" = P;'), 11)
 
+    def test_stil_aligns_updates_at_concurrent_tck_rates(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        board = FIXTURE / 'inserted_board/board.icl'
+        self.inputs = ['--icl', board,
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        program = self.root / 'concurrent.pdl'
+        program.write_text('''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1
+iWrite tapB.instruction 0; iRead tapB.instruction 1
+iApply -together
+iWrite tdrA.value 5; iRead tdrA.value 0
+iWrite tdrB.value 10; iRead tdrB.value 0
+iApply -together
+iWrite tdrA.value 9; iRead tdrA.value 5
+iWrite tapB.instruction 15; iRead tapB.instruction 1
+iApply -together
+''')
+        path = self.root / 'concurrent.stil'
+        options = ('--stil', path, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'ckB', '200', '50', '150', '40')
+        pdl = self.run_tool(program, extra=('--debug', *options))
+        self.assertEqual(pdl, self.run_tool(program, 'ordinary.pdl'))
+        output = path.read_text()
+        self.assertEqual(pdl, self.run_tool(program, 'flat.pdl', inputs=(
+            '--icl', 'debug/TimedTaps.icl'), extra=options))
+        self.assertEqual(output, path.read_text())
+        self.assertEqual(pdl, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                            extra=options))
+        self.assertEqual(output, path.read_text())
+
+        tables = {name: int(period) for name, period in re.findall(
+            r"WaveformTable (\w+) \{\s*Period '(\d+)ns'", output)}
+        rises, falls, compares = [[], []], [[], []], [[], []]
+        states = ['0', '0']
+        time = 0
+        for line in output.splitlines():
+            table = re.fullmatch(r'  W (\w+);', line)
+            if table:
+                period = tables[table[1]]
+            vector = re.fullmatch(r'  V \{ "ckA" = ([01P]); "ckB" = ([01P]); '
+                                  r'Drives = [01]+; Returns = ([LHX]+); \}', line)
+            if not vector:
+                continue
+            for lane, level in enumerate(vector.groups()[:2]):
+                if level == 'P':
+                    rises[lane].append(time + 25)
+                    falls[lane].append(time + 75)
+                elif level != states[lane]:
+                    (rises if level == '1' else falls)[lane].append(time)
+                    states[lane] = level
+                if vector[3][lane] != 'X':
+                    compares[lane].append(time)
+            time += period
+        self.assertEqual(time, 6000)
+        for lane, (period, setup) in enumerate(((100, 5), (200, 10))):
+            self.assertEqual(len(falls[lane]), 30)
+            self.assertEqual(len(rises[lane]), 30)
+            self.assertEqual([falls[lane][i] for i in (9, 18, 28)], [1950, 3750, 5750])
+            for first, last in ((1, 11), (11, 20), (20, 30)):
+                self.assertEqual([b - a for a, b in zip(rises[lane][first:last - 1],
+                                                        rises[lane][first + 1:last])],
+                                 [period] * (last - first - 1))
+            self.assertEqual(len(compares[lane]), 12)
+            self.assertTrue(all(strobe + setup in rises[lane] for strobe in compares[lane]))
+
+        crossed = self.root / 'crossed.icl'
+        crossed.write_text(board.read_text().replace(
+            'InputPort si = diA;', 'InputPort si = diA; InputPort peer = tdrB.held;')
+            .replace('InputPort si = diB;', 'InputPort si = diB; InputPort peer = tdrB.held;')
+            .replace('  ScanInPort si;', '  ScanInPort si; DataInPort peer[3:0];')
+            .replace('CaptureSource value;', 'CaptureSource peer;')
+            .replace('  ScanOutPort so {',
+                     '  DataOutPort held[3:0] { Source value; }\n  ScanOutPort so {'))
+        # IR accesses still replay; the other lane can affect functional capture.
+        program.write_text(program.read_text().split('iWrite tdrA', 1)[0])
+        linked = ['--icl', crossed, *self.inputs[2:]]
+        self.run_tool(program, 'crossed.pdl', inputs=linked)
+        self.assertIn('concurrent STIL requires isolated TCK domains', self.run_tool(
+            program, inputs=linked, extra=options, ok=False))
+        self.assertEqual(output, path.read_text())
+        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
+
     def test_stil_retains_concrete_route_preparation(self):
         original = (FIXTURE.parent / 'resources/vendor.icl').read_text()
         registers = []
