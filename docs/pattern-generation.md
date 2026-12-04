@@ -11683,6 +11683,22 @@ version, command and traces are in `build/tessent-timed-tap-stil-20261203/`.
 The example uses 2 ns TRST pulses and zero-delay buffer models. A physical
 run requires the tester pin map and the DUT's pulse, setup and hold limits.
 
+The same common-period approach also works with the Tessent 2026.2 legacy
+board pattern that writes and reads both instruments. Start from a working
+equal-rate export on the independent-TCK board. Keep TAP A's pin times and
+change each TAP B time `t` to `2t + 25 ns`, including reset, mode, data and
+TDO strobes. Encode both streams as pin events in 25 ns STIL vectors. This
+preserves the number of TCK edges and scales each compare's timing together
+with its own TAP's shift edge. Use this transformation for the tested board
+with independent TAP pins and instrument storage.
+
+The decoded retimed pattern had 449 vectors and preserved all 270 pin drive
+transitions and 16 TDO compares. Pin replay on hierarchical and flat ICL
+passed every compare and left the held instrument values at 5 and 10. The
+replay uses an explicit held-value capture source for each test register.
+The baseline, retimed STIL and reproduction command are in
+`build/tessent-instrument-two-rate-20261204/`.
+
 ### Independent IR and DR phases across TAPs (2026-11-26)
 
 A simultaneous group may update one TAP's instruction register and an instrument

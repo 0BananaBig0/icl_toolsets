@@ -114,6 +114,16 @@ and 200 ns CKB across 216 vectors. All 19 TDO strobes pass after decoding
 the file. Physical ATE validation still requires a target tester and DUT
 timing data. [STIL fixture and verification](pattern-generation.md#stil-vectors-for-independent-tck-rates)
 
+The 56-vector equal-rate Tessent 2026.2 export for the legacy board also
+has a verified concurrent-rate version. Independent retiming preserved the
+original pin sequences and compares at 100 ns and 200 ns, with a 25 ns start
+offset. The 449-vector STIL file passed all 16 TDO compares and left
+the two instruments at 5 and 10 in source and flat pin replay. Inverting
+one TDO expectation caused one failure in each model. The pin replay uses
+the explicit held-value capture definition from the W39 control. The
+Tessent input, postprocessing program and traces are in
+`build/tessent-instrument-two-rate-20261204/`.
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |
