@@ -8715,9 +8715,31 @@ class ScanScheduler::Impl {
           [](const auto& entry) { return entry.first.first == kMissing; });
       if (!mixed && data_plan.order.empty() && data_reads.empty() &&
           ungrouped) {
+        const std::string* lane = nullptr;
+        if (netlist_.taps.size() > 1 && !required.empty()) {
+          // Use the same parking and isolation checks as a named raw scan.
+          const auto owner = register_taps_.find(*required.begin());
+          const auto belongs_to_owner = [&](size_t id) {
+            const auto other = register_taps_.find(id);
+            return other != register_taps_.end() &&
+                   other->second == owner->second;
+          };
+          if (owner == register_taps_.end() ||
+              !std::all_of(required.begin(), required.end(), belongs_to_owner))
+            throw std::runtime_error(
+                "physical PDL requires one exact physical TAP CSU");
+          const auto target =
+              std::find_if(netlist_.taps.begin(), netlist_.taps.end(),
+                           [&](const auto& entry) {
+                             const auto& tap = entry.second;
+                             return tap.exported_boundary_scan &&
+                                    tap.instruction_register == owner->second;
+                           });
+          if (target != netlist_.taps.end()) lane = &target->first;
+        }
         auto native = TryNativeTapScan(goals, expected, required, together,
                                        preserved, desired_preserved, true,
-                                       permitted_tap_data, observe);
+                                       permitted_tap_data, observe, lane);
         if (native) return std::move(*native);
       }
       throw std::runtime_error(

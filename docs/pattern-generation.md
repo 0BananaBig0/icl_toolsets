@@ -7364,12 +7364,14 @@ actual retained state and fill only after success. Output writes preserve the
 shifted values even when reset masks them. Use `--physical_pdl` for subsequent
 replay; this interpretation is opt-in and does not alter ordinary PDL.
 
-The supported scope is scan-only storage (no DataRegister declarations), one
-reset-initialized bound root TAP, a known current scan route and direct common
-capture/shift/update/clock controls. Explicit writes
-must be binary; reads may contain X comparison masks. Partial and omitted loads
-use the known retained fill, which local reset events update. The existing
-1,048,576 event-work bound applies. Resource preservation is checked on every
+For these exact register applies, use scan-only storage (no DataRegister
+declarations), a reset-initialized bound root TAP, a known current scan route
+and direct capture/shift/update/clock controls. On independent boards with
+Tessent BSDL-exported controllers, each apply addresses registers belonging
+to one TAP. A peer that shares TCK needs its own TMS and stays in Run-Test/Idle.
+Explicit writes must be binary. Reads may contain X comparison masks. Partial
+and omitted loads use the known retained fill, which local reset events update.
+The existing 1,048,576 event-work bound applies. Resource preservation is checked on every
 clock; an unrepresentable route or failed compare leaves output artifacts
 untouched.
 

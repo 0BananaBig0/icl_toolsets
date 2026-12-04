@@ -339,6 +339,56 @@ iNote [iGetReadData cB.a.value -bin]
                     self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl',
                                                          inputs=flat, extra=mode))
 
+    def test_physical_tessent_register_procedure_selects_one_tap_per_apply(self):
+        oracle = FIXTURE / 'board_shared/result.pdl'
+        original = FIXTURE / 'singleB/complete.icl'
+        capture = self.root / 'with_capture.icl'
+        source = original.read_text()
+        reg = 'ScanRegister value[3:0] {'
+        self.assertEqual(source.count(reg), 1)
+        capture.write_text(source.replace(reg, reg + ' CaptureSource value;'))
+        call = self.root / 'call.pdl'
+        program = ('iPDLLevel 1\niProcsForModule Board\niCall test\n'
+                   'iTake cA.a.value\niWrite cA.a.value 5; iApply\n'
+                   'iRead cB.a.value 5; iApply\n'
+                   'iRelease cA.a.value\niRead cA.a.value 5; iApply\n')
+        mode = ('--physical_pdl',)
+        for wiring in ('board_shared', 'board_distinct'):
+            with self.subTest(wiring=wiring):
+                call.write_text(program)
+                self.board(wiring)
+                self.inputs[self.inputs.index(original)] = capture
+                args = self.inputs + ['--pdl', oracle]
+                result = self.run_tool(call, inputs=args, extra=('--debug', *mode))
+                self.assertEqual(result.count('iApply\n'), 7)
+                self.assertIn('iWrite cB.tapA.INSTRUCTION 0b0100\n', result)
+                self.assertIn('iRead cB.a.value 0b0101\niApply\n', result)
+                flat = ['--icl', 'debug/Board.icl']
+                self.assertEqual(result, self.run_tool(call, 'flat.pdl',
+                                                       inputs=flat + ['--pdl', oracle], extra=mode))
+                self.assertEqual(result, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                       inputs=flat, extra=mode))
+
+                for suffix, diagnostic in (
+                        ('iRead cB.a.value 4; iApply', 'expected 0, observed 1'),
+                        ('iRead cA.a.value 5; iRead cB.a.value 5; iApply',
+                         'one exact physical TAP CSU')):
+                    call.write_text(program + suffix)
+                    error = self.run_tool(call, inputs=args, extra=mode, ok=False)
+                    self.assertIn(diagnostic, error)
+                    self.assertEqual((self.root / 'result.pdl').read_text(), result)
+
+                call.write_text(program)
+                self.inputs[self.inputs.index(capture)] = original
+                error = self.run_tool(call, inputs=self.inputs + ['--pdl', oracle],
+                                      extra=mode, ok=False)
+                self.assertIn('expected 1, observed x', error)
+
+        self.board('board_shared', True)
+        call.write_text(program)
+        error = self.run_tool(call, inputs=self.inputs + ['--pdl', oracle], extra=mode, ok=False)
+        self.assertIn('shared TCK and TMS', error)
+
     def test_targeted_ir_dr_leave_other_device_in_its_instruction(self):
         source = self.source('''
 iScan -ir IFB 4 -si 15 -so 1; iApply
