@@ -11763,11 +11763,32 @@ every TDO comparison and moved its update to 3775 ns. Check update timing
 as well as TDO when verifying an `iApply -together` pattern. The pin-level
 prototype and reproduction script are in `build/tap-same-edge-study-20261204/`.
 
-For generator integration, record the existing concrete replay's pin drives,
-clock edges and TDO strobes after route and ownership validation. Preserve
-the required update edge through STIL encoding and round-trip decoding.
-Lanes with shared serial storage or cross-lane controls need a joint routing
-and timing proof. A physical run also needs a tester timing and pin-map check.
+### Exporting TAP vectors as STIL
+
+```sh
+icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl program.pdl \
+  --output retargeted.pdl --stil program.stil --stil_timing 100 25 75 20
+```
+
+`--stil` exports the pin drives and cared TDO comparisons from the same
+concrete replay that produces the retargeted PDL. The example uses a 100 ns
+period, TCK rising at 25 ns and falling at 75 ns, and compares TDO at 20 ns.
+All four times are whole nanoseconds and must satisfy
+`0 < strobe < rise < fall < period`. The vectors drive reset, TMS and TDI
+at the start of each period. A clock held low is encoded separately from a
+clock pulse. A failed cared comparison prevents publication of both patterns.
+
+Use ordinary register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
+`iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
+update edge for supported IR and DR groups. The board must have one shared
+TCK, independently driven TMS and TDI and independently observed TDO for
+each TAP, and a bound asynchronous TRST on every TAP. TRST can be shared.
+The exporter supports scan storage and scalar root TAP pins. Include an
+initial `iReset` to establish the board state. Raw scans, waits, callbacks,
+serial TAP chains, physical PDL replay, modeled readback, and local-reset
+PDL generation are outside this mode.
+
+Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)
 
 ## Task188 independent TAP IR/DR phases

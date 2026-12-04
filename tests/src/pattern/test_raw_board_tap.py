@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Board TAP scheduling on independent and cascaded serial paths."""
+import re
 import unittest
 
 import test_tap_pdl_replay as tap
@@ -458,6 +459,93 @@ iRead tdrB.value 10; iApply
         error = self.run_tool(program, inputs=['--icl', crossed, controller, fsm],
                               extra=mode, ok=False)
         self.assertIn('cannot isolate peer controls of tapB', error)
+
+    def test_stil_exports_concrete_shared_clock_groups(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        controller = corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl'
+        fsm = corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl'
+        original = FIXTURE / 'inserted_board/board.icl'
+        board = self.root / 'shared.icl'
+        board.write_text(original.read_text().replace('  TCKPort ckB;\n', '')
+                         .replace('ckB', 'ckA'))
+        self.inputs = ['--icl', board, controller, fsm]
+        program = self.root / 'grouped.pdl'
+        body = '''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1
+iWrite tapB.instruction 0; iRead tapB.instruction 1
+iApply -together
+iWrite tdrA.value 5; iRead tdrA.value 0
+iWrite tdrB.value 10; iRead tdrB.value 0
+iApply -together
+iWrite tdrA.value 9; iRead tdrA.value 5
+iWrite tapB.instruction 15; iRead tapB.instruction 1
+iApply -together
+'''
+        program.write_text(body)
+        stil = self.root / 'board.stil'
+        mode = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        pdl = self.run_tool(program, extra=('--debug', *mode))
+        text = stil.read_text()
+        self.assertEqual(pdl, self.run_tool(program, 'ordinary.pdl'))
+        self.assertIn("Period '100ns';", text)
+        self.assertIn("'25ns' U; '75ns' D;", text)
+        self.assertIn("'20ns' L/H/X;", text)
+        vectors = re.findall(r'V \{ "ckA" = ([0P]); Drives = ([01]+); Returns = ([LHX]+); \}', text)
+        self.assertEqual(len(vectors), 31)
+        self.assertEqual(vectors[0], ('0', '000000', 'XX'))
+        self.assertEqual(vectors[6][2], 'HH')
+        self.assertEqual(sum(c != 'X' for _, _, returns in vectors for c in returns), 24)
+        for lane, expected in ((1, '0100000110'), (4, '1100000110')):
+            self.assertEqual(''.join(drives[lane] for _, drives, _ in vectors[21:]),
+                             expected)
+        flat = ['--icl', 'debug/TimedTaps.icl']
+        self.assertEqual(pdl, self.run_tool(program, 'flat.pdl', inputs=flat, extra=mode))
+        self.assertEqual(text, stil.read_text())
+
+        program.write_text(body.replace('iRead tdrB.value 0', 'iRead tdrB.value 1'))
+        error = self.run_tool(program, extra=mode, ok=False)
+        self.assertIn('TDO mismatch', error)
+        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
+        self.assertEqual(text, stil.read_text())
+        program.write_text(body)
+        for args, diagnostic in (
+                (('--stil', stil), 'requires --stil_timing'),
+                (('--stil', stil, '--stil_timing', '100', '25', '75', '26'), 'STIL timing'),
+                (('--stil', 'result.pdl', '--stil_timing', '100', '25', '75', '20'), 'aliases')):
+            self.assertIn(diagnostic, self.run_tool(program, extra=args, ok=False))
+        self.assertEqual(text, stil.read_text())
+        self.assertIn('shared TCK', self.run_tool(program, inputs=['--icl', original,
+                                                                 controller, fsm],
+                                                 extra=mode, ok=False))
+        board.write_text(board.read_text().replace('ckA', 'Drives'))
+        self.run_tool(program, 'collision.pdl', extra=mode)
+        self.assertIn('"Drives" In;', stil.read_text())
+        self.assertIn("Drives_ = '", stil.read_text())
+        self.assertNotIn("\n  Drives = '", stil.read_text())
+
+    def test_stil_retains_concrete_route_preparation(self):
+        original = (FIXTURE.parent / 'resources/vendor.icl').read_text()
+        registers = []
+        previous = 'si'
+        for index in range(32):
+            name = f'extra_{index}'
+            registers.append(f"  ScanRegister {name} {{ ScanInSource {previous}; ResetValue 1'b0; }}\n")
+            previous = name
+        target = '  ScanRegister value[7:0] { ScanInSource si;'
+        model = self.root / 'resource.icl'
+        model.write_text(original.replace(target, ''.join(registers) +
+                                          target.replace('Source si', f'Source {previous}'), 1))
+        self.inputs = ['--icl', model, '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'resource.pdl'
+        program.write_text('iPDLLevel 1\niProcsForModule ResourceAccessTop\niReset\n'
+                           'iWrite core.leaf.value 5\niApply\n')
+        expected = self.run_tool(program, 'ordinary.pdl')
+        stil = self.root / 'resource.stil'
+        self.assertEqual(expected, self.run_tool(program, extra=(
+            '--stil', stil, '--stil_timing', '100', '25', '75', '20')))
+        self.assertEqual(expected.count('iApply\n'), 3)
+        self.assertGreater(stil.read_text().count('V {'), 52)
 
     def test_modeled_returns_belong_to_the_addressed_lane(self):
         self.board('board_distinct')

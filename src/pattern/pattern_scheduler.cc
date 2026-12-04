@@ -149,8 +149,10 @@ std::string Decode(const z3::model& model, const SymbolicValue& value) {
 class ScanScheduler::Impl {
  public:
   using OpaqueQueues = std::map<size_t, OpaqueScanQueue>;
-  explicit Impl(const Netlist& netlist)
-      : Impl(netlist, ExpandOpaqueChild(netlist)) {}
+  explicit Impl(const Netlist& netlist, const TapStil* stil = nullptr)
+      : Impl(netlist, ExpandOpaqueChild(netlist)) {
+    stil_ = stil;
+  }
   Impl(const Netlist& source, std::shared_ptr<const OpaqueChildModel> opaque)
       : source_(source),
         opaque_model_(std::move(opaque)),
@@ -877,6 +879,7 @@ class ScanScheduler::Impl {
   }
 
   Impl(const Impl& other) : Impl(other.source_, other.opaque_model_) {
+    stil_ = other.stil_;
     state_.Restore(other.state_);
     fill_ = other.fill_;
     opaque_queues_ = other.opaque_queues_;
@@ -3176,7 +3179,8 @@ class ScanScheduler::Impl {
     InvalidateRawRoute();
     return result;
   }
-  void Reset(bool synchronous, bool physical = false) {
+  void Reset(bool synchronous, bool physical = false,
+             std::vector<TapVector>* vectors = nullptr) {
     if (opaque_model_ && physical) {
       throw std::runtime_error(
           "physical opaque child execution is unsupported");
@@ -3204,7 +3208,14 @@ class ScanScheduler::Impl {
           trst.emplace(reset->second, "1");
         }
       }
+      if (vectors) {
+        for (const auto& [name, tap] : netlist_.taps) {
+          asserted.emplace(tap.pins.at("tap_scan_mode"), "0");
+          asserted.emplace(tap.pins.at("tap_scan_in"), "0");
+        }
+      }
       if (!asserted.empty()) run->Drive(asserted);
+      if (vectors) vectors->push_back(stil_->Capture(run->State(), false));
       if (!trst.empty()) run->Drive(trst);
       if (clock_reset) {
         for (int i = 0; i < 5; ++i) Cycle(run.get(), '1');
@@ -3224,7 +3235,13 @@ class ScanScheduler::Impl {
         }
       }
       if (!released.empty()) run->Drive(released);
-      Cycle(run.get(), '0');
+      if (vectors) {
+        Cycle(run.get(), '0', {}, {}, [&](const NetworkState& state) {
+          vectors->push_back(stil_->Capture(state, true));
+        });
+      } else {
+        Cycle(run.get(), '0');
+      }
       if (physical) {
         for (size_t id : registers_) fill.at(id) = run->State().Value(id);
       }
@@ -6812,6 +6829,7 @@ class ScanScheduler::Impl {
     // Speculative scans never change live hardware or controlling fill state.
     Impl trial(prepare_only ? source_ : netlist_,
                prepare_only ? opaque_model_ : nullptr);
+    trial.stil_ = stil_;
     trial.state_.Restore(state_);
     trial.fill_ = fill_;
     if (prepare_only) trial.opaque_queues_ = opaque_queues_;
@@ -9838,7 +9856,7 @@ class ScanScheduler::Impl {
     return controls;
   }
   std::pair<std::set<size_t>, std::set<size_t>> ReplayTapStep(
-      const ScanStep& step,
+      ScanStep& step,
       const std::vector<std::pair<BitReference, ScanLane>>& lanes,
       const std::map<size_t, ScanControl>& controls, TapExecution* tap_replay,
       const std::function<void(const NetworkState&)>& check,
@@ -9882,15 +9900,31 @@ class ScanScheduler::Impl {
     }
     const auto cycle =
         [&](char tms, std::map<size_t, std::string> pins = {},
-            const std::function<void(const NetworkState&)>& sample = {}) {
+            const std::function<void(const NetworkState&)>& sample = {},
+            std::optional<size_t> shift = std::nullopt) {
+          std::function<void(const NetworkState&)> record;
+          if (stil_) {
+            record = [&](const NetworkState& state) {
+              if (sample) sample(state);
+              auto vector = stil_->Capture(state, true);
+              if (shift) {
+                for (const auto& [input, lane] : lanes) {
+                  stil_->Compare(*tap_replay, lane.output,
+                                 lane.serial_expected[*shift], &vector);
+                }
+              }
+              step.tap_vectors.push_back(std::move(vector));
+            };
+          }
+          const auto& before_edge = stil_ ? record : sample;
           if (!lane) {
-            Cycle(tap_replay, tms, pins, check, sample);
+            Cycle(tap_replay, tms, pins, check, before_edge);
             return;
           }
           pins.insert(parked.begin(), parked.end());
           for (size_t mode : modes) pins.emplace(mode, std::string(1, tms));
           pins.emplace(netlist_.taps.at(*lane).pins.at("tap_scan_in"), "0");
-          PulseTap(tap_replay, clock, pins, check, sample, internal);
+          PulseTap(tap_replay, clock, pins, check, before_edge, internal);
         };
     const auto prefix = std::string(step.instruction ? "1100" : "100");
     for (size_t tick = 0; tick < prefix.size(); ++tick) {
@@ -9924,7 +9958,8 @@ class ScanScheduler::Impl {
                           const NetworkState&)>{[&](const NetworkState& state) {
               observe(i, state);
             }}
-                    : std::function<void(const NetworkState&)>{});
+                    : std::function<void(const NetworkState&)>{},
+            i);
     }
     for (const auto& [id, control] : controls) {
       const auto& node = netlist_.nodes[id];
@@ -10307,6 +10342,7 @@ class ScanScheduler::Impl {
   std::unique_ptr<DataReadRoutes> data_read_routes_, scan_read_routes_,
       mixed_read_routes_;
   bool tap_ready_ = false;
+  const TapStil* stil_ = nullptr;
   std::string global_resets_ = "xx";
   z3::context context_;
   std::vector<size_t> registers_, roots_, order_, reset_order_;
@@ -10320,8 +10356,8 @@ class ScanScheduler::Impl {
   std::vector<Vertex> graph_;
   std::map<size_t, std::vector<std::pair<BitReference, size_t>>> source_edges_;
 };
-ScanScheduler::ScanScheduler(const Netlist& netlist)
-    : impl_(std::make_unique<Impl>(netlist)) {}
+ScanScheduler::ScanScheduler(const Netlist& netlist, const TapStil* stil)
+    : impl_(std::make_unique<Impl>(netlist, stil)) {}
 ScanScheduler::ScanScheduler(const ScanScheduler& other)
     : impl_(std::make_unique<Impl>(*other.impl_)) {}
 ScanScheduler::~ScanScheduler() = default;
@@ -10333,9 +10369,10 @@ std::optional<RawHistoryProjection> ScanScheduler::ModeledRawHistory(
     const Operation& note, const Operation& root_scan) {
   return impl_->ModeledRawHistory(note, root_scan);
 }
-void ScanScheduler::Reset(bool synchronous, bool physical) {
+void ScanScheduler::Reset(bool synchronous, bool physical,
+                          std::vector<TapVector>* vectors) {
   impl_->InvalidateRawRoute();
-  impl_->Reset(synchronous, physical);
+  impl_->Reset(synchronous, physical, vectors);
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }

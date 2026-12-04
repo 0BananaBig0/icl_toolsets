@@ -131,6 +131,7 @@ PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tessent_tap.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tessent_icl_tap.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_state.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_tap_execution.cc
+PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_stil.cc
 PATTERN_OBJECTS := $(patsubst $(SRC_DIR)/%.cc,$(BUILD_DIR)/%.o,$(PATTERN_SOURCES))
 
 # The constraint backend is separate from parser/editor objects.

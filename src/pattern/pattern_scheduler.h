@@ -14,6 +14,7 @@
 
 #include "pattern/pattern_netlist.h"
 #include "pattern/pattern_runtime.h"
+#include "pattern/pattern_stil.h"
 
 namespace pattern {
 struct ScanLane {
@@ -34,6 +35,7 @@ struct ScanStep {
   std::vector<PrimaryRead> primary_reads;
   // Selected IR lanes; an empty set retains the scalar instruction flag.
   std::set<size_t> instruction_taps;
+  std::vector<TapVector> tap_vectors;
 };
 struct RawHistoryProjection {
   std::string target, expected;
@@ -55,7 +57,7 @@ class ScanScheduler {
   using PioObservation = Observation;
   using RawObservation =
       std::function<void(const Operation&, const std::string&)>;
-  explicit ScanScheduler(const Netlist& netlist);
+  explicit ScanScheduler(const Netlist& netlist, const TapStil* stil = nullptr);
   ScanScheduler(const ScanScheduler& other);
   ~ScanScheduler();
   bool HasOpaqueChild() const;
@@ -65,7 +67,8 @@ class ScanScheduler {
   // Saved dynamic results from another execution are rejected.
   std::optional<RawHistoryProjection> ModeledRawHistory(
       const Operation& note, const Operation& root_scan);
-  void Reset(bool synchronous = false, bool physical = false);
+  void Reset(bool synchronous = false, bool physical = false,
+             std::vector<TapVector>* vectors = nullptr);
   void CheckPhysicalWait() const;
   void CheckStationaryTap(const std::map<size_t, std::string>& preserved) const;
   // Preserved values use 'x' for unprotected bits, '0'/'1' for held bits.

@@ -3,6 +3,7 @@
 #include <tcl.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -27,6 +28,7 @@
 #include "pattern/pattern_runtime.h"
 #include "pattern/pattern_scheduler.h"
 #include "pattern/pattern_state.h"
+#include "pattern/pattern_stil.h"
 #include "pattern/pattern_tap.h"
 #include "pattern/pattern_values.h"
 #include "pdl/pdl_document.h"
@@ -43,7 +45,8 @@ struct Options {
   std::vector<std::string> icl, pdl;
   std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
-  std::string top, output, log, local_reset;
+  std::string top, output, log, local_reset, stil;
+  std::optional<std::array<uint64_t, 4>> stil_timing;
   std::vector<PatternSet> sets;
   std::vector<std::string> setup, end;
   std::string setup_state, end_state;
@@ -108,6 +111,23 @@ Options Parse(int argc, char** argv) {
       result.physical = true;
       continue;
     }
+    if (option == "--stil_timing") {
+      if (result.stil_timing)
+        throw std::runtime_error("repeated option " + option);
+      auto& timing = result.stil_timing.emplace();
+      for (auto& value : timing) {
+        const auto arg = value_arg();
+        const auto end = arg.data() + arg.size();
+        const auto parsed = std::from_chars(arg.data(), end, value);
+        if (parsed.ec != std::errc{} || parsed.ptr != end)
+          throw std::runtime_error("STIL timing requires unsigned whole ns");
+      }
+      const auto [period, rise, fall, strobe] = timing;
+      if (!strobe || strobe >= rise || rise >= fall || fall >= period)
+        throw std::runtime_error(
+            "STIL timing requires 0 < strobe < rise < fall < period");
+      continue;
+    }
     if (option == "--debug") {
       result.debug = true;
       continue;
@@ -151,6 +171,8 @@ Options Parse(int argc, char** argv) {
       value = &result.log;
     } else if (option == "--local_reset") {
       value = &result.local_reset;
+    } else if (option == "--stil") {
+      value = &result.stil;
     } else {
       throw std::runtime_error("unknown option " + option);
     }
@@ -182,6 +204,15 @@ Options Parse(int argc, char** argv) {
   if (result.physical && !result.local_reset.empty()) {
     throw std::runtime_error("--physical_pdl cannot use --local_reset");
   }
+  if (!result.stil.empty() && !result.stil_timing)
+    throw std::runtime_error("--stil requires --stil_timing");
+  if (result.stil_timing && result.stil.empty())
+    throw std::runtime_error("--stil_timing requires --stil");
+  if (!result.stil.empty() &&
+      (result.physical || result.model_readback ||
+       !result.local_reset.empty() || !result.sets.empty() ||
+       !result.setup.empty() || !result.end.empty()))
+    throw std::runtime_error("--stil requires ordinary register PDL");
   return result;
 }
 std::string Read(const std::string& path) {
@@ -437,7 +468,8 @@ std::string Generate(
     bool finalize = true, const pattern::SystemClocks* initial_clocks = nullptr,
     ResetVariants* variants = nullptr, bool physical = false,
     ResetOccurrences* occurrences = nullptr, bool modeled_readback = false,
-    bool retain_clocks = false, PhaseCheckpoint* phase = nullptr) {
+    bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
+    pattern::TapStil* stil = nullptr) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -463,15 +495,28 @@ std::string Generate(
       }
     }
   }
-  if (!physical && !phase) {
+  if (stil) {
+    const std::set<std::string> allowed = {
+        "iWrite", "iRead", "iApply", "iReset", "iNote", "iTake", "iRelease"};
+    for (const auto& op : operations) {
+      if (op.callback || !allowed.count(op.command) ||
+          (op.command == "iReset" && !op.arguments.empty()))
+        throw std::runtime_error(op.origin + ": unsupported STIL operation " +
+                                 op.command);
+    }
+  }
+  if (!physical && !phase && !stil) {
     if (const auto opaque = GenerateOpaque(netlist, operations)) {
       if (rewritten) *rewritten = operations;
       return *opaque;
     }
   }
-  pattern::ScanScheduler scheduler = initial ? pattern::ScanScheduler(*initial)
-                                             : pattern::ScanScheduler(netlist);
+  pattern::ScanScheduler scheduler =
+      initial ? pattern::ScanScheduler(*initial)
+              : pattern::ScanScheduler(netlist, stil);
   if (scheduler.HasOpaqueChild()) {
+    if (stil)
+      throw std::runtime_error("STIL requires fully modeled scan paths");
     for (const auto& operation : operations) {
       if (physical || operation.command == "iClock" ||
           operation.command == "iClockOverride" ||
@@ -498,6 +543,7 @@ std::string Generate(
       "iPDLLevel 0\n" + Command({"iProcsForModule", netlist.top_module});
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
+      if (stil) stil->Append(step.tap_vectors);
       if (step.writes.empty() && step.expected.empty()) {
         throw std::runtime_error(
             "scan transaction has no expressible PDL update");
@@ -790,7 +836,9 @@ std::string Generate(
         pending.Clear();
       } else if (operation.command == "iReset") {
         const bool synchronous = !operation.arguments.empty();
-        scheduler.Reset(synchronous, physical);
+        std::vector<pattern::TapVector> vectors;
+        scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
+        if (stil) stil->Append(vectors);
         if (phase) phase->written.clear();
         clocks.Invalidate();
         reservations.Reset();
@@ -1237,6 +1285,9 @@ int main(int argc, char** argv) {
            "                       In physical mode, count observed comparison "
            "failures.\n"
            "  --debug              Also write debug/<top>.icl beside output\n"
+           "  --stil PATH          Export validated shared-TCK TAP vectors\n"
+           "  --stil_timing PERIOD RISE FALL STROBE\n"
+           "                       Set STIL vector timing in whole ns\n"
            "  --log PATH           Copy diagnostics to a file\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
@@ -1277,7 +1328,8 @@ int main(int argc, char** argv) {
     std::vector<std::string> inputs = options.icl;
     inputs.insert(inputs.end(), options.pdl.begin(), options.pdl.end());
     for (const auto& [entity, path] : options.bsdl) inputs.push_back(path);
-    CheckPaths(inputs, {options.output, options.log, options.local_reset});
+    CheckPaths(inputs, {options.output, options.log, options.local_reset,
+                        options.stil});
     // Log output becomes writable only after alias validation.
     log_path = options.log;
     pattern::Design design;
@@ -1297,9 +1349,13 @@ int main(int argc, char** argv) {
                                  .string()
                            : "";
     log_path.clear();
-    CheckPaths(inputs, {output, debug, options.log, options.local_reset});
+    CheckPaths(inputs,
+               {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, top);
+    std::optional<pattern::TapStil> stil;
+    if (options.stil_timing)
+      stil.emplace(network.netlist, *options.stil_timing);
     if (options.model_readback) {
       messages += std::string(pattern::kModeledReadbackNote) + "\n";
     }
@@ -1374,14 +1430,21 @@ int main(int argc, char** argv) {
                     [](const auto& set) {
                       return !set.end_state.empty() && set.end_state != "keep";
                     });
-    auto pdl =
-        options.physical
-            ? Generate(network.netlist, *output_operations, nullptr, nullptr,
-                       nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
-                       nullptr, options.model_readback)
-            : GenerateMerged(network.netlist, *output_operations,
-                             options.model_readback,
-                             !merge_readback_requested && !ordered_phases);
+    auto pdl = [&] {
+      if (stil) {
+        return Generate(network.netlist, *output_operations, nullptr, nullptr,
+                        nullptr, nullptr, nullptr, true, nullptr, nullptr,
+                        false, nullptr, false, false, nullptr, &*stil);
+      }
+      if (options.physical) {
+        return Generate(network.netlist, *output_operations, nullptr, nullptr,
+                        nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
+                        nullptr, options.model_readback);
+      }
+      return GenerateMerged(network.netlist, *output_operations,
+                            options.model_readback,
+                            !merge_readback_requested && !ordered_phases);
+    }();
     if (!options.local_reset.empty()) {
       const auto verify_source =
           [&](const std::string& source,
@@ -1556,6 +1619,7 @@ int main(int argc, char** argv) {
     if (!options.local_reset.empty()) {
       artifacts.emplace_back(options.local_reset, local_reset);
     }
+    if (stil) artifacts.emplace_back(options.stil, stil->Finish());
     artifacts.emplace_back(output, pdl);
     if (!log_path.empty()) artifacts.emplace_back(log_path, success_messages);
     std::vector<std::unique_ptr<toolsets::StagedTextFile>> staged;

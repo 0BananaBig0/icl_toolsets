@@ -146,10 +146,15 @@ A separate pin-level prototype verifies simultaneous updates across two
 inserted TAPs with a shared TCK. It aligns the packet ends, including mixed
 IR/DR packets and unequal shift lengths, and passes 37 TDO compares on the
 vendor controller RTL and both ICL forms. A one-cycle displacement preserves
-all compares and fails the same-edge check. The implementation path is to
-emit and verify pin events from concrete replay. This has been exercised as
-an offline prototype. The CLI's physical apply still requires one TAP.
-[Implementation notes](pattern-generation.md#same-edge-tap-updates-in-a-pin-pattern)
+all compares and fails the same-edge check. `--stil` now emits these pin
+events directly from concrete register-PDL replay on independent TAP paths
+that share TCK. The generated 31-vector STIL decodes with the Semi-ATE
+compiler and matches all 62 snapshots and 24 cared comparisons across
+the inserted Tessent controller RTL and the source and flat ICL models.
+Both TDRs commit at 1975 ns; the mixed DR/IR group commits at 2975 ns.
+All three replays reject a corrupted TDO compare at 620 ns. Physical PDL
+still requires one TAP per apply. Hardware qualification needs the tester
+pin map and timing. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
 
 ## December 3 vendor comparison and native replay
 

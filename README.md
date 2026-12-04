@@ -548,6 +548,8 @@ gated registers on opposite phases of the same root clock. See the
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
 | `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent TAP on an independent board, including BSDL-exported and inserted controllers. Raw scans take a full-width binary load on a named TAP interface. Use the same option for generated-output replay. |
+| `--stil PATH` | Also write STIL vectors from concrete replay of register PDL on independent TAP paths that share TCK. See [TAP STIL export](docs/pattern-generation.md#exporting-tap-vectors-as-stil). |
+| `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |
