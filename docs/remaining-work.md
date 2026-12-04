@@ -152,9 +152,16 @@ that share TCK. The generated 31-vector STIL decodes with the Semi-ATE
 compiler and matches all 62 snapshots and 24 cared comparisons across
 the inserted Tessent controller RTL and the source and flat ICL models.
 Both TDRs commit at 1975 ns; the mixed DR/IR group commits at 2975 ns.
-All three replays reject a corrupted TDO compare at 620 ns. Physical PDL
-still requires one TAP per apply. Hardware qualification needs the tester
-pin map and timing. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
+All three replays reject a corrupted TDO compare at 620 ns.
+
+For ordered physical register applies, `--stil_clock_timing` selects the
+timeplate for each active root TCK while its peer stays low. The inserted
+Tessent board used 100 ns and 200 ns timeplates in one 58-vector STIL file.
+Decoding and replay matched 176 pin-event snapshots and 24 TDO strobes on
+the generated RTL and both ICL forms. Each TAP had 29 rising edges including
+the reset pulse, and the instruments finished at 5 and 10. Physical PDL
+requires one TAP per apply. Concurrent unequal-rate CLI export and target
+tester qualification remain open. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
 
 ## December 3 vendor comparison and native replay
 

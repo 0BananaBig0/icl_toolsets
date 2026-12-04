@@ -25,23 +25,29 @@ std::string Signal(const std::string& name) {
 }
 }  // namespace
 
-TapStil::TapStil(const Netlist& netlist, const std::array<uint64_t, 4>& timing)
+TapStil::TapStil(const Netlist& netlist, const Timing& timing,
+                 const std::map<std::string, Timing>& overrides)
     : netlist_(netlist) {
   if (netlist.taps.empty() || !netlist.serial_taps.empty())
     throw std::runtime_error("STIL requires independent bound TAP paths");
-  const auto clock = netlist.taps.begin()->second.pins.at("tap_scan_clock");
-  if (std::any_of(netlist.taps.begin(), netlist.taps.end(),
-                  [&](const auto& entry) {
-                    return entry.second.pins.at("tap_scan_clock") != clock;
-                  }))
-    throw std::runtime_error("STIL requires a shared TCK");
   const auto check_pin = [&](size_t id) {
     const auto& pin = netlist.nodes.at(id);
     if (pin.scope != 0 || pin.Width() != 1 || pin.indexed)
       throw std::runtime_error("STIL requires scalar root TAP pins");
   };
-  check_pin(clock);
-  std::set<size_t> inputs{clock}, outputs, resets;
+  std::set<size_t> clocks;
+  for (const auto& [name, tap] : netlist.taps) {
+    const auto clock = tap.pins.at("tap_scan_clock");
+    check_pin(clock);
+    clocks.insert(clock);
+  }
+  clocks_.assign(clocks.begin(), clocks.end());
+  for (const auto& [name, profile] : overrides) {
+    const auto pin = netlist.node_ids.find(name);
+    if (pin == netlist.node_ids.end() || !clocks.count(pin->second))
+      throw std::runtime_error("unknown STIL TCK pin " + name);
+  }
+  std::set<size_t> inputs = clocks, outputs, resets;
   for (const auto& [name, tap] : netlist.taps) {
     const auto reset = tap.pins.find("tap_scan_reset");
     if (reset == tap.pins.end())
@@ -84,8 +90,23 @@ TapStil::TapStil(const Netlist& netlist, const std::array<uint64_t, 4>& timing)
   };
   drive_group_ = group_name("Drives");
   return_group_ = group_name("Returns");
-  clock_name_ = Signal(netlist.nodes[clock].name);
-  text_ = "STIL 1.0;\nSignals {\n  " + clock_name_ + " In;\n";
+  std::vector<Timing> timings{timing};
+  std::map<Timing, size_t> tables{{timing, 0}};
+  text_ = "STIL 1.0;\nSignals {\n";
+  for (size_t clock : clocks_) {
+    const auto& name = netlist.nodes[clock].name;
+    clock_names_.push_back(Signal(name));
+    text_ += "  " + clock_names_.back() + " In;\n";
+    const auto found = overrides.find(name);
+    if (found == overrides.end()) {
+      clock_tables_.push_back(0);
+      continue;
+    }
+    const auto [entry, inserted] =
+        tables.emplace(found->second, timings.size());
+    if (inserted) timings.push_back(found->second);
+    clock_tables_.push_back(entry->second);
+  }
   const auto group = [&](const auto& pins, const char* direction) {
     std::string members;
     for (size_t id : pins) {
@@ -102,24 +123,32 @@ TapStil::TapStil(const Netlist& netlist, const std::array<uint64_t, 4>& timing)
     return "'" + std::to_string(number) + "ns'";
   };
   text_ += "}\nSignalGroups {\n  " + drive_group_ + " = '" + drives + "';\n  " +
-           return_group_ + " = '" + returns +
-           "';\n}\nTiming TapTiming {\n  WaveformTable TapWaveform {\n"
-           "    Period " +
-           ns(timing[0]) + ";\n    Waveforms {\n      " + clock_name_ +
-           " { 0 { '0ns' D; } P { '0ns' D; " + ns(timing[1]) + " U; " +
-           ns(timing[2]) +
-           " D; } }\n"
-           "      " +
-           drive_group_ + " { 01 { '0ns' D/U; } }\n      " + return_group_ +
-           " { LHX { " + ns(timing[3]) +
-           " L/H/X; } }\n    }\n  }\n}\n"
-           "PatternBurst TapBurst { PatList { TapPatterns; } }\n"
-           "PatternExec { Timing TapTiming; PatternBurst TapBurst; }\n"
-           "Pattern TapPatterns {\n  W TapWaveform;\n";
+           return_group_ + " = '" + returns + "';\n}\nTiming TapTiming {\n";
+  for (const auto& [period, rise, fall, strobe] : timings) {
+    const size_t table = table_names_.size();
+    table_names_.push_back(table ? "TapWaveform" + std::to_string(table)
+                                 : "TapWaveform");
+    text_ += "  WaveformTable " + table_names_.back() + " {\n    Period " +
+             ns(period) + ";\n    Waveforms {\n";
+    for (const auto& name : clock_names_) {
+      text_ += "      " + name + " { 0 { '0ns' D; } P { '0ns' D; " + ns(rise) +
+               " U; " + ns(fall) + " D; } }\n";
+    }
+    text_ += "      " + drive_group_ + " { 01 { '0ns' D/U; } }\n      " +
+             return_group_ + " { LHX { " + ns(strobe) +
+             " L/H/X; } }\n    }\n  }\n";
+  }
+  text_ +=
+      "}\n"
+      "PatternBurst TapBurst { PatList { TapPatterns; } }\n"
+      "PatternExec { Timing TapTiming; PatternBurst TapBurst; }\n"
+      "Pattern TapPatterns {\n  W TapWaveform;\n";
 }
 
-TapVector TapStil::Capture(const NetworkState& state, bool pulse) const {
-  TapVector vector{pulse, {}, std::string(returns_.size(), 'X')};
+TapVector TapStil::Capture(const NetworkState& state,
+                           const std::set<size_t>& clocks) const {
+  TapVector vector{{}, {}, std::string(returns_.size(), 'X')};
+  for (size_t id : clocks_) vector.clocks += clocks.count(id) ? 'P' : '0';
   vector.drives.reserve(drives_.size());
   for (size_t id : drives_) {
     const auto bits = state.Value(id);
@@ -147,13 +176,31 @@ void TapStil::Compare(const TapExecution& run, const std::string& pin,
   vector->compares[index] = value == '1' ? 'H' : 'L';
 }
 
-void TapStil::Append(const std::vector<TapVector>& vectors) {
+void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
   if (vectors.empty())
     throw std::runtime_error("STIL requires a concrete TAP vector sequence");
   for (const auto& vector : vectors) {
-    text_ += "  V { " + clock_name_ + " = " + (vector.clock ? "P" : "0") +
-             "; " + drive_group_ + " = " + vector.drives + "; " +
-             return_group_ + " = " + vector.compares + "; }\n";
+    size_t table = 0;
+    if (!reset) {
+      const auto first = vector.clocks.find('P');
+      if (first != std::string::npos) {
+        table = clock_tables_[first];
+        for (size_t i = first + 1; i < clock_tables_.size(); ++i)
+          if (vector.clocks[i] == 'P' && clock_tables_[i] != table)
+            throw std::runtime_error(
+                "simultaneous STIL TCK pulses require matching timing");
+      }
+    }
+    if (table != current_table_) {
+      text_ += "  W " + table_names_[table] + ";\n";
+      current_table_ = table;
+    }
+    text_ += "  V { ";
+    for (size_t i = 0; i < clock_names_.size(); ++i) {
+      text_ += clock_names_[i] + " = " + vector.clocks[i] + "; ";
+    }
+    text_ += drive_group_ + " = " + vector.drives + "; " + return_group_ +
+             " = " + vector.compares + "; }\n";
   }
   has_vectors_ = true;
 }

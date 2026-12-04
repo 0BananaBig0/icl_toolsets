@@ -3215,7 +3215,7 @@ class ScanScheduler::Impl {
         }
       }
       if (!asserted.empty()) run->Drive(asserted);
-      if (vectors) vectors->push_back(stil_->Capture(run->State(), false));
+      if (vectors) vectors->push_back(stil_->Capture(run->State(), {}));
       if (!trst.empty()) run->Drive(trst);
       if (clock_reset) {
         for (int i = 0; i < 5; ++i) Cycle(run.get(), '1');
@@ -3237,7 +3237,7 @@ class ScanScheduler::Impl {
       if (!released.empty()) run->Drive(released);
       if (vectors) {
         Cycle(run.get(), '0', {}, {}, [&](const NetworkState& state) {
-          vectors->push_back(stil_->Capture(state, true));
+          vectors->push_back(stil_->Capture(state, tap_clocks_));
         });
       } else {
         Cycle(run.get(), '0');
@@ -9906,7 +9906,7 @@ class ScanScheduler::Impl {
           if (stil_) {
             record = [&](const NetworkState& state) {
               if (sample) sample(state);
-              auto vector = stil_->Capture(state, true);
+              auto vector = stil_->Capture(state, lane ? clock : tap_clocks_);
               if (shift) {
                 for (const auto& [input, lane] : lanes) {
                   stil_->Compare(*tap_replay, lane.output,

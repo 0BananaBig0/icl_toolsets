@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -16,19 +17,21 @@ class NetworkState;
 class TapExecution;
 
 struct TapVector {
-  bool clock;
-  std::string drives, compares;
+  std::string clocks, drives, compares;
 };
 
 // The scheduler captures vectors on its trial ScanSteps. Only committed steps
 // are appended to the output.
 class TapStil {
  public:
-  TapStil(const Netlist& netlist, const std::array<uint64_t, 4>& timing);
-  TapVector Capture(const NetworkState& state, bool pulse) const;
+  using Timing = std::array<uint64_t, 4>;
+  TapStil(const Netlist& netlist, const Timing& timing,
+          const std::map<std::string, Timing>& overrides);
+  TapVector Capture(const NetworkState& state,
+                    const std::set<size_t>& clocks) const;
   void Compare(const TapExecution& run, const std::string& pin, char value,
                TapVector* vector) const;
-  void Append(const std::vector<TapVector>& vectors);
+  void Append(const std::vector<TapVector>& vectors, bool reset = false);
   std::string Finish();
 
  private:
@@ -37,9 +40,11 @@ class TapStil {
     size_t index;
   };
   const Netlist& netlist_;
-  std::vector<size_t> drives_, returns_;
+  std::vector<size_t> clocks_, drives_, returns_, clock_tables_;
+  std::vector<std::string> clock_names_, table_names_;
   std::map<std::string, Return> return_pins_;
-  std::string clock_name_, drive_group_, return_group_, text_;
+  std::string drive_group_, return_group_, text_;
+  size_t current_table_ = 0;
   bool has_vectors_ = false;
 };
 }  // namespace pattern

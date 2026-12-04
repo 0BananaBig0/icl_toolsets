@@ -3,7 +3,6 @@
 #include <tcl.h>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -46,7 +45,8 @@ struct Options {
   std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
   std::string top, output, log, local_reset, stil;
-  std::optional<std::array<uint64_t, 4>> stil_timing;
+  std::optional<pattern::TapStil::Timing> stil_timing;
+  std::map<std::string, pattern::TapStil::Timing> stil_clock_timing;
   std::vector<PatternSet> sets;
   std::vector<std::string> setup, end;
   std::string setup_state, end_state;
@@ -111,10 +111,9 @@ Options Parse(int argc, char** argv) {
       result.physical = true;
       continue;
     }
-    if (option == "--stil_timing") {
-      if (result.stil_timing)
-        throw std::runtime_error("repeated option " + option);
-      auto& timing = result.stil_timing.emplace();
+    if (option == "--stil_timing" || option == "--stil_clock_timing") {
+      const auto pin = option == "--stil_clock_timing" ? value_arg() : "";
+      pattern::TapStil::Timing timing;
       for (auto& value : timing) {
         const auto arg = value_arg();
         const auto end = arg.data() + arg.size();
@@ -126,6 +125,13 @@ Options Parse(int argc, char** argv) {
       if (!strobe || strobe >= rise || rise >= fall || fall >= period)
         throw std::runtime_error(
             "STIL timing requires 0 < strobe < rise < fall < period");
+      if (pin.empty()) {
+        if (result.stil_timing)
+          throw std::runtime_error("repeated option " + option);
+        result.stil_timing = timing;
+      } else if (!result.stil_clock_timing.emplace(pin, timing).second) {
+        throw std::runtime_error("duplicate STIL timing for TCK pin " + pin);
+      }
       continue;
     }
     if (option == "--debug") {
@@ -208,11 +214,12 @@ Options Parse(int argc, char** argv) {
     throw std::runtime_error("--stil requires --stil_timing");
   if (result.stil_timing && result.stil.empty())
     throw std::runtime_error("--stil_timing requires --stil");
+  if (!result.stil_clock_timing.empty() && result.stil.empty())
+    throw std::runtime_error("--stil_clock_timing requires --stil");
   if (!result.stil.empty() &&
-      (result.physical || result.model_readback ||
-       !result.local_reset.empty() || !result.sets.empty() ||
-       !result.setup.empty() || !result.end.empty()))
-    throw std::runtime_error("--stil requires ordinary register PDL");
+      (result.model_readback || !result.local_reset.empty() ||
+       !result.sets.empty() || !result.setup.empty() || !result.end.empty()))
+    throw std::runtime_error("--stil requires register PDL");
   return result;
 }
 std::string Read(const std::string& path) {
@@ -838,7 +845,7 @@ std::string Generate(
         const bool synchronous = !operation.arguments.empty();
         std::vector<pattern::TapVector> vectors;
         scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
-        if (stil) stil->Append(vectors);
+        if (stil) stil->Append(vectors, true);
         if (phase) phase->written.clear();
         clocks.Invalidate();
         reservations.Reset();
@@ -1285,9 +1292,11 @@ int main(int argc, char** argv) {
            "                       In physical mode, count observed comparison "
            "failures.\n"
            "  --debug              Also write debug/<top>.icl beside output\n"
-           "  --stil PATH          Export validated shared-TCK TAP vectors\n"
+           "  --stil PATH          Export validated TAP vectors\n"
            "  --stil_timing PERIOD RISE FALL STROBE\n"
            "                       Set STIL vector timing in whole ns\n"
+           "  --stil_clock_timing TCK PERIOD RISE FALL STROBE\n"
+           "                       Set a STIL timeplate for one root TCK\n"
            "  --log PATH           Copy diagnostics to a file\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
@@ -1355,7 +1364,8 @@ int main(int argc, char** argv) {
     const auto network = pattern::ElaborateTapNetwork(design, top);
     std::optional<pattern::TapStil> stil;
     if (options.stil_timing)
-      stil.emplace(network.netlist, *options.stil_timing);
+      stil.emplace(network.netlist, *options.stil_timing,
+                   options.stil_clock_timing);
     if (options.model_readback) {
       messages += std::string(pattern::kModeledReadbackNote) + "\n";
     }
@@ -1434,7 +1444,8 @@ int main(int argc, char** argv) {
       if (stil) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,
                         nullptr, nullptr, nullptr, true, nullptr, nullptr,
-                        false, nullptr, false, false, nullptr, &*stil);
+                        options.physical, nullptr, false, false, nullptr,
+                        &*stil);
       }
       if (options.physical) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,

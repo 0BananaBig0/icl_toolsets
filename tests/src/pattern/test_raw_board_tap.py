@@ -515,14 +515,73 @@ iApply -together
                 (('--stil', 'result.pdl', '--stil_timing', '100', '25', '75', '20'), 'aliases')):
             self.assertIn(diagnostic, self.run_tool(program, extra=args, ok=False))
         self.assertEqual(text, stil.read_text())
-        self.assertIn('shared TCK', self.run_tool(program, inputs=['--icl', original,
-                                                                 controller, fsm],
-                                                 extra=mode, ok=False))
         board.write_text(board.read_text().replace('ckA', 'Drives'))
         self.run_tool(program, 'collision.pdl', extra=mode)
         self.assertIn('"Drives" In;', stil.read_text())
         self.assertIn("Drives_ = '", stil.read_text())
         self.assertNotIn("\n  Drives = '", stil.read_text())
+
+    def test_stil_exports_independent_physical_tck_rates(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        self.inputs = ['--icl', FIXTURE / 'inserted_board/board.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        program = self.root / 'independent.pdl'
+        program.write_text('''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1; iApply
+iWrite tdrA.value 5; iRead tdrA.value 0; iApply
+iWrite tapB.instruction 0; iRead tapB.instruction 1; iApply
+iWrite tdrB.value 10; iRead tdrB.value 0; iApply
+iRead tdrA.value 5; iApply
+iRead tdrB.value 10; iApply
+''')
+        physical = ('--physical_pdl',)
+        expected = self.run_tool(program, 'ordinary.pdl', extra=physical)
+        stil = self.root / 'independent.stil'
+        mode = (*physical, '--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        override = ('--stil_clock_timing', 'ckB', '200', '50', '150', '40')
+        pdl = self.run_tool(program, extra=('--debug', *mode, *override))
+        self.assertEqual(expected, pdl)
+        text = stil.read_text()
+        periods = dict(re.findall(r"WaveformTable (\w+) \{\s*Period '(\d+)ns'", text))
+        self.assertEqual(set(periods.values()), {'100', '200'})
+        current = None
+        vectors = []
+        for line in text.splitlines():
+            table = re.fullmatch(r'  W (\w+);', line)
+            if table:
+                current = periods[table[1]]
+            vector = re.fullmatch(r'  V \{ "ckA" = ([0P]); "ckB" = ([0P]); '
+                                  r'Drives = [01]+; Returns = ([LHX]+); \}', line)
+            if vector:
+                vectors.append((current, vector[1], vector[2], vector[3]))
+        self.assertEqual(len(vectors), 58)
+        self.assertEqual(vectors[:2], [('100', '0', '0', 'XX'), ('100', 'P', 'P', 'XX')])
+        self.assertEqual([row[:3] for row in vectors[2:]],
+                         [('100', 'P', '0')] * 19 + [('200', '0', 'P')] * 19 +
+                         [('100', 'P', '0')] * 9 + [('200', '0', 'P')] * 9)
+        self.assertEqual(sum(bit != 'X' for row in vectors for bit in row[3]), 24)
+        for _, a, b, compares in vectors:
+            if a == '0':
+                self.assertEqual(compares[0], 'X')
+            if b == '0':
+                self.assertEqual(compares[1], 'X')
+        self.assertEqual(pdl, self.run_tool(program, 'flat.pdl', inputs=(
+            '--icl', 'debug/TimedTaps.icl'), extra=(*mode, *override)))
+        self.assertEqual(text, stil.read_text())
+        invalid = (*override[:1], 'unknown', *override[2:])
+        self.assertIn('unknown STIL TCK pin unknown', self.run_tool(
+            program, extra=(*mode, *invalid), ok=False))
+        program.write_text('iPDLLevel 1\niReset\n'
+                           'iWrite tapA.instruction 0; iRead tapA.instruction 1; iApply\n')
+        ordinary_stil = mode[1:]
+        error = self.run_tool(program, extra=(*ordinary_stil, *override), ok=False)
+        self.assertIn('simultaneous STIL TCK pulses require matching timing', error)
+        self.assertEqual(text, stil.read_text())
+        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
+        self.run_tool(program, extra=ordinary_stil)
+        self.assertEqual(stil.read_text().count('"ckA" = P; "ckB" = P;'), 11)
 
     def test_stil_retains_concrete_route_preparation(self):
         original = (FIXTURE.parent / 'resources/vendor.icl').read_text()

@@ -11778,15 +11778,32 @@ All four times are whole nanoseconds and must satisfy
 at the start of each period. A clock held low is encoded separately from a
 clock pulse. A failed cared comparison prevents publication of both patterns.
 
-Use ordinary register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
+Use register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
 `iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
-update edge for supported IR and DR groups. The board must have one shared
-TCK, independently driven TMS and TDI and independently observed TDO for
+update edge for supported IR and DR groups. The board needs independently
+driven TMS and TDI and independently observed TDO for
 each TAP, and a bound asynchronous TRST on every TAP. TRST can be shared.
 The exporter supports scan storage and scalar root TAP pins. Include an
 initial `iReset` to establish the board state. Raw scans, waits, callbacks,
-serial TAP chains, physical PDL replay, modeled readback, and local-reset
-PDL generation are outside this mode.
+serial TAP chains, modeled readback and local-reset PDL generation are outside
+this mode.
+
+For an ordered sequence on a board with separate TCK pins, use physical
+register PDL with one TAP per apply and select a timeplate for each rate.
+This example gives `ckA` the default 100 ns period and `ckB` a 200 ns period.
+
+```sh
+icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl program.pdl \
+  --physical_pdl --output retargeted.pdl --stil program.stil \
+  --stil_timing 100 25 75 20 --stil_clock_timing ckB 200 50 150 40
+```
+
+Each override takes the exact root TCK pin name and four times in the same
+order as `--stil_timing`. Each `iReset` and its first idle pulse use the
+default timeplate. Scan vectors pulse only the clocks advanced by concrete
+replay. Ordinary retargeting can pulse multiple clocks even for a single
+register access. All clocks pulsed in the same replay cycle must use the
+same timeplate. The per-pin options set rates for ordered scans.
 
 Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)
