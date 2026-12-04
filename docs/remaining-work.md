@@ -166,9 +166,12 @@ In ordinary register PDL, explicit `iApply -together` can now use unequal
 rates on isolated TAP domains. The 100 ns and 200 ns inserted-TAP fixture
 compiled to 138 STIL vectors. The RTL and both ICL forms matched 140 snapshots
 and 24 TDO strobes. The two TDRs updated together at 3750 ns, and the mixed
-DR/IR group committed together at 5750 ns. A peer capture dependency blocks
-concurrent export. Target tester qualification still needs the actual timing
-and pin map. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
+DR/IR group committed together at 5750 ns. Adding an ordinary read of TDR A
+while TAP B is in BYPASS produced 178 STIL vectors. Both ICL forms matched
+the RTL on 180 snapshots and 28 TDO comparisons. The scheduler models
+the inserted BYPASS bit as capture and shift storage through Update-DR.
+A peer capture dependency blocks concurrent export. Target tester qualification
+still needs the actual timing and pin map. [TAP STIL export](pattern-generation.md#exporting-tap-vectors-as-stil)
 
 ## December 3 vendor comparison and native replay
 

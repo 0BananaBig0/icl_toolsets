@@ -573,13 +573,11 @@ iRead tdrB.value 10; iApply
         invalid = (*override[:1], 'unknown', *override[2:])
         self.assertIn('unknown STIL TCK pin unknown', self.run_tool(
             program, extra=(*mode, *invalid), ok=False))
+        self.assertEqual(text, stil.read_text())
+        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
         program.write_text('iPDLLevel 1\niReset\n'
                            'iWrite tapA.instruction 0; iRead tapA.instruction 1; iApply\n')
         ordinary_stil = mode[1:]
-        error = self.run_tool(program, extra=(*ordinary_stil, *override), ok=False)
-        self.assertIn('simultaneous STIL TCK pulses require matching timing', error)
-        self.assertEqual(text, stil.read_text())
-        self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
         self.run_tool(program, extra=ordinary_stil)
         self.assertEqual(stil.read_text().count('"ckA" = P; "ckB" = P;'), 11)
 
@@ -601,12 +599,15 @@ iApply -together
 iWrite tdrA.value 9; iRead tdrA.value 5
 iWrite tapB.instruction 15; iRead tapB.instruction 1
 iApply -together
+iRead tdrA.value 9; iApply
 ''')
         path = self.root / 'concurrent.stil'
         options = ('--stil', path, '--stil_timing', '100', '25', '75', '20',
                    '--stil_clock_timing', 'ckB', '200', '50', '150', '40')
         pdl = self.run_tool(program, extra=('--debug', *options))
         self.assertEqual(pdl, self.run_tool(program, 'ordinary.pdl'))
+        self.assertTrue(pdl.endswith('iRead tdrA.value 0b1001\niApply\n'))
+        self.assertNotIn('tapB.bypass', pdl)
         output = path.read_text()
         self.assertEqual(pdl, self.run_tool(program, 'flat.pdl', inputs=(
             '--icl', 'debug/TimedTaps.icl'), extra=options))
@@ -638,16 +639,17 @@ iApply -together
                 if vector[3][lane] != 'X':
                     compares[lane].append(time)
             time += period
-        self.assertEqual(time, 6000)
+        self.assertEqual(time, 7800)
         for lane, (period, setup) in enumerate(((100, 5), (200, 10))):
-            self.assertEqual(len(falls[lane]), 30)
-            self.assertEqual(len(rises[lane]), 30)
-            self.assertEqual([falls[lane][i] for i in (9, 18, 28)], [1950, 3750, 5750])
-            for first, last in ((1, 11), (11, 20), (20, 30)):
+            self.assertEqual(len(falls[lane]), 39)
+            self.assertEqual(len(rises[lane]), 39)
+            self.assertEqual([falls[lane][i] for i in (9, 18, 28, 37)],
+                             [1950, 3750, 5750, 7550])
+            for first, last in ((1, 11), (11, 20), (20, 30), (30, 39)):
                 self.assertEqual([b - a for a, b in zip(rises[lane][first:last - 1],
                                                         rises[lane][first + 1:last])],
                                  [period] * (last - first - 1))
-            self.assertEqual(len(compares[lane]), 12)
+            self.assertEqual(len(compares[lane]), (16, 12)[lane])
             self.assertTrue(all(strobe + setup in rises[lane] for strobe in compares[lane]))
 
         crossed = self.root / 'crossed.icl'

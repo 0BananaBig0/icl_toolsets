@@ -11809,8 +11809,10 @@ independent TAP at its configured rate, preserves its TDO strobe offset, and
 aligns the Update falling edges. It emits STIL vectors at the resulting pin
 event timestamps and verifies the retimed sequence against the same ICL
 model. Clock domains in this mode must have independent scan and control
-paths. They can share a stable root TRST. An ordinary single-lane apply can
-pulse multiple clocks and still requires matching timeplates on those clocks.
+paths. They can share a stable root TRST. A program can mix ordinary applies
+with `iApply -together` at those rates. If ordinary retargeting advances
+multiple TAPs during one apply, the export preserves their pulses and uses
+the same isolation and replay checks for that scan.
 
 Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)

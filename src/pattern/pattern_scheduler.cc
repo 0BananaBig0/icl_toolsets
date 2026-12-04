@@ -164,6 +164,8 @@ class ScanScheduler::Impl {
       tap_ = &netlist.taps.begin()->second;
       for (const auto& [name, tap] : netlist.taps) {
         instruction_registers_.emplace(tap.instruction_register, &tap);
+        if (tap.inserted_controller)
+          inserted_bypass_registers_.insert(tap.data_registers.at("BYPASS"));
         if (!netlist.serial_taps.empty()) {
           for (const auto* transit : {"BOUNDARY", "BYPASS"}) {
             const auto reg = tap.data_registers.find(transit);
@@ -7039,6 +7041,12 @@ class ScanScheduler::Impl {
              std::map<std::string, std::string>{{"CaptureEnPort", "capture"},
                                                 {"ShiftEnPort", "shift"},
                                                 {"UpdateEnPort", "update"}}) {
+          // Tessent's inserted BYPASS has capture and shift storage only.
+          if (role == "update" && inserted_bypass_registers_.count(id)) {
+            if (phase == role)
+              result[role].emplace(id, context_.bool_val(false));
+            continue;
+          }
           auto effective = SymbolicValue::Literal(context_, "0");
           for (const auto& ports : interfaces) {
             const auto control = [&](const std::string& type,
@@ -7216,7 +7224,11 @@ class ScanScheduler::Impl {
       const auto active = frame.active.count(id) ? frame.active.at(id)
                                                  : context_.bool_val(false);
       for (const std::string role : {"capture", "shift", "update"}) {
-        differs = differs || events.at(role).at(id) != active;
+        const auto expected =
+            role == "update" && inserted_bypass_registers_.count(id)
+                ? context_.bool_val(false)
+                : active;
+        differs = differs || events.at(role).at(id) != expected;
       }
     }
     solver.add(differs);
@@ -9014,7 +9026,9 @@ class ScanScheduler::Impl {
           if (node.reset) {
             frame.needs_write.emplace(id, loaded != fills.at(id).bits);
           }
-          auto value = Choose(active, load, before_update.at(id));
+          auto value = inserted_bypass_registers_.count(id)
+                           ? before_update.at(id)
+                           : Choose(active, load, before_update.at(id));
           if (node.reset) {
             value =
                 ResetValue(update_values.Read(*node.reset),
@@ -9074,7 +9088,9 @@ class ScanScheduler::Impl {
         for (size_t id : registers_) {
           const auto active = frame.active.count(id) ? frame.active.at(id)
                                                      : context_.bool_val(false);
-          auto fill = Choose(active, frame.loads.at(id), fills.at(id));
+          auto fill = inserted_bypass_registers_.count(id)
+                          ? fills.at(id)
+                          : Choose(active, frame.loads.at(id), fills.at(id));
           const auto& node = netlist_.nodes[id];
           if (node.reset) {
             auto reset_fill = initial_fill_.at(id);
@@ -9514,9 +9530,9 @@ class ScanScheduler::Impl {
         auto step =
             parallel ? ReplayParallel(frame, model, &replay, tap_replay.get(),
                                       replayed_preserved, desired_preserved)
-                     : Replay(frame, model, expected, required, events,
-                              together, &replay, tap_replay.get(),
-                              replayed_preserved, desired_preserved, observe);
+                     : Replay(frame, model, expected, required, events, &replay,
+                              tap_replay.get(), replayed_preserved,
+                              desired_preserved, observe);
         for (size_t id : replay.TakeResetEvents()) reset.insert(id);
         const auto control_events = replay.TakeControlEvents();
         for (const auto& [id, drive] : frame.drives) {
@@ -9637,7 +9653,8 @@ class ScanScheduler::Impl {
           ++group_index;
         }
         for (const auto& [name, bits] : step.loads) {
-          fill[netlist_.node_ids.at(name)] = bits;
+          const size_t id = netlist_.node_ids.at(name);
+          if (!inserted_bypass_registers_.count(id)) fill[id] = bits;
         }
         UpdateStorageFill(frame, model, replay, reset, control_events, step,
                           event, fill);
@@ -9898,6 +9915,9 @@ class ScanScheduler::Impl {
         parked.emplace(mode, "0");
       }
     }
+    std::unique_ptr<TapExecution> retiming;
+    if (stil_ && !lane && stil_->HasDifferentTimeplates())
+      retiming = std::make_unique<TapExecution>(*tap_replay);
     const auto cycle =
         [&](char tms, std::map<size_t, std::string> pins = {},
             const std::function<void(const NetworkState&)>& sample = {},
@@ -9971,11 +9991,13 @@ class ScanScheduler::Impl {
     }
     cycle('1');
     cycle('0');
+    if (retiming)
+      stil_->Retime(&step.tap_vectors, *retiming, *tap_replay, check);
     return {std::move(writable), std::move(reset_held)};
   }
   ScanStep Replay(const Frame& frame, const z3::model& model,
                   const std::map<size_t, std::string>& expected,
-                  const std::set<size_t>& required, bool events, bool together,
+                  const std::set<size_t>& required, bool events,
                   NetworkState* replay, TapExecution* tap_replay,
                   std::map<size_t, std::string>& preserved,
                   const std::map<size_t, std::string>& desired_preserved,
@@ -10177,14 +10199,8 @@ class ScanScheduler::Impl {
     }
     std::set<size_t> writable, reset_held;
     if (tap_replay) {
-      std::unique_ptr<TapExecution> retiming;
-      if (stil_ && together && lanes.size() > 1 &&
-          stil_->HasDifferentTimeplates())
-        retiming = std::make_unique<TapExecution>(*tap_replay);
       std::tie(writable, reset_held) =
           ReplayTapStep(step, lanes, controls, tap_replay, check, sample);
-      if (retiming)
-        stil_->Retime(&step.tap_vectors, *retiming, *tap_replay, check);
       replay->Restore(tap_replay->State());
     } else {
       std::set<size_t> active;
@@ -10312,7 +10328,8 @@ class ScanScheduler::Impl {
   const TapRuntimeModel* tap_ = nullptr;
   std::map<size_t, const TapRuntimeModel*> instruction_registers_;
   std::map<size_t, size_t> register_taps_;
-  std::set<size_t> tap_data_registers_, tap_pins_, tap_clocks_;
+  std::set<size_t> tap_data_registers_, inserted_bypass_registers_, tap_pins_,
+      tap_clocks_;
   std::unique_ptr<TapExecution> execution_;
   bool client_controls_ = false;
   std::optional<ScanInterface> implicit_tap_client_;
