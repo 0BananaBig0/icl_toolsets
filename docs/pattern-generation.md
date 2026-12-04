@@ -11743,6 +11743,33 @@ remain outside this qualified case. Fresh Tessent2026.2 probes of the existing
 two-TAP fixture crash at set_current_design before PDL, including the ordinary
 control. Those probes do not establish vendor equivalence for this extension.
 
+### Same-edge TAP updates in a pin pattern
+
+Tessent 2026.2 rejects raw scans on two named interfaces in one `iApply`.
+For independent scan paths with shared TCK and separate TMS, a pin emitter
+can align a pair of already retargeted packets. From Run-Test/Idle, build
+each TAP's IR or DR sequence with its own TMS, TDI and cared TDO. Give the
+shorter sequence enough leading idle cycles to align both Update states and
+their falling TCK edge. Check that those idle cycles preserve the instrument
+state and that both scan paths remain selected throughout their shifts.
+The tester vectors can use one STIL waveform table with separate TMS, TDI
+and TDO characters per TAP. [IEEE 1450](https://standards.ieee.org/ieee/1450/10488/)
+
+On the Tessent-inserted two-TAP board, this produced 49 vectors with 37
+cared compares. The RTL and the source and flat ICL replays agreed on 98
+snapshots. Both TDRs committed on the falling edge at 1975 ns. A mixed
+DR/IR pair committed at 3875 ns. Advancing the DR lane by one cycle preserved
+every TDO comparison and moved its update to 3775 ns. Check update timing
+as well as TDO when verifying an `iApply -together` pattern. The pin-level
+prototype and reproduction script are in `build/tap-same-edge-study-20261204/`.
+
+For generator integration, record the existing concrete replay's pin drives,
+clock edges and TDO strobes after route and ownership validation. Preserve
+the required update edge through STIL encoding and round-trip decoding.
+Lanes with shared serial storage or cross-lane controls need a joint routing
+and timing proof. A physical run also needs a tester timing and pin-map check.
+[IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)
+
 ## Task188 independent TAP IR/DR phases
 
 Task188 pre-review qualification: full make check passes, including CLI/regression/fuzz/

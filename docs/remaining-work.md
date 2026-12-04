@@ -142,6 +142,15 @@ the wrong TAP clock. For each clock wiring, Tessent 2026.2 produced the same
 The native builds replayed the vendor PDL on hierarchical and flat ICL.
 The fixture and receipts are in `build/tessent-inserted-physical-replay-20261204/`.
 
+A separate pin-level prototype verifies simultaneous updates across two
+inserted TAPs with a shared TCK. It aligns the packet ends, including mixed
+IR/DR packets and unequal shift lengths, and passes 37 TDO compares on the
+vendor controller RTL and both ICL forms. A one-cycle displacement preserves
+all compares and fails the same-edge check. The implementation path is to
+emit and verify pin events from concrete replay. This has been exercised as
+an offline prototype. The CLI's physical apply still requires one TAP.
+[Implementation notes](pattern-generation.md#same-edge-tap-updates-in-a-pin-pattern)
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |
