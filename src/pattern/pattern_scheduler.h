@@ -135,11 +135,14 @@ class ScanScheduler {
       std::set<size_t>* assigned = nullptr,
       std::vector<ScanStep>* preparations = nullptr,
       const RawObservation& observe = {});
+  // A vector output requires a scheduler constructed with a TapStil. It
+  // selects one exact physical TAP scan and receives the proven pin sequence.
   std::vector<Operation> ApplyRawScans(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved,
       std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
-      const RawObservation& observe, bool physical);
+      const RawObservation& observe, bool physical,
+      std::vector<TapVector>* vectors = nullptr);
   std::string Value(const std::string& target) const;
   // Bits that steer scan muxes and (in scan procedures) select interfaces.
   std::map<size_t, std::string> RoutingBits(bool interfaces) const;
@@ -156,7 +159,8 @@ class ScanScheduler {
                                const std::map<size_t, std::string>& preserved,
                                std::set<size_t>* assigned,
                                std::vector<ScanStep>* preparations,
-                               const RawObservation& observe, bool physical);
+                               const RawObservation& observe, bool physical,
+                               std::vector<TapVector>* vectors = nullptr);
   class Impl;
   std::unique_ptr<Impl> impl_;
 };

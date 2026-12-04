@@ -184,6 +184,16 @@ immediately. The post-reset read observes A=5 on wired TRST and B=0 on
 Test-Logic-Reset. Flipping a TDO comparison at 4920 ns fails all three
 replays. The generated PDL and STIL match the pre-fix output byte for byte.
 
+The same exporter now accepts one physical raw IR or DR scan per apply.
+On the two Tessent-inserted TAP boards, the six-scan program produces
+58 vectors and matches the archive's 36 active Capture, Shift and Update
+transitions, including all 24 cared TDO bits. The 56-vector Tessent archive
+combines some Update-to-Select transitions. Both patterns replay to TDR
+values 5 and 10 in the generated Tessent RTL. Replay also passes with
+100 ns and 200 ns timeplates on separate TCK pins. A deliberate TAP B
+comparison error fails at 8040 ns. Source and flat ICL produce the same
+STIL for both raw and equivalent register PDL.
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |

@@ -10507,7 +10507,7 @@ Operation ScanScheduler::ApplyScansWithMode(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
-    bool physical) {
+    bool physical, std::vector<TapVector>* vectors) {
   impl_->ValidateOpaquePreserved(preserved);
   std::vector<Operation> completions;
   Impl::OpaqueQueues opaque;
@@ -10527,6 +10527,8 @@ Operation ScanScheduler::ApplyScansWithMode(
   const auto execute = [&]() -> Operation {
     const auto tap = impl_->TapScans(operations);
     if (!tap) {
+      if (vectors)
+        throw std::runtime_error("STIL raw scan requires a bound TAP route");
       if (!preparations) {
         opaque = impl_->OpaqueRawState(operations, preserved, completions);
         return impl_->ApplyScans(operations, preserved, assigned, sample,
@@ -10550,8 +10552,7 @@ Operation ScanScheduler::ApplyScansWithMode(
       return result;
     }
     ScanScheduler trial(*this);
-    const auto steps =
-        trial.impl_->ApplyTapScan(*tap, preserved, sample, physical);
+    auto steps = trial.impl_->ApplyTapScan(*tap, preserved, sample, physical);
     const size_t offset = tap->instruction ? 1 : 0;
     const auto input = tap->operation.arguments[3 + offset].substr(2);
     const auto expected = tap->operation.arguments[5 + offset].substr(2);
@@ -10570,6 +10571,7 @@ Operation ScanScheduler::ApplyScansWithMode(
     impl_.swap(trial.impl_);
     if (assigned) *assigned = std::move(written);
     if (preparations) preparations->clear();
+    if (vectors) *vectors = std::move(steps[0].tap_vectors);
     return result;
   };
   auto result = execute();
@@ -10591,15 +10593,15 @@ std::vector<Operation> ScanScheduler::ApplyRawScans(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
-    bool physical) {
-  if (physical) {
+    bool physical, std::vector<TapVector>* vectors) {
+  if (physical || vectors) {
     impl_->CheckPhysicalWait(true);
     if (operations.size() != 1) {
       throw std::runtime_error(
           "physical raw TAP scans require one scan per apply");
     }
     return {ApplyScansWithMode(operations, preserved, assigned, preparations,
-                               observe, true)};
+                               observe, true, vectors)};
   }
   if (std::none_of(operations.begin(), operations.end(),
                    [&](const auto& operation) {

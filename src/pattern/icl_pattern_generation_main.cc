@@ -219,7 +219,9 @@ Options Parse(int argc, char** argv) {
   if (!result.stil.empty() &&
       (result.model_readback || !result.local_reset.empty() ||
        !result.sets.empty() || !result.setup.empty() || !result.end.empty()))
-    throw std::runtime_error("--stil requires register PDL");
+    throw std::runtime_error(
+        "--stil cannot use modeled readback, local-reset generation, "
+        "pattern sets, or registered scan setup/end procedures");
   return result;
 }
 std::string Read(const std::string& path) {
@@ -503,8 +505,9 @@ std::string Generate(
     }
   }
   if (stil) {
-    const std::set<std::string> allowed = {
-        "iWrite", "iRead", "iApply", "iReset", "iNote", "iTake", "iRelease"};
+    const std::set<std::string> allowed = {"iWrite",   "iRead", "iApply",
+                                           "iReset",   "iNote", "iTake",
+                                           "iRelease", "iScan"};
     for (const auto& op : operations) {
       if (op.callback || !allowed.count(op.command))
         throw std::runtime_error(op.origin + ": unsupported STIL operation " +
@@ -751,7 +754,7 @@ std::string Generate(
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
           if (!pending.Empty()) {
-            if (physical)
+            if (physical || stil)
               throw std::runtime_error(
                   "physical raw scans require a separate iApply from ordinary "
                   "accesses");
@@ -773,6 +776,7 @@ std::string Generate(
           for (const auto& [name, scan] : pending_scans) scans.push_back(scan);
           std::set<size_t> assigned;
           std::vector<pattern::ScanStep> preparations;
+          std::vector<pattern::TapVector> vectors;
           auto applied = scheduler.ApplyRawScans(
               scans, preserved,
               preserved.empty() && !phase ? nullptr : &assigned, &preparations,
@@ -780,7 +784,8 @@ std::string Generate(
                   ? pattern::ScanScheduler::RawObservation{[](const auto&,
                                                               const auto&) {}}
                   : pattern::ScanScheduler::RawObservation{},
-              physical);
+              physical, stil ? &vectors : nullptr);
+          if (stil) stil->Append(vectors);
           if (phase)
             for (size_t id : assigned) {
               const auto& n = netlist.nodes[id];

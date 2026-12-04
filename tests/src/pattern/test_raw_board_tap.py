@@ -460,6 +460,98 @@ iRead tdrB.value 10; iApply
                               extra=mode, ok=False)
         self.assertIn('cannot isolate peer controls of tapB', error)
 
+    def test_stil_exports_independent_raw_ir_and_dr(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        controller = corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl'
+        fsm = corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl'
+        board = FIXTURE / 'inserted_board/board.icl'
+        shared = self.root / 'shared.icl'
+        shared.write_text(board.read_text().replace('  TCKPort ckB;\n', '')
+                          .replace('ckB', 'ckA'))
+        raw = self.root / 'raw.pdl'
+        program = '''iPDLLevel 1
+iReset
+iScan -ir ifA 4 -si 0 -so 1; iApply
+iScan ifA 4 -si 5 -so 0; iApply
+iScan -ir ifB 4 -si 0 -so 1; iApply
+iScan ifB 4 -si 10 -so 0; iApply
+iScan ifA 4 -si 5 -so 5; iApply
+iScan ifB 4 -si 10 -so 10; iApply
+'''
+        registers = self.root / 'registers.pdl'
+        registers.write_text('''iPDLLevel 1
+iReset
+iWrite tapA.instruction 0; iRead tapA.instruction 1; iApply
+iWrite tdrA.value 5; iRead tdrA.value 0; iApply
+iWrite tapB.instruction 0; iRead tapB.instruction 1; iApply
+iWrite tdrB.value 10; iRead tdrB.value 0; iApply
+iRead tdrA.value 5; iApply
+iRead tdrB.value 10; iApply
+''')
+        stil = self.root / 'raw.stil'
+        for model in (board, shared):
+            with self.subTest(model=model.name):
+                self.inputs = ['--icl', model, controller, fsm]
+                timing = ('--stil_timing', '100', '25', '75', '20')
+                if model == board:
+                    timing += ('--stil_clock_timing', 'ckB', '200', '50', '150', '40')
+                options = ('--stil', stil, *timing)
+                raw.write_text(program)
+                self.run_tool(registers, 'reference.pdl', extra=('--physical_pdl', *options))
+                reference = stil.read_text()
+                expected = self.run_tool(raw, 'raw-only.pdl')
+                self.assertEqual(expected.count('iScan '), 6)
+                self.assertEqual(reference.count('V {'), 58)
+                self.assertEqual(sum(char != 'X' for row in re.findall(
+                    r'Returns = ([LHX]+);', reference) for char in row), 24)
+                self.assertEqual(expected, self.run_tool(raw, extra=('--debug', *options)))
+                self.assertEqual(reference, stil.read_text())
+                flat = ['--icl', 'debug/TimedTaps.icl']
+                self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
+                                                       inputs=flat, extra=options))
+                self.assertEqual(reference, stil.read_text())
+                for bad, diagnostic in (
+                        (program.replace('ifB 4 -si 10 -so 10', 'ifB 4 -si 10 -so 11'),
+                         'expected 1, observed 0'),
+                        (program.replace('ifA 4 -si 0 -so 1', 'ifA 4 -si 0b000x -so 1'),
+                         'physical raw TAP scan input must be binary'),
+                        (program.replace('ifA 4 -si 0 -so 1; iApply',
+                                         'ifA 4 -si 0 -so 1; iScan -ir ifB 4 -si 0 -so 1; iApply'),
+                         'physical raw TAP scans require one scan per apply'),
+                        (program.replace('ifA 4 -si 0 -so 1; iApply',
+                                         'ifA 4 -si 0 -so 1; iRead tdrA.value 0; iApply'),
+                         'physical raw scans require a separate iApply')):
+                    raw.write_text(bad)
+                    self.assertIn(diagnostic, self.run_tool(raw, extra=options, ok=False))
+                    self.assertEqual(reference, stil.read_text())
+                    self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
+    def test_stil_exports_single_raw_tap_with_partial_compares(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        board = (FIXTURE / 'inserted_board/board.icl').read_text()
+        single = self.root / 'single.icl'
+        single.write_text(board.split('  TCKPort ckB;', 1)[0] + '}\nModule TimedTdr' +
+                          board.split('}\nModule TimedTdr', 1)[1])
+        self.inputs = ['--icl', single,
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        source = self.root / 'raw.pdl'
+        source.write_text('''iPDLLevel 1
+iReset
+iScan -ir ifA 4 -si 0 -so 0bxxx1; iApply
+iScan ifA 4 -si 5; iApply
+iScan ifA 4 -si 5 -so 5; iApply
+''')
+        stil = self.root / 'raw.stil'
+        options = ('--physical_pdl', '--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        expected = self.run_tool(source, extra=('--debug', *options))
+        vectors = stil.read_text()
+        self.assertEqual(re.findall(r'Returns = ([LH]);', vectors), list('HHLHL'))
+        self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
+                                               inputs=['--icl', 'debug/TimedTaps.icl'],
+                                               extra=options))
+        self.assertEqual(vectors, stil.read_text())
+
     def test_stil_exports_concrete_shared_clock_groups(self):
         corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
         controller = corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl'

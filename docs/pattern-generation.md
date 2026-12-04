@@ -11787,9 +11787,16 @@ When a TAP has no driven TRST, `iReset` applies any wired TRST first, then
 clocks five TMS-high cycles and one idle cycle. `iReset -sync` emits the same
 clocked sequence with wired TRST held inactive. Instrument reset follows the
 reset sources declared in ICL. The exporter supports scan storage and scalar
-root TAP pins. Include an initial reset to establish the board state. Raw
-scans, waits, callbacks, serial TAP chains, modeled readback and local-reset
-PDL generation are outside this mode.
+root TAP pins. Include an initial reset to establish the board state.
+Waits, callbacks, serial TAP chains, modeled readback and local-reset PDL
+generation are outside this mode.
+
+Raw PDL can use `iScan -ir` or a full-width data `iScan` on a named TAP.
+Both forms require binary scan input. Give each raw scan its own apply and
+place register accesses in separate applies. With a shared TCK, the peer TAP stays in
+Run-Test/Idle. With separate TCK pins, the targeted TAP uses its own
+timeplate. A masked or omitted `-so` emits `X` in the TDO field for the
+corresponding bits.
 
 For an ordered sequence on a board with separate TCK pins, use physical
 register PDL with one TAP per apply and select a timeplate for each rate.
