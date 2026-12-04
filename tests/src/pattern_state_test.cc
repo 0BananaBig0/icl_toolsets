@@ -1582,6 +1582,38 @@ void TestInsertedTapStatePins() {
       Require(
           run.Value("tdo_en") == "0" && run.Value("test_logic_reset") == "0",
           "inserted TAP disables TDO immediately on external reset");
+      run.Drive("trst", "1");
+      const auto cycle = [&](char mode) {
+        run.Drive("tms", std::string(1, mode));
+        run.RisingEdge("tck");
+        run.FallingEdge("tck");
+      };
+      run.Drive("tdi", "0");
+      for (char mode : std::string("01100000110")) cycle(mode);
+      const size_t ir = model->node_ids.at("instruction");
+      Require(run.InRunTestIdle() && run.Value("instruction") == "0000",
+              "load a non-reset inserted TAP instruction");
+      pattern::TapExecution asynchronous(run);
+      asynchronous.TakeResetEvents();
+      asynchronous.Drive("trst", "0");
+      Require(asynchronous.Value("instruction") == "1111" &&
+                  asynchronous.TakeResetEvents().count(ir) == 1,
+              "external TRST resets the instruction without a clock edge");
+
+      cycle('1');
+      cycle('1');
+      run.TakeResetEvents();
+      run.Drive("tms", "1");
+      run.RisingEdge("tck");
+      Require(
+          run.Value("test_logic_reset") == "0" &&
+              run.Value("instruction") == "0000" &&
+              run.TakeResetEvents().count(ir) == 0,
+          "TMS reset leaves the inserted instruction held until falling TCK");
+      run.FallingEdge("tck");
+      Require(run.Value("instruction") == "1111" &&
+                  run.TakeResetEvents().count(ir) == 1,
+              "falling TCK applies and records the inserted instruction reset");
     }
   }
 }

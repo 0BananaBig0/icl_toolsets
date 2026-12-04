@@ -313,6 +313,7 @@ bool NetworkState::SameState(const NetworkState& state) const {
          shift_ == state.shift_ && driven_ == state.driven_ &&
          updated_ == state.updated_ && global_reset_ == state.global_reset_ &&
          async_reset_ == state.async_reset_ &&
+         controller_reset_registers_ == state.controller_reset_registers_ &&
          reset_events_ == state.reset_events_ &&
          control_events_ == state.control_events_;
 }
@@ -334,6 +335,7 @@ void NetworkState::Restore(const NetworkState& state) {
   shift_ = state.shift_;
   driven_ = state.driven_;
   updated_ = state.updated_;
+  controller_reset_registers_ = state.controller_reset_registers_;
   reset_events_ = state.reset_events_;
   control_events_ = state.control_events_;
   global_reset_ = state.global_reset_;
@@ -621,6 +623,11 @@ void NetworkState::ClockRegisters(const std::map<size_t, ScanControl>& controls,
   }
   Reset();
 }
+void NetworkState::RecordReset(size_t id) {
+  reset_events_.insert(id);
+  control_events_[id] = std::nullopt;
+}
+
 void NetworkState::ResetFeedback(const DataRegisterGroup& group,
                                  size_t* remaining, const Check& check) {
   std::set<size_t> pending(group.reset_targets.begin(),
@@ -629,16 +636,14 @@ void NetworkState::ResetFeedback(const DataRegisterGroup& group,
     SignalEvaluator values(*this);
     std::map<size_t, std::string> next;
     for (size_t id : pending) {
+      if (controller_reset_registers_.count(id)) continue;
       const auto& node = netlist_.nodes[id];
       if (node.Width() > *remaining) {
         throw std::runtime_error("data-register feedback reset bit-work limit");
       }
       *remaining -= node.Width();
       const char reset = values.Read(*node.reset);
-      if (reset == '1') {
-        reset_events_.insert(id);
-        control_events_[id] = std::nullopt;
-      }
+      if (reset == '1') RecordReset(id);
       auto value =
           Choose(reset, node.constants.at("ResetValue").data, update_[id]);
       if (value != update_[id]) next.emplace(id, std::move(value));
@@ -667,14 +672,11 @@ void NetworkState::Reset() {
     std::map<size_t, std::string> next;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       const auto& node = netlist_.nodes[id];
-      if (!node.reset) {
+      if (!node.reset || controller_reset_registers_.count(id)) {
         continue;
       }
       const char reset = values.Read(*node.reset);
-      if (reset == '1') {
-        reset_events_.insert(id);
-        control_events_[id] = std::nullopt;
-      }
+      if (reset == '1') RecordReset(id);
       const auto value =
           Choose(reset, node.constants.at("ResetValue").data, update_[id]);
       if (value != update_[id]) {

@@ -40,6 +40,10 @@ TapExecution::TapExecution(const Netlist& netlist)
     : netlist_(netlist), state_(netlist) {
   for (const auto& [name, tap] : netlist.taps) {
     controllers_.emplace(name, TapInstructionRegister(tap.bsdl));
+    // The inserted IR latch samples Test-Logic-Reset on falling TCK. TRST
+    // still resets it asynchronously through the controller's own state.
+    if (tap.inserted_controller)
+      state_.controller_reset_registers_.insert(tap.instruction_register);
     if (netlist.nodes.at(tap.ir_select).kind == "ToIRSelectPort") {
       const auto root = tap.pins.at("tap_scan_out");
       tdo_latches_.emplace(root, TdoLatch{name});
@@ -174,7 +178,7 @@ bool TapExecution::InRunTestIdle() const {
                               TapStateBit(TapState::kRunTestIdle);
                      });
 }
-void TapExecution::Synchronize(const std::string& name,
+void TapExecution::Synchronize(const std::string& name, char reset_ir,
                                bool instruction_changed) {
   const auto& tap = netlist_.taps.at(name);
   const auto& controller = controllers_.at(name);
@@ -201,6 +205,8 @@ void TapExecution::Synchronize(const std::string& name,
     }
   }
   state_.SetRegister(tap.instruction_register, controller.ShiftBits(), code);
+  if (tap.inserted_controller && reset_ir == '1')
+    state_.RecordReset(tap.instruction_register);
   const auto& fsm = controller.Controller();
   state_.SetTapOutput(tap.ir_select,
                       netlist_.nodes[tap.ir_select].kind == "ToIRSelectPort"
@@ -337,8 +343,9 @@ void TapExecution::Drive(const std::map<size_t, std::string>& values) {
   for (const auto& [name, tap] : netlist_.taps) {
     const auto reset = tap.pins.find("tap_scan_reset");
     if (reset != tap.pins.end() && values.count(reset->second)) {
-      controllers_.at(name).SetTrst(values.at(reset->second).at(0));
-      Synchronize(name);
+      const auto actions =
+          controllers_.at(name).SetTrst(values.at(reset->second).at(0));
+      Synchronize(name, actions.reset_ir);
     }
   }
   GlobalReset();
@@ -904,7 +911,8 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
                internal || changed.size() < netlist_.taps.size(), sampled_pins,
                !(internal && !instrument_route_.empty()));
   for (const auto& [name, actions] : changed) {
-    Synchronize(name, actions.reset_ir != '0' || actions.update_ir != '0');
+    Synchronize(name, actions.reset_ir,
+                actions.reset_ir != '0' || actions.update_ir != '0');
   }
   state_.Reset();
 }

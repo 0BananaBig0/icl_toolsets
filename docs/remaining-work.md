@@ -176,10 +176,13 @@ still needs the actual timing and pin map. [TAP STIL export](pattern-generation.
 The STIL exporter also records clocked TAP reset. On the mixed wired/tied-high
 TRST fixture, `iReset` and `iReset -sync` emit the five TMS-high clocks and
 an idle clock. The generated 52-vector STIL passes all 32 TDO comparisons
-and matches 47 falling-edge snapshots across the Tessent RTL and both ICL
-forms. One warm-reset snapshot between edges shows the reset instruction
-earlier in ICL than in the RTL latch. Both IRs agree after that falling edge.
-The post-reset read observes A=5 on wired TRST and B=0 on Test-Logic-Reset.
+and matches all 93 snapshots at both edges after cold-reset convergence
+across the Tessent RTL and both ICL forms. On warm TMS reset, the TAP enters
+Test-Logic-Reset at 2925 ns and latches its reset instruction at 2975 ns,
+on falling TCK. Asserted external TRST still resets the instruction
+immediately. The post-reset read observes A=5 on wired TRST and B=0 on
+Test-Logic-Reset. Flipping a TDO comparison at 4920 ns fails all three
+replays. The generated PDL and STIL match the pre-fix output byte for byte.
 
 ## December 3 vendor comparison and native replay
 

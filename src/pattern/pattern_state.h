@@ -76,6 +76,8 @@ class NetworkState {
 
  private:
   friend class SignalEvaluator;
+  friend class TapExecution;
+  void RecordReset(size_t id);
   void ClockRegisters(const std::map<size_t, ScanControl>& controls,
                       bool rising, bool only_listed,
                       const std::map<size_t, char>& sampled_pins);
@@ -87,6 +89,7 @@ class NetworkState {
   const Netlist& netlist_;
   std::vector<std::string> update_, shift_, driven_;
   std::set<size_t> updated_;
+  std::set<size_t> controller_reset_registers_;
   std::set<size_t> reset_events_;
   ControlEvents control_events_;
   char global_reset_ = 'x', async_reset_ = 'x';

@@ -72,7 +72,8 @@ class TapExecution {
   void Edge(const std::set<size_t>& clock_ids, bool rising,
             const NetworkState::Check& check = {}, bool internal = false);
   void GlobalReset();
-  void Synchronize(const std::string& name, bool instruction_changed = true);
+  void Synchronize(const std::string& name, char reset_ir = '0',
+                   bool instruction_changed = true);
   void Trace(
       BitReference output, char selected, std::map<size_t, char>* active,
       bool all = false, const std::set<std::pair<size_t, int64_t>>& stops = {},
