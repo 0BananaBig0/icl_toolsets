@@ -26,6 +26,29 @@ std::string Signal(const std::string& name) {
     throw std::runtime_error("STIL requires scalar root pin identifiers");
   return "\"" + name + "\"";
 }
+
+void AppendRepeatedVector(std::string* pattern, const std::string& row,
+                          uint64_t count, size_t inner_loops = 0) {
+  // IEEE 1450-1999 guarantees reader support for signed 32-bit integers.
+  constexpr uint64_t kMaxLoopCount = std::numeric_limits<int32_t>::max();
+  if (count > kMaxLoopCount) {
+    AppendRepeatedVector(pattern, row, count / kMaxLoopCount, inner_loops + 1);
+    count %= kMaxLoopCount;
+    if (!count) return;
+  }
+  std::string indent = "  ";
+  const auto open = [&](uint64_t loops) {
+    *pattern += indent + "Loop " + std::to_string(loops) + " {\n";
+    indent += "  ";
+  };
+  if (count > 1) open(count);
+  for (size_t i = 0; i < inner_loops; ++i) open(kMaxLoopCount);
+  *pattern += indent + row;
+  while (indent.size() > 2) {
+    indent.resize(indent.size() - 2);
+    *pattern += indent + "}\n";
+  }
+}
 }  // namespace
 
 TapStil::TapStil(const Netlist& netlist, const Timing& timing,
@@ -401,12 +424,18 @@ void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
       patterns_ += "  W " + table_names_[table] + ";\n";
       current_table_ = table;
     }
+    const size_t start = patterns_.size();
     patterns_ += "  V { ";
     for (size_t i = 0; i < clock_names_.size(); ++i) {
       patterns_ += clock_names_[i] + " = " + vector.clocks[i] + "; ";
     }
     patterns_ += drive_group_ + " = " + vector.drives + "; " + return_group_ +
                  " = " + vector.compares + "; }\n";
+    if (vector.repetitions > 1) {
+      auto row = patterns_.substr(start + 2);
+      patterns_.resize(start);
+      AppendRepeatedVector(&patterns_, row, vector.repetitions);
+    }
   }
   has_vectors_ = true;
 }

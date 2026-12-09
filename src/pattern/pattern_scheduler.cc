@@ -3531,24 +3531,29 @@ class ScanScheduler::Impl {
       }
     }
   }
-  void CheckPhysicalWait(bool targeted_raw = false) const {
+  void CheckPhysicalWait(bool targeted_raw = false,
+                         const char* mode = "physical PDL") const {
     const bool serial_target = targeted_raw && !netlist_.serial_taps.empty();
     if (netlist_.taps.empty() || roots_.empty() ||
         (!serial_target && roots_.size() != netlist_.taps.size()) ||
         (!targeted_raw && netlist_.taps.size() != 1)) {
-      throw std::runtime_error(
-          "physical PDL waits require one bound TAP route");
+      throw std::runtime_error(std::string(mode) +
+                               " waits require one bound TAP route");
     }
     if (!end_states_.empty()) {
-      throw std::runtime_error("physical PDL cannot use iApplyEndState");
+      throw std::runtime_error(std::string(mode) +
+                               " cannot use iApplyEndState");
     }
   }
   void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
-            bool physical) {
+            bool physical, TapVector* vector) {
     if (opaque_model_) {
       throw std::runtime_error("timed opaque child execution is unsupported");
     }
-    if (physical) CheckPhysicalWait();
+    if (vector && !stil_) throw std::logic_error("STIL recorder is missing");
+    if (physical || vector) {
+      CheckPhysicalWait(false, vector ? "STIL TCK" : "physical PDL");
+    }
     if (cycles == 0) return;
     if (tap_ && !tap_ready_) {
       throw std::runtime_error("TCK idle replay requires explicit iReset");
@@ -3571,6 +3576,15 @@ class ScanScheduler::Impl {
     const auto check = [&](const NetworkState& state) {
       CheckPreserved(state, held, preserved);
     };
+    TapVector idle_vector;
+    std::function<void(const NetworkState&)> record;
+    if (vector) {
+      // Idle cycles repeat the same external drives even if storage changes.
+      record = [&, count = cycles](const NetworkState& state) {
+        idle_vector = stil_->Capture(state, tap_clocks_);
+        idle_vector.repetitions = count;
+      };
+    }
     if (standalone) {
       for (const auto& [id, role] : client_pins_) {
         if (role == "select") continue;
@@ -3608,7 +3622,8 @@ class ScanScheduler::Impl {
       }
       const NetworkState previous(snapshot());
       if (run) {
-        Cycle(run.get(), '0', {}, check);
+        Cycle(run.get(), '0', {}, check, record);
+        record = {};
       } else {
         ClientIdleCycle(standalone.get(), check);
       }
@@ -3661,6 +3676,7 @@ class ScanScheduler::Impl {
     state_.Restore(snapshot());
     execution_ = std::move(run);
     fill_ = std::move(fill);
+    if (vector) *vector = std::move(idle_vector);
   }
   void Assume(const std::string& target, const std::string& bits) {
     if (opaque_model_) ResolvePdlTarget(source_, target);
@@ -10406,9 +10422,9 @@ void ScanScheduler::CheckStationaryTap(
 }
 void ScanScheduler::Idle(uint64_t cycles,
                          const std::map<size_t, std::string>& preserved,
-                         bool physical) {
+                         bool physical, TapVector* vector) {
   impl_->InvalidateRawRoute();
-  impl_->Idle(cycles, preserved, physical);
+  impl_->Idle(cycles, preserved, physical, vector);
 }
 void ScanScheduler::Assume(const std::string& target, const std::string& bits) {
   impl_->InvalidateRawRoute();

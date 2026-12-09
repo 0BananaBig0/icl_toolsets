@@ -540,12 +540,15 @@ iRead tdrB.value 10; iApply
 iReset
 iScan -ir ifA 4 -si 0 -so 0bxxx1; iApply
 iScan ifA 4 -si 5; iApply
+iRunLoop 3 -tck
 iScan ifA 4 -si 5 -so 5; iApply
 ''')
         stil = self.root / 'raw.stil'
         options = ('--physical_pdl', '--stil', stil, '--stil_timing', '100', '25', '75', '20')
         expected = self.run_tool(source, extra=('--debug', *options))
         vectors = stil.read_text()
+        self.assertIn('iRunLoop 3 -tck\n', expected)
+        self.assertRegex(vectors, r'Loop 3 \{\s+V \{ "ckA" = P;[^\n]+Returns = X;')
         self.assertEqual(re.findall(r'Returns = ([LH]);', vectors), list('HHLHL'))
         self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
                                                inputs=['--icl', 'debug/TimedTaps.icl'],
@@ -817,6 +820,98 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
             program, extra=options, ok=False))
         self.assertEqual(output, stil.read_text())
         self.assertEqual(pdl, (self.root / 'result.pdl').read_text())
+
+    def test_stil_exports_counted_single_tap_waits(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        stil = self.root / 'wait.stil'
+        options = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'TCK', '200', '50', '150', '40')
+        header = 'iProcsForModule SliceTop\niReset\n'
+        program.write_text(header)
+        self.run_tool(program, extra=options)
+        reset = stil.read_text().split('Pattern TapPatterns {\n')[1].split('  Stop;')[0]
+
+        for count in (0, 1, 3, 1000000):
+            with self.subTest(count=count):
+                program.write_text(header + f'iRunLoop {count} -tck\n')
+                pdl = self.run_tool(program, extra=('--debug', *options))
+                self.assertIn(f'iRunLoop {count} -tck\n', pdl)
+                pattern = stil.read_text().split('Pattern TapPatterns {\n')[1].split('  Stop;')[0]
+                self.assertTrue(pattern.startswith(reset))
+                wait = pattern[len(reset):]
+                if count == 0:
+                    self.assertEqual(wait, '')
+                    continue
+                table = re.match(r'^  W (\w+);\n', wait)
+                self.assertIsNotNone(table)
+                self.assertRegex(stil.read_text(),
+                                 rf"WaveformTable {table[1]} \{{\s+Period '200ns';")
+                self.assertEqual(re.findall(r'V \{ "TCK" = ([0P]); Drives = ([01]+);'
+                                            r' Returns = ([LHX]); \}', wait), [('P', '100', 'X')])
+                self.assertEqual(re.findall(r'Loop (\d+) \{', wait),
+                                 [str(count)] if count > 1 else [])
+                if count == 3:
+                    expected = stil.read_text()
+                    self.assertEqual(pdl, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                         inputs=['--icl', 'debug/SliceTop.icl'],
+                                                         extra=options))
+                    self.assertEqual(expected, stil.read_text())
+
+    def test_stil_large_wait_uses_portable_loop_counts(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        stil = self.root / 'wait.stil'
+        options = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        for count in (2147483648, 18446744073709551615):
+            with self.subTest(count=count):
+                program.write_text(f'iProcsForModule SliceTop\niReset\niRunLoop {count} -tck\n')
+                self.assertIn(f'iRunLoop {count} -tck\n', self.run_tool(program, extra=options))
+                pattern = stil.read_text().split('Pattern TapPatterns {\n')[1]
+                loops = []
+                pulses = 0
+                for line in pattern.splitlines():
+                    loop = re.fullmatch(r'\s*Loop (\d+) \{', line)
+                    if loop:
+                        self.assertLessEqual(int(loop[1]), 2147483647)
+                        loops.append(int(loop[1]))
+                    elif line.strip() == '}' and loops:
+                        loops.pop()
+                    elif '"TCK" = P; Drives = 100; Returns = X;' in line:
+                        repeats = 1
+                        for value in loops:
+                            repeats *= value
+                        pulses += repeats
+                self.assertEqual(pulses, count + 1)  # Includes the reset-to-idle pulse.
+
+    def test_stil_rejects_invalid_wait_without_replacing_patterns(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        stil = self.root / 'wait.stil'
+        pdl = self.root / 'result.pdl'
+        stil.write_text('previous STIL')
+        pdl.write_text('previous PDL')
+        options = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        for body, diagnostic in (
+            ('iRunLoop 3 -tck', 'TCK idle replay requires explicit iReset'),
+            ('iReset; iWrite core.target 5; iRunLoop 3 -tck', 'iRunLoop has unapplied operations'),
+            ('iReset; iScan -ir tap 4 -si 3; iRunLoop 3 -tck', 'iRunLoop has unapplied operations'),
+            ('iReset; iRunLoop -time 250ns', 'unsupported STIL operation iRunLoop'),
+        ):
+            with self.subTest(body=body):
+                program.write_text('iProcsForModule SliceTop\n' + body + '\n')
+                self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
+                self.assertEqual(pdl.read_text(), 'previous PDL')
+                self.assertEqual(stil.read_text(), 'previous STIL')
+        self.board('board_distinct')
+        program = self.source('iRunLoop 3 -tck\n')
+        self.assertIn('STIL TCK waits require one bound TAP route',
+                      self.run_tool(program, extra=options, ok=False))
+        self.assertEqual(pdl.read_text(), 'previous PDL')
+        self.assertEqual(stil.read_text(), 'previous STIL')
 
     def test_stil_retains_concrete_route_preparation(self):
         original = (FIXTURE.parent / 'resources/vendor.icl').read_text()

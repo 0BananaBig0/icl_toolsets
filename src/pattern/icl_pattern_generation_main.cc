@@ -509,6 +509,10 @@ std::string Generate(
                                            "iReset",   "iNote", "iTake",
                                            "iRelease", "iScan"};
     for (const auto& op : operations) {
+      if (!op.callback && op.command == "iRunLoop" &&
+          pattern::TckIdleCount(op.arguments)) {
+        continue;
+      }
       if (op.callback || !allowed.count(op.command))
         throw std::runtime_error(op.origin + ": unsupported STIL operation " +
                                  op.command);
@@ -894,7 +898,9 @@ std::string Generate(
           result += Command({"iRunLoop", "-time", args[1]});
         } else if (const auto* count = pattern::TckIdleCount(args)) {
           const auto cycles = pattern::PdlCycleCount(context, *count);
-          scheduler.Idle(cycles, preserved, physical);
+          pattern::TapVector vector;
+          scheduler.Idle(cycles, preserved, physical, stil ? &vector : nullptr);
+          if (stil && cycles) stil->Append({std::move(vector)});
           clocks.Invalidate();
           result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
         } else if (const auto* system_clock = pattern::SckWaitTarget(args)) {

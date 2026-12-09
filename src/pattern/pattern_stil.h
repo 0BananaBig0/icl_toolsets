@@ -20,6 +20,7 @@ class TapExecution;
 struct TapVector {
   std::string clocks, drives, compares;
   uint64_t duration = 0;
+  uint64_t repetitions = 1;
 };
 
 // The scheduler captures vectors on its trial ScanSteps. Only committed steps

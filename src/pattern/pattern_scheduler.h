@@ -74,7 +74,7 @@ class ScanScheduler {
   // Preserved values use 'x' for unprotected bits, '0'/'1' for held bits.
   void Idle(uint64_t cycles,
             const std::map<size_t, std::string>& preserved = {},
-            bool physical = false);
+            bool physical = false, TapVector* vector = nullptr);
   void Assume(const std::string& target, const std::string& bits);
   void Assume(const std::string& target, const std::string& bits,
               const std::map<size_t, std::string>& preserved);
