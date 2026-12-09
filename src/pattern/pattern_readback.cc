@@ -466,14 +466,13 @@ class ModelReadback {
             }
           };
       const bool together = ValidatePdlApplyOptions(args);
-      if (physical_ && !raw_pending_.empty() && !pending_.Empty()) {
-        throw std::runtime_error(
-            "physical raw scans require a separate iApply from ordinary "
-            "accesses");
-      }
       if (together && !raw_pending_.empty() && !pending_.Empty()) {
         throw std::runtime_error(
             "mixed raw preparation cannot use iApply -together");
+      }
+      if (physical_ && !raw_pending_.empty() && !pending_.Empty()) {
+        pending_.CheckPhysicalRawPreparation(
+            netlist_, raw_pending_.size(), raw_pending_.begin()->second);
       }
       if (raw_pending_.empty() || !pending_.Empty()) {
         if (planning_) {

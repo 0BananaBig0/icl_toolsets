@@ -500,7 +500,18 @@ iApply
 Repeat in a second set with `iApply` before `iScan`. Tessent 2026.2
 exported identical operations for both sets. It applies the instruction
 first, scans eight bits with TDI load `0x96` and cared TDO `0x00`, and
-then compares `core.r` against `0x96`. The native model accepts the
-two-apply form in physical PDL and STIL, and accepts the combined form in
-logical PDL. The combined input is still rejected by the native physical
-PDL and STIL paths.
+then compares `core.r` against `0x96`. The vendor STIL vectors are identical
+across the two exports. Native physical PDL and STIL also produce identical
+results for the two input forms. The native export uses 38 vectors and the
+Tessent export uses 36, with the same 20 cared TDI and TDO pairs in order.
+An independent pin replay starts in Test-Logic-Reset and reads the pin order
+from each STIL signal group. Apply TRST before the TCK pulse, compare TDO
+before the rising edge, and commit the instruction or data latch on the
+falling edge in Update-IR or Update-DR. Both traces loaded instruction 3
+and retained register value `0x96`. Flipping the first cared compare caused
+the independent replay to fail.
+
+To replay the vendor export, put `iPDLLevel 1` before the exported procedure
+and append `iReset` and `iCall mixed` on separate lines. Supply the same ICL
+and BSDL to the native generator with `--physical_pdl`, or supply the debug
+flat ICL. Both dynamic and static builds preserve the 20 compared bits.
