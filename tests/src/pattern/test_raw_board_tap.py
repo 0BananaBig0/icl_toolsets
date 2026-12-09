@@ -541,15 +541,20 @@ iReset
 iScan -ir ifA 4 -si 0 -so 0bxxx1; iApply
 iScan ifA 4 -si 5; iApply
 iRunLoop 3 -tck
+iRunLoop -time 250ns
 iScan ifA 4 -si 5 -so 5; iApply
 ''')
         stil = self.root / 'raw.stil'
-        options = ('--physical_pdl', '--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        options = ('--physical_pdl', '--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'ckA', '200', '50', '150', '40')
         expected = self.run_tool(source, extra=('--debug', *options))
         vectors = stil.read_text()
         self.assertIn('iRunLoop 3 -tck\n', expected)
         self.assertRegex(vectors, r'Loop 3 \{\s+V \{ "ckA" = P;[^\n]+Returns = X;')
         self.assertEqual(re.findall(r'Returns = ([LH]);', vectors), list('HHLHL'))
+        self.assertIn('iRunLoop -time 250ns\n', expected)
+        self.assertRegex(vectors, r'W TapWaveform;\s+Loop 3 \{\s+'
+                                  r'V \{ "ckA" = 0;[^\n]+Returns = X;')
         self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
                                                inputs=['--icl', 'debug/TimedTaps.icl'],
                                                extra=options))
@@ -859,6 +864,58 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                                                          extra=options))
                     self.assertEqual(expected, stil.read_text())
 
+    def test_stil_exports_elapsed_waits_at_the_default_tester_period(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        stil = self.root / 'wait.stil'
+        options = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'TCK', '200', '50', '150', '40')
+        header = 'iProcsForModule SliceTop\niReset\n'
+
+        def pattern():
+            return stil.read_text().split('Pattern TapPatterns {\n')[1].split('  Stop;')[0]
+
+        program.write_text(header)
+        self.run_tool(program, extra=options)
+        reset = pattern()
+        for literal, cycles in (
+            ('0ns', 0), ('250ns', 3), ('0.25us', 3), ('2.50e-4ms', 3),
+            ('100000ps', 1), ('100.000000000000000001ns', 2),
+            ('0.1e-999999999999999999999as', 1), ('100000000ns', 1000000),
+            ('1844674407370955161500ns', 18446744073709551615),
+        ):
+            with self.subTest(literal=literal):
+                program.write_text(header + f'iRunLoop -time {literal}\n')
+                pdl = self.run_tool(program, extra=options)
+                self.assertIn(f'iRunLoop -time {literal}\n', pdl)
+                self.assertTrue(pattern().startswith(reset))
+                repetitions = []
+                emitted = 0
+                for line in pattern()[len(reset):].splitlines():
+                    if count := re.fullmatch(r'\s*Loop (\d+) \{', line):
+                        repetitions.append(int(count[1]))
+                    elif line.strip() == '}':
+                        repetitions.pop()
+                    else:
+                        self.assertEqual(line.strip(),
+                                         'V { "TCK" = 0; Drives = 100; Returns = X; }')
+                        copies = 1
+                        for count in repetitions:
+                            self.assertLessEqual(count, 2147483647)
+                            copies *= count
+                        emitted += copies
+                self.assertEqual(emitted, cycles)
+
+    def test_stil_elapsed_wait_holds_shared_clock_and_both_taps(self):
+        self.board('board_shared')
+        program = self.source('iRunLoop -time 250ns\n')
+        stil = self.root / 'wait.stil'
+        self.run_tool(program, extra=('--stil', stil, '--stil_timing', '100',
+                                      '25', '75', '20'))
+        self.assertRegex(stil.read_text(), r'Loop 3 \{\s+'
+                         r'V \{ "CK" = 0; Drives = 100100; Returns = XX; \}')
+
     def test_stil_large_wait_uses_portable_loop_counts(self):
         self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
                        '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
@@ -899,16 +956,23 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
             ('iRunLoop 3 -tck', 'TCK idle replay requires explicit iReset'),
             ('iReset; iWrite core.target 5; iRunLoop 3 -tck', 'iRunLoop has unapplied operations'),
             ('iReset; iScan -ir tap 4 -si 3; iRunLoop 3 -tck', 'iRunLoop has unapplied operations'),
-            ('iReset; iRunLoop -time 250ns', 'unsupported STIL operation iRunLoop'),
+            ('iRunLoop -time 250ns', 'absolute-time wait requires initialized TAPs'),
+            ('iReset; iWrite core.target 5; iRunLoop -time 250ns', 'iRunLoop has unapplied operations'),
+            ('iReset; iScan -ir tap 4 -si 3; iRunLoop -time 250ns', 'iRunLoop has unapplied operations'),
+            ('iReset; set time 250GHz; iRunLoop -time $time', 'invalid PDL time value'),
+            ('iReset; iRunLoop -time 1844674407370955161501ns', 'STIL wait cycle count exceeds'),
         ):
             with self.subTest(body=body):
-                program.write_text('iProcsForModule SliceTop\n' + body + '\n')
+                program.write_text('iPDLLevel 1\niProcsForModule SliceTop\n' + body + '\n')
                 self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(pdl.read_text(), 'previous PDL')
                 self.assertEqual(stil.read_text(), 'previous STIL')
         self.board('board_distinct')
         program = self.source('iRunLoop 3 -tck\n')
         self.assertIn('STIL TCK waits require one bound TAP route',
+                      self.run_tool(program, extra=options, ok=False))
+        program = self.source('iRunLoop -time 250ns\n')
+        self.assertIn('absolute-time wait requires initialized TAPs',
                       self.run_tool(program, extra=options, ok=False))
         self.assertEqual(pdl.read_text(), 'previous PDL')
         self.assertEqual(stil.read_text(), 'previous STIL')

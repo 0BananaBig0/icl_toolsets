@@ -13,7 +13,17 @@ list. Completing one supported case does not complete a broad item below.
 The [December 3 results](#december-3-vendor-comparison-and-native-replay) update the
 [December 2 inventory](#december-2-implementation-and-qualification).
 The [December 9 single-TAP comparison](pattern-retargeting-references.md#single-tap-wait-comparison-on-2026-12-09)
-qualifies counted TCK waits in STIL. Stateful absolute time remains open.
+qualifies counted TCK waits and clock-low elapsed waits in STIL. Absolute
+waits with clock-driven state changes remain open.
+
+The current default-model audit for items 11 and 12 covers 1,347
+parser-accepted files and 1,783 effective modules. It verifies 1,075
+canonical round trips and records 11 unbound standard TAP serialization
+limits and 697 default elaboration failures. Ten of the unbound cases are
+pattern-generation fixtures. The remaining case is the IEEE example that
+names the missing `chip2542` BSDL. Use the [developer audit procedure](../development.md#audit-the-default-model-corpus)
+and the [configured TAP replay results](#configured-standard-tap-corpus-replay)
+when qualifying a model with explicit inputs.
 
 | Item | Required result | Status / acceptance |
 |---|---|---|

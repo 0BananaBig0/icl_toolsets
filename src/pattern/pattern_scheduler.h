@@ -71,6 +71,8 @@ class ScanScheduler {
              std::vector<TapVector>* vectors = nullptr);
   void CheckPhysicalWait() const;
   void CheckStationaryTap(const std::map<size_t, std::string>& preserved) const;
+  // Capture the held pins after the stationary TAP check.
+  TapVector CaptureIdleTap() const;
   // Preserved values use 'x' for unprotected bits, '0'/'1' for held bits.
   void Idle(uint64_t cycles,
             const std::map<size_t, std::string>& preserved = {},

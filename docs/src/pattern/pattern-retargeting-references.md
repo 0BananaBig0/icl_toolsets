@@ -394,6 +394,19 @@ and maximum unsigned 64-bit waits produced 709, 715, and 929 STIL bytes.
 The large-count regression counts pulses through nested loops without
 materializing the individual vectors.
 
+The elapsed-time exporter also replays the archived Tessent PDL on both
+native builds. Decoding the post-reset wait gives 300 ns and three matching
+TCK, TMS, and TRST pin states. The raw-scan test additionally checks the
+cared TDO sequence after an elapsed wait and replays generated PDL on flat
+ICL. A per-TCK period override leaves the elapsed-time tester period
+unchanged. [Comparison procedure](../development.md#compare-with-tessent-or-an-independent-model)
+
+On the same x86-64 build, three runs per variant with a 100 ns tester period
+and elapsed waits of 250 ns, 100 ms, and 1,844,674,407,370,955,161,500 ns each
+took 0.02–0.03 s and peaked at 50,604 KiB RSS. The inputs were 890 bytes of
+ICL and 53–72 bytes of PDL. The three STIL outputs were 709, 715, and 929
+bytes. The largest wait covers the full unsigned 64-bit cycle range.
+
 The run and exported PDL and STIL are under
 `test_icl_toolsets/test_elapsed_time/run_2026_12_09_slice_top/` on the EDA
 host. The earlier `AccessLink_single_bit` probe stopped at ICL parsing

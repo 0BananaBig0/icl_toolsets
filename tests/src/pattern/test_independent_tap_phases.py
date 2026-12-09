@@ -202,9 +202,15 @@ class IndependentTapPhases(unittest.TestCase):
                                 "InputPort shift = 1'b0;")
         pdl = self.prepare(source, models, 2, 'iReset; iRunLoop -time 1ns;\n')
         output = self.root / 'result.pdl'
+        stil = self.root / 'result.stil'
         output.write_bytes(b'preserved')
-        self.assertIn('state-changing TAP idle edge', self.run_tool(pdl, ok=False))
-        self.assertEqual(output.read_bytes(), b'preserved')
+        stil.write_bytes(b'preserved STIL')
+        for options in ((), ('--stil', stil, '--stil_timing', '100', '25', '75', '20')):
+            with self.subTest(options=options):
+                self.assertIn('state-changing TAP idle edge',
+                              self.run_tool(pdl, extra=options, ok=False))
+                self.assertEqual(output.read_bytes(), b'preserved')
+                self.assertEqual(stil.read_bytes(), b'preserved STIL')
 
     def test_local_reset_rewrite_retains_mixed_update(self):
         source, models = helpers.network()

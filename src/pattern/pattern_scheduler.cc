@@ -3545,6 +3545,11 @@ class ScanScheduler::Impl {
                                " cannot use iApplyEndState");
     }
   }
+  TapVector CaptureIdleTap() const {
+    if (!stil_ || !execution_)
+      throw std::logic_error("STIL TAP state is missing");
+    return stil_->Capture(execution_->State(), {});
+  }
   void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
             bool physical, TapVector* vector) {
     if (opaque_model_) {
@@ -10419,6 +10424,9 @@ void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
 void ScanScheduler::CheckStationaryTap(
     const std::map<size_t, std::string>& preserved) const {
   impl_->CheckStationaryTap(preserved);
+}
+TapVector ScanScheduler::CaptureIdleTap() const {
+  return impl_->CaptureIdleTap();
 }
 void ScanScheduler::Idle(uint64_t cycles,
                          const std::map<size_t, std::string>& preserved,
