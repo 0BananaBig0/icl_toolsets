@@ -808,18 +808,23 @@ std::string Generate(
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
           if (!pending.Empty()) {
-            if (physical || stil)
-              throw std::runtime_error(
-                  "physical raw scans require a separate iApply from ordinary "
-                  "accesses");
             if (together) {
               throw std::runtime_error(
                   "mixed raw preparation cannot use iApply -together");
+            }
+            const bool exact = physical || stil;
+            if (exact) {
+              pending.CheckPhysicalRawPreparation(
+                  netlist, pending_scans.size(), pending_scans.begin()->second);
             }
             const auto& accesses = pending.Operations();
             if (edits) scheduler.CheckLocalResets(accesses);
             const auto steps = scheduler.Apply(accesses, false, preserved, true,
                                                physical, observe);
+            if (exact && (steps.size() != 1 || !steps.front().instruction)) {
+              throw std::runtime_error(
+                  "raw data preparation requires one exact instruction scan");
+            }
             clocks.Invalidate();
             reservations.Assigned(accesses, scheduler);
             append_steps(steps);

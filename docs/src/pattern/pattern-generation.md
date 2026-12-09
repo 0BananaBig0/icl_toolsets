@@ -63,6 +63,29 @@ the current TAP state and scan fill and replays the scan before committing it.
 Writes with active reservations use ordinary scheduling.
 [Measured workload](remaining-work.md#repeated-closed-tap-routes)
 
+## Select a TAP instruction and scan data in one apply
+
+For a single bound TAP, queue a complete binary instruction write, an
+optional instruction comparison, and one exact-width raw data scan. The
+instruction transaction executes first, regardless of the order in which the
+ordinary and raw requests were queued.
+
+```tcl
+iReset
+iWrite tap.INSTRUCTION 3
+iRead tap.INSTRUCTION 1
+iScan jtag 8 -si 0x96 -so 0
+iApply
+```
+
+Use either `--physical_pdl` or `--stil FILE` with the model and command file.
+The generated PDL contains a separate apply for each physical scan. With
+`--physical_pdl --model_readback`, get the instruction history with
+`iGetReadData tap.INSTRUCTION` and the raw return with `iGetReadData jtag`.
+Use a plain `iApply` for the group. Place other ordinary targets and
+additional raw scans in separate applies.
+[Test model and Tessent comparison](pattern-retargeting-references.md#ordinary-instruction-preparation-and-raw-data-scan-in-one-apply)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with

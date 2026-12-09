@@ -44,6 +44,99 @@ class RawTapDrScan(unittest.TestCase):
         self.rejected('iReset; iScan jtag 8; iApply\n','length')
         self.rejected('iScan jtag 8; iApply\n','iReset')
 
+    def test_physical_instruction_preparation_matches_split_apply(self):
+        prepare = 'iWrite tap.INSTRUCTION 3\niRead tap.INSTRUCTION 1\n'
+        raw = 'iScan jtag 8 -si 0x96 -so 0\n'
+        tail = 'iRead core.r 0x96\niApply\n'
+        split = 'iReset\n' + prepare + 'iApply\n' + raw + 'iApply\n' + tail
+        grouped = 'iReset\n' + prepare + raw + 'iApply\n' + tail
+        sliced = prepare.replace('iWrite tap.INSTRUCTION 3\n',
+                                 'iWrite tap.INSTRUCTION[1:0] 3\n'
+                                 'iWrite tap.INSTRUCTION[3:2] 0\n')
+        raw_first = 'iReset\n' + raw + sliced + 'iApply\n' + tail
+        split_file = self.root / 'split.pdl'
+        split_file.write_text(self.source(split).read_text())
+        stil = self.root / 'scan.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        physical = ('--physical_pdl',)
+        reference = self.run_tool(split_file, extra=(*physical, *timing, '--debug'))
+        reference_stil = stil.read_bytes()
+        self.assertIn('iWrite tap.INSTRUCTION 0b0011\niRead tap.INSTRUCTION 0b0001\niApply\n'
+                      'iScan jtag 8 -si 0b10010110 -so 0b00000000\niApply\n', reference)
+        grouped_file = self.source(grouped)
+        flat = ['--icl', 'debug/RawDrTop.icl']
+        for inputs in (self.inputs, flat):
+            for mode in ((), physical):
+                with self.subTest(inputs=inputs, mode=mode):
+                    self.assertEqual(reference, self.run_tool(
+                        grouped_file, inputs=inputs, extra=(*mode, *timing)))
+                    self.assertEqual(reference_stil, stil.read_bytes())
+            self.assertEqual(reference, self.run_tool(
+                self.root / 'result.pdl', 'replayed.pdl', inputs=inputs,
+                extra=(*physical, *timing)))
+            self.assertEqual(reference_stil, stil.read_bytes())
+        self.assertEqual(reference, self.run_tool(
+            self.source(raw_first), extra=(*physical, *timing)))
+        self.assertEqual(reference_stil, stil.read_bytes())
+
+        for bad, diagnostic in (
+                (grouped.replace('-so 0\n', '-so 1\n'), 'expected 1, observed 0'),
+                (grouped.replace('jtag 8', 'jtag 7').replace('0x96', '0x16'), 'length'),
+                (grouped.replace('iApply\n', 'iApply -together\n', 1), 'mixed raw preparation'),
+                (grouped.replace('iWrite tap.INSTRUCTION 3\n', ''), 'separate iApply'),
+                (grouped.replace('tap.INSTRUCTION 3', 'tap.INSTRUCTION[1:0] 3'), 'separate iApply'),
+                (grouped.replace('tap.INSTRUCTION 3', 'tap.INSTRUCTION 0b00x1'), 'separate iApply'),
+                (grouped.replace('iRead tap.INSTRUCTION 1', 'iRead core.r 0'), 'separate iApply'),
+                (grouped.replace(raw, raw + 'iScan -ir jtag 4 -si 3\n'), 'mixed raw IR and data scans'),
+                (grouped.replace('iScan jtag 8 -si 0x96', 'iScan -ir jtag 4 -si 3'), 'separate iApply')):
+            with self.subTest(diagnostic=diagnostic, source=bad):
+                self.assertIn(diagnostic, self.run_tool(
+                    self.source(bad), ok=False, extra=(*physical, *timing)))
+                self.assertEqual(reference, (self.root / 'result.pdl').read_text())
+                self.assertEqual(reference_stil, stil.read_bytes())
+
+    def test_physical_mixed_apply_keeps_separate_observations(self):
+        setup = ('iReset\niTake tap.INSTRUCTION -persistent\n'
+                 'iWrite tap.INSTRUCTION 3\niRead tap.INSTRUCTION 1\n')
+        scan = 'iScan jtag 8 -si 0x96 -so 0\niApply\n'
+        observations = (
+            'iNote ir=[iGetReadData tap.INSTRUCTION -bin]\n'
+            'iNote ir_mask=[iGetMiscompares tap.INSTRUCTION -bin]\n'
+            'iNote raw=[iGetReadData jtag -bin]\n'
+            'iNote raw_mask=[iGetMiscompares jtag -bin]\n'
+            'iRead core.r 0x96\niApply\n'
+            'iNote data=[iGetReadData core.r -bin]\niNote status=[iGetStatus]\n')
+        options = ('--physical_pdl', '--model_readback')
+        for mismatch in (0, 1):
+            with self.subTest(mismatch=mismatch):
+                prepare = setup.replace('INSTRUCTION 1\n', f'INSTRUCTION {1 - mismatch}\n')
+                data = scan.replace('-so 0', f'-so {mismatch}')
+                reference = self.run_tool(self.source(
+                    prepare + 'iApply\n' + data + observations), extra=(*options, '--debug'))
+                for inputs in (self.inputs, ['--icl', 'debug/RawDrTop.icl']):
+                    self.assertEqual(reference, self.run_tool(
+                        self.source(prepare + data + observations), inputs=inputs, extra=options))
+                for note in ('ir=0b0001', f'ir_mask=0b{mismatch:04b}', 'raw=0b00000000',
+                             f'raw_mask=0b{mismatch:08b}', 'data=0b10010110',
+                             f'status={2 * mismatch}'):
+                    self.assertIn('iNote ' + note + '\n', reference)
+
+    def test_stil_mixed_apply_uses_effective_binary_instruction(self):
+        setup = ('iReset\niWrite tap.INSTRUCTION 0b00x1\n'
+                 'iWrite tap.INSTRUCTION[1] 1\n')
+        scan = 'iScan jtag 8 -si 0x96 -so 0\niApply\n'
+        stil = self.root / 'scan.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        reference = self.run_tool(self.source(setup + 'iApply\n' + scan), extra=timing)
+        wave = stil.read_bytes()
+        self.assertIn('iWrite tap.INSTRUCTION 0b0011\niApply\n', reference)
+        self.assertEqual(reference, self.run_tool(self.source(setup + scan), extra=timing))
+        self.assertEqual(wave, stil.read_bytes())
+        for boundary in ('', 'iApply\n'):
+            self.assertIn('physical PDL requires binary scan loads', self.run_tool(
+                self.source(setup + boundary + scan), ok=False, extra=('--physical_pdl',)))
+        self.assertEqual(reference, (self.root / 'result.pdl').read_text())
+
     def test_owner_partial_and_observer_history(self):
         result=self.replay('iReset; iTake core.r; iWrite core.r 0x55; iApply; '
             'iScan jtag 8 -si 0x96 -so 0xbf -stable; iApply; '

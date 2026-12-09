@@ -298,6 +298,15 @@ logs should identify the Tessent release and the command context and mode.
       --output "$work/out.pdl" --stil "$work/out.stil" \
       --stil_timing 100 25 75 20 --debug
   ```
+- **Mixed instruction preparation and raw data.** Run
+  `python3 tests/src/pattern/test_raw_tap_dr_scan.py build/icl-pattern-generation`
+  and repeat with the static executable. The shared queue guard checks that
+  all ordinary operands resolve to the bound instruction register and that
+  the last writes cover it with known bits. Generation and modeled readback
+  apply the instruction before resolving the data route. STIL also checks
+  that preparation produced one instruction scan. Compare the grouped and
+  split forms and replay the Tessent export with `--physical_pdl`.
+  [Comparison inputs and procedure](pattern/pattern-retargeting-references.md#ordinary-instruction-preparation-and-raw-data-scan-in-one-apply)
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately
