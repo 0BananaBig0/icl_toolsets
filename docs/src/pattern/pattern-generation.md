@@ -57,6 +57,12 @@ separate apply per TAP and uses that TAP's selected timeplate. Within a
 lifecycle, merged procedure calls run in source order. The existing
 STIL rules also apply to these programs.
 
+For small single-TAP networks, repeated writes that start with the same
+closed route can reuse a previously verified scan plan. The generator checks
+the current TAP state and scan fill and replays the scan before committing it.
+Writes with active reservations use ordinary scheduling.
+[Measured workload](remaining-work.md#repeated-closed-tap-routes)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with

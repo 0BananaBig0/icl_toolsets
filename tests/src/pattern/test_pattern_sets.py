@@ -66,6 +66,56 @@ iProc open_gate {} { iWrite core.gate 1; iApply }
         self.assertEqual(stil.count(b'V { "TCK" = 0; Drives = 000; Returns = X; }'), 2)
         self.assertRegex(stil, rb'Loop 3 \{\s+V \{ "TCK" = 0;')
 
+    def test_repeated_closed_route_meets_budget_and_preserves_payloads(self):
+        sources = {value: self.file(f'write-{value}.pdl',
+                                    f'iWrite core.target {value}\niApply\niRunLoop -time 250ns\n')
+                   for value in (5, 9)}
+        payloads = [5] * 12 + [9] + [5] * 11
+        flags = []
+        for index, value in enumerate(payloads):
+            flags.extend(('--pattern_set', f'repeat_{index}',
+                          '--network_end_state', 'initial', '--pdl', sources[value]))
+        stil = self.root / 'result.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        output = tap.TapPdlReplay.run_tool(
+            self, self.procs, extra=(*flags, *timing, '--debug'), timeout=12)
+        expected_stil = stil.read_bytes()
+        self.assertEqual([f'iWrite core.target 0b{value:04b}' for value in payloads],
+                         [line for line in output.splitlines()
+                          if line.startswith('iWrite core.target ')])
+        self.assertEqual(expected_stil.count(b'Loop 3 {'), len(payloads))
+        self.assertEqual(output, tap.TapPdlReplay.run_tool(
+            self, self.root / 'result.pdl', 'replayed.pdl',
+            inputs=('--icl', 'debug/SliceTop.icl'), extra=timing))
+        self.assertEqual(stil.read_bytes(), expected_stil)
+        held = self.file('held.pdl', 'iTake core.gate -persistent\n'
+                                     'iWrite core.gate 0\niApply\n'
+                                     'iWrite core.target 5\niApply\n')
+        self.assertIn('reserved core.gate', self.run_tool(
+            [*flags[:12], '--pattern_set', 'held',
+             '--network_end_state', 'initial', '--pdl', held, *timing], ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), output)
+        self.assertEqual(stil.read_bytes(), expected_stil)
+
+    def test_learned_data_control_changes_repeated_route(self):
+        fixture = self.inputs[1].read_text()
+        fixture = ('Module Driver { DataInPort d; }\n' + fixture).replace(
+            "ResetValue 2'b00;", "ResetValue 2'b10; DefaultLoadValue 2'b10;")
+        fixture = fixture.replace(
+            '  Alias high',
+            '  Instance driver Of Driver { InputPort d = gate[1]; }\n  Alias high')
+        model = self.file('control.icl', fixture)
+        access = 'iReset\niWrite core.target 5\niApply\n'
+        source = self.file('control.pdl', 'iProcsForModule SliceTop\n' + access * 2 +
+                           'iWrite core.driver.d 1\niApply\n' + access * 2)
+        output = tap.TapPdlReplay.run_tool(
+            self, source, inputs=('--icl', model, *self.inputs[2:]))
+        route_loads = [next(line for line in group.splitlines()
+                            if line.startswith('iWrite core.gate '))
+                       for group in output.split('iReset\n')[1:]]
+        self.assertEqual(route_loads, ['iWrite core.gate 0b11'] * 2 +
+                         ['iWrite core.gate 0b01'] * 2)
+
     def test_stil_registered_setup_and_end_restore_route(self):
         flags = ['--test_setup_icall', 'held_open',
                  '--test_setup_network_end_state', 'keep',

@@ -115,6 +115,22 @@ TapExecution::TapExecution(const Netlist& netlist)
   }
   if (!netlist_.serial_taps.empty()) CheckCascadeIsolation();
 }
+bool TapExecution::SameState(const TapExecution& other) const {
+  if (!state_.SameState(other.state_) || builtin_bypass_ != other.builtin_bypass_ ||
+      instrument_route_ != other.instrument_route_ ||
+      internal_prepared_ != other.internal_prepared_) {
+    return false;
+  }
+  // The matched netlist defines the same controller and latch keys.
+  for (const auto& [name, controller] : controllers_) {
+    if (!controller.SameState(other.controllers_.at(name))) return false;
+  }
+  for (const auto& [id, latch] : tdo_latches_) {
+    if (latch.held != other.tdo_latches_.at(id).held) return false;
+  }
+  return true;
+}
+
 void TapExecution::CheckCascadeIsolation() const {
   // A register outside the serial returns may still see the board TCK and
   // CSU. Prove it stays idle for every input and storage value.

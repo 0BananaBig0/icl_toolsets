@@ -6,6 +6,7 @@
 #include <chrono>
 #include <functional>
 #include <iterator>
+#include <new>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -899,6 +900,7 @@ class ScanScheduler::Impl {
     raw_history_profile_ = other.raw_history_profile_;
     raw_history_segments_ = other.raw_history_segments_;
     raw_history_work_ = other.raw_history_work_;
+    tap_plans_ = other.tap_plans_;
     if (other.execution_) {
       execution_ = std::make_unique<TapExecution>(*other.execution_);
     }
@@ -3992,6 +3994,94 @@ class ScanScheduler::Impl {
       throw;
     }
   }
+  struct TapPlanControls {
+    std::map<size_t, std::string> masks, data_masks;
+    std::set<Key> seen;
+
+    bool Match(const Impl& scheduler) const {
+      return masks == scheduler.control_masks_ &&
+             data_masks == scheduler.data_control_masks_ &&
+             seen == scheduler.control_seen_;
+    }
+  };
+
+  struct TapPlan {
+    std::vector<std::string> arguments;
+    NetworkState initial_state, final_state;
+    TapExecution initial_tap, final_tap;
+    std::map<size_t, std::string> initial_fill, final_fill;
+    TapPlanControls controls;
+    std::vector<ScanStep> steps;
+  };
+
+  bool CanReuseTapPlan(const Operation& operation) const {
+    return tap_ && !opaque_model_ && tap_ready_ && global_resets_ == "00" &&
+           !tap_->inserted_controller && netlist_.taps.size() == 1 &&
+           roots_.size() == 1 && !client_controls_ &&
+           fanout_reset_checks_.empty() &&
+           end_states_.empty() && netlist_.nodes.size() <= 128 &&
+           operation.command == "iWrite" && operation.arguments.size() == 2 &&
+           !operation.callback && !operation.callback_execution &&
+           !operation.callback_read_execution &&
+           !operation.callback_prerequisite &&
+           operation.callback_preserved.empty() &&
+           operation.callback_consumed.empty() &&
+           std::all_of(netlist_.nodes.begin(), netlist_.nodes.end(),
+                       [](const auto& node) {
+                         return node.Width() <= 256 && !PrimaryInput(node) &&
+                                node.kind != "DataRegister";
+                       });
+  }
+
+  std::optional<std::vector<ScanStep>> ReplayTapPlan(const TapPlan& plan) {
+    auto run = std::make_unique<TapExecution>(*execution_);
+    auto steps = plan.steps;
+    const auto& tap = *netlist_.taps.begin();
+    const auto input = tap.second.pins.at("tap_scan_in");
+    const auto& port = netlist_.nodes.at(input);
+    const BitReference pin{input, port.left};
+    const auto endpoint =
+        port.BaseName() +
+        (port.indexed ? "[" + std::to_string(port.left) + "]" : "");
+    try {
+      for (size_t i = 0; i < steps.size(); ++i) {
+        auto& step = steps[i];
+        if (step.input != endpoint) return std::nullopt;
+        run->TakeResetEvents();
+        run->TakeControlEvents();
+        step.tap_vectors.clear();
+        const std::vector<std::pair<BitReference, ScanLane>> lanes{
+            {pin, {step.input, step.output, step.serial, step.serial_expected}}};
+        const auto compare = [&](size_t tick, const NetworkState&) {
+          const auto expected = step.serial_expected.at(tick);
+          if (expected != 'x' && run->ReadTdo(tap.first) != expected) {
+            throw std::runtime_error("reused TAP plan has a different capture");
+          }
+        };
+        ReplayTapStep(step, lanes, {}, run.get(), {}, compare);
+        const auto& original = plan.steps[i].tap_vectors;
+        const bool same_vectors =
+            std::equal(step.tap_vectors.begin(), step.tap_vectors.end(),
+                       original.begin(), original.end(),
+                       [](const auto& a, const auto& b) {
+                         return std::tie(a.clocks, a.drives, a.compares,
+                                         a.duration, a.repetitions) ==
+                                std::tie(b.clocks, b.drives, b.compares,
+                                         b.duration, b.repetitions);
+                       });
+        if (!same_vectors) return std::nullopt;
+      }
+    } catch (const std::runtime_error&) {
+      return std::nullopt;
+    }
+    if (!run->SameState(plan.final_tap)) return std::nullopt;
+    auto fill = plan.final_fill;
+    state_.Restore(plan.final_state);
+    execution_ = std::move(run);
+    fill_ = std::move(fill);
+    return steps;
+  }
+
   std::vector<ScanStep> ApplyNative(
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
@@ -4013,9 +4103,49 @@ class ScanScheduler::Impl {
       }
       // Match Solve's empty-apply exit before constructing an event proof.
       if (operations.empty() && !NeedsEndState(end_states_)) return {};
-      return Solve(operations, together, kMaxSteps, {}, true, preserved,
-                   explicit_writes, std::nullopt, permitted_tap_data, physical,
-                   observe);
+      const auto solve = [&] {
+        return Solve(operations, together, kMaxSteps, {}, true, preserved,
+                     explicit_writes, std::nullopt, permitted_tap_data,
+                     physical, observe);
+      };
+      if (!together && !physical && !permitted_tap_data && !observe &&
+          explicit_writes && preserved.empty() && operations.size() == 1 &&
+          CanReuseTapPlan(operations.front())) {
+        const auto& arguments = operations.front().arguments;
+        for (const auto& plan : tap_plans_) {
+          if (arguments == plan->arguments && fill_ == plan->initial_fill &&
+              plan->controls.Match(*this) &&
+              state_.SameState(plan->initial_state) &&
+              execution_->SameState(plan->initial_tap)) {
+            if (auto steps = ReplayTapPlan(*plan)) return std::move(*steps);
+            break;
+          }
+        }
+        NetworkState initial_state(state_);
+        TapExecution initial_tap(*execution_);
+        TapPlanControls controls{control_masks_, data_control_masks_,
+                                 control_seen_};
+        auto steps = solve();
+        if (controls.Match(*this) && steps.size() > 1 &&
+            std::all_of(steps.begin(), steps.end(), [](const auto& step) {
+              return step.lanes.empty() && !step.serial.empty();
+            })) {
+          try {
+            auto plan = std::make_shared<const TapPlan>(TapPlan{
+                arguments, std::move(initial_state), state_,
+                std::move(initial_tap), *execution_, previous_fill, fill_,
+                std::move(controls), steps});
+            constexpr size_t kPlanLimit = 4;
+            if (tap_plans_.size() == kPlanLimit)
+              tap_plans_.erase(tap_plans_.begin());
+            tap_plans_.push_back(std::move(plan));
+          } catch (const std::bad_alloc&) {
+            // The successful apply already committed before memoization.
+          }
+        }
+        return steps;
+      }
+      return solve();
     } catch (const std::exception& error) {
       fill_ = previous_fill;
       std::string message = together ? "iApply -together: " : "";
@@ -10379,6 +10509,7 @@ class ScanScheduler::Impl {
   std::set<size_t> tap_data_registers_, inserted_bypass_registers_, tap_pins_,
       tap_clocks_;
   std::unique_ptr<TapExecution> execution_;
+  std::vector<std::shared_ptr<const TapPlan>> tap_plans_;
   bool client_controls_ = false;
   std::optional<ScanInterface> implicit_tap_client_;
   std::optional<RawProfile> raw_profile_, raw_current_;
