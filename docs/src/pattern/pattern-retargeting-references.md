@@ -465,3 +465,42 @@ The run and exported PDL and STIL are under
 `test_icl_toolsets/test_elapsed_time/run_2026_12_09_slice_top/` on the EDA
 host. The earlier `AccessLink_single_bit` probe stopped at ICL parsing
 with `ICL1-1` on the indexed `ActiveSignals` declaration.
+
+### Active TCK during an elapsed wait
+
+In Tessent Shell 2026.2, load the same SliceTop ICL and BSDL in
+`patterns -ijtag` setup and run `add_clocks 0 TCK -pulse_always` before
+entering analysis. Set `set_ijtag_retargeting_options -tck_period 100ns`.
+Open a pattern set with its default reset, write and apply `core.target=5`,
+run `iRunLoop -time 250ns`, and close with
+`close_pattern_set -network_end_state initial`.
+
+The wait exports as a three-vector loop. Each vector drives the TCK pulse
+symbol, whose waveform rises at 25 ns and falls at 75 ns. The loop holds TMS
+low and TRST inactive. The clock setting also affects vectors outside the wait.
+The native elapsed-time exporter currently emits the held-low waveform. Exact
+active-clock replay still needs an explicit waveform policy in the generator
+and modeled readback.
+
+### Ordinary instruction preparation and raw data scan in one apply
+
+Load the [RawDrTop model and BSDL](../../../tests/cases/ours/pattern_generation/raw_tap_dr/README.md)
+and select `RawDrTop` in Tessent `patterns -ijtag` setup. Enter analysis,
+open a pattern set with its default reset, and run this sequence.
+
+```tcl
+iWrite tap.INSTRUCTION 3
+iRead tap.INSTRUCTION 1
+iScan jtag 8 -si 0x96 -so 0
+iApply
+iRead core.r 0x96
+iApply
+```
+
+Repeat in a second set with `iApply` before `iScan`. Tessent 2026.2
+exported identical operations for both sets. It applies the instruction
+first, scans eight bits with TDI load `0x96` and cared TDO `0x00`, and
+then compares `core.r` against `0x96`. The native model accepts the
+two-apply form in physical PDL and STIL, and accepts the combined form in
+logical PDL. The combined input is still rejected by the native physical
+PDL and STIL paths.

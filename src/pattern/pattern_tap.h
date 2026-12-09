@@ -65,6 +65,7 @@ class TapController {
   char RegisteredShiftDr() const { return registered_shift_dr_; }
   char RegisteredTdoEnable() const { return registered_tdo_enable_; }
   char InState(TapState state) const;
+  bool SameState(const TapController& other) const;
 
  private:
   uint16_t states_ = 0xffff;
@@ -88,6 +89,7 @@ class TapInstructionRegister {
   const std::vector<std::string>& InstructionCodes() const { return codes_; }
   std::string ShiftBits() const;
   char ShiftOut() const;
+  bool SameState(const TapInstructionRegister& other) const;
 
  private:
   std::optional<std::vector<std::string>> NextInstructions(

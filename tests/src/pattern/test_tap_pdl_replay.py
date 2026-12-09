@@ -19,10 +19,10 @@ class TapPdlReplay(unittest.TestCase):
         self.inputs = ['--icl', str(FIXTURE / 'simple.icl'), '--bsdl',
                        'AccessProbe', str(FIXTURE / 'simple.bsdl')]
 
-    def run_tool(self, source, output='result.pdl', ok=True, inputs=None, extra=()):
+    def run_tool(self, source, output='result.pdl', ok=True, inputs=None, extra=(), timeout=40):
         result = subprocess.run([str(BIN), *(self.inputs if inputs is None else inputs),
                                  '--pdl', str(source), '--output', output, *extra],
-                                cwd=self.root, text=True, capture_output=True, timeout=40)
+                                cwd=self.root, text=True, capture_output=True, timeout=timeout)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / output).read_text() if ok else result.stdout
 

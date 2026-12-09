@@ -266,6 +266,38 @@ logs should identify the Tessent release and the command context and mode.
   export both sets in order. In native PDL, add `--network_end_state initial`
   to the second set.
   [Comparison results](pattern/remaining-work.md#pattern-lifecycle-in-stil)
+- **Repeated closed TAP routes.** Use the same SliceTop ICL and AccessProbe
+  BSDL. From the repository root, run the 32-set workload below with each
+  generator build. Increase `count` to 128 for the larger case. Compare the
+  two outputs byte for byte. Repeat with the debug ICL in place of the source
+  ICL and BSDL. To compare with Tessent, run each `open_pattern_set repeat_N`
+  with its default reset, execute the same three PDL commands, and use
+  `close_pattern_set -network_end_state initial`. Compare the target writes,
+  gate values, wait durations and restored instruction. The fixture maps two
+  instructions to the same scan interface.
+  [Measured workload](pattern/remaining-work.md#repeated-closed-tap-routes)
+
+  Scheduler checkpoints share immutable plan entries. Match scheduler state
+  separately from TAP execution state because the two track reset and control
+  events separately. Reuse replays the serial scans before publishing the
+  stored fill and checks that the final TAP state and recorded vectors match.
+
+  ```bash
+  count=32
+  work=$(mktemp -d)
+  printf '%s\n' 'iWrite core.target 5' 'iApply' 'iRunLoop -time 250ns' > "$work/access.pdl"
+  options=()
+  for ((i=0; i<count; i++))
+  do
+      options+=(--pattern_set "repeat_$i" --network_end_state initial --pdl "$work/access.pdl")
+  done
+  model=tests/cases/ours/pattern_generation
+  /usr/bin/time -f 'seconds=%e peak_rss_kib=%M' \
+      build/icl-pattern-generation --icl "$model/resources/slices.icl" \
+      --bsdl AccessProbe "$model/access_link/simple.bsdl" "${options[@]}" \
+      --output "$work/out.pdl" --stil "$work/out.stil" \
+      --stil_timing 100 25 75 20 --debug
+  ```
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately

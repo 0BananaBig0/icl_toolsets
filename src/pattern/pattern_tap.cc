@@ -7,11 +7,31 @@
 #include <set>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace pattern {
+bool TapController::SameState(const TapController& other) const {
+  return std::tie(states_, trst_, tdo_enabled_, ir_select_,
+                  registered_capture_dr_, registered_shift_dr_,
+                  registered_tdo_enable_) ==
+         std::tie(other.states_, other.trst_, other.tdo_enabled_,
+                  other.ir_select_, other.registered_capture_dr_,
+                  other.registered_shift_dr_, other.registered_tdo_enable_);
+}
+
+bool TapInstructionRegister::SameState(
+    const TapInstructionRegister& other) const {
+  return controller_.SameState(other.controller_) &&
+         std::tie(capture_, shift_bits_, reset_codes_, codes_, shift_head_,
+                  shift_valid_, has_trst_) ==
+         std::tie(other.capture_, other.shift_bits_, other.reset_codes_,
+                  other.codes_, other.shift_head_, other.shift_valid_,
+                  other.has_trst_);
+}
+
 namespace {
 void ValidateTapInput(char value) {
   if (value != '0' && value != '1' && value != 'x') {
