@@ -28,7 +28,7 @@ import sys
 import textwrap
 from pathlib import Path
 
-from src.test_icl_conformance import CONTENT
+from src.icl.test_icl_conformance import CONTENT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
