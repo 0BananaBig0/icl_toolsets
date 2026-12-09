@@ -251,6 +251,101 @@ iNote [iGetReadData IFB -bin]
                 self.assertIn('expected', err)
                 self.assertIn('observed', err)
 
+    def test_stil_cascade_emits_the_selected_prefix_and_return(self):
+        self.board('board_midpoint')
+        idcode = 0x10000003
+        frames = (
+            ('-ir IFB', 8, 0xF2, 0x11),
+            ('IFA', 1, 1, 0),
+            ('IFB', 33, 0, idcode),
+            ('-ir IFB', 8, 0x2F, 0x11),
+            ('IFA', 32, 0, idcode),
+            ('IFB', 33, 0, idcode << 1),
+        )
+        body = ''.join(f'iScan {target} {width} -si {load} -so {value}; iApply\n'
+                       for target, width, load, value in frames)
+        source = self.source(body)
+        pdl = self.run_tool(source, 'physical.pdl', extra=('--physical_pdl',))
+        stil = self.root / 'cascade.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        self.assertEqual(pdl, self.run_tool(source, extra=('--debug', *timing)))
+        reference = stil.read_text()
+        self.assertEqual(reference.count('"DINA" In;'), 1)
+        drives = re.search(r"Drives = '([^']+)';", reference)[1]
+        din = re.findall(r'"([^"]+)"', drives).index('DINA')
+        self.assertIn('Returns = \'"DOUTA" + "DOUTB"\';', reference)
+        observed = [(a, b, bits[din], compare) for a, b, bits, compare in re.findall(
+            r'V \{ "CKA" = ([0P]); "CKB" = ([0P]); Drives = ([01]+); Returns = ([LHX]{2});',
+            reference) if compare != 'XX']
+        expected = []
+        for target, width, load, value in frames:
+            midpoint = target == 'IFA'
+            for tdi, tdo in zip(reversed(f'{load:0{width}b}'),
+                                reversed(f'{value:0{width}b}')):
+                compare = 'H' if tdo == '1' else 'L'
+                expected.append(('P', '0' if midpoint else 'P', tdi,
+                                 compare + 'X' if midpoint else 'X' + compare))
+        self.assertEqual(observed, expected)
+
+        flat = ['--icl', 'debug/Board.icl']
+        for inputs, program in ((flat, source), (self.inputs, self.root / 'result.pdl'),
+                                (flat, self.root / 'result.pdl')):
+            self.assertEqual(pdl, self.run_tool(program, 'replayed.pdl',
+                                               inputs=inputs, extra=timing))
+            self.assertEqual(stil.read_text(), reference)
+        bad = self.root / 'wrong.pdl'
+        bad.write_text(source.read_text().replace(f'-so {idcode};', f'-so {idcode ^ 1};', 1))
+        self.assertIn('expected 0, observed 1', self.run_tool(bad, ok=False, extra=timing))
+        self.assertIn('matching timing', self.run_tool(source, ok=False, extra=(
+            *timing, '--stil_clock_timing', 'CKB', '100', '20', '70', '15')))
+        self.assertEqual((self.root / 'result.pdl').read_text(), pdl)
+        self.assertEqual(stil.read_text(), reference)
+
+    def test_stil_cascade_uses_only_the_exposed_final_return(self):
+        self.board('board_serial')
+        source = self.source('iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply\n'
+                             'iScan IFC 34 -si 0 -so 0x20000006; iApply\n')
+        expected = self.run_tool(source, 'physical.pdl', extra=('--physical_pdl',))
+        stil = self.root / 'tail.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        self.assertEqual(expected, self.run_tool(source, extra=('--debug', *timing)))
+        text = stil.read_text()
+        self.assertIn('Returns = \'"DOUTC"\';', text)
+        self.assertEqual(text.count(' In;'), 4)
+        self.assertEqual(text.count(' Out;'), 1)
+        self.assertEqual(len(re.findall(r'Returns = [LH];', text)), 46)
+        self.assertEqual(expected, self.run_tool(
+            self.root / 'result.pdl', 'flat.pdl', inputs=['--icl', 'debug/Board.icl'],
+            extra=timing))
+        self.assertEqual(stil.read_text(), text)
+
+    def test_stil_cascade_accepts_an_unequal_idle_peer(self):
+        self.board('board_midpoint')
+        source = self.source('iScan -ir IFA 4 -si 15 -so 1; iApply\n')
+        stil = self.root / 'midpoint.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        self.run_tool(source, extra=(*timing, '--stil_clock_timing',
+                                     'CKB', '200', '50', '150', '40'))
+        text = stil.read_text()
+        self.assertNotIn('W TapWaveform1;', text)
+        data = text.split('Pattern TapPatterns {', 1)[1]
+        compares = re.findall(r'V \{ "CKA" = P; "CKB" = 0; .* Returns = ([LH])X;', data)
+        self.assertEqual(compares, ['H', 'L', 'L', 'L'])
+
+    def test_stil_cascade_ordinary_writes_replay_on_flat_icl(self):
+        self.board('board_midpoint')
+        source = self.source('iWrite cA.a.value 5; iApply\niWrite cB.a.value 10; iApply\n')
+        stil = self.root / 'writes.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        expected = self.run_tool(source, extra=('--debug', *timing))
+        self.assertIn('iWrite cA.a.value 0b0101\n', expected)
+        self.assertIn('iWrite cB.a.value 0b1010\n', expected)
+        wave = stil.read_text()
+        output = self.run_tool(self.root / 'result.pdl', 'flat.pdl',
+                               inputs=['--icl', 'debug/Board.icl'], extra=timing)
+        self.assertEqual(output, expected)
+        self.assertEqual(stil.read_text(), wave)
+
     def test_midpoint_downstream_write_preserves_upstream_instrument(self):
         self.board('board_midpoint')
         # The original instrument has no CaptureSource. Use explicit

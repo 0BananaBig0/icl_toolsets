@@ -172,6 +172,14 @@ order across sets and registered procedures. Physical cleanup groups writes
 by the owning TAP, with data applies before instruction applies.
 [Pattern-set tests](../../tests/src/pattern/test_pattern_sets.py)
 
+For a serial TAP cascade, the bound topology identifies the upstream
+prefix for each exposed return. `ReplayTapStep` captures vectors from that
+prefix. `TapStil` declares shared tester inputs once by role and skips
+internal TDO links. Timeplate selection checks only the clocks each vector
+pulses, so a parked peer can have a different period. Clocks that advance
+together on the serial path keep aligned edges.
+[Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
+
 Alias hardware-use validation runs after resolving connections and before
 restoring flattened origins. `CheckAliasConsumers` propagates immediate-child
 internal-object restrictions through local wrappers with a reverse dependency
@@ -307,6 +315,12 @@ logs should identify the Tessent release and the command context and mode.
   that preparation produced one instruction scan. Compare the grouped and
   split forms and replay the Tessent export with `--physical_pdl`.
   [Comparison inputs and procedure](pattern/pattern-retargeting-references.md#ordinary-instruction-preparation-and-raw-data-scan-in-one-apply)
+- **Serial TAP cascades.** Run `test_raw_board_tap.py` with both generator
+  builds. Compare source, flat and generated outputs and decode cared bits
+  by TDO pin name. Check which clocks pulse on midpoint and final-return
+  scans. For a negative control, change a cared bit or give two clocks
+  pulsing together different timeplates. The previous outputs must survive.
+  [Tessent procedure and results](pattern/pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately

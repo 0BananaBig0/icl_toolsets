@@ -550,7 +550,7 @@ gated registers on opposite phases of the same root clock. See the
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
 | `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent TAP on an independent board, including BSDL-exported and inserted controllers. Raw scans take a full-width binary load on a named TAP interface. Use the same option for generated-output replay. |
-| `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw TAP scans on independent TAP paths. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
+| `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw scans on supported independent TAPs and serial TAP cascades. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
 | `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--stil_clock_timing TCK PERIOD RISE FALL STROBE` | Override the timeplate for a named root TCK pin. Repeat for additional pins. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
