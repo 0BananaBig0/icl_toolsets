@@ -31,6 +31,13 @@ names the missing `chip2542` BSDL. Use the [developer audit procedure](../develo
 and the [configured TAP replay results](#configured-standard-tap-corpus-replay)
 when qualifying a model with explicit inputs.
 
+Eight default elaborations fail because they reach a WarpTAP `ScanOutPort`
+whose source uses the left endpoint of a `ScanRegister` range.
+Tessent 2026.2 confirms the same constraint on the original fixtures and
+isolated controls. The WarpTAP wrapper-chain top also fails in both
+elaborators, with different diagnostics.
+[Inputs, outcomes, and reproduction](pattern-retargeting-references.md#warptap-scan-output-endpoints)
+
 | Item | Required result | Status / acceptance |
 |---|---|---|
 | 2 | Independently phased TAPs, shared serial storage, intermediate taps, overlapping returns and independent lanes | Task192 adds fixed interface-free fanout with shared full registers, unequal lanes and wire observations, preserving one physical stream and actual per-register histories. [Evidence](#task192-fixed-scan-fanout). Task191 adds equal disjoint shared-input lanes and hierarchical input forwarding. [Evidence](#task191-shared-serial-inputs). Task188 qualifies mixed IR/DR simultaneous groups across distinct-TMS TAPs on equivalent clocks, with original/flat/generated and actual model replay. Task189 adds qualified local standalone-client groups with shared phase/TCK pins and disjoint lanes. [Evidence](#task189-simultaneous-client-interfaces). General independent state/clock phases, sharing outside the qualified fixed case, intermediate taps and remaining overlapping returns/topologies are pending. [Evidence](#task188-independent-tap-irdr-phases). |

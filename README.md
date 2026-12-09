@@ -603,9 +603,9 @@ See [merge behavior](docs/src/pattern/pattern-generation.md#merge-scheduling).
 
 Three further TAP cases covering computed-port writes, child-enable ownership,
 and merged observations are certified in both directions with Tessent 2026.2.
-The offline suite contains 77 directional certificates across 52 cases
-(39 forward, 38 reverse), plus seven legacy certificates; see
-[qualification scope](docs/tests/tessent-goldens.md#port-control-and-merge-qualification-2026-10-30).
+The offline suite contains 81 directional certificates across 55 cases
+(40 forward and 41 reverse), plus seven legacy certificates.
+[Run the comparisons](docs/tests/tessent-goldens.md#commands).
 
 This is an experimental retargeter. Common-phase multiple TAPs, qualified
 relative system-clock waits and bounded feedback reset handling are supported.

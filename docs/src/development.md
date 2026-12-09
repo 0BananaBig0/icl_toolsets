@@ -347,7 +347,9 @@ Inspect `build/model_source_audit.json` for the per-module stage and
 diagnostic. A default elaboration failure occurs before flat serialization.
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
-PDL. [Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_tap_pdl_replay.py)
+PDL. The WarpTAP comparison isolates a rejected scan source and tests it in
+both register range directions.
+[Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_tap_pdl_replay.py) · [WarpTAP scan endpoint comparison](pattern/pattern-retargeting-references.md#warptap-scan-output-endpoints)
 
 ## Editor and protocol development
 
