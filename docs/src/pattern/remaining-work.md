@@ -22,6 +22,13 @@ data, cared comparison mask and status through the wait, then captures
 the register again on the next instructed scan. This advances items 5
 and 6. [Physical replay test](../../../tests/src/pattern/test_modeled_raw_readback.py)
 
+Serial TAP cascades now export STIL for register applies and exact-width
+raw IR and DR scans. The two-device midpoint and three-device final-return
+tests cover shared tester inputs, exposed TDO selection, clock alignment,
+flat-model round trips and output retention on failure. The fresh Tessent
+export agrees on all 115 cared cycles of the midpoint fixture. This advances
+items 2 and 8. [Comparison procedure](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
+
 The current default-model audit for items 11 and 12 covers 1,347
 parser-accepted files and 1,783 effective modules. It verifies 1,075
 canonical round trips and records 11 unbound standard TAP serialization

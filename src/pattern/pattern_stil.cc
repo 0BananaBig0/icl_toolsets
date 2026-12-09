@@ -54,8 +54,9 @@ void AppendRepeatedVector(std::string* pattern, const std::string& row,
 TapStil::TapStil(const Netlist& netlist, const Timing& timing,
                  const std::map<std::string, Timing>& overrides)
     : netlist_(netlist) {
-  if (netlist.taps.empty() || !netlist.serial_taps.empty())
-    throw std::runtime_error("STIL requires independent bound TAP paths");
+  if (netlist.taps.empty())
+    throw std::runtime_error("STIL requires a bound TAP path");
+  const bool cascade = !netlist.serial_taps.empty();
   const auto check_pin = [&](size_t id) {
     const auto& pin = netlist.nodes.at(id);
     if (pin.scope != 0 || pin.Width() != 1 || pin.indexed)
@@ -73,7 +74,7 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
     if (pin == netlist.node_ids.end() || !clocks.count(pin->second))
       throw std::runtime_error("unknown STIL TCK pin " + name);
   }
-  std::set<size_t> inputs = clocks, outputs, resets;
+  std::set<size_t> inputs = clocks, outputs, resets, modes, serial_inputs;
   for (const auto& [name, tap] : netlist.taps) {
     const size_t domain = std::lower_bound(clocks_.begin(), clocks_.end(),
                                            tap.pins.at("tap_scan_clock")) -
@@ -89,15 +90,21 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
         drive_domains_.push_back(clocks_.size());
       }
     }
-    for (const auto* role : {"tap_scan_mode", "tap_scan_in"}) {
+    const auto add_drive = [&](const char* role, std::set<size_t>& pins) {
       const auto id = tap.pins.at(role);
       check_pin(id);
-      if (!inputs.insert(id).second)
+      if (!inputs.insert(id).second) {
+        if (cascade && pins.count(id)) return;
         throw std::runtime_error("STIL requires independent TMS and TDI pins");
+      }
+      pins.insert(id);
       drives_.push_back(id);
       drive_domains_.push_back(domain);
-    }
+    };
+    add_drive("tap_scan_mode", modes);
+    add_drive("tap_scan_in", serial_inputs);
     const auto id = tap.pins.at("tap_scan_out");
+    if (cascade && netlist.nodes.at(id).scope != 0) continue;
     check_pin(id);
     if (!outputs.insert(id).second)
       throw std::runtime_error("STIL requires independent TDO pins");

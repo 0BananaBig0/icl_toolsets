@@ -424,6 +424,75 @@ extending a vendor result to another topology or command variant.
 | Resource ownership and scheduling (7, 10) | Apply the directional comparison to ownership cases Tessent accepts. Compare held values and operation order across boundaries. For optimization, the Baranowski, Kochte, and Wunderlich model provides a bounded oracle for small networks with structural and sequential dependencies and unknown values. Measure the existing scheduler separately on representative larger networks. [Ownership comparison](remaining-work.md#capture-source-multi-tap-timing-and-pattern-set-comparisons) · [Reconfigurable Scan Networks](https://www.iti.uni-stuttgart.de/fileadmin/rami/files/publications/2015/TODAES_BaranKW2015.pdf) |
 | Model and vendor round trips (11, 12) | IEEE 1687-2014 §6.4.17 names `chip2542` and `ijtag_en` without supplying the BSDL opcodes. It leaves generic controller behavior to the implementation. The compatible expanded legacy board provides a separate executable case. Physical STIL qualification also needs the tester pin map and DUT timing. [IEEE §6.4.17, pp. 133–135](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8) · [IEEE 1450.3 tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/) |
 
+### Serial TAP cascade STIL comparison
+
+Use `singleA/complete.icl`, `singleB/complete.icl` and
+`board_midpoint/board.icl` from the
+[hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Save the following as `source.pdl`. `DOUTA` exposes the midpoint and
+`DOUTB` exposes the complete cascade.
+
+```tcl
+iPDLLevel 1
+iReset
+iScan -ir IFB 8 -si 0xf2 -so 0x11; iApply
+iScan IFA 1 -si 1 -so 0; iApply
+iScan IFB 33 -si 0 -so 0x10000003; iApply
+iScan -ir IFB 8 -si 0x2f -so 0x11; iApply
+iScan IFA 32 -si 0 -so 0x10000003; iApply
+iScan IFB 33 -si 0 -so 0x20000006; iApply
+```
+
+From the fixture directory, run the following Tessent Shell commands with
+`source.pdl` in that directory.
+
+```tcl
+set_context patterns -ijtag
+read_icl singleA/complete.icl -force
+read_icl singleB/complete.icl -force
+read_icl board_midpoint/board.icl -force
+set_current_design Board
+set_system_mode analysis
+open_pattern_set test -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets test
+write_patterns tessent.stil -stil -pattern_sets test
+```
+
+```sh
+icl-pattern-generation --icl singleA/complete.icl singleB/complete.icl \
+  board_midpoint/board.icl --top_module Board \
+  --bsdl ProbeA ProbeA.bsdl --bsdl ProbeB ProbeB.bsdl \
+  --pdl source.pdl --physical_pdl --output native.pdl \
+  --stil native.stil --stil_timing 100 25 75 20 --debug
+```
+
+Decode the STIL signal groups by pin name and compare the ordered triples
+of driven `DINA`, selected return and expected bit on cared cycles. Use
+the waveform tables to check the `CKA` and `CKB` pulse and compare offsets.
+Add `iPDLLevel 1` before the exported Tessent procedure and `iCall test`
+after it. Run that program on the original ICL and the debug `Board.icl`
+with both generator builds. The four runs must reproduce native PDL and
+STIL from `source.pdl` byte for byte.
+
+Tessent Shell 2026.2 and native export agreed on all 115 cared cycles on
+2026-12-09. Native clocks only `CKA` on the `DOUTA` scans and clocks
+both TAPs on the `DOUTB` scans. Tessent clocks both in this fixture. The
+files use 149 and 148 vectors respectively. Both use a 100 ns period
+and 25 ns and 75 ns TCK edges. The native and Tessent strobes are 20 ns
+and 24 ns respectively. Removing the two `IFA` applies also reproduced
+all 82 cared cycles from the earlier Tessent export.
+
+For a scale check, keep the `iPDLLevel` header and repeat everything
+from `iReset` onward 128 or 1,024 times. Run the native command with
+`/usr/bin/time -f '%e %M'`, then repeat with the static build and flat
+ICL. The 768-scan program produced 1,145,021 STIL bytes in 1.90–2.06 s
+with 93,740–94,388 KiB peak RSS. The 6,144-scan program produced
+9,155,261 STIL bytes in 16.05–30.20 s with 126,848–136,560 KiB peak RSS
+while the regression ran on the same Linux host. The four runs at each size
+produced byte-identical PDL and STIL.
+
 ### Single-TAP wait comparison on 2026-12-09
 
 Tessent Shell 2026.2 exported reset-only, `iRunLoop 3 -tck`, and

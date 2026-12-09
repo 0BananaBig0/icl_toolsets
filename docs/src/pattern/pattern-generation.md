@@ -11824,9 +11824,10 @@ clock pulse. A failed cared comparison prevents publication of both patterns.
 
 Use register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
 `iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
-update edge for supported IR and DR groups. The board needs independently
-driven TMS and TDI and independently observed TDO for each TAP. Bound TRST
-pins can be shared. A Tessent-inserted TAP can have TRST tied high internally.
+update edge for supported IR and DR groups. Independent TAP paths need
+separate TMS, TDI and TDO pins. [Serial TAP cascades](#export-a-serial-tap-cascade)
+can share tester inputs and route TDO through another TAP. Bound TRST pins
+can be shared. A Tessent-inserted TAP can have TRST tied high internally.
 When a TAP has no driven TRST, `iReset` applies any wired TRST first, then
 clocks five TMS-high cycles and one idle cycle. `iReset -sync` emits the same
 clocked sequence with wired TRST held inactive. Instrument reset follows the
@@ -11859,8 +11860,8 @@ shared-clock model. When `--model_readback` is enabled, prior actual register
 and scan observations and their comparison counts remain available across
 the wait.
 
-System-clock waits, callbacks, serial TAP chains, modeled readback and
-local-reset PDL generation require other output modes or remain unsupported.
+System-clock waits, callbacks, modeled readback and local-reset PDL
+generation require other output modes or remain unsupported.
 
 Raw PDL can use `iScan -ir` or a full-width data `iScan` on a named TAP.
 Both forms require binary scan input. Give each raw scan its own apply and
@@ -11897,6 +11898,39 @@ the same isolation and replay checks for that scan.
 
 Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)
+
+#### Export a serial TAP cascade
+
+Load the bound TAPs and the board ICL, then run the same STIL command.
+Use `--physical_pdl` for the exact-width `iScan` example below. Omit it
+when retargeting ordinary register applies that need instruction preparation.
+Begin with `iReset`. Each raw apply names an interface with an exposed tester
+return. Include all selected registers upstream of that return in the scan
+length. A midpoint scan uses the TAP prefix through that point.
+
+On the two-chip midpoint fixture, these commands set TAP A to BYPASS and
+TAP B to IDCODE. The 33-bit data scan compares the 32-bit IDCODE and the
+upstream BYPASS bit. The later scan to `IFA` uses only TAP A and compares
+its own exposed return.
+
+```tcl
+iPDLLevel 1
+iReset
+iScan -ir IFB 8 -si 0xf2 -so 0x11
+iApply
+iScan IFB 33 -si 0 -so 0x10000003
+iApply
+iScan IFA 1 -si 1 -so 0
+iApply
+```
+
+STIL declares the tester TDI once and exposes only the root TDO pins. It
+places each cared comparison on the selected return and masks the other
+returns. Shared TMS is supported when the board replay can maintain the
+required TAP states. With separate TCK pins, a parked peer's TCK stays low.
+All clocks pulsed together in a cascade scan need matching timeplates.
+A clock that stays low can have a different override. Reset uses the
+default timeplate. [Fixture and Tessent comparison](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
 ## Task188 independent TAP IR/DR phases
 
