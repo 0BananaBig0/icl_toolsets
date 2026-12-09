@@ -268,6 +268,13 @@ has one job per case. Reverse replay invokes the exported zero-argument `oracle`
 procedure explicitly. Original source order, top and companion BSDL are retained.
 The runner uses serial jobs with bounded subprocess timeouts.
 
+The maintained reverse certificates for `tessent_iwrite`,
+`tessent_multi_from_so`, and `ScanAddressBoundary` use the archived Tessent
+2026.2 exports. Preparation checks the exact source and command hashes.
+`ScanAddressBoundary` also has a forward certificate from a fresh Tessent
+2026.2 run on the native PDL. The original and generated workloads both
+export the same 18-bit controller load for `0x96` in one apply.
+
 Copy a prepared bundle and `tests/tessent_oracle.py` into a fresh descriptive
 `test_icl_toolsets/test_<topic>` directory on the authorized EDA host. Run:
 

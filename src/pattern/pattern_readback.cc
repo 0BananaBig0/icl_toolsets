@@ -177,8 +177,9 @@ class ModelReadback {
             op.command == "iMerge" && op.arguments.size() == 1 &&
             (op.arguments[0] == "-begin" || op.arguments[0] == "-end") &&
             !physical_;
-        if (!physical_ && op.command == "iRunLoop" &&
-            op.arguments.size() == 2 && op.arguments[0] == "-time") {
+        if ((!physical_ || !netlist_.taps.empty()) &&
+            op.command == "iRunLoop" && op.arguments.size() == 2 &&
+            op.arguments[0] == "-time") {
           if (!pdl::IsTimeValue(op.arguments[1])) {
             throw std::runtime_error(op.origin + ": invalid PDL time value");
           }

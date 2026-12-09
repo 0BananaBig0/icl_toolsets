@@ -151,6 +151,19 @@ conversion rounds up exactly before using the same bounded loop serializer
 as counted waits. The raw-scan regression checks a cared read after the wait
 and replays the generated PDL on flat ICL. [Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
 
+Physical PDL replay also accepts stationary elapsed waits without STIL.
+`CheckTimeWait` proves that the wait leaves the modeled TAP state invariant
+before execution continues. The modeled readback path retains prior
+observations and counts through the same check.
+[Physical readback regression](../../tests/src/pattern/test_modeled_raw_readback.py)
+
+STIL lifecycle checkpoints use the same TAP scheduler and timeplates as final
+generation. They track routing bits, explicit writes, and held resources to
+build the cleanup operations. Final replay appends the vectors once, in source
+order across sets and registered procedures. Physical cleanup groups writes
+by the owning TAP, with data applies before instruction applies.
+[Pattern-set tests](../../tests/src/pattern/test_pattern_sets.py)
+
 Alias hardware-use validation runs after resolving connections and before
 restoring flattened origins. `CheckAliasConsumers` propagates immediate-child
 internal-object restrictions through local wrappers with a reverse dependency
@@ -231,6 +244,20 @@ logs should identify the Tessent release and the command context and mode.
   flat ICL. Verify the next capture and the remembered scan fill after idle.
   Keep the native zero-count no-op as a separate negative vendor control.
   [Fixture](../../tests/cases/ours/pattern_generation/raw_scan_tck_idle/README.md) · [Task 98 evidence](pattern/pattern-generation.md#tck-idle-cycles-in-modeled-raw-programs-task98)
+- **Pattern-set ownership in STIL.** Use the archived SliceTop inputs and
+  `run.tcl` under `build/pattern-set-ownership-20261203/{carry,released,default}/`.
+  Pass each workload with `--pattern_set first --no_initial_ireset --pdl first.pdl
+  --pattern_set second --pdl second.pdl`. Add `--no_initial_ireset` before the
+  second PDL file for the carry and released cases. For STIL, use a 100 ns
+  default timeplate. Compare the held-gate rejection, target load, and reset
+  boundary. Inspect the final gate value in each export. To check initial
+  restoration, write and apply `core.gate=1` in the first set, then carry
+  into a second set that writes and applies `core.target=5` and runs
+  `iRunLoop -time 250ns`. In Tessent patterns -ijtag / analysis, close
+  the second set with `close_pattern_set -network_end_state initial` and
+  export both sets in order. In native PDL, add `--network_end_state initial`
+  to the second set.
+  [Comparison results](pattern/remaining-work.md#pattern-lifecycle-in-stil)
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately
@@ -301,7 +328,7 @@ Inspect `build/model_source_audit.json` for the per-module stage and
 diagnostic. A default elaboration failure occurs before flat serialization.
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
-PDL. [Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_model_source_audit.py)
+PDL. [Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_tap_pdl_replay.py)
 
 ## Editor and protocol development
 

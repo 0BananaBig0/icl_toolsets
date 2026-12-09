@@ -193,16 +193,19 @@ Module Network {
         cases = (
             (commands.replace('iWrite core.b.value 3', 'iWrite core.b.value 0b00x1', 1),
              'binary scan loads'),
-            (commands + 'iRunLoop -time 1us\n', 'unsupported operation in physical PDL'),
+            (commands + 'iRunLoop -time 1us\n', 'state-changing TAP idle edge'),
             (commands + 'iState core.control 0\n', 'unsupported operation in physical PDL'),
         )
         for source, message in cases:
             with self.subTest(message=message):
                 (self.root / 'source.pdl').write_text(source)
+                output = self.root / 'out.pdl'
+                output.write_text('previous artifact\n')
                 result = self.run_tool('--physical_pdl', '--icl', icl,
                                        '--pdl', 'source.pdl', '--bsdl', 'AccessProbe',
                                        bsdl, '--output', 'out.pdl', ok=False)
                 self.assertIn(message, result.stdout)
+                self.assertEqual(output.read_text(), 'previous artifact\n')
 
     def test_physical_tck_wait_preserves_exact_plain_pdl(self):
         icl, bsdl, commands = self.physical_fixture()

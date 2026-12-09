@@ -1,0 +1,50 @@
+iProcsForModule chip
+
+iProc oracle {} {
+
+   iReset
+   iWrite SIB_1.sib 0b1
+   iRead  SIB_1.sib 0b0
+   iWrite SIB_2.sib 0b0
+   iRead  SIB_2.sib 0b0
+   iApply
+
+   iWrite TDR_1.SR[5:0] 0b000011
+   iWrite TDR_1.EN_reg 0b0
+   iWrite SIB_1.sib 0b1
+   iRead  SIB_1.sib 0b0
+   iWrite SIB_2.sib 0b0
+   iRead  SIB_2.sib 0b0
+   iApply
+
+   iWrite TDR_1.SR[5:0] 0b000011
+   iRead  TDR_1.SR[5:0] 0bXX0011
+   iWrite TDR_1.EN_reg 0b0
+   iWrite SIB_1.sib 0b1
+   iRead  SIB_1.sib 0b0
+   iWrite SIB_2.sib 0b1
+   iRead  SIB_2.sib 0b0
+   iApply
+
+   iWrite TDR_1.SR[5:0] 0b001100
+   iWrite TDR_1.EN_reg 0b0
+   iWrite SIB_1.sib 0b1
+   iRead  SIB_1.sib 0b0
+   iWrite TDR_2.SR[5:0] 0b000011
+   iWrite TDR_2.EN_reg 0b0
+   iWrite SIB_2.sib 0b1
+   iRead  SIB_2.sib 0b0
+   iApply
+
+   iWrite TDR_1.SR[5:0] 0b001010
+   iWrite TDR_1.EN_reg 0b0
+   iWrite SIB_1.sib 0b1
+   iRead  SIB_1.sib 0b0
+   iWrite TDR_2.SR[5:0] 0b000101
+   iWrite TDR_2.EN_reg 0b0
+   iWrite SIB_2.sib 0b1
+   iRead  SIB_2.sib 0b0
+   iApply
+
+
+}

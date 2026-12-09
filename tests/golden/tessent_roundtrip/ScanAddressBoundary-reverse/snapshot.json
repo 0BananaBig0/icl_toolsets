@@ -1,0 +1,174 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "ScanAddressBoundary",
+    "top": "ScanAddressBoundary",
+    "icl": [
+      "tests/cases/ours/pattern_generation/address_domains/leaf.icl",
+      "tests/cases/ours/pattern_generation/address_domains/scan_boundary.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/pattern_generation/address_domains/write_target.pdl"
+    ],
+    "requires_local_reset": false,
+    "expected": "ok"
+  },
+  "source_hashes": {
+    "tests/cases/ours/pattern_generation/address_domains/leaf.icl": "71e8bf2272a290a6440a175ea64ba55bce96774df9a3012bd3da2ffbdb4c9615",
+    "tests/cases/ours/pattern_generation/address_domains/scan_boundary.icl": "df1a314b303e48578027130e2ca9da47febba87f0130789891316ac47052a286",
+    "tests/cases/ours/pattern_generation/address_domains/write_target.pdl": "bae8200270184d9f53735f882206f81cd39277795abb710b747a9de8bdbf7e1f"
+  },
+  "job": {
+    "id": "ScanAddressBoundary",
+    "top": "ScanAddressBoundary",
+    "icl": [
+      "tests/cases/ours/pattern_generation/address_domains/leaf.icl",
+      "tests/cases/ours/pattern_generation/address_domains/scan_boundary.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/pattern_generation/address_domains/write_target.pdl"
+    ],
+    "requires_local_reset": false,
+    "expected": "ok",
+    "inputs": {
+      "design_0.icl": "71e8bf2272a290a6440a175ea64ba55bce96774df9a3012bd3da2ffbdb4c9615",
+      "design_1.icl": "df1a314b303e48578027130e2ca9da47febba87f0130789891316ac47052a286",
+      "source_0.pdl": "bae8200270184d9f53735f882206f81cd39277795abb710b747a9de8bdbf7e1f",
+      "run.tcl": "516d64b270bd0e7c60f1a817d916a6f438708abea1d4ee6c54965765f99ee50c"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.579658660106361,
+    "outcome": "ok",
+    "result_sha256": "91a5d4c9459072ff365e75b552cd0dbda1058fbc40c88e6e80efc22e022a18ea",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true,
+    "source_hashes": {
+      "tests/cases/ours/pattern_generation/address_domains/leaf.icl": "71e8bf2272a290a6440a175ea64ba55bce96774df9a3012bd3da2ffbdb4c9615",
+      "tests/cases/ours/pattern_generation/address_domains/scan_boundary.icl": "df1a314b303e48578027130e2ca9da47febba87f0130789891316ac47052a286",
+      "tests/cases/ours/pattern_generation/address_domains/write_target.pdl": "bae8200270184d9f53735f882206f81cd39277795abb710b747a9de8bdbf7e1f"
+    }
+  },
+  "trace": {
+    "binding": "ScanAddressBoundary",
+    "operations": [
+      {
+        "writes": [
+          [
+            "control",
+            0,
+            "1"
+          ],
+          [
+            "control",
+            1,
+            "0"
+          ],
+          [
+            "control",
+            2,
+            "1"
+          ],
+          [
+            "control",
+            3,
+            "0"
+          ],
+          [
+            "control",
+            4,
+            "0"
+          ],
+          [
+            "control",
+            5,
+            "0"
+          ],
+          [
+            "control",
+            6,
+            "0"
+          ],
+          [
+            "control",
+            7,
+            "0"
+          ],
+          [
+            "control",
+            8,
+            "1"
+          ],
+          [
+            "control",
+            9,
+            "0"
+          ],
+          [
+            "control",
+            10,
+            "0"
+          ],
+          [
+            "control",
+            11,
+            "1"
+          ],
+          [
+            "control",
+            12,
+            "1"
+          ],
+          [
+            "control",
+            13,
+            "0"
+          ],
+          [
+            "control",
+            14,
+            "1"
+          ],
+          [
+            "control",
+            15,
+            "0"
+          ],
+          [
+            "control",
+            16,
+            "0"
+          ],
+          [
+            "control",
+            17,
+            "1"
+          ]
+        ],
+        "reads": [],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "33d0e2b0d64be532eaef4234b96cb670e237abf871a36fd3efc8123c1a09d020",
+  "vendor_console_sha256": "118c1baf69c33394c6b95d3da12ad6bf1ad1c89a4abdd2957fc4143b97cfe012",
+  "artifacts": {
+    "flat.pdl": "5cbb109d1373d75f4535a815c94a3dede9f1c92b37842b86fe82920c87664514",
+    "vendor.pdl": "91a5d4c9459072ff365e75b552cd0dbda1058fbc40c88e6e80efc22e022a18ea"
+  }
+}

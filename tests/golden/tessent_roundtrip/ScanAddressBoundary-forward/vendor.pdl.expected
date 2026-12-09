@@ -1,0 +1,9 @@
+iProcsForModule ScanAddressBoundary
+
+iProc oracle {} {
+
+   iWrite control[17:0] 0b100101100100000101
+   iApply
+
+
+}

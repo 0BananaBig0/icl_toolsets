@@ -446,15 +446,18 @@ iNote [iGetStatus]
         self.assertIn(b"iRunLoop 18446744073709551615 -tck\n", output)
         self.assertIn(b"iRunLoop 18446744073709551614 -tck\n", output)
 
-    def test_physical_wait_history_preserves_existing_output(self):
+    def test_unsupported_physical_wait_preserves_existing_output(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(self.source())
-        pdl.write_text("iReset; iWrite core.r 9; iApply; iRead core.r 0; iApply; "
-                       "iRunLoop -time 1ns; iGetStatus")
         output = self.root / "result.pdl"
-        output.write_bytes(b"preserve")
-        self.assertIn("modeled readback", self.run_tool(icl, pdl, physical=True, ok=False))
-        self.assertEqual(output.read_bytes(), b"preserve")
+        for setup, duration, diagnostic in (
+                ("", "1ns", "absolute-time wait requires initialized TAPs"),
+                ("iReset; set delay 3GHz; ", "$delay", "invalid PDL time value")):
+            with self.subTest(duration=duration):
+                pdl.write_text(f"iPDLLevel 1; {setup}iRunLoop -time {duration}; iGetStatus")
+                output.write_bytes(b"preserve")
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, physical=True, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
 
 
 if __name__ == "__main__":

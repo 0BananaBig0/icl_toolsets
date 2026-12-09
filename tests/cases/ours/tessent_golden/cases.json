@@ -690,6 +690,40 @@
       ],
       "requires_local_reset": false,
       "expected": "ok"
+    },
+    {
+      "id": "tessent_iwrite",
+      "top": "chip",
+      "icl_origin": "test/tessent_ijtag/test_iWrite/chip_top.icl",
+      "pdl": [
+        "tests/cases/tessent/pattern_generation/iwrite_oracle.pdl"
+      ],
+      "requires_local_reset": false,
+      "expected": "ok"
+    },
+    {
+      "id": "tessent_multi_from_so",
+      "top": "chip",
+      "icl_origin": "test/tessent_ijtag/test_multi_from_so_sib/chip_top.icl",
+      "pdl": [
+        "tests/cases/ours/pattern_generation/initial_reset.pdl",
+        "tests/cases/pdl_eda/tessent/patterns_ead355c089124c05.pdl"
+      ],
+      "requires_local_reset": false,
+      "expected": "ok"
+    },
+    {
+      "id": "ScanAddressBoundary",
+      "top": "ScanAddressBoundary",
+      "icl": [
+        "tests/cases/ours/pattern_generation/address_domains/leaf.icl",
+        "tests/cases/ours/pattern_generation/address_domains/scan_boundary.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/pattern_generation/address_domains/write_target.pdl"
+      ],
+      "requires_local_reset": false,
+      "expected": "ok"
     }
   ]
 }

@@ -1,0 +1,369 @@
+Module TDR_RW {
+    Parameter WIDTH = 1;
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    SelectPort ijtag_sel;
+    UpdateEnPort ijtag_ue;
+    ScanInPort ijtag_si;
+    ScanOutPort ijtag_so { Source Value[0]; }
+    ScanRegister Value[$WIDTH-1:0] {
+        ScanInSource ijtag_si;
+        CaptureSource Value;
+        ResetValue 0;
+    }
+    DataOutPort ijtag_do[$WIDTH-1:0] { Source Value; }
+    ScanInterface client {
+        Port ijtag_si;
+        Port ijtag_so;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+        Port ijtag_sel;
+        Port ijtag_ue;
+    }
+}
+Module TDR_RO {
+    Parameter WIDTH = 1;
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    SelectPort ijtag_sel;
+    ScanInPort ijtag_si;
+    DataInPort ijtag_di[$WIDTH-1:0];
+    ScanOutPort ijtag_so { Source Value[0]; }
+    ScanRegister Value[$WIDTH-1:0] {
+        ScanInSource ijtag_si;
+        CaptureSource ijtag_di;
+        ResetValue 0;
+    }
+    ScanInterface client {
+        Port ijtag_si;
+        Port ijtag_so;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+        Port ijtag_sel;
+    }
+}
+Module SIB1 {
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    SelectPort ijtag_sel;
+    UpdateEnPort ijtag_ue;
+    ScanInPort ijtag_si;
+    ScanInPort ijtag_from_so;
+    ScanOutPort ijtag_so { Source Value[0]; }
+    ScanOutPort ijtag_to_si { Source ijtag_si; }
+    ToSelectPort ijtag_to_sel { Source enable; }
+    LogicSignal enable { ijtag_sel && Value; }
+    ScanRegister Value[0:0] {
+        ScanInSource mux;
+        CaptureSource Value;
+        ResetValue 0;
+    }
+    ScanMux mux SelectedBy Value {
+        1'b0 : ijtag_si;
+        1'b1 : ijtag_from_so;
+    }
+    ScanInterface client {
+        Port ijtag_si;
+        Port ijtag_so;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+        Port ijtag_sel;
+        Port ijtag_ue;
+    }
+    ScanInterface host0 {
+        Port ijtag_to_si;
+        Port ijtag_from_so;
+        Port ijtag_to_sel;
+    }
+}
+Module SIB2 {
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    SelectPort ijtag_sel;
+    UpdateEnPort ijtag_ue;
+    ScanInPort ijtag_si;
+    ScanInPort ijtag_from_so[3:0];
+    ScanOutPort ijtag_so { Source Value[0]; }
+    ScanOutPort ijtag_to_si { Source ijtag_si; }
+    ToSelectPort ijtag_to_sel[3:0] { Source enable3, enable2, enable1, enable0; }
+    LogicSignal enable0 { ijtag_sel && (Value == 2'd0); }
+    LogicSignal enable1 { ijtag_sel && (Value == 2'd1); }
+    LogicSignal enable2 { ijtag_sel && (Value == 2'd2); }
+    LogicSignal enable3 { ijtag_sel && (Value == 2'd3); }
+    ScanRegister Value[1:0] {
+        ScanInSource mux;
+        CaptureSource Value;
+        ResetValue 0;
+    }
+    ScanMux mux SelectedBy Value {
+        2'd0 : ijtag_from_so[0];
+        2'd1 : ijtag_from_so[1];
+        2'd2 : ijtag_from_so[2];
+        2'd3 : ijtag_from_so[3];
+    }
+    ScanInterface client {
+        Port ijtag_si;
+        Port ijtag_so;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+        Port ijtag_sel;
+        Port ijtag_ue;
+    }
+    ScanInterface host0 {
+        Port ijtag_to_si;
+        Port ijtag_from_so[0];
+        Port ijtag_to_sel[0];
+    }
+    ScanInterface host1 {
+        Port ijtag_to_si;
+        Port ijtag_from_so[1];
+        Port ijtag_to_sel[1];
+    }
+    ScanInterface host2 {
+        Port ijtag_to_si;
+        Port ijtag_from_so[2];
+        Port ijtag_to_sel[2];
+    }
+    ScanInterface host3 {
+        Port ijtag_to_si;
+        Port ijtag_from_so[3];
+        Port ijtag_to_sel[3];
+    }
+}
+Module PMC {
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    SelectPort ijtag_sel;
+    UpdateEnPort ijtag_ue;
+    ScanInPort ijtag_si;
+    ScanInPort counter_from_so;
+    ScanInPort capture_from_so;
+    ScanOutPort ijtag_so { Source SIB1.ijtag_so; }
+    ScanOutPort counter_to_si { Source SIB2.ijtag_to_si; }
+    ScanOutPort capture_to_si { Source SIB2.ijtag_to_si; }
+    ToSelectPort counter_to_sel { Source SIB2.ijtag_to_sel[2]; }
+    ToSelectPort capture_to_sel { Source SIB2.ijtag_to_sel[3]; }
+    DataOutPort mode_select { Source MODE_SELECT.ijtag_do; }
+    DataOutPort path_select[2:0] { Source PATH_SELECT.ijtag_do; }
+    Instance SIB1 Of SIB1 {
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_ue = ijtag_ue;
+        InputPort ijtag_sel = ijtag_sel;
+        InputPort ijtag_si = ijtag_si;
+        InputPort ijtag_from_so = SIB2.ijtag_so;
+    }
+    Instance SIB2 Of SIB2 {
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_ue = ijtag_ue;
+        InputPort ijtag_sel = SIB1.ijtag_to_sel;
+        InputPort ijtag_si = SIB1.ijtag_to_si;
+        InputPort ijtag_from_so = capture_from_so, counter_from_so, PATH_SELECT.ijtag_so, MODE_SELECT.ijtag_so;
+    }
+    Instance MODE_SELECT Of TDR_RW {
+        Parameter WIDTH = 1;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_ue = ijtag_ue;
+        InputPort ijtag_sel = SIB2.ijtag_to_sel[0];
+        InputPort ijtag_si = SIB2.ijtag_to_si;
+    }
+    Instance PATH_SELECT Of TDR_RW {
+        Parameter WIDTH = 3;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_ue = ijtag_ue;
+        InputPort ijtag_sel = SIB2.ijtag_to_sel[1];
+        InputPort ijtag_si = SIB2.ijtag_to_si;
+    }
+    ScanInterface client {
+        Port ijtag_si;
+        Port ijtag_so;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+        Port ijtag_sel;
+        Port ijtag_ue;
+    }
+    ScanInterface counters {
+        Port counter_to_si;
+        Port counter_from_so;
+        Port counter_to_sel;
+    }
+    ScanInterface captures {
+        Port capture_to_si;
+        Port capture_from_so;
+        Port capture_to_sel;
+    }
+}
+Module PMU {
+    ResetPort ijtag_reset { ActivePolarity 0; }
+    TCKPort ijtag_tck;
+    CaptureEnPort ijtag_ce;
+    ShiftEnPort ijtag_se;
+    ScanInPort counter_si;
+    ScanInPort capture_si;
+    SelectPort counter_sel;
+    SelectPort capture_sel;
+    DataInPort counters[15:0];
+    DataInPort captures[2:0];
+    ScanOutPort counter_so { Source Counter2.ijtag_so; }
+    ScanOutPort capture_so { Source Capture2.ijtag_so; }
+    Instance Counter1 Of TDR_RO {
+        Parameter WIDTH = 8;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_sel = counter_sel;
+        InputPort ijtag_si = counter_si;
+        InputPort ijtag_di = counters[7:0];
+    }
+    Instance Counter2 Of TDR_RO {
+        Parameter WIDTH = 8;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_sel = counter_sel;
+        InputPort ijtag_si = Counter1.ijtag_so;
+        InputPort ijtag_di = counters[15:8];
+    }
+    Instance Shadow Of TDR_RO {
+        Parameter WIDTH = 1;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_sel = capture_sel;
+        InputPort ijtag_si = capture_si;
+        InputPort ijtag_di = captures[0];
+    }
+    Instance Capture1 Of TDR_RO {
+        Parameter WIDTH = 1;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_sel = capture_sel;
+        InputPort ijtag_si = Shadow.ijtag_so;
+        InputPort ijtag_di = captures[1];
+    }
+    Instance Capture2 Of TDR_RO {
+        Parameter WIDTH = 1;
+        InputPort ijtag_reset = ijtag_reset;
+        InputPort ijtag_tck = ijtag_tck;
+        InputPort ijtag_ce = ijtag_ce;
+        InputPort ijtag_se = ijtag_se;
+        InputPort ijtag_sel = capture_sel;
+        InputPort ijtag_si = Capture1.ijtag_so;
+        InputPort ijtag_di = captures[2];
+    }
+    ScanInterface counter {
+        Port counter_si;
+        Port counter_so;
+        Port counter_sel;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+    }
+    ScanInterface capture {
+        Port capture_si;
+        Port capture_so;
+        Port capture_sel;
+        Port ijtag_reset;
+        Port ijtag_tck;
+        Port ijtag_ce;
+        Port ijtag_se;
+    }
+}
+Module chip {
+    ResetPort reset_n { ActivePolarity 0; }
+    TCKPort TCK;
+    ScanInPort TDI;
+    SelectPort sel;
+    ShiftEnPort shift_en;
+    UpdateEnPort update_en;
+    CaptureEnPort capture_en;
+    DataInPort pmu0_counters[15:0];
+    DataInPort pmu1_counters[15:0];
+    DataInPort pmu0_captures[2:0];
+    DataInPort pmu1_captures[2:0];
+    ScanOutPort TDO { Source PMC.ijtag_so; }
+    DataOutPort mode_select { Source PMC.mode_select; }
+    DataOutPort path_select[2:0] { Source PMC.path_select; }
+    Instance PMC Of PMC {
+        InputPort ijtag_reset = reset_n;
+        InputPort ijtag_tck = TCK;
+        InputPort ijtag_ce = capture_en;
+        InputPort ijtag_se = shift_en;
+        InputPort ijtag_sel = sel;
+        InputPort ijtag_ue = update_en;
+        InputPort ijtag_si = TDI;
+        InputPort counter_from_so = PMU1.counter_so;
+        InputPort capture_from_so = PMU1.capture_so;
+    }
+    Instance PMU0 Of PMU {
+        InputPort ijtag_reset = reset_n;
+        InputPort ijtag_tck = TCK;
+        InputPort ijtag_ce = capture_en;
+        InputPort ijtag_se = shift_en;
+        InputPort counter_si = PMC.counter_to_si;
+        InputPort capture_si = PMC.capture_to_si;
+        InputPort counter_sel = PMC.counter_to_sel;
+        InputPort capture_sel = PMC.capture_to_sel;
+        InputPort counters = pmu0_counters;
+        InputPort captures = pmu0_captures;
+    }
+    Instance PMU1 Of PMU {
+        InputPort ijtag_reset = reset_n;
+        InputPort ijtag_tck = TCK;
+        InputPort ijtag_ce = capture_en;
+        InputPort ijtag_se = shift_en;
+        InputPort counter_si = PMU0.counter_so;
+        InputPort capture_si = PMU0.capture_so;
+        InputPort counter_sel = PMC.counter_to_sel;
+        InputPort capture_sel = PMC.capture_to_sel;
+        InputPort counters = pmu1_counters;
+        InputPort captures = pmu1_captures;
+    }
+    ScanInterface client {
+        Port TDI;
+        Port TDO;
+        Port reset_n;
+        Port TCK;
+        Port sel;
+        Port shift_en;
+        Port update_en;
+        Port capture_en;
+    }
+}
