@@ -143,6 +143,14 @@ after the whole program validates. The board-TAP regression checks the pulse
 count, overrides, flat replay and output preservation. The modeled raw-scan
 regression also exercises ordinary counted waits between fully modeled scans.
 
+For STIL elapsed waits, `SystemClocks::CheckTimeWait` checks clock fanout,
+reservations, and both phases of the stationary TAP model. The scheduler
+then snapshots the current driven pins. The exporter uses the default
+tester timeplate with all TCKs low and TDO comparisons masked. Decimal time
+conversion rounds up exactly before using the same bounded loop serializer
+as counted waits. The raw-scan regression checks a cared read after the wait
+and replays the generated PDL on flat ICL. [Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
+
 Alias hardware-use validation runs after resolving connections and before
 restoring flattened origins. `CheckAliasConsumers` propagates immediate-child
 internal-object restrictions through local wrappers with a reverse dependency
@@ -185,15 +193,16 @@ and run a vendor bundle or replay a vendor export. Record command acceptance,
 ordered applies and cared comparisons for each direction. The fixtures and
 logs should identify the Tessent release and the command context and mode.
 
-- **Counted TAP waits.** Use the [SliceTop ICL](../../tests/cases/ours/pattern_generation/resources/slices.icl)
+- **Counted and elapsed TAP waits.** Use the [SliceTop ICL](../../tests/cases/ours/pattern_generation/resources/slices.icl)
   and [AccessProbe BSDL](../../tests/cases/ours/pattern_generation/access_link/simple.bsdl).
   The Tcl below uses these files under the names `slices.icl` and `simple.bsdl`.
   Run the native tool with the same files and a PDL program containing
   `iProcsForModule SliceTop`, `iReset`, and `iRunLoop 3 -tck` on separate lines.
   Compare the wait window after reset using waveform definitions and expanded
   loop counts. Check both TCK edges, held TMS and TRST, and any cared TDO after
-  the wait. Preserve the separate `iRunLoop -time` control and its clock
-  configuration. [Single-TAP run and results](pattern/pattern-retargeting-references.md#single-tap-wait-comparison-on-2026-12-09)
+  the wait. Repeat with `iRunLoop -time 250ns` and a distinct pattern set
+  name. At the same 100 ns tester period, check for three cycles with TCK
+  held low. [Single-TAP run and results](pattern/pattern-retargeting-references.md#single-tap-wait-comparison-on-2026-12-09)
 
   ```tcl
   # Tessent patterns -ijtag, setup
@@ -282,6 +291,17 @@ identities. Whole-file formatting variants and complete examples can require
 repeated module definitions; each retained group needs a specific reason and
 exact occurrence hashes. Follow [the deduplication record](../../tests/cases/CORPUS_DEDUPLICATION.md)
 when updating canonical paths or source manifests.
+
+### Audit the default model corpus
+
+Run `make model-corpus-check` from the repository root. The audit builds a
+parser inventory, elaborates each accepted module with its default inputs,
+serializes it to flat ICL, reloads it, and checks for canonical output.
+Inspect `build/model_source_audit.json` for the per-module stage and
+diagnostic. A default elaboration failure occurs before flat serialization.
+For a standard TAP link that needs an external BSDL, rerun the configured
+fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
+PDL. [Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_model_source_audit.py)
 
 ## Editor and protocol development
 

@@ -39,6 +39,7 @@ class TapStil {
               const TapExecution& reference,
               const std::function<void(const NetworkState&)>& check) const;
   void Append(const std::vector<TapVector>& vectors, bool reset = false);
+  uint64_t TesterPeriod() const { return timings_.front()[0]; }
   std::string Finish();
 
  private:

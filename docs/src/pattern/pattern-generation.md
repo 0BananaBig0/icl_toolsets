@@ -11796,14 +11796,23 @@ completed apply to clock the TAP in Run-Test/Idle. The STIL uses the TAP's
 selected TCK timeplate and emits one pulse per requested cycle. At 100 ns,
 three cycles take 300 ns. The PDL retains the count, and a zero count adds
 no vectors. Apply pending register and raw-scan operations before the wait.
-STIL supports counted TCK waits in this mode. Absolute-time and system-clock
-waits, callbacks, serial TAP chains, modeled readback and local-reset PDL
-generation require other output modes or remain unsupported.
 
 ```tcl
 iReset
 iRunLoop 3 -tck
+iRunLoop -time 250ns
 ```
+
+Use `iRunLoop -time` for elapsed time with TCK held low. All bound TAPs
+must share one TCK, have reached Run-Test/Idle, and pass the model's
+clock-invariance check. The exporter rounds up to a whole number of cycles
+of the default tester period from `--stil_timing`. With a 100 ns tester
+period, the 250 ns wait takes three cycles, even if a TCK override sets a
+different scan period. The PDL retains the original time literal. Zero
+duration adds no vectors. Both forms accept at most 2⁶⁴−1 tester cycles.
+
+System-clock waits, callbacks, serial TAP chains, modeled readback and
+local-reset PDL generation require other output modes or remain unsupported.
 
 Raw PDL can use `iScan -ir` or a full-width data `iScan` on a named TAP.
 Both forms require binary scan input. Give each raw scan its own apply and
