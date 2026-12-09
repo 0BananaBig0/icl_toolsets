@@ -31,6 +31,70 @@ iProc open_gate {} { iWrite core.gate 1; iApply }
     def run_tool(self, extra, ok=True, output='result.pdl'):
         return tap.TapPdlReplay.run_tool(self, self.procs, output, extra=extra, ok=ok)
 
+    def verify_stil_replay(self, lifecycle):
+        stil = self.root / 'result.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        pdl = self.run_tool([*lifecycle, '--debug', *timing])
+        reference = stil.read_bytes()
+        self.assertIn(b'"TCK" = P;', reference)
+        for model in (self.inputs, ('--icl', 'debug/SliceTop.icl')):
+            with self.subTest(model=model):
+                self.assertEqual(pdl, tap.TapPdlReplay.run_tool(
+                    self, self.root / 'result.pdl', 'replayed.pdl',
+                    inputs=model, extra=timing))
+                self.assertEqual(stil.read_bytes(), reference)
+        return pdl, reference
+
+    def test_stil_sets_close_pending_apply_carry_and_restore(self):
+        opening = self.file('opening.pdl', 'iWrite core.gate 1\n')
+        carry = self.file('carry.pdl', 'iCall need 5\niRunLoop -time 250ns\n')
+        reset = self.file('reset.pdl', 'iCall need 3\n')
+        flags = ['--pattern_set', 'open', '--pdl', opening,
+                 '--pattern_set', 'carry', '--no_initial_ireset',
+                 '--network_end_state', 'initial', '--pdl', carry,
+                 '--pattern_set', 'reset', '--network_end_state', 'reset',
+                 '--pdl', reset]
+        pdl, stil = self.verify_stil_replay(flags)
+        self.assertEqual(self.run_tool(flags, output='ordinary.pdl'), pdl)
+        self.assertEqual(2, pdl.count('iReset\n'))
+        opening, carry = pdl.split('pattern set carry', 1)
+        carry, reset = carry.split('pattern set reset', 1)
+        self.assertIn('iWrite core.gate 0b01\niApply\n', opening)
+        self.assertIn('iWrite core.target 0b0101\niApply\n', carry)
+        self.assertNotIn('iWrite tap.INSTRUCTION', carry)
+        self.assertIn('iWrite core.gate 0b00', reset)
+        self.assertEqual(stil.count(b'V { "TCK" = 0; Drives = 000; Returns = X; }'), 2)
+        self.assertRegex(stil, rb'Loop 3 \{\s+V \{ "TCK" = 0;')
+
+    def test_stil_registered_setup_and_end_restore_route(self):
+        flags = ['--test_setup_icall', 'held_open',
+                 '--test_setup_network_end_state', 'keep',
+                 '--test_end_icall', 'observe_open']
+        pdl, _ = self.verify_stil_replay(flags)
+        read = pdl.index('iRead core.target')
+        self.assertIn('iWrite core.gate 0b01', pdl[:read])
+        self.assertIn('iWrite core.gate 0b00', pdl[read:])
+        self.assertEqual(self.run_tool(flags, output='ordinary.pdl'), pdl)
+
+    def test_stil_merge_uses_one_set_and_preserves_previous_outputs_on_failure(self):
+        first = self.file('merge-first.pdl', 'iMerge -begin; iCall open_gate\n')
+        second = self.file('merge-second.pdl', 'iCall need 5; iMerge -end\n')
+        flags = ['--pattern_set', 'merged', '--pdl', first]
+        pdl, stil = self.verify_stil_replay(flags + ['--pdl', second])
+        self.assertIn('iWrite core.target 0b0101', pdl)
+        options = ['--stil', self.root / 'result.stil',
+                   '--stil_timing', '100', '25', '75', '20']
+        self.assertIn('unclosed iMerge', self.run_tool(
+            flags + ['--pattern_set', 'next', '--no_initial_ireset',
+                     '--pdl', second, *options], ok=False))
+        lock = self.file('lock.pdl', 'iCall lock\n')
+        need = self.file('need.pdl', 'iCall need 5\n')
+        self.assertIn('reserved tap.INSTRUCTION', self.run_tool(
+            ['--pattern_set', 'lock', '--pdl', lock, '--pattern_set', 'need',
+             '--no_initial_ireset', '--pdl', need, *options], ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), pdl)
+        self.assertEqual((self.root / 'result.stil').read_bytes(), stil)
+
     def test_pending_close_carry_and_default_reset(self):
         lock = self.file('first.pdl', 'iTake tap.INSTRUCTION -persistent\niWrite tap.INSTRUCTION 15\n')
         need = self.file('second.pdl', 'iCall need 5\n')

@@ -146,6 +146,7 @@ class ScanScheduler {
       const RawObservation& observe, bool physical,
       std::vector<TapVector>* vectors = nullptr);
   std::string Value(const std::string& target) const;
+  std::optional<size_t> TapOwner(size_t node) const;
   // Bits that steer scan muxes and (in scan procedures) select interfaces.
   std::map<size_t, std::string> RoutingBits(bool interfaces) const;
   // Reset-only control writes, grouped by dependency depth; no SIB setup.

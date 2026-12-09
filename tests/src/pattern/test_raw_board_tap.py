@@ -559,6 +559,8 @@ iScan ifA 4 -si 5 -so 5; iApply
                                                inputs=['--icl', 'debug/TimedTaps.icl'],
                                                extra=options))
         self.assertEqual(vectors, stil.read_text())
+        self.assertEqual(expected, self.run_tool(source, 'physical-only.pdl',
+                                                 extra=('--physical_pdl',)))
 
     def test_stil_exports_concrete_shared_clock_groups(self):
         corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
@@ -999,6 +1001,36 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
             '--stil', stil, '--stil_timing', '100', '25', '75', '20')))
         self.assertEqual(expected.count('iApply\n'), 3)
         self.assertGreater(stil.read_text().count('V {'), 52)
+
+    def test_physical_setup_cleanup_restores_each_tap_on_its_own_clock(self):
+        corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
+        self.inputs = ['--icl', FIXTURE / 'inserted_board/board.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fb33604de4d0ce75.icl',
+                       corpus / 'chip_top_rtl1_tessent_tap_main_fsm_bf20eb113a8d5606.icl']
+        source = self.root / 'setup.pdl'
+        source.write_text('''iPDLLevel 1
+iProcsForModule TimedTaps
+iProc setup {} {
+    iWrite tapA.instruction 0; iApply
+    iWrite tapB.instruction 0; iApply
+}
+''')
+        stil = self.root / 'setup.stil'
+        physical = ('--physical_pdl',)
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'ckB', '200', '50', '150', '40')
+        setup = ('--test_setup_icall', 'setup', '--test_setup_network_end_state', 'reset_all')
+        pdl = self.run_tool(source, extra=(*physical, *setup, '--debug', *timing))
+        self.assertEqual(self.run_tool(source, 'physical.pdl', extra=(*physical, *setup)), pdl)
+        self.assertIn('iWrite tapA.instruction 0b1111\niApply', pdl)
+        self.assertIn('iWrite tapB.instruction 0b1111\niApply', pdl)
+        reference = stil.read_text()
+        self.assertRegex(reference, r'V \{ "ckA" = P; "ckB" = 0;')
+        self.assertRegex(reference, r'V \{ "ckA" = 0; "ckB" = P;')
+        self.assertEqual(pdl, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
+                                             inputs=('--icl', 'debug/TimedTaps.icl'),
+                                             extra=(*physical, *timing)))
+        self.assertEqual(reference, stil.read_text())
 
     def test_modeled_returns_belong_to_the_addressed_lane(self):
         self.board('board_distinct')

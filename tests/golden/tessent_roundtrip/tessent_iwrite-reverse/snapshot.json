@@ -1,0 +1,463 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "tessent_iwrite",
+    "top": "chip",
+    "icl_origin": "test/tessent_ijtag/test_iWrite/chip_top.icl",
+    "pdl": [
+      "tests/cases/tessent/pattern_generation/iwrite_oracle.pdl"
+    ],
+    "requires_local_reset": false,
+    "expected": "ok"
+  },
+  "source_hashes": {
+    "tests/cases/tessent/pattern_generation/iwrite_oracle.pdl": "8554e8f9b4ab1e38b3cb40f50f6e41418ba0dc426a25295fad5a153797af1e85",
+    "tests/cases/eda_sources.json": "bc4005b360298f1fbb2d2e9607f0f1b49c94f48f0dde686cdb588e6d4ad48a6a",
+    "tests/cases/pass/tessent/eda/Sensor_f71247f6d3fb0b5f.icl": "7476840a6d971d8ef85659874ef82d9306f5a80752cf97aa89815ff7b1ba6548",
+    "tests/cases/pass/tessent/eda/TDR_7bc512506dc96c25.icl": "8712b385b7a0fc54387b784780cdb062ad07d507f3bb3ed5b134ece251545d6a",
+    "tests/cases/pass/tessent/tessent_chip_top.icl": "063bdb4e50169554651715729259cda7534cd49dc114691c198b1a759c94a848",
+    "tests/cases/pass/tessent/eda/chip_2b0eca18f9ceea9d.icl": "c41fb7e995e0df99a9b770ec26898c64df9520d2491bf355a231cda6f1e1b0a7"
+  },
+  "job": {
+    "id": "tessent_iwrite",
+    "top": "chip",
+    "icl_origin": "test/tessent_ijtag/test_iWrite/chip_top.icl",
+    "pdl": [
+      "tests/cases/tessent/pattern_generation/iwrite_oracle.pdl"
+    ],
+    "requires_local_reset": false,
+    "expected": "ok",
+    "inputs": {
+      "design.icl": "76cf6b9b8e31c0e57765627abdeed343853903ab60555d71b5d99fff2bb02e94",
+      "source_0.pdl": "8554e8f9b4ab1e38b3cb40f50f6e41418ba0dc426a25295fad5a153797af1e85",
+      "run.tcl": "92ce4ba736937d892c98e01ee741f3adb3f11ec834c94e82286193156118a93f"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.579144780058414,
+    "outcome": "ok",
+    "result_sha256": "fda937e7b24ad0e2047b7b303294d3894f94643d5c55c5154fe3f93b0b2b0ca3",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true,
+    "source_hashes": {
+      "tests/cases/tessent/pattern_generation/iwrite_oracle.pdl": "8554e8f9b4ab1e38b3cb40f50f6e41418ba0dc426a25295fad5a153797af1e85",
+      "tests/cases/eda_sources.json": "bc4005b360298f1fbb2d2e9607f0f1b49c94f48f0dde686cdb588e6d4ad48a6a",
+      "tests/cases/pass/tessent/eda/Sensor_f71247f6d3fb0b5f.icl": "7476840a6d971d8ef85659874ef82d9306f5a80752cf97aa89815ff7b1ba6548",
+      "tests/cases/pass/tessent/eda/TDR_7bc512506dc96c25.icl": "8712b385b7a0fc54387b784780cdb062ad07d507f3bb3ed5b134ece251545d6a",
+      "tests/cases/pass/tessent/tessent_chip_top.icl": "063bdb4e50169554651715729259cda7534cd49dc114691c198b1a759c94a848",
+      "tests/cases/pass/tessent/eda/chip_2b0eca18f9ceea9d.icl": "c41fb7e995e0df99a9b770ec26898c64df9520d2491bf355a231cda6f1e1b0a7"
+    }
+  },
+  "trace": {
+    "binding": "chip",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "SIB_1.sib",
+            0,
+            "1"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "SIB_1.sib",
+            0,
+            "0"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "SIB_1.sib",
+            0,
+            "1"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            1,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            2,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            3,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            5,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "SIB_1.sib",
+            0,
+            "0"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "SIB_1.sib",
+            0,
+            "1"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            1,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            2,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            3,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            5,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "SIB_1.sib",
+            0,
+            "0"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            1,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            2,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            3,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            4,
+            "x"
+          ],
+          [
+            "TDR_1.SR",
+            5,
+            "x"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "SIB_1.sib",
+            0,
+            "1"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            1,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            2,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            3,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            5,
+            "0"
+          ],
+          [
+            "TDR_2.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            0,
+            "1"
+          ],
+          [
+            "TDR_2.SR",
+            1,
+            "1"
+          ],
+          [
+            "TDR_2.SR",
+            2,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            3,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            5,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "SIB_1.sib",
+            0,
+            "0"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "SIB_1.sib",
+            0,
+            "1"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "1"
+          ],
+          [
+            "TDR_1.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            0,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            1,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            2,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            3,
+            "1"
+          ],
+          [
+            "TDR_1.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_1.SR",
+            5,
+            "0"
+          ],
+          [
+            "TDR_2.EN_reg",
+            0,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            0,
+            "1"
+          ],
+          [
+            "TDR_2.SR",
+            1,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            2,
+            "1"
+          ],
+          [
+            "TDR_2.SR",
+            3,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            4,
+            "0"
+          ],
+          [
+            "TDR_2.SR",
+            5,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "SIB_1.sib",
+            0,
+            "0"
+          ],
+          [
+            "SIB_2.sib",
+            0,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "33d0e2b0d64be532eaef4234b96cb670e237abf871a36fd3efc8123c1a09d020",
+  "vendor_console_sha256": "f5f9449fe50706f39454810c0cd03a43c3c9285ccaa464a9f3f33ea92b9a63ed",
+  "artifacts": {
+    "flat.pdl": "a24a5dd9aed8194655a93968b51d11f2eeae273a7f795cd10464cba290cca1fa",
+    "vendor.pdl": "fda937e7b24ad0e2047b7b303294d3894f94643d5c55c5154fe3f93b0b2b0ca3"
+  }
+}

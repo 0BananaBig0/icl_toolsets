@@ -1,0 +1,124 @@
+iPDLLevel 0
+iProcsForModule chip
+iReset
+iWrite pmu0_captures 0b101
+iWrite pmu0_counters 0b0011110010100101
+iWrite pmu1_captures 0b011
+iWrite pmu1_counters 0b1110000110010110
+iApply
+iWrite PMC.SIB1.Value 0b1
+iRead PMC.SIB1.Value 0b0
+iApply
+iWrite PMC.MODE_SELECT.Value 0b1
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b01
+iRead PMC.MODE_SELECT.Value 0b0
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b00
+iApply
+iWrite PMC.PATH_SELECT.Value 0b101
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b10
+iRead PMC.PATH_SELECT.Value 0b000
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b01
+iApply
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b01
+iWrite PMU0.Counter1.Value 0b00000000
+iWrite PMU0.Counter2.Value 0b00000000
+iWrite PMU1.Counter1.Value 0b00000000
+iWrite PMU1.Counter2.Value 0b00000000
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b10
+iRead PMU0.Counter1.Value 0b10100101
+iRead PMU0.Counter2.Value 0b00111100
+iRead PMU1.Counter1.Value 0b10010110
+iRead PMU1.Counter2.Value 0b11100001
+iApply
+iWrite PMC.PATH_SELECT.Value 0b101
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b11
+iRead PMC.PATH_SELECT.Value 0b101
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b01
+iApply
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b00
+iWrite PMU0.Capture1.Value 0b0
+iWrite PMU0.Capture2.Value 0b0
+iWrite PMU0.Shadow.Value 0b0
+iWrite PMU1.Capture1.Value 0b0
+iWrite PMU1.Capture2.Value 0b0
+iWrite PMU1.Shadow.Value 0b0
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b11
+iRead PMU0.Capture1.Value 0b0
+iRead PMU0.Capture2.Value 0b1
+iRead PMU0.Shadow.Value 0b1
+iRead PMU1.Capture1.Value 0b1
+iRead PMU1.Capture2.Value 0b0
+iRead PMU1.Shadow.Value 0b1
+iApply
+iWrite PMC.MODE_SELECT.Value 0b1
+iWrite PMC.SIB1.Value 0b0
+iWrite PMC.SIB2.Value 0b10
+iRead PMC.MODE_SELECT.Value 0b1
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b00
+iApply
+iWrite PMC.SIB1.Value 0b0
+iRead PMC.SIB1.Value 0b0
+iApply
+iWrite PMC.SIB1.Value 0b1
+iRead PMC.SIB1.Value 0b0
+iApply
+iWrite pmu0_captures 0b010
+iWrite pmu0_counters 0b1100001101011010
+iWrite pmu1_captures 0b100
+iWrite pmu1_counters 0b0001111001101001
+iApply
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b01
+iWrite PMU0.Counter1.Value 0b00000000
+iWrite PMU0.Counter2.Value 0b00000000
+iWrite PMU1.Counter1.Value 0b00000000
+iWrite PMU1.Counter2.Value 0b00000000
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b10
+iRead PMU0.Counter1.Value 0b01011010
+iRead PMU0.Counter2.Value 0b11000011
+iRead PMU1.Counter1.Value 0b01101001
+iRead PMU1.Counter2.Value 0b00011110
+iApply
+iWrite PMC.PATH_SELECT.Value 0b101
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b11
+iRead PMC.PATH_SELECT.Value 0b101
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b01
+iApply
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b00
+iWrite PMU0.Capture1.Value 0b0
+iWrite PMU0.Capture2.Value 0b0
+iWrite PMU0.Shadow.Value 0b0
+iWrite PMU1.Capture1.Value 0b0
+iWrite PMU1.Capture2.Value 0b0
+iWrite PMU1.Shadow.Value 0b0
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b11
+iRead PMU0.Capture1.Value 0b1
+iRead PMU0.Capture2.Value 0b0
+iRead PMU0.Shadow.Value 0b0
+iRead PMU1.Capture1.Value 0b0
+iRead PMU1.Capture2.Value 0b1
+iRead PMU1.Shadow.Value 0b0
+iApply
+iWrite PMC.MODE_SELECT.Value 0b1
+iWrite PMC.SIB1.Value 0b1
+iWrite PMC.SIB2.Value 0b00
+iRead PMC.MODE_SELECT.Value 0b1
+iRead PMC.SIB1.Value 0b1
+iRead PMC.SIB2.Value 0b00
+iApply

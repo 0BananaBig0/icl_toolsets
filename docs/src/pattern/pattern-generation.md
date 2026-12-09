@@ -48,6 +48,15 @@ Setup defaults to `reset` and end to `reset_all`. Both accept `keep`.
 A persistent setup reservation applies during the end procedure. Its gate
 can be restored during final cleanup after the end procedure has used it.
 
+For a bound TAP model, add `--stil session.stil --stil_timing 100 25 75 20`
+to either command. The STIL file contains one ordered vector stream, including
+set-opening resets, applies from set closure, and cleanup scans. Export with
+`--no_initial_ireset` to carry the preceding set's state. Export with
+`--physical_pdl` to replay exact scans. In physical mode, cleanup issues a
+separate apply per TAP and uses that TAP's selected timeplate. Within a
+lifecycle, merged procedure calls run in source order. The existing
+STIL rules also apply to these programs.
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with
@@ -11810,6 +11819,12 @@ of the default tester period from `--stil_timing`. With a 100 ns tester
 period, the 250 ns wait takes three cycles, even if a TCK override sets a
 different scan period. The PDL retains the original time literal. Zero
 duration adds no vectors. Both forms accept at most 2⁶⁴−1 tester cycles.
+
+With `--physical_pdl` alone, a stationary TAP wait keeps the duration in
+the PDL for the executor. The generator verifies the same initialized,
+shared-clock model. When `--model_readback` is enabled, prior actual register
+and scan observations and their comparison counts remain available across
+the wait.
 
 System-clock waits, callbacks, serial TAP chains, modeled readback and
 local-reset PDL generation require other output modes or remain unsupported.

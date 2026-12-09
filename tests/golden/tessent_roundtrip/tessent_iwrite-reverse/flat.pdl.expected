@@ -1,0 +1,41 @@
+iPDLLevel 0
+iProcsForModule chip
+iReset
+iWrite SIB_1.sib 0b1
+iWrite SIB_2.sib 0b0
+iRead SIB_1.sib 0b0
+iRead SIB_2.sib 0b0
+iApply
+iWrite SIB_1.sib 0b1
+iWrite SIB_2.sib 0b0
+iWrite TDR_1.EN_reg 0b0
+iWrite TDR_1.SR 0b000011
+iRead SIB_1.sib 0b0
+iRead SIB_2.sib 0b0
+iApply
+iWrite SIB_1.sib 0b1
+iWrite SIB_2.sib 0b1
+iWrite TDR_1.EN_reg 0b0
+iWrite TDR_1.SR 0b000011
+iRead SIB_1.sib 0b0
+iRead SIB_2.sib 0b0
+iRead TDR_1.SR 0bxx0011
+iApply
+iWrite SIB_1.sib 0b1
+iWrite SIB_2.sib 0b1
+iWrite TDR_1.EN_reg 0b0
+iWrite TDR_1.SR 0b001100
+iWrite TDR_2.EN_reg 0b0
+iWrite TDR_2.SR 0b000011
+iRead SIB_1.sib 0b0
+iRead SIB_2.sib 0b0
+iApply
+iWrite SIB_1.sib 0b1
+iWrite SIB_2.sib 0b1
+iWrite TDR_1.EN_reg 0b0
+iWrite TDR_1.SR 0b001010
+iWrite TDR_2.EN_reg 0b0
+iWrite TDR_2.SR 0b000101
+iRead SIB_1.sib 0b0
+iRead SIB_2.sib 0b0
+iApply

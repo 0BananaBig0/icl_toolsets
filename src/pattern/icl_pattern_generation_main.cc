@@ -219,11 +219,9 @@ Options Parse(int argc, char** argv) {
   if (!result.stil_clock_timing.empty() && result.stil.empty())
     throw std::runtime_error("--stil_clock_timing requires --stil");
   if (!result.stil.empty() &&
-      (result.model_readback || !result.local_reset.empty() ||
-       !result.sets.empty() || !result.setup.empty() || !result.end.empty()))
+      (result.model_readback || !result.local_reset.empty()))
     throw std::runtime_error(
-        "--stil cannot use modeled readback, local-reset generation, "
-        "pattern sets, or registered scan setup/end procedures");
+        "--stil cannot use modeled readback or local-reset generation");
   return result;
 }
 std::string Read(const std::string& path) {
@@ -473,8 +471,6 @@ bool IsElapsedWait(const pattern::Operation& operation) {
          operation.arguments.front() == "-time";
 }
 uint64_t ElapsedCycles(const std::string& duration, uint64_t period) {
-  if (!pdl::IsTimeValue(duration))
-    throw std::runtime_error("invalid PDL time value");
   static constexpr std::array<std::string_view, 7> kUnits = {
       "as", "fs", "ps", "ns", "us", "ms", "s"};
   const auto unit_at = duration.find_first_not_of("0123456789.e-");
@@ -546,9 +542,10 @@ std::string Generate(
       if (op.callback || (op.command == "iScan" && !netlist.taps.empty()))
         continue;
       if (!allowed.count(op.command) &&
-          !(op.command == "iRunLoop" && (pattern::TckIdleCount(op.arguments) ||
-                                         pattern::SckWaitTarget(op.arguments) ||
-                                         (stil && IsElapsedWait(op))))) {
+          !(op.command == "iRunLoop" &&
+            (pattern::TckIdleCount(op.arguments) ||
+             pattern::SckWaitTarget(op.arguments) ||
+             (!netlist.taps.empty() && IsElapsedWait(op))))) {
         throw std::runtime_error(
             op.origin +
             ": unsupported operation in physical PDL: " + op.command);
@@ -605,9 +602,11 @@ std::string Generate(
   std::optional<pattern::Operation> last_root_scan;
   std::string result =
       "iPDLLevel 0\n" + Command({"iProcsForModule", netlist.top_module});
+  // Lifecycle checkpoints need timed state, but final replay emits the stream.
+  auto* output_stil = phase ? nullptr : stil;
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
-      if (stil) stil->Append(step.tap_vectors);
+      if (output_stil) output_stil->Append(step.tap_vectors);
       if (step.writes.empty() && step.expected.empty()) {
         throw std::runtime_error(
             "scan transaction has no expressible PDL update");
@@ -840,7 +839,7 @@ std::string Generate(
                                                               const auto&) {}}
                   : pattern::ScanScheduler::RawObservation{},
               physical, stil ? &vectors : nullptr);
-          if (stil) stil->Append(vectors);
+          if (output_stil) output_stil->Append(vectors);
           if (phase)
             for (size_t id : assigned) {
               const auto& n = netlist.nodes[id];
@@ -904,7 +903,7 @@ std::string Generate(
         const bool synchronous = !operation.arguments.empty();
         std::vector<pattern::TapVector> vectors;
         scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
-        if (stil) stil->Append(vectors, true);
+        if (output_stil) output_stil->Append(vectors, true);
         if (phase) phase->written.clear();
         clocks.Invalidate();
         reservations.Reset();
@@ -944,14 +943,15 @@ std::string Generate(
           if (!pending_scans.empty()) {
             throw std::runtime_error("iRunLoop has unapplied operations");
           }
-          clocks.CheckTimeWait(preserved,
-                               !physical || stil ? &scheduler : nullptr);
+          if (!pdl::IsTimeValue(args[1]))
+            throw std::runtime_error("invalid PDL time value");
+          clocks.CheckTimeWait(preserved, &scheduler);
           if (stil) {
             const auto cycles = ElapsedCycles(args[1], stil->TesterPeriod());
-            if (cycles) {
+            if (output_stil && cycles) {
               auto vector = scheduler.CaptureIdleTap();
               vector.repetitions = cycles;
-              stil->Append({std::move(vector)});
+              output_stil->Append({std::move(vector)});
             }
           }
           clocks.Invalidate();
@@ -960,7 +960,7 @@ std::string Generate(
           const auto cycles = pattern::PdlCycleCount(context, *count);
           pattern::TapVector vector;
           scheduler.Idle(cycles, preserved, physical, stil ? &vector : nullptr);
-          if (stil && cycles) stil->Append({std::move(vector)});
+          if (output_stil && cycles) output_stil->Append({std::move(vector)});
           clocks.Invalidate();
           result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
         } else if (const auto* system_clock = pattern::SckWaitTarget(args)) {
@@ -1127,7 +1127,7 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
 // checkpoint advances only over operations added since the preceding boundary.
 void AdvancePhase(const pattern::Netlist& netlist,
                   const pattern::Runtime& runtime, bool physical, bool modeled,
-                  PhaseCheckpoint& phase) {
+                  PhaseCheckpoint& phase, pattern::TapStil* stil) {
   const auto& all = runtime.operations();
   if (phase.scheduler && phase.cursor == all.size()) return;
   std::vector<pattern::Operation> next(all.begin() + phase.cursor, all.end());
@@ -1136,7 +1136,7 @@ void AdvancePhase(const pattern::Netlist& netlist,
     next = pattern::MergeOperations(netlist, next, false);
   Generate(netlist, next, nullptr, nullptr, nullptr, phase.scheduler.get(),
            phase.reservations.get(), false, phase.clocks.get(), nullptr,
-           physical, nullptr, modeled, false, &phase);
+           physical, nullptr, modeled, false, &phase, stil);
   phase.cursor = all.size();
 }
 
@@ -1156,13 +1156,13 @@ RoutingValues TakeRoutingSnapshot(const pattern::Netlist& netlist,
 std::string RestoreRouting(const pattern::Netlist& netlist,
                            const RoutingValues& targets,
                            const PhaseCheckpoint& phase,
-                           const std::string& mode, bool end) {
+                           const std::string& mode, bool end, bool physical) {
   const auto& held = phase.reservations->Values();
   const auto unwritten = phase.reservations->UnwrittenBits();
   std::set<size_t> instructions;
   for (const auto& [name, tap] : netlist.taps)
     instructions.insert(tap.instruction_register);
-  std::string data, ir;
+  std::map<std::optional<size_t>, std::string> data, ir;
   for (const auto& [id, wanted] : targets) {
     const auto& node = netlist.nodes.at(id);
     const auto now = phase.scheduler->Value(node.name);
@@ -1181,7 +1181,9 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
       if (!protect && wanted[i] != 'x') bits[i] = wanted[i];
     }
     if (bits == now) continue;
-    auto& out = instructions.count(id) ? ir : data;
+    // Exact physical replay needs a separate apply on each TAP.
+    const auto owner = physical ? phase.scheduler->TapOwner(id) : std::nullopt;
+    auto& out = (instructions.count(id) ? ir : data)[owner];
     // Write only changed bits; padding a slice with an unknown can otherwise
     // overwrite a sibling bit that the caller deliberately left unspecified.
     for (size_t i = 0; i < bits.size();) {
@@ -1205,14 +1207,15 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
       i = j;
     }
   }
-  if (!data.empty()) data += "iApply\n";
-  if (!ir.empty()) ir += "iApply\n";
-  return data + ir;
+  std::string cleanup;
+  for (const auto* groups : {&data, &ir})
+    for (const auto& group : *groups) cleanup += group.second + "iApply\n";
+  return cleanup;
 }
 
 void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
-                  pattern::Runtime& runtime,
-                  std::vector<std::string>& sources) {
+                  pattern::Runtime& runtime, std::vector<std::string>& sources,
+                  pattern::TapStil* stil) {
   const auto execute = [&](const std::string& origin, const std::string& text) {
     runtime.Execute(origin, text);
     if (!options.local_reset.empty()) sources.push_back(text);
@@ -1233,7 +1236,7 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   PhaseCheckpoint phase;
   const auto advance = [&] {
     AdvancePhase(netlist, runtime, options.physical, options.model_readback,
-                 phase);
+                 phase, stil);
   };
   std::optional<RoutingValues> reset, initial;
   const auto begin = [&](const std::string& mode, bool named) {
@@ -1263,8 +1266,9 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
     runtime.CheckBoundary();
     if (mode.empty() || mode == "keep") return;
     advance();
-    const auto cleanup = RestoreRouting(
-        netlist, mode == "initial" ? *initial : *reset, phase, mode, end);
+    const auto cleanup =
+        RestoreRouting(netlist, mode == "initial" ? *initial : *reset, phase,
+                       mode, end, options.physical);
     if (!cleanup.empty()) at_root(origin, cleanup);
   };
   for (size_t i = 0; i < options.sets.size(); ++i) {
@@ -1464,7 +1468,8 @@ int main(int argc, char** argv) {
                              status_readback, history_readback);
     std::vector<std::string> sources;
     std::string local_reset;
-    ExecuteInput(options, network.netlist, runtime, sources);
+    ExecuteInput(options, network.netlist, runtime, sources,
+                 stil ? &*stil : nullptr);
     runtime.Finish();
     if (runtime.CallbacksExecuted()) {
       if (options.model_readback &&
@@ -1512,10 +1517,21 @@ int main(int argc, char** argv) {
                     });
     auto pdl = [&] {
       if (stil) {
-        return Generate(network.netlist, *output_operations, nullptr, nullptr,
-                        nullptr, nullptr, nullptr, true, nullptr, nullptr,
-                        options.physical, nullptr, false, false, nullptr,
-                        &*stil);
+        const auto export_stil = [&](const auto& operations) {
+          return Generate(network.netlist, operations, nullptr, nullptr,
+                          nullptr, nullptr, nullptr, true, nullptr, nullptr,
+                          options.physical, nullptr, false, false, nullptr,
+                          &*stil);
+        };
+        if ((!options.sets.empty() || !options.setup.empty() ||
+             !options.end.empty()) &&
+            std::any_of(
+                output_operations->begin(), output_operations->end(),
+                [](const auto& op) { return op.command == "iMerge"; })) {
+          return export_stil(pattern::MergeOperations(
+              network.netlist, *output_operations, false));
+        }
+        return export_stil(*output_operations);
       }
       if (options.physical) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,

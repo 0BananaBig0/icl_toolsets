@@ -327,6 +327,29 @@ iNote [iGetReadData core.r -bin]
                 output = self.case(program, source=source, physical=True)
                 self.assertEqual(self.notes(output), observations)
 
+    def test_physical_elapsed_wait_preserves_actual_history(self):
+        fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir/model.icl'
+        model = fixture.read_text().replace('ScanInSource si;',
+                                            'ScanInSource si; CaptureSource r;')
+        program = """iReset
+iScan -ir jtag 4 -si 3 -so 1; iApply
+iWrite core.r 0xa5; iRead core.r 1; iApply
+iRunLoop -time 250ns
+iNote [iGetReadData core.r -bin]
+iNote [iGetMiscompares core.r -bin]
+iNote [iGetStatus]
+iNote [iGetReadData jtag -bin]
+iScan jtag 8 -si 0x5a -so 0xa4; iApply
+iNote [iGetReadData jtag -bin]
+iNote [iGetMiscompares jtag -bin]
+iNote [iGetStatus]
+"""
+        output = self.case(program, source=model, physical=True)
+        self.assertIn(b'iRunLoop -time 250ns\n', output)
+        self.assertEqual(self.notes(output), [b'0b00000000', b'0b00000001', b'1',
+                                              b'0b0001', b'0b10100101',
+                                              b'0b00000001', b'2'])
+
     def test_physical_raw_validation_preserves_prior_output(self):
         fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
         pdl, out = self.root / 'source.pdl', self.root / 'result.pdl'

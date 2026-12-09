@@ -133,18 +133,14 @@ scan-path models depend on BSDL attributes; ICL alone does not supply their
 widths or opcodes. The documented reset value of that generated model is not an
 instruction to reset hardware automatically.
 
-The current repository fixtures under `standard/access_link/` and
-`tessent/access_link/` are syntax examples, not complete AccessLink retargeting
-inputs: they lack the referenced BSDL and include placeholder instrument ports.
-The generator design registry now accepts selected BSDL entities through
-`AddBsdl(path, text, entity)`. Its independent metadata reader extracts static
-TAP attributes; it does not load VHDL packages or construct TAP hardware.
-Duplicate BSDL entities are rejected, preserving the earlier model; this is
-separate from the requested ordered ICL overrides. The provisional CLI design
-uses a separate `--bsdl` input, but the executable and its options remain
-unfinished. TAP construction and native AccessLink retargeting are still needed
-for fully expanded debug ICL. No opcode, TAP width, missing default connection
-or generic controller behavior should be invented to hide this gap.
+The language fixtures under `standard/access_link/` and `tessent/access_link/`
+lack companion BSDL and contain placeholder instrument ports. The configured
+pattern-generation fixtures pair full networks with their BSDL. The CLI
+accepts `--bsdl ENTITY FILE`, builds the supported TAP model through
+`ElaborateTapNetwork`, and includes that model in `--debug` flat output.
+The BSDL registry rejects duplicate entities and retains the original model.
+Unbound links still need their actual BSDL for instruction replay.
+[Configured standard TAP validation](remaining-work.md#configured-standard-tap-corpus-replay)
 
 The local **IEEE Std 1149.1-2001 (R2008)** PDF is
 `~/win11/Zotero/storage/RLZEUHNS/IEEE Standard Test Access Port and Boundary-Scan Architecture.pdf`.
@@ -163,16 +159,17 @@ IEEE Std 1149.1-2001 (R2008), local Zotero `RLZEUHNS`: Figure 6-1 and
 §6.3.1 (printed 31 / PDF 39) specifies asynchronous active-low TRST;
 §7.2.1/Table 7-1 (printed 34–35 / PDF 42–43) separates rising capture/shift,
 falling instruction update/reset, and asynchronous instruction reset. These
-govern `TapController`; a runtime consuming its actions is still required.
+govern `TapController` and the edge execution in `TapExecution`.
 
 The instruction-register continuation consumes those IR actions in
 `TapInstructionRegister`. Table 7-1's separate shift/parallel stages and
 §7.2.1(c–f) govern capture, shift, update and reset timing; undefined shift-stage
 values are not treated as retained hardware knowledge. BSDL opcode alternatives
 remain alternatives on reset rather than selecting an arbitrary encoding.
-Optional TRST is handled from the already parsed `TAP_SCAN_RESET` role; an absent
-pin is inactive, not an observed power-up reset. DR execution and child wiring
-remain separate unfinished work.
+Optional TRST is handled from the parsed `TAP_SCAN_RESET` role. Reset replay
+uses the wiring or modeled Test-Logic-Reset sequence for the bound controller.
+DR capture, shift, and update use the selected route's modeled state.
+[TAP execution and comparison](remaining-work.md#tap-controller-qualification-after-the-december-3-inventory)
 
 ### AccessLink connection precedence probes
 
@@ -218,8 +215,8 @@ model construction: existing BSDL-named TAP ports must have the matching ICL
 port kind, an existing TAP output cannot specify `Source`, and a selected
 child scan input cannot already have an instance `InputPort` binding. Explicit
 control bindings remain accepted. These checks borrow the shared AST and
-preserve its source. They provide preflight for the serial assembly below;
-controller event/control connections remain unfinished.
+preserve its source. These checks run before assembling the serial route
+and binding controller events.
 Absent optional BSDL TAP roles do not reserve unrelated ICL identifiers.
 
 `ElaborateTapNetwork` now implements the probed serial topology for IJTAG client
@@ -228,9 +225,10 @@ datapath, select each child SI's predecessor by instruction opcode, return the
 last child SO to that instruction's datapath route, and connect the TAP output
 to TDO. The two-interface regression checks core→peer→TAP directly against the
 retained probe's order; shared instruction routes deduplicate identical codes.
-Explicit control bindings remain intact. No new Tessent process or pattern
-comparison was run for this native implementation. Controller event wiring and
-runtime association replay remain separate unfinished obligations.
+Explicit control bindings remain intact. The initial probe qualified
+connectivity. Later vendor runs check physical IR and DR replay on supported
+controller and board fixtures.
+[Vendor replay results](remaining-work.md#december-3-vendor-comparison-and-native-replay)
 
 ## Scheduling solver and PDL operand interpretation
 
@@ -265,10 +263,11 @@ IEEE 1687-2014 §7.9.17, printed pp. 175–176, specifies `iRunLoop`: TCK is
 the default counting clock, subsequent commands wait for at least the requested
 count, and unapplied reads/writes are errors. System-clock use requires prior
 `iClock` handling and transitive frequency adjustment; absolute-time use requires
-period information. The current generator implements literal TCK counts through
-native single-TAP Run-Test/Idle replay after explicit reset and rejects the
-other clock/time modes. Fixed-point acceleration changes only simulation work,
-not the emitted cycle count. It does not stand in for BIST status observation.
+period information. The generator replays counted TCK waits, qualified
+system-clock waits, and invariant elapsed waits. Fixed-point acceleration
+reduces replay work while keeping the emitted count. Clock-driven elapsed
+changes still require a model of the active clock events.
+[Supported clock paths](pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18)
 
 ### Enumerated read/write operands
 
@@ -287,9 +286,9 @@ registers and top-level DataInPort/SelectPort state. Internal ports are not
 state points. Rules (c), (e), (f) and (i) retain unknown placeholders, use the
 latest specified value, update the default/LastWrittenValue logic snapshot and
 forbid resulting device operations. The current generator supports these pin
-assumptions alongside ScanRegister assumptions, including aliases and slices;
-DataRegister execution and readback-history flags remain separate unfinished
-work. Controller-owned instruction state still requires explicit TAP reset.
+assumptions alongside ScanRegister assumptions, including aliases and slices.
+Controller-owned instruction state still requires explicit TAP reset.
+[Modeled execution and readback](pattern-model-coverage.md)
 
 ### Alias access groups
 

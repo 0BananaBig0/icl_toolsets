@@ -3714,6 +3714,11 @@ class ScanScheduler::Impl {
       }
     }
   }
+  std::optional<size_t> TapOwner(size_t node) const {
+    const auto owner = register_taps_.find(node);
+    if (owner == register_taps_.end()) return std::nullopt;
+    return owner->second;
+  }
   std::map<size_t, std::string> RoutingBits(bool interfaces) const {
     std::vector<BitReference> roots;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
@@ -10664,6 +10669,9 @@ std::optional<ScanReadbackUpdate> ScanScheduler::OpaqueRawHistory(
 std::map<size_t, std::string> ScanScheduler::RoutingBits(
     bool interfaces) const {
   return impl_->RoutingBits(interfaces);
+}
+std::optional<size_t> ScanScheduler::TapOwner(size_t node) const {
+  return impl_->TapOwner(node);
 }
 std::string ScanScheduler::Value(const std::string& target) const {
   return impl_->Value(target);
