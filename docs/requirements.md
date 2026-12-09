@@ -4,9 +4,8 @@ These are the acceptance targets for **icl_toolsets**, not a claim that every
 target has been met. The repository provides `icl-format`, `icl-lsp`, `pdl-format`,
 `pdl-lsp` and the experimental `icl-pattern-generation`. See
 [language-tool verification and limits](tests/src/icl/icl-verification.md) for dated evidence
-and [corpus deduplication](../tests/cases/CORPUS_DEDUPLICATION.md) for the later
-corpus audit. The [historical record](history/requirements-legacy.md) preserves
-the original requests and implementation history.
+and [corpus deduplication](../tests/cases/CORPUS_DEDUPLICATION.md) for corpus
+classification and audit methods.
 
 `icl-pattern-generation` remains a partially implemented retargeter. Its
 [requirements and design](superpowers/specs/2026-10-25-icl-pattern-generation-design.md)

@@ -537,8 +537,7 @@ The native condition probe now measures parser105/106 and scanner24/24. The only
 remaining mapped parser outcome is on aggregate construction, with no handwritten
 condition there. This is retained in reporting. Raw coverage remains a separate,
 unchanged strict gate. Updated stale README claims about multiline strings,
-inter-token comments, arbitrary block properties and real Tessent fixtures;
-marked REQUIREMENT.md as the historical record superseded by current reports.
+inter-token comments, arbitrary block properties and real Tessent fixtures.
 
 Rechecked the real Honza adapter (6/6) and refreshed its corpus comparison;
 all135 reference-only inputs have maintained source-based adjudications, including

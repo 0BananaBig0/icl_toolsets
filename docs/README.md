@@ -60,21 +60,12 @@ Source/licensing metadata remains alongside the test fixtures it describes.
 Place component manuals under the matching `docs/src/`, `docs/tests/`, or
 `docs/vim-icl-pdl-modern/` path. Keep project-wide requirements at the root of `docs/`.
 
-## History
-
-[Historical requirements and implementation record](history/requirements-legacy.md)
-is the former root `REQUIREMENT.md`. It preserves the original requests and work
-history; its old completion claims are not current acceptance evidence.
-The [current requirements](requirements.md) and dated verification reports take
-precedence when they conflict with historical descriptions.
-
-The `superpowers/specs/` and `superpowers/plans/` directories retain task-specific
-designs and execution records. A plan describes intended work; use its recorded
-checks and the verification reports to determine what was actually verified.
+## Verification and open work
 
 For current generator evidence, start with the
 [verification summary](src/pattern/pattern-generation.md#current-verification) and
 [model ledger](src/pattern/pattern-model-coverage.md#current-evidence-and-remaining-work).
+The [completion tracker](src/pattern/remaining-work.md) lists the remaining work.
 They distinguish local regression, sanitizer coverage, vendor certificates and
 remaining requirements. Indexed vector inputs are locally tested; the latest
 vendor qualification covers computed ports, child-enable ownership and merged

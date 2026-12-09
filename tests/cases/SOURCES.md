@@ -400,25 +400,24 @@ circuits; the Basic directory is what each is used for.
 3 files from `tests/fixtures/golden_icl/`. Found via the second contributor
 named in the upstream README, whose other DFT repository (OpenTestability)
 has no ICL. These are golden fixtures — input plus expected output — and are
-hand-written rather than tool-generated, so they are a kind the corpus did not
-have. See [the historical record](../../docs/history/requirements-legacy.md) §5.51.
+hand-written. The upstream test suite compares each input with its expected
+formatted output. Its `scan_mux.icl` fixture exercises a bit range in `SelectedBy`.
 
 ## published2/ — found by searching, not by following links
 
 4 files: 3 from `sklp-eda-lab/ieee_jtag_ijtag_reference` (a picorv32 TAP
 controller and SIB — hand-written, and notably containing no Enum, Alias,
 Attribute or AccessLink), 1 from `du2693742095/IJTAG_extension` (mostly
-commented-out modules, which the formatter must reproduce byte for byte).
-See [the historical record](../../docs/history/requirements-legacy.md) §5.53.
+commented-out modules in `test/featureTest.icl`, which the formatter must
+reproduce byte for byte).
 
-## Historical note on PDL (before PDL support was added)
+## ICL and PDL separation
 
-The reference repository ships `pdl.g4` (210 lines) alongside `icl.g4`. PDL is
-the other half of IEEE 1687 and a separate file type, so this corpus has no
-PDL cases and this tool has no PDL support — see [the historical record](../../docs/history/requirements-legacy.md) §5.54. What is
-covered was the boundary: `fail/upstream/pdl_hash_comment.icl` (`#` is not an
-ICL comment) and `pass/upstream/pdl_shared_lexer.icl` (shared `SCALAR_ID`,
-`$arg`, time units; and the `0x` spelling that ICL does not have).
+The pinned Honza reference ships `pdl.g4` alongside `icl.g4`. The ICL corpus
+checks language boundaries with `fail/upstream/pdl_hash_comment.icl` and
+`pass/upstream/pdl_shared_lexer.icl`. The local comparison uses the two grammars
+separately. [Comparison procedure](../../docs/tests/combined-language-audit.md) ·
+[PDL test sources](pdl_eda/README.md)
 
 ## published — papers, application notes, tutorials
 
