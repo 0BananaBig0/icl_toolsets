@@ -8,6 +8,61 @@ command/reference manuals for behavior the standard does not explicitly resolve.
 Ask the user if a material ambiguity remains. External implementations supply
 algorithm and test ideas; they do not establish language semantics.
 
+## WarpTAP scan output endpoints
+
+IEEE 1687-2014 §6.4.6.2(b) requires a direct `ScanOutPort` source from a
+`ScanRegister` to use the rightmost bit as declared. Both the native model
+inventory and Tessent Shell 2026.2 accepted `DR[0]` for `DR[2:0]` and
+`DR[2]` for `DR[0:2]`. Both rejected the opposite endpoint for each
+range. [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+| Corpus input | Top | Native and Tessent elaboration |
+|---|---|---|
+| `flat_read_write.icl` | `chip` | Both reject the sensor's `DR[2]` and controller's `SR[1]` as direct scan output sources. |
+| `nested_sib.icl` | `chip_nested` | Both reject the deep instrument's `DR[1]` as a direct scan output source. |
+| `scan_mux.icl` | `chip_mux` | Both reject the deep instrument's `DR[1]` and second arm's `DR[2]` as direct scan output sources. |
+| `wsp1500_chain.icl` | `soc` | Native rejects the effective reset polarity at `u0.wrstn`. Tessent stops on operand widths in `blk.serial`. |
+
+The imported files still exercise syntax and formatting.
+[WarpTAP fixtures and provenance](../../../tests/cases/pass/warptap/README.md)
+
+To reproduce, build the inventory and pass it the original ICL files in the
+corpus. Inspect each module's `ok`, `stage`, and `error` fields.
+
+```sh
+make build/pattern_netlist_inventory
+build/pattern_netlist_inventory tests/cases/pass/warptap/*.icl
+```
+
+Run a fresh Tessent Shell for each file and its top from the table. Use
+`set_context patterns -ijtag`, `read_icl FILE`, `set_current_design TOP`,
+and `set_system_mode analysis`. Compare the elaboration diagnostics.
+
+Use this separate ICL file for the positive control. Replace `DR[0]` with
+`DR[2]` for the negative control. Then change the register declaration to
+`DR[0:2]` and repeat with both output sources. Run the inventory and the same
+Tessent commands with `OrientationProbe` as the top.
+
+```icl
+Module OrientationProbe {
+    ScanInPort SI;
+    ScanOutPort SO { Source DR[0]; }
+    TCKPort CK;
+    SelectPort SEL;
+    ShiftEnPort SE;
+    CaptureEnPort CE;
+    UpdateEnPort UE;
+    ScanInterface client {
+        Port SI; Port SO; Port CK; Port SEL; Port SE; Port CE; Port UE;
+    }
+    ScanRegister DR[2:0] {
+        ScanInSource SI;
+        CaptureSource DR;
+        ResetValue 3'b000;
+    }
+}
+```
+
 ## Netlist representation and flattening references (2026-10-29)
 
 The following sources were inspected for architecture, not used as ICL semantic
