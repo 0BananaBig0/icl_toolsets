@@ -49,7 +49,7 @@ class SourceDistribution(unittest.TestCase):
             run = self.run_command([str(prefix / 'bin' / name), '--version'], temporary)
             self.assertTrue(run.stdout.startswith(name + ' '))
         self.run_command(
-            [sys.executable, str(extracted / 'tests/src/test_pdl_tools.py'),
+            [sys.executable, str(extracted / 'tests/src/pdl/test_pdl_tools.py'),
              '--formatter', str(prefix / 'bin/pdl-format'),
              '--server', str(prefix / 'bin/pdl-lsp')], temporary)
         generator = str(prefix / 'bin/icl-pattern-generation')

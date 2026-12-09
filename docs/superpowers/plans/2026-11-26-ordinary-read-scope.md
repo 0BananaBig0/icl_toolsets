@@ -29,11 +29,11 @@ lowering boundaries,where requested masks and selected observation frames exist.
 ### Task 1: Lower explicit ordinary read requests without widening history
 
 **Files:** Modify src/pattern/pattern_scheduler.cc (TryNativeScan,Solve,
-SolvePrimaryWrites;reuse AppendReadScope);tests/src/pattern_readback_test.cc
-(independent logical/physical event oracle);tests/src/pattern_scheduler_test.cc
+SolvePrimaryWrites;reuse AppendReadScope);tests/src/pattern/pattern_readback_test.cc
+(independent logical/physical event oracle);tests/src/pattern/pattern_scheduler_test.cc
 (mixed I/O logical target with independent old-output/final-state proof);
-Makefile;docs/pattern-generation.md,
-docs/pattern-model-coverage.md,docs/remaining-work.md. Create
+Makefile;docs/src/pattern/pattern-generation.md,
+docs/src/pattern/pattern-model-coverage.md,docs/src/pattern/remaining-work.md. Create
 tests/src/pattern/test_ordinary_read_scope.py. Maintain any directly affected
 existing assertions after checking their original observable contract,including
 tests/src/pattern/test_merge_observations.py slice/alias spellings and logical

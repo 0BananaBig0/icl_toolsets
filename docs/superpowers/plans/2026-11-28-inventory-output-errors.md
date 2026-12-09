@@ -28,7 +28,7 @@ stay identical; rebuild the normal and sanitizer inventory products only.
 ### Task 1: detect buffered output failure
 
 **Files:** tests/src/pattern/pattern_netlist_inventory.cc;
-tests/tests/src/pattern/test_audit_model_corpus.py; docs/remaining-work.md;
+tests/tests/src/pattern/test_audit_model_corpus.py; docs/src/pattern/remaining-work.md;
 this spec/plan; private tests/.task218-* helpers and ignored evidence directory
 build/inventory-output-errors-20261128.
 **Interfaces:** Existing line-delimited JSON inventory and Python audit consumer;

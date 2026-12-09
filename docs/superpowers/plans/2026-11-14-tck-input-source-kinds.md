@@ -46,7 +46,7 @@ First full integration fails in the native scheduler's corresponding direct
 ClockMux-to-TCK fixture (tck-source-final-full.exit2); sanitizer scheduler likewise
 fails (exit1). Preserve both logs. Apply the same explicit ToTCKPort Source
 extension forwarding to TestStandaloneIdleClockGates, retaining all0/1/X gate
-assertions. This adds tests/src/pattern_scheduler_test.cc to the connected scope
+assertions. This adds tests/src/pattern/pattern_scheduler_test.cc to the connected scope
 and fifth-file Task56 backup. Root focused native and confirmed sanitizers are
 running before confirmed full integration. No product exemption is introduced.
 

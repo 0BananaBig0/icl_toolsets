@@ -25,7 +25,7 @@
 
 ### Task 1: Reduce ordered objective overhead
 
-**Files:** Modify src/pattern/pattern_scheduler.cc::SolvePrimaryWrites, tests/src/pattern/test_automatic_primary_readback.py, tests/src/pattern/benchmark_automatic_primary_readback.py, docs/pattern-generation.md and docs/remaining-work.md.
+**Files:** Modify src/pattern/pattern_scheduler.cc::SolvePrimaryWrites, tests/src/pattern/test_automatic_primary_readback.py, tests/src/pattern/benchmark_automatic_primary_readback.py, docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 **Interfaces:** Keep SolvePrimaryWrites and ScanScheduler APIs unchanged. Reuse benchmark model/commands/hardware_output/replay_observations; optionally admit the static binary to the same measured matrix. No producer/consumer interface change.
 
 - [x] Add a maintained 32-lane/8-bit and 1-lane/1024-bit source/flat/generated test using fresh observation queries, exact hardware and once-only callbacks. Run on the protected Task200 parent. Expected: 32-lane behavioral RED; the fresh baseline separately proves the 1024-bit memory RED.

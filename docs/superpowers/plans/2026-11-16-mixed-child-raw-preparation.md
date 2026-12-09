@@ -29,7 +29,7 @@ Default strict native API remains; all new scripts under tests/ mirror source.
 ### Task 107: Prepare Modeled Child Raw Routes
 
 **Files:** src/pattern/pattern_scheduler.cc/.h;icl_pattern_generation_main.cc;
-maintain tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
+maintain tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
 new tests/src/pattern/benchmark_mixed_child_raw_preparation.py and
 mixed_child_raw_preparation fixture; model/generator guides, strict snapshots.
 

@@ -1,8 +1,8 @@
 # icl-pattern-generation: requirements and proposed design
 
 Historical design, started 2026-10-25. The executable now exists; current support
-and outstanding work are tracked in [the generator guide](../../pattern-generation.md)
-and [model coverage](../../pattern-model-coverage.md).
+and outstanding work are tracked in [the generator guide](../../src/pattern/pattern-generation.md)
+and [model coverage](../../src/pattern/pattern-model-coverage.md).
 This records the requested behavior and separates it from proposed engineering
 choices. After the user's instruction to proceed, the implementation plan records
 the working assumptions for the semantic choices below; they do not reduce the
@@ -424,7 +424,7 @@ fifth executable as available until build/install/regression checks pass.
 - Verilator internals at `63685a23525c7022e17c0b4e5fea6226c42b0306`, available in
   `build/verilator-review/docs/internals.rst`: link, parameter elaboration and
   per-instance scope phases. See the existing
-  [reference review](../../verilator-testing-practices.md).
+  [reference review](../../tests/verilator-testing-practices.md).
 - Local `/home/banana/cpp_workspace/hcstest/verilog-parser/`: inspected
   `verilator-parser/VerilogNetlist.h`, `VerilogNetlist.cpp::flattenHierNet`,
   `V3LinkCells.cpp` and `GenPrimitiveNetlist.h`. Hierarchical/flat representations,

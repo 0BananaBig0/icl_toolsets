@@ -11,8 +11,8 @@ audit table to fresh model-corpus-check results. Preserve dated measurements.
 Approach: local errata backed by actual CLI/corpus facts. Rewriting the guide
 would obscure four corrections; changing runtime policy would exceed these
 findings. This is the executor's choice under the standing question opt-out,
-inline execution and merge/push authorization. Only docs/pattern-generation.md,
-docs/remaining-work.md and this spec/plan change. No producer/test/API/dependency
+inline execution and merge/push authorization. Only docs/src/pattern/pattern-generation.md,
+docs/src/pattern/remaining-work.md and this spec/plan change. No producer/test/API/dependency
 or generated-code changes.
 
 Check the actual raw unknown-load/implicit-fill sequence and unchanged walkthrough;

@@ -44,8 +44,8 @@ and expansion budgets remain unchanged.
 
 ## Task62
 
-Files: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py; current guide/model/plan ledgers.
+Files: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py; current guide/model/plan ledgers.
 Native pattern_address_test is an affected caller; change it only for a concrete
 missing regression. No public interface, grammar, serializer or new graph pass.
 

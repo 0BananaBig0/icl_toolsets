@@ -5,7 +5,7 @@ strengthen coverage evidence, preserve the shared AST/pipeline, and install and
 verify both executables with coc.nvim configuration supplied at completion.
 
 **Design:** Reuse the established scope and normative rulings in
-`docs/icl-conformance-review.md` and the 268-production Honza comparison. No PDL
+`docs/src/icl/icl-conformance-review.md` and the 268-production Honza comparison. No PDL
 grammar is implemented. Syntax/local validation is distinct from parameter
 elaboration and connectivity DRC. User authorized autonomous repository edits.
 

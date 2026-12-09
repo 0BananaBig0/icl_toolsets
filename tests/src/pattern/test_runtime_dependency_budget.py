@@ -43,7 +43,7 @@ def main():
         ["make", "-n", "-B", *make_args, target], cwd=ROOT,
         capture_output=True, text=True, check=True)
     commands = [shlex.split(line) for line in dry_run.stdout.splitlines()
-                if "tests/src/pattern_runtime_test.cc" in line]
+                if "tests/src/pattern/pattern_runtime_test.cc" in line]
     assert len(commands) == 1, dry_run.stdout
     source = (ROOT / "src/pattern/pattern_runtime.cc").read_text()
     initializer = "callback_dependency_budget_ = 4 * 1024 * 1024"
@@ -56,7 +56,7 @@ def main():
         driver.write_text(DRIVER)
         command = commands[0]
         for index, argument in enumerate(command):
-            if argument == "tests/src/pattern_runtime_test.cc":
+            if argument == "tests/src/pattern/pattern_runtime_test.cc":
                 command[index] = str(driver)
             elif argument.endswith("/pattern/pattern_runtime.o"):
                 command[index] = str(runtime)

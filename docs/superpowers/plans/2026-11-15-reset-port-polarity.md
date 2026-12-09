@@ -16,8 +16,8 @@ alias resolver, infer one consistent declared-port polarity from dictating typed
 sources, and reject conflicting typed bits. Data/mux/literal/hole bits do not
 dictate polarity. An entirely untyped port retains the high default.
 
-Reach: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py, current support/coverage ledgers.
+Reach: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py, current support/coverage ledgers.
 No RTL, grammar, scheduler limits, reset values or pattern assertions change.
 
 Architecture: make the existing alias-terminal cache reusable and bit-cycle safe.

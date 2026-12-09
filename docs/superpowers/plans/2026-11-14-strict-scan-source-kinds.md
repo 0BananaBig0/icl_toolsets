@@ -39,8 +39,8 @@ existing families. Check restored internal ScanOut origins and atomic artifacts.
 
 ## Task61
 
-Files: src/pattern/pattern_netlist.cc; existing tests/src/pattern_netlist_test.cc
-and tests/src/test_icl_pattern_generation_main.py; connected behavioral fixtures
+Files: src/pattern/pattern_netlist.cc; existing tests/src/pattern/pattern_netlist_test.cc
+and tests/src/pattern/test_icl_pattern_generation_main.py; connected behavioral fixtures
 only if affected; guide/model/plan ledgers. Elaborate/SerializeIcl interfaces and
 flat metadata stay unchanged. Reuse current per-bit cached classification and
 existing4096-alias/65536-bit scale measurements; no new performance machinery.

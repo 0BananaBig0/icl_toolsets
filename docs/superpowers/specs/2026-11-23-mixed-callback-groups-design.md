@@ -133,7 +133,7 @@ Operation/Runtime/Readback interfaces unless a concrete test proves a required
 caller fix. Existing callback/native/readback/source-rewrite helpers win over
 new abstractions. Expected caller surface: Generate, ModelReadback and source
 action/reset rewriting, all verified; do not split large files or add a second
-framework. Native tests remain in existing tests/src/pattern_runtime_test.cc.
+framework. Native tests remain in existing tests/src/pattern/pattern_runtime_test.cc.
 Create focused tests/src/pattern/test_mixed_callback_groups.py and
 tests/src/pattern/benchmark_mixed_callback_groups.py; register both generator
 variants via the existing Make test macro. Update README/current guide/model

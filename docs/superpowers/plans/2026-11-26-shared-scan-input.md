@@ -30,7 +30,7 @@ their symbolic input streams. Reuse concrete capture/shift/update and histories.
 ### Task 1: Coupled fixed lanes
 
 **Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/test_shared_scan_inputs.py;
-tests/src/pattern_scheduler_test.cc; Makefile; docs/remaining-work.md; docs/pattern-generation.md.
+tests/src/pattern/pattern_scheduler_test.cc; Makefile; docs/src/pattern/remaining-work.md; docs/src/pattern/pattern-generation.md.
 
 **Interfaces:** Existing inferred root discovery, Frame.loads and ScanStep lanes;
 no public API changes. Produce equal physical input streams and unchanged actual

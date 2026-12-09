@@ -97,7 +97,7 @@ Stage local source copies with the three relative tree names shown above, then:
 ```sh
 make corpuscheck BISON=/usr/bin/bison
 python3 tests/import_eda_corpus.py --input build/eda-import/raw/data/workspaces/lianghuaxiao --output build/eda-import/new-corpus
-python3 tests/src/test_icl_conformance.py --binary build/icl-format --block eda-corpus
+python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format --block eda-corpus
 make check-dynamic BISON=/usr/bin/bison
 ```
 

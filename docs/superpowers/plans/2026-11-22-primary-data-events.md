@@ -20,7 +20,7 @@ ownership and atomic publication. No dependencies, RTL or fabricated observation
 - Generated replay must retain physical event and abstract data fill intent.
 
 ### Task 1: Shared activation and focused proof
-Files: src/pattern/pattern_scheduler.cc; tests/src/pattern_scheduler_test.cc;
+Files: src/pattern/pattern_scheduler.cc; tests/src/pattern/pattern_scheduler_test.cc;
 tests/src/pattern/test_primary_data_events.py; Makefile.
 - [x] Add native concrete-event oracle and CLI valid/invalid replay regressions.
 - [x] Observe parent RED on the retained constant-source request.

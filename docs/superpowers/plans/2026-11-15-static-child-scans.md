@@ -30,9 +30,9 @@ qualification before commit, fast-forward integration and task branch deletion.
 ### Task97: Static child-interface payload insertion
 
 **Files:** Modify src/pattern/pattern_scheduler.{h,cc} and src/pattern/icl_pattern_generation_main.cc.
-Maintain tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py.
+Maintain tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py.
 Create tests/cases/ours/pattern_generation/static_child_scans/{model.icl,source.pdl,cases.json,README.md}.
-Update docs/pattern-generation.md and docs/pattern-model-coverage.md after evidence.
+Update docs/src/pattern/pattern-generation.md and docs/src/pattern/pattern-model-coverage.md after evidence.
 
 **Interfaces:** NormalizeScan validates logical target/width/data. Existing ApplyScan
 continues to work; new ApplyScans(vector<Operation>) returns one normalized root operation.

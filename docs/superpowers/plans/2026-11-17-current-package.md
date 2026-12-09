@@ -24,7 +24,7 @@ Keep current strict coverage failed and broad model/vendor limits explicit. No p
 
 ### Task 127: Refresh archive and installed products
 
-**Files:** docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan;
+**Files:** docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan;
 docs/superpowers/specs/2026-11-17-current-package-design.md.
 **Interfaces:** Make dist/install/uninstall, SourceDistribution.check_installed_tools,
 LSP runner and Task126 immutable evidence/product/runtime manifests.

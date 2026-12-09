@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / 'vim-icl-pdl-modern'
-SCRIPT = Path(__file__).with_name('test_syntax.vim')
+SCRIPT = Path(__file__).with_name('syntax') / 'test_syntax.vim'
 
 
 class Plugin(unittest.TestCase):

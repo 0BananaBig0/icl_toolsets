@@ -17,7 +17,7 @@
 
 ### Task 1: qualify the recorded test contracts
 
-**Files:** tests/src/pattern_readback_test.cc, tests/src/pattern/pattern_opaque_test.cc, tests/src/pattern/test_fixed_scan_fanout.py; docs/remaining-work.md and this task's spec/plan.
+**Files:** tests/src/pattern/pattern_readback_test.cc, tests/src/pattern/pattern_opaque_test.cc, tests/src/pattern/test_fixed_scan_fanout.py; docs/src/pattern/remaining-work.md and this task's spec/plan.
 **Interfaces:** Keep all APIs and test helpers. Readback clear must share state with preview; private payloads preserve byte order; first-group writes retain every requested target/value. Current shared-input guards remain unchanged.
 
 - [x] Record all four finding identities and verify current source/history. Run protected current native controls and controlled old-oracle fault cases before maintained edits.

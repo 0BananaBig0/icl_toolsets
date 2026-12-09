@@ -78,10 +78,10 @@ new runtime dependencies, or generated tracked artifacts.
 - `make static BISON=/usr/bin/bison -j4` passed. Static runs passed 2 filesystem
   safety methods (including file replacement), 12 CLI I/O tests, 46 PDL tests,
   6 ICL protocol tests and 44 ICL LSP tests. Static Tcl/glibc NSS linker warnings
-  remain as documented in docs/pdl-tools.md; target-host portability is untested.
+  remain as documented in docs/src/pdl/pdl-tools.md; target-host portability is untested.
 - Final optimized 32k-variable request: 11.1 ms dynamic, 9.75 ms static.
   Final dynamic benchmark medians: 1.209 / 1.778 / 3.147 ms at 2k/4k/8k.
-  Earlier before/after measurements and scope are recorded in docs/pdl-tools.md.
+  Earlier before/after measurements and scope are recorded in docs/src/pdl/pdl-tools.md.
 - Local evidence is under ignored build/review-*.log and
   build/review-reference-benchmark.json; no generated outputs are staged.
 - `make coverage BISON=/usr/bin/bison -j4` completed all functional tests and

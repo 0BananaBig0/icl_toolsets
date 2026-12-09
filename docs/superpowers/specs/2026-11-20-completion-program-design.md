@@ -6,7 +6,7 @@ their branches.
 
 Complete the requested capabilities through the existing C++17 shared
 elaborator, state/event models, Tcl runtime, scheduler, serializer and vendor
-harness. Keep a current item-to-evidence tracker in docs/remaining-work.md.
+harness. Keep a current item-to-evidence tracker in docs/src/pattern/remaining-work.md.
 Plan each implementation increment against its affected source and normative
 IEEE1687-2014/Tessent evidence before writing production code.
 

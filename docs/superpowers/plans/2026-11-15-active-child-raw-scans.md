@@ -29,7 +29,7 @@ proof work per dynamic state generation. New tests under tests/ with mirrored pa
 ### Task101: Accessible Child Raw Retargeting
 
 **Files:** src/pattern/pattern_scheduler.cc/.h; maintain
- tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
+ tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
  reuse gated_sib_raw fixture, add a uniquely named focused fixture if needed;
  update generator/model guides after verified evidence.
 

@@ -28,7 +28,7 @@ Strict100%lines/90%rawbranches remains required and unmet.
 
 ### Task 122: Record oscillator omission evidence
 
-**Files:** docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan
+**Files:** docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan
 and its spec only. Evidence build/oscillator-omission-probe-cee5dcf/.
 
 **Interfaces:** Existing vendor run.tcl/model.icl copied unchanged; current

@@ -58,7 +58,7 @@ class BuildGraph(unittest.TestCase):
                                  timeout=30)
             self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
             self.assertEqual(log.read_text().splitlines(),
-                             ['tests/src/test_icl_pattern_generation_main.py build/icl-pattern-generation'])
+                             ['tests/src/pattern/test_icl_pattern_generation_main.py build/icl-pattern-generation'])
 
     def test_coverage_test_links_exclude_header_prerequisites(self):
         header = 'src/utility/text_position.h'
@@ -71,7 +71,7 @@ class BuildGraph(unittest.TestCase):
                                      capture_output=True, text=True, check=True)
                 link = next(shlex.split(line) for line in run.stdout.splitlines()
                             if f' -o {target}' in line)
-                self.assertIn(f'tests/src/{name}.cc', link)
+                self.assertIn(f'tests/src/pattern/{name}.cc', link)
                 self.assertNotIn(header, link)
                 self.assertTrue(any(word.endswith('.o') for word in link))
 
@@ -99,7 +99,7 @@ class BuildGraph(unittest.TestCase):
                                  'tests/fuzz.py', 'tests/grammar_coverage.py',
                                  'tests/vim-icl-pdl-modern/test_plugin.py',
                                  'build/pattern_flatten_test', 'build/pattern_scheduler_test',
-                                 'tests/src/test_icl_pattern_generation_main.py'):
+                                 'tests/src/pattern/test_icl_pattern_generation_main.py'):
                     self.assertIn(required, run.stdout)
                 if target == 'check-dynamic':
                     self.assertNotIn(' -static ', run.stdout)

@@ -25,7 +25,7 @@ vendor certificate, strict coverage waiver or push.
 
 ### Task 124: Refresh current packaging and platform evidence
 
-**Files:** docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan;
+**Files:** docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan;
 docs/superpowers/specs/2026-11-17-platform-cached-refresh-design.md.
 **Interfaces:** make dist/install-dynamic/install-static/uninstall;
 SourceDistribution.check_installed_tools(prefix,extracted,temporary);

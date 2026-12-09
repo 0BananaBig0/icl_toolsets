@@ -37,7 +37,7 @@ thread a private serial decision through both GenerateMerged call sites.
 ### Task 1: Implement and qualify consistent modeled merge histories
 
 **Files:** Modify src/pattern/pattern_readback.cc and its header contract comment;
-src/pattern/icl_pattern_generation_main.cc; tests/src/pattern_readback_test.cc;
+src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/pattern_readback_test.cc;
 Makefile; maintained expectations in tests/src/pattern/test_merged_callbacks.py
 and tests/src/pattern/test_raw_merge_calls.py, plus the necessary empty-merge
 expectations in test_modeled_readback.py and test_modeled_data_readback.py. Create

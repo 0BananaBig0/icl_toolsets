@@ -26,7 +26,7 @@ retain the four-argument model owner unchanged.
 ### Task 1: Restore the original factory overload
 
 **Files:** src/pattern/pattern_readback.h, src/pattern/pattern_readback.cc,
-tests/src/pattern_readback_test.cc; this plan/spec and docs/remaining-work.md.
+tests/src/pattern/pattern_readback_test.cc; this plan/spec and docs/src/pattern/remaining-work.md.
 **Interfaces:** Runtime::Readback (*)(const Netlist&,bool,Runtime::StatusReadback*)
 forwards to the existing four-argument factory with nullptr history output.
 

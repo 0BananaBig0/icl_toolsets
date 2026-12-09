@@ -65,7 +65,7 @@ markers and consume ordinary operations; Task161's queue/native proof stays shar
 
 ### Task 1: Compact runtime ordinary projections and callback preflight
 **Files:** Modify src/pattern/pattern_runtime.cc,
-tests/src/pattern_runtime_test.cc, Makefile.
+tests/src/pattern/pattern_runtime_test.cc, Makefile.
 Create tests/src/pattern/test_mixed_callback_aliases.py.
 Maintain old tests only if a named boundary expectation becomes obsolete,
 preserving negative mode/conflict coverage and truthful method names.
@@ -118,8 +118,8 @@ hardware queues and readback/source-action callers unchanged.
 ### Task 2: Full replay, measured scale, review and integration
 **Files:** Extend tests/src/pattern/test_mixed_callback_aliases.py.
 Create tests/src/pattern/benchmark_mixed_callback_aliases.py.
-Modify README.md, docs/pattern-generation.md, docs/pattern-model-coverage.md,
-docs/remaining-work.md. Only concrete shared caller failures justify changes
+Modify README.md, docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md,
+docs/src/pattern/remaining-work.md. Only concrete shared caller failures justify changes
 in existing main/readback/merge/source-action code and relevant native tests.
 The measured SAN64 allocation regression also requires the spec's conservative
 PrimaryStateCandidates alias-reachability refinement in pattern_scheduler.cc

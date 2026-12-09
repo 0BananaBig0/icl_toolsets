@@ -32,8 +32,8 @@ Preserve previous full/coverage/vendor/package evidence. No push.
 ### Task 126: Preserve ownership around direct root raw effects
 
 **Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/test_modeled_root_scan.py;
-tests/src/pattern_scheduler_test.cc; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan and its spec.
+tests/src/pattern/pattern_scheduler_test.cc; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan and its spec.
 **Interfaces:** private Impl::ApplyScans/ReplayScan only; existing
 ResourceReservations::Values/AssignedScans and native TestRawScanReservations.
 

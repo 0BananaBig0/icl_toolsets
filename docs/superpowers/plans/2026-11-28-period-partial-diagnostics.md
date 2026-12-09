@@ -11,7 +11,7 @@
 
 - Parent master 5d8a92ad99341f166f02ce9c4c1509a26f0e6646; branch codex/period-partial-diagnostics in .worktrees/bsdl-defaults.
 - Preserve 117 stashes, sibling ledgers, foreign worktrees and excluded item1. Inherit 31 findings, candidate remainder 30.
-- Change only src/pdl/pdl_document.cc, tests/src/test_pdl_tools.py and this task's documentation. No public signature, dependency or clock event changes.
+- Change only src/pdl/pdl_document.cc, tests/src/pdl/test_pdl_tools.py and this task's documentation. No public signature, dependency or clock event changes.
 - Keep fully dynamic procedure operands deferred, literal semantics unchanged and default sanitizer leak detection enabled.
 
 ## Review focus
@@ -22,7 +22,7 @@ must retain validation; LSP correction must clear stale errors. Task1 covers all
 
 ### Task 1: diagnose known operands independently
 
-**Files:** src/pdl/pdl_document.cc, tests/src/test_pdl_tools.py; docs/remaining-work.md and this spec/plan.
+**Files:** src/pdl/pdl_document.cc, tests/src/pdl/test_pdl_tools.py; docs/src/pattern/remaining-work.md and this spec/plan.
 **Interfaces:** Document command validation consumes NormalizeClockPeriod(value, optional unit); preserve its signature and the runtime caller in pattern_clock.cc.
 
 - [x] Add shared mixed-operand cases and formatter/LSP methods at both levels, including invalid units/zero/negative/suffixed values and valid one/both-dynamic controls. Run against protected parent products: new methods must fail on missing diagnostics, not tooling errors.

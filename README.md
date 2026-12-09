@@ -84,7 +84,7 @@ make install-static TCL_STATIC_LIB=/path/to/libtcl9.0.a
 
 Both install variants use the normal five command names. Installing a different
 variant into the same prefix replaces the previous installation. `make install`
-selects the dynamic variant. See the [PDL build guide](docs/pdl-tools.md) for Tcl
+selects the dynamic variant. See the [PDL build guide](docs/src/pdl/pdl-tools.md) for Tcl
 build instructions and static Tcl/glibc portability limits; verify binaries on
 the intended target host.
 
@@ -185,7 +185,7 @@ object, alongside any other servers such as `verilog`:
 
 Each entry supplies both language services and formatting. A separate formatter
 plugin is unnecessary. The same configuration is provided in
-[docs/editor/coc-lsp.json](docs/editor/coc-lsp.json).
+[docs/vim-icl-pdl-modern/doc/coc-lsp.json](docs/vim-icl-pdl-modern/doc/coc-lsp.json).
 
 The highlighting plugin supplies filetype detection. Without it, add this to
 vimrc or your Neovim Vimscript configuration:
@@ -231,7 +231,7 @@ augroup icl_pdl_format_on_save
 augroup END
 ```
 
-An optional [coc-diagnostic CLI adapter](docs/editor/coc-cli.json) invokes
+An optional [coc-diagnostic CLI adapter](docs/vim-icl-pdl-modern/doc/coc-cli.json) invokes
 `icl-format` with explicit indentation. It has not been tested end to end.
 
 ### Language services
@@ -299,14 +299,14 @@ from Tessent and Synopsys files. They do not replace vendor design checks.
 - PDL editor analysis does not execute Tcl or resolve runtime-generated names
   and scripts. Escaped `switch` list bodies and scripts assembled from multiple
   `namespace eval` arguments have limited static analysis. NUL input and nesting
-  above 128 levels are rejected. See [PDL syntax limits](docs/pdl-syntax-oracles.md).
+  above 128 levels are rejected. See [PDL syntax limits](docs/tests/src/pdl/pdl-syntax-oracles.md).
 - Symbol rename, range formatting, inferred HDL implementation targets, and
   assignment-column alignment are not provided.
 
 Regression covers standard examples, vendor/public fixtures, malformed input,
 CLI/LSP consistency, and Vim/Neovim integration. Formatter tests compare reviewed
 expected output and check that formatting it again makes no changes. See
-[formatter self-tests](docs/formatter-self-tests.md).
+[formatter self-tests](docs/tests/golden/formatter-self-tests.md).
 
 Tessent-qualified regression standards are also available:
 
@@ -328,12 +328,12 @@ cover scalar/vector operations, reserved SIBs, same-update SIB closure/reopening
 and transitive local-reset release, alongside the seven legacy standards
 (including six formatter cases with testbench evidence).
 This comparison does not run RTL simulation.
-See [qualification, limitations and refresh commands](docs/tessent-goldens.md).
+See [qualification, limitations and refresh commands](docs/tests/tessent-goldens.md).
 
 Passing regression does not establish complete language conformance. The strict
 handwritten-code coverage target remains unmet. ICL and PDL have been tested in
 live Vim/coc.nvim sessions. See the
-[PDL editor check](docs/pdl-tools.md#live-pdl-editor-check) and the
+[PDL editor check](docs/src/pdl/pdl-tools.md#live-pdl-editor-check) and the
 [verification and requirements index](docs/README.md).
 
 ## Generate PDL patterns
@@ -348,7 +348,7 @@ before TAP transactions.
 
 Contiguous vector-port functions can share a base name while preserving their
 individual types, attributes and enums. Whole/sliced references and child bindings
-replay through associated flat models. See [typed port functions and bounds](docs/pattern-generation.md#task142-typed-vector-port-functions).
+replay through associated flat models. See [typed port functions and bounds](docs/src/pattern/pattern-generation.md#task142-typed-vector-port-functions).
 
 Flat TAP output includes instruction-register writes, capture comparisons and
 their `iApply` boundaries. Explicit `tap.INSTRUCTION` reads/writes can be replayed
@@ -362,7 +362,7 @@ paths for reuse. Each scan still passes concrete replay; explicit user writes,
 including partial writes, retain their requested values. Protected resource bits
 remain fixed unless that apply explicitly requests a new value. Cases the heuristic
 cannot plan use the existing bounded solver. It does not guarantee globally
-shortest patterns. See [scheduling behavior and limits](docs/pattern-generation.md#dependency-guided-scheduling).
+shortest patterns. See [scheduling behavior and limits](docs/src/pattern/pattern-generation.md#dependency-guided-scheduling).
 
 `iMerge` blocks are flattened into the same output stream. Compatible calls
 containing reads/writes of disjoint ScanRegisters or DataRegisters and writes to unconnected
@@ -380,8 +380,10 @@ An explicit `iReset` or `iReset -sync` clears existing resource ownership after
 the hardware reset and discards queued reads/writes without applying them;
 use a new `iTake` to reserve resources again. Malformed queued targets and values
 still fail validation. Calls containing
-reservations remain serialized. Other serial-control/clock-port reservations and
-cross-pattern-set lifecycles remain unsupported; see [resource limits](docs/pattern-generation.md#resource-reservations).
+reservations remain serialized. Named pattern sets can carry outstanding
+reservations with `--no_initial_ireset`. See the [pattern-set and setup/end
+procedure examples](docs/src/pattern/pattern-generation.md#named-pattern-sets-and-scan-setupend-procedures)
+and [resource limits](docs/src/pattern/pattern-generation.md#resource-reservations).
 
 For an ordinary scan network:
 
@@ -415,7 +417,7 @@ aliases, end-state defaults and `--local_reset` remain unsupported.
 The generator also accepts Tessent's hierarchical TAP exports on a chip or
 board. Supply the BSDL entity for each BSDL-derived export. DFT-inserted
 chip and CPU TAP controllers carry their IR and BYPASS descriptions in ICL. The
-[worked two-chip example](docs/pattern-generation.md#tessent-generated-tap-controllers)
+[worked two-chip example](docs/src/pattern/pattern-generation.md#tessent-generated-tap-controllers)
 replays a Tessent procedure on two separate TCK pins.
 
 The PDL must contain `iReset` before the first TAP transaction. `iReset -sync`
@@ -430,13 +432,13 @@ whole-group constraint; unrelated accesses can use separate operations. Alias `i
 a default for supported ScanRegister, DataRegister or primary-input bits. Explicit writes
 override it for one apply; the next apply or end of the input sequence restores
 the default. A SIB can close in the update that writes its selected TDR. See the
-[runnable alias example](docs/pattern-generation.md#alias-access-group-example)
+[runnable alias example](docs/src/pattern/pattern-generation.md#alias-access-group-example)
 for generation and replay commands.
 
 `iRead` and `iWrite` accept numeric values or names from the target's `RefEnum`.
 An alias uses its own `RefEnum`; generated PDL spells the resolved values as
 binary numbers, including X masks.
-See the [command support table](docs/pattern-generation.md#command-support)
+See the [command support table](docs/src/pattern/pattern-generation.md#command-support)
 before choosing a PDL sequence; parsing a command does not imply that the
 experimental generator can execute it.
 
@@ -449,7 +451,7 @@ DataRegister writes, cascades, and reads routed to DataOutPorts through forwardi
 DataMuxes and OneHotDataGroups. Shared address buses use separate applies as needed.
 Read comparisons do not set register contents. Reads preserve the storage they
 observe, including while resolving output enables. Generated PDL and flattened
-ICL are checked by replay; see the [DataRegister example and limits](docs/pattern-generation.md#dataregister-access).
+ICL are checked by replay; see the [DataRegister example and limits](docs/src/pattern/pattern-generation.md#dataregister-access).
 The serial and single-TAP backends also support scan-driven selectable/addressed
 DataRegister writes and reads captured through ScanRegisters. Capture uses the
 value before the same scan's Update; a read and write can share that scan.
@@ -466,14 +468,14 @@ local-reset releases retain their bit and procedure identities.
 --model_readback observes actual ordinary endpoints; abstract callback storage
 stays unknown. Invoked read-callback histories, automatic downstream callbacks
 and physical callback output remain open.
-See [mixed alias bits](docs/pattern-generation.md#mixed-ordinary-and-callback-alias-bits).
-See [mixed caller groups](docs/pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
+See [mixed alias bits](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-alias-bits).
+See [mixed caller groups](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
 See
-[write-callback observations](docs/pattern-generation.md#actual-endpoint-observations-in-write-callbacks).
-See the [callback example and limits](docs/pattern-generation.md#task153-explicit-dataregister-callback-execution).
+[write-callback observations](docs/src/pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks).
+See the [callback example and limits](docs/src/pattern/pattern-generation.md#task153-explicit-dataregister-callback-execution).
 For callback-heavy models with unused storage, the measured1,024-target
 primary-scheduling case improves from26.21s to2.61s with matching output;
-see the [workload and limits](docs/pattern-generation.md#task154-primary-solver-state-in-callback-heavy-models).
+see the [workload and limits](docs/src/pattern/pattern-generation.md#task154-primary-solver-state-in-callback-heavy-models).
 
 Scalar `OneHotScanGroup` returns also work on standalone and single-TAP scan
 networks, including nested groups and inverted returns. Scheduling requires one
@@ -514,15 +516,15 @@ Reads after a TCK wait reflect the replayed idle clock edges for modeled standal
 networks with an explicit root client, including fixed named chains, and for
 reset, bound TAPs.
 Other clock-driven histories and broader raw topologies remain open.
-See the [runnable readback examples](docs/pattern-generation.md#task152-raw-interface-and-chain-readback).
+See the [runnable readback examples](docs/src/pattern/pattern-generation.md#task152-raw-interface-and-chain-readback).
 
 One declared-width opaque scalar child can be traversed between modeled parent
 ScanRegisters, including pure scalar wrappers. Stable/default input supports
 implicit preparation; actual opaque returns remain unknown. Dynamic/multiple/
 parallel opaque children, raw merges, clock operations and physical PDL remain
-unsupported. See the [opaque-child example](docs/pattern-generation.md#one-fixed-width-opaque-child-on-a-scalar-scan-route).
+unsupported. See the [opaque-child example](docs/src/pattern/pattern-generation.md#one-fixed-width-opaque-child-on-a-scalar-scan-route).
 
-The generator's [verification record](docs/pattern-generation.md#current-verification)
+The generator's [verification record](docs/src/pattern/pattern-generation.md#current-verification)
 lists regression and replay checks, along with the strict coverage gate that
 remains unmet.
 
@@ -537,7 +539,7 @@ networks. A wait does not invoke register callbacks. Logical PDL also accepts
 initialized TAPs sharing one TCK in Run-Test/Idle when both clock edges
 preserve the complete scan state. Counted standalone TCK waits can advance independently
 gated registers on opposite phases of the same root clock. See the
-[clock and time limits](docs/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
+[clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
 
 | Option | Behavior |
 |---|---|
@@ -548,7 +550,7 @@ gated registers on opposite phases of the same root clock. See the
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
 | `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent TAP on an independent board, including BSDL-exported and inserted controllers. Raw scans take a full-width binary load on a named TAP interface. Use the same option for generated-output replay. |
-| `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw TAP scans on independent TAP paths. See [TAP STIL export](docs/pattern-generation.md#exporting-tap-vectors-as-stil). |
+| `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw TAP scans on independent TAP paths. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
 | `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--stil_clock_timing TCK PERIOD RISE FALL STROBE` | Override the timeplate for a named root TCK pin. Repeat for additional pins. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
@@ -562,6 +564,10 @@ read order and use the same path spellings for the selection.
 icl-pattern-generation --icl aaa.icl yyy.icl zzz.icl xxx.icl cccc.icl \
   --skip xxx.icl yyy.icl zzz.icl --pdl test.pdl
 ```
+
+For a single bound TAP, `iRunLoop 3 -tck` adds three idle pulses to
+the STIL output at the selected TCK period. See the
+[STIL guide](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil).
 
 Repeated caller sites can use recorded invocation order when identical arguments
 need different releases; procedure text remains unchanged.
@@ -579,68 +585,68 @@ invocations, including supported cases with identical evaluated arguments.
 Arguments are evaluated once, and caller scope and procedure bytes are preserved.
 Repairs that require procedure-body edits or unsafe queue changes retain
 diagnostics. See
-[local-reset behavior and limits](docs/pattern-generation.md#local-reset-output).
+[local-reset behavior and limits](docs/src/pattern/pattern-generation.md#local-reset-output).
 
 Mixed DataRegister access can alternate primary-input and scan frames, including
 single-TAP networks and primary-output reads. The shared scheduler preserves
 pending observations and reservations, verifies concrete state transitions, and
 retains required scan-controller updates. Forwarded, inverted and computed data-port
 writes use the same scheduler, including mux/logic/one-hot sources and supported
-`AccessTogether` groups; see [data-port writes](docs/pattern-generation.md#computed-data-port-writes-2026-10-29). Two mixed-I/O cases have forward
-Tessent fixed-point certificates; see [support and limits](docs/pattern-generation.md#mixed-parallel-and-serial-frames-2026-10-29).
+`AccessTogether` groups; see [data-port writes](docs/src/pattern/pattern-generation.md#computed-data-port-writes-2026-10-29). Two mixed-I/O cases have forward
+Tessent fixed-point certificates; see [support and limits](docs/src/pattern/pattern-generation.md#mixed-parallel-and-serial-frames-2026-10-29).
 
 Independent register accesses and direct primary-input writes, including slices,
 aliases and X masks, inside an
 `iMerge` can share apply groups, including multi-apply procedures. Each procedure's
 apply order is preserved; conflicts and stateful commands retain serial handling.
-See [merge behavior](docs/pattern-generation.md#merge-scheduling).
+See [merge behavior](docs/src/pattern/pattern-generation.md#merge-scheduling).
 
 Three further TAP cases covering computed-port writes, child-enable ownership,
 and merged observations are certified in both directions with Tessent 2026.2.
 The offline suite contains 77 directional certificates across 52 cases
 (39 forward, 38 reverse), plus seven legacy certificates; see
-[qualification scope](docs/tessent-goldens.md#port-control-and-merge-qualification-2026-10-30).
+[qualification scope](docs/tests/tessent-goldens.md#port-control-and-merge-qualification-2026-10-30).
 
 This is an experimental retargeter. Common-phase multiple TAPs, qualified
 relative system-clock waits and bounded feedback reset handling are supported.
 Independent TAP phases/shared serial storage, general gated or serial-derived
 events, overlapping scan-return lanes, broader resource assignment/lifecycle,
 stateful absolute time, and comprehensive vendor round-trip qualification
-remain unfinished. See the [current completion tracker](docs/remaining-work.md).
+remain unfinished. See the [current completion tracker](docs/src/pattern/remaining-work.md).
 Single-TAP shadow registers with phase-qualified capture, shift and
 update controls now use event scheduling and full concrete replay, including
 bypassed storage. Four slice-reservation probes have fresh Tessent 2026.2
-certificates in both directions. See [shadow-register support and bounds](docs/pattern-generation.md#hidden-serial-storage-events-2026-10-29).
+certificates in both directions. See [shadow-register support and bounds](docs/src/pattern/pattern-generation.md#hidden-serial-storage-events-2026-10-29).
 Earlier Tessent 2026.2 runs qualify the three reservation probes and
 the SIB-close/reopen probe in both directions, and the transitive-reset probe
 in the forward direction. The latter feeds our flat output to Tessent; Tessent
 does not automatically release the local resets in the original source PDL.
 These certified cases run offline in ordinary regression; see
-[evidence and remaining limits](docs/tessent-goldens.md#tap-and-reset-qualification-2026-10-28).
+[evidence and remaining limits](docs/tests/tessent-goldens.md#tap-and-reset-qualification-2026-10-28).
 Unsupported cases report errors. Search limits are reported as limits, not proof
 that a target is unreachable. Generated PDL describes register operations, not
 ATE pin-vector files. Input files are protected from output-path aliasing.
 
-Start with the [complete input example](docs/pattern-generation.md#complete-serial-example).
+Start with the [complete input example](docs/src/pattern/pattern-generation.md#complete-serial-example).
 For BSDL-backed access and idle cycles, use the
-[runnable TAP example](docs/pattern-generation.md#single-tap-idle-example).
-See the [generator guide](docs/pattern-generation.md) for commands, limits,
+[runnable TAP example](docs/src/pattern/pattern-generation.md#single-tap-idle-example).
+See the [generator guide](docs/src/pattern/pattern-generation.md) for commands, limits,
 round-trip checks and validation evidence. The four editor tools remain
 independent of PDL execution and pattern generation.
 
 Fixed disjoint modeled root parallel raw chains now retain actual per-chain
 readback under one common capture/shift/update group. See the
-[parallel raw example and limits](docs/pattern-generation.md#task155-modeled-parallel-raw-scans).
+[parallel raw example and limits](docs/src/pattern/pattern-generation.md#task155-modeled-parallel-raw-scans).
 
 Use make model-corpus-check to audit per-file default models against an explicit
 canonical/unsupported registry, with current source and tool evidence. See the
-[model audit commands and limits](docs/pattern-generation.md#task156-default-model-and-source-round-trip-audit).
+[model audit commands and limits](docs/src/pattern/pattern-generation.md#task156-default-model-and-source-round-trip-audit).
 
 ## Documentation and license
 
 The [documentation index](docs/README.md) links user guides, architecture,
 requirements, compatibility decisions, and verification records. The
-[developer guide](docs/development.md) covers tests and the optional local
+[developer guide](docs/src/development.md) covers tests and the optional local
 `.worktrees/` layout; no worktree directory is required to use the tools.
 
 The project uses the [MIT License](LICENSE). Third-party components and fixtures
@@ -649,10 +655,10 @@ retain their notices; see [third-party notices](docs/third-party-notices.md) and
 
 Transparent downstream WriteCallBack prerequisites are supported for
 Source/Alias/selectable WriteDataSource paths. See the complete
-[model and replay commands](docs/pattern-generation.md#transparent-downstream-write-callbacks)
-and [remaining inventory](docs/remaining-work.md) for current boundaries.
+[model and replay commands](docs/src/pattern/pattern-generation.md#transparent-downstream-write-callbacks)
+and [remaining inventory](docs/src/pattern/remaining-work.md) for current boundaries.
 
 
 Callback-containing iCall procedures can execute within iMerge using complete
-serial fallback. See [the complete model and replay example](docs/pattern-generation.md#callbacks-within-merge-calls).
+serial fallback. See [the complete model and replay example](docs/src/pattern/pattern-generation.md#callbacks-within-merge-calls).
 Task164 passes full qualification; broader inventory remains open.

@@ -47,7 +47,7 @@ apostrophe, §6.3.5 defines `size` and `UNSIZED_HEX_NUM` separately, and §6.3.8
 describes three tokens. However, §6.3.8(a) also says the size is “immediately
 followed” by the apostrophe. This is an acknowledged wording ambiguity, not a
 new portability guarantee. The previous ruling is recorded in
-[`docs/icl-conformance-review.md`](../../../../docs/icl-conformance-review.md).
+[`docs/src/icl/icl-conformance-review.md`](../../../../docs/src/icl/icl-conformance-review.md).
 An apostrophe and its base letter remain indivisible in both interpretations.
 
 ## Parameter-width diagnostic regression
@@ -66,9 +66,9 @@ require elaboration; see [the width fixtures](../parameter_widths/README.md).
 From the repository root:
 
 ```sh
-python3 tests/src/test_icl_conformance.py --binary build/icl-format --block enum
-python3 tests/src/test_icl_conformance.py --binary build/icl-format
-python3 tests/src/test_icl_diagnostics.py --binary build/icl-lsp -v
+python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format --block enum
+python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format
+python3 tests/src/icl/test_icl_diagnostics.py --binary build/icl-lsp -v
 make check-dynamic BISON=/usr/bin/bison -j4
 ```
 

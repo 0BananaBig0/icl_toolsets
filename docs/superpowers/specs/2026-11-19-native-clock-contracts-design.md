@@ -3,7 +3,7 @@ Parent master869f31d; Task133. User standing instruction delegates routine
 choices, execution, commit/push and prompt merge/delete. Extend existing tests
 for reachable gaps in the unchanged strict coverage acceptance work.
 
-Add one native TestClockApiContracts in tests/src/pattern_scheduler_test.cc.
+Add one native TestClockApiContracts in tests/src/pattern/pattern_scheduler_test.cc.
 Use a valid elaborated model with two root clocks, divided output and a child
 clock mux whose inactive input leads back to that output. Before each malformed
 Override, Check(out) and save first-root/divide2 timing. Empty/even arguments,

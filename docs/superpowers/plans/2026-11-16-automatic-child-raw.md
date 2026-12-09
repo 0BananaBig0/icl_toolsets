@@ -32,8 +32,8 @@ metadata deferral, source order and reset cancellation contracts.
 ### Task 113: Automatic modeled-child route preparation
 
 **Files:** Modify src/pattern/pattern_scheduler.{h,cc},
-src/pattern/icl_pattern_generation_main.cc, tests/src/pattern_scheduler_test.cc,
-Makefile, docs/pattern-generation.md and docs/pattern-model-coverage.md. Create
+src/pattern/icl_pattern_generation_main.cc, tests/src/pattern/pattern_scheduler_test.cc,
+Makefile, docs/src/pattern/pattern-generation.md and docs/src/pattern/pattern-model-coverage.md. Create
 tests/src/pattern/test_automatic_child_raw.py and
 benchmark_automatic_child_raw.py. Reuse qualified child ICL; unique source PDL
 and case metadata under tests/cases/ours/pattern_generation/automatic_child_raw/.

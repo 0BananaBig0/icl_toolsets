@@ -4,8 +4,8 @@ For the current acceptance requirements, see [Project requirements](../requireme
 Paths and results in this archive describe the implementation at the time of each entry.
 
 Historical implementation record. Current conformance, language services and
-verification results are recorded in [the block review](../icl-conformance-review.md)
-and [the verification report](../icl-verification.md); those supersede conflicting
+verification results are recorded in [the block review](../src/icl/icl-conformance-review.md)
+and [the verification report](../tests/src/icl/icl-verification.md); those supersede conflicting
 limitations and coverage claims below.
 
 What was asked for, what was delivered, and — where something could not be

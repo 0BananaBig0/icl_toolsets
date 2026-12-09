@@ -24,8 +24,8 @@ Final verifier: python3 /tmp/invariant-time-verify.py.
 ### Task 132: Absolute time on invariant models
 **Files:** src/pattern/pattern_clock.cc/.h;
 src/pattern/icl_pattern_generation_main.cc;
-tests/src/pattern_scheduler_test.cc; tests/src/pattern/test_system_clocks.py;
-README.md; docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan/spec.
+tests/src/pattern/pattern_scheduler_test.cc; tests/src/pattern/test_system_clocks.py;
+README.md; docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan/spec.
 **Interfaces:** new internal SystemClocks CheckTimeWait(preserved); existing
 BuildSafety/Invalidate, Runtime::Validate, Generate iRunLoop, maintained helpers.
 

@@ -28,8 +28,8 @@ No fresh post-edit gcov metric or product speedup claim.
 
 ### Task 121: Use an ordinary key reference
 
-**Files:** src/pattern/pattern_scheduler.cc; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan and its spec only.
+**Files:** src/pattern/pattern_scheduler.cc; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan and its spec only.
 
 **Interfaces:** ApplyScans/RawRequests/RawSubchain unchanged; existing raw-client
 CLI suites and overlap method; Make dynamic/static generator targets.

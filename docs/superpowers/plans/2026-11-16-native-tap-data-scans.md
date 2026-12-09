@@ -31,10 +31,10 @@ New test scripts under tests/, repository root is project root. No RTL.
 ### Task 112: Native selected TAP data transaction
 
 **Files:** Modify src/pattern/pattern_scheduler.cc (private native dispatch and
-shared TAP replay helper), tests/src/pattern_scheduler_test.cc (literal phases,
+shared TAP replay helper), tests/src/pattern/pattern_scheduler_test.cc (literal phases,
 all state, failure/fallback), tests/src/pattern/benchmark_raw_tap_multiple_dr.py
-(keep previous geometries; add64x4 after saved-baseline RED), docs/pattern-generation.md
-and docs/pattern-model-coverage.md. Create tests/src/pattern/test_native_tap_data.py
+(keep previous geometries; add64x4 after saved-baseline RED), docs/src/pattern/pattern-generation.md
+and docs/src/pattern/pattern-model-coverage.md. Create tests/src/pattern/test_native_tap_data.py
 and register in Makefile. Reuse Task111 fixture; add no duplicate fixture models
 unless genuine independent vendor evidence requires one.
 

@@ -125,8 +125,8 @@ step types retain signatures.
 
 **Files:** Modify src/pattern/icl_pattern_generation_main.cc,
 src/pattern/pattern_readback.cc, src/pattern/pattern_opaque.cc, Makefile,
-README.md, docs/pattern-generation.md, docs/pattern-model-coverage.md,
-docs/remaining-work.md. Create tests/src/pattern/test_opaque_child_raw.py and
+README.md, docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md,
+docs/src/pattern/remaining-work.md. Create tests/src/pattern/test_opaque_child_raw.py and
 tests/src/pattern/benchmark_opaque_child_raw.py. Required native caller fixes
 stay within Task2 files.
 

@@ -31,7 +31,7 @@ order, namespaces and local-reset/provider boundaries. Map each to Steps1–3.
 icl_pattern_generation_main.cc and pattern_opaque.cc; inspect pattern_merge.cc
 for event ordering, changing only necessary callers. Create
 tests/src/pattern/test_status_clear_prefix.py and add it to Makefile's generator
-suite. Maintain tests/src/pattern_readback_test.cc, existing status tests,
+suite. Maintain tests/src/pattern/pattern_readback_test.cc, existing status tests,
 tests/src/pattern/benchmark_multiple_opaque_children.py and its mirrored
 reporter, plus the three current guide/inventory documents.
 **Interfaces:** Internal iGetStatus{-clear,canonical_count} Operation; shared

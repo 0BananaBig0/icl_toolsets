@@ -11,13 +11,13 @@ reuse constant evaluation and flat origin metadata; preserve all bounds.
 - Invalid type combinations fail before output publication; no broad API churn.
 
 ### Task 1: Typed callback declarations and validation
-Files: src/pattern/pattern_netlist.{h,cc}; tests/src/pattern_netlist_test.cc.
+Files: src/pattern/pattern_netlist.{h,cc}; tests/src/pattern/pattern_netlist_test.cc.
 - [x] RED descriptor and mutually exclusive register-type cases.
 - [x] Resolve typed names/arguments once and validate types; GREEN native check.
 
 ### Task 2: Canonical flat representation and replay
 Files: src/pattern/pattern_flatten.cc; pattern_runtime.cc;
-tests/src/pattern_flatten_test.cc; tests/src/pattern_runtime_test.cc;
+tests/src/pattern/pattern_flatten_test.cc; tests/src/pattern/pattern_runtime_test.cc;
 new tests/src/pattern/test_data_register_callback_model.py; Makefile.
 - [x] RED source/flat replay, parameter specializations and atomic negatives.
 - [x] Reuse serializer literals and origin metadata; GREEN focused checks.

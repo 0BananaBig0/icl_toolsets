@@ -28,8 +28,8 @@ change, remote static source-build, full remote check or new vendor claim.
 
 ### Task 117: Refresh packaging and platform evidence
 
-**Files:** Documentation-only docs/pattern-generation.md,
-docs/pattern-model-coverage.md and this plan/spec. Reuse existing tests; temporary
+**Files:** Documentation-only docs/src/pattern/pattern-generation.md,
+docs/src/pattern/pattern-model-coverage.md and this plan/spec. Reuse existing tests; temporary
 orchestration/evidence under /tmp and build/ only.
 
 **Interfaces:** Existing make dist, install-dynamic/install-static/uninstall;

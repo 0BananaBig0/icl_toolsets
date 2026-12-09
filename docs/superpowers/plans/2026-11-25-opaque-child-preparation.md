@@ -31,7 +31,7 @@ Mixed client histories and old root history must survive the route transition.
 tests/src/pattern/pattern_opaque_test.cc and Makefile. Create
 tests/src/pattern/test_opaque_child_preparation.py; extend or reuse existing
 benchmark_dynamic_opaque_routes.py and its mirrored reporter only as required.
-Maintain docs/remaining-work.md, pattern-generation.md and pattern-model-coverage.md.
+Maintain docs/src/pattern/remaining-work.md, pattern-generation.md and pattern-model-coverage.md.
 **Interfaces:** Preserve ScanScheduler::ApplyScans and Impl::PrepareScans,
 OpaqueRawState/CommitOpaqueState signatures. Use existing actual ScanStep.loads,
 trial swap, queue completion and RawObservation commit behavior.

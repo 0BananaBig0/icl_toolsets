@@ -2,7 +2,7 @@
 
 Execute inline using superpowers:executing-plans, combined with reviewed Tasks85/86 for a single immutable integration run.
 
-Goal: construct large 0/1/X literals with bounded memory using installed Z3 facilities. Scope: shared SymbolicValue::Literal in src/pattern/pattern_symbolic.cc; existing tests/src/pattern_symbolic_test.cc; guide/model ledger/this plan. No dependency or public CLI option.
+Goal: construct large 0/1/X literals with bounded memory using installed Z3 facilities. Scope: shared SymbolicValue::Literal in src/pattern/pattern_symbolic.cc; existing tests/src/pattern/pattern_symbolic_test.cc; guide/model ledger/this plan. No dependency or public CLI option.
 
 Spec: docs/requirements.md A3; native/shared symbolic 0/1/X values must preserve exact width/order/known mask. Existing4M literal and network bounds and invalid/nonempty checks remain.
 

@@ -2,7 +2,7 @@
 
 > Historical execution record. Later increments supersede many unchecked steps
 > below; they are not a current TODO inventory. Use the
-> [current item/evidence tracker](../../remaining-work.md) for remaining work.
+> [current item/evidence tracker](../../src/pattern/remaining-work.md) for remaining work.
 > Original acceptance requirements are retained. The user's2026-11-20
 > instruction excludes strict coverage closure (item1) from current execution.
 
@@ -30,7 +30,7 @@ GNU Make, Python unittest regression.
   Record source/version and distinguish vendor behavior. Ask the user if these
   sources leave a material ambiguity. Inspect Honza255/icl_parser retargeting
   capabilities and tests for applicable implementation ideas, not authority.
-  Keep findings in [pattern generation references](../../pattern-retargeting-references.md).
+  Keep findings in [pattern generation references](../../src/pattern/pattern-retargeting-references.md).
 - Google C++ style; generated outputs remain ignored; test scripts under `tests/`.
 - Remote experiments follow `test_Local_Reset`: group under
   `test_icl_toolsets/test_<topic>`, with descriptive names and no random suffixes.
@@ -110,7 +110,7 @@ committing and pushing this verified continuation after `ab5f0a8`.
 ### Task 1: Ordered source registry and shared tree access
 
 **Files:** `src/pattern_design.h`, `src/pattern_design.cc`,
-`src/pdl_document.h`, `tests/src/pattern_design_test.cc`, `Makefile`.
+`src/pdl_document.h`, `tests/src/pattern/pattern_design_test.cc`, `Makefile`.
 
 **Interfaces:** `pattern::Design::AddIcl(path, text)`,
 `SelectTop(name)`, `modules()`, `warnings()`; immutable `ModuleDefinition`
@@ -129,14 +129,14 @@ PDL `Document::commands()` exposes its existing immutable command tree.
 
 **Files:** `src/pattern_netlist.h`, `src/pattern_netlist.cc`,
 shared typed AST additions in `src/icl_ast.h`, `src/icl_driver.*`,
-`src/icl_parser.yy`; `tests/src/pattern_netlist_test.cc`.
+`src/icl_parser.yy`; `tests/src/pattern/pattern_netlist_test.cc`.
 
 **Interfaces:** `Netlist Elaborate(const Design&)`; nodes/edges have stable IDs,
 instance scope and original source references. `SerializeIcl(const Netlist&)`
 returns canonical ICL with validated versioned origin attributes.
 
 - [ ] Inventory IEEE/Tessent model/default rules and complete source pairs in
-  `docs/pattern-model-coverage.md`; link every obligation to test cases.
+  `docs/src/pattern/pattern-model-coverage.md`; link every obligation to test cases.
 - [ ] Write failing parameter/bit-range/alias/constant/instance-connection tests;
   extend shared AST metadata where missing, then elaborate typed endpoints.
 - [ ] Implement hierarchical inference before flattening: reset/TRST/TMS,
@@ -180,7 +180,7 @@ invocation stack and apply/merge/timing/resource boundaries.
 ### Task 4: State model and retargeting scheduler
 
 **Files:** `src/pattern_scheduler.h`, `src/pattern_scheduler.cc`,
-`tests/src/pattern_scheduler_test.cc` and source-classified fixtures.
+`tests/src/pattern/pattern_scheduler_test.cc` and source-classified fixtures.
 
 **Interfaces:** `Schedule(const Netlist&, const vector<Operation>&)` returns an
 applied configuration trace with causal requirements and deterministic costs.
@@ -287,7 +287,7 @@ provisional separate `--bsdl` input design; no existing CLI behavior changes.
 Use bounded linear scanning for BSDL source (16 MiB input, 4 MiB decoded-value
 budget); do not expand unknown expressions or load external VHDL packages.
 Missing package-defined values needed by the TAP must fail explicitly. New code
-belongs in `src/pattern_bsdl.*` and tests in `tests/src/pattern_bsdl_test.cc`, with
+belongs in `src/pattern_bsdl.*` and tests in `tests/src/pattern/pattern_bsdl_test.cc`, with
 Makefile/static/sanitizer/coverage integration before completion claims.
 
 ### Task 2 continuation: AccessLink source binding
@@ -384,7 +384,7 @@ pushed; this subsequent model continuation remains uncommitted.
 The temporal controller stays separate from the shared structural netlist; a
 runtime must consume its returned actions and falling-edge output controls.
 There is no new parser, AST or duplicate netlist. See the controller verification
-entry in [model coverage](../../pattern-model-coverage.md).
+entry in [model coverage](../../src/pattern/pattern-model-coverage.md).
 
 Controller checkpoint verification: final complete `make check`, focused
 dynamic/static tests, ASan/UBSan (leak detection disabled), Google style/naming
@@ -459,7 +459,7 @@ native wiring or retargeting.
   merges/timing/resources, reset-only rewriting and full Tessent equivalence.
 
 The current support boundary and verification evidence are in
-[pattern-generation.md](../../pattern-generation.md). Earlier checkpoint notes
+[pattern-generation.md](../../src/pattern/pattern-generation.md). Earlier checkpoint notes
 record historical limitations; they do not override this integration record or
 remove any remaining requirement.
 

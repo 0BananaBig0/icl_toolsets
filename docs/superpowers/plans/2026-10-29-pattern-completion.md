@@ -2,7 +2,7 @@
 
 > Historical execution record. Later increments supersede many unchecked steps
 > below; they are not a current TODO inventory. Use the
-> [current item/evidence tracker](../../remaining-work.md) for remaining work.
+> [current item/evidence tracker](../../src/pattern/remaining-work.md) for remaining work.
 > Original acceptance requirements are retained. The user's2026-11-20
 > instruction excludes strict coverage closure (item1) from current execution.
 
@@ -47,7 +47,7 @@ Files: src/pattern/pattern_merge.cc; tests/src/pattern/test_merge_scheduling.py.
 
 ## Task 3: Bit-level ScanRegister reservations
 
-Files: pattern_resources.h/.cc, pattern_scheduler.h/.cc and icl_pattern_generation_main.cc under src/pattern; tests/src/pattern/test_resource_reservations.py, tests/src/pattern_scheduler_test.cc; resource fixtures and tests/src/pattern/probe_resource_slices.tcl.
+Files: pattern_resources.h/.cc, pattern_scheduler.h/.cc and icl_pattern_generation_main.cc under src/pattern; tests/src/pattern/test_resource_reservations.py, tests/src/pattern/pattern_scheduler_test.cc; resource fixtures and tests/src/pattern/probe_resource_slices.tcl.
 
 - [x] Reproduce the unsupported indexed/alias take and the incorrect whole-register lock after an explicit partial write. Tessent 2026.2 probes: high-bit take succeeds, low-bit take blocks access, partial release succeeds, inverted alias succeeds, and taking the full register followed by a high-bit-only write leaves the low bit available.
 - [x] Resolve aliases/slices with ResolvePdlTarget and store physical per-bit ownership, preserving inherited/persistent ownership and scoped release. Use per-node masks/counters rather than one allocation per bit. Protect only explicitly assigned taken bits.
@@ -66,7 +66,7 @@ NetworkState. Work is bounded by event count times modeled storage, with the
 existing solver timeout and an explicit expression-work budget.
 
 Files: src/pattern/pattern_symbolic.h/.cc, src/pattern/pattern_scheduler.cc;
-tests/src/pattern_symbolic_test.cc, tests/src/pattern_scheduler_test.cc;
+tests/src/pattern/pattern_symbolic_test.cc, tests/src/pattern/pattern_scheduler_test.cc;
 tests/src/pattern/test_hidden_scan_events.py; existing resource probe fixtures.
 
 - [x] Add native symbolic/concrete tests with deliberately different held and shift bits, including mux selectors, aliases, inverted and one-hot serial returns. Extend SymbolicNetwork with a separate optional shift-state view while preserving existing callers.
@@ -284,7 +284,7 @@ The graph remains linear in reachable serial bits. Whole-vector drives reuse the
 existing state API; measure a 4096-bit input with a 64-bit register before claiming
 acceptable scale. No new parser, scheduler backend or state representation.
 
-Files: src/pattern/pattern_scheduler.cc; tests/src/pattern_scheduler_test.cc;
+Files: src/pattern/pattern_scheduler.cc; tests/src/pattern/pattern_scheduler_test.cc;
 tests/src/pattern/test_vector_scan_inputs.py; classified fixtures under
 tests/cases/ours/pattern_generation/vector_scan_inputs/; Makefile and support docs.
 
@@ -548,7 +548,7 @@ is requested. Close an outstanding command at file evaluation completion, and
 retain whole-merge spans if a compound starts a merge continued by later source.
 This is an implementation choice under the existing autonomous authorization.
 
-Files: pattern_runtime.cc/.h; tests/src/pattern_runtime_test.cc; new
+Files: pattern_runtime.cc/.h; tests/src/pattern/pattern_runtime_test.cc; new
  tests/src/pattern/test_compound_reset_sources.py; Makefile; support docs.
 
 - [x] Add RED whole-loop/prefix/conditional/queue tests, native source-span
@@ -676,7 +676,7 @@ ASan/UBSan/LSan; native symbolic/state tests pass with the same sanitizers.
 Independent review found no Important/Critical issues; the retained wide-group
 constraint complexity is documented with the measured 32-contributor scale.
 Google formatting, changed-source naming and diff whitespace checks pass.
-See [implementation evidence](../../pattern-generation.md#one-hot-serial-paths-and-multi-apply-merges-2026-10-29).
+See [implementation evidence](../../src/pattern/pattern-generation.md#one-hot-serial-paths-and-multi-apply-merges-2026-10-29).
 No fresh vendor certification, installation or strict coverage run was performed.
 The user authorized committing and pushing this verified increment. The remaining
 requirements above are still open and execution continues after publication.
@@ -690,7 +690,7 @@ reset bits; no findings remain. Google formatting, changed-source clang-tidy and
 diff whitespace checks pass. Five fresh Tessent probes establish bit semantics,
 but are not certified round-trip goldens; their ungated hidden TAP storage
 exposes an additional outstanding event-model limitation. See
-[bit-level evidence](../../pattern-generation.md#bit-level-reservations-2026-10-29).
+[bit-level evidence](../../src/pattern/pattern-generation.md#bit-level-reservations-2026-10-29).
 The remaining completion work above is still required, not marked complete.
 
 
@@ -725,7 +725,7 @@ handoff between address batches; full/partial 32-register replacement tests
 failed first, then passed after the fix. Formatting, naming and whitespace
 checks pass. Source/flat/generated replay and failed-output protection are
 covered; no additional vendor certification is claimed. See
-[data-resource evidence](../../pattern-generation.md#data-resource-reservations-2026-10-29).
+[data-resource evidence](../../src/pattern/pattern-generation.md#data-resource-reservations-2026-10-29).
 
 
 Task 7 passed the final full dynamic/static `make check` (exit 0,
@@ -821,13 +821,13 @@ Task 14 completed in `3fa4630`. Full dynamic/static `make check`, native schedul
 and five CLI cases under ASan/UBSan/LeakSanitizer, style/naming and independent
 review passed. The 257-output/64-bit case took 0.154 s for three replay forms.
 Distinct paths and multiple TAPs remain open. See
-[shared-output evidence](../../pattern-generation.md#shared-scan-output-observations-2026-11-13).
+[shared-output evidence](../../src/pattern/pattern-generation.md#shared-scan-output-observations-2026-11-13).
 
 Task 15 completed in `85745b9`. Full dynamic/static `make check`, 13 observation
 cases under ASan/UBSan/LeakSanitizer, style/naming and independent review passed.
 The 64-call sliced-read case uses two applies instead of 128; no runtime speedup
 or general optimality is claimed. See
-[merge-slice evidence](../../pattern-generation.md#sliced-and-aliased-merge-observations-2026-11-13).
+[merge-slice evidence](../../src/pattern/pattern-generation.md#sliced-and-aliased-merge-observations-2026-11-13).
 
 Task 16 passed the final full dynamic/static `make check` (exit 0,
 `build/pending-reset-regression-final.log`), native runtime/scheduler tests and
@@ -836,7 +836,7 @@ detection enabled. Independent review's canceled target-kind validation issue
 was reproduced RED and fixed before final verification. Style/naming/whitespace
 checks pass. Six Tessent 2026.2 probes establish queue discard for write/read/both
 and async/sync reset; these are observations, not new qualification certificates.
-See [reset-queue evidence](../../pattern-generation.md#reset-cancels-queued-accesses-2026-11-13).
+See [reset-queue evidence](../../src/pattern/pattern-generation.md#reset-cancels-queued-accesses-2026-11-13).
 All broader remaining requirements above remain open.
 
 Task 17 passed full dynamic/static `make check` (exit 0,
@@ -845,7 +845,7 @@ under ASan/UBSan/LeakSanitizer with leak detection enabled, style/naming/
 whitespace and independent review. Positive gated observations failed before
 implementation. The 257-output/64-bit case took 0.234 s for three replay forms.
 Five optional ANTLR checks remain skipped. See
-[enabled-output evidence](../../pattern-generation.md#enabled-observations-of-one-scan-path-2026-11-13).
+[enabled-output evidence](../../src/pattern/pattern-generation.md#enabled-observations-of-one-scan-path-2026-11-13).
 Task 18 verification is recorded below; Task 19 and the broader requirements remain open.
 
 Task 18 passed full dynamic/static `make -j2 --jobserver-style=pipe check`
@@ -858,7 +858,7 @@ naming and whitespace checks pass. Independent source and certificate review
 found no remaining issues after the parallel-frame phase fix. The64-register
 case took0.167s for three replay forms; full10case suite4.56s/60504KiB. Only
 reverse Tessent ordered-apply equivalence certified; see
-[client evidence](../../pattern-generation.md#standalone-client-scan-controls-2026-11-13).
+[client evidence](../../src/pattern/pattern-generation.md#standalone-client-scan-controls-2026-11-13).
 
 Task 19 passed full dynamic/static `make -j2 --jobserver-style=pipe check`
 (exit 0, `build/simultaneous-chains-regression.log`), including the native and
@@ -868,7 +868,7 @@ standards; the separately added certificate passed all 39 offline standards
 (`build/simultaneous-chains-certificates.log`). Five optional ANTLR checks remain
 skipped. Native scheduler and nine CLI cases passed ASan/UBSan/LeakSanitizer with
 leaks enabled. Google style/naming/whitespace and independent source/certificate
-review passed. See [simultaneous-chain evidence](../../pattern-generation.md#simultaneous-independent-client-chains-2026-11-13).
+review passed. See [simultaneous-chain evidence](../../src/pattern/pattern-generation.md#simultaneous-independent-client-chains-2026-11-13).
 Task 20 verification is recorded below; the remaining model/qualification requirements stay open.
 
 Task 20 completed the full dynamic/static regression
@@ -878,7 +878,7 @@ editor corpus checks. Five optional ANTLR checks remain skipped. Native
 scheduler, eight hidden-client and four TAP-shadow CLI cases passed
 ASan/UBSan/LeakSanitizer with leaks enabled. Google formatting/naming/whitespace
 and independent source/certificate review passed after the primary-enable
-proof fix. See [hidden-client evidence](../../pattern-generation.md#hidden-standalone-client-events-2026-11-13).
+proof fix. See [hidden-client evidence](../../src/pattern/pattern-generation.md#hidden-standalone-client-events-2026-11-13).
 
 Task 21 passed full dynamic/static `make -j2 --jobserver-style=pipe check`
 (exit 0, `build/merge-masked-regression.log` and `.exit`), including 40 directional/
@@ -887,7 +887,7 @@ files and the editor corpus. Five optional ANTLR checks remain skipped. Both
 merge suites (20 + 11 cases) passed ASan/UBSan/LeakSanitizer with leaks enabled;
 formatting/naming/whitespace and independent review passed. The full regression
 also verifies the committed Task20 implementation. See
-[masked-write evidence](../../pattern-generation.md#masked-and-aliased-merge-writes-2026-11-13).
+[masked-write evidence](../../src/pattern/pattern-generation.md#masked-and-aliased-merge-writes-2026-11-13).
 
 Task 22 passed reviewed full dynamic/static `make -j2 --jobserver-style=pipe
 check` (exit 0, `build/compound-reset-regression-reviewed.log` and `.exit`),
@@ -897,7 +897,7 @@ remain skipped. Native runtime, twelve compound-source and 25 existing CLI
 cases passed leak-enabled ASan/UBSan/LeakSanitizer. Formatting/naming/whitespace
 and independent review passed; the merge-overlap finding was reproduced before
 its fix. The earlier full run was stopped with143 for that fix and is not final
-evidence. See [compound-source evidence](../../pattern-generation.md#main-tcl-command-reset-prerequisites-2026-11-13).
+evidence. See [compound-source evidence](../../src/pattern/pattern-generation.md#main-tcl-command-reset-prerequisites-2026-11-13).
 
 Task 23 passed full dynamic/static `make check` (exit 0,
 `build/merge-data-regression.log` and `.exit`), including thirteen new data-merge
@@ -908,7 +908,7 @@ plus the added final-state/revised fallback checks); existing merge and data
 suites, style/naming/whitespace and independent review pass. The reviewed reset
 interleaving follows IEEE7.9.18 common-state semantics, verified with explicit
 post-merge reads and a reserved serial variant. See
-[data-merge evidence](../../pattern-generation.md#merged-dataregister-streams-2026-11-13).
+[data-merge evidence](../../src/pattern/pattern-generation.md#merged-dataregister-streams-2026-11-13).
 
 Task 24 passed full dynamic/static `make check` (exit 0,
 `build/merge-primary-regression.log` and `.exit`), including eight primary-merge
@@ -917,19 +917,19 @@ rules over 2,507 ICL files and editor corpus checks. Five optional ANTLR checks
 remain skipped. Eight new cases passed ASan/UBSan/LeakSanitizer with leaks
 enabled; all44 existing merge cases, formatting/naming/whitespace and independent
 review pass. No new vendor certificate is claimed. See
-[primary-merge evidence](../../pattern-generation.md#merged-direct-primary-input-writes-2026-11-13).
+[primary-merge evidence](../../src/pattern/pattern-generation.md#merged-direct-primary-input-writes-2026-11-13).
 
 Task25's invocation and build fixes passed independent review, twelve Makefile
 tests, seven coverage-reader tests and the full instrumented test sequence.
 The strict gate remains failed at95.8% lines/61.4% raw branches; the final
 checkbox stays open. See
-[coverage evidence](../../pattern-generation.md#complete-generator-coverage-invocation-2026-11-13).
+[coverage evidence](../../src/pattern/pattern-generation.md#complete-generator-coverage-invocation-2026-11-13).
 
 Task26 passed source-archive build and local dynamic/static installation,
 Rocky8 native dynamic and transferred-static installation checks, and all26
 generator CLI suites under both the host EDA runtime and matching system
 Tcl8.6.8. Python3.8's missing Path.hardlink_to was repaired with os.link.
-See [platform evidence](../../pattern-generation.md#source-archive-and-rocky-linux-8-qualification-2026-11-13).
+See [platform evidence](../../src/pattern/pattern-generation.md#source-archive-and-rocky-linux-8-qualification-2026-11-13).
 Task25 coverage acceptance and the broader model requirements remain unfinished.
 
 Task27 follows the [computed-port merge plan](2026-11-13-computed-port-merges.md).
@@ -939,7 +939,7 @@ build/merge-computed-regression-final.log),12 new CLI cases and native tests
 under leak-enabled sanitizers, style/naming/whitespace and independent review.
 The addressed one-hot ownership and shared analysis-budget findings were fixed
 before final verification. See
-[computed-port merge evidence](../../pattern-generation.md#merged-connected-and-computed-ports-2026-11-13).
+[computed-port merge evidence](../../src/pattern/pattern-generation.md#merged-connected-and-computed-ports-2026-11-13).
 
 ## Task 28: Reset releases after argument evaluation
 
@@ -1188,7 +1188,8 @@ event/clock/model requirements remain open.
 
 ## Task45: Alias instance-boundary validation
 
-Completed [the focused plan](2026-11-13-alias-instance-boundaries.md). Aliases
+The [alias instance-boundary guide](../../src/pattern/pattern-generation.md#alias-instance-boundaries-2026-11-14)
+describes the completed validation. Aliases
 cannot turn internal child objects into hardware connections; single-level
 wrappers remain available for PDL, while their hardware restriction propagates
 through wrappers/slices. Legal child-output aliases and the stricter deep-alias

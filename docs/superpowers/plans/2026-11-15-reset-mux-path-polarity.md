@@ -27,8 +27,8 @@ groups; ignore forcing-only branches. Keep ambiguous two-control acceptance and
 document that operational path selection remains unproved. TRST/ToTRST consumers use a separate qualified TRST polarity pair; Reset forcing
 paths cannot satisfy it.
 
-Reach: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py and the current two generator docs.
+Reach: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py and the current two generator docs.
 Reuse the bounded origins array, widened to uint16_t with separate Reset and TRST
 low/high pairs and unknown512. This adds at most16MiB at the16M-bit bound, with
 no new array, traversal, public API, metadata, solver deadline or dependency.

@@ -8,7 +8,7 @@
 
 **Tech stack:** Existing C++17, Z3, shared ICL/PDL frontend and Python/native regression.
 
-**Spec:** User's dependency/greedy scheduling requirement and docs/pattern-generation.md (scan-driven DataRegister verification). Existing autonomous implementation and commit/push authorization applies on master.
+**Spec:** User's dependency/greedy scheduling requirement and docs/src/pattern/pattern-generation.md (scan-driven DataRegister verification). Existing autonomous implementation and commit/push authorization applies on master.
 
 ## Constraints and review focus
 
@@ -51,5 +51,5 @@
 - ASan/UBSan/LSan: all25 CLI cases and native scheduler passed, no exclusions.
   Google formatting and changed-source naming checks passed.
 - Normal eight-register CLI 0.10–0.12s (previous1.95s); 64-register CLI1.52s.
-  Complete logs/measurement caveats in docs/pattern-generation.md.
+  Complete logs/measurement caveats in docs/src/pattern/pattern-generation.md.
 - No fresh Tessent/RTL simulation/install/strict authored-coverage run.

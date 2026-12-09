@@ -45,4 +45,4 @@ Completed: three fixes, independent-review corrections, dependency regression
 repair, dynamic/static builds, focused static checks, and the complete dynamic
 regression rerun (exit 0). Style and artifact checks pass. Strict coverage's
 functional suites pass, but its unchanged 100%/90% gate remains below target.
-Measurements and full results: `docs/review-expression-navigation-position.md`.
+Measurements and full results: `docs/src/icl/review-expression-navigation-position.md`.

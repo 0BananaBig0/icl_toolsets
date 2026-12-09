@@ -21,7 +21,7 @@ New maintained tests under tests/src/pattern/. Preserve117 stashes and unrelated
 - Synthetic bypass/IR returns and unequal multiple-TAP lanes must use actual pre-edge TDO semantics.
 
 ### Task 1: Complete bound-TAP observation paths
-**Files:** Modify src/pattern/pattern_scheduler.{cc,h}, pattern_readback.{cc,h}, icl_pattern_generation_main.cc, Makefile; tests/src/pattern_readback_test.cc, tests/src/pattern/test_modeled_scan_readback.py; create tests/src/pattern/test_modeled_tap_readback.py.
+**Files:** Modify src/pattern/pattern_scheduler.{cc,h}, pattern_readback.{cc,h}, icl_pattern_generation_main.cc, Makefile; tests/src/pattern/pattern_readback_test.cc, tests/src/pattern/test_modeled_scan_readback.py; create tests/src/pattern/test_modeled_tap_readback.py.
 **Interfaces:** Observation keeps existing vector<BitReference>,string signature. Add MakeModeledReadback(const Netlist&,bool physical), retain one-argument factory. Internal Generate gains trailing bool modeled_readback=false and GenerateMerged receives/forwards it.
 - [x] Write literal-result tests: IR captures01/X metadata, DR stored9 versus0 counts2, old9 before new6, sparse aliases, DataRegister captures, unknown masks, reset/reservations, implicit setup, multiple unequal common-phase TAPs, physical exact-CSU and wrong expected data, default diagnostics, no-query and failure publication. Extend native event/TDO oracle and subscriber-exception checks.
 - [x] Run new tests against parent c6cea04 generator/native source. Expected: bound-TAP guard or absent callback failures, retained as RED.
@@ -33,7 +33,7 @@ New maintained tests under tests/src/pattern/. Preserve117 stashes and unrelated
 - [x] Commit implementation/tests.
 
 ### Task 2: Review, full qualification and integration
-**Files:** Update README.md, docs/pattern-generation.md, pattern-model-coverage.md, remaining-work.md.
+**Files:** Update README.md, docs/src/pattern/pattern-generation.md, pattern-model-coverage.md, remaining-work.md.
 **Interfaces:** Consumes Task1 behavior; publishes runnable model example and bounded current evidence.
 - [x] Run example and equivalent parent/current single/multiple TAP scale controls with larger supported widths; record command/input/time/RSS/hash evidence.
 - [x] Run required full native/sanitizer, dynamic/static generator, affected format/tidy/strict C++17 and source-packaging checks. Expected: zero failures, no unsupported suite represented as run.

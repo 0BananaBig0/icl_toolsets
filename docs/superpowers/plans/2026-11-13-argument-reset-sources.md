@@ -44,4 +44,4 @@ source-located failure and artifact preservation.
 New tests: tests/src/pattern/test_argument_reset_sources.py, registered once in
 the shared Make generator suite. Existing tests remain in place.
 
-Verified evidence and remaining limits: [generator guide](../../pattern-generation.md#reset-releases-after-argument-evaluation-2026-11-13).
+Verified evidence and remaining limits: [generator guide](../../src/pattern/pattern-generation.md#reset-releases-after-argument-evaluation-2026-11-13).

@@ -23,7 +23,7 @@ extend only when current inspection identifies an actual uncovered interface.
 
 ### Task 1: remove duplicate replay input work
 
-**Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/test_fixed_scan_fanout.py; new tests/src/pattern/benchmark_fixed_scan_fanout_work.py; docs/remaining-work.md and this spec/plan.
+**Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/test_fixed_scan_fanout.py; new tests/src/pattern/benchmark_fixed_scan_fanout_work.py; docs/src/pattern/remaining-work.md and this spec/plan.
 **Interfaces:** Keep Replay/ReplayTapStep and public scheduler APIs. Benchmark fixture(count,width) returns source, complete body and expected write pairs for the maintained test. The standalone benchmark uses actual Makefile compile/link flags and a separate generated scheduler object, never installed producers.
 
 - [x] Protect all parent inputs/products and original scheduler/test bytes. Extract the scale fixture without changing its data. Add the assignment-work benchmark with unique source hooks, positive execution counters and exact reference-PDL comparisons. Old code must fail only the work bound on all nine coordinates. Save three uninstrumented parent scale runs.

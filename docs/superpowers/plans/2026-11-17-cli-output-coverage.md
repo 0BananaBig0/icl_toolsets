@@ -28,7 +28,7 @@ maintains existing tests in place. Preserve Task118 profiles and raw reports.
 
 ### Task 119: Cover argument and output boundaries
 
-**Files:** Modify tests/src/test_icl_pattern_generation_main.py,
+**Files:** Modify tests/src/pattern/test_icl_pattern_generation_main.py,
 tests/unit_tests.cc, the existing native target header prerequisite in Makefile
 and generator/coverage docs; create this plan/spec only.
 

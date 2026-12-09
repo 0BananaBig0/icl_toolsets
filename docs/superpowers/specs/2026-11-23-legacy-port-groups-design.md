@@ -11,7 +11,7 @@ optional integer-expression index/ranges, and comments. It stores inline lists
 as AstStatement and commented lists as AstBlock. Current native elaboration
 does not resolve membership and may misclassify comment-separated names as
 properties; canonical serialization rejects all PortGroups. The shared frontend
-navigation already recognizes member references (docs/icl-conformance-review.md).
+navigation already recognizes member references (docs/src/icl/icl-conformance-review.md).
 This work implements the accepted compatibility form, not new IEEE syntax.
 
 After Task157 actual full audit has1017canonical/55unsupported/691original

@@ -39,8 +39,8 @@ that rule and its existing tests rather than introduce a weaker replacement.
 
 ## Task60
 
-Files: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py, current guide/model/plan ledgers.
+Files: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py, current guide/model/plan ledgers.
 Consumes Elaborate/SerializeIcl; produces source-located eligibility diagnostics
 without new interfaces or metadata. Existing O(nodes + checked bits + alias cache)
 work remains bounded by the current width/graph limits. Reuse native scale cases

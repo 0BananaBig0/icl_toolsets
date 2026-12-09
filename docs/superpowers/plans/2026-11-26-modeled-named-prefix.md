@@ -30,7 +30,7 @@ canonical metadata; reuse fixed-route normalization and adjacent consumption.
 
 **Files:** Modify src/pattern/pattern_scheduler.cc, pattern_opaque.h/.cc,
 pattern_runtime.cc, icl_pattern_generation_main.cc and Makefile as needed;
-extend tests/src/pattern_scheduler_test.cc and tests/src/pattern_readback_test.cc;
+extend tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/pattern_readback_test.cc;
 create tests/src/pattern/test_modeled_named_prefix.py,
 tests/src/pattern/benchmark_modeled_named_prefix.py and its reporter at
 tests/tests/src/pattern/test_benchmark_modeled_named_prefix.py. Update the three

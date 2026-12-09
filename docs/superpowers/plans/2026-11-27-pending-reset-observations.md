@@ -26,7 +26,7 @@
 
 ### Task 1: Restore unread storage retention
 
-**Files:** Modify src/pattern/pattern_scheduler.cc, tests/src/pattern/test_data_reset_dependencies.py, tests/src/pattern_scheduler_test.cc, docs/pattern-generation.md and docs/remaining-work.md.
+**Files:** Modify src/pattern/pattern_scheduler.cc, tests/src/pattern/test_data_reset_dependencies.py, tests/src/pattern/pattern_scheduler_test.cc, docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Consumes existing pending_reads, data_read_done and symbolic state/fills in ScanScheduler::Impl::Solve; produces the same ScanStep and observation APIs.
 

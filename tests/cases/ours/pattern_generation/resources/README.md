@@ -12,5 +12,5 @@ All four cases have forward and reverse Tessent 2026.2 certificates under
 `tests/golden/tessent_roundtrip/`. The select-qualified child must not receive
 updates while bypassed. Apply boundaries, resolved values and TAP instruction
 operations are retained; independent writes in one apply may reorder. See
-`docs/tessent-goldens.md` for current evidence and `docs/tessent-oracle.md` for
+`docs/tests/tessent-goldens.md` for current evidence and `docs/tests/tessent-oracle.md` for
 the historical independent-source comparisons.

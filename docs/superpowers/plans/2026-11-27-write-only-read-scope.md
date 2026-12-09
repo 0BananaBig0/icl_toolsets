@@ -25,7 +25,7 @@
 
 ### Task 1: Restore explicit-only histories for write-only applies
 
-**Files:** Modify src/pattern/pattern_scheduler.cc, tests/src/pattern/test_ordinary_read_scope.py, tests/src/pattern/test_tap_pdl_replay.py, tests/golden/tessent_roundtrip/transitive_releases-forward, docs/pattern-generation.md and docs/remaining-work.md.
+**Files:** Modify src/pattern/pattern_scheduler.cc, tests/src/pattern/test_ordinary_read_scope.py, tests/src/pattern/test_tap_pdl_replay.py, tests/golden/tessent_roundtrip/transitive_releases-forward, docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 **Interfaces:** Solve consumes existing operations/read_scope/frame comparisons; emitted ScanStep.expected retains only logical observations plus existing implicit IR checks. Public ScanStep and physical/raw callers remain unchanged.
 
 - [x] Add maintained write-only and automatic-preparation regeneration tests using the existing prefix/history helpers. Assert never-read xx versus explicit-read 11, miscompare masks/status, known prior history and exact source/flat/generated output. Run against protected Task199 generator. Expected: behavioral RED from extra a.r read/history pollution.

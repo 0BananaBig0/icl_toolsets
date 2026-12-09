@@ -12,7 +12,7 @@ then unchanged-input/product and exact source-package checks.
 
 Parentmastered1b3d60d0490bf0469e882ec9f1a472b9a1e48d;branchcodex/model-guide-facts.
 Only four Markdown files change.4135inputs/48products/117stashes stay identical.
-Private fact script mirrors docs/pattern-generation.md under tests/docs and is
+Private fact script mirrors docs/src/pattern/pattern-generation.md under tests/docs and is
 archived/removed before packaging. No new full/native/SAN/source-build claim.
 
 ## Review focus
@@ -25,7 +25,7 @@ archived/removed before packaging. No new full/native/SAN/source-build claim.
 
 ### Task 1: reconcile local model documentation
 
-**Files:** docs/pattern-generation.md;docs/remaining-work.md;spec/plan;
+**Files:** docs/src/pattern/pattern-generation.md;docs/src/pattern/remaining-work.md;spec/plan;
 private tests/docs/.task217-facts.py and tests/.task217-* helpers;
 build/model-guide-facts-20261128 evidence.
 **Interfaces:** Existing source/flat/generated CLI replay;current audit JSON;

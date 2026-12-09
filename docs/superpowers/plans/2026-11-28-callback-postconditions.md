@@ -23,7 +23,7 @@ Task1 covers each through literal controls and actual existing consumer matrices
 
 ### Task 1: strengthen shared callback benchmark assertions
 
-**Files:** tests/src/pattern/benchmark_downstream_write_callbacks.py, benchmark_merged_callbacks.py; Makefile; new tests/tests/src/pattern/test_benchmark_downstream_write_callbacks.py; docs/remaining-work.md and this spec/plan.
+**Files:** tests/src/pattern/benchmark_downstream_write_callbacks.py, benchmark_merged_callbacks.py; Makefile; new tests/tests/src/pattern/test_benchmark_downstream_write_callbacks.py; docs/src/pattern/remaining-work.md and this spec/plan.
 **Interfaces:** physical_counts(text, targets, width, invoked) and checked_frames(...) keep return (dimensions, frames); callers are both benchmarks, benchmark_word_model_decoding.py and benchmark_primary_decode_calls.py.
 
 - [x] Protect actual fixtures and all 48 parent products. Add four metatest methods with literal valid/unused/empty-Apply cases and payload/name/early/late corruptions; old checkers must fail rejection assertions without tooling errors. Retain exact corrupted inputs and parent script bytes.

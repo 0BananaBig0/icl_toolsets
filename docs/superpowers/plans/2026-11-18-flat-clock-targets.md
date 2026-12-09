@@ -24,8 +24,8 @@ Final whole-task verifier: python3 /tmp/flat-clock-target-verify.py.
 
 ### Task 131: Resolve physical clock targets in native flat models
 **Files:** src/pattern/pattern_clock.cc; src/pattern/pattern_clock.h;
-tests/src/pattern_scheduler_test.cc; tests/src/pattern/test_system_clocks.py;
-docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan/spec.
+tests/src/pattern/pattern_scheduler_test.cc; tests/src/pattern/test_system_clocks.py;
+docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan/spec.
 **Interfaces:** private SystemClocks Target/Check/Wait and immutable state;
 ResolvePdlTarget, current native --clock-snapshots and CLI helpers.
 

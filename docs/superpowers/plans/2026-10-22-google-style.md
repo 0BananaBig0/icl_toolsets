@@ -8,7 +8,7 @@
 
 **Tech Stack:** C++17, GNU Make, Bison/Flex, clang-format/clang-tidy 22.
 
-**Spec:** User request: Google style is a requirement covering files, classes, variables, functions and other source conventions; `docs/coding-style.md` records the concrete policy.
+**Spec:** User request: Google style is a requirement covering files, classes, variables, functions and other source conventions; `docs/src/coding-style.md` records the concrete policy.
 
 ## Global Constraints
 

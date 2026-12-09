@@ -21,8 +21,8 @@ lines5240–5292 and7172–7205. Independent review confirms this direct rule.
 Current CLI rejects a direct r[2] tap from r[3:0] only later in ScanGraph as
 an unsupported intermediate serial tap. Elaboration itself accepts it.
 
-Scope: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py, current guide/model/plan ledgers.
+Scope: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py, current guide/model/plan ledgers.
 No new test script or fixture is required. Alias and mux traversal, intermediate
 paths through other models, and conditional signal-kind rules remain separate
 acceptance work; do not infer rejection of those paths from this direct rule.

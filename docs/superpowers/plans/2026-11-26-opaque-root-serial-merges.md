@@ -29,7 +29,7 @@ implicit completions use existing canonical omission intent and actual observati
 
 **Files:** Modify src/pattern/pattern_opaque.cc, pattern_readback.cc and
 pattern_runtime.cc; extend tests/src/pattern/pattern_opaque_test.cc and
-tests/src/pattern_readback_test.cc as needed. Update obsolete root merge rejection
+tests/src/pattern/pattern_readback_test.cc as needed. Update obsolete root merge rejection
 cases, Makefile and the three current guide/inventory documents. Create
 tests/src/pattern/test_opaque_root_serial_merges.py, a measured benchmark and its
 mirrored reporter under tests/tests/src/pattern.

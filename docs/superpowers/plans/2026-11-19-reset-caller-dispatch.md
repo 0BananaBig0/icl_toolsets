@@ -18,7 +18,7 @@ Preserve iProc bytes, call/resource ownership, once-only argument evaluation, ma
 - Repeated-call performance uses a literal switch, not per-invocation dictionary rebuilding or full graph analysis.
 
 ### Task 136: Reset caller dispatch
-**Files:** src/pattern/pattern_runtime.h/.cc; src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/test_argument_reset_sources.py; tests/src/pattern_runtime_test.cc if needed for argument metadata; README.md and current guide/model ledger; this plan/spec.
+**Files:** src/pattern/pattern_runtime.h/.cc; src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/test_argument_reset_sources.py; tests/src/pattern/pattern_runtime_test.cc if needed for argument metadata; README.md and current guide/model ledger; this plan/spec.
 **Interfaces:** Consume SourceAction and Generate/ResetEdits, Runtime source tracing, Command Tcl quoting and ScanScheduler::ResetPrerequisites. Produce an unchanged CLI contract with an additional validated fourth fallback.
 
 - [x] Step1: Add repeated opposite reset-domain write/call cases to existing argument-reset suite, run against basefe28cec; Expected: local-reset joint or different-release diagnostic, no candidate acceptance.

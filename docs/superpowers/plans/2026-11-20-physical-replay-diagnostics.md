@@ -21,7 +21,7 @@
 - Successful original/flat/generated output must remain byte-identical.
 
 ### Task 1: Preserve physical replay failure causes
-**Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern_scheduler_test.cc; tests/src/pattern/test_argument_reset_sources.py; current guide/tracker.
+**Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/pattern_scheduler_test.cc; tests/src/pattern/test_argument_reset_sources.py; current guide/tracker.
 **Interfaces:** unchanged TryNativeTapScan/ScanScheduler APIs.
 - [x] Add RED assertions for compare bit1/expected1/observed0, retained unknown fill, named closed route with preserved artifacts, native resource cause and rollback.
 - [x] Preserve explicit-mode exceptions and qualify direct guard failures; enrich observed comparisons only on real mismatch. Expected all focused tests GREEN and ordinary closed-route preparation succeeds.

@@ -25,7 +25,7 @@ Default4 fixture tuples remain byte-exact; counts helper/callers stay compatible
 ### Task 1: qualify wider caller receipts
 
 **Files:** tests/src/pattern/benchmark_mixed_callback_groups.py;
-tests/src/pattern/test_mixed_callback_groups.py; docs/pattern-generation.md;
+tests/src/pattern/test_mixed_callback_groups.py; docs/src/pattern/pattern-generation.md;
 tracker/spec/plan; private tests/.task227-*;build/wide-caller-receipts-20261129.
 **Interfaces:** fixture(targets,mode,width=4), actual receipt JSON and existing
 mixed-alias fixture caller. One task; no inter-task dependencies.

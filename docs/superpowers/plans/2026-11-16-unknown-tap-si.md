@@ -44,7 +44,7 @@ Source and test edits stay in this isolated worktree; no RTL.
 
 ### Task 114: Unknown raw TAP SI
 
-**Files:** src/pattern/pattern_scheduler.cc, tests/src/pattern_scheduler_test.cc,
+**Files:** src/pattern/pattern_scheduler.cc, tests/src/pattern/pattern_scheduler_test.cc,
 existing tests/src/pattern/test_raw_tap_{ir,dr}_scan.py obsolete X rejections,
 new tests/src/pattern/test_unknown_tap_si.py, a minimal benchmark reusing the
 existing candidate-only TAP collector, Makefile and generator/coverage docs.

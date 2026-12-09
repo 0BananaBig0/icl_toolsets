@@ -23,4 +23,4 @@ Completed: four regression cases, tuple indexing, namespace frame correction,
 independent review and its completion-context follow-up, focused static checks,
 full dynamic regression (exit 0), formatting/naming and artifact checks. Strict
 coverage remains below the unchanged thresholds at 97.5% lines / 61.7% branches.
-See `docs/review-symbol-identity.md` for findings and validation details.
+See `docs/src/pdl/review-symbol-identity.md` for findings and validation details.

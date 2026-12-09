@@ -20,7 +20,7 @@ Defaults and schedules remain unchanged. New maintained tests live under tests/.
 - Failed Apply or unsupported bound TAP never publishes a partial result.
 
 ### Task 1: Serial observation integration
-**Files:** Modify src/pattern/pattern_scheduler.{h,cc}, pattern_readback.{h,cc}, icl_pattern_generation_main.cc; tests/src/pattern_readback_test.cc, tests/src/pattern/test_modeled_readback.py, test_modeled_data_readback.py; create tests/src/pattern/test_modeled_scan_readback.py.
+**Files:** Modify src/pattern/pattern_scheduler.{h,cc}, pattern_readback.{h,cc}, icl_pattern_generation_main.cc; tests/src/pattern/pattern_readback_test.cc, tests/src/pattern/test_modeled_readback.py, test_modeled_data_readback.py; create tests/src/pattern/test_modeled_scan_readback.py.
 **Interfaces:** Consumes existing TraceSerialPath, NetworkState::ReadBits and tentative PioObservation. Produces Observation alias (old alias retained) and actual logical-bit observations.
 - [x] Write literal-output scan tests: value9 expected0 gives read9/mask1001/count2, read-before-write gives9 then6, inverted/ascending/sparse/unknown lanes and DataRegister captures; add native serial event oracle and failure atomicity checks.
 - [x] Run new tests against parent generator/native test; expect unsupported ScanRegister or missing observer failures. Keep raw logs.
@@ -30,7 +30,7 @@ Defaults and schedules remain unchanged. New maintained tests live under tests/.
 - [x] Commit feature and tests.
 
 ### Task 2: Qualification and delivery
-**Files:** Modify docs/pattern-generation.md, docs/pattern-model-coverage.md, docs/remaining-work.md and relevant README text.
+**Files:** Modify docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md, docs/src/pattern/remaining-work.md and relevant README text.
 **Interfaces:** Consumes Task1 semantics; produces verified user guidance and retained qualification evidence.
 - [x] Run required native/sanitizer, complete dynamic/static generator suites, affected formatting/tidy/strict compilation and source packaging; expect zero failures/skips beyond documented baseline.
 - [x] Measure equivalent parent/current single-chain and larger multi-register inputs with/without queries; retain sizes, commands and timings.

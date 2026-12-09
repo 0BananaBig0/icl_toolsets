@@ -29,9 +29,9 @@ resource-limit relaxation. Preserve standard TAP serialization/binding behavior.
 ### Task 1: round-trip generic declarations
 
 **Files:** src/pattern/pattern_netlist.h; src/pattern/pattern_netlist.cc;
-src/pattern/pattern_flatten.cc; tests/src/pattern_flatten_test.cc;
+src/pattern/pattern_flatten.cc; tests/src/pattern/pattern_flatten_test.cc;
 tests/tests/src/pattern/test_audit_model_corpus.py;
-tests/cases/model_source_acceptance.json; docs/pattern-generation.md; tracker/spec/plan;
+tests/cases/model_source_acceptance.json; docs/src/pattern/pattern-generation.md; tracker/spec/plan;
 owned tests/.task232-* and build/generic-access-link-export-20261129/.
 
 **Interfaces:** Netlist indexes generic AstStatement pointers to their shared

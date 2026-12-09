@@ -29,8 +29,8 @@ state; selected read-route provenance validates actual observations.
 ### Task 1: Primary automatic callback actual execution
 
 **Files:** Modify src/pattern/pattern_scheduler.h/.cc, pattern_readback.h/.cc and
-icl_pattern_generation_main.cc; extend tests/src/pattern_scheduler_test.cc and
-tests/src/pattern_readback_test.cc; maintain newly supported guard fixtures and
+icl_pattern_generation_main.cc; extend tests/src/pattern/pattern_scheduler_test.cc and
+tests/src/pattern/pattern_readback_test.cc; maintain newly supported guard fixtures and
 the three current guide/inventory docs. Create
 tests/src/pattern/test_automatic_primary_readback.py,
 tests/src/pattern/benchmark_automatic_primary_readback.py and reporter

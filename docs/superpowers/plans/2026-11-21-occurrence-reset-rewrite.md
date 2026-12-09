@@ -14,7 +14,7 @@ atomic publication; no new dependency, raised budget or excluded coverage work.
 ### Task 1: Recorded invocation fallback
 Files: src/pattern/icl_pattern_generation_main.cc;
 src/pattern/pattern_runtime.{h,cc};
-tests/src/pattern/test_argument_reset_sources.py; tests/src/pattern_runtime_test.cc.
+tests/src/pattern/test_argument_reset_sources.py; tests/src/pattern/pattern_runtime_test.cc.
 - [x] RED existing identical-argument write/call case and final-level control.
 - [x] Capture actual preambles; intern records/sequences and use guarded private
 state in existing argument wrappers; retain cheaper fallback order.

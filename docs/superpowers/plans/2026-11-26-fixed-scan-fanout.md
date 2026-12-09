@@ -31,8 +31,8 @@ and broadcast the longest concrete stream. Reuse unique register events/history.
 
 **Files:** src/pattern/pattern_scheduler.cc; tests/src/pattern/test_fixed_scan_fanout.py;
 tests/src/pattern/test_shared_scan_inputs.py; tests/src/pattern/test_shared_scan_outputs.py;
-tests/src/pattern_scheduler_test.cc;
-Makefile; docs/pattern-generation.md; docs/remaining-work.md.
+tests/src/pattern/pattern_scheduler_test.cc;
+Makefile; docs/src/pattern/pattern-generation.md; docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Existing CheckIndependentChains, inferred root grouping,
 shared_input_paths_, Frame.loads and Replay; no public API changes.

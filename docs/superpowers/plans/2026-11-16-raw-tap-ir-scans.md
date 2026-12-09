@@ -30,7 +30,7 @@ Task107 frozen22 immutable while its gates run; no competing local heavy work.
 ### Task 108: Qualified Raw IR Transactions
 
 **Files:** src/pattern/pattern_scheduler.cc/.h only if needed; main queue accounting;
-maintain tests/src/pattern_scheduler_test.cc and tests/src/pdl_pattern_trace.cc/
+maintain tests/src/pattern/pattern_scheduler_test.cc and tests/src/pdl/pdl_pattern_trace.cc/
 test_pdl_pattern_trace.py; new tests/src/pattern/test_raw_tap_ir_scan.py,
 benchmark_raw_tap_ir_scan.py, raw_tap_ir fixture and genuine snapshots; guides.
 

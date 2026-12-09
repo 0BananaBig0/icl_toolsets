@@ -31,7 +31,7 @@ New test scripts beneath tests/ mirrored paths; no dependencies or RTL edits.
 ### Task103: Reserved Model State Across Raw Scans
 
 **Files:** src/pattern/pattern_scheduler.cc/.h, pattern_resources.cc/.h,
-icl_pattern_generation_main.cc; maintained tests/src/pattern_scheduler_test.cc,
+icl_pattern_generation_main.cc; maintained tests/src/pattern/pattern_scheduler_test.cc,
 tests/src/pattern/test_modeled_root_scan.py and existing resource/data-resource
 suites; new uniquely named raw_scan_reservations fixture; generator/model guides.
 

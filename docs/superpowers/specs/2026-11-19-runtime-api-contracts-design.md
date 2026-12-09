@@ -3,7 +3,7 @@ Parent masterdb5f353; Task134. Continue the pending unchanged strict-coverage
 work. Standing user direction delegates routine design/execution and immediate
 qualified commit/merge/delete/push; reuse the existing isolated worktree.
 
-Add four tests in existing tests/src/pattern_runtime_test.cc, reusing MakeDesign,
+Add four tests in existing tests/src/pattern/pattern_runtime_test.cc, reusing MakeDesign,
 Fails and Require. No product change, new target/dependency, invented hardware
 readback, invalid IR, failure injection or weakened100/90 gate is planned.
 Baseline has16 zero-hit reachable lines49,88-91,125,551,569,573,627,661,703-704,

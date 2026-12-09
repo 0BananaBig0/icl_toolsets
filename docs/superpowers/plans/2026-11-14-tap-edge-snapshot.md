@@ -31,7 +31,7 @@ until their respective scheduling/event contracts are implemented. Preserve
 single-TAP behavior, unknown values, existing reset ordering and flat metadata.
 
 Files: src/pattern/pattern_tap_execution.cc; existing
-tests/src/pattern_state_test.cc; generator guide/model ledger and this plan.
+tests/src/pattern/pattern_state_test.cc; generator guide/model ledger and this plan.
 Worktree: .worktrees/tap-edge-snapshot, base473bc9e.
 
 ## Implementation and checks

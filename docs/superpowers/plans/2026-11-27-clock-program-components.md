@@ -32,10 +32,10 @@ Preserve117 stashes and41 inherited Minors; item1 remains excluded.
 ### Task 1: lower independent unsupported clock components
 
 **Files:** Modify src/pattern/pattern_clock.h, src/pattern/pattern_clock.cc,
-src/pattern/icl_pattern_generation_main.cc, tests/src/pattern_scheduler_test.cc
+src/pattern/icl_pattern_generation_main.cc, tests/src/pattern/pattern_scheduler_test.cc
 and tests/src/pattern/test_clock_period_overrides.py,
-tests/src/test_icl_pattern_generation_main.py;
-update docs/pattern-generation.md and docs/remaining-work.md.
+tests/src/pattern/test_icl_pattern_generation_main.py;
+update docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Add SystemClocks::RetainClockPrograms(const vector<Operation>&)
 and bool RetainsClockProgram(const string&) const. Consume existing private Bit,

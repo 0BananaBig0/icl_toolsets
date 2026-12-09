@@ -28,9 +28,9 @@ raw evidence and frozen old native binaries before reusing instrumented objects.
 
 ### Task 120: Cover public operand boundaries
 
-**Files:** Modify tests/src/pattern_expression_test.cc,
-tests/src/pattern_symbolic_test.cc and docs/pattern-generation.md,
-docs/pattern-model-coverage.md; create this plan and its spec only.
+**Files:** Modify tests/src/pattern/pattern_expression_test.cc,
+tests/src/pattern/pattern_symbolic_test.cc and docs/src/pattern/pattern-generation.md,
+docs/src/pattern/pattern-model-coverage.md; create this plan and its spec only.
 
 **Interfaces:** Reuse Rejects/Require, TestPdlOperands fixture,
 EvaluateInteger/EvaluateConstant(SourceToken range), PdlNumber(context,text,width),

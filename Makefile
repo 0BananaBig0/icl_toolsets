@@ -174,7 +174,7 @@ OBJECTS += $(PATTERN_OBJECTS) $(SOLVER_OBJECTS) $(BUILD_DIR)/pattern/icl_pattern
 # ---- statically linked binary ----
 #
 # `-static` includes C/C++ runtimes and, for PDL, Tcl in the executable.
-# Static Tcl still contains optional glibc NSS calls; see docs/pdl-tools.md
+# Static Tcl still contains optional glibc NSS calls; see docs/src/pdl/pdl-tools.md
 # for link warnings and portability limits. Test the intended target host.
 .PHONY: all dynamic static install install-dynamic install-static uninstall \
     check nvimcheck coccheck clean distclean version dist check-tools \
@@ -243,7 +243,7 @@ check-tcl:
 
 check-tcl-static:
 	@if [ ! -f "$(TCL_STATIC_LIB)" ]; then \
-	  echo "error: set TCL_STATIC_LIB to a real static Tcl archive; see docs/pdl-tools.md" >&2; \
+	  echo "error: set TCL_STATIC_LIB to a real static Tcl archive; see docs/src/pdl/pdl-tools.md" >&2; \
 	  exit 1; \
 	fi
 
@@ -278,14 +278,14 @@ icl-static: check-tools $(STATIC_BIN) $(LSP_STATIC_BIN)
 pdl-static: check-tools $(PDL_STATIC_BIN) $(PDL_LSP_STATIC_BIN)
 
 pdlcheck: pdl-syntaxcheck
-	python3 tests/src/test_pdl_tools.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
+	python3 tests/src/pdl/test_pdl_tools.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
 	python3 tests/tests/test_import_pdl_corpus.py
-	python3 tests/src/test_pdl_corpus.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
-	python3 tests/src/test_pdl_blocks.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
+	python3 tests/src/pdl/test_pdl_corpus.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
+	python3 tests/src/pdl/test_pdl_blocks.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
 
 .PHONY: pdl-syntaxcheck
 pdl-syntaxcheck: pdl-dynamic
-	python3 tests/src/test_pdl_syntax_properties.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
+	python3 tests/src/pdl/test_pdl_syntax_properties.py --formatter $(PDL_BIN) --server $(PDL_LSP_BIN)
 
 .PHONY: vim-plugin-check vim-plugin-dist
 vim-plugin-check:
@@ -470,25 +470,25 @@ $(COV_DIR)/pdl-lsp: $(COV_SHARED) $(COV_DIR)/pdl/pdl_document.o $(COV_DIR)/pdl/p
 $(COV_DIR)/unittests: $(COV_UNIT)
 	$(CXX) $(CXXSTD) --coverage $^ -o $@
 
-$(COV_DIR)/pattern_design_test: tests/src/pattern_design_test.cc $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_SHARED)
+$(COV_DIR)/pattern_design_test: tests/src/pattern/pattern_design_test.cc $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
-$(COV_DIR)/pattern_flatten_test: tests/src/pattern_flatten_test.cc $(COV_DIR)/utility/json.o $(COV_PATTERN) $(COV_SHARED) $(COV_DIR)/pdl/pdl_document.o $(COV_SOLVER) | check-z3
+$(COV_DIR)/pattern_flatten_test: tests/src/pattern/pattern_flatten_test.cc $(COV_DIR)/utility/json.o $(COV_PATTERN) $(COV_SHARED) $(COV_DIR)/pdl/pdl_document.o $(COV_SOLVER) | check-z3
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) $(Z3_LIBS) -o $@
 
-$(COV_DIR)/pattern_runtime_test: tests/src/pattern_runtime_test.cc $(COV_DIR)/utility/json.o $(COV_PATTERN) $(COV_SHARED) $(COV_DIR)/pdl/pdl_document.o $(COV_SOLVER) | check-z3
+$(COV_DIR)/pattern_runtime_test: tests/src/pattern/pattern_runtime_test.cc $(COV_DIR)/utility/json.o $(COV_PATTERN) $(COV_SHARED) $(COV_DIR)/pdl/pdl_document.o $(COV_SOLVER) | check-z3
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(Z3_CFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) $(Z3_LIBS) -o $@
 
-$(COV_DIR)/pattern_expression_test: tests/src/pattern_expression_test.cc $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
+$(COV_DIR)/pattern_expression_test: tests/src/pattern/pattern_expression_test.cc $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
-$(COV_DIR)/pattern_netlist_test: tests/src/pattern_netlist_test.cc $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
+$(COV_DIR)/pattern_netlist_test: tests/src/pattern/pattern_netlist_test.cc $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
-$(COV_DIR)/pattern_address_test: tests/src/pattern_address_test.cc $(COV_DIR)/pattern/pattern_address.o $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
+$(COV_DIR)/pattern_address_test: tests/src/pattern/pattern_address_test.cc $(COV_DIR)/pattern/pattern_address.o $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
-$(COV_DIR)/pattern_logic_test: tests/src/pattern_logic_test.cc $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
+$(COV_DIR)/pattern_logic_test: tests/src/pattern/pattern_logic_test.cc $(COV_DIR)/pattern/pattern_flatten.o $(COV_DIR)/utility/json.o $(COV_DIR)/pattern/pattern_logic.o $(COV_DIR)/pattern/pattern_netlist.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_DIR)/pattern/pattern_expression.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
 coverage: $(COV_BINARIES)
@@ -500,15 +500,15 @@ coverage: $(COV_BINARIES)
 	@python3 tests/src/test_format_cli.py --icl $(COV_DIR)/icl-format --pdl $(COV_DIR)/pdl-format
 	@python3 tests/src/test_lsp_server.py --icl $(COV_DIR)/icl-lsp --pdl $(COV_DIR)/pdl-lsp
 	@python3 tests/regression.py --binary $(COV_DIR)/icl-format
-	@python3 tests/src/test_icl_conformance.py --binary $(COV_DIR)/icl-format
+	@python3 tests/src/icl/test_icl_conformance.py --binary $(COV_DIR)/icl-format
 	@python3 tests/block_review.py --binary $(COV_DIR)/icl-format
-	@python3 tests/src/test_icl_lsp.py --binary $(COV_DIR)/icl-lsp
-	@python3 tests/src/test_icl_protocol.py --binary $(COV_DIR)/icl-lsp
-	@python3 tests/src/test_icl_diagnostics.py --binary $(COV_DIR)/icl-lsp
-	@python3 tests/src/test_pdl_tools.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
-	@python3 tests/src/test_pdl_corpus.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
-	@python3 tests/src/test_pdl_blocks.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
-	@python3 tests/src/test_pdl_syntax_properties.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp --report $(COV_DIR)/pdl-syntax-report.json
+	@python3 tests/src/icl/test_icl_lsp.py --binary $(COV_DIR)/icl-lsp
+	@python3 tests/src/icl/test_icl_protocol.py --binary $(COV_DIR)/icl-lsp
+	@python3 tests/src/icl/test_icl_diagnostics.py --binary $(COV_DIR)/icl-lsp
+	@python3 tests/src/pdl/test_pdl_tools.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
+	@python3 tests/src/pdl/test_pdl_corpus.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
+	@python3 tests/src/pdl/test_pdl_blocks.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
+	@python3 tests/src/pdl/test_pdl_syntax_properties.py --formatter $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp --report $(COV_DIR)/pdl-syntax-report.json
 	@python3 tests/run_tests.py --binary $(COV_DIR)/icl-format
 	@python3 tests/lsp_test.py --binary $(COV_DIR)/icl-lsp \
 	  --cli $(COV_DIR)/icl-format
@@ -526,7 +526,7 @@ coverage: $(COV_BINARIES)
 	@$(COV_DIR)/pattern_scheduler_test
 	@$(call pattern_generation_tests,$(COV_DIR)/icl-pattern-generation)
 	@$(COV_DIR)/pattern_netlist_test
-	@python3 tests/src/test_pattern_address.py $(COV_DIR)/pattern_address_test
+	@python3 tests/src/pattern/test_pattern_address.py $(COV_DIR)/pattern_address_test
 	@$(COV_DIR)/pattern_logic_test
 	@$(COV_DIR)/pattern_flatten_test
 	@gcov -b -c $(COV_REPORT_OBJECTS) > /dev/null
@@ -661,7 +661,7 @@ define coc_body
 	@echo ""
 	@echo "=== coc.nvim: ICL and PDL language services and formatting ==="
 	@echo "In :CocConfig, merge icl and pdl into languageserver alongside your existing servers:"
-	@cat docs/editor/coc-lsp.json
+	@cat docs/vim-icl-pdl-modern/doc/coc-lsp.json
 	@echo ""
 	@echo "Add to vimrc:"
 	@echo '  autocmd BufNewFile,BufRead *.icl setlocal filetype=icl'
@@ -681,7 +681,7 @@ endef
 
 install-dynamic: $(BIN) $(LSP_BIN) $(PDL_BIN) $(PDL_LSP_BIN)
 	$(call install_body,$(BIN),$(LSP_BIN),dynamic)
-	@echo "for fully static ELF binaries: make install-static (see docs/pdl-tools.md for platform limits)"
+	@echo "for fully static ELF binaries: make install-static (see docs/src/pdl/pdl-tools.md for platform limits)"
 
 install-static: $(STATIC_BIN) $(LSP_STATIC_BIN) $(PDL_STATIC_BIN) $(PDL_LSP_STATIC_BIN)
 	$(call install_body,$(STATIC_BIN),$(LSP_STATIC_BIN),static)
@@ -747,10 +747,10 @@ check check-dynamic:
 	@python3 tests/pdl_separation_test.py --binary $(BIN)
 	@python3 tests/src/test_format_cli.py --icl $(BIN) --pdl $(PDL_BIN)
 	@python3 tests/src/test_lsp_server.py --icl $(LSP_BIN) --pdl $(PDL_LSP_BIN)
-	@python3 tests/src/test_icl_semantics.py --binary $(BIN)
-	@python3 tests/src/test_pdl_document.py --server $(PDL_LSP_BIN)
+	@python3 tests/src/icl/test_icl_semantics.py --binary $(BIN)
+	@python3 tests/src/pdl/test_pdl_document.py --server $(PDL_LSP_BIN)
 	@python3 tests/regression.py --binary $(BIN)
-	@python3 tests/src/test_icl_conformance.py --binary $(BIN)
+	@python3 tests/src/icl/test_icl_conformance.py --binary $(BIN)
 	@python3 tests/tests/test_antlr_diff.py
 	@python3 tests/tests/test_coverage.py
 	@python3 tests/tests/test_grammar_coverage.py
@@ -758,16 +758,16 @@ check check-dynamic:
 	@python3 tests/tests/test_regression.py
 	@python3 tests/tests/test_makefile.py
 	@python3 tests/tests/test_deps_to_dot.py
-	@python3 tests/tests/src/test_probe_pattern_access_link_connections.py
+	@python3 tests/tests/src/pattern/test_probe_pattern_access_link_connections.py
 	@python3 tests/tests/test_tree_clean_test.py
 	@python3 tests/whitespace_test.py --binary $(BIN)
 	@python3 tests/fuzz.py --binary $(BIN)
 	@python3 tests/block_review.py --binary $(BIN)
 	@python3 tests/run_tests.py --binary $(BIN)
 	@python3 tests/lsp_test.py --binary $(LSP_BIN) --cli $(BIN)
-	@python3 tests/src/test_icl_lsp.py --binary $(LSP_BIN)
-	@python3 tests/src/test_icl_protocol.py --binary $(LSP_BIN)
-	@python3 tests/src/test_icl_diagnostics.py --binary $(LSP_BIN)
+	@python3 tests/src/icl/test_icl_lsp.py --binary $(LSP_BIN)
+	@python3 tests/src/icl/test_icl_protocol.py --binary $(LSP_BIN)
+	@python3 tests/src/icl/test_icl_diagnostics.py --binary $(LSP_BIN)
 	@$(MAKE) --no-print-directory gramcov
 	@$(MAKE) --no-print-directory vim-plugin-check
 
@@ -779,7 +779,7 @@ COC_VIM ?= /usr/local/vim9/bin/vim
 .PHONY: tessent-oracle-check
 tessent-oracle-check: $(BUILD_DIR)/pdl_pattern_trace $(BUILD_DIR)/icl_corpus_inventory
 	@python3 tests/tests/test_tessent_oracle.py
-	@PDL_TRACE=$(BUILD_DIR)/pdl_pattern_trace python3 tests/src/test_pdl_pattern_trace.py
+	@PDL_TRACE=$(BUILD_DIR)/pdl_pattern_trace python3 tests/src/pdl/test_pdl_pattern_trace.py
 
 .PHONY: tessent-golden-check
 tessent-golden-check: $(BIN) $(PDL_BIN) $(BUILD_DIR)/icl-pattern-generation $(BUILD_DIR)/pdl_pattern_trace
@@ -788,7 +788,7 @@ tessent-golden-check: $(BIN) $(PDL_BIN) $(BUILD_DIR)/icl-pattern-generation $(BU
 	@GOLDEN_BUILD=$(BUILD_DIR) python3 tests/tests/test_tessent_roundtrip.py
 	@python3 tests/tessent_roundtrip.py check --build $(BUILD_DIR)
 
-$(BUILD_DIR)/pdl_pattern_trace: tests/src/pdl_pattern_trace.cc \
+$(BUILD_DIR)/pdl_pattern_trace: tests/src/pdl/pdl_pattern_trace.cc \
     $(SHARED_OBJECTS) $(PDL_OBJECT) $(BUILD_DIR)/utility/json.o \
     $(PATTERN_OBJECTS) $(SOLVER_OBJECTS) | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
@@ -799,13 +799,13 @@ $(BUILD_DIR)/icl_corpus_inventory: tests/icl_corpus_inventory.cc \
 
 # Acceptance-preserving IEEE transformations, independent of our .yy/.l rules.
 syntaxcheck: $(BUILD_DIR)/icl_corpus_inventory
-	python3 tests/tests/src/test_icl_metamorphic.py
-	python3 tests/src/test_icl_metamorphic.py --inventory $<
+	python3 tests/tests/src/icl/test_icl_metamorphic.py
+	python3 tests/src/icl/test_icl_metamorphic.py --inventory $<
 
 # Cross-context identifier permissions are independent of our token inventory.
 keywordcheck: $(BIN) $(LSP_BIN) $(BUILD_DIR)/icl_corpus_inventory
-	python3 tests/tests/src/test_icl_keyword_contexts.py
-	python3 tests/src/test_icl_keyword_contexts.py --binary $(BIN) \
+	python3 tests/tests/src/icl/test_icl_keyword_contexts.py
+	python3 tests/src/icl/test_icl_keyword_contexts.py --binary $(BIN) \
 	  --lsp $(LSP_BIN) --inventory $(BUILD_DIR)/icl_corpus_inventory
 
 .PHONY: corpuscheck
@@ -840,7 +840,7 @@ unitcheck: $(UNIT_BIN)
 pattern-design-check: $(BUILD_DIR)/pattern_design_test
 	@$(BUILD_DIR)/pattern_design_test
 
-$(BUILD_DIR)/pattern_design_test: tests/src/pattern_design_test.cc $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_design_test: tests/src/pattern/pattern_design_test.cc $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
 .PHONY: pattern-expression-check
@@ -848,28 +848,28 @@ pattern-expression-check: $(BUILD_DIR)/pattern_expression_test
 	@$(BUILD_DIR)/pattern_expression_test
 	@python3 tests/tests/src/pattern/test_benchmark_wide_decimal_constants.py $(BUILD_DIR)/pattern_expression_test
 
-$(BUILD_DIR)/pattern_expression_test: tests/src/pattern_expression_test.cc $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_expression_test: tests/src/pattern/pattern_expression_test.cc $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
 .PHONY: pattern-netlist-check
 pattern-netlist-check: $(BUILD_DIR)/pattern_netlist_test
 	@$(BUILD_DIR)/pattern_netlist_test
 
-$(BUILD_DIR)/pattern_netlist_test: tests/src/pattern_netlist_test.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_netlist_test: tests/src/pattern/pattern_netlist_test.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
 .PHONY: pattern-netlist-benchmark
 pattern-netlist-benchmark: $(BUILD_DIR)/pattern_netlist_benchmark
-	@python3 tests/src/test_pattern_netlist_benchmark.py $(BUILD_DIR)/pattern_netlist_benchmark
+	@python3 tests/src/pattern/test_pattern_netlist_benchmark.py $(BUILD_DIR)/pattern_netlist_benchmark
 
-$(BUILD_DIR)/pattern_netlist_benchmark: tests/src/pattern_netlist_benchmark.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_netlist_benchmark: tests/src/pattern/pattern_netlist_benchmark.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
 .PHONY: pattern-logic-check
 pattern-logic-check: $(BUILD_DIR)/pattern_logic_test
 	@$(BUILD_DIR)/pattern_logic_test
 
-$(BUILD_DIR)/pattern_logic_test: tests/src/pattern_logic_test.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_logic_test: tests/src/pattern/pattern_logic_test.cc $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
 .PHONY: pattern-runtime-check pattern-runtime-static-check
@@ -880,13 +880,13 @@ pattern-runtime-check: $(BUILD_DIR)/pattern_runtime_test
 pattern-runtime-dependency-budget-check: $(BUILD_DIR)/pattern_runtime_test
 	python3 tests/src/pattern/test_runtime_dependency_budget.py $(BUILD_DIR)/pattern_runtime_test
 
-$(BUILD_DIR)/pattern_runtime_test: tests/src/pattern_runtime_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3
+$(BUILD_DIR)/pattern_runtime_test: tests/src/pattern/pattern_runtime_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
 pattern-runtime-static-check: $(BUILD_DIR)/pattern_runtime_test-static
 	@$(BUILD_DIR)/pattern_runtime_test-static
 
-$(BUILD_DIR)/pattern_runtime_test-static: tests/src/pattern_runtime_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3 check-tcl-static
+$(BUILD_DIR)/pattern_runtime_test-static: tests/src/pattern/pattern_runtime_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
 
@@ -946,28 +946,28 @@ distclean: clean
 pattern-flatten-check: $(BUILD_DIR)/pattern_flatten_test
 	@$(BUILD_DIR)/pattern_flatten_test
 
-$(BUILD_DIR)/pattern_flatten_test: tests/src/pattern_flatten_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3
+$(BUILD_DIR)/pattern_flatten_test: tests/src/pattern/pattern_flatten_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
 .PHONY: pattern-flatten-static-check
 pattern-flatten-static-check: $(BUILD_DIR)/pattern_flatten_test-static
 	@$(BUILD_DIR)/pattern_flatten_test-static
 
-$(BUILD_DIR)/pattern_flatten_test-static: tests/src/pattern_flatten_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3 check-tcl-static
+$(BUILD_DIR)/pattern_flatten_test-static: tests/src/pattern/pattern_flatten_test.cc $(BUILD_DIR)/utility/json.o $(PATTERN_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(SOLVER_OBJECTS) | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
 
 .PHONY: pattern-address-check pattern-address-static-check
 pattern-address-check: $(BUILD_DIR)/pattern_address_test
-	@python3 tests/src/test_pattern_address.py $(BUILD_DIR)/pattern_address_test
+	@python3 tests/src/pattern/test_pattern_address.py $(BUILD_DIR)/pattern_address_test
 
 pattern-address-static-check: $(BUILD_DIR)/pattern_address_test-static
-	@python3 tests/src/test_pattern_address.py $(BUILD_DIR)/pattern_address_test-static
+	@python3 tests/src/pattern/test_pattern_address.py $(BUILD_DIR)/pattern_address_test-static
 
-$(BUILD_DIR)/pattern_address_test: tests/src/pattern_address_test.cc $(BUILD_DIR)/pattern/pattern_address.o $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_address_test: tests/src/pattern/pattern_address_test.cc $(BUILD_DIR)/pattern/pattern_address.o $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
-$(BUILD_DIR)/pattern_address_test-static: tests/src/pattern_address_test.cc $(BUILD_DIR)/pattern/pattern_address.o $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_address_test-static: tests/src/pattern/pattern_address_test.cc $(BUILD_DIR)/pattern/pattern_address.o $(BUILD_DIR)/pattern/pattern_flatten.o $(BUILD_DIR)/utility/json.o $(BUILD_DIR)/pattern/pattern_logic.o $(BUILD_DIR)/pattern/pattern_netlist.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(BUILD_DIR)/pattern/pattern_expression.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
 
 check check-dynamic: pattern-address-check
@@ -980,13 +980,13 @@ pattern-bsdl-check: $(BUILD_DIR)/pattern_bsdl_test
 pattern-bsdl-static-check: $(BUILD_DIR)/pattern_bsdl_test-static
 	@$(BUILD_DIR)/pattern_bsdl_test-static
 
-$(BUILD_DIR)/pattern_bsdl_test: tests/src/pattern_bsdl_test.cc $(BUILD_DIR)/pattern/pattern_bsdl.o
+$(BUILD_DIR)/pattern_bsdl_test: tests/src/pattern/pattern_bsdl_test.cc $(BUILD_DIR)/pattern/pattern_bsdl.o
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
-$(BUILD_DIR)/pattern_bsdl_test-static: tests/src/pattern_bsdl_test.cc $(BUILD_DIR)/pattern/pattern_bsdl.o
+$(BUILD_DIR)/pattern_bsdl_test-static: tests/src/pattern/pattern_bsdl_test.cc $(BUILD_DIR)/pattern/pattern_bsdl.o
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
 
-$(COV_DIR)/pattern_bsdl_test: tests/src/pattern_bsdl_test.cc $(COV_DIR)/pattern/pattern_bsdl.o
+$(COV_DIR)/pattern_bsdl_test: tests/src/pattern/pattern_bsdl_test.cc $(COV_DIR)/pattern/pattern_bsdl.o
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
 check check-dynamic: pattern-bsdl-check
@@ -999,13 +999,13 @@ pattern-access-link-check: $(BUILD_DIR)/pattern_access_link_test
 pattern-access-link-static-check: $(BUILD_DIR)/pattern_access_link_test-static
 	@$(BUILD_DIR)/pattern_access_link_test-static
 
-$(BUILD_DIR)/pattern_access_link_test: tests/src/pattern_access_link_test.cc $(BUILD_DIR)/pattern/pattern_access_link.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_access_link_test: tests/src/pattern/pattern_access_link_test.cc $(BUILD_DIR)/pattern/pattern_access_link.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
-$(BUILD_DIR)/pattern_access_link_test-static: tests/src/pattern_access_link_test.cc $(BUILD_DIR)/pattern/pattern_access_link.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
+$(BUILD_DIR)/pattern_access_link_test-static: tests/src/pattern/pattern_access_link_test.cc $(BUILD_DIR)/pattern/pattern_access_link.o $(BUILD_DIR)/pattern/pattern_design.o $(BUILD_DIR)/pattern/pattern_bsdl.o $(SHARED_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
 
-$(COV_DIR)/pattern_access_link_test: tests/src/pattern_access_link_test.cc $(COV_DIR)/pattern/pattern_access_link.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_SHARED)
+$(COV_DIR)/pattern_access_link_test: tests/src/pattern/pattern_access_link_test.cc $(COV_DIR)/pattern/pattern_access_link.o $(COV_DIR)/pattern/pattern_design.o $(COV_DIR)/pattern/pattern_bsdl.o $(COV_SHARED)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
 check check-dynamic: pattern-access-link-check
@@ -1020,13 +1020,13 @@ pattern-tap-static-check: $(BUILD_DIR)/pattern_tap_test-static
 
 TAP_TEST_OBJECTS := $(filter-out $(BUILD_DIR)/pattern/pattern_runtime.o,$(PATTERN_OBJECTS)) $(SHARED_OBJECTS) $(BUILD_DIR)/utility/json.o
 
-$(BUILD_DIR)/pattern_tap_test: tests/src/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
+$(BUILD_DIR)/pattern_tap_test: tests/src/pattern/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
 
-$(BUILD_DIR)/pattern_tap_test-static: tests/src/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
+$(BUILD_DIR)/pattern_tap_test-static: tests/src/pattern/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
 
-$(COV_DIR)/pattern_tap_test: tests/src/pattern_tap_test.cc $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
+$(COV_DIR)/pattern_tap_test: tests/src/pattern/pattern_tap_test.cc $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 
 check check-dynamic: pattern-tap-check
@@ -1037,11 +1037,11 @@ pattern-state-check: $(BUILD_DIR)/pattern_state_test
 	@$(BUILD_DIR)/pattern_state_test
 pattern-state-static-check: $(BUILD_DIR)/pattern_state_test-static
 	@$(BUILD_DIR)/pattern_state_test-static
-$(BUILD_DIR)/pattern_state_test: tests/src/pattern_state_test.cc $(TAP_TEST_OBJECTS)
+$(BUILD_DIR)/pattern_state_test: tests/src/pattern/pattern_state_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
-$(BUILD_DIR)/pattern_state_test-static: tests/src/pattern_state_test.cc $(TAP_TEST_OBJECTS)
+$(BUILD_DIR)/pattern_state_test-static: tests/src/pattern/pattern_state_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
-$(COV_DIR)/pattern_state_test: tests/src/pattern_state_test.cc $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
+$(COV_DIR)/pattern_state_test: tests/src/pattern/pattern_state_test.cc $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
 check check-dynamic: pattern-state-check
 check check-static: pattern-state-static-check
@@ -1067,12 +1067,12 @@ pattern-symbolic-check: $(BUILD_DIR)/pattern_symbolic_test
 	@$(BUILD_DIR)/pattern_symbolic_test
 pattern-symbolic-static-check: $(BUILD_DIR)/pattern_symbolic_test-static
 	@$(BUILD_DIR)/pattern_symbolic_test-static
-$(BUILD_DIR)/pattern_symbolic_test: tests/src/pattern_symbolic_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
+$(BUILD_DIR)/pattern_symbolic_test: tests/src/pattern/pattern_symbolic_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
-$(BUILD_DIR)/pattern_symbolic_test-static: tests/src/pattern_symbolic_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3 check-tcl-static
+$(BUILD_DIR)/pattern_symbolic_test-static: tests/src/pattern/pattern_symbolic_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
-$(COV_DIR)/pattern_symbolic_test: tests/src/pattern_symbolic_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
+$(COV_DIR)/pattern_symbolic_test: tests/src/pattern/pattern_symbolic_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(Z3_CFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) $(Z3_LIBS) -o $@
 check check-dynamic: pattern-symbolic-check
 check check-static: pattern-symbolic-static-check
@@ -1081,16 +1081,16 @@ check check-static: pattern-symbolic-static-check
 pattern-scheduler-check: $(BUILD_DIR)/pattern_scheduler_test
 	@$(BUILD_DIR)/pattern_scheduler_test
 	@python3 tests/tests/src/pattern/test_benchmark_downstream_write_callbacks.py
-$(BUILD_DIR)/pattern_scheduler_test: tests/src/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
+$(BUILD_DIR)/pattern_scheduler_test: tests/src/pattern/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
 .PHONY: pattern-readback-check
 pattern-readback-check: $(BUILD_DIR)/pattern_readback_test
 	@$(BUILD_DIR)/pattern_readback_test
-$(BUILD_DIR)/pattern_readback_test: tests/src/pattern_readback_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
+$(BUILD_DIR)/pattern_readback_test: tests/src/pattern/pattern_readback_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
-$(COV_DIR)/pattern_readback_test: tests/src/pattern_readback_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
+$(COV_DIR)/pattern_readback_test: tests/src/pattern/pattern_readback_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(Z3_CFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) $(Z3_LIBS) -o $@
 check check-dynamic check-static: pattern-readback-check
 
@@ -1123,7 +1123,7 @@ $(PATTERN_GENERATOR_STATIC): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o 
 	$(CXX) $(CXXSTD) $(CXXFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
 .PHONY: pattern-generation-check pattern-generation-static-check
 define pattern_generation_tests
-python3 tests/src/test_icl_pattern_generation_main.py $1
+python3 tests/src/pattern/test_icl_pattern_generation_main.py $1
 python3 tests/src/pattern/test_dependency_scheduling.py $1
 python3 tests/src/pattern/test_merge_scheduling.py $1
 python3 tests/src/pattern/test_merge_observations.py $1
@@ -1230,13 +1230,13 @@ pattern-generation-check: $(PATTERN_GENERATOR)
 pattern-generation-static-check: $(PATTERN_GENERATOR_STATIC)
 	$(call pattern_generation_tests,$(PATTERN_GENERATOR_STATIC))
 
-$(BUILD_DIR)/pattern_scheduler_test-static: tests/src/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3 check-tcl-static
+$(BUILD_DIR)/pattern_scheduler_test-static: tests/src/pattern/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
 .PHONY: pattern-scheduler-static-check
 pattern-scheduler-static-check: $(BUILD_DIR)/pattern_scheduler_test-static
 	@$(BUILD_DIR)/pattern_scheduler_test-static
-$(COV_DIR)/pattern_scheduler_test: tests/src/pattern_scheduler_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
+$(COV_DIR)/pattern_scheduler_test: tests/src/pattern/pattern_scheduler_test.cc $(COV_SOLVER) $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(Z3_CFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) $(Z3_LIBS) -o $@
 $(COV_DIR)/pattern/icl_pattern_generation_main.o: CPPFLAGS += $(TCL_CFLAGS) $(Z3_CFLAGS)
 $(COV_DIR)/icl-pattern-generation: $(COV_DIR)/pattern/icl_pattern_generation_main.o $(COV_PATTERN) $(COV_SOLVER) $(COV_SHARED) $(COV_DIR)/utility/json.o $(COV_DIR)/pdl/pdl_document.o | check-z3

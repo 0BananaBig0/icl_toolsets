@@ -10,7 +10,7 @@ models, and parameter evaluation/connectivity are not asserted.
 The oracle is IEEE 1687-2014 §6.3.3(b), printed 60/PDF 74: keywords are not reserved.
 §§6.3.10.2–5, printed 65–68/PDF 79–82, define scalar, parameter, vector and
 hierarchical identifiers. `names.txt` contains the 75 word spellings in the pinned
-Honza/IEEE comparison (`docs/honza-icl-comparison.md`), supplemented with Generic,
+Honza/IEEE comparison (`docs/tests/src/icl/honza-icl-comparison.md`), supplemented with Generic,
 edge/polarity words, time-unit spellings and ordinary scalar-name boundary cases.
 All 92 names satisfy the IEEE scalar-name lexical rule. The list is maintained
 independently and is not scraped from our lexer/parser at test time.

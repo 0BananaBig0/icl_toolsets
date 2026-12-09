@@ -26,7 +26,7 @@ full run. Rehash4135 inputs/48 rebuilt products and check six package members.
 
 ### Task 1: distinguish diagnostic frame roles
 
-**Files:** src/pattern/pattern_readback.cc; tests/src/pattern_readback_test.cc;
+**Files:** src/pattern/pattern_readback.cc; tests/src/pattern/pattern_readback_test.cc;
 tests/src/pattern/test_opaque_root_serial_merges.py; tracker/spec/plan; private
 tests/.task215-* QA helpers and build/readback-diagnostic-ancestry-20261128/.
 **Interfaces:** Existing stored Operation.call_stack and live InvokeProcedure

@@ -14,7 +14,7 @@ dependencies, raised limits, enum-subrange relaxation or broad item11 closure.
 
 ### Task 1: Typed group indexing and shared source/PDL resolution
 Files: src/pattern/pattern_netlist.{h,cc}; src/pattern/pattern_values.cc;
-tests/src/pattern_netlist_test.cc; tests/src/pattern_symbolic_test.cc.
+tests/src/pattern/pattern_netlist_test.cc; tests/src/pattern/pattern_symbolic_test.cc.
 - [x] RED minimal legal input/output fragments, order/orientation/parameters,
 type/default/attribute retention, aliases and invalid groups.
 - [x] Keep actual nodes and canonical full-fragment targets; index intervals
@@ -23,7 +23,7 @@ once and share bounded numeric-range selection before existing per-bit checks.
 
 ### Task 2: Bindings and lossless associated-flat identities
 Files: src/pattern/pattern_netlist.cc; src/pattern/pattern_flatten.cc;
-tests/src/pattern_netlist_test.cc; tests/src/pattern_flatten_test.cc.
+tests/src/pattern/pattern_netlist_test.cc; tests/src/pattern/pattern_flatten_test.cc.
 - [x] RED whole/sliced cross-fragment InputPort binding, source/flat round trips,
 metadata tampering, attributes/defaults/enum and ordering.
 - [x] Distribute validated bindings over real bits; derive validated grouped

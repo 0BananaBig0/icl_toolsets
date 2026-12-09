@@ -30,10 +30,10 @@ Retain item1 exclusion,117 stashes and38 inherited deferred Minors.
 ### Task 1: restore intrinsic oscillator defaults
 
 **Files:** Modify src/pattern/pattern_clock.cc,
-tests/src/pattern_scheduler_test.cc,
+tests/src/pattern/pattern_scheduler_test.cc,
 tests/src/pattern/test_clock_period_overrides.py and
 tests/src/pattern/test_system_clocks.py;
-update docs/pattern-generation.md and docs/remaining-work.md.
+update docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Consume SystemClocks::Override(const Operation&, z3::context&,
 Operation*) and NetlistNode::clock_period. Produce the existing API and versioned

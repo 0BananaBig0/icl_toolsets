@@ -9,7 +9,7 @@
 
 Ruling: proceed under the user's repeated instruction to finish all work without further confirmation. This is a measured supported-input cost, within the remaining optimization/scale acceptance work.
 
-Scope: src/pattern/pattern_symbolic.cc; existing tests/src/pattern_symbolic_test.cc; generator guide/model ledger/this plan. Read/Value/Active/Logic/Compute/scheduler callers use the shared path. No graph/clock semantics change. Reuse the existing isolated worktree; preserve Root immutable regression.
+Scope: src/pattern/pattern_symbolic.cc; existing tests/src/pattern/pattern_symbolic_test.cc; generator guide/model ledger/this plan. Read/Value/Active/Logic/Compute/scheduler callers use the shared path. No graph/clock semantics change. Reuse the existing isolated worktree; preserve Root immutable regression.
 
 Root cause: Bits calls Read then Concat for each missing-node literal or virtual-reset reference. Each reference creates tiny solver values and an increasingly long concat chain. An O(W) character buffer passed once to the existing literal constructor preserves order/masks with O(W) temporary memory. Balancing concat expressions would retain per-bit solver allocation; raising timeouts would hide the demonstrated cost.
 

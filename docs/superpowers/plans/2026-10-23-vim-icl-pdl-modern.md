@@ -54,4 +54,4 @@ Independent review's option-in-substitution issue reproduced RED then fixed;
 all probe sources retained. Full dynamic regression/style checks passed, and
 plugin tests passed from the extracted full source distribution. Publication
 is intentionally pending a plugin-only remote; local installation works now.
-Details and exact commands: docs/vim-icl-pdl-modern.md.
+Details and exact commands: docs/vim-icl-pdl-modern/vim-icl-pdl-modern.md.

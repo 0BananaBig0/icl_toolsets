@@ -24,7 +24,7 @@ the pre-correction receipt and explain missing original driver bytes.
 
 ### Task 1: repair clock evidence provenance
 
-**Files:** docs/remaining-work.md and this spec/plan; owned build/clock-evidence-receipts-20261128 evidence; the single scope field in build/clock-period-serialization-20261127/qualification/receipt.json plus its correction sidecar. Private QA scripts under tests/ are archived after completion.
+**Files:** docs/src/pattern/remaining-work.md and this spec/plan; owned build/clock-evidence-receipts-20261128 evidence; the single scope field in build/clock-period-serialization-20261127/qualification/receipt.json plus its correction sidecar. Private QA scripts under tests/ are archived after completion.
 **Interfaces:** Consume original measure/results.json, content-addressed fixtures, native producer directories, vendor bundle/results/comparison records and Task208 input/product manifests. Produce retained measurement/attestation drivers, new exact receipts and correction provenance; no production interface changes.
 
 - [x] Protect original receipt, parent 4135/48 identities and historical artifact hashes. Record the actual two evidence gaps; this documentation/artifact correction adds no production behavior requiring a TDD implementation cycle.

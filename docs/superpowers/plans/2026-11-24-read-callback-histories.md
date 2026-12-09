@@ -33,9 +33,9 @@ observer; remove only read-callback-specific guards. Reuse the benchmark runner.
 src/pattern/pattern_readback.cc; create tests/src/pattern/test_read_callback_histories.py
 and tests/src/pattern/benchmark_read_callback_histories.py. Modify Makefile,
 tests/src/pattern/benchmark_merged_readback.py and affected obsolete negatives.
-Update the native read-callback reset expectation in tests/src/pattern_readback_test.cc
+Update the native read-callback reset expectation in tests/src/pattern/pattern_readback_test.cc
 to require four actual zero endpoint bits, mismatch mask1001 and clearable status2.
-Update docs/pattern-generation.md, docs/pattern-model-coverage.md and docs/remaining-work.md.
+Update docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Preserve public APIs. Keep main's automatic prerequisite check
 and physical rejection; ModelReadback rejects physical callback_execution but

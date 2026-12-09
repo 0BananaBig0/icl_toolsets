@@ -72,7 +72,7 @@ batching and existing source, queue, reset, reservation and history consumers.
 ### Task 1: Dispatch and serial merge barriers
 
 **Files:** Modify src/pattern/pattern_runtime.cc, src/pattern/pattern_merge.cc,
-tests/src/pattern_runtime_test.cc, tests/src/pattern_scheduler_test.cc,
+tests/src/pattern/pattern_runtime_test.cc, tests/src/pattern/pattern_scheduler_test.cc,
 tests/src/pattern/test_downstream_write_callbacks.py,
 tests/src/pattern/test_callback_execution.py,
 tests/src/pattern/test_mixed_callback_aliases.py and Makefile.
@@ -113,7 +113,7 @@ Produces callback-expanded ordered merge streams for Task2 replay/measurement.
 
 **Files:** Extend tests/src/pattern/test_merged_callbacks.py; create
 tests/src/pattern/benchmark_merged_callbacks.py. Modify README.md,
-docs/pattern-generation.md, docs/pattern-model-coverage.md, docs/remaining-work.md
+docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md, docs/src/pattern/remaining-work.md
 and this plan. Other consumer edits only for test-first failures with refinement.
 
 **Interfaces:** Consume Task1 existing operations/source contracts and downstream

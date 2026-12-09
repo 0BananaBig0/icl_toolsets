@@ -35,9 +35,9 @@ unresolved ToIRSelect/differential association rules.
 
 ## Reach and performance
 
-Modify src/pattern/pattern_netlist.cc; tests/src/pattern_netlist_test.cc;
- tests/src/pattern_symbolic_test.cc and any demonstrated producer fixture callers;
- tests/src/test_icl_pattern_generation_main.py for atomic rejection. Update the
+Modify src/pattern/pattern_netlist.cc; tests/src/pattern/pattern_netlist_test.cc;
+ tests/src/pattern/pattern_symbolic_test.cc and any demonstrated producer fixture callers;
+ tests/src/pattern/test_icl_pattern_generation_main.py for atomic rejection. Update the
 current generator guide/model ledger/this plan. New test scripts belong under
 project tests with source-relative paths; preserve existing tests in place.
 

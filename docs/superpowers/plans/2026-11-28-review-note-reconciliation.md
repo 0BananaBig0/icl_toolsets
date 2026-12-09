@@ -24,7 +24,7 @@ No fresh broad/build pass, physical opaque support or speedup claim.
 
 ### Task 1: reconcile review notes
 
-**Files:** docs/remaining-work.md;
+**Files:** docs/src/pattern/remaining-work.md;
 docs/superpowers/specs/2026-11-28-callback-fixture-labels-design.md;
 this spec/plan; private tests/.task225-* helpers;
 build/review-note-reconciliation-20261128.

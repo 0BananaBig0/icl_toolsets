@@ -21,7 +21,7 @@
 - All file links and evidence counts must match current tracked files/artifacts.
 
 ### Task 1: Reconcile records and execute reference checks
-**Files:** README.md; docs/pattern-generation.md; docs/pattern-model-coverage.md; docs/remaining-work.md; historical completion-plan introductions; own design/plan.
+**Files:** README.md; docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; docs/src/pattern/remaining-work.md; historical completion-plan introductions; own design/plan.
 **Interfaces:** consumes build/reset-physical-replay-20261120/completion.json and existing tests/tests/test_antlr_diff.py; produces current item/status/evidence mapping.
 - [x] Read Task 137 evidence and compare stale summaries; record exact discrepancies.
 - [x] Run existing adapter tests using the pinned reference/runtime. Expected: six tests execute, no skips, exit 0.

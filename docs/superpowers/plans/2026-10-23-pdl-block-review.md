@@ -31,6 +31,6 @@
 5. **Level1 and recursion (§§8.1–8.5).** Check readback/status/failure forms, nested control/substitution cases, depth and incomplete-buffer diagnostics; cover authored branches where feasible.
 6. **Upstream comparison, quality, verification and installation.** Compare Honza255's separate pdl.g4 and tests at pinned revision against IEEE; record missing cases/keywords and upstream discrepancies. Audit shared architecture/dead work, wire pdlcheck and coverage, run style/full/static/coverage checks and one independent review. Install/verify both variants and print pdl-lsp formatting configuration for coc.nvim.
 
-Implementation files: src/pdl_document.{h,cc}; tests/src/test_pdl_blocks.py;
+Implementation files: src/pdl_document.{h,cc}; tests/src/pdl/test_pdl_blocks.py;
 tests/cases/pdl_blocks.json and categorized PDL block fixtures; Makefile;
-docs/pdl-block-review.md, docs/pdl-tools.md, docs/requirements.md and source attribution.
+docs/tests/src/pdl/pdl-block-review.md, docs/src/pdl/pdl-tools.md, docs/requirements.md and source attribution.

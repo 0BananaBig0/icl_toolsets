@@ -30,8 +30,8 @@ semantics. Preserve failure atomicity, model/hardware and100%line/90%rawbranch g
 ### Task 123: Keep earlier checked oscillator waits usable
 
 **Files:** src/pattern/pattern_clock.cc; tests/src/pattern/test_system_clocks.py;
-tests/src/pattern_scheduler_test.cc; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan and its spec only.
+tests/src/pattern/pattern_scheduler_test.cc; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan and its spec only.
 
 **Interfaces:** SystemClocks::{Override,Check,Wait}/DefinitionAt unchanged;
 existing SystemClocks.replay/rejected and native oscillator fixture;

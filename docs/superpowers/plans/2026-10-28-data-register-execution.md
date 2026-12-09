@@ -8,7 +8,7 @@
 
 **Tech Stack:** Existing C++17/Z3 frontends, state, solver, Python/native regression, Tessent directional harness.
 
-**Spec:** IEEE 1687-2014 6.4.9 (printed pp.117–121), 6.5.2(h), user's retargeter requirements and docs/pattern-generation.md. Tessent v2023.4 DataRegister topic supplements default connections.
+**Spec:** IEEE 1687-2014 6.4.9 (printed pp.117–121), 6.5.2(h), user's retargeter requirements and docs/src/pattern/pattern-generation.md. Tessent v2023.4 DataRegister topic supplements default connections.
 
 ## Global constraints
 
@@ -51,8 +51,8 @@ This phase completes primary-input DataRegister access and shared concrete event
 It does not complete the full user specification. Serial/mixed DataRegister
 planning, callbacks, feedback updates, OneHotScanGroup, multiple-controller/output
 scheduling, independent/shadow events and system clocks remain tracked in
-`docs/pattern-generation.md`. Nested address-default vendor equivalence is still
-unqualified; the raw mismatches and reasons are in `docs/tessent-goldens.md`.
+`docs/src/pattern/pattern-generation.md`. Nested address-default vendor equivalence is still
+unqualified; the raw mismatches and reasons are in `docs/tests/tessent-goldens.md`.
 
 Independent review found three important failures (uncertain side effects,
 destructive output reads and end-state marker replay); all have RED→GREEN

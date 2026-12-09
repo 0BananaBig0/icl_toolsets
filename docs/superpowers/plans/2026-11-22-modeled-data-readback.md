@@ -32,7 +32,7 @@ Files:
 - Modify src/pattern/pattern_readback.cc/.h: eligibility, suppression, note.
 - Modify src/pattern/pattern_scheduler.h: PIO data observation contract.
 - Modify src/pattern/icl_pattern_generation_main.cc: old/current note filtering.
-- Modify tests/src/pattern_readback_test.cc: emitted-event/state native oracle.
+- Modify tests/src/pattern/pattern_readback_test.cc: emitted-event/state native oracle.
 - Modify tests/src/pattern/test_modeled_readback.py: current note/scan guards.
 - Create tests/src/pattern/test_modeled_data_readback.py; wire Makefile.
 

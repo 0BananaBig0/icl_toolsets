@@ -25,7 +25,7 @@ tracker/spec/plan change. No new PDL input, topology or timing claim.
 ### Task 1: preserve missing markers
 
 **Files:** src/pattern/pattern_values.h; src/pattern/pattern_scheduler.cc;
-tests/src/pattern_symbolic_test.cc; tracker/spec/plan;
+tests/src/pattern/pattern_symbolic_test.cc; tracker/spec/plan;
 owned tests/.task231-*;build/capture-marker-inversion-20261129.
 **Interfaces:** Existing InvertBits(std::string,bool) call signature is retained
 as an inline value utility; all 22 existing call sites remain unchanged.

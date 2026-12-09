@@ -8,7 +8,7 @@ Spec: docs/requirements.md A3; existing IEEE6.4.15 source order immaterial and u
 
 Root cause: both group evaluators call OneHotSourceBit across every declared lane for each contributor. Elaboration already stores only actual source bits and sorts descending width for graph traversal; retain that representation and sort invariant.
 
-Scope: src/pattern/pattern_symbolic.cc, src/pattern/pattern_state.cc, existing tests/src/pattern_symbolic_test.cc (already exercises both models), guide/model ledger/this plan.
+Scope: src/pattern/pattern_symbolic.cc, src/pattern/pattern_state.cc, existing tests/src/pattern/pattern_symbolic_test.cc (already exercises both models), guide/model ledger/this plan.
 
 - [x] RED --onehot-scale uses valid unique enabled child output producers, widths/counts512/8,8192/64,65536/512; concrete unique selection and multiple-active unknown; symbolic dynamic data, known single enable; proof3s/command20s.
 - [x] RED build0/scale124 at65536/512;512 symbolic .00508s,8192 .41314s; concrete .000057/.00201/.12848s; whole20.01s/95572KiB. Source/test manifest retained in WT/build/sparse-onehot-red.

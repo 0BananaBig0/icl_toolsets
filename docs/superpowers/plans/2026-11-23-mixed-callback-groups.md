@@ -65,7 +65,7 @@ writes instead of dropping known caller goals.
 ### Task 1: Runtime mixed queues, histories and caller goal preservation
 
 **Files:** Modify src/pattern/pattern_runtime.cc,
-tests/src/pattern_runtime_test.cc and Makefile.
+tests/src/pattern/pattern_runtime_test.cc and Makefile.
 Create tests/src/pattern/test_mixed_callback_groups.py.
 Update tests/src/pattern/test_callback_execution.py only to rename its old
 conflicting-mixed/together negative accurately; keep its negative cases/count.
@@ -125,8 +125,8 @@ The guard returns immediately when all active caller maps are empty.
 
 **Files:** Extend tests/src/pattern/test_mixed_callback_groups.py.
 Create tests/src/pattern/benchmark_mixed_callback_groups.py.
-Modify README.md, docs/pattern-generation.md, docs/pattern-model-coverage.md,
-docs/remaining-work.md. Required caller fixes, if proven by failing tests, stay
+Modify README.md, docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md,
+docs/src/pattern/remaining-work.md. Required caller fixes, if proven by failing tests, stay
 in src/pattern/{pattern_runtime.cc,pattern_readback.cc,
 icl_pattern_generation_main.cc} and their existing native tests.
 

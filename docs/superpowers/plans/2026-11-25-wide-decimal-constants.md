@@ -21,7 +21,7 @@
 ### Task 1: Qualify wide decimal bit patterns
 
 **Files:** Modify src/pattern/pattern_expression.cc and
-tests/src/pattern_expression_test.cc. Create tests/src/pattern/test_wide_decimal_constants.py,
+tests/src/pattern/pattern_expression_test.cc. Create tests/src/pattern/test_wide_decimal_constants.py,
 tests/src/pattern/benchmark_wide_decimal_constants.py and
 tests/data/pattern/wide_decimal_constants.txt. Modify Makefile, the existing
 corpus acceptance registry where required, and current guide/model/tracker docs.

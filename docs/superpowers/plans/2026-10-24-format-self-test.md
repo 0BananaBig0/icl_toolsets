@@ -35,4 +35,4 @@ Validation: 19 runner tests, 13 ICL / 6 PDL goldens through dynamic and static
 CLI/LSP pairs, and full `make check-dynamic` passed. Independent review found no
 actionable issues. Coverage's functional suites passed; the unchanged strict
 gate remains below its thresholds at 97.5% lines / 61.7% branches. No saved
-expectations changed. Details are in `docs/formatter-self-tests.md`.
+expectations changed. Details are in `docs/tests/golden/formatter-self-tests.md`.

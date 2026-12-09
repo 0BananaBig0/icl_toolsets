@@ -21,7 +21,7 @@ No new public API, ICL syntax, metadata, dependencies or RTL. New maintained tes
 
 ### Task 135: Independent scan return inference
 
-**Files:** Modify src/pattern/pattern_scheduler.cc; tests/src/pattern_scheduler_test.cc; tests/src/pattern/test_one_hot_scan_scheduling.py; tests/src/pattern/test_shared_scan_outputs.py; README.md; docs/pattern-generation.md and docs/pattern-model-coverage.md. Create this plan and its spec.
+**Files:** Modify src/pattern/pattern_scheduler.cc; tests/src/pattern/pattern_scheduler_test.cc; tests/src/pattern/test_one_hot_scan_scheduling.py; tests/src/pattern/test_shared_scan_outputs.py; README.md; docs/src/pattern/pattern-generation.md and docs/src/pattern/pattern-model-coverage.md. Create this plan and its spec.
 **Interfaces:** Consumes ScanScheduler::Impl graph_, order_, roots_ and CheckIndependentChains(map<Key,Key>); produces unchanged ScanStep/ScanLane APIs and parallel_chains_ behavior.
 
 - [x] Step 1: Add test_vector_independent_returns_and_replay with two lanes of widths 4 and 2, values 9 and 2, both branches, offset/ascending ports and inversions, canonical original/flat/generated/reset replay. Run against the base generator; Expected: nonzero with multiple scan outputs require shared-control transaction scheduling.

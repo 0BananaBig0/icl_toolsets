@@ -23,7 +23,7 @@ canonical evidence. No broad file cleanup or archived-driver changes.
 
 ### Task 1: complete wrapper resource cleanup
 
-**Files:** docs/clock-evidence-reproduction.md; docs/remaining-work.md; this spec/plan; private tests/docs/.task211-* probes and tests/.task211-* QA helpers; owned build/clock-replay-cleanup-20261128 evidence.
+**Files:** docs/tests/src/pattern/clock-evidence-reproduction.md; docs/src/pattern/remaining-work.md; this spec/plan; private tests/docs/.task211-* probes and tests/.task211-* QA helpers; owned build/clock-replay-cleanup-20261128 evidence.
 **Interfaces:** Execute the published Python block using actual owned files; inject only boundary exceptions. Consume retained Task209 drivers/manifests, Task210 optimization probe and parent qualification manifests; produce final resource cleanup and exact verification receipts.
 
 - [x] Protect parent identities and guide bytes. Write mirrored lifecycle probes, run old command and observe both real active files left behind. Archive leaked source and clean only each probe's owned path. Expected: two assertion failures, no test setup errors.

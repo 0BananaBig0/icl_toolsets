@@ -28,7 +28,7 @@ work. Only current accessible binary routes. New tests beneath tests/ mirrored p
 
 ### Task102: Dynamic Local Segments and Stable Projection
 
-**Files:** src/pattern/pattern_scheduler.cc/.h; maintain tests/src/pattern_scheduler_test.cc
+**Files:** src/pattern/pattern_scheduler.cc/.h; maintain tests/src/pattern/pattern_scheduler_test.cc
 and tests/src/pattern/test_modeled_root_scan.py; new unique dynamic_child_raw fixture
 under tests/cases/ours/pattern_generation/; generator/model guides.
 

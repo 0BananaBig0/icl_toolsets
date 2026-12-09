@@ -3,7 +3,7 @@
 These are the acceptance targets for **icl_toolsets**, not a claim that every
 target has been met. The repository provides `icl-format`, `icl-lsp`, `pdl-format`,
 `pdl-lsp` and the experimental `icl-pattern-generation`. See
-[language-tool verification and limits](icl-verification.md) for dated evidence
+[language-tool verification and limits](tests/src/icl/icl-verification.md) for dated evidence
 and [corpus deduplication](../tests/cases/CORPUS_DEDUPLICATION.md) for the later
 corpus audit. The [historical record](history/requirements-legacy.md) preserves
 the original requests and implementation history.
@@ -13,8 +13,8 @@ the original requests and implementation history.
 records ordered overrides, netlist elaboration, configuration scheduling,
 local-reset rewriting and round-trip acceptance tests. It does not change the
 execution-free contract of the formatters or language servers. Use the
-[current model ledger](pattern-model-coverage.md#current-evidence-and-remaining-work)
-and [generator verification record](pattern-generation.md#current-verification)
+[current model ledger](src/pattern/pattern-model-coverage.md#current-evidence-and-remaining-work)
+and [generator verification record](src/pattern/pattern-generation.md#current-verification)
 to distinguish implemented behavior from remaining acceptance work.
 
 Generator vendor acceptance uses either directional round trip with identical
@@ -27,7 +27,7 @@ Record directions separately and preserve formatter PDL/testbench qualification.
 Flat single-TAP output must retain instruction scans and capture comparisons;
 exported instruction-register operations must be accepted on replay. Unknown
 reset opcode bits must never be silently filled into an unrelated instruction.
-See [certification and offline regression](tessent-goldens.md).
+See [certification and offline regression](tests/tessent-goldens.md).
 
 
 Generator component models describe observable ports, behavior/state and
@@ -64,7 +64,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   Include recursive/nested productions, optional forms, identifier boundaries,
   numeric/string literals, comments, malformed forms and error paths. Record
   clause references, findings, fixes and tests in the
-  [conformance review](icl-conformance-review.md).
+  [conformance review](src/icl/icl-conformance-review.md).
 - **L2 — Separate languages:** ICL and PDL have different grammars, lexical rules
   and keyword sets. Never reuse a common token definition or mix their rules.
   PDL uses Tcl parsing APIs and a separate PDL tree, command specification and
@@ -88,7 +88,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   tests it has that we lack, keywords it defines that we lack, and grammar or
   regex matching capabilities for which we have no equivalent. Check each gap
   against IEEE 1687, implement justified missing support and record dispositions
-  in the [comparison](honza-icl-comparison.md). A keyword count alone is not a
+  in the [comparison](tests/src/icl/honza-icl-comparison.md). A keyword count alone is not a
   grammar audit.
   For pattern generation, also inspect its retargeting implementation and tests
   for applicable ideas, verifying its actual capabilities before relying on it.
@@ -101,7 +101,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   processing chain as far toward its end as their functions allow; do not split
   early and duplicate equivalent operations. CLI argument/options structures,
   file handling and LSP transport/workspace handling may differ. Reuse parsed
-  documents where appropriate. See the [developer guide](development.md).
+  documents where appropriate. See the [developer guide](src/development.md).
 - **A2 — Maintainability:** identify and remove incorrect, dead or redundant
   code; reuse existing helpers and prefer straightforward implementations.
   Refactoring is permitted when it improves correctness or structure. Preserve
@@ -119,7 +119,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   generator-defined interfaces keep their required names. Apply the documented
   Makefile conventions while preserving GNU Make semantics. Maintain style
   checks and review the aspects they cannot enforce. See
-  [coding style](coding-style.md) for exact conventions and tooling boundaries.
+  [coding style](src/coding-style.md) for exact conventions and tooling boundaries.
 
 ## Tests, provenance and coverage
 
@@ -135,11 +135,11 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   idempotence, CLI errors and file safety. Test LSP framing, malformed messages,
   UTF-16, document lifecycle, workspace resolution and editor integration.
   Borrow applicable public Flex/Bison/parser/formatter/LSP practices, documented
-  in [testing practices](icl-testing-practices.md).
+  in [testing practices](tests/icl-testing-practices.md).
   For maintained golden cases, require `F(input) == expected` and
   `F(F(input)) == F(input)` through CLI and LSP formatting. Ordinary regression
   must not rewrite expected files; explicit updates require successful checks
-  and review. See [formatter self-tests](formatter-self-tests.md).
+  and review. See [formatter self-tests](tests/golden/formatter-self-tests.md).
 - **T3 — Example sources:** turn IEEE grammar/regex examples and Tessent examples
   into test inputs. Complete partial examples with the minimum valid context
   and identify those additions. Keep fixtures in `tests/`, categorized by source
@@ -263,10 +263,10 @@ new tools: deterministic source-preserving formatting, non-evaluating Tcl syntax
 analysis, local PDL validation, diagnostics/completion/navigation, shared per-language
 trees and dynamic/fully static variants. Runtime-dependent Tcl behavior, complete
 ICL width elaboration and IJTAG execution are outside this editor-tool delivery.
-See [PDL tools](pdl-tools.md) for tested behavior and remaining limits.
+See [PDL tools](src/pdl/pdl-tools.md) for tested behavior and remaining limits.
 
 PDL review must follow clauses 7–8 block by block, with the preceding block's
-checks confirmed before the next. The [block review](pdl-block-review.md) records
+checks confirmed before the next. The [block review](tests/src/pdl/pdl-block-review.md) records
 normative references, source-attributed positive/negative cases, recursive Tcl
 handling and the separate Honza PDL grammar comparison. Keep ICL examples and
 keywords out of the PDL grammar. Both PDL executables must use the same AST,

@@ -15,7 +15,7 @@ hardware/time guesses, new parser/dependency or excluded coverage1.
   and register assignment refresh must remain unchanged.
 ### Task 1: Reuse associated-flat override target/source mapping
 **Files:** src/pattern/pattern_clock.cc; tests/src/pattern/test_system_clocks.py;
-tests/src/pattern_scheduler_test.cc as necessary.
+tests/src/pattern/pattern_scheduler_test.cc as necessary.
 **Interfaces:** unchanged SystemClocks API.
 - [x] Add source/flat/generated/reset replay, source+target mappings, snapshots,
   collision and invalid-target tests; Expected RED on old mapping.
@@ -24,7 +24,7 @@ tests/src/pattern_scheduler_test.cc as necessary.
 - [x] Commit and task-done after focused verification.
 **Verification:** python3 tests/src/pattern/test_system_clocks.py build/icl-pattern-generation
 ### Task 2: Distinguish never-read history and unresolved observations
-**Files:** src/pattern/pattern_runtime.cc; tests/src/pattern_runtime_test.cc;
+**Files:** src/pattern/pattern_runtime.cc; tests/src/pattern/pattern_runtime_test.cc;
 tests/src/pattern/test_observation_state.py.
 **Interfaces:** existing runtime getters only; no adapter/device guesses.
 - [x] Add never-read/partial/supplied/invalidated aliases and initial status/

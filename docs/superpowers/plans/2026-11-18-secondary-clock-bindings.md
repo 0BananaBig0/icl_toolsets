@@ -30,9 +30,9 @@ python3 /tmp/secondary-clock-verify.py.
 
 ### Task 129: Support secondary clock input source bindings
 
-**Files:** src/pattern/pattern_netlist.cc; tests/src/pattern_netlist_test.cc;
-tests/src/pattern/test_system_clocks.py; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan and spec.
+**Files:** src/pattern/pattern_netlist.cc; tests/src/pattern/pattern_netlist_test.cc;
+tests/src/pattern/test_system_clocks.py; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan and spec.
 **Interfaces:** CheckSignalSources private check lambda and existing AliasResolver;
 existing TestClockSignalSources/native test runner and SystemClocks CLI helpers.
 

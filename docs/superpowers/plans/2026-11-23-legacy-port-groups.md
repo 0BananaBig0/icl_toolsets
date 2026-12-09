@@ -38,8 +38,8 @@ Validate representation and endpoint scope before serialization and after restor
 ### Task 1: Native resolved membership and canonical serialization
 
 **Files:** Modify src/pattern/pattern_netlist.h, src/pattern/pattern_netlist.cc,
-src/pattern/pattern_flatten.cc, tests/src/pattern_netlist_test.cc and
-tests/src/pattern_flatten_test.cc.
+src/pattern/pattern_flatten.cc, tests/src/pattern/pattern_netlist_test.cc and
+tests/src/pattern/pattern_flatten_test.cc.
 
 **Interfaces:** Add std::vector<BitReference> NetlistNode::port_group.
 Add void ValidatePortGroupMembers(const Netlist&), enforcing the spec's member
@@ -70,7 +70,7 @@ BitReference and Signals; SerializeIcl signature/schema stay unchanged.
 
 **Files:** Create tests/src/pattern/test_legacy_port_groups.py.
 Modify Makefile, tests/cases/model_source_acceptance.json,
-docs/pattern-generation.md and docs/remaining-work.md.
+docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Consume Task1 port_group payload/ValidatePortGroupMembers and
 unchanged SerializeIcl public behavior. Reuse existing CLI replay helpers and

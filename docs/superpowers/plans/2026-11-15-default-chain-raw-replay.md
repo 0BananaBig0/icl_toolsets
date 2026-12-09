@@ -28,9 +28,9 @@ Do not weaken certificate policy, compare masks, stable flags or Apply boundarie
 
 ### Task99: Shared Syntax and Strict Reverse Certificate
 
-**Files:** Makefile pdl_pattern_trace object prerequisite; src/pattern/pattern_opaque.{h,cc}; tests/src/pdl_pattern_trace.cc;
+**Files:** Makefile pdl_pattern_trace object prerequisite; src/pattern/pattern_opaque.{h,cc}; tests/src/pdl/pdl_pattern_trace.cc;
 maintain tests/src/pattern/test_opaque_root_scan.py, test_modeled_root_scan.py and
- tests/src/test_pdl_pattern_trace.py. Create unique raw_default_chain fixture under
+ tests/src/pdl/test_pdl_pattern_trace.py. Create unique raw_default_chain fixture under
  tests/cases/ours/pattern_generation/ with model.icl/source.pdl/cases.json/README.md.
 If qualified, add manifest case and genuine snapshot under tests/golden/tessent_roundtrip/.
 Update generator/model guides after evidence.

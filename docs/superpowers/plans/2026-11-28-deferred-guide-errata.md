@@ -18,7 +18,7 @@
 
 ### Task 1: correct the affected statements
 
-**Files:** docs/pattern-generation.md, docs/remaining-work.md, docs/superpowers/plans/2026-11-27-oscillator-default-restore.md, docs/superpowers/specs/2026-11-27-clock-period-serialization-design.md, docs/superpowers/specs/2026-11-27-clock-program-components-design.md, and this plan.
+**Files:** docs/src/pattern/pattern-generation.md, docs/src/pattern/remaining-work.md, docs/superpowers/plans/2026-11-27-oscillator-default-restore.md, docs/superpowers/specs/2026-11-27-clock-period-serialization-design.md, docs/superpowers/specs/2026-11-27-clock-program-components-design.md, and this plan.
 **Interfaces:** Preserve every documented native/default/retained-clock distinction and actual observation contract. No producer/consumer interface changes.
 
 - [x] Match each finding to its current paragraph, implementation and retained review/evidence; record the seven-item disposition before editing.

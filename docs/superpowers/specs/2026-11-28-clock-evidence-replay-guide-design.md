@@ -9,7 +9,7 @@ matching correction sidecars. Preserve their exact undated bytes before adding
 metadata; leave the original/corrected native receipt payloads and canonical
 measurement/comparison driver copies unchanged.
 
-Write docs/clock-evidence-reproduction.md for the retained original workspace.
+Write docs/tests/src/pattern/clock-evidence-reproduction.md for the retained original workspace.
 State prerequisites: qualified binaries, parent manifests, archived fixtures,
 GNU time and Python. Verify the canonical driver's digest before deriving a
 copy. Seed the two qualified manifests in a new owned scratch directory; point

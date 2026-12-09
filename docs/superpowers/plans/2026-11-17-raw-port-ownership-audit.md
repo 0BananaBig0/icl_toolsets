@@ -24,7 +24,7 @@ Reuse current full/SAN/platform evidence only after exact input/product hashes.
 
 ### Task 125: Audit established port reservation raw scans
 
-**Files:** docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan;
+**Files:** docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan;
 docs/superpowers/specs/2026-11-17-raw-port-ownership-audit-design.md.
 **Interfaces:** Existing ReservedRawTop run.tcl; current CLI; archived source and
 runtime manifests. Existing test_raw_established_port_ownership_is_explicitly_unsupported.

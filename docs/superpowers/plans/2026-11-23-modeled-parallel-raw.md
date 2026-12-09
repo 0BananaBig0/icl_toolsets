@@ -28,7 +28,7 @@
 - Skewed lane sizes remain bounded by aggregate data/work rather than channels*maximum width; benchmark artifacts and qualified executable hashes are fresh/reviewable.
 
 ### Task 1: Native static parallel raw replay and vector API
-**Files:** Modify src/pattern/pattern_scheduler.{h,cc}, maintain tests/src/pattern_scheduler_test.cc and tests/src/pattern_readback_test.cc as needed.
+**Files:** Modify src/pattern/pattern_scheduler.{h,cc}, maintain tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/pattern_readback_test.cc as needed.
 **Interfaces:** Add vector<Operation> ScanScheduler::ApplyRawScans(const vector<Operation>&, const map<size_t,string>& preserved={}, set<size_t>* assigned=nullptr, vector<ScanStep>* preparations=nullptr, const RawObservation& observe={}); return canonical scans only. Existing single-result APIs reject parallel preflight, scalar fallback delegates unchanged. NormalizeScan uses generic NormalizeScan/ReadScanFields for named parallel fields and preserves defer_length.
 - [x] Add native TestModeledParallelRawScans and focused selector --parallel-raw:4/2-bit RootChains with common controls, exact normalized two-command vector, single hardware CSU, actual first0 then9/2 returns, Register final values9/2 then6/1, inverted/ascending/vector/multi-register fields, constant/unknown capture. Add reference per-clock replay with max-width SI prefix/SO suffix alignment; compare complete states/real returns, not expected masks. New API tests RED compile or parent guard; preserve meaningful output.
 - [x] Add preflight failure/cancel/length/invalid chain/default/IR/overlap/hidden/gated/reset/end-state/physical boundaries, numeric ownership and retry/subscriber-commit tests. Direct helper tests keep unchanged scalar APIs and source shapes. Unsupported cases preserve old native state/fill/assigned set and zero observations.
@@ -44,7 +44,7 @@
 - [x] Run new CLI module on both variants, native runtime/readback/scheduler selectors, affected scalar/TAP/opaque/raw-history/queued/resource/state/CLI modules. Expected actual values/status, exact replay and old artifact protection all pass; commit/task-done full focused check.
 
 ### Task 3: Measured qualification, review and integration
-**Files:** Create tests/src/pattern/benchmark_modeled_parallel_raw.py; update README.md, docs/pattern-generation.md, pattern-model-coverage.md, remaining-work.md and this spec/plan; owned evidence/ledger.
+**Files:** Create tests/src/pattern/benchmark_modeled_parallel_raw.py; update README.md, docs/src/pattern/pattern-generation.md, pattern-model-coverage.md, remaining-work.md and this spec/plan; owned evidence/ledger.
 **Interfaces:** Consume Task1/2 exact group/state/histories and qualified binary hash; no broad item6/8 closure.
 - [x] Build a fresh-artifact scale driver with8/32/64 chains at representative32/512/4096-bit widths plus a skewed shape (one long field/many short fields) within1MiB. Three source/flat/generated runs, actual sampled values/state checks, elapsed/RSS, input/output/product hashes and scalar/opaque matched controls; parent parallel remains unsupported, never reported passing. Target representative replay<=45s/process and<=512MiB RSS; no padded field-count*max-width allocation or per-field subprocesses inside execution. Record demonstrated bounds.
 - [x] Run exact-binary Task154 callback<=10s1024-source budget with original Task153 reference and wide-alias256MiB budget, retaining all required controls. Expected existing measured acceptance remains, no unmeasured speedup/global optimum claim.

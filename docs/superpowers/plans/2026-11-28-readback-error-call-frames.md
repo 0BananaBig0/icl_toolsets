@@ -25,7 +25,7 @@ All new scripts under mirrored tests/ paths; archive private probes before packa
 
 ### Task 1: preserve failure stack and verify
 
-**Files:** src/pattern/pattern_readback.cc; tests/src/pattern_readback_test.cc;
+**Files:** src/pattern/pattern_readback.cc; tests/src/pattern/pattern_readback_test.cc;
 tests/src/pattern/test_opaque_root_serial_merges.py; tracker/spec/plan;
 private tests/.task214-* QA helpers and build/readback-error-call-frames-20261128/.
 **Interfaces:** Existing Operation.call_stack, provider Process catch, cached

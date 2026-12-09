@@ -90,7 +90,7 @@ Prefer private Runtime helpers and pending-group records. Keep public Operation/
 Runtime APIs unchanged unless a concrete regression proves a need and this design
 is refined first. Trace consumers before choosing marker bookkeeping. Register a
 new CLI suite in Makefile; new scripts belong under tests/src/pattern. Maintain
-existing native tests in tests/src/pattern_runtime_test.cc. README, guide, model
+existing native tests in tests/src/pattern/pattern_runtime_test.cc. README, guide, model
 coverage and tracker must state actual topology/observation limits and keep item1.
 
 The builder chooses private layouts, helper names and grouping. Settle cancellation,

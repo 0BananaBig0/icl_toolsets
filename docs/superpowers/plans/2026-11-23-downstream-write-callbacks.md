@@ -78,7 +78,7 @@ immutable logical markers and reuse existing dispatcher/queue/source consumers.
 ### Task 1: Transparent dependencies, staged queue and preflight
 **Files:** Modify src/pattern/pattern_runtime.cc, pattern_runtime.h,
 pattern_readback.cc, icl_pattern_generation_main.cc, Makefile,
-tests/src/pattern_runtime_test.cc.
+tests/src/pattern/pattern_runtime_test.cc.
 Create tests/src/pattern/test_downstream_write_callbacks.py.
 Only concrete guard/consumer failures justify src/pattern/pattern_readback.cc or
 icl_pattern_generation_main.cc changes; record the interface refinement first.
@@ -140,8 +140,8 @@ Task2 consumes this behavior through unchanged generator commands/SourceActions.
 ### Task 2: Replay, scale, review and integration
 **Files:** Extend tests/src/pattern/test_downstream_write_callbacks.py.
 Create tests/src/pattern/benchmark_downstream_write_callbacks.py.
-Modify README.md, docs/pattern-generation.md, docs/pattern-model-coverage.md,
-docs/remaining-work.md and thisplan. Existing main/readback/source code changes
+Modify README.md, docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md,
+docs/src/pattern/remaining-work.md and thisplan. Existing main/readback/source code changes
 only for real test-first consumer failures, with design/ledger refinement.
 
 **Interfaces:** Existing generator/source-action/local-reset APIs from Task1.

@@ -37,8 +37,8 @@ ordinary-data rule. Reuse the existing alias/wide-input scale checks.
 
 ## Task63
 
-Files: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py; guide/model/plan ledgers.
+Files: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py; guide/model/plan ledgers.
 CheckSignalSources already owns callers and flat restoration ordering. Add one
 family branch and one DataMux choice loop, retaining its existing memoized
 O(nodes + checked bits + alias expansion) structure and budgets.
@@ -69,7 +69,7 @@ Document discrepancies and choose a standard-first rule from actual evidence.
 Loading alone proves neither normal-operation sensitization nor reset-event behavior.
 
 Connected fixture files also include tests/src/pattern/test_system_clocks.py and
-tests/src/pattern_scheduler_test.cc. Two CLI clock-source negatives now fail at
+tests/src/pattern/pattern_scheduler_test.cc. Two CLI clock-source negatives now fail at
 the new source-kind boundary; explicit lowered native cases preserve both prior
 clock-fanout guards, including an unselected clock branch. No product exception.
 

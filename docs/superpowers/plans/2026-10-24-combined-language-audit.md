@@ -39,7 +39,7 @@ Baseline: 8424ac1. Existing conformance decisions and fixtures are reused.
 - [x] Check Enum, DataOutPort, remaining port blocks, registers, expressions,
   muxes/groups/interfaces, hierarchy, aliases/parameters/attributes and lexical
   rules against source-backed manifests and current implementations.
-- [x] Run tests/src/test_icl_conformance.py --block for each manifest block in
+- [x] Run tests/src/icl/test_icl_conformance.py --block for each manifest block in
   order; stop on a failure, reproduce, fix and rerun before advancing.
 - [x] Recheck pinned Honza keywords, production mapping and fixture inventory;
   use the real reference adapter if its dependencies are available.
@@ -48,7 +48,7 @@ Baseline: 8424ac1. Existing conformance decisions and fixtures are reused.
 ### 2. PDL blocks and recursive Tcl syntax
 - [x] Review normative clauses 7–8 and separate upstream pdl.g4; compare all
   24 command names, lexical forms, optional/repeated operands and nested bodies.
-- [x] Run tests/src/test_pdl_blocks.py --block in manifest order; resolve each
+- [x] Run tests/src/pdl/test_pdl_blocks.py --block in manifest order; resolve each
   failure before moving on. Extend the existing source-attributed manifest for
   missing cases, verifying CLI rejection/acceptance and matching LSP behavior.
 - [x] Check shared AST ownership, dead code, repeated scans and completion/
@@ -82,7 +82,7 @@ Baseline: 8424ac1. Existing conformance decisions and fixtures are reused.
 
 All listed audit actions were executed; checked boxes mean the action ran, not
 that the strict coverage gate passed. Results are detailed in
-[the audit report](../../combined-language-audit.md).
+[the audit report](../../tests/combined-language-audit.md).
 
 - ICL sequential checks: 46 categories / 2,055 cases; PDL: 22 / 192, all passed.
 - Honza comparison: 75 ICL keywords, 268 ICL productions/fragments, eight ICL

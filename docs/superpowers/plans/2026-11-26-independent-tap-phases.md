@@ -28,10 +28,10 @@ one shared symbolic choice for existing common-phase schedules.
 
 **Files:** src/pattern/pattern_scheduler.cc/.h,pattern_tap_execution.h;
 src/pattern/icl_pattern_generation_main.cc (help text only);
-tests/src/pattern/test_independent_tap_phases.py,tests/src/pattern_state_test.cc;
+tests/src/pattern/test_independent_tap_phases.py,tests/src/pattern/pattern_state_test.cc;
 Makefile and focused fixture/certificates under tests/cases/ours/pattern_generation/
 independent_tap_phases and tests/golden/tessent_roundtrip when qualified;
-docs/pattern-generation.md,pattern-model-coverage.md,remaining-work.md.
+docs/src/pattern/pattern-generation.md,pattern-model-coverage.md,remaining-work.md.
 **Interfaces:** ScanStep instruction metadata identifies selected IR TAPs;
 existing Apply/Cycle/Replay entry points and generated PDL remain compatible.
 

@@ -41,8 +41,8 @@ build/alias-consumer-probe-evidence; they are not alias rejection evidence.
 
 ## Scope and checks
 
-Modify src/pattern/pattern_netlist.cc, existing tests/src/pattern_netlist_test.cc
-and tests/src/test_icl_pattern_generation_main.py, guide/model/spec and vendor
+Modify src/pattern/pattern_netlist.cc, existing tests/src/pattern/pattern_netlist_test.cc
+and tests/src/pattern/test_icl_pattern_generation_main.py, guide/model/spec and vendor
 evidence ledgers. Reuse connection_hierarchy.icl where useful; no new test script
 or dependency. Inspect every resolved consumer collection: inputs (including
 bindings and Alias Source), mux choices, logic instruction signals, one-hot

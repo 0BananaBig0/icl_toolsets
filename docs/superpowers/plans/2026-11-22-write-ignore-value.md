@@ -12,7 +12,7 @@ source arguments, procedure bytes, queues/reset semantics and resource limits.
 - No promise of load elimination, observations or vendor equivalence.
 
 ### Task 1: Shared runtime boundary and native regression
-Files: src/pattern/pattern_runtime.cc; tests/src/pattern_runtime_test.cc.
+Files: src/pattern/pattern_runtime.cc; tests/src/pattern/pattern_runtime_test.cc.
 - [x] RED valid modes retain their data/original trace and validate numeric width.
 - [x] Normalize to the existing literal operation pair after validation; GREEN.
 

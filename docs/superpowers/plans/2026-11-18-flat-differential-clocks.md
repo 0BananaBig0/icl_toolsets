@@ -23,9 +23,9 @@ Final whole-task verifier: python3 /tmp/flat-clock-verify.py.
   comparison, raw export replay, reused identity evidence and strict coverage.
 
 ### Task 130: Correct flat differential clock declaration kinds
-**Files:** src/pattern/pattern_flatten.cc; tests/src/pattern_flatten_test.cc;
-tests/src/pattern/test_system_clocks.py; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan and its spec.
+**Files:** src/pattern/pattern_flatten.cc; tests/src/pattern/pattern_flatten_test.cc;
+tests/src/pattern/test_system_clocks.py; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan and its spec.
 **Interfaces:** private Declaration, RestoreFlatOrigins and existing metadata;
 existing flatten native runner and SystemClocks replay/rejected helpers.
 

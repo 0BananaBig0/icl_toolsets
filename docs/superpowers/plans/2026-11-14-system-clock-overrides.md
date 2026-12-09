@@ -77,7 +77,7 @@ ratio arithmetic. Modify src/pattern/icl_pattern_generation_main.cc to call
 Override for the already qualified operation, omitting it only from normalized
 output. Update help and the guide/model ledger. Extend the existing
  tests/src/pattern/test_system_clocks.py and native clock section in
- tests/src/pattern_scheduler_test.cc; no new runner or registration is needed.
+ tests/src/pattern/pattern_scheduler_test.cc; no new runner or registration is needed.
 
 - [x] Read IEEE/vendor rules and obtain independent conceptual review.
 - [x] Add failing original/flat/generated/reset-only CLI cases for explicit factor

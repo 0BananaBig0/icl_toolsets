@@ -32,10 +32,10 @@ to fix them and run complete regression. Continue in this authorized checkout.
 - [x] Workspace: extend tests/src/test_lsp_server.py with excluded watcher,
   symlink identity and open-overlay lifecycle assertions; run RED. Update
   src/lsp_server.h; run GREEN for both languages.
-- [x] Tcl: extend tests/src/test_pdl_tools.py with unknown namespace, relative
+- [x] Tcl: extend tests/src/pdl/test_pdl_tools.py with unknown namespace, relative
   qualified fallback and global binding cases (definitions/references/completion);
   run RED. Update src/pdl_document.{h,cc}; run GREEN.
-- [x] Performance: extend tests/src/test_pdl_document.py with ICL object
+- [x] Performance: extend tests/src/pdl/test_pdl_document.py with ICL object
   references, rebuild/ambiguity checks and a repeatable benchmark. Run RED
   against the existing two-second limit at 32,000 objects. Index members in
   Workspace::Reindex and reuse them in IclObject; rerun equivalently.
@@ -62,7 +62,7 @@ shared-server and 49 PDL tests, plus the reference scaling assertions.
 Independent review found three additional root/lifecycle edge cases; their
 reproducing tests and fixes are included. Follow-up review found no further
 actionable issues. Static focused suites and Google style checks passed.
-See docs/workspace-resolution-review.md for detailed decisions and evidence.
+See docs/src/icl/workspace-resolution-review.md for detailed decisions and evidence.
 
 Final complete dynamic regression passed, including both editors' entire
 38,488-ICL/728-PDL corpus. Strict coverage's functional suites passed, but its

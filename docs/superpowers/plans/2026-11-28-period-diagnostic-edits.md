@@ -10,7 +10,7 @@
 ## Constraints
 
 - Parent master b0c0b3e01d9370957d5a24e34f57741e8b33abcb; branch codex/period-diagnostic-edits in .worktrees/bsdl-defaults.
-- Change only src/pdl/pdl_document.cc, tests/src/test_pdl_tools.py and task docs. Preserve period acceptance, runtime normalization and public APIs.
+- Change only src/pdl/pdl_document.cc, tests/src/pdl/test_pdl_tools.py and task docs. Preserve period acceptance, runtime normalization and public APIs.
 - Inherit 32 findings, candidate 30; preserve 117 stashes, sibling ledgers, foreign worktrees and excluded item1.
 - Rebuild 48 products and qualify the affected frontend/diagnostic scope; do not repeat or claim unrelated full native event matrices.
 
@@ -22,7 +22,7 @@ Task1 covers each with literal spans and a controlled stale-edit rejection.
 
 ### Task 1: diagnose the correct operand after real edits
 
-**Files:** src/pdl/pdl_document.cc, tests/src/test_pdl_tools.py; docs/remaining-work.md and this spec/plan.
+**Files:** src/pdl/pdl_document.cc, tests/src/pdl/test_pdl_tools.py; docs/src/pattern/remaining-work.md and this spec/plan.
 **Interfaces:** Reuse IsTimeUnit, NormalizeClockPeriod and Client.notify/wait. Add only a small shared LanguageServer.change(text, version) wrapper used by the existing matrix.
 
 - [x] Extend known-operand cases with known bad units and value controls. Add literal range assertions; one didOpen then didChange through the matrix, asserting versions. Run against protected parent products: fail on unit ranges, not tooling errors.

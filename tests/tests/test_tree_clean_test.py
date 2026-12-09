@@ -34,7 +34,7 @@ class TrackedArtifacts(unittest.TestCase):
 
     def test_maintained_sources_and_input_fixtures_are_allowed(self):
         self.assertEqual(self.result(['src/icl/icl_parser.yy', 'tests/cases/standard/enum/result.icl',
-                                      'tests/cases/ours/coverage/counts.txt', 'docs/icl-verification.md']), 0)
+                                      'tests/cases/ours/coverage/counts.txt', 'docs/tests/src/icl/icl-verification.md']), 0)
 
 
 if __name__ == '__main__':

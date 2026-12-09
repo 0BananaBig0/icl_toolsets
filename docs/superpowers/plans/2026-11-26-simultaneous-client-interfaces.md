@@ -34,8 +34,8 @@ src/pattern/icl_pattern_generation_main.cc (current help constraints);
 tests/src/pattern/test_multiple_client_interfaces.py (replace obsolete rejection);
 tests/src/pattern/test_multiple_client_chain_groups.py (replace corresponding group rejection);
 tests/src/pattern/test_simultaneous_scan_chains.py (optional CLI flags in reused helper);
-tests/src/pattern_state_test.cc (native shared-event proof);Makefile;
-docs/pattern-generation.md,pattern-model-coverage.md,remaining-work.md.
+tests/src/pattern/pattern_state_test.cc (native shared-event proof);Makefile;
+docs/src/pattern/pattern-generation.md,pattern-model-coverage.md,remaining-work.md.
 Create tests/src/pattern/test_simultaneous_client_interfaces.py. Add vendor
 fixture/certificates only when genuine tool execution qualifies them.
 **Interfaces:** Internal static proof may return register ownership through an

@@ -25,7 +25,7 @@ Makefile changes. Historical measurements and all driver checks stay intact.
 ### Task 1: clarify callback receipt dimensions
 
 **Files:** tests/src/pattern/benchmark_callback_execution.py;
-tests/src/pattern/test_callback_execution.py; docs/pattern-generation.md;
+tests/src/pattern/test_callback_execution.py; docs/src/pattern/pattern-generation.md;
 tracker/spec/plan; private tests/.task224-* helpers;
 build/callback-fixture-labels-20261128.
 **Interfaces:** Existing JSON results and full native callback suite. One task,

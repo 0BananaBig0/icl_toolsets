@@ -9,7 +9,7 @@ because it is neither a signal nor a constant. Preserve that accepted spelling
 in canonical flat output using the existing property-expression token span.
 No parser grammar, native event model, scheduler, physical timing or new
 LaunchEdge value is introduced. Existing compatibility evidence is documented
-in docs/icl-conformance-review.md; this change makes no new standards claim.
+in docs/src/icl/icl-conformance-review.md; this change makes no new standards claim.
 
 Approaches: retaining the current failure leaves accepted sources unable to
 roundtrip. Adding a launch-event field and scheduler semantics would be a

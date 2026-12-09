@@ -25,7 +25,7 @@ implementation notes; use the same single fresh reviewer for technical review.
 
 ### Task 1: finish clock evidence handoff
 
-**Files:** docs/clock-evidence-reproduction.md; docs/remaining-work.md; this spec/plan; matching Task209/Task194 correction sidecar metadata and owned build/clock-evidence-replay-guide-20261128 evidence. Private QA scripts stay under tests/ while active.
+**Files:** docs/tests/src/pattern/clock-evidence-reproduction.md; docs/src/pattern/remaining-work.md; this spec/plan; matching Task209/Task194 correction sidecar metadata and owned build/clock-evidence-replay-guide-20261128 evidence. Private QA scripts stay under tests/ while active.
 **Interfaces:** Consume Task209 exact drivers, two qualified manifests, receipt sidecars and original artifact data; produce dated sidecars plus a literal runnable guide and isolated replay receipt. No public producer interface changes.
 
 - [x] Preserve parent identities, canonical drivers/evidence and exact undated sidecars. Add explicit local correction date/timezone while retaining original payload hashes and all other fields. Fact-check the correction date against the recorded Task209 execution date.

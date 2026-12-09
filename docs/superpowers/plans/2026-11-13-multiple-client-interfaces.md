@@ -62,4 +62,4 @@ and .exit(0), including42 directional standards and seven legacy standards.
 Native/new17/existing9+8 leak-enabled sanitizers and naming/style/review passed.
 Neither earlier run is completion evidence.
 
-Verified evidence: [generator guide](../../pattern-generation.md#independently-selected-client-interfaces-2026-11-13).
+Verified evidence: [generator guide](../../src/pattern/pattern-generation.md#independently-selected-client-interfaces-2026-11-13).

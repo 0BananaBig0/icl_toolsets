@@ -36,7 +36,7 @@ apply optimized RSS bounds to sanitizer binaries. No1M IR or global optimum clai
 ### Task 115: Native ordinary instruction replay
 
 **Files:** Modify src/pattern/pattern_scheduler.cc,
-tests/src/pattern_scheduler_test.cc, Makefile and generator/coverage docs. Create
+tests/src/pattern/pattern_scheduler_test.cc, Makefile and generator/coverage docs. Create
 tests/src/pattern/test_native_tap_ir.py and benchmark_native_tap_ir.py. Reuse
 existing ICL/BSDL and collector; add no duplicate vendor fixture/certificate.
 

@@ -23,8 +23,8 @@ produces247, not8. Valid values that fit these widths must remain accepted.
 All expectations/provenance are in `tests/cases/conformance.json`. Run:
 
 ```sh
-python3 tests/src/test_icl_conformance.py --binary build/icl-format --block parameter
-python3 tests/src/test_icl_diagnostics.py --binary build/icl-lsp
+python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format --block parameter
+python3 tests/src/icl/test_icl_diagnostics.py --binary build/icl-lsp
 ```
 
 ## Explicit unresolved semantic case

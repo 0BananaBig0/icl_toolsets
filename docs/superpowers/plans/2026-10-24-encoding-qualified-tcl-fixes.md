@@ -24,4 +24,4 @@ Completed: all four fixes, failing-then-passing focused tests, independent
 review and its additional invalid-encoding close-read correction, dynamic and
 static builds, full dynamic regression, static checks, and style checks.
 Strict coverage remains below its existing thresholds; see
-`docs/review-encoding-qualified-tcl.md` for measurements and verification.
+`docs/src/pdl/review-encoding-qualified-tcl.md` for measurements and verification.

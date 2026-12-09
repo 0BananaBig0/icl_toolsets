@@ -24,7 +24,7 @@ They enter exact-byte CLI tests, PDL block/LSP checks and editor corpus discover
 The [PDL block manifest](pdl_blocks.json) additionally classifies maintained
 `block_review/` inputs under `standard/pdl`, `ours/pdl`, `tessent/pdl` and
 `upstream/pdl`. Each entry records its clause and expected acceptance. See the
-[block review](../../docs/pdl-block-review.md) for example completion/typography
+[block review](../../docs/tests/src/pdl/pdl-block-review.md) for example completion/typography
 repairs, vendor extensions and the pinned upstream comparison. The upstream
 case is constructed from its PDL grammar keyword list; it is not an upstream
 PDL test. Imported complete vendor streams retain their own
@@ -38,7 +38,7 @@ PDL test. Imported complete vendor streams retain their own
   is explicit in comments.
 - `ours/pdl/nested.pdl` and `control_flow.pdl`: handwritten level-1 nesting,
   data preservation, Tcl script-body roles and variable/substitution fixtures.
-- `tests/src/test_pdl_tools.py`: constructed positive/negative CLI and real stdio
+- `tests/src/pdl/test_pdl_tools.py`: constructed positive/negative CLI and real stdio
   LSP scenarios, including values from clauses 7.7–7.8; tests create their own
   temporary workspace ICL/PDL inputs and do not execute PDL.
 
@@ -444,7 +444,7 @@ precise decisions are indexed by cases/conformance.json.
 
 ## Task 8 lexical and upstream audit
 
-See `docs/honza-icl-comparison.md` for the pinned revision, all268 production/fragment
+See `docs/tests/src/icl/honza-icl-comparison.md` for the pinned revision, all268 production/fragment
 mappings, keyword inventory, original input hashes and all30 distinct numeric API
 constructor inputs. The original `ijtag_Instruments.icl` is now a negative under
 `fail/upstream`: eight values overflow their declared widths under IEEE6.3.8(j).
@@ -460,7 +460,7 @@ invalid under §6.3.10.5; prior synthetic positives are preserved as negatives.
 
 `ours/lsp/` contains constructed multi-module files for scopes, namespaces, instance
 members, enum contexts, keyword identifiers, deep Alias paths and AccessLink
-ScanInterface references. `tests/src/test_icl_lsp.py` sends them over real framed
+ScanInterface references. `tests/src/icl/test_icl_lsp.py` sends them over real framed
 LSP transport, including incomplete edits, Unicode and disk lifecycle cases.
 `ours/editor/` persists the diagnostic/formatting inputs used by the live coc test.
 
@@ -469,15 +469,15 @@ LSP transport, including incomplete edits, Unicode and disk lifecycle cases.
 `ours/diagnostics/` contains constructed syntax, lexical and Enum-width failures,
 a valid repair buffer, Unicode text, CRLF and an intentional NUL byte. These
 fixtures test LSP positions and lifecycle behavior; they are not vendor examples.
-`tests/src/test_icl_diagnostics.py` also sends every classified conformance input
+`tests/src/icl/test_icl_diagnostics.py` also sends every classified conformance input
 through the real LSP transport.
 
-`tests/src/test_icl_metamorphic.py` derives ignored inputs below
+`tests/src/icl/test_icl_metamorphic.py` derives ignored inputs below
 `tests/generated/ours/metamorphic/` from eligible positive conformance seeds.
 `results.json` retains each seed's manifest entry and source attribution. The
 transformations follow IEEE 1687-2014 §§6.3.2, 6.3.4(11–12), 6.3.6–8; they are
 constructed tests, not additional verbatim standard examples. See
-[the method and exclusions](../../docs/icl-syntax-properties.md).
+[the method and exclusions](../../docs/tests/src/icl/icl-syntax-properties.md).
 
 ## Keyword/context matrix
 
@@ -505,7 +505,7 @@ They are completed test inputs, not verbatim excerpts or tool output.
 `ours/pdl/tcl_syntax_oracle.json` contains bounded, harmless Tcl examples and
 retained independent-review probes. Only these maintained Tcl examples are
 executed in safe interpreters; imported/vendor PDL is never executed.
-`tests/src/test_pdl_syntax_properties.py` materializes whitespace and nesting
+`tests/src/pdl/test_pdl_syntax_properties.py` materializes whitespace and nesting
 variants under ignored `tests/generated/pdl_syntax/`. Seeds and the generator
 are maintained source; generated inputs and reports do not enter Git. See
-[methods and limitations](../../docs/pdl-syntax-oracles.md).
+[methods and limitations](../../docs/tests/src/pdl/pdl-syntax-oracles.md).

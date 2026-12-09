@@ -66,7 +66,7 @@ behavior and its implicit reset semantics must remain compatible.
   boundary; preserve ScanLane/ScanStep output contracts.
 - Reuse TapExecution's shared-edge fix from Task47. Do not split execution state
   or prematurely synchronize instruction/serial storage.
-- Maintain tests/src/pattern_scheduler_test.cc; add
+- Maintain tests/src/pattern/pattern_scheduler_test.cc; add
   tests/src/pattern/test_multiple_tap_scheduling.py and register its dynamic/static
   and coverage invocations in Makefile. Fixtures live under
   tests/cases/ours/pattern_generation/multiple_taps.

@@ -5,7 +5,7 @@ Current baseline is17300/17961 lines and29171/46677 raw branches. The strict
 100%/90% requirement remains open; this task closes specific observed paths,
 not the entire denominator. No exclusions, threshold changes or failure injection.
 
-Reuse Generator.run_tool in tests/src/test_icl_pattern_generation_main.py.
+Reuse Generator.run_tool in tests/src/pattern/test_icl_pattern_generation_main.py.
 Add invalid --icl/--pdl empty lists, unknown flag, missing --output value at end
 or before another option, and missing required inputs. Each returns2, names the
 problem option and preserves existing generated artifacts. Test missing and

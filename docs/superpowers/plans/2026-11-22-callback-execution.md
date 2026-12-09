@@ -25,7 +25,7 @@
 - Reset prerequisites must hoist before the complete original caller group, including repeated/split-file invocations.
 
 ### Task 1: Callback invocation and all hardware-consumer boundaries
-**Files:** Modify src/pattern/pattern_runtime.{h,cc}, pattern_access_queue.h, pattern_readback.cc, pattern_scheduler.cc, icl_pattern_generation_main.cc, Makefile; maintain tests/src/pattern_runtime_test.cc, pattern_readback_test.cc, tests/src/pattern/test_data_register_callback_model.py; create tests/src/pattern/test_callback_execution.py.
+**Files:** Modify src/pattern/pattern_runtime.{h,cc}, pattern_access_queue.h, pattern_readback.cc, pattern_scheduler.cc, icl_pattern_generation_main.cc, Makefile; maintain tests/src/pattern/pattern_runtime_test.cc, pattern_readback_test.cc, tests/src/pattern/test_data_register_callback_model.py; create tests/src/pattern/test_callback_execution.py.
 **Interfaces:**
 - Append bool Operation::callback = false after existing fields, marking only logical callback access records.
 - QueuedAccesses::WriteModel() returns pair<vector<BitReference>,string>, symmetric with existing ReadModel(); reuse a private Model(bool read).
@@ -43,7 +43,7 @@
 - [x] Build dynamic/static generators and native Runtime/readback checks with existing Z3/Tcl paths. Run new/legacy callback CLI plus affected observation/readback/queued-state checks. Expected: all pass, supported parent outputs unchanged. Commit.
 
 ### Task 2: Source anchors and local-reset callback replay
-**Files:** Modify src/pattern/pattern_runtime.cc and icl_pattern_generation_main.cc if needed; extend tests/src/pattern_runtime_test.cc and tests/src/pattern/test_callback_execution.py.
+**Files:** Modify src/pattern/pattern_runtime.cc and icl_pattern_generation_main.cc if needed; extend tests/src/pattern/pattern_runtime_test.cc and tests/src/pattern/test_callback_execution.py.
 **Interfaces:** Reuse Operation::callback and ExecuteCallbacks from Task1. Extend completed SourceAction.end by original marker index using sorted begin lookup; preserve SourceActions(bool whole_commands), argument capture and source ranges. ResetTargets already filters markers.
 - [x] Write failing tests for callback-request anchors queued inside a returned iCall/Tcl compound, actual endpoint local-reset dependencies, repeated same call site requiring different releases, queue across files, reset-canceled callbacks, callbacks with explicit/implicit body Apply and callbacks recovered after caught failure. Source reset rewrite must preserve original procedure bytes and once-only argument evaluation; source/flat/generated/reset-source outputs agree.
 - [x] Run focused cases. Expected: missing/unextended anchors or reset prerequisites expose incorrect behavior; retain actual RED.
@@ -52,7 +52,7 @@
 - [x] Run callback module plus existing reset invocation/argument/caller/compound and observation/queued-state modules with dynamic/static generators and native Runtime checks. Expected: all pass with byte-preserved definitions and unchanged legacy paths. Commit.
 
 ### Task 3: Measured qualification, review and integration
-**Files:** README.md, docs/pattern-generation.md, pattern-model-coverage.md, remaining-work.md, this spec/plan; create tests/src/pattern/benchmark_callback_execution.py.
+**Files:** README.md, docs/src/pattern/pattern-generation.md, pattern-model-coverage.md, remaining-work.md, this spec/plan; create tests/src/pattern/benchmark_callback_execution.py.
 **Interfaces:** Publishes runnable explicit callback examples and measured limits; records current evidence.
 - [x] Run real endpoint examples and matched parent/current callback-free/unused-declaration controls; measure64/256/1024 callback targets/repeated applies with elapsed time/RSS, hashes and representative replay forms. Expected: supported cases pass within existing limits; report demonstrated limits without raising bounds.
 - [x] Run all14 native/14 leak-enabled sanitizer suites, complete dynamic/static generator suites, callback/state/readback/CLI sanitizer checks, affected format/tidy/strict C++17 and source packaging. Expected: all gates pass; preserve partial failure evidence without calling it full qualification.

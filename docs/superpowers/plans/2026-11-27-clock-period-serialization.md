@@ -30,10 +30,10 @@ native-only values and current clock state/routing semantics.
 
 ### Task 1: Exact period words in canonical replay
 
-**Files:** src/pattern/pattern_clock.cc; tests/src/pattern_scheduler_test.cc;
+**Files:** src/pattern/pattern_clock.cc; tests/src/pattern/pattern_scheduler_test.cc;
 tests/src/pattern/test_clock_period_overrides.py;
 create tests/src/pattern/test_clock_period_serialization.py; Makefile;
-docs/pattern-generation.md; docs/remaining-work.md.
+docs/src/pattern/pattern-generation.md; docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Consume pdl::NormalizeClockPeriod(value, optionalunit) unchanged.
 Add private pair<string,string> PeriodWords(const string& validated_compact).

@@ -31,7 +31,7 @@ shift shadows or expected SO, for selectors. Preserve publication/failed-Apply r
 
 **Files:** src/pattern/pattern_scheduler.cc qualification/path/replay and the optional native
 signal-reader hook in pattern_tap_execution.cc/.h;
-maintain tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
+maintain tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
 create unique gated_sib_raw fixture under tests/cases/ours/pattern_generation/;
 update model/generator guides after evidence. Reuse ShiftComplete signature unchanged.
 

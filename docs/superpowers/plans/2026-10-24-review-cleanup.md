@@ -28,4 +28,4 @@ independent review, dynamic/static builds, full dynamic regression (exit 0),
 static checks, style and artifact checks. Peak RSS decreased by approximately
 4 MiB per server on the measured input. The existing strict coverage gate still
 fails at 97.5% lines / 61.6% branches; thresholds were not weakened. Details:
-`docs/review-cli-namespace-copy.md`.
+`docs/src/pdl/review-cli-namespace-copy.md`.

@@ -23,8 +23,8 @@ suite explicitly. Existing-behavior coverage RED is not a product-failure claim.
   from failed strict acceptance and independently reproduced qualification.
 
 ### Task 133: Native clock contract tests
-**Files:** tests/src/pattern_scheduler_test.cc; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan/spec.
+**Files:** tests/src/pattern/pattern_scheduler_test.cc; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan/spec.
 **Interfaces:** SystemClocks Override/Check/Wait/CheckTimeWait;
 ScanScheduler Assume/Value; SerializeIcl; existing native runner both modes.
 

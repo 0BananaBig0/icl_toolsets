@@ -46,7 +46,7 @@ ICL binding; first sanitizer scheduler also fails. Preserve reset-source-final-*
 failures. That engine-only test now elaborates a legal constant-reset circuit, then
 explicitly constructs its synthetic lowered TCK-derived reset edge before scheduler
 creation. Both rising/falling snapshot/priority assertions remain unchanged.
-This adds tests/src/pattern_scheduler_test.cc to Task57's connected scope/fourth
+This adds tests/src/pattern/pattern_scheduler_test.cc to Task57's connected scope/fourth
 backup file. It does not introduce a frontend exception or claim IEEE eligibility
 for direct TCK reset sources. Focused native and confirmed leak checks are running.
 

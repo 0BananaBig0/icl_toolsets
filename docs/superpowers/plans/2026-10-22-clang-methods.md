@@ -27,4 +27,4 @@ maintained negative. Independent reviewer reproduced a test false-green with
 corrupted formatting responses; exact output/range assertions now detect all 92
 corrupted positives, with no remaining review findings. Source archive builds
 and runs keywordcheck with generators disabled. See
-[the final report](../../clang-testing-and-icl-status.md) for limits.
+[the final report](../../tests/src/icl/clang-testing-and-icl-status.md) for limits.

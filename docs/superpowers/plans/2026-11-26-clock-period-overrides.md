@@ -32,9 +32,9 @@ safety, actual PIO observations and recursive local-reset rendering.
 
 **Files:** src/pdl/pdl_document.h, src/pdl/pdl_document.cc;
 src/pattern/pattern_clock.h, src/pattern/pattern_clock.cc;
-src/pattern/icl_pattern_generation_main.cc; tests/src/pattern_scheduler_test.cc;
-tests/src/pattern/test_clock_period_overrides.py; tests/src/test_pdl_tools.py;
-Makefile; docs/pattern-generation.md; docs/remaining-work.md.
+src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/pattern_scheduler_test.cc;
+tests/src/pattern/test_clock_period_overrides.py; tests/src/pdl/test_pdl_tools.py;
+Makefile; docs/src/pattern/pattern-generation.md; docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Add shared pdl::NormalizeClockPeriod(value, unit=std::nullopt) returning a
 positive compact time token, distinguishing an omitted unit from an explicit

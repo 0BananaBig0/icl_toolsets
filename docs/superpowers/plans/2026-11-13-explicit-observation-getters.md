@@ -69,7 +69,7 @@ searches at getter time. Exercise repeated getters, many small targets and a
 ## Files and verification
 
 Modify src/pattern/pattern_runtime.cc and Makefile; maintain existing
-tests/src/pattern_runtime_test.cc and tests/src/pattern/test_observation_state.py.
+tests/src/pattern/pattern_runtime_test.cc and tests/src/pattern/test_observation_state.py.
 Update the old rejection case to apply a real read after supplied history, so
 it continues testing unavailable live readback. Update current guide/model/spec
 and preserve historical Task37 evidence with a clear pointer to the new scope.

@@ -8,7 +8,7 @@
 
 **Tech stack:** Existing C++17, Z3, Bison/Flex ICL frontend and separate Tcl/PDL frontend; Python/native regression.
 
-**Spec:** User's icl-pattern-generation requirements, docs/pattern-generation.md, IEEE 1687-2014 §6.4.9 and §7.9. Use preserved Tessent probes to resolve uncertain export behavior. Existing authorization covers native implementation, repo edits and test/commit/push operations.
+**Spec:** User's icl-pattern-generation requirements, docs/src/pattern/pattern-generation.md, IEEE 1687-2014 §6.4.9 and §7.9. Use preserved Tessent probes to resolve uncertain export behavior. Existing authorization covers native implementation, repo edits and test/commit/push operations.
 
 ## Constraints and review focus
 
@@ -58,4 +58,4 @@
   passes dynamic/static normal regression but times out under instrumentation.
 - No independent-review minors deferred. No installation, RTL simulation or
   strict authored-code coverage remeasurement. Other retargeter limitations are
-  retained in docs/pattern-generation.md.
+  retained in docs/src/pattern/pattern-generation.md.

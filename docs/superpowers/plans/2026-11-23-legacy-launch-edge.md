@@ -30,8 +30,8 @@ Reuse existing frontend token storage, metadata origins and canonical elaboratio
 ### Task 1: Preserve and qualify accepted legacy LaunchEdge
 
 **Files:** Modify src/pattern/pattern_flatten.cc,
-tests/src/pattern_flatten_test.cc, Makefile, tests/cases/model_source_acceptance.json,
-docs/pattern-generation.md and docs/remaining-work.md.
+tests/src/pattern/pattern_flatten_test.cc, Makefile, tests/cases/model_source_acceptance.json,
+docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 Create tests/src/pattern/test_legacy_launch_edge.py.
 
 **Interfaces:** Consumes NetlistNode.properties Expression and existing parsed token

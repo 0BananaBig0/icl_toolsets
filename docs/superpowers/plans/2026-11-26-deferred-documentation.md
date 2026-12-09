@@ -26,7 +26,7 @@
 
 **Files:** src/pattern/pattern_scheduler.h, pattern_readback.h;
 tests/src/pattern/benchmark_modeled_child_prefix.py;
-docs/pattern-generation.md, pattern-model-coverage.md, remaining-work.md;
+docs/src/pattern/pattern-generation.md, pattern-model-coverage.md, remaining-work.md;
 this plan and its spec.
 **Interfaces:** Existing Apply observation callback, ReplayPrimary route metadata,
 MakeModeledReadback borrowed-netlist lifetime and shared benchmark help text.

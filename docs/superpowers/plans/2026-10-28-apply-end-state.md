@@ -8,7 +8,7 @@
 
 **Tech Stack:** Existing C++/Z3 scheduler, Python CLI regression.
 
-**Spec:** User's pattern-generation requirements; IEEE 1687-2014 6.5.2(h), printed pp.136–137; docs/pattern-generation.md.
+**Spec:** User's pattern-generation requirements; IEEE 1687-2014 6.5.2(h), printed pp.136–137; docs/src/pattern/pattern-generation.md.
 
 ## Global constraints
 
@@ -52,5 +52,5 @@ certificate qualifies TAP/SIB end-state restoration; the other three vendor
 comparisons remain unqualified and are documented without comparator changes.
 Reviewer finding (forwarded-port X default) was reproduced and fixed in both
 polarities. Final-restoration failures now retain source context, and conflicting
-reserved defaults reject before scan search. See docs/pattern-generation.md and
-docs/tessent-goldens.md for evidence and remaining retargeter requirements.
+reserved defaults reject before scan search. See docs/src/pattern/pattern-generation.md and
+docs/tests/tessent-goldens.md for evidence and remaining retargeter requirements.

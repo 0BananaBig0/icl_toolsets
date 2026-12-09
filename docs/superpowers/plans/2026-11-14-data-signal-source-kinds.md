@@ -56,9 +56,9 @@ kinds or turn this validation into a connection rewrite.
 
 Modify src/pattern/pattern_netlist.cc for one connected-netlist validation pass.
 Keep its classifier private, with no new public API. Extend existing
- tests/src/pattern_netlist_test.cc for the classification matrix and alias cases;
- tests/src/pattern_flatten_test.cc for restored types and generated TAP wiring;
- tests/src/test_icl_pattern_generation_main.py for atomic rejection and legal
+ tests/src/pattern/pattern_netlist_test.cc for the classification matrix and alias cases;
+ tests/src/pattern/pattern_flatten_test.cc for restored types and generated TAP wiring;
+ tests/src/pattern/test_icl_pattern_generation_main.py for atomic rejection and legal
 original/flat/regenerated CLI checks. Update the current guide and model ledger.
 Existing Makefile test registrations cover these files.
 
@@ -109,8 +109,8 @@ Naming passes. Native scale fixtures cover4096 aliases/one consumer and a65536-b
 alias with4096 consumers of256 distinct bits. Repeated CLI comparison commands,
 input sizes and per-run time/RSS are retained in build/source-kind-audit/comparison.json.
 
-Connected fixture corrections additionally touch tests/src/pattern_tap_test.cc
-and tests/src/pattern_scheduler_test.cc. A scan-input monitor now uses ScanOutPort;
+Connected fixture corrections additionally touch tests/src/pattern/pattern_tap_test.cc
+and tests/src/pattern/pattern_scheduler_test.cc. A scan-input monitor now uses ScanOutPort;
 a forwarded clock uses ToTCKPort. An invalid scan-output-to-data-input fixture
 expects the earlier kind error, while a separately constructed lowered graph still
 proves cycle detection. The DataRegister enable fixture now uses a two-input UE/zero DataMux that also

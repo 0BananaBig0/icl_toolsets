@@ -25,8 +25,8 @@ root-cause investigation and an explicit necessary-scope ruling before editing.
   separate from the still-failed full project coverage/release requirement.
 
 ### Task 134: Runtime API contracts
-**Files:** tests/src/pattern_runtime_test.cc; docs/pattern-generation.md;
-docs/pattern-model-coverage.md; this plan/spec.
+**Files:** tests/src/pattern/pattern_runtime_test.cc; docs/src/pattern/pattern-generation.md;
+docs/src/pattern/pattern-model-coverage.md; this plan/spec.
 **Interfaces:** Runtime constructors/Execute/Finish/operations/warnings;
 existing MakeDesign/Fails/Require, Design/Elaborate and PDL module/proc context.
 

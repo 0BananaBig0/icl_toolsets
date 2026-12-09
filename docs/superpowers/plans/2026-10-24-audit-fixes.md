@@ -58,7 +58,7 @@ user/developer documentation where behavior needs clarification.
 
 ### 2. PDL parser robustness and variable identity
 
-Files: `src/pdl_document.{h,cc}`, `tests/src/test_pdl_tools.py` and focused tests
+Files: `src/pdl_document.{h,cc}`, `tests/src/pdl/test_pdl_tools.py` and focused tests
 under `tests/src/` as needed.
 
 - [x] Reproduce deep-substitution termination and split variable references with
@@ -72,7 +72,7 @@ under `tests/src/` as needed.
 ### 3. ICL semantic context and path storage
 
 Files: `src/icl_semantics.{h,cc}`, relevant shared AST/parser metadata only if
-needed, `tests/src/test_icl_lsp.py`, bounded resource regressions in `tests/src/`.
+needed, `tests/src/icl/test_icl_lsp.py`, bounded resource regressions in `tests/src/`.
 
 - [x] Add RED regressions for `mode == (ON)` and `mode[$IDX] == ON`, including
   a same-named unrelated port and parenthesized/subscript variations.
@@ -85,7 +85,7 @@ needed, `tests/src/test_icl_lsp.py`, bounded resource regressions in `tests/src/
 ### 4. Vim highlighting
 
 Files: `vim-icl-pdl-modern/syntax/{icl,pdl}.vim`,
-`tests/vim-icl-pdl-modern/test_syntax.vim`.
+`tests/vim-icl-pdl-modern/syntax/test_syntax.vim`.
 
 - [x] Observe RED for newline/comment-separated ICL literals, time suffixes,
   and `STD_1687_2014` inside a quoted command substitution in both editors.
@@ -115,7 +115,7 @@ Files: `vim-icl-pdl-modern/syntax/{icl,pdl}.vim`,
 - Independent integrated review found no additional defects. Required Google
   formatting, naming and braces checks passed after correcting new-code style.
 - ICL measured 4,000-component peak RSS fell from 270,456 to about 5,632 KiB;
-  the bounded 128 MiB regression passed. Details are in docs/development.md.
+  the bounded 128 MiB regression passed. Details are in docs/src/development.md.
 
 - Final dynamic verification passed with `make check-dynamic
   BISON=/usr/bin/bison -j4`; `make formatcheck namingcheck

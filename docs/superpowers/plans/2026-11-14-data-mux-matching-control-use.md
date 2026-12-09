@@ -56,8 +56,8 @@ flat replay and atomic output preservation. Preserve existing mixed fanout tests
 
 ## Task64
 
-Files: src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc,
-tests/src/test_icl_pattern_generation_main.py; current guide/model/plan ledgers.
+Files: src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc,
+tests/src/pattern/test_icl_pattern_generation_main.py; current guide/model/plan ledgers.
 Private ControlContexts/FindMuxControlUses helpers hold offset-indexed byte masks.
 Keep the public Elaborate/SerializeIcl interfaces and metadata unchanged.
 

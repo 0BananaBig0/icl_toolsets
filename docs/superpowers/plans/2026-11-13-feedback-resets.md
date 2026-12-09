@@ -43,7 +43,7 @@ separate remaining requirements. No RTL changes are involved.
 - src/pattern/pattern_scheduler.cc: BuildResetOrder, ResetPrerequisites,
   reset component metadata and snapshot-pass bound.
 - src/pattern/pattern_state.cc: concrete reset settlement bound.
-- tests/src/pattern_scheduler_test.cc and pattern_state_test.cc: concrete state,
+- tests/src/pattern/pattern_scheduler_test.cc and pattern_state_test.cc: concrete state,
   fill, unknown controls, transient assertions, reverse order and large graphs.
 - tests/src/pattern/test_feedback_resets.py: new CLI original/flat/generated
   replay, local-reset rewriting, mixed feedback and atomic infeasible output.
@@ -107,7 +107,7 @@ NetlistNode metadata change, selector-value enumeration or new dependency.
 Independent review approves this algorithm with these bounds.
 
 Add an independent small-width binary-completion oracle in
- tests/src/pattern_symbolic_test.cc covering complete/partial/overlapping cases,
+ tests/src/pattern/pattern_symbolic_test.cc covering complete/partial/overlapping cases,
 unknown data bits and symbolic masks; verify the feedback vendor fixture starts
 without an invented preliminary scan. This precision fix is needed for the
 self-reset feedback initialization exposed by the vendor comparison.

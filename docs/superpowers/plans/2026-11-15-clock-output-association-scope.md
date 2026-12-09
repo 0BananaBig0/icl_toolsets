@@ -8,7 +8,7 @@ Authority: IEEE1687 6.3.12(e)/concat_clock_signal and6.4.6.20 allow clock/data c
 
 Ruling: retain current locally named positive ToClockPort pair behavior and alias/slice forms. Existing native TestOrdinaryOutputSourceScope explicitly pins this conversion behavior; qualified direct same-kind vendor pair also loads. Narrow this existing exemption to that owner/type context instead of bypassing every scope check on every ToClockPort differential reference. No new universal positive-ToClock type restriction; generic clock/data alternatives stay as before.
 
-Reach: shared src/pattern/pattern_netlist.cc CheckSignalSources; existing tests/src/pattern_netlist_test.cc; existing tests/src/test_icl_pattern_generation_main.py atomic failures; guide/model ledger/this plan. No change to SystemClocks differential execution restrictions or Source formats.
+Reach: shared src/pattern/pattern_netlist.cc CheckSignalSources; existing tests/src/pattern/pattern_netlist_test.cc; existing tests/src/pattern/test_icl_pattern_generation_main.py atomic failures; guide/model ledger/this plan. No change to SystemClocks differential execution restrictions or Source formats.
 
 - [x] RED forged-flat child-input/parent/sibling/deep-output/nonlocal-alias references; CLI atomic PDL/reset/debug preservation.
 - [x] Positive same-owner ToClock pairs including vector aliases/slices/inversion, normal direct-child positive output and generic input conversions preserve canonical replay.

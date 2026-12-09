@@ -12,7 +12,7 @@ stdlib test runner using separately authored IEEE PDL command seeds and a Tcl
 safe interpreter oracle for bounded, constructed Tcl builtin examples. No source
 from vendor files is executed. No runtime/library dependency is added.
 
-1. Add tests/src/test_pdl_syntax_properties.py and source-attributed JSON inputs
+1. Add tests/src/pdl/test_pdl_syntax_properties.py and source-attributed JSON inputs
    under tests/cases/standard/pdl and tests/cases/ours/pdl. Materialize generated
    inputs under ignored tests/generated/pdl_syntax. Check positive/negative PDL
    seeds and layout variants; check Tcl builtin command structure against Tcl.

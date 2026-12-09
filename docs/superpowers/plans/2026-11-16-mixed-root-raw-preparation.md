@@ -30,7 +30,7 @@ New test scripts beneath tests/ mirror source directories.
 ### Task104: Ordered Ordinary Preparation and Root Raw Replay
 
 **Files:** src/pattern/pattern_scheduler.cc/.h, icl_pattern_generation_main.cc; maintain
-tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
+tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
 new unique mixed_root_raw_preparation fixture; generator/model coverage guides.
 
 **Interfaces:** private const RawProfile& RawTemplate(); existing RawChain derives

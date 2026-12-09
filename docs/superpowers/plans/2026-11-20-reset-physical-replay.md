@@ -22,7 +22,7 @@
 - Flattening must retain real reset and TAP behavior.
 
 ### Task 1: Exact physical reset replay
-**Files:** src/pattern/pattern_scheduler.{h,cc}, src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/test_argument_reset_sources.py; README.md and docs/pattern-generation.md as applicable.
+**Files:** src/pattern/pattern_scheduler.{h,cc}, src/pattern/icl_pattern_generation_main.cc; tests/src/pattern/test_argument_reset_sources.py; README.md and docs/src/pattern/pattern-generation.md as applicable.
 **Interfaces:** Add a trailing opt-in physical flag to Apply/Solve and Generate; existing defaults remain unchanged.
 - [x] Write self-contained TAP/reset replay tests, run against current binaries; Expected: new physical option is rejected.
 - [x] Implement the shared concrete replay path and CLI mode; Expected: physical export, exact output, flattened replay, default rejection and negative tests pass.

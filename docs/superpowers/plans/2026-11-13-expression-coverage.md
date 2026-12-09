@@ -10,7 +10,7 @@ parallel runner, dependency, evaluator or coverage exclusion. Prefer parsed
 input for language behavior and direct Constant calls for its public conversion
 contract. Preserve the checked signed64-bit intermediate arithmetic contract.
 
-Changes reach tests/src/pattern_expression_test.cc and the existing coverage
+Changes reach tests/src/pattern/pattern_expression_test.cc and the existing coverage
 evidence ledgers. Existing Makefile targets already run this native executable.
 Any discovered implementation defect requires a failing regression before its
 fix. No implementation change is assumed necessary.

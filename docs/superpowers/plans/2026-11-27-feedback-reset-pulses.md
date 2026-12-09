@@ -35,10 +35,10 @@ tests in place. Preserve117 stashes and44 inherited Minors. Item1 stays excluded
 ### Task 1: preserve feedback-generated reset events
 
 **Files:** Modify src/pattern/pattern_data.h/.cc, pattern_state.h/.cc and
-pattern_scheduler.cc; maintain tests/src/pattern_state_test.cc,
-tests/src/pattern_scheduler_test.cc, tests/src/pattern_readback_test.cc and
-tests/src/pattern/test_data_register_feedback.py and its benchmark driver; update docs/pattern-generation.md
-and docs/remaining-work.md. Reuse the existing Makefile feedback module wiring.
+pattern_scheduler.cc; maintain tests/src/pattern/pattern_state_test.cc,
+tests/src/pattern/pattern_scheduler_test.cc, tests/src/pattern/pattern_readback_test.cc and
+tests/src/pattern/test_data_register_feedback.py and its benchmark driver; update docs/src/pattern/pattern-generation.md
+and docs/src/pattern/remaining-work.md. Reuse the existing Makefile feedback module wiring.
 
 **Interfaces:**
 - Extend DataRegisterGroup with vector<size_t> reset_targets and

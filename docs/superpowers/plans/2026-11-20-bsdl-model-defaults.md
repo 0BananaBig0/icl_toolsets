@@ -17,7 +17,7 @@ Task139 is independently reviewed, verified, merged and pushed.
 - Existing resource limits and large exact/masked opcode behavior remain bounded.
 ### Task 1: Complete audited BSDL metadata and TAP behavior
 **Files:** src/pattern/pattern_bsdl.h/.cc; pattern_access_link.cc; pattern_tap.cc; pattern_tap_execution.cc;
-tests/src/pattern_bsdl_test.cc; pattern_tap_test.cc; pattern_access_link_test.cc;
+tests/src/pattern/pattern_bsdl_test.cc; pattern_tap_test.cc; pattern_access_link_test.cc;
 tests/src/pattern/test_raw_tap_builtin_dr.py; current model docs/tracker.
 **Interfaces:** BsdlTap owns private-name set; BsdlRegister optional capture;
 canonical BSDL instruction lookup; generated ICL retains current public API.

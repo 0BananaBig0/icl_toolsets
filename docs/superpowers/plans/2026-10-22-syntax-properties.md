@@ -19,4 +19,4 @@ scanner rules reached; style/naming and full dynamic checks pass. Independent
 review's Generic EOF finding was reproduced, fixed and rechecked. Archive builds
 with generators disabled; archive and installed binaries pass conformance and
 live diagnostics; real coc.nvim integration passes. See
-[the report](../../icl-syntax-properties.md) for commands and limitations.
+[the report](../../tests/src/icl/icl-syntax-properties.md) for commands and limitations.

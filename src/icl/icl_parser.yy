@@ -9,7 +9,7 @@
  *
  * Each IEEE block has its own legal members and multiplicities. Shared
  * productions describe identical lexical/value rules; documented compatibility
- * forms are recorded in docs/icl-conformance-review.md.
+ * forms are recorded in docs/src/icl/icl-conformance-review.md.
  */
 
 %skeleton "lalr1.cc"

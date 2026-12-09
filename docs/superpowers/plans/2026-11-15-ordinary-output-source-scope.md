@@ -38,8 +38,8 @@ probe the local output-pair interpretation separately. No Period/name exemptions
 
 ## Reach and review focus
 
-Modify src/pattern/pattern_netlist.cc, tests/src/pattern_netlist_test.cc and
- tests/src/test_icl_pattern_generation_main.py. Repair only demonstrated invalid
+Modify src/pattern/pattern_netlist.cc, tests/src/pattern/pattern_netlist_test.cc and
+ tests/src/pattern/test_icl_pattern_generation_main.py. Repair only demonstrated invalid
 producer fixtures across existing native/CLI suites, preserving their behavior,
 backend diagnostics and artifact assertions. New test scripts remain under tests.
 Update generator guide/model ledger and this plan with actual evidence.

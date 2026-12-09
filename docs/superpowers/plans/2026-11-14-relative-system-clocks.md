@@ -60,7 +60,7 @@ existing netlist limits. Measure CLI wall time/RSS and do not claim optimality.
 - Modify src/pattern/icl_pattern_generation_main.cc for iClock and -sck emission,
   cache invalidation and recursive-preview state; preserve existing TCK behavior.
 - Register the new solver source and tests/src/pattern/test_system_clocks.py in
-  Makefile. Extend tests/src/pattern_scheduler_test.cc for native held clocks and
+  Makefile. Extend tests/src/pattern/pattern_scheduler_test.cc for native held clocks and
   unchanged state. Update help, generator guide and model ledger after validation.
 
 - [x] Inspect normative/vendor sources and obtain independent design review.

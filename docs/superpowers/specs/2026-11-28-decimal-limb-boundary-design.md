@@ -25,7 +25,7 @@ or commit production source for this experiment. Then build/run full normal and
 leak-enabled SAN expression suites and existing pattern-expression-check's two
 Python benchmark-harness methods. Run affected format/tidy/strict C++17 checks.
 
-Only tests/src/pattern_expression_test.cc plus tracker/spec/plan change:4,135
+Only tests/src/pattern/pattern_expression_test.cc plus tracker/spec/plan change:4,135
 inputs/4,134unaffected,48products with only two expression-test binaries rebuilt,
 46unchanged products,117stashes/four exact package members. Retain broader
 native/generator/build evidence by source/product identity; no fresh broad or

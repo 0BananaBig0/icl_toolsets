@@ -42,7 +42,7 @@ scheduler while masking abstract callback storage to unknown.
 ### Task 1: Runtime read-invocation provenance
 
 **Files:** Modify src/pattern/pattern_runtime.h, src/pattern/pattern_runtime.cc,
-tests/src/pattern_runtime_test.cc.
+tests/src/pattern/pattern_runtime_test.cc.
 
 **Interfaces:** Add default-false bool Operation::callback_read_execution and
 bool Runtime::ReadCallbacksExecuted() const. Keep existing CallbacksExecuted
@@ -68,8 +68,8 @@ the procedure, restored on errors; sticky read-executed state survives reset.
 ### Task 2: Independent actual endpoint replay and complete qualification
 
 **Files:** Modify src/pattern/pattern_readback.cc,
-src/pattern/icl_pattern_generation_main.cc, tests/src/pattern_readback_test.cc,
-Makefile, docs/pattern-generation.md, docs/remaining-work.md.
+src/pattern/icl_pattern_generation_main.cc, tests/src/pattern/pattern_readback_test.cc,
+Makefile, docs/src/pattern/pattern-generation.md, docs/src/pattern/remaining-work.md.
 Create tests/src/pattern/test_callback_endpoint_readback.py.
 Modify Task1 files only for required caller/contract fixes.
 

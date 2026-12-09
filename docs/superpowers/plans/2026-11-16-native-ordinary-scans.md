@@ -30,7 +30,7 @@ during timed Task104 gates; remote only after its archived qualification.
 
 **Files:** src/pattern/pattern_scheduler.cc (private helper and eligibility dispatch);
 pattern_scheduler.h only if a justified native proof interface needs it; maintain
-tests/src/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
+tests/src/pattern/pattern_scheduler_test.cc and tests/src/pattern/test_modeled_root_scan.py;
 new native_ordinary_scans fixture and focused benchmark under tests/src/pattern/;
 generator/model guides. Native replay changes only for justified ordinary event/
 mask reuse, preserving existing raw defaults.

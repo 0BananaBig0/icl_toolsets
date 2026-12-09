@@ -53,7 +53,7 @@ fully specified writes and implicit instruction selection still pass.
 Fresh Tessent 2026.2: eight forward exports and seven reverse exports succeeded;
 the reverse transitive-reset source remains blocked as expected. Nine new
 immutable directional standards were certified with the unchanged comparator.
-See `docs/tessent-goldens.md` for case and evidence paths.
+See `docs/tests/tessent-goldens.md` for case and evidence paths.
 
 Full `make check BISON=/usr/bin/bison -j4` passed with the existing reference
 venv and `ICL_REF_DIR=/tmp/icl-reference-honza-20261021`, logged in

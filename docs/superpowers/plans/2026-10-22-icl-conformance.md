@@ -33,8 +33,8 @@ Each grammar task uses: source review → persisted positive/negative fixtures �
 
 ### Task 1: Enum and conformance harness
 
-Files: src/icl_parser.yy, src/icl_lexer.l; tests/src/test_icl_conformance.py; tests/cases/conformance.json; tests/cases/{standard,tessent,upstream,ours}/enum/; docs/icl-conformance-review.md.
-Interface: `python3 tests/src/test_icl_conformance.py --binary build/icl-format [--block enum]`; manifest fields path, block, accept, source. Accepted inputs must format, preserve content and be idempotent; rejected inputs return 2 with empty stdout.
+Files: src/icl_parser.yy, src/icl_lexer.l; tests/src/icl/test_icl_conformance.py; tests/cases/conformance.json; tests/cases/{standard,tessent,upstream,ours}/enum/; docs/src/icl/icl-conformance-review.md.
+Interface: `python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format [--block enum]`; manifest fields path, block, accept, source. Accepted inputs must format, preserve content and be idempotent; rejected inputs return 2 with empty stdout.
 
 - [x] Read §6.5.3 and dependent lexical rules, Tessent Enum topic and Honza enum rules.
 - [x] Add completed examples, keyword names, concatenation/inversion/comments, empty/nested/bad-value negatives; observe RED.
@@ -82,7 +82,7 @@ Files: scanner/parser, per-port fixtures/manifest, tests/block_review.py, review
 
 ### Task 9: Shared semantic document and real LSP services
 
-Files: src/icl_ast.h, src/icl_driver.{h,cc}, src/format_job.{h,cc}, scanner/parser actions, new src/icl_semantics.{h,cc} only if justified, src/icl_lsp_main.cc, Makefile; tests/src/test_icl_lsp.py and classified multi-file fixtures.
+Files: src/icl_ast.h, src/icl_driver.{h,cc}, src/format_job.{h,cc}, scanner/parser actions, new src/icl_semantics.{h,cc} only if justified, src/icl_lsp_main.cc, Makefile; tests/src/icl/test_icl_lsp.py and classified multi-file fixtures.
 Interfaces: shared parsed document owns AST, exact token/source spans, declaration/reference information; formatting and symbol queries consume that same parse. LSP alone converts results to JSON/UTF-16 positions.
 
 - [x] Add protocol tests that currently fail for completion, definition, implementation, hover, references and document/workspace symbols.
@@ -122,7 +122,7 @@ build directories and keep ICL and PDL separate.
 - [x] Correct stale review records, run affected and full checks, obtain independent
   review of new code, install the resulting pair and print both coc configurations.
 
-Proceed approved implementation; the later LSP clarification explicitly expands its deliverable. Execution stays inline for sequential block ownership. Record progress and decisions in docs/icl-conformance-review.md and the plan ledger; do not stop between ordinary tasks.
+Proceed approved implementation; the later LSP clarification explicitly expands its deliverable. Execution stays inline for sequential block ownership. Record progress and decisions in docs/src/icl/icl-conformance-review.md and the plan ledger; do not stop between ordinary tasks.
 
 ### Renewed audit at 3999c65
 

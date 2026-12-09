@@ -28,9 +28,9 @@ Use existing five-form replay and owned scratch evidence; preserve 117 stashes.
 ### Task 1: normalize partial mixed overrides
 
 **Files:** Modify src/pattern/pattern_clock.cc, src/pattern/icl_pattern_generation_main.cc,
-tests/src/pattern_scheduler_test.cc, tests/src/pattern/test_clock_period_overrides.py
-and tests/src/test_icl_pattern_generation_main.py;
-update docs/pattern-generation.md and docs/remaining-work.md.
+tests/src/pattern/pattern_scheduler_test.cc, tests/src/pattern/test_clock_period_overrides.py
+and tests/src/pattern/test_icl_pattern_generation_main.py;
+update docs/src/pattern/pattern-generation.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Consumes SystemClocks::Override(const Operation&, z3::context&, Operation*)
 and its existing Definition/Name/Target validation. Produces the same API, with

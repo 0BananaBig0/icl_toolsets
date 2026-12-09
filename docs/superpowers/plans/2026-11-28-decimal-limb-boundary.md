@@ -25,7 +25,7 @@ Use project Clang for sanitizer builds; system g++ lacks its sanitizer runtime.
 
 ### Task 1: maintain limb boundary coverage
 
-**Files:** tests/src/pattern_expression_test.cc; tracker/spec/plan;
+**Files:** tests/src/pattern/pattern_expression_test.cc; tracker/spec/plan;
 private tests/.task226-* and mirrored temporary C++ copies;
 build/decimal-limb-boundary-20261128.
 **Interfaces:** EvaluateConstant, native default main and existing benchmark flags.

@@ -17,7 +17,7 @@
 
 ### Task 1: protect replay boundaries
 
-**Files:** tests/src/pattern/test_fixed_scan_fanout.py, tests/src/pattern/test_opaque_child_preparation.py, tests/src/pattern/test_clock_period_overrides.py; docs/remaining-work.md and this task's spec/plan.
+**Files:** tests/src/pattern/test_fixed_scan_fanout.py, tests/src/pattern/test_opaque_child_preparation.py, tests/src/pattern/test_clock_period_overrides.py; docs/src/pattern/remaining-work.md and this task's spec/plan.
 **Interfaces:** Keep helper signatures, existing public metadata and production APIs. Reuse the physical-clock helper for encoded names and the data-reset fixture for real local-reset rewriting.
 
 - [x] Verify four finding identities and protected fixtures. Record the old event-count blind spot and current expected polarity, prerequisite and mixed encoded-clock behavior before maintained edits.

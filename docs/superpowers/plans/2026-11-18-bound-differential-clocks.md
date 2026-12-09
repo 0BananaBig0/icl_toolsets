@@ -29,8 +29,8 @@ push verified master to its configured upstream (user authorized 2026-11-18). Fi
 ### Task 128: Qualify explicitly bound differential clock inputs
 
 **Files:** src/pattern/pattern_clock.{cc,h};
-tests/src/pattern/test_system_clocks.py; tests/src/pattern_scheduler_test.cc;
-docs/pattern-generation.md; docs/pattern-model-coverage.md; this plan and spec.
+tests/src/pattern/test_system_clocks.py; tests/src/pattern/pattern_scheduler_test.cc;
+docs/src/pattern/pattern-generation.md; docs/src/pattern/pattern-model-coverage.md; this plan and spec.
 **Interfaces:** private SystemClocks::Route/Resolve/Source; public Check/Wait
 and native TestDifferentialClockDurations remain compatible.
 

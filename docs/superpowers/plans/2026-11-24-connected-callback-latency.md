@@ -33,7 +33,7 @@ primary solver model; keep solver construction and concrete replay intact.
 **Files:** Modify src/pattern/pattern_scheduler.cc only in SolvePrimaryWrites;
 create tests/src/pattern/benchmark_primary_decode_calls.py. Reuse existing
 test_word_model_decoding.py, test_primary_pin_literals.py and both benchmarks.
-Update docs/pattern-generation.md, docs/pattern-model-coverage.md and docs/remaining-work.md.
+Update docs/src/pattern/pattern-generation.md, docs/src/pattern/pattern-model-coverage.md and docs/src/pattern/remaining-work.md.
 
 **Interfaces:** Keep Decode and all public signatures unchanged. Add a local
 map<pair<unsigned,unsigned>,string> and lambda after primary solver.get_model;

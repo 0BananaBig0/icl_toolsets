@@ -41,5 +41,5 @@ passed. Static focused checks and style/naming checks passed. Coverage functiona
 tests passed, but the unchanged strict gate fails at 97.5% lines / 61.4% branches.
 The final complete dynamic rerun passed with exit 0, including both editors'
 whole corpus and 334/334 grammar plus 119/119 scanner rules. Details and commands are in
-[the review report](../../runtime-corpus-review.md); logs stay in ignored
+[the review report](../../tests/src/runtime-corpus-review.md); logs stay in ignored
 `build/review-public/`.
