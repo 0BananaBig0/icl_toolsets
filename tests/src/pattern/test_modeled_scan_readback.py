@@ -177,6 +177,51 @@ iRead reverse; iApply; iNote [iGetReadData reverse -bin]
 """)
         self.assertEqual(self.notes(output), [b"0b1010", b"0b0011"])
 
+    def held_register_clock_source(self, update):
+        held = IDLE_ROTATING_CLIENT.replace("Module RotatingScan", "Module HeldScan")
+        held = held.replace(" ResetValue 0;", "")
+        source = self.register_clock_source().replace(
+            "InputPort seed = 4'b1010;", "InputPort seed = held.q;")
+        return held + source.replace("Instance rev Of RotatingScan", f"""
+ Instance held Of HeldScan {{
+   InputPort si = si; InputPort ck = ck; InputPort sel = 1'b1;
+   InputPort ce = 1'b0; InputPort se = 1'b0; InputPort ue = {update};
+ }}
+ Instance rev Of RotatingScan""")
+
+    def test_derived_clock_samples_a_held_scan_register(self):
+        output = self.replay(self.held_register_clock_source("1'b0"), """iPDLLevel 1
+iReset; iState fwd.value 0; iState rev.value 3; iState held.value 6
+iState drive 8; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+iState held.value 12; iState drive 0; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+iState drive 8; iRunLoop 1 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+iState held.value 0b10x0
+iState drive 8; iRunLoop 1 -tck
+iState drive 0; iRunLoop 1 -tck
+iRead reverse; iApply; iNote [iGetReadData reverse -bin]
+""")
+        self.assertEqual(self.notes(output), [b"0b0011", b"0b0110", b"0b1100",
+                                              b"0b10x0"])
+
+    def test_derived_clock_rejects_unproven_held_register(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        output = self.root / "result.pdl"
+        pdl.write_text("""iPDLLevel 1
+iReset; iState fwd.value 0; iState rev.value 3; iState held.value 6
+iState drive 8; iRunLoop 1 -tck
+iRead reverse; iApply; iGetReadData reverse
+""")
+        for enable in ("1'b1", "1'bx"):
+            with self.subTest(enable=enable):
+                icl.write_text(self.held_register_clock_source(enable))
+                output.write_bytes(b"preserve")
+                self.assertIn("derived TCK transition", self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
+
     def test_cascaded_registered_clocks_preserve_capture_until_falling_edge(self):
         source = self.register_clock_source().replace(
             "DataInPort enabled;", "DataInPort enabled; DataInPort middle[3:0];"

@@ -6978,9 +6978,13 @@ gate suppresses that register's event.
 A standalone child TCK wired directly to one held ScanRegister bit can
 advance after the root edge updates that bit. With constant active select,
 capture and update enables and inactive shift enable, the rising child edge
-captures constants or primary inputs connected through aliases and data ports.
-A primary input may change between that edge and the following update. The later falling child edge
-commits the captured bits. Root cycles between those events preserve the
+captures constants, primary inputs, or a held ScanRegister's parallel update
+value through aliases and data ports. A held source must have no reset and
+exactly one interface with its update enable tied low. The capture value
+may change between the waits that generate the rising and falling child
+edges. The falling edge
+commits the bits sampled earlier, including unknown bits. Root cycles
+between those events preserve the
 child shift storage. A falling edge that changes a second register-driven
 TCK starts the next group of child clock events. Receivers in each group
 sample the same prior state. This applies after reset on scan-only models with

@@ -3285,11 +3285,26 @@ class ScanScheduler::Impl {
     global_resets_ = "00";
     state_.Reset();
   }
+  bool IdleHeldScanUpdate(size_t id) const {
+    const auto& node = netlist_.nodes.at(id);
+    const auto found = register_ports_.find(id);
+    if (node.kind != "ScanRegister" || node.reset ||
+        found == register_ports_.end() || found->second.size() != 1) {
+      return false;
+    }
+    const auto& ports = found->second.front();
+    const auto update = ports.find("UpdateEnPort");
+    if (update == ports.end() || update->second.size() != 1) return false;
+    const auto [port, index] = *update->second.begin();
+    const auto bit = EndStateSource({port, index}, kMissing);
+    return bit.node == kMissing && bit.virtual_signal == VirtualSignal::kNone &&
+           state_.Read(bit) == '0';
+  }
   // A single held bit driving TCK through wires has no clock/data
   // reconvergence. Fixed controls and capture inputs held across the edge
   // make the generated edge independent of settling order at every receiver.
-  bool StableIdleReceiver(size_t id,
-                          const TapExecution::InterfacePorts& ports) const {
+  bool StableIdleReceiver(size_t id, const TapExecution::InterfacePorts& ports,
+                          std::map<size_t, bool>& held_scan_updates) const {
     try {
       for (const auto& [role, wanted] : {std::pair{"SelectPort", '1'},
                                          {"CaptureEnPort", '1'},
@@ -3310,9 +3325,14 @@ class ScanScheduler::Impl {
       if (capture == inputs.end()) return false;
       for (auto bit : capture->second) {
         bit = EndStateSource(bit);
-        if (bit.virtual_signal != VirtualSignal::kNone ||
-            (bit.node != kMissing && !PrimaryInput(netlist_.nodes[bit.node])))
-          return false;
+        if (bit.virtual_signal != VirtualSignal::kNone) return false;
+        if (bit.node == kMissing || PrimaryInput(netlist_.nodes[bit.node]))
+          continue;
+        // Only parallel update storage reached through data forwarding is
+        // eligible. A disabled update leaves it held across either edge.
+        auto [held, inserted] = held_scan_updates.try_emplace(bit.node, false);
+        if (inserted) held->second = IdleHeldScanUpdate(bit.node);
+        if (!held->second) return false;
       }
       return true;
     } catch (const std::runtime_error&) {
@@ -3343,6 +3363,7 @@ class ScanScheduler::Impl {
       }
     }
     if (result.empty()) return result;
+    std::map<size_t, bool> held_scan_updates;
     for (const auto& [id, interfaces] : register_ports_) {
       for (const auto& ports : interfaces) {
         const auto clocks = ports.find("TCKPort");
@@ -3351,7 +3372,7 @@ class ScanScheduler::Impl {
           const auto found = result.find(pin);
           if (found == result.end()) continue;
           if (interfaces.size() == 1 && clocks->second.size() == 1 &&
-              StableIdleReceiver(id, ports)) {
+              StableIdleReceiver(id, ports, held_scan_updates)) {
             found->second.push_back(id);
           } else {
             result.erase(found);
