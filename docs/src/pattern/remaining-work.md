@@ -250,6 +250,30 @@ most 96,376 KiB RSS, producing 74,260 STIL bytes and 128 held-clock loops.
 The workloads differ in whether each set has to retarget through a closed
 route. Repeated closed-route scheduling remains open under item 10.
 
+## Held capture data on a derived scan clock
+
+This qualifies a counted standalone wait under item 3. A generated child
+clock can sample the parallel update value of a reset-free ScanRegister
+with one interface and a tied-low update enable. The rising edge samples
+the held data. A later change to the source leaves the captured value
+available for the falling edge. Original, flat, and generated replay
+preserve `0011`, `0110`, `1100`, and `10x0`. An enabled or unknown update
+source and clock/data reconvergence still fail the existing timing guard.
+
+Tessent Shell 2026.2 rejects the isolated connection from `fwd.q[3]` to
+the child TCK port during ICL elaboration. The diagnostic lists a parent TCK
+port, an instance ToTCKPort, or a constant as permitted sources. IEEE 1687-2014
+§§6.4.6.17–18 describe a common behavioral test clock and equivalent
+forwarding. The added behavior is a native event model. An independent
+Icarus Verilog edge simulation produced the same four observations.
+[Comparison procedure](../development.md#compare-with-tessent-or-an-independent-model) · [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+The 1,865-byte fixture and 263-byte Tcl program produced 1,024 checked
+observations in 6.35–7.56 s across three runs with each GCC 16.2.1 `-O2`
+build on x86-64 Linux. Peak RSS was 127,064 KiB. The 128-observation
+cases took 0.92–1.01 s. The parent rejected the new clock route before
+producing observations.
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |

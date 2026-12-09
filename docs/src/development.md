@@ -143,6 +143,14 @@ after the whole program validates. The board-TAP regression checks the pulse
 count, overrides, flat replay and output preservation. The modeled raw-scan
 regression also exercises ordinary counted waits between fully modeled scans.
 
+On standalone scan chains, `IdleRegisterClocks` admits a derived edge
+only for receivers with fixed scan controls and stable capture sources.
+The held-register proof resolves ordinary data connections to reset-free
+update storage with one interface and literal-zero update enable. It
+caches eligibility by register while qualifying the topology. The generated
+clock still captures on its rising edge and commits on its falling edge.
+[Standalone replay tests](../../tests/src/pattern/test_modeled_scan_readback.py)
+
 For STIL elapsed waits, `SystemClocks::CheckTimeWait` checks clock fanout,
 reservations, and both phases of the stationary TAP model. The scheduler
 then snapshots the current driven pins. The exporter uses the default
@@ -271,6 +279,17 @@ logs should identify the Tessent release and the command context and mode.
   resulting pin events to the controller RTL and the source and flat ICL
   models. Check state at both clock edges and change a cared comparison to
   confirm the replay detects it. [Timed RTL procedure](pattern/pattern-generation.md#timed-rtl-reference-for-independent-taps) · [STIL compiler and fixture](pattern/pattern-generation.md#stil-vectors-for-independent-tck-rates)
+- **Derived scan clocks.** Export the held source from
+  `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
+  replay test. The Tessent patterns -ijtag setup check reads the ICL and
+  selects `Chains`. Remove the unused `ClockForward` module, `ClockMux gate`,
+  and `forwarded` instance to isolate the derived connection diagnostic.
+  For an independent edge check, drive the parent update value through
+  `8, 0, 8, 0, 8, 0`. Hold `6` at the first rising child edge, change
+  it to `12` before the first falling edge, and then to `10x0` before the
+  third rising edge. The child starting at `3` observes `0011` before the
+  first falling edge, then `0110`, `1100`, and `10x0` after the falls.
+  [Comparison result](pattern/remaining-work.md#held-capture-data-on-a-derived-scan-clock)
 
 The coverage gate currently requires 100% lines and 90% raw branches and is not
 met by the last recorded run. Full rule coverage does not prove that all actions
