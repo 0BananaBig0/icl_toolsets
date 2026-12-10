@@ -350,6 +350,34 @@ iNote [iGetStatus]
                                               b'0b0001', b'0b10100101',
                                               b'0b00000001', b'2'])
 
+    def test_physical_active_elapsed_wait_preserves_actual_raw_history(self):
+        fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
+        source = self.root / 'model.icl'
+        source.write_text((fixture / 'model.icl').read_text().replace(
+            'ScanInSource si;', 'ScanInSource si; CaptureSource r;'))
+        program = self.root / 'timed.pdl'
+        program.write_text("""iPDLLevel 1
+iReset
+iScan -ir jtag 4 -si 3 -so 1; iApply
+iScan jtag 8 -si 0xa5 -so 0; iApply
+iRunLoop -time 250ns
+iNote [iGetReadData jtag -bin]; iNote [iGetStatus]
+iScan jtag 8 -si 0x5a -so 0xa4; iApply
+iNote [iGetReadData jtag -bin]; iNote [iGetMiscompares jtag -bin]
+iNote [iGetStatus]
+""")
+        options = ("--active_tck_period", "100")
+        bindings = [("RawIrProbe", fixture / "model.bsdl")]
+        output = self.run_tool(source, program, top="RawIrTop", bsdl=bindings,
+                               physical=True, extra=options)
+        self.assertIn(b"iRunLoop 3 -tck\n", output)
+        self.assertEqual(self.notes(output),
+                         [b"0b00000000", b"0", b"0b10100101", b"0b00000001", b"1"])
+        flat = self.root / "debug/RawIrTop.icl"
+        self.assertEqual(output, self.run_tool(flat, self.root / "result.pdl",
+                                              "again/result.pdl", top="RawIrTop",
+                                              bsdl=[], physical=True))
+
     def test_physical_raw_validation_preserves_prior_output(self):
         fixture = tap.cli.ROOT / 'tests/cases/ours/pattern_generation/raw_tap_ir'
         pdl, out = self.root / 'source.pdl', self.root / 'result.pdl'

@@ -225,6 +225,15 @@ bool TapStil::HasDifferentTimeplates() const {
                             std::not_equal_to<>{}) != clock_tables_.end();
 }
 
+void TapStil::CheckActiveTckPeriod(uint64_t period) const {
+  if (clock_tables_.size() != 1 ||
+      timings_[clock_tables_.front()][0] != period) {
+    throw std::runtime_error(
+        "active TCK period requires one bound TAP clock with a matching "
+        "STIL timeplate");
+  }
+}
+
 void TapStil::CheckIsolation(const TapExecution& run) const {
   if (isolation_checked_) return;
   std::set<size_t> stable_resets;

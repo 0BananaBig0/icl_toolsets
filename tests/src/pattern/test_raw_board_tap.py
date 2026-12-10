@@ -1013,6 +1013,66 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         self.assertRegex(stil.read_text(), r'Loop 3 \{\s+'
                          r'V \{ "CK" = 0; Drives = 100100; Returns = XX; \}')
 
+    def test_active_elapsed_wait_uses_its_clock_timeplate(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        counted = self.root / 'counted.pdl'
+        stil = self.root / 'wait.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'TCK', '200', '50', '150', '40')
+        active = ('--active_tck_period', '200')
+        header = 'iProcsForModule SliceTop\niReset\n'
+        for duration, cycles in (('0ns', 0), ('450ns', 3), ('0.2us', 1),
+                                 ('200.000000000000000001ns', 2),
+                                 ('3689348814741910323000ns', 18446744073709551615)):
+            with self.subTest(duration=duration):
+                program.write_text(header + f'iRunLoop -time {duration}\n')
+                counted.write_text(header + f'iRunLoop {cycles} -tck\n')
+                baseline = self.run_tool(counted, 'counted-out.pdl', extra=timing)
+                expected = stil.read_text()
+                output = self.run_tool(program, extra=('--debug', *timing, *active))
+                self.assertEqual(output, baseline)
+                self.assertEqual(stil.read_text(), expected)
+                for replay, extra in ((program, (*timing, *active)),
+                                      (self.root / 'result.pdl', timing)):
+                    self.assertEqual(output, self.run_tool(replay, 'again.pdl',
+                                                         inputs=['--icl', 'debug/SliceTop.icl'],
+                                                         extra=extra))
+                    self.assertEqual(stil.read_text(), expected)
+
+    def test_active_elapsed_wait_rejects_bad_period_or_route(self):
+        self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
+                       '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
+        program = self.root / 'wait.pdl'
+        stil = self.root / 'wait.stil'
+        pdl = self.root / 'result.pdl'
+        stil.write_text('previous STIL')
+        pdl.write_text('previous PDL')
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        cases = (
+            ('iReset; iRunLoop -time 250ns', '0', 'positive whole ns'),
+            ('iReset; iRunLoop -time 250ns', '1.5', 'positive whole ns'),
+            ('iReset; iRunLoop -time 250ns', '200', 'active TCK period'),
+            ('iRunLoop -time 250ns', '100', 'initialized TAP'),
+            ('iReset; iRunLoop -time 1844674407370955161500.01ns', '100',
+             'wait cycle count exceeds 64 bits'),
+        )
+        for commands, period, diagnostic in cases:
+            with self.subTest(commands=commands, period=period):
+                program.write_text('iPDLLevel 1\niProcsForModule SliceTop\n' + commands)
+                error = self.run_tool(program, extra=(*timing, '--active_tck_period', period),
+                                      ok=False)
+                self.assertIn(diagnostic, error)
+                self.assertEqual(pdl.read_text(), 'previous PDL')
+                self.assertEqual(stil.read_text(), 'previous STIL')
+        self.board('board_shared')
+        self.assertIn('one bound TAP route', self.run_tool(
+            self.source('iRunLoop -time 250ns\n'), ok=False,
+            extra=(*timing, '--active_tck_period', '100')))
+        self.assertEqual(pdl.read_text(), 'previous PDL')
+        self.assertEqual(stil.read_text(), 'previous STIL')
+
     def test_stil_large_wait_uses_portable_loop_counts(self):
         self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
                        '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']

@@ -165,6 +165,15 @@ before execution continues. The modeled readback path retains prior
 observations and counts through the same check.
 [Physical readback regression](../../tests/src/pattern/test_modeled_raw_readback.py)
 
+With `--active_tck_period`, `SystemClocks::WaitActiveTck` checks the
+initialized root route and clock fanout, rounds the duration up to an
+exact count, and replays it through `ScanScheduler::Idle`. Pattern
+generation and modeled readback share this method. Physical mode commits
+the updated scan fill and STIL records the same pulses using the matched
+timeplate. The logical, physical and local-reset tests exercise the
+recorded counts, register state and output rollback.
+[Modeled TAP regression](../../tests/src/pattern/test_modeled_tap_readback.py)
+
 STIL lifecycle checkpoints use the same TAP scheduler and timeplates as final
 generation. They track routing bits, explicit writes, and held resources to
 build the cleanup operations. Final replay appends the vectors once, in source
@@ -260,6 +269,13 @@ logs should identify the Tessent release and the command context and mode.
   flat ICL. Verify the next capture and the remembered scan fill after idle.
   Keep the native zero-count no-op as a separate negative vendor control.
   [Fixture](../../tests/cases/ours/pattern_generation/raw_scan_tck_idle/README.md) · [Task 98 evidence](pattern/pattern-generation.md#tck-idle-cycles-in-modeled-raw-programs-task98)
+- **Elapsed waits with active TCK.** Compare a reset-only SliceTop pattern,
+  a 250 ns elapsed wait and a three-cycle counted wait at 100 ns. In
+  Tessent, declare TCK with `-pulse_always`. In native generation, set
+  `--active_tck_period 100`. Check the pulse count and edge offsets after
+  reset, replay the exported PDL on the original and flat ICL, and run the
+  modeled rotation test to verify state changes and history.
+  [Tessent and native procedure](pattern/pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
 - **Pattern-set ownership in STIL.** Use the archived SliceTop inputs and
   `run.tcl` under `build/pattern-set-ownership-20261203/{carry,released,default}/`.
   Pass each workload with `--pattern_set first --no_initial_ireset --pdl first.pdl
@@ -330,6 +346,12 @@ logs should identify the Tessent release and the command context and mode.
   Reference Manual v2023.4 gives the option in `Command_ReadIcl_idb38248e2.html`
   and the pragma in `Command_ReadDesign_id931fa10b.html`.
   [Native child-block test](../../tests/src/pattern/test_icl_pattern_generation_main.py) · [Child-block usage](../../README.md#generate-pdl-patterns) · [Alias comparison](pattern/pattern-generation.md#alias-instance-boundaries-2026-11-14)
+- **Decimal constant width.** Run `make pattern-expression-check` and
+  compare the adjacent inputs with Python's arbitrary-precision integers.
+  `python3 -c 'print((10**315652).bit_length(), (10**315653).bit_length())'`
+  reports 1,048,574 and 1,048,577 bits. The native test checks the first
+  value and rejects the second at the 1,048,576-bit cap.
+  [Native expression test](../../tests/src/pattern/pattern_expression_test.cc)
 - **Independent timing checks.** Decode STIL vector repeats and apply the
   resulting pin events to the controller RTL and the source and flat ICL
   models. Check state at both clock edges and change a cared comparison to

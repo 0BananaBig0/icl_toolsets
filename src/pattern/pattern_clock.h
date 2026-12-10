@@ -35,6 +35,10 @@ class SystemClocks {
       const std::map<size_t, std::string>& preserved = {});
   void CheckTimeWait(const std::map<size_t, std::string>& preserved = {},
                      const ScanScheduler* scheduler = nullptr);
+  uint64_t WaitActiveTck(const std::string& duration, uint64_t period,
+                         ScanScheduler& scheduler,
+                         const std::map<size_t, std::string>& preserved,
+                         bool physical, TapVector* vector = nullptr);
   // Call after changing applied hardware state, not after merely queueing
   // writes.
   void Invalidate();
@@ -65,6 +69,7 @@ class SystemClocks {
   Route Resolve(Bit bit, const ScanScheduler& scheduler, size_t version);
   BitReference Source(Bit bit, const ScanScheduler& scheduler, size_t version);
   void BuildSafety();
+  void CheckElapsedSafety(const std::map<size_t, std::string>& preserved);
   const Netlist& netlist_;
   mutable std::optional<bool> flat_origins_;
   bool safety_ready_ = false;
@@ -79,5 +84,8 @@ class SystemClocks {
   std::map<Bit, Route> routes_;
   std::map<size_t, std::string> values_;
 };
+
+uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
+                           const char* mode);
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_CLOCK_H_

@@ -701,7 +701,9 @@ general independent TAP state/clock phases beyond the qualified mixed IR/DR case
 shared serial storage outside the fixed interface-free case, overlapping paths
 within a named/client/TAP chain group, intermediate serial taps,
 general serial- or phase-dependent reset events,
-stateful absolute-time waits, unsupported reservation types and other unsupported
+stateful absolute-time waits outside the
+[explicit single-TAP period case](#pulse-tck-during-an-elapsed-wait),
+unsupported reservation types and other unsupported
 operations. Transactions needing general independently gated
 interface events are outside the current complete-scan model; inability to
 schedule them is not proof of hardware unreachability.
@@ -9678,10 +9680,12 @@ python3 tests/src/pattern/benchmark_mixed_callback_groups.py --binary build/icl-
 Task227 records widths 4/16/32/64/128 with 4/16 normal/static targets and a real
 four-target sanitizer sample. It retains the 10s/512MiB per-process acceptance
 limits and 30s process timeout. Discovery also records larger failures: an initial
-128-bit/64-target sanitizer source using the original small probe values hit
-its native time limit. Two other wider sanitizer sources with upper-bit values
-exceeded 512MiB despite correct output. These are
-measured boundaries; broader optimization and scaling remain open under item10.
+128-bit, 64-target source using the original small probe values took 9.095 s
+and 121,040 KiB RSS in the normal build. The sanitizer run hit its native time
+limit. With upper-bit probe values, the 32-bit, 64-target and 64-bit, 16-target
+sanitizer runs gave correct output and peaked at 538,968 and 525,884 KiB RSS
+respectively. Both exceeded the 512 MiB limit. Broader scaling remains open
+under item 10.
 Evidence: `build/wide-caller-receipts-20261129/`.
 
 All81 fresh mixed/control processes,60 preserved callback controls, six wide
@@ -11859,6 +11863,28 @@ the PDL for the executor. The generator verifies the same initialized,
 shared-clock model. When `--model_readback` is enabled, prior actual register
 and scan observations and their comparison counts remain available across
 the wait.
+
+#### Pulse TCK during an elapsed wait
+
+Pass `--active_tck_period NS` to replay the TCK edges of an elapsed wait.
+The period must be a positive whole number of nanoseconds. Use one bound
+TAP with one root TCK. Run `iReset` and finish any pending apply before
+the wait so the TAP is in Run-Test/Idle. The generator checks clock
+connections and reservations as the TAP advances.
+
+For example, `iRunLoop -time 250ns` with `--active_tck_period 100`
+pulses TCK three times. The retargeted PDL records `iRunLoop 3 -tck`, so
+the pulse count survives replay with ordinary counted-wait support. Use
+the same TCK period on the equipment that runs the counted PDL to preserve
+the elapsed time. A zero duration produces zero pulses.
+
+This option works with logical retargeting, `--physical_pdl`, and
+`--model_readback`. The wait can change modeled registers while the
+previous read and comparison status remain available. Read and apply
+again to observe the new state. With `--stil`, the active period must
+match the selected root TCK timeplate, including a per-pin override.
+The waveform holds TMS and TDI low during the counted wait and masks TDO.
+[Tessent comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
 
 System-clock waits, callbacks, modeled readback and local-reset PDL
 generation require other output modes or remain unsupported.

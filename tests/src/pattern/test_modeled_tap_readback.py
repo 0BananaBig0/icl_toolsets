@@ -431,6 +431,54 @@ iNote [iGetReadData core.r -dec]; iNote [iGetStatus]
                 self.assertIn("absolute", self.run_tool(icl, pdl, ok=False))
                 self.assertEqual(output.read_bytes(), b"preserve")
 
+    def test_active_elapsed_wait_updates_the_model_and_preserves_history(self):
+        model, program = self.root / "source.icl", self.root / "source.pdl"
+        model.write_text(self.rotating_source())
+        program.write_text("""iPDLLevel 1
+iReset; iState child.value 8
+iRead observed 0; iApply
+iRunLoop -time 0ns
+iNote [iGetReadData observed -dec]
+iRunLoop -time 100ns
+iNote [iGetReadData observed -dec]
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -bin]
+iRunLoop -time 100.01ns
+iRead observed 0; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetStatus]
+""")
+        active = ("--active_tck_period", "100")
+        output = self.run_tool(model, program, extra=active)
+        self.assertEqual(self.notes(output), [b"8", b"8", b"1", b"0b0001", b"4", b"3"])
+        for count in range(3):
+            self.assertIn(f"iRunLoop {count} -tck\n".encode(), output)
+        flat = self.root / "debug/AccessTop.icl"
+        generated = self.root / "result.pdl"
+        for icl, pdl, bindings, extra in ((flat, program, [], active),
+                                          (model, generated, None, ()),
+                                          (flat, generated, [], ())):
+            self.assertEqual(output, self.run_tool(icl, pdl, "again/result.pdl", bsdl=bindings,
+                                                  extra=extra))
+        reset_source = self.root / "reset-source.pdl"
+        self.assertEqual(output, self.run_tool(
+            model, program, "reset/result.pdl",
+            extra=(*active, "--local_reset", str(reset_source))))
+        self.assertIn("iRunLoop -time 100.01ns", reset_source.read_text())
+
+    def test_active_elapsed_wait_respects_held_storage(self):
+        model, program = self.root / "source.icl", self.root / "source.pdl"
+        model.write_text(self.rotating_source())
+        program.write_text("""iPDLLevel 1
+iReset; iTake child.value; iState child.value 8
+iRunLoop -time 100ns
+iRead observed 0; iApply; iGetReadData observed
+""")
+        output = self.root / "result.pdl"
+        output.write_bytes(b"preserve")
+        self.assertIn("changed reserved resource child.value", self.run_tool(
+            model, program, ok=False, extra=("--active_tck_period", "100")))
+        self.assertEqual(output.read_bytes(), b"preserve")
+
     def test_periodic_tck_wait_uses_the_exact_bound_tap_phase(self):
         output = self.replay("""iReset; iState child.value 8
 iRead observed 0; iApply
