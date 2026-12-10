@@ -88,11 +88,12 @@ additional raw scans in separate applies.
 
 ## Raw scans through a one-hot return
 
-Modeled `iScan` can traverse a scalar `OneHotScanGroup` with two explicit
-enabled `ScanOutPort` contributors. Each enable must resolve through wiring
-to a binary literal or held `ScanRegister` bit. Start with `iReset`. A scan
-requires one known enabled contributor and one known disabled contributor.
-Use the exact length of the active route at the start of the apply.
+Modeled `iScan` can traverse a scalar `OneHotScanGroup` with two or more
+distinct `ScanOutPort` contributors with explicit Enables. Each enable must
+resolve through wiring to a binary literal or held `ScanRegister` bit. Start
+with `iReset`. One contributor must be known enabled and every other
+contributor must be known disabled. Use the exact length of the active
+route at the start of the apply.
 
 In the example model, a one-bit root scan opens the child. While the route
 is open, use its local eight-bit interface to write `0xA6`. The generator
@@ -110,6 +111,14 @@ iApply
 Use `-stable` when the requested route must stay selected after update.
 A scan that opens or closes the path uses plain `iScan`.
 [Fixture and Tessent comparison](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return)
+
+In the three-way fixture, a three-bit route selector holds `001` for
+bypass, `010` for child A, and `100` for child B. A root scan through
+either child is 11 bits. Each active child also has its own eight-bit
+local interface. Its `iGetReadData` value remains available after switching
+the root to the other child. A switch between the two children requires a
+plain scan because the storage changes even though the root width stays 11.
+[Three-way operations and comparison](pattern-retargeting-references.md#three-way-one-hot-return)
 
 ## Comparing local-reset designs with Tessent
 

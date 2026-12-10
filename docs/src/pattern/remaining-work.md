@@ -51,12 +51,14 @@ The separate-TMS Tessent waveform leaves the upstream TAP idle during
 the downstream IR entry. This advances items 2 and 8 for plain raw applies.
 [Skew comparison](pattern-retargeting-references.md#serial-tap-cascade-with-skewed-clocks)
 
-Modeled raw scans now support a scalar two-port `OneHotScanGroup` return
-with held Enables. The regression verifies opening and closing the route,
-the exact nine-bit root stream, and the child's retained `0xA6` after
-reopening. Tessent 2026.2 accepts the equivalent five root scans and
-reports that the local child interface is internal. This advances items 2
-and 8. [Comparison procedure](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return)
+Modeled raw scans now support scalar `OneHotScanGroup` returns with two or
+more distinct outputs controlled by explicit held Enables. Tessent 2026.2
+agrees on the five root scans through the two-way route and the six
+through the three-way route. Native tests verify the two children's separate
+histories after switching branches. Tessent reports that the child local
+interface is internal in this context. This advances items 2 and 8.
+[Two-way comparison](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return) ·
+[Three-way comparison](pattern-retargeting-references.md#three-way-one-hot-return)
 
 Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
 that share one tester TDI. STIL also supports a common TMS with separate
@@ -79,8 +81,8 @@ modeled endpoint reads. This advances item 4. Dynamic mux selection
 and general cyclic callback scheduling remain open.
 [Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
-The current default-model audit for items 11 and 12 covers 1,347
-parser-accepted files and 1,783 effective modules. It verifies 1,075
+The current default-model audit for items 11 and 12 covers 1,349
+parser-accepted files and 1,789 effective modules. It verifies 1,081
 canonical round trips and records 11 unbound standard TAP serialization
 limits and 697 default elaboration failures. Ten of the unbound cases are
 pattern-generation fixtures. The remaining case is the IEEE example that
