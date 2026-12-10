@@ -162,6 +162,80 @@ iNote [iGetReadData observed -bin]; iNote [iGetReadData reverse -bin]
 """)
         self.assertEqual(self.notes(output), [b"0b1000", b"0b0011", b"0b0000", b"0b1010"])
 
+    def register_clock_with_root_reset(self, polarity):
+        side = """Module SideReset {
+ ScanInPort si; ResetPort reset;
+ ScanRegister cell[3:0] { ScanInSource si; ResetValue 4'b0101; }
+ DataOutPort value[3:0] { Source cell; }
+}
+"""
+        return side + self.register_clock_source().replace("Module Chains {", f"""Module Chains {{
+ ResetPort global {{ ActivePolarity {polarity}; }}
+ Instance side Of SideReset {{ InputPort si = si; InputPort reset = global; }}
+ DataOutPort side_value[3:0] {{ Source side.value; }}
+""")
+
+    def test_register_clock_runs_with_an_independent_released_root_reset(self):
+        read = ("iRead side_value; iRead reverse; iApply\n"
+                "iNote [iGetReadData side_value -bin]; iNote [iGetReadData reverse -bin]\n")
+        program = ("iPDLLevel 1\niState side.cell 7; iReset; iState fwd.value 0; iState rev.value 3\n"
+                   + read + "iState side.cell 7; iState drive 8; iRunLoop 1 -tck\n" + read
+                   + "iState drive 0; iRunLoop 1 -tck\n" + read)
+        active_low = self.register_clock_with_root_reset(0)
+        inverted = """Module ResetForward {
+ ResetPort incoming { ActivePolarity 0; }
+ ToResetPort outgoing { ActivePolarity 1; Source ~incoming; }
+}
+""" + active_low.replace("Instance side Of SideReset", """Instance bridge Of ResetForward {
+  InputPort incoming = global;
+ }
+ Instance side Of SideReset""").replace("InputPort reset = global;",
+                                        "InputPort reset = bridge.outgoing;")
+        cold_wait = program.replace("iPDLLevel 1\n", "iPDLLevel 1\niState drive 0; "
+                                    "iState fwd.value 0; iRunLoop 1 -tck\n", 1)
+        for label, model, pdl in (("active low", active_low, program),
+                                  ("active high", self.register_clock_with_root_reset(1), program),
+                                  ("inverted forwarding after cold wait", inverted, cold_wait)):
+            with self.subTest(reset=label):
+                output = self.replay(model, pdl)
+                self.assertEqual(self.notes(output), [b"0b0101", b"0b0011", b"0b0111",
+                                                      b"0b0011", b"0b0111", b"0b1010"])
+                self.assertEqual(output, self.run_tool(self.root / "debug/Chains.icl",
+                                                       self.root / "result.pdl",
+                                                       "flat-replay/result.pdl"))
+
+    def test_register_clock_with_root_reset_preserves_output_on_invalid_wait(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.register_clock_with_root_reset(1))
+        output = self.root / "result.pdl"
+        output.write_bytes(b"preserve")
+        seeds = "iState fwd.value 0; iState rev.value 3; "
+        rise = "iState drive 8; iRunLoop 1 -tck; "
+        fall = "iState drive 0; iRunLoop 1 -tck\n"
+        for body, diagnostic in (
+                (seeds + rise, "derived TCK transition"),
+                ("iReset; iTake rev.value; " + seeds + rise + fall,
+                 "reserved resource rev.value")):
+            with self.subTest(diagnostic=diagnostic):
+                pdl.write_text("iPDLLevel 1; " + body)
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual(output.read_bytes(), b"preserve")
+
+    def test_register_clock_rejects_a_reset_coupled_to_the_driving_register(self):
+        coupled = self.register_clock_with_root_reset(1).replace(
+            "InputPort reset = global;", "InputPort reset = block_reset;").replace(
+            "ResetPort global { ActivePolarity 1; }", """ResetPort global { ActivePolarity 1; }
+ DataMux block_reset SelectedBy fwd.q[3] { 1'b0 : global; 1'b1 : 1'b1; }
+""")
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(coupled)
+        pdl.write_text("iPDLLevel 1; iReset; iState fwd.value 0; iState rev.value 3; "
+                       "iState drive 8; iRunLoop 1 -tck\n")
+        output = self.root / "result.pdl"
+        output.write_bytes(b"preserve")
+        self.assertIn("derived TCK transition", self.run_tool(icl, pdl, ok=False))
+        self.assertEqual(output.read_bytes(), b"preserve")
+
     def test_register_clock_samples_primary_data_only_on_capture(self):
         source = self.register_clock_source().replace(
             "DataInPort enabled;", "DataInPort enabled; DataInPort payload[3:0];"

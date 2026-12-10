@@ -383,6 +383,16 @@ build on x86-64 Linux. Peak RSS was 127,064 KiB. The 128-observation
 cases took 0.92–1.01 s. The parent rejected the new clock route before
 producing observations.
 
+## Derived scan clocks with a released root reset
+
+Counted standalone waits now qualify derived TCK routes in scan-only models
+with independent scalar root reset wiring. Both polarities replay across
+source, flat, and generated inputs. An independent RTL model agrees on the
+reset value, the stored child value before the falling edge, and the child
+update. A coupled reset and reserved child destination still fail before
+publishing output. This advances item 3.
+[Comparison and reproduction](pattern-retargeting-references.md#derived-tck-with-a-root-reset)
+
 ## December 3 vendor comparison and native replay
 
 | Items | Verified result | Remaining boundary |

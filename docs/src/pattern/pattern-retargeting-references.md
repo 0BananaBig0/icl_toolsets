@@ -816,6 +816,49 @@ A single wait of 100,000,000,300 ns produced 1,000,000,003 pulses per TCK in
 a 932-byte STIL file. The board runs took 0.03–0.04 s and matched
 byte for byte. The rotating fixture observed 4 and 1 after the same long wait.
 
+### Derived TCK with a root reset
+
+From the repository root, run the same modeled regression with each build
+and run the independent Icarus edge model.
+
+```sh
+python3 tests/src/pattern/test_modeled_scan_readback.py build/icl-pattern-generation \
+  ModeledScanReadback.test_register_clock_runs_with_an_independent_released_root_reset
+python3 tests/src/pattern/test_modeled_scan_readback.py build/icl-pattern-generation-static \
+  ModeledScanReadback.test_register_clock_runs_with_an_independent_released_root_reset
+proof_dir=$(mktemp -d /tmp/icl-root-reset-proof.XXXXXX)
+iverilog -g2012 -s top -o "$proof_dir/replay" tests/src/pattern/derived_tck_reset_replay.v
+vvp "$proof_dir/replay"
+```
+
+For each polarity, the expected side and child values are `0101 0011`
+after reset, `0111 0011` after the derived rising edge, and `0111 1010`
+after the derived falling edge. The independent model has one parallel
+capture at each leading edge and one update at each trailing edge.
+`iReset` sets the independent register to 5, after which the test
+assigns 7 while the reset is released. TCK waits preserve that 7 and
+change the child only at the falling edge. Source, flat, and generated
+replay must agree on each observation.
+[Icarus fixture](../../../tests/src/pattern/derived_tck_reset_replay.v)
+
+Tessent Shell 2026.2 rejects the underlying `fwd.q[3]` to child TCK
+connection during ICL elaboration. To reproduce that boundary, export
+`ModeledScanReadback.register_clock_with_root_reset(1)` from the Python
+test and remove the unused `ClockForward` module, `ClockMux gate`, and
+`forwarded` instance. In an IJTAG session, run `read_icl` and
+`set_current_design Chains`. Compare the native readbacks with the RTL
+model for this register-driven TCK extension. IEEE 1687 describes the
+behavioral test clock and equivalent forwarding through ToTCKPort.
+[Earlier Tessent and RTL results](remaining-work.md#held-capture-data-on-a-derived-scan-clock) · [IEEE 1687-2014, §§6.4.6.17–18](https://studylib.net/doc/27293768/1687-2014-1-)
+
+For a scale check, repeat the two TCK waits and their four readbacks 256
+times after setup. On x86-64 Linux with GCC 16.2.1 `-O2`, the 512 waits
+produced 1,026 observations and 58,638 PDL bytes in 4.08–4.28 s across
+both builds and both ICL forms, with 120,508 KiB peak RSS. An equivalent
+reset-free control took 5.04 s on the parent and 4.34 s on the candidate.
+Every output matched the reset-free control byte for byte. Other checks
+ran concurrently.
+
 ### Ordinary instruction preparation and raw data scan in one apply
 
 Load the [RawDrTop model and BSDL](../../../tests/cases/ours/pattern_generation/raw_tap_dr/README.md)

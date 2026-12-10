@@ -7018,11 +7018,15 @@ commits the bits sampled earlier, including unknown bits. Root cycles
 between those events preserve the
 child shift storage. A falling edge that changes a second register-driven
 TCK starts the next group of child clock events. Receivers in each group
-sample the same prior state. This applies after reset on scan-only models with
-constant or global reset sources. Both the intermediate and final states
-must satisfy ownership constraints. An active clock with unknown edge
-direction, capture data that reconverges with its clock, two transitions on
-one generated TCK in a single external phase, or a gate whose clock and select
+sample the same prior state. This applies after `iReset` on scan-only models.
+Explicit reset connections can pass through scalar `ResetPort` and
+`ToResetPort` wiring from a root `ResetPort`. All such sources must be known
+inactive before the wait. The generator rejects a derived edge when that
+proof depends on a mux, storage, or another computed reset. Both the
+intermediate and final states must satisfy ownership constraints. An active
+clock with unknown edge direction, capture data that reconverges with its
+clock, two transitions on one generated TCK in a single external phase, or
+a gate whose clock and select
 change together requires additional timing information or event modeling.
 
 In `--model_readback` mode, an invariant absolute wait preserves actual
