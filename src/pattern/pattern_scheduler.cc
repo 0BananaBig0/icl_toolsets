@@ -847,7 +847,8 @@ class ScanScheduler::Impl {
 
   void CheckSharedTapInputIsolation() {
     std::set<size_t> clocks, outputs, owned;
-    for (const auto& [name, tap] : netlist_.taps) {
+    for (const auto& entry : netlist_.taps) {
+      const auto& tap = entry.second;
       if (!clocks.insert(tap.pins.at("tap_scan_clock")).second ||
           !outputs.insert(tap.pins.at("tap_scan_out")).second) {
         throw std::runtime_error(
@@ -862,7 +863,7 @@ class ScanScheduler::Impl {
       }
       if (!NativeTapControls({}, false, &tap)) {
         throw std::runtime_error(
-            "shared TAP input cannot isolate controls of " + name);
+            "shared TAP input cannot isolate controls of " + entry.first);
       }
       const auto trst = tap.pins.find("tap_scan_reset");
       const auto check_register = [&](size_t id) {
