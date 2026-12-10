@@ -3639,15 +3639,16 @@ class ScanScheduler::Impl {
                                     tap.second.pins.at("tap_scan_mode")) == "0";
                        });
   }
-  void CheckTwoTapIdle() const {
+  void CheckConcurrentTapIdle() const {
     std::set<size_t> clocks;
     for (const auto& [name, tap] : netlist_.taps) {
       clocks.insert(tap.pins.at("tap_scan_clock"));
     }
-    if (roots_.size() != 2 || !netlist_.serial_taps.empty() ||
-        clocks.size() != 2 || clocks != tap_clocks_) {
+    const size_t count = netlist_.taps.size();
+    if (roots_.size() != count || !netlist_.serial_taps.empty() ||
+        clocks.size() != count || clocks != tap_clocks_) {
       throw std::runtime_error(
-          "concurrent TCK waits require two independent TAPs with distinct "
+          "concurrent TCK waits require independent TAPs with distinct "
           "root TCKs");
     }
     if (!HasIdleTapState() ||
@@ -3686,13 +3687,12 @@ class ScanScheduler::Impl {
     concurrent_idle_checked_ = true;
   }
   void CheckActiveTckWait() const {
-    if (netlist_.taps.size() == 2) {
-      CheckTwoTapIdle();
+    if (netlist_.taps.size() > 1) {
+      CheckConcurrentTapIdle();
       return;
     }
     if (netlist_.taps.size() != 1 || roots_.size() != 1) {
-      throw std::runtime_error(
-          "active TCK waits require one or two bound TAP routes");
+      throw std::runtime_error("active TCK waits require a bound TAP route");
     }
     const auto clock = netlist_.taps.begin()->second.pins.at("tap_scan_clock");
     if (!HasIdleTapState() || tap_clocks_.size() != 1 ||
@@ -3766,8 +3766,8 @@ class ScanScheduler::Impl {
     }
     if (vector && !stil_) throw std::logic_error("STIL recorder is missing");
     if (physical || vector) {
-      if (netlist_.taps.size() == 2) {
-        CheckTwoTapIdle();
+      if (netlist_.taps.size() > 1) {
+        CheckConcurrentTapIdle();
         if (vector && stil_->HasDifferentTimeplates()) {
           throw std::runtime_error(
               "simultaneous STIL TCK pulses require matching timing");

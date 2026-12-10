@@ -17,11 +17,14 @@ qualifies counted TCK waits and clock-low elapsed waits in STIL.
 `--active_tck_period` now also qualifies clock-driven waits on one bound
 TAP with an explicit period. The modeled readback test advances a rotating
 register while keeping the last read and status, and the STIL export
-matches the three post-reset Tessent TCK pulses at 100 ns. Two independent
-TAPs now also advance together under one declared period. Their counted PDL
-replays directly and the STIL uses one effective timeplate for both clocks.
+matches the three post-reset Tessent TCK pulses at 100 ns. Independent TAP
+groups advance together under one declared period. Their counted PDL replays
+directly and the STIL uses one effective timeplate for all active clocks.
+Native and Tessent 2026.2 agree on the elapsed and counted pulses of the
+three-TAP board. The modeled rotation test checks each member's stored value
+and carried observations independently.
 Stateful waits at different periods or phase offsets remain open under item 5.
-[Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Two-TAP comparison](pattern-retargeting-references.md#elapsed-waits-on-two-independent-tcks)
+[Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Independent group comparison](pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 
 Physical PDL now retains the same invariant TAP elapsed wait with or
 without STIL. Modeled physical readback preserves the preceding actual

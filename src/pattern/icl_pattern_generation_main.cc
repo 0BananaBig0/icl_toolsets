@@ -1362,7 +1362,8 @@ int main(int argc, char** argv) {
            "  --stil_clock_timing TCK PERIOD RISE FALL STROBE\n"
            "                       Set a STIL timeplate for one root TCK\n"
            "  --active_tck_period NS\n"
-           "                       Replay elapsed waits with this TCK period\n"
+           "                       Pulse bound TAP clocks at this period "
+           "during elapsed waits\n"
            "  --log PATH           Copy diagnostics to a file\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
@@ -1428,10 +1429,8 @@ int main(int argc, char** argv) {
                {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, top);
-    if (options.active_tck_period &&
-        (network.netlist.taps.empty() || network.netlist.taps.size() > 2)) {
-      throw std::runtime_error(
-          "active TCK waits require one or two bound TAP routes");
+    if (options.active_tck_period && network.netlist.taps.empty()) {
+      throw std::runtime_error("active TCK waits require a bound TAP route");
     }
     std::optional<pattern::TapStil> stil;
     if (options.stil_timing)

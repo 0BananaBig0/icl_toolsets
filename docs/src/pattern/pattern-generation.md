@@ -11885,7 +11885,7 @@ reset sources declared in ICL. The exporter supports scan storage and scalar
 root TAP pins. Include an initial reset to establish the board state.
 
 Insert `iRunLoop 3 -tck` after reset or a completed apply to clock a bound
-TAP in Run-Test/Idle. You can also pulse two qualified independent TAPs
+TAP in Run-Test/Idle. You can also pulse a qualified group of independent TAPs
 together under one STIL timeplate. STIL emits one pulse per root TCK in
 each requested cycle. At 100 ns, three cycles take 300 ns. The PDL retains
 the count, and a zero count adds no vectors. Apply pending register and
@@ -11915,15 +11915,15 @@ the wait.
 
 Pass `--active_tck_period NS` to replay the TCK edges of an elapsed wait.
 Supply a positive whole number of nanoseconds. Use one bound TAP with a
-root TCK or two independent bound TAPs with separate scalar root TCKs.
-For a pair, each TAP owns its scan storage, and its register inputs,
+root TCK or a group of independent bound TAPs with separate scalar root TCKs
+and exposed root returns. Each TAP owns its scan storage. Its register inputs,
 controls and resets belong to its clock domain. The TCKs start low with
 TRST inactive. Run `iReset` and finish any pending apply before the wait so
 each controller is in Run-Test/Idle. The generator checks reservations
 as the TAPs advance.
 
 For example, `iRunLoop -time 250ns` with `--active_tck_period 100`
-pulses each TCK three times. For two TAPs both clocks rise and fall together.
+pulses each TCK three times. The clocks in a group rise and fall together.
 The retargeted PDL records `iRunLoop 3 -tck`, so the count survives ordinary
 counted replay. Use the same period and concurrent clock group on the
 equipment that runs the counted PDL. A zero duration produces zero pulses.

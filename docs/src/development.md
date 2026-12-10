@@ -187,12 +187,13 @@ timeplate. The logical, physical and local-reset tests exercise the
 recorded counts, register state and output rollback.
 [Modeled TAP regression](../../tests/src/pattern/test_modeled_tap_readback.py)
 
-Two independent TAPs with separate root TCKs use the same counted-idle
+Independent TAP groups with separate root TCKs use the same counted-idle
 path. `TapExecution::CheckClockIsolation` checks for cross-clock data, control
 and reset dependencies using the proof shared with STIL retiming. The
-scheduler verifies individual ownership, clock levels and idle state. Both
-clocks rise and fall together under one effective waveform table.
-[Two-TAP rotation and reservation tests](../../tests/src/pattern/test_multiple_tap_scheduling.py)
+scheduler verifies a distinct return and clock per member, storage ownership,
+clock levels, and idle state. All clocks rise and fall together under one
+effective waveform table.
+[TAP group rotation and reservation tests](../../tests/src/pattern/test_multiple_tap_scheduling.py)
 
 STIL lifecycle checkpoints use the same TAP scheduler and timeplates as final
 generation. They track routing bits, explicit writes, and held resources to
@@ -320,11 +321,11 @@ logs should identify the Tessent release and the command context and mode.
   reset, replay the exported PDL on the original and flat ICL, and run the
   modeled rotation test to verify state changes and history.
   [Tessent and native procedure](pattern/pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
-- **Paired elapsed TCK waits.** Compare the reset-only and elapsed STIL
-  files for the independent board. Decode both clocks against the same
+- **Elapsed waits on independent TCKs.** Compare the reset-only and elapsed STIL
+  files for the independent board. Decode each clock against the same
   timeplate, check each rotating register, and replay the counted PDL on
   source and flat ICL.
-  [Two-TAP comparison procedure](pattern/pattern-retargeting-references.md#elapsed-waits-on-two-independent-tcks)
+  [Three-TAP Tessent comparison](pattern/pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 - **Pattern-set ownership in STIL.** Use the archived SliceTop inputs and
   `run.tcl` under `build/pattern-set-ownership-20261203/{carry,released,default}/`.
   Pass each workload with `--pattern_set first --no_initial_ireset --pdl first.pdl
