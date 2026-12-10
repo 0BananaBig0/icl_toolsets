@@ -3,7 +3,6 @@
 #include <tcl.h>
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <filesystem>
 #include <fstream>
@@ -15,7 +14,6 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -49,6 +47,7 @@ struct Options {
   std::string top, output, log, local_reset, stil;
   std::optional<pattern::TapStil::Timing> stil_timing;
   std::map<std::string, pattern::TapStil::Timing> stil_clock_timing;
+  uint64_t active_tck_period = 0;
   std::vector<PatternSet> sets;
   std::vector<std::string> setup, end;
   std::string setup_state, end_state;
@@ -111,6 +110,20 @@ Options Parse(int argc, char** argv) {
     }
     if (option == "--physical_pdl") {
       result.physical = true;
+      continue;
+    }
+    if (option == "--active_tck_period") {
+      if (result.active_tck_period)
+        throw std::runtime_error("repeated option " + option);
+      const auto arg = value_arg();
+      const auto end = arg.data() + arg.size();
+      const auto parsed =
+          std::from_chars(arg.data(), end, result.active_tck_period);
+      if (parsed.ec != std::errc{} || parsed.ptr != end ||
+          !result.active_tck_period) {
+        throw std::runtime_error(
+            "--active_tck_period requires positive whole ns");
+      }
       continue;
     }
     if (option == "--stil_timing" || option == "--stil_clock_timing") {
@@ -470,49 +483,6 @@ bool IsElapsedWait(const pattern::Operation& operation) {
   return operation.command == "iRunLoop" && operation.arguments.size() == 2 &&
          operation.arguments.front() == "-time";
 }
-uint64_t ElapsedCycles(const std::string& duration, uint64_t period) {
-  static constexpr std::array<std::string_view, 7> kUnits = {
-      "as", "fs", "ps", "ns", "us", "ms", "s"};
-  const auto unit_at = duration.find_first_not_of("0123456789.e-");
-  const auto unit = std::string_view(duration).substr(unit_at);
-  const auto scale =
-      std::find(kUnits.begin(), kUnits.end(), unit) - kUnits.begin();
-  const auto exponent_at = duration.find('e');
-  auto digits = duration.substr(0, std::min(exponent_at, unit_at));
-  const auto dot = digits.find('.');
-  const auto integer_digits = std::min(dot, digits.size());
-  if (dot != std::string::npos) digits.erase(dot, 1);
-  const auto first = digits.find_first_not_of('0');
-  if (first == std::string::npos) return 0;
-
-  size_t exponent = 0;
-  if (exponent_at != std::string::npos) {
-    const auto parsed = std::from_chars(duration.data() + exponent_at + 2,
-                                        duration.data() + unit_at, exponent);
-    if (parsed.ec == std::errc::result_out_of_range) return 1;
-  }
-  // Move the decimal point to nanoseconds without losing sub-nanosecond
-  // precision at a cycle boundary.
-  const __int128_t places = static_cast<__int128_t>(integer_digits) - first +
-                            3 * (scale - 3) - exponent;
-  if (places <= 0) return 1;
-  const auto overflow = [] {
-    return std::runtime_error("STIL wait cycle count exceeds 64 bits");
-  };
-  if (places > 39) throw overflow();
-  const auto limit =
-      static_cast<__uint128_t>(period) * std::numeric_limits<uint64_t>::max();
-  __uint128_t whole = 0;
-  const auto count = static_cast<size_t>(places);
-  for (size_t i = 0; i < count; ++i) {
-    const auto digit = i < digits.size() - first ? digits[first + i] - '0' : 0;
-    if (whole > (limit - digit) / 10) throw overflow();
-    whole = whole * 10 + digit;
-  }
-  const bool fractional = digits.find_last_not_of('0') - first >= count;
-  if (whole == limit && fractional) throw overflow();
-  return static_cast<uint64_t>(whole / period) + (whole % period || fractional);
-}
 std::string Generate(
     const pattern::Netlist& netlist,
     const std::vector<pattern::Operation>& operations,
@@ -525,7 +495,7 @@ std::string Generate(
     ResetVariants* variants = nullptr, bool physical = false,
     ResetOccurrences* occurrences = nullptr, bool modeled_readback = false,
     bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
-    pattern::TapStil* stil = nullptr) {
+    pattern::TapStil* stil = nullptr, uint64_t active_tck_period = 0) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -679,7 +649,8 @@ std::string Generate(
             ResetEdits strict;
             Generate(netlist, group, nullptr, &strict, nullptr, &scheduler,
                      &reservations, false, &clocks, nullptr, physical, nullptr,
-                     modeled_readback, retain_clocks);
+                     modeled_readback, retain_clocks, nullptr, nullptr,
+                     active_tck_period);
             ready = true;
           } catch (const std::runtime_error&) {
             // A failed preview leaves the live state for prerequisite planning.
@@ -950,17 +921,28 @@ std::string Generate(
           }
           if (!pdl::IsTimeValue(args[1]))
             throw std::runtime_error("invalid PDL time value");
-          clocks.CheckTimeWait(preserved, &scheduler);
-          if (stil) {
-            const auto cycles = ElapsedCycles(args[1], stil->TesterPeriod());
-            if (output_stil && cycles) {
-              auto vector = scheduler.CaptureIdleTap();
-              vector.repetitions = cycles;
-              output_stil->Append({std::move(vector)});
+          if (active_tck_period) {
+            if (stil) stil->CheckActiveTckPeriod(active_tck_period);
+            pattern::TapVector vector;
+            const auto cycles = clocks.WaitActiveTck(
+                args[1], active_tck_period, scheduler, preserved, physical,
+                stil ? &vector : nullptr);
+            if (output_stil && cycles) output_stil->Append({std::move(vector)});
+            result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
+          } else {
+            clocks.CheckTimeWait(preserved, &scheduler);
+            if (stil) {
+              const auto cycles = pattern::ElapsedWaitCycles(
+                  args[1], stil->TesterPeriod(), "STIL");
+              if (output_stil && cycles) {
+                auto vector = scheduler.CaptureIdleTap();
+                vector.repetitions = cycles;
+                output_stil->Append({std::move(vector)});
+              }
             }
+            result += Command({"iRunLoop", "-time", args[1]});
           }
           clocks.Invalidate();
-          result += Command({"iRunLoop", "-time", args[1]});
         } else if (const auto* count = pattern::TckIdleCount(args)) {
           const auto cycles = pattern::PdlCycleCount(context, *count);
           pattern::TapVector vector;
@@ -1080,7 +1062,8 @@ std::string Generate(
 }
 std::string GenerateMerged(const pattern::Netlist& netlist,
                            const std::vector<pattern::Operation>& operations,
-                           bool modeled_readback = false, bool combine = true) {
+                           bool modeled_readback = false, bool combine = true,
+                           uint64_t active_tck_period = 0) {
   if (std::any_of(operations.begin(), operations.end(),
                   [](const auto& op) { return op.command == "iMerge"; }) &&
       pattern::ExpandOpaqueChild(netlist)) {
@@ -1111,7 +1094,8 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
   const auto generate = [&](const auto& ordered) {
     return Generate(netlist, ordered, nullptr, nullptr, nullptr, nullptr,
                     nullptr, true, nullptr, nullptr, false, nullptr,
-                    modeled_readback);
+                    modeled_readback, false, nullptr, nullptr,
+                    active_tck_period);
   };
   // Inspect raw operations before merging can erase unsupported interactions.
   if (const auto opaque = GenerateOpaque(netlist, operations)) return *opaque;
@@ -1132,7 +1116,8 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
 // checkpoint advances only over operations added since the preceding boundary.
 void AdvancePhase(const pattern::Netlist& netlist,
                   const pattern::Runtime& runtime, bool physical, bool modeled,
-                  PhaseCheckpoint& phase, pattern::TapStil* stil) {
+                  PhaseCheckpoint& phase, pattern::TapStil* stil,
+                  uint64_t active_tck_period) {
   const auto& all = runtime.operations();
   if (phase.scheduler && phase.cursor == all.size()) return;
   std::vector<pattern::Operation> next(all.begin() + phase.cursor, all.end());
@@ -1141,7 +1126,7 @@ void AdvancePhase(const pattern::Netlist& netlist,
     next = pattern::MergeOperations(netlist, next, false);
   Generate(netlist, next, nullptr, nullptr, nullptr, phase.scheduler.get(),
            phase.reservations.get(), false, phase.clocks.get(), nullptr,
-           physical, nullptr, modeled, false, &phase, stil);
+           physical, nullptr, modeled, false, &phase, stil, active_tck_period);
   phase.cursor = all.size();
 }
 
@@ -1241,7 +1226,7 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   PhaseCheckpoint phase;
   const auto advance = [&] {
     AdvancePhase(netlist, runtime, options.physical, options.model_readback,
-                 phase, stil);
+                 phase, stil, options.active_tck_period);
   };
   std::optional<RoutingValues> reset, initial;
   const auto begin = [&](const std::string& mode, bool named) {
@@ -1376,6 +1361,8 @@ int main(int argc, char** argv) {
            "                       Set STIL vector timing in whole ns\n"
            "  --stil_clock_timing TCK PERIOD RISE FALL STROBE\n"
            "                       Set a STIL timeplate for one root TCK\n"
+           "  --active_tck_period NS\n"
+           "                       Replay elapsed waits with this TCK period\n"
            "  --log PATH           Copy diagnostics to a file\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
@@ -1441,6 +1428,9 @@ int main(int argc, char** argv) {
                {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, top);
+    if (options.active_tck_period && network.netlist.taps.size() != 1) {
+      throw std::runtime_error("active TCK waits require one bound TAP route");
+    }
     std::optional<pattern::TapStil> stil;
     if (options.stil_timing)
       stil.emplace(network.netlist, *options.stil_timing,
@@ -1457,7 +1447,7 @@ int main(int argc, char** argv) {
     if (options.model_readback) {
       readback = [provider = pattern::MakeModeledReadback(
                       network.netlist, options.physical, &status_readback,
-                      &history_readback),
+                      &history_readback, options.active_tck_period),
                   &merge_readback_requested,
                   &observed_cursor](const auto& operations, bool clear_status) {
         while (!merge_readback_requested &&
@@ -1526,7 +1516,7 @@ int main(int argc, char** argv) {
           return Generate(network.netlist, operations, nullptr, nullptr,
                           nullptr, nullptr, nullptr, true, nullptr, nullptr,
                           options.physical, nullptr, false, false, nullptr,
-                          &*stil);
+                          &*stil, options.active_tck_period);
         };
         if ((!options.sets.empty() || !options.setup.empty() ||
              !options.end.empty()) &&
@@ -1541,11 +1531,13 @@ int main(int argc, char** argv) {
       if (options.physical) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,
                         nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
-                        nullptr, options.model_readback);
+                        nullptr, options.model_readback, false, nullptr,
+                        nullptr, options.active_tck_period);
       }
       return GenerateMerged(network.netlist, *output_operations,
                             options.model_readback,
-                            !merge_readback_requested && !ordered_phases);
+                            !merge_readback_requested && !ordered_phases,
+                            options.active_tck_period);
     }();
     if (!options.local_reset.empty()) {
       const auto verify_source =
@@ -1558,7 +1550,7 @@ int main(int argc, char** argv) {
                 options.model_readback
                     ? pattern::MakeModeledReadback(
                           network.netlist, options.physical, &verified_status,
-                          &verified_history)
+                          &verified_history, options.active_tck_period)
                     : pattern::Runtime::Readback{};
             pattern::Runtime verified(design, network.netlist, false,
                                       verified_readback, verified_status,
@@ -1586,7 +1578,8 @@ int main(int argc, char** argv) {
             ResetEdits strict;
             Generate(network.netlist, actual, nullptr, &strict, nullptr,
                      nullptr, nullptr, true, nullptr, nullptr, false, nullptr,
-                     options.model_readback);
+                     options.model_readback, false, nullptr, nullptr,
+                     options.active_tck_period);
           };
       const auto rewrite = [&](bool whole_commands, bool after_arguments,
                                bool dispatch_arguments = false,
@@ -1601,7 +1594,8 @@ int main(int argc, char** argv) {
                  &expected, nullptr, nullptr, true, nullptr,
                  dispatch_arguments ? &variants : nullptr, false,
                  dispatch_occurrences ? &occurrences : nullptr,
-                 options.model_readback);
+                 options.model_readback, false, nullptr, nullptr,
+                 options.active_tck_period);
         const auto state = dispatch_occurrences
                                ? InvocationEdits(sources, actions, occurrences,
                                                  runtime.Level(), &edits)
@@ -1667,7 +1661,8 @@ int main(int argc, char** argv) {
           }
           pdl =
               GenerateMerged(network.netlist, expected, options.model_readback,
-                             !merge_readback_requested && !ordered_phases);
+                             !merge_readback_requested && !ordered_phases,
+                             options.active_tck_period);
         }
         return rewritten_source;
       };

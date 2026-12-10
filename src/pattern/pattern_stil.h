@@ -40,6 +40,7 @@ class TapStil {
               const std::function<void(const NetworkState&)>& check) const;
   void Append(const std::vector<TapVector>& vectors, bool reset = false);
   uint64_t TesterPeriod() const { return timings_.front()[0]; }
+  void CheckActiveTckPeriod(uint64_t period) const;
   std::string Finish();
 
  private:

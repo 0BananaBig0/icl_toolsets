@@ -8,6 +8,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "pattern/pattern_flatten.h"
@@ -633,12 +634,54 @@ void SystemClocks::BuildSafety() {
   }
   safety_ready_ = true;
 }
-void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
-                                 const ScanScheduler* scheduler) {
-  const bool tap_wait = !netlist_.taps.empty();
-  if (tap_wait && !scheduler) {
-    throw std::runtime_error("absolute-time wait requires modeled TAP state");
+uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
+                           const char* mode) {
+  static constexpr std::array<std::string_view, 7> kUnits = {
+      "as", "fs", "ps", "ns", "us", "ms", "s"};
+  const auto unit_at = duration.find_first_not_of("0123456789.e-");
+  const auto unit = std::string_view(duration).substr(unit_at);
+  const auto scale =
+      std::find(kUnits.begin(), kUnits.end(), unit) - kUnits.begin();
+  const auto exponent_at = duration.find('e');
+  auto digits = duration.substr(0, std::min(exponent_at, unit_at));
+  const auto dot = digits.find('.');
+  const auto integer_digits = std::min(dot, digits.size());
+  if (dot != std::string::npos) digits.erase(dot, 1);
+  const auto first = digits.find_first_not_of('0');
+  if (first == std::string::npos) return 0;
+
+  size_t exponent = 0;
+  if (exponent_at != std::string::npos) {
+    const auto parsed = std::from_chars(duration.data() + exponent_at + 2,
+                                        duration.data() + unit_at, exponent);
+    if (parsed.ec == std::errc::result_out_of_range) return 1;
   }
+  // Move the decimal point to nanoseconds without losing sub-nanosecond
+  // precision at a cycle boundary.
+  const __int128_t places = static_cast<__int128_t>(integer_digits) - first +
+                            3 * (scale - 3) - exponent;
+  if (places <= 0) return 1;
+  const auto overflow = [mode] {
+    return std::runtime_error(std::string(mode) +
+                              " wait cycle count exceeds 64 bits");
+  };
+  if (places > 39) throw overflow();
+  const auto limit =
+      static_cast<__uint128_t>(period) * std::numeric_limits<uint64_t>::max();
+  __uint128_t whole = 0;
+  const auto count = static_cast<size_t>(places);
+  for (size_t i = 0; i < count; ++i) {
+    const auto digit = i < digits.size() - first ? digits[first + i] - '0' : 0;
+    if (whole > (limit - digit) / 10) throw overflow();
+    whole = whole * 10 + digit;
+  }
+  const bool fractional = digits.find_last_not_of('0') - first >= count;
+  if (whole == limit && fractional) throw overflow();
+  return static_cast<uint64_t>(whole / period) + (whole % period || fractional);
+}
+void SystemClocks::CheckElapsedSafety(
+    const std::map<size_t, std::string>& preserved) {
+  const bool tap_wait = !netlist_.taps.empty();
   if (!time_ready_) {
     bool has_data_register = false;
     bool unsupported = false;
@@ -707,7 +750,24 @@ void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
           Name({id, Index(node, bit)}));
     }
   }
-  if (tap_wait) scheduler->CheckStationaryTap(preserved);
+}
+void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
+                                 const ScanScheduler* scheduler) {
+  if (!netlist_.taps.empty() && !scheduler) {
+    throw std::runtime_error("absolute-time wait requires modeled TAP state");
+  }
+  CheckElapsedSafety(preserved);
+  if (!netlist_.taps.empty()) scheduler->CheckStationaryTap(preserved);
+}
+uint64_t SystemClocks::WaitActiveTck(
+    const std::string& duration, uint64_t period, ScanScheduler& scheduler,
+    const std::map<size_t, std::string>& preserved, bool physical,
+    TapVector* vector) {
+  scheduler.CheckActiveTckWait();
+  CheckElapsedSafety(preserved);
+  const auto cycles = ElapsedWaitCycles(duration, period, "active TCK");
+  scheduler.Idle(cycles, preserved, physical, vector);
+  return cycles;
 }
 std::string SystemClocks::Check(const std::string& target,
                                 const ScanScheduler& scheduler, bool physical) {

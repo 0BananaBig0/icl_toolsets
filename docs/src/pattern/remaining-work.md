@@ -13,8 +13,13 @@ list. Completing one supported case does not complete a broad item below.
 The [December 3 results](#december-3-vendor-comparison-and-native-replay) update the
 [December 2 inventory](#december-2-implementation-and-qualification).
 The [December 9 single-TAP comparison](pattern-retargeting-references.md#single-tap-wait-comparison-on-2026-12-09)
-qualifies counted TCK waits and clock-low elapsed waits in STIL. Absolute
-waits with clock-driven state changes remain open.
+qualifies counted TCK waits and clock-low elapsed waits in STIL.
+`--active_tck_period` now also qualifies clock-driven waits on one bound
+TAP with an explicit period. The modeled readback test advances a rotating
+register while keeping the last read and status, and the STIL export
+matches the three post-reset Tessent TCK pulses at 100 ns. Simultaneous
+stateful waits across independent clocks remain open under item 5.
+[Active wait comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
 
 Physical PDL now retains the same invariant TAP elapsed wait with or
 without STIL. Modeled physical readback preserves the preceding actual

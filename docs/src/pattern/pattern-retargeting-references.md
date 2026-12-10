@@ -547,9 +547,38 @@ run `iRunLoop -time 250ns`, and close with
 The wait exports as a three-vector loop. Each vector drives the TCK pulse
 symbol, whose waveform rises at 25 ns and falls at 75 ns. The loop holds TMS
 low and TRST inactive. The clock setting also affects vectors outside the wait.
-The native elapsed-time exporter currently emits the held-low waveform. Exact
-active-clock replay still needs an explicit waveform policy in the generator
-and modeled readback.
+
+To compare only the wait, set up the same clock and export reset-only,
+`iReset; iRunLoop -time 250ns`, and `iReset; iRunLoop 3 -tck` in
+separate pattern sets, each opened with `-no_initial_ireset`. Export
+both PDL and STIL. Tessent 2026.2 emitted identical clock waveforms and
+vectors for the elapsed and counted cases after their common reset.
+
+Save the elapsed case as a native input PDL file with an `iPDLLevel 1`
+header, then run this command from the repository root.
+
+```sh
+fixture=tests/cases/ours/pattern_generation
+icl-pattern-generation --icl "$fixture/resources/slices.icl" \
+  --bsdl AccessProbe "$fixture/access_link/simple.bsdl" \
+  --pdl elapsed.pdl --physical_pdl --active_tck_period 100 \
+  --output native.pdl --stil native.stil --stil_timing 100 25 75 20 --debug
+```
+
+Decode each tool's wait after reset by the TCK signal group and waveform
+table. Both outputs use three 100 ns cycles, with rising edges at 25, 125,
+and 225 ns and falling edges at 75, 175, and 275 ns relative to the wait.
+Wrap the Tessent exported procedure with `iPDLLevel 1` and a call to the
+pattern-set procedure. With the active period, both native builds
+reproduce the same PDL and STIL from the vendor export on original and
+debug-flat ICL. The generated native PDL also replays byte for byte with
+the same timeplate using ordinary `iRunLoop 3 -tck`.
+
+At 100 ns per TCK cycle, waits of 100 ms and
+1,844,674,407,370,955,161,500 ns cover one million pulses and the maximum
+unsigned 64-bit count. The two native builds took 0.02–0.04 s with
+48,632–49,060 KiB peak RSS on the SliceTop fixture and wrote 715 and 929
+STIL bytes respectively.
 
 ### Ordinary instruction preparation and raw data scan in one apply
 

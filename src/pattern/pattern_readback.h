@@ -48,5 +48,9 @@ Runtime::Readback MakeModeledReadback(
     const Netlist& netlist, bool physical,
     Runtime::StatusReadback* status_readback,
     Runtime::HistoryReadback* history_readback);
+Runtime::Readback MakeModeledReadback(
+    const Netlist& netlist, bool physical,
+    Runtime::StatusReadback* status_readback,
+    Runtime::HistoryReadback* history_readback, uint64_t active_tck_period);
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_READBACK_H_

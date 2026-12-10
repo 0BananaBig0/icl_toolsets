@@ -3517,14 +3517,30 @@ class ScanScheduler::Impl {
     }
   }
 
+  bool HasIdleTapState() const {
+    return !opaque_model_ && tap_ready_ && execution_ &&
+           tap_clocks_.size() == 1 && execution_->InRunTestIdle() &&
+           std::all_of(netlist_.taps.begin(), netlist_.taps.end(),
+                       [&](const auto& tap) {
+                         return state_.Value(
+                                    tap.second.pins.at("tap_scan_mode")) == "0";
+                       });
+  }
+  void CheckActiveTckWait() const {
+    if (netlist_.taps.size() != 1 || roots_.size() != 1) {
+      throw std::runtime_error("active TCK waits require one bound TAP route");
+    }
+    const auto clock = netlist_.taps.begin()->second.pins.at("tap_scan_clock");
+    if (!HasIdleTapState() || !tap_clocks_.count(clock) ||
+        state_.Value(clock) != "0") {
+      throw std::runtime_error(
+          "active TCK wait requires an initialized TAP in Run-Test/Idle on "
+          "one root TCK");
+    }
+  }
   void CheckStationaryTap(
       const std::map<size_t, std::string>& preserved) const {
-    if (opaque_model_ || !tap_ready_ || !execution_ ||
-        tap_clocks_.size() != 1 || !execution_->InRunTestIdle() ||
-        std::any_of(
-            netlist_.taps.begin(), netlist_.taps.end(), [&](const auto& tap) {
-              return state_.Value(tap.second.pins.at("tap_scan_mode")) != "0";
-            })) {
+    if (!HasIdleTapState()) {
       throw std::runtime_error(
           "absolute-time wait requires initialized TAPs in Run-Test/Idle on "
           "one shared TCK");
@@ -10578,6 +10594,7 @@ void ScanScheduler::Reset(bool synchronous, bool physical,
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
+void ScanScheduler::CheckActiveTckWait() const { impl_->CheckActiveTckWait(); }
 void ScanScheduler::CheckStationaryTap(
     const std::map<size_t, std::string>& preserved) const {
   impl_->CheckStationaryTap(preserved);
