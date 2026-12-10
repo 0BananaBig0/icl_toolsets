@@ -234,6 +234,10 @@ the register or its forwarding path.
 `RawSegmentFor` uses those selections to locate child offsets and checks
 that an enabled child return belongs to the active root path. Scan controls and
 point-in-time raw history checks then run on the same concrete state.
+`Port ~child.so` carries inversion in the selected bit reference. The root
+walk accumulates that inversion, and `RawSegmentFor` translates the child
+payload and comparison into the physical root coordinates. The stored child
+history applies the same projection to recover the local return polarity.
 [Root raw regressions](../../tests/src/pattern/test_modeled_root_scan.py)
 
 Independent TAPs with a shared root TDI use the same targeted raw replay.

@@ -120,6 +120,13 @@ the root to the other child. A switch between the two children requires a
 plain scan because the storage changes even though the root width stays 11.
 [Three-way operations and comparison](pattern-retargeting-references.md#three-way-one-hot-return)
 
+With `Port ~a.so`, inversion sits between child A and the three-bit route
+selector. During a root scan through A, complement the three load bits for
+`mode` and the eight expected return bits from A. The child-local
+`iScan a.local` still uses A's local polarity. Its modeled getters return
+the local captured value, and the generator translates the physical root scan.
+[Inverted return comparison](pattern-retargeting-references.md#inverted-one-hot-return)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with

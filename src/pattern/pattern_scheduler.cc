@@ -1485,7 +1485,6 @@ class ScanScheduler::Impl {
         for (const auto& source : node.one_hot_sources) {
           if (source.kind != OneHotSourceKind::kPort ||
               source.bits.size() != 1 || source.bits.front().node == kMissing ||
-              source.bits.front().inverted ||
               !contributors.insert(source.bits.front().node).second) {
             fail();
           }

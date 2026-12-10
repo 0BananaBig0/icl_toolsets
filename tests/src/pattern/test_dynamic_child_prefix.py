@@ -71,6 +71,21 @@ iNote [iGetMiscompares a.local -bin]; iNote [iGetMiscompares b.local -bin]
 iNote [iGetReadData client -bin]; iNote [iGetStatus]
 ''', [b'0b10100110', b'0b01011011', b'0b00000000', b'0b00000000', b'0b01011011100', b'0'])
 
+    def test_inverted_one_hot_contributor_keeps_local_capture_polarity(self):
+        model = fixture('gated_sib_raw/three_way.icl').replace('Port a.so;', 'Port ~a.so;')
+        generated, _ = self.continued(model, '''iReset
+iScan client 3 -si 2 -so 1; iApply
+iScan a.local 8 -si 0xa6 -so 0 -stable; iApply
+iScan a.local 8 -si 0x3c -so 0xa6 -stable; iApply
+iScan client 11 -si 0b00111100011 -so 0b11000011010; iApply
+iScan b.local 8 -si 0x5b -so 0 -stable; iApply
+''', '''iNote [iGetReadData a.local -bin]; iNote [iGetReadData b.local -bin]
+iNote [iGetMiscompares a.local -bin]; iNote [iGetMiscompares b.local -bin]
+iNote [iGetReadData client -bin]; iNote [iGetStatus]
+''', [b'0b10100110', b'0b00000000', b'0b00000000', b'0b00000000', b'0b11000011010', b'0'])
+        self.assertIn(b'iScan client 11 -si 0b10100110101 -so 0b11111111xxx -stable', generated)
+        self.assertIn(b'iScan client 11 -si 0b00111100101 -so 0b01011001xxx -stable', generated)
+
     def test_disjoint_same_type_children_keep_old_long_histories(self):
         self.continued(dynamic_model(2,8),'''iReset
 iWrite head 5; iWrite tail 19; iWrite child0.enable 1; iWrite child1.enable 1; iApply

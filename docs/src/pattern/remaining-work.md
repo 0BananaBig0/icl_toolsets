@@ -60,6 +60,11 @@ interface is internal in this context. This advances items 2 and 8.
 [Two-way comparison](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return) ·
 [Three-way comparison](pattern-retargeting-references.md#three-way-one-hot-return)
 
+An explicitly inverted contributor also qualifies on the same scalar route.
+Tessent 2026.2 accepts the six root scans with the corresponding physical
+load and return bits. Native child replay preserves local capture polarity.
+[Inverted return comparison](pattern-retargeting-references.md#inverted-one-hot-return)
+
 Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
 that share one tester TDI. STIL also supports a common TMS with separate
 clocks, including when TDI is shared. Unique scan storage and direct reset
