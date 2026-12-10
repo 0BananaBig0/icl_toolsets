@@ -490,8 +490,8 @@ The limits are32 delta rounds and4 Mi feedback-bit evaluations per native event
 or symbolic query. Settled symbolic events cannot discard previously known
 storage bits. These are digital cascade semantics, without a physical timing or
 metastability claim. DataRegister callback declarations and their parameterized
-arguments survive flat ICL serialization. Callback procedure invocation remains
-unsupported; declaration replay does not perform a register access.
+arguments survive flat ICL serialization. For procedure execution and
+dependent writes, see [downstream write callbacks](#transparent-downstream-write-callbacks).
 Mixed primary-drive/scan DataRegister access
 is supported. Ordinary write-only groups of at least four addressed data goals on
 one physical scan-driven address vector use deterministic address batches.
@@ -9909,9 +9909,9 @@ writing 1 through `value[0] ^ 1'b1` requests 0 from the callback for
 `value[0]`. Whole-word equality and inequality with one cared literal bit
 also identify a single callback operand. For example, writing 1 through
 `value == 4'bxxx0` requests 0 at the word's rightmost bit. Compatible bits
-combine into one invocation. General multi-input logic,
-mux-selected callback data, callback-dependent enables or addresses, automatic serial prerequisites
-and general cyclic staged scheduling remain open. Native proof still rejects
+combine into one invocation. General multi-input logic, dynamic or ambiguous
+mux selection, callback-dependent enables or addresses, automatic serial
+prerequisites and general cyclic staged scheduling remain open. Native proof still rejects
 shared-enable collateral unknowns when the matched explicit sequence also
 cannot execute. Plain expected reads do not request controlling callback writes.
 In primary networks, `--model_readback` replays the expanded frames.
@@ -9924,6 +9924,31 @@ AccessTogether/iMerge semantics apply. Complete cared destination masks matching
 immediate controlling `iState` declarations need no load; these ordinary hints
 clear at Apply, iRunLoop and reset, and native proof remains authoritative.
 Mixed callback order follows effective operation and selected operand position.
+
+### Route a write callback through a fixed data mux
+
+Add the following mux inside the example `Chains` module and set `dest`'s
+`WriteDataSource` to `selected`.
+
+```icl
+DataMux selected[3:0] SelectedBy 1'b1 {
+  1'b0: 4'b0000;
+  1'b1: value;
+}
+```
+
+Run the same `iWrite dest 9` and `iApply` program. The literal selector
+identifies one row, so the generator invokes `store` once with
+`value` and `0b1001` before it enables the destination write. A selected
+constant row needs no callback. The generator accepts fully known literal
+selectors and one matching row, including a row with wildcard bits. Bit slices
+and inversion on the selected data follow the ordinary callback rules.
+
+In a modeled run, read an observable endpoint to verify the procedure's
+actual writes. For this example, add a four-bit `DataOutPort` sourced by
+`p`. The modeled endpoint reads `0b1001` after the apply. Callback
+storage remains opaque to modeled reads that depend on the procedure's
+private state. [Comparison and regression](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
 Task163 passes63 final qualification gates:15 native and15 leak-enabled sanitizer suites,73 suites/1189 methods in each generator variant,15 C++ quality checks, source packaging and4039 input/38 product hashes. The72 regular downstream processes peak at4.2884s/373760KiB; six512/1024-bit runs peak at1.1308s/121236KiB. All324 new/preserved matrix and guide processes plus4 dynamic allocation probes pass. Independent review found0Critical/5Important/1Minor; one test-first pass fixes all five Important findings. The benchmark checks postcondition counts, widths and allowed names; exact ordered register/value pairs remain a deferred Minor. Functional regressions check identities and payloads. All26 merged-result checks pass on identical4039 inputs and20 copied qualified executables, with117 stashes preserved. Broader inventory and excluded coverage item1 remain open.
 

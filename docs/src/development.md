@@ -113,6 +113,14 @@ on the original target declaration before alias-bit mapping. It uses the shared
 elaborated constants and PDL bit-sizing helper; no second enum parser or global
 member-name lookup is involved. Numeric-only commands continue using `PdlNumber`.
 
+`Runtime::WriteCallbackSource` builds automatic callback prerequisites from
+resolved bit references. A fixed `DataMux` contributes a route when every
+selector bit resolves to a binary literal and one row matches. The runtime
+caches the selected row per mux and applies the existing bit order, inversion,
+cycle and prerequisite checks. The match uses the mux's wildcard code
+semantics. Distinct matching rows keep their existing joined effects in
+the state model. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
+
 `NetworkState::Assume` handles supported `iState` snapshots. The scheduler checks
 every alias target through shared validation before committing any changes;
 the TAP executor delegates to the same state method. Port assumptions use no
@@ -337,6 +345,13 @@ logs should identify the Tessent release and the command context and mode.
   scans. For a negative control, change a cared bit or give two clocks
   pulsing together different timeplates. The previous outputs must survive.
   [Tessent procedure and results](pattern/pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
+- **Fixed mux callback routes.** Run
+  `test_downstream_write_callbacks.py` with each generator build. Compare
+  automatic and explicit callback requests on the same literal-selector
+  model. Check the callback count, argument bits, endpoint value and
+  flattened replay. Use an overlapping-row case with a callback that
+  raises an error if invoked to check the ambiguity guard.
+  [Comparison procedure](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately

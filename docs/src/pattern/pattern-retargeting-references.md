@@ -424,6 +424,35 @@ extending a vendor result to another topology or command variant.
 | Resource ownership and scheduling (7, 10) | Apply the directional comparison to ownership cases Tessent accepts. Compare held values and operation order across boundaries. For optimization, the Baranowski, Kochte, and Wunderlich model provides a bounded oracle for small networks with structural and sequential dependencies and unknown values. Measure the existing scheduler separately on representative larger networks. [Ownership comparison](remaining-work.md#capture-source-multi-tap-timing-and-pattern-set-comparisons) · [Reconfigurable Scan Networks](https://www.iti.uni-stuttgart.de/fileadmin/rami/files/publications/2015/TODAES_BaranKW2015.pdf) |
 | Model and vendor round trips (11, 12) | IEEE 1687-2014 §6.4.17 names `chip2542` and `ijtag_en` without supplying the BSDL opcodes. It leaves generic controller behavior to the implementation. The compatible expanded legacy board provides a separate executable case. Physical STIL qualification also needs the tester pin map and DUT timing. [IEEE §6.4.17, pp. 133–135](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8) · [IEEE 1450.3 tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/) |
 
+### Fixed data mux write callback comparison
+
+Tessent 2026.2 rejected the archived callback-register fixture. The
+Tessent IJTAG manual lists callback DataRegisters as unsupported by its
+retargeter. IEEE 1687-2014 §6.4.9 defines the selectable data source and
+callback procedures that provide the reference behavior here.
+[Vendor run](remaining-work.md#december-3-vendor-comparison-and-native-replay) · [Tessent IJTAG limitations](https://studylib.net/doc/26226952/tshell-ijtag-user) · [IEEE 1687-2014](https://standards.ieee.org/ieee/1687/3931/)
+
+Use the `Chains` example in the [user guide](pattern-generation.md#route-a-write-callback-through-a-fixed-data-mux).
+Add `DataOutPort endpoint[3:0] { Source p; }`, and run it with
+`--model_readback`. After the destination write, apply
+`iRead endpoint 0bxxxx` and print `iGetReadData endpoint -bin` and
+`iGetStatus` with separate `iNote` commands. Compare it with the same
+program that queues `iWrite value 9` before `iWrite dest 9` in the same
+apply. Each run invokes `store` once with `0b1001`, then reads that word
+from the endpoint with status zero. Repeat on debug-flat ICL and on the
+generated PDL. A qualified case produces the same expanded pattern.
+[Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+For the scale check, widen the endpoint and callback register to 4, 128,
+and 256 bits. Use an eight-bit literal selector set to 255, 255 zero-data
+rows for codes 0 through 254, and the callback source in row 255. Repeat
+the binary input word `1001` across the requested width. At 256 bits, the
+4,473-byte model took 0.80–0.81 s with 170,904–173,776 KiB peak RSS for
+automatic discovery in the dynamic and static builds. The automatic
+pattern was byte-identical to the equivalent direct data route. Explicit
+callback execution in a separate apply produced the same ordered
+assignments and observed word.
+
 ### Serial TAP cascade STIL comparison
 
 Use `singleA/complete.icl`, `singleB/complete.icl` and
