@@ -226,10 +226,11 @@ serial bits on the scan route and private storage out of exported ICL.
 [Opaque route regressions](../../tests/src/pattern/test_dynamic_opaque_routes.py)
 
 The modeled root raw path qualifies scalar `OneHotScanGroup` returns with
-two directly enabled scan output ports. `RawTemplate` traces the Enables
-to held terminals. `RawRoute` checks those terminal values for one known
-active output and records the chosen branch and enabled outputs. It reads
-each held register once per route, even when Enables share forwarding.
+two or more distinct scan output ports with explicit Enables. `RawTemplate`
+traces the Enables to held terminals. `RawRoute` checks the contributors for
+one known active output and records its original branch index and enabled
+outputs. It reads each held register once per route, even when Enables share
+the register or its forwarding path.
 `RawSegmentFor` uses those selections to locate child offsets and checks
 that an enabled child return belongs to the active root path. Scan controls and
 point-in-time raw history checks then run on the same concrete state.

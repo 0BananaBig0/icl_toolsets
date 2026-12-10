@@ -521,6 +521,55 @@ from 4.61 s to 0.35 s. At 1,024 groups, both builds matched the mux
 control byte for byte in 0.58–0.71 s with 152,144–152,276 KiB peak RSS.
 The earlier forwarding walk had exceeded the existing time limit at that size.
 
+### Three-way one-hot return
+
+Use `three_way.icl` from the [gated SIB fixture](../../../tests/cases/ours/pattern_generation/gated_sib_raw).
+The bypass route shifts the three-bit `mode` register. Each child route
+adds its eight-bit storage. Save the following program as `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan client 3 -si 2 -so 1; iApply
+iScan client 11 -si 0b10100110100 -so 2; iApply
+iScan client 11 -si 0b01011011010 -so 4; iApply
+iScan client 11 -si 0b10100110001 -so 0b10100110010; iApply
+iScan client 3 -si 4 -so 1; iApply
+iScan client 11 -si 0b01011011100 -so 0b01011011100; iApply
+```
+
+Use the preceding Tessent procedure with `read_icl three_way.icl -force`
+and pattern set `raw_3way`. Tessent 2026.2 exported six scans. The
+fourth compares child A's retained `0xA6` and the last compares child B's
+retained `0x5B`. Wrap the exported procedure with `iPDLLevel 1` and
+`iCall raw_3way` for native replay. Use `--debug` and repeat with
+`debug/Top.icl` to check the flattened form. Both builds produced the
+same 359-byte PDL from the authored and vendor programs on both models.
+
+The native child regression scans both local interfaces, changes the
+selected child, and checks that each local history keeps its own value.
+Zero-hot, multi-hot, and an unknown Enable after a known active contributor
+all reject a concrete raw route. A change between the equal-width child routes
+rejects `-stable`.
+[Root replay](../../../tests/src/pattern/test_modeled_root_scan.py) ·
+[Child history](../../../tests/src/pattern/test_dynamic_child_prefix.py)
+
+Run the fanout comparison from the repository root.
+
+```sh
+python3 tests/src/pattern/benchmark_one_hot_fanout.py \
+  build/icl-pattern-generation build/icl-pattern-generation-static
+```
+
+The benchmark changes the selected output during eight scans of each
+group. Every Enable uses a bit of the same held register. At 1,024
+contributors, the grouped and direct models produced the same 25,053
+PDL bytes, including all eight modeled readbacks. Grouped source, flat,
+and generated replay took 0.17–0.35 s with 95,420–139,760 KiB peak RSS
+across both builds under GCC 16.2.1 `-O2`. The direct source control took
+0.10–0.11 s. Other checks ran concurrently.
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The

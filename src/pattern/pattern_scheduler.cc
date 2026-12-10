@@ -1478,20 +1478,19 @@ class ScanScheduler::Impl {
         }
       } else if (node.kind == "OneHotScanGroup") {
         if (node.Width() != 1 || node.reset || !node.inputs.empty() ||
-            node.one_hot_sources.size() != 2) {
+            node.one_hot_sources.size() < 2) {
           fail();
         }
+        std::set<size_t> contributors;
         for (const auto& source : node.one_hot_sources) {
           if (source.kind != OneHotSourceKind::kPort ||
               source.bits.size() != 1 || source.bits.front().node == kMissing ||
-              source.bits.front().inverted) {
+              source.bits.front().inverted ||
+              !contributors.insert(source.bits.front().node).second) {
             fail();
           }
-          one_hot_outputs.insert(source.bits.front().node);
         }
-        if (node.one_hot_sources[0].bits[0].node ==
-            node.one_hot_sources[1].bits[0].node)
-          fail();
+        one_hot_outputs.merge(contributors);
       } else if (node.kind == "ScanMux") {
         if (node.Width() != 1 || node.reset || node.inputs.size() != 1 ||
             !node.inputs.count("SelectedBy") ||
@@ -1755,14 +1754,17 @@ class ScanScheduler::Impl {
         continue;
       }
       if (node.kind == "OneHotScanGroup") {
-        const auto first = node.OneHotSourceBit(0, 0);
-        const auto second = node.OneHotSourceBit(1, 0);
-        const char a = read_held(raw_one_hot_enables_.at(first.node));
-        const char b = read_held(raw_one_hot_enables_.at(second.node));
-        if (!((a == '1' && b == '0') || (a == '0' && b == '1'))) fail();
-        const size_t selected = a == '1' ? 0 : 1;
+        size_t selected = kMissing;
+        for (size_t i = 0; i < node.one_hot_sources.size(); ++i) {
+          const auto source = node.OneHotSourceBit(i, 0);
+          const char enabled = read_held(raw_one_hot_enables_.at(source.node));
+          if (enabled == '0') continue;
+          if (enabled != '1' || selected != kMissing) fail();
+          selected = i;
+        }
+        if (selected == kMissing) fail();
         result.muxes.emplace(bit.node, selected);
-        bit = selected == 0 ? first : second;
+        bit = node.OneHotSourceBit(selected, 0);
         continue;
       }
       if (node.kind == "ScanMux") {

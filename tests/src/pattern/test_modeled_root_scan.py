@@ -30,6 +30,7 @@ CHILD = (opaque.ROOT / 'tests/cases/ours/pattern_generation/static_child_scans/m
 
 SIB = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/model.icl').read_text()
 ONE_HOT_SIB = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/one_hot.icl').read_text()
+THREE_WAY = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/three_way.icl').read_text()
 
 
 class ModeledRootScan(unittest.TestCase):
@@ -95,6 +96,37 @@ iRead child.value 0xa6; iApply
         self.replay(root_scan, model)
         self.rejected(root_scan + 'iScan child.local 8 -si 0; iApply\n',
                       'contiguous modeled child client', model)
+
+    def test_three_way_one_hot_return_replays_all_branches(self):
+        result = self.replay('''iReset
+iScan client 3 -si 2 -so 1; iApply
+iScan client 11 -si 0b10100110100 -so 2; iApply
+iScan client 11 -si 0b01011011010 -so 4; iApply
+iScan client 11 -si 0b10100110001 -so 0b10100110010; iApply
+iScan client 3 -si 4 -so 1; iApply
+iScan client 11 -si 0b01011011100 -so 0b01011011100; iApply
+''', THREE_WAY)
+        self.assertEqual([line for line in result.splitlines() if line.startswith('iScan ')], [
+            'iScan client 3 -si 0b010 -so 0b001',
+            'iScan client 11 -si 0b10100110100 -so 0b00000000010',
+            'iScan client 11 -si 0b01011011010 -so 0b00000000100',
+            'iScan client 11 -si 0b10100110001 -so 0b10100110010',
+            'iScan client 3 -si 0b100 -so 0b001',
+            'iScan client 11 -si 0b01011011100 -so 0b01011011100',
+        ])
+
+    def test_three_way_one_hot_requires_a_unique_known_return(self):
+        for mode in ('000', '110', 'x10'):
+            with self.subTest(mode=mode):
+                self.rejected(f'iReset; iState mode 0b{mode}; iScan client 11 -si 2; iApply\n',
+                              'known complete root route', THREE_WAY)
+        self.rejected('''iReset; iScan client 3 -si 2; iApply
+iScan client 11 -si 4 -stable; iApply
+''', 'raw scan -stable changes the eligible ordered interface route', THREE_WAY)
+
+        duplicate = THREE_WAY.replace('Port b.so;', 'Port b.so; Port b.so;')
+        self.rejected('iReset; iScan client 3 -si 2; iApply\n',
+                      'complete static root client', duplicate)
 
     def test_partial_unknown_retains_known_controlling_bits(self):
         result = self.replay('iReset; iScan client 8 -si 0b10x01x01; iApply\n'
