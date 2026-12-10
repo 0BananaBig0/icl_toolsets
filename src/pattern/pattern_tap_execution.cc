@@ -132,7 +132,8 @@ bool TapExecution::SameState(const TapExecution& other) const {
   return true;
 }
 
-void TapExecution::CheckClockIsolation(const std::string& operation) const {
+std::map<size_t, size_t> TapExecution::CheckClockIsolation(
+    const std::string& operation, bool allow_capture_links) const {
   std::set<size_t> clocks, stable_resets;
   for (const auto& [name, tap] : netlist_.taps) {
     clocks.insert(tap.pins.at("tap_scan_clock"));
@@ -157,12 +158,20 @@ void TapExecution::CheckClockIsolation(const std::string& operation) const {
     if (b < parent.size() && !stable_resets.count(a) && !stable_resets.count(b))
       parent[root(a)] = root(b);
   };
+  std::vector<size_t> capture_registers;
   for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
     const auto& node = netlist_.nodes[id];
     const auto sources = [&](const auto& bits) {
       for (const auto& bit : bits) join(id, bit.node);
     };
-    for (const auto& [name, bits] : node.inputs) sources(bits);
+    for (const auto& [name, bits] : node.inputs) {
+      if (allow_capture_links && node.kind == "ScanRegister" &&
+          name == "CaptureSource") {
+        capture_registers.push_back(id);
+      } else {
+        sources(bits);
+      }
+    }
     for (const auto& choice : node.choices) sources(choice.source);
     for (const auto& source : node.one_hot_sources) sources(source.bits);
     for (const auto& instruction : node.logic) sources(instruction.signals);
@@ -195,6 +204,22 @@ void TapExecution::CheckClockIsolation(const std::string& operation) const {
                                netlist_.nodes[other->second].name + " and " +
                                netlist_.nodes[id].name);
   }
+  if (capture_registers.empty()) return {};
+  for (size_t id : capture_registers) {
+    for (const auto& bit : netlist_.nodes[id].inputs.at("CaptureSource"))
+      join(id, bit.node);
+  }
+  domains.clear();
+  std::map<size_t, size_t> coupled;
+  for (size_t id : clocks) {
+    const auto group = root(id);
+    const auto [first, inserted] = domains.emplace(group, id);
+    if (!inserted) {
+      coupled.emplace(first->second, group);
+      coupled.emplace(id, group);
+    }
+  }
+  return coupled;
 }
 
 void TapExecution::CheckCascadeIsolation() const {

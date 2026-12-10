@@ -473,7 +473,7 @@ logs should identify the Tessent release and the command context and mode.
   board STIL tests to verify source, flat, and generated replay. The
   changing-peer and coupled-clock cases check output preservation.
   [Clock-low wait comparison](pattern/pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
-- **Independent active waits at unequal rates.** Resolve the CLI timeplates
+- **Active waits at unequal rates.** Resolve the CLI timeplates
   to root TCK node IDs after elaboration. Generation, named phases and
   modeled readback pass this profile through `SystemClocks::WaitActiveTck`.
   The decimal duration parser rounds the minimum up to whole nanoseconds.
@@ -487,6 +487,15 @@ logs should identify the Tessent release and the command context and mode.
   command after a successful wait. The common-period path retains counted
   replay.
   [Reproduction, model checks and vendor comparison](pattern/pattern-retargeting-references.md#unequal-period-elapsed-wait)
+- **Capture-coupled waits.** For timestamped waits, check that the root
+  clock domains separate after removing scan-register `CaptureSource`
+  edges from the dependency graph. Restore those edges to identify groups
+  of coupled clocks. Check the planned timestamps for coincident edges
+  within each group before executing the trial. Timestamped replay retains
+  the existing ownership and reservation checks. Counted waits in physical
+  PDL or STIL modes, clock-low waits, and retimed concurrent STIL scans
+  retain strict clock isolation checks.
+  [Edge-order checks and vendor comparison](pattern/pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
   replay test. The Tessent patterns -ijtag setup check reads the ICL and

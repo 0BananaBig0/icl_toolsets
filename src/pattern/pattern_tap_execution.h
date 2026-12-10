@@ -20,7 +20,10 @@ class TapExecution {
   const NetworkState& State() const { return state_; }
   bool SameState(const TapExecution& other) const;
   bool InRunTestIdle() const;
-  void CheckClockIsolation(const std::string& operation) const;
+  // Timed waits can separate clocks coupled only through scan capture data.
+  // In that mode, return the group ID of each clock that shares capture data.
+  std::map<size_t, size_t> CheckClockIsolation(
+      const std::string& operation, bool allow_capture_links = false) const;
   std::set<size_t> TakeResetEvents() { return state_.TakeResetEvents(); }
   NetworkState::ControlEvents TakeControlEvents() {
     return state_.TakeControlEvents();

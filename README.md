@@ -538,9 +538,11 @@ minimum delay on storage-free models and clock-independent DataRegister
 networks. A wait does not invoke register callbacks. Logical PDL also accepts
 initialized TAPs sharing one TCK in Run-Test/Idle when both clock edges
 preserve the complete scan state. Use `--active_tck_period` to replay a
-state-changing elapsed wait on one bound TAP or a group of independent
+state-changing elapsed wait on one bound TAP or a group of separately clocked
 TAPs. With unequal per-pin periods, the wait rounds up to the next shared
-cycle boundary. Replay the elapsed PDL with the same active timing options.
+cycle boundary. Scan-register capture data may cross between TAPs when the
+declared edge times are distinct within the connected group. Replay the
+elapsed PDL with the same active timing options.
 Counted standalone TCK waits can advance independently gated registers on
 opposite phases of the same root clock. See the
 [clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).

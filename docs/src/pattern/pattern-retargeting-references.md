@@ -1527,6 +1527,52 @@ also took a median of 0.07 s and peaked at 52,824 KiB RSS. A 26,401 ns minimum
 rounds to 26,600 ns, exceeds the budget at 4,123 pulses, and keeps the
 previous PDL. [Modeled rotations and pulse budget](../../../tests/src/pattern/test_multiple_tap_scheduling.py) · [STIL and pattern sets](../../../tests/src/pattern/test_raw_board_tap.py)
 
+### Capture-coupled elapsed waits
+
+Use the board setup from the unequal-period comparison. Give the two
+`TapCell` definitions distinct names. Expose the first TAP's instrument
+register through `DataOutPort sample[3:0]` at the cell and chip boundaries.
+Forward the second chip's `DataInPort peer[3:0]` into its cell and use it
+as the scan register's `CaptureSource`. In the board, bind the receiver's
+`peer` to `cA.sample`. The raw STIL regression builds these ICL inputs.
+[Fixture setup](../../../tests/src/pattern/test_raw_board_tap.py)
+
+Tessent 2026.2 accepts this ICL. Run the equal control with both root
+clocks declared `-pulse_always` and a 100 ns TCK period, then open the
+pattern set in `patterns -ijtag` analysis. Run `iReset` and
+`iRunLoop -time 200ns`. The PDL retains the command and STIL exports
+`Loop 2`. Repeat with the tested 2:1 clock declaration and 200 ns
+period. The default timeplate reports P24 at STIL export. The custom
+unequal timeplate reports W39 at `read_procfile`.
+
+Run the native stateful and STIL regressions from the repository root.
+
+```sh
+set -e
+for bin in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  python3 tests/src/pattern/test_multiple_tap_scheduling.py "$bin" -k timed_elapsed_wait_captures_peer_data
+  python3 tests/src/pattern/test_raw_board_tap.py "$bin" -k capture_coupled_edge_order
+done
+```
+
+Seed the modeled producer and receiver with 8 and 2. The producer rises
+at 25 and 125 ns and updates at 75 and 175 ns. A receiver rise at 50 ns
+captures 8. Moving that rise to 90 ns captures 1. The receiver updates
+at 150 ns in both cases. Original and flattened native edge replay and
+an Icarus model agree on producer value 2 and receiver values 8 and 1 at
+200 ns. Icarus also produces these values when driven from the exported
+STIL. To repeat that check, subtract the reset-only duration and drive the
+extracted edges into two registers with rising-edge capture and falling-edge
+update. Drive the producer's capture data from its rotated update value and
+the receiver's capture data from the producer's current update value.
+[Modeled fixture](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+
+A 16-TAP group with one capture link and 4,092 pulses replayed the
+7,088-byte model in a median 0.07 s over three runs on an AMD Ryzen 7 H 260
+under Linux. Maximum RSS was 52,460 KiB. The independent 6,563-byte control
+used the same clock profiles and took a median 0.07 s with maximum RSS
+52,716 KiB.
+
 ### Derived TCK with a root reset
 
 From the repository root, run the same modeled regression with each build
