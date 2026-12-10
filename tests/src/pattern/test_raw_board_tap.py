@@ -1385,6 +1385,47 @@ iNote [iGetStatus]
             self.assertEqual(output, self.run_tool(generated, 'physical-again.pdl', inputs=model,
                                                    extra=physical))
 
+    def test_three_independent_tcks_share_the_elapsed_wait(self):
+        self.board('board_cascade')
+        board = self.root / 'independent.icl'
+        board.write_text(self.inputs[5].read_text()
+                         .replace('ScanInPort DINA;', 'ScanInPort DINA; ScanInPort DINB; ScanInPort DINC;')
+                         .replace('TDIB = cA.TDOA;', 'TDIB = DINB;')
+                         .replace('TDIA = cB.TDOB;', 'TDIA = DINC;')
+                         .replace('Port DINA; Port DOUTB;', 'Port DINB; Port DOUTB;')
+                         .replace('Port DINA; Port DOUTC;', 'Port DINC; Port DOUTC;'))
+        self.inputs[5] = board
+        stil = self.root / 'wait.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        active = ('--active_tck_period', '100')
+        reset_only = self.root / 'reset.pdl'
+        reset_only.write_text(self.source('').read_text())
+        self.run_tool(reset_only, 'reset-out.pdl', extra=timing)
+        reset_wave = stil.read_text()
+        source = self.source('iRunLoop -time 250ns\n')
+        output = self.run_tool(source, extra=('--debug', *timing, *active))
+        waveform = stil.read_text()
+        self.assertIn('iRunLoop 3 -tck\n', output)
+        stop = '  Stop;\n}\n'
+        self.assertEqual(waveform, reset_wave.removesuffix(stop) + '  Loop 3 {\n'
+                         '    V { "CKA" = P; "CKB" = P; "CKC" = P; '
+                         'Drives = 100100100; Returns = XXX; }\n  }\n' + stop)
+        flat = ['--icl', 'debug/Board.icl']
+        generated = self.root / 'result.pdl'
+        for model, program, flags in ((flat, source, active),
+                                      (self.inputs, generated, ()), (flat, generated, ())):
+            self.assertEqual(output, self.run_tool(program, 'replay.pdl', inputs=model,
+                                                   extra=(*timing, *flags)))
+            self.assertEqual(stil.read_text(), waveform)
+        self.assertIn('matching STIL timeplates', self.run_tool(source, ok=False, extra=(
+            *timing, *active, '--stil_clock_timing', 'CKC', '200', '50', '150', '40')))
+        self.assertEqual(generated.read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
+        board.write_text(board.read_text().replace('TCKPort CKC; ', '').replace('CKC;', 'CKB;'))
+        self.assertIn('distinct root TCKs', self.run_tool(source, ok=False, extra=(*timing, *active)))
+        self.assertEqual(generated.read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
+
     def test_two_tap_active_elapsed_wait_carries_through_pattern_sets(self):
         self.board('board_distinct')
         header, first, second = (self.root / name for name in ('header.pdl', 'first.pdl', 'second.pdl'))

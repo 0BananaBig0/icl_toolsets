@@ -816,6 +816,70 @@ A single wait of 100,000,000,300 ns produced 1,000,000,003 pulses per TCK in
 a 932-byte STIL file. The board runs took 0.03–0.04 s and matched
 byte for byte. The rotating fixture observed 4 and 1 after the same long wait.
 
+### Elapsed waits on an independent TCK group
+
+Use the [hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Build an independent board from `board_cascade/board.icl`. Declare separate
+root `DINB` and `DINC` inputs. Wire B's TDIB to DINB and C's TDIA to DINC.
+In interfaces IFB and IFC replace DINA with DINB and DINC respectively.
+Keep the existing separate TCK, TMS, TRST and TDO connections. Save this
+board as `independent.icl`.
+
+Load the ICL with Tessent Shell 2026.2 and set up three pulse-always clocks.
+Export reset-only, elapsed and counted patterns in separate sets.
+
+```tcl
+set_context patterns -ijtag
+read_icl singleA/complete.icl -force
+read_icl singleB/complete.icl -force
+read_icl independent.icl -force
+set_current_design Board
+add_clocks 0 CKA CKB CKC -pulse_always
+set_ijtag_retargeting_options -tck_period 100ns
+set_system_mode analysis
+foreach case {control elapsed counted} {
+  open_pattern_set $case -no_initial_ireset
+  iPDLLevel 1
+  iReset
+  if {$case eq "elapsed"} { iRunLoop -time 250ns }
+  if {$case eq "counted"} { iRunLoop 3 -tck }
+  close_pattern_set
+  write_patterns $case.stil -stil -pattern_sets $case
+  write_patterns $case.pdl -pdl -pattern_sets $case
+}
+```
+
+Save `iPDLLevel 1`, `iProcsForModule Board`, `iReset` and
+`iRunLoop -time 250ns` as `source.pdl`. Run the native exporter with the
+same board and matching BSDL.
+
+```sh
+icl-pattern-generation --icl singleA/complete.icl singleB/complete.icl \
+  independent.icl --top_module Board \
+  --bsdl ProbeA ProbeA.bsdl --bsdl ProbeB ProbeB.bsdl \
+  --pdl source.pdl --physical_pdl --active_tck_period 100 \
+  --output native.pdl --stil native.stil --stil_timing 100 25 75 20 --debug
+```
+
+Compare the wait after each tool's reset-only vectors. Both tools use one
+`Loop 3` and raise CKA, CKB, and CKC together at 25, 125, and 225 ns,
+falling at 75, 175, and 275 ns. TMS stays low and TRST stays inactive.
+Native masks the TDO outputs. Tessent omits unused TDI and TDO pins in
+these wait-only exports. Prepend `iPDLLevel 1` to each vendor PDL file and
+append `iCall elapsed` or `iCall counted` respectively. Both native
+builds matched the source PDL and STIL byte for byte on hierarchical and
+flattened ICL. Replay the counted case without `--active_tck_period`.
+
+The modeled rotation test seeds registers with 8, 2 and 1. The wait
+preserves the previous read results and three miscompares. A new read
+sees 4, 1 and 8, and the cumulative comparison count becomes six.
+[Three-clock STIL test](../../../tests/src/pattern/test_raw_board_tap.py) · [Rotation test](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+
+A 16-TAP group with a 100,000,000,300 ns wait produced 1,000,000,003
+pulses per clock in a 4,094-byte STIL file. The dynamic hierarchical and
+static flattened forms matched byte for byte. Both took 0.05 s, with
+51,944–54,380 KiB peak RSS on x86-64 Linux with GCC 16.2.1 `-O2`.
+
 ### Derived TCK with a root reset
 
 From the repository root, run the same modeled regression with each build

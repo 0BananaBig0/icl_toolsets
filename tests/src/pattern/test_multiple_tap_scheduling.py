@@ -56,21 +56,27 @@ class MultipleTaps(unittest.TestCase):
     setUp = helpers.TapPdlReplay.setUp
     run_tool = helpers.TapPdlReplay.run_tool
 
-    def test_active_elapsed_wait_updates_two_independent_taps(self):
-        source, bsdl = network((4, 4), (4, 4), separate_clocks=True)
-        source = source.replace('Module MultiTapTop {',
-                                'Module MultiTapTop { DataOutPort q0[3:0] { Source c0.q; } '
-                                'DataOutPort q1[3:0] { Source c1.q; }')
+    def rotating_taps(self, count):
+        source, bsdl = network((4,) * count, (4,) * count, separate_clocks=True)
+        outputs = ''.join(f' DataOutPort q{lane}[3:0] {{ Source c{lane}.q; }}'
+                          for lane in range(count))
+        source = source.replace('Module MultiTapTop {', 'Module MultiTapTop {' + outputs)
         source = source.replace('ScanInSource si; ResetValue 0;',
                                 "ScanInSource si; CaptureSource value[2:0], value[3]; ResetValue 4'b1000;")
-        for lane in range(2):
+        for lane in range(count):
             source = source.replace(f'InputPort reset = TRST{lane};',
                                     f"InputPort reset = TRST{lane}; InputPort select = 1'b1; "
                                     "InputPort capture = 1'b1; InputPort update = 1'b1; InputPort shift = 1'b0;")
         model, bindings, program = (self.root / name for name in ('rotate.icl', 'board.bsdl', 'wait.pdl'))
         model.write_text(source)
         bindings.write_text(bsdl)
-        self.inputs = ['--icl', model, '--bsdl', 'Probe0', bindings, '--bsdl', 'Probe1', bindings]
+        self.inputs = ['--icl', model]
+        for lane in range(count):
+            self.inputs += ['--bsdl', f'Probe{lane}', bindings]
+        return source, model, program
+
+    def test_active_elapsed_wait_updates_two_independent_taps(self):
+        source, model, program = self.rotating_taps(2)
         read = 'iRead q0 0\niRead q1 0\niApply\n'
         notes = 'iNote [iGetReadData q0 -dec]\niNote [iGetReadData q1 -dec]\niNote [iGetStatus]\n'
         prefix = 'iPDLLevel 1\niReset\niState c0.value 8\niState c1.value 2\n' + read + notes
@@ -106,6 +112,32 @@ class MultipleTaps(unittest.TestCase):
         model.write_text(crossed)
         self.assertIn('isolated TCK domains', self.run_tool(program, extra=active, ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), counted)
+
+    def test_active_elapsed_wait_updates_three_independent_taps(self):
+        source, model, program = self.rotating_taps(3)
+        read = 'iRead q0 0; iRead q1 0; iRead q2 0; iApply\n'
+        notes = (''.join(f'iNote [iGetReadData q{lane} -dec]\n' for lane in range(3))
+                 + 'iNote [iGetStatus]\n')
+        prefix = 'iPDLLevel 1\niReset\niState c0.value 8; iState c1.value 2; iState c2.value 1\n'
+        program.write_text(prefix + read + notes + 'iRunLoop -time 250ns\n' + notes + read + notes)
+        modeled = ('--model_readback',)
+        active = (*modeled, '--active_tck_period', '100')
+        output = self.run_tool(program, extra=('--debug', *active))
+        self.assertIn('iRunLoop 3 -tck\n', output)
+        self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list('821382134186'))
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        self.assertEqual(output, self.run_tool(program, 'flat.pdl', inputs=flat, extra=active))
+        for inputs in (self.inputs, flat):
+            self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                                   inputs=inputs, extra=modeled))
+        crossed = source.replace('ScanInPort si;', 'DataInPort peer[3:0]; ScanInPort si;')
+        crossed = crossed.replace('CaptureSource value[2:0], value[3];', 'CaptureSource peer;')
+        for lane, data in ((0, '0'), (1, '0'), (2, 'c1.q')):
+            binding = f'InputPort reset = TRST{lane};'
+            crossed = crossed.replace(binding, binding + f' InputPort peer = {data};')
+        model.write_text(crossed)
+        self.assertIn('isolated TCK domains', self.run_tool(program, extra=active, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), output)
 
     def test_inserted_controller_ir_and_bypass_without_bsdl(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
