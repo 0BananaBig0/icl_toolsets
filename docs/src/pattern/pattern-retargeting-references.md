@@ -693,6 +693,38 @@ unsigned 64-bit count. The two native builds took 0.02–0.04 s with
 48,632–49,060 KiB peak RSS on the SliceTop fixture and wrote 715 and 929
 STIL bytes respectively.
 
+### Elapsed waits on two independent TCKs
+
+Tessent Shell v2022.4 documents multiple pulse-always clocks in one
+`add_clocks` command. The exact dual-TAP elapsed fixture below remains
+unverified in Tessent. Use the single-TAP elapsed export as the reference
+for the wait timing and the equal-rate board export as the reference for
+pulsing both clocks together.
+[Tessent Shell Reference Manual, v2022.4](https://iccircle.com/static/upload/img20241019140041.pdf#page=142) · [Equal-rate board evidence](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
+
+Load `board_distinct/board.icl`, the two `complete.icl` files and their
+matching BSDL models from the [hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Generate reset-only, reset followed by `iRunLoop -time 250ns`, and reset
+followed by `iRunLoop 3 -tck` with `--physical_pdl --debug --stil pattern.stil`
+and `--stil_timing 100 25 75 20`. Add `--active_tck_period 100` for the
+elapsed input. Compare the STIL after removing the reset-only vectors.
+Each clock rises at 25, 125 and 225 ns and falls at 75, 175 and 275 ns
+relative to the wait. TMS and TDI stay low, TRST stays inactive and TDO is
+masked. Repeat the counted PDL on the hierarchical and debug-flat models.
+
+The rotation test seeds 4-bit registers at 8 and 2. After the wait the
+saved read results and comparison count still report 8, 2 and 2. The next
+read sees 4 and 1, and the cumulative count becomes 4. A reserved register
+fails on its first changing edge during a four-pulse wait, even though the
+fourth pulse would restore its original value.
+[Rotation and reservation test](../../../tests/src/pattern/test_multiple_tap_scheduling.py) · [Paired STIL and lifecycle tests](../../../tests/src/pattern/test_raw_board_tap.py)
+
+The dynamic source and static flat runs produced the same 40,781-byte STIL
+file for 512 repeated waits in 0.07–0.08 s with 50,492–50,596 KiB peak RSS.
+A single wait of 100,000,000,300 ns produced 1,000,000,003 pulses per TCK in
+a 932-byte STIL file. The board runs took 0.03–0.04 s and matched
+byte for byte. The rotating fixture observed 4 and 1 after the same long wait.
+
 ### Ordinary instruction preparation and raw data scan in one apply
 
 Load the [RawDrTop model and BSDL](../../../tests/cases/ours/pattern_generation/raw_tap_dr/README.md)

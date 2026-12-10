@@ -538,7 +538,8 @@ minimum delay on storage-free models and clock-independent DataRegister
 networks. A wait does not invoke register callbacks. Logical PDL also accepts
 initialized TAPs sharing one TCK in Run-Test/Idle when both clock edges
 preserve the complete scan state. Use `--active_tck_period` to replay a
-state-changing elapsed wait on one bound TAP with a known root period.
+state-changing elapsed wait on one bound TAP or two independent TAPs with
+the same declared TCK period.
 Counted standalone TCK waits can advance independently gated registers on
 opposite phases of the same root clock. See the
 [clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
@@ -555,7 +556,7 @@ opposite phases of the same root clock. See the
 | `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw scans on supported independent TAPs and serial TAP cascades. Targeted raw scans can use [shared TMS](docs/src/pattern/pattern-generation.md#share-one-tms-across-independent-taps) with separate clocks. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
 | `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--stil_clock_timing TCK PERIOD RISE FALL STROBE` | Override the timeplate for a named root TCK pin. Repeat for additional pins. |
-| `--active_tck_period NS` | Pulse one bound TAP during elapsed waits using the declared whole-nanosecond period. See [active TCK waits](docs/src/pattern/pattern-generation.md#pulse-tck-during-an-elapsed-wait). |
+| `--active_tck_period NS` | Pulse one bound TAP or two independent TAPs together during elapsed waits with the declared whole-nanosecond period. See [active TCK waits](docs/src/pattern/pattern-generation.md#pulse-tck-during-an-elapsed-wait). |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |

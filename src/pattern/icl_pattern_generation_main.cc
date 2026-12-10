@@ -1428,8 +1428,10 @@ int main(int argc, char** argv) {
                {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, top);
-    if (options.active_tck_period && network.netlist.taps.size() != 1) {
-      throw std::runtime_error("active TCK waits require one bound TAP route");
+    if (options.active_tck_period &&
+        (network.netlist.taps.empty() || network.netlist.taps.size() > 2)) {
+      throw std::runtime_error(
+          "active TCK waits require one or two bound TAP routes");
     }
     std::optional<pattern::TapStil> stil;
     if (options.stil_timing)

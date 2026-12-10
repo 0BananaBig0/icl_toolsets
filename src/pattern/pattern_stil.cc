@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
-#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -226,77 +225,16 @@ bool TapStil::HasDifferentTimeplates() const {
 }
 
 void TapStil::CheckActiveTckPeriod(uint64_t period) const {
-  if (clock_tables_.size() != 1 ||
+  if (HasDifferentTimeplates() ||
       timings_[clock_tables_.front()][0] != period) {
     throw std::runtime_error(
-        "active TCK period requires one bound TAP clock with a matching "
-        "STIL timeplate");
+        "active TCK period requires matching STIL timeplates");
   }
 }
 
 void TapStil::CheckIsolation(const TapExecution& run) const {
   if (isolation_checked_) return;
-  std::set<size_t> stable_resets;
-  for (size_t i = 0; i < drives_.size(); ++i) {
-    if (drive_domains_[i] != clocks_.size()) continue;
-    const size_t id = drives_[i];
-    if (netlist_.nodes[id].inputs.count("Source"))
-      throw std::runtime_error("concurrent STIL requires root TRST inputs");
-    stable_resets.insert(id);
-  }
-  // Clock domains may share literals and stable asynchronous reset inputs.
-  std::vector<size_t> parent(netlist_.nodes.size());
-  std::iota(parent.begin(), parent.end(), size_t{0});
-  const auto root = [&](size_t id) {
-    while (parent[id] != id) {
-      parent[id] = parent[parent[id]];
-      id = parent[id];
-    }
-    return id;
-  };
-  const auto join = [&](size_t a, size_t b) {
-    if (b < parent.size() && !stable_resets.count(a) && !stable_resets.count(b))
-      parent[root(a)] = root(b);
-  };
-  for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
-    const auto& node = netlist_.nodes[id];
-    const auto sources = [&](const auto& bits) {
-      for (const auto& bit : bits) join(id, bit.node);
-    };
-    for (const auto& [name, bits] : node.inputs) sources(bits);
-    for (const auto& choice : node.choices) sources(choice.source);
-    for (const auto& source : node.one_hot_sources) sources(source.bits);
-    for (const auto& instruction : node.logic) sources(instruction.signals);
-    if (node.reset) join(id, node.reset->node);
-  }
-  for (const auto& [name, tap] : netlist_.taps) {
-    const size_t ir = tap.instruction_register;
-    for (const auto* ports : {&tap.pins, &tap.controls,
-                              &tap.instruction_selects, &tap.scan_returns})
-      for (const auto& [role, pin] : *ports) join(ir, pin);
-    for (size_t id : {tap.scan_input, tap.scan_output, tap.ir_select})
-      join(ir, id);
-    for (const auto& pin :
-         {tap.state_output, tap.test_logic_reset, tap.tdo_enable})
-      if (pin) join(ir, *pin);
-  }
-  for (const auto& [ir, registers] : run.RegisterOwners()) {
-    for (size_t id : registers) join(ir, id);
-  }
-  for (const auto& [id, interfaces] : run.RegisterInterfaces()) {
-    for (const auto& interface : interfaces)
-      for (const auto& [kind, ports] : interface)
-        for (const auto& [pin, bit] : ports) join(id, pin);
-  }
-  std::map<size_t, size_t> domains;
-  for (size_t id : clocks_) {
-    const auto [other, inserted] = domains.emplace(root(id), id);
-    if (!inserted)
-      throw std::runtime_error(
-          "concurrent STIL requires isolated TCK domains: " +
-          netlist_.nodes[other->second].name + " and " +
-          netlist_.nodes[id].name);
-  }
+  run.CheckClockIsolation("concurrent STIL");
   isolation_checked_ = true;
 }
 

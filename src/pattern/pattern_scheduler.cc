@@ -3606,20 +3606,71 @@ class ScanScheduler::Impl {
 
   bool HasIdleTapState() const {
     return !opaque_model_ && tap_ready_ && execution_ &&
-           tap_clocks_.size() == 1 && execution_->InRunTestIdle() &&
+           execution_->InRunTestIdle() &&
            std::all_of(netlist_.taps.begin(), netlist_.taps.end(),
                        [&](const auto& tap) {
                          return state_.Value(
                                     tap.second.pins.at("tap_scan_mode")) == "0";
                        });
   }
+  void CheckTwoTapIdle() const {
+    std::set<size_t> clocks;
+    for (const auto& [name, tap] : netlist_.taps) {
+      clocks.insert(tap.pins.at("tap_scan_clock"));
+    }
+    if (roots_.size() != 2 || !netlist_.serial_taps.empty() ||
+        clocks.size() != 2 || clocks != tap_clocks_) {
+      throw std::runtime_error(
+          "concurrent TCK waits require two independent TAPs with distinct "
+          "root TCKs");
+    }
+    if (!HasIdleTapState() ||
+        std::any_of(clocks.begin(), clocks.end(),
+                    [&](size_t clock) { return state_.Value(clock) != "0"; })) {
+      throw std::runtime_error(
+          "concurrent TCK waits require initialized TAPs in Run-Test/Idle "
+          "with low root TCKs");
+    }
+    for (const auto& [name, tap] : netlist_.taps) {
+      const auto reset = tap.pins.find("tap_scan_reset");
+      if (reset != tap.pins.end() && state_.Value(reset->second) != "1") {
+        throw std::runtime_error(
+            "concurrent TCK waits require inactive TRST on " + name);
+      }
+    }
+    if (concurrent_idle_checked_) return;
+    if (!end_states_.empty()) {
+      throw std::runtime_error(
+          "concurrent TCK waits cannot use iApplyEndState");
+    }
+    std::set<size_t> owned;
+    for (const auto& [ir, registers] : execution_->RegisterOwners()) {
+      owned.insert(ir);
+      owned.insert(registers.begin(), registers.end());
+    }
+    for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
+      const auto& node = netlist_.nodes[id];
+      if (node.model == ModelKind::kRegister &&
+          (node.kind != "ScanRegister" || !owned.count(id))) {
+        throw std::runtime_error(
+            "concurrent TCK waits require owned scan storage: " + node.name);
+      }
+    }
+    execution_->CheckClockIsolation("concurrent TCK waits");
+    concurrent_idle_checked_ = true;
+  }
   void CheckActiveTckWait() const {
+    if (netlist_.taps.size() == 2) {
+      CheckTwoTapIdle();
+      return;
+    }
     if (netlist_.taps.size() != 1 || roots_.size() != 1) {
-      throw std::runtime_error("active TCK waits require one bound TAP route");
+      throw std::runtime_error(
+          "active TCK waits require one or two bound TAP routes");
     }
     const auto clock = netlist_.taps.begin()->second.pins.at("tap_scan_clock");
-    if (!HasIdleTapState() || !tap_clocks_.count(clock) ||
-        state_.Value(clock) != "0") {
+    if (!HasIdleTapState() || tap_clocks_.size() != 1 ||
+        !tap_clocks_.count(clock) || state_.Value(clock) != "0") {
       throw std::runtime_error(
           "active TCK wait requires an initialized TAP in Run-Test/Idle on "
           "one root TCK");
@@ -3627,7 +3678,7 @@ class ScanScheduler::Impl {
   }
   void CheckStationaryTap(
       const std::map<size_t, std::string>& preserved) const {
-    if (!HasIdleTapState()) {
+    if (!HasIdleTapState() || tap_clocks_.size() != 1) {
       throw std::runtime_error(
           "absolute-time wait requires initialized TAPs in Run-Test/Idle on "
           "one shared TCK");
@@ -3689,7 +3740,15 @@ class ScanScheduler::Impl {
     }
     if (vector && !stil_) throw std::logic_error("STIL recorder is missing");
     if (physical || vector) {
-      CheckPhysicalWait(false, vector ? "STIL TCK" : "physical PDL");
+      if (netlist_.taps.size() == 2) {
+        CheckTwoTapIdle();
+        if (vector && stil_->HasDifferentTimeplates()) {
+          throw std::runtime_error(
+              "simultaneous STIL TCK pulses require matching timing");
+        }
+      } else {
+        CheckPhysicalWait(false, vector ? "STIL TCK" : "physical PDL");
+      }
     }
     if (cycles == 0) return;
     if (tap_ && !tap_ready_) {
@@ -10671,6 +10730,7 @@ class ScanScheduler::Impl {
   std::unique_ptr<DataReadRoutes> data_read_routes_, scan_read_routes_,
       mixed_read_routes_;
   bool tap_ready_ = false;
+  mutable bool concurrent_idle_checked_ = false;
   const TapStil* stil_ = nullptr;
   std::string global_resets_ = "xx";
   z3::context context_;
