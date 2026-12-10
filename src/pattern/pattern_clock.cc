@@ -780,7 +780,7 @@ std::optional<uint64_t> SystemClocks::WaitActiveTck(
     const std::string& duration, const ActiveTckTiming& timing,
     ScanScheduler& scheduler, const std::map<size_t, std::string>& preserved,
     bool physical, std::vector<TapVector>* vectors) {
-  scheduler.CheckActiveTckWait();
+  scheduler.CheckActiveTckWait(!timing.mixed.empty());
   CheckElapsedSafety(preserved);
   if (!timing.mixed.empty()) {
     const auto minimum = ElapsedWaitCycles(duration, 1, "active TCK");

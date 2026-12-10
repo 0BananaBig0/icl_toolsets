@@ -194,6 +194,57 @@ class MultipleTaps(unittest.TestCase):
                       self.run_tool(program, extra=flags, ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
 
+    def test_timed_elapsed_wait_captures_peer_data_in_edge_order(self):
+        source, model, program = self.rotating_taps(3)
+        cell, board = source.split('Module MultiTapTop', 1)
+        receiver = (cell.replace('Module TapCell', 'Module ReceiverCell')
+                    .replace('ScanInPort si;', 'DataInPort peer[3:0]; ScanInPort si;')
+                    .replace('CaptureSource value[2:0], value[3];', 'CaptureSource peer;'))
+        board = (board.replace('Instance c1 Of TapCell', 'Instance c1 Of ReceiverCell')
+                 .replace('InputPort reset = TRST1;',
+                          'InputPort reset = TRST1; InputPort peer = c0.q;'))
+        coupled = cell + receiver + 'Module MultiTapTop' + board
+        model.write_text(coupled)
+        setup = 'iPDLLevel 1\niReset\niState c0.value 8; iState c1.value 2\n'
+        read = 'iRead q0 0; iRead q1 0; iApply\n'
+        notes = ('iNote [iGetReadData q0 -dec]; iNote [iGetReadData q1 -dec]; '
+                 'iNote [iGetStatus]\n')
+        wait = 'iRunLoop -time 200ns\n'
+        program.write_text(setup + read + notes + wait + notes + read + notes)
+        timing = ('--model_readback', '--active_tck_period', '100',
+                  '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'TCK1', '200')
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        generated = self.root / 'result.pdl'
+        # TCK0 and the unrelated TCK2 use identical edge times.
+        for rise, peer in (('50', '8'), ('90', '1')):
+            flags = (*timing, rise, '150', '40')
+            output = self.run_tool(program, extra=('--debug', *flags))
+            self.assertIn(wait, output)
+            self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M),
+                             list(f'8228222{peer}4'), f'capture at {rise} ns')
+            for pdl, inputs in ((program, flat), (generated, self.inputs), (generated, flat)):
+                self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=inputs,
+                                                       extra=flags))
+
+        output = generated.read_text()
+        for rise in ('25', '75'):
+            with self.subTest(coincident_rise=rise):
+                self.assertIn('coincident edges', self.run_tool(
+                    program, extra=(*timing, rise, '150', '20'), ok=False))
+                self.assertEqual(generated.read_text(), output)
+
+        reserved = setup.replace('iState c1.value 2', 'iTake c1.value; iState c1.value 2')
+        program.write_text(reserved + wait + 'iRelease c1.value\n')
+        self.assertIn('reserved resource c1.value', self.run_tool(program, extra=flags, ok=False))
+        self.assertEqual(generated.read_text(), output)
+
+        program.write_text(setup + wait)
+        model.write_text(coupled.replace('InputPort peer = c0.q; InputPort select = 1\'b1;',
+                                         'InputPort peer = c0.q; InputPort select = c0.q[0];'))
+        self.assertIn('isolated TCK domains', self.run_tool(program, extra=flags, ok=False))
+        self.assertEqual(generated.read_text(), output)
+
     def test_inserted_controller_ir_and_bypass_without_bsdl(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         for chip, controller, fsm in (('chip', 'fb33604de4d0ce75', 'bf20eb113a8d5606'),

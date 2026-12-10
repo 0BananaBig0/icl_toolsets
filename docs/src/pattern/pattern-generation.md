@@ -12015,9 +12015,8 @@ observations and their comparison counts remain available across the wait.
 
 Pass `--active_tck_period NS` to replay the TCK edges of an elapsed wait.
 Supply a positive whole number of nanoseconds. Use one bound TAP with a
-root TCK or a group of independent bound TAPs with separate scalar root TCKs
-and exposed root returns. Each TAP owns its scan storage. Its register inputs,
-controls and resets belong to its clock domain. The TCKs start low with
+root TCK or a group of bound TAPs with separate scalar root TCKs and exposed
+root returns. Each TAP owns its scan storage. The TCKs start low with
 TRST inactive. Run `iReset` and finish any pending apply before the wait so
 each controller is in Run-Test/Idle. The generator checks reservations
 as the TAPs advance.
@@ -12056,6 +12055,15 @@ For a positive wait, the shared cycle period and the rounded duration
 must fit in 64-bit nanoseconds. The scheduler checks the rounded pulse
 count against a model-size limit capped at 4096 pulses per wait. A zero
 duration produces zero pulses.
+
+With unequal periods, one TAP's data may feed another TAP's scan-register
+`CaptureSource`. Controls, reset paths, and serial paths remain isolated.
+The receiver samples using its declared rising edge. In the example above,
+`CKB` captures the producer's previous value at 50 ns, before `CKA` updates
+at 75 ns. Set `CKB`'s rising offset to 90 ns to capture the new value.
+Choose edge offsets that avoid coincident edges within each group of TAPs
+connected by capture data. The generator rejects a collision and reports
+its timestamp before publishing output. [Capture-coupled comparison](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 
 This option works with logical retargeting, `--physical_pdl`, and
 `--model_readback`. The wait can change modeled registers while the

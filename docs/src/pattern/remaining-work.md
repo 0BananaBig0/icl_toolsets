@@ -29,7 +29,10 @@ elapsed minimum up to a shared cycle boundary on independent TAPs with
 unequal periods. With 100 ns and 200 ns periods, 200 ns emits two and one
 pulses, and 250 ns emits four and two pulses over 400 ns. Modeled histories,
 physical PDL replay and STIL tests cover original, flat and generated
-inputs. Stateful waits on coupled clock domains remain open under item 5.
+inputs. Timed waits also replay capture-only links between distinct root
+clock domains with unequal periods and ordered edges. Coincident edges
+within a coupled group and other coupled-clock cases remain open under
+item 5. [Capture-coupled comparison](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 Tessent 2026.2 exports the equal-rate control and reports W39 or P24 on
 the two tested unequal-rate timeplate setups.
 [Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait)

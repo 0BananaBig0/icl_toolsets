@@ -3763,7 +3763,7 @@ class ScanScheduler::Impl {
                                     tap.second.pins.at("tap_scan_mode")) == "0";
                        });
   }
-  void CheckConcurrentTapIdle() const {
+  void CheckConcurrentTapIdle(bool timed = false) const {
     std::set<size_t> clocks;
     for (const auto& [name, tap] : netlist_.taps) {
       clocks.insert(tap.pins.at("tap_scan_clock"));
@@ -3789,7 +3789,8 @@ class ScanScheduler::Impl {
             "concurrent TCK waits require inactive TRST on " + name);
       }
     }
-    if (concurrent_idle_checked_) return;
+    if (timed ? timed_capture_groups_.has_value() : concurrent_idle_checked_)
+      return;
     if (!end_states_.empty()) {
       throw std::runtime_error(
           "concurrent TCK waits cannot use iApplyEndState");
@@ -3807,12 +3808,17 @@ class ScanScheduler::Impl {
             "concurrent TCK waits require owned scan storage: " + node.name);
       }
     }
-    execution_->CheckClockIsolation("concurrent TCK waits");
-    concurrent_idle_checked_ = true;
+    auto groups =
+        execution_->CheckClockIsolation("concurrent TCK waits", timed);
+    if (timed) {
+      timed_capture_groups_ = std::move(groups);
+    } else {
+      concurrent_idle_checked_ = true;
+    }
   }
-  void CheckActiveTckWait() const {
+  void CheckActiveTckWait(bool timed) const {
     if (netlist_.taps.size() > 1) {
-      CheckConcurrentTapIdle();
+      CheckConcurrentTapIdle(timed);
       return;
     }
     if (netlist_.taps.size() != 1 || roots_.size() != 1) {
@@ -4048,7 +4054,7 @@ class ScanScheduler::Impl {
   void TimedIdle(uint64_t ns, const TapClockTimings& timing,
                  const std::map<size_t, std::string>& preserved, bool physical,
                  std::vector<TapVector>* vectors) {
-    CheckConcurrentTapIdle();
+    CheckConcurrentTapIdle(true);
     if (vectors && !stil_) throw std::logic_error("STIL recorder is missing");
     if (!ns) return;
     size_t remaining = IdleStepLimit();
@@ -4073,6 +4079,21 @@ class ScanScheduler::Impl {
       for (uint64_t base = 0; base < ns; base += period) {
         events[base + rise].rising.insert(clock);
         events[base + fall].falling.insert(clock);
+      }
+    }
+    const auto& coupled = *timed_capture_groups_;
+    if (!coupled.empty()) {
+      for (const auto& [time, event] : events) {
+        std::set<size_t> groups;
+        for (const auto* clocks : {&event.rising, &event.falling}) {
+          for (size_t clock : *clocks) {
+            const auto group = coupled.find(clock);
+            if (group != coupled.end() && !groups.insert(group->second).second)
+              throw std::runtime_error(
+                  "timed TCK wait has coincident edges at " +
+                  std::to_string(time) + " ns in a capture-coupled group");
+          }
+        }
       }
     }
     auto run = std::make_unique<TapExecution>(*execution_);
@@ -11012,6 +11033,7 @@ class ScanScheduler::Impl {
       mixed_read_routes_;
   bool tap_ready_ = false;
   mutable bool concurrent_idle_checked_ = false;
+  mutable std::optional<std::map<size_t, size_t>> timed_capture_groups_;
   const TapStil* stil_ = nullptr;
   std::string global_resets_ = "xx";
   z3::context context_;
@@ -11046,7 +11068,9 @@ void ScanScheduler::Reset(bool synchronous, bool physical,
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
-void ScanScheduler::CheckActiveTckWait() const { impl_->CheckActiveTckWait(); }
+void ScanScheduler::CheckActiveTckWait(bool timed) const {
+  impl_->CheckActiveTckWait(timed);
+}
 void ScanScheduler::CheckStationaryTap(
     const std::map<size_t, std::string>& preserved) const {
   impl_->CheckStationaryTap(preserved);

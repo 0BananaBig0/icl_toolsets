@@ -1423,6 +1423,59 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         self.assertEqual(generated.read_text(), output)
         self.assertEqual(stil.read_text(), waveform)
 
+    def test_stil_elapsed_wait_preserves_capture_coupled_edge_order(self):
+        self.board('board_distinct')
+        producer, receiver, board = (path.read_text() for path in self.inputs[3:6])
+        producer = (producer.replace('TapCell', 'ProducerCell')
+                    .replace('Module ChipA {', 'Module ChipA { DataOutPort sample[3:0] { Source a.sample; }')
+                    .replace('Module ProducerCell {',
+                             'Module ProducerCell { DataOutPort sample[3:0] { Source value; }'))
+        receiver = (receiver.replace('TapCell', 'ReceiverCell')
+                    .replace('Module ChipB {', 'Module ChipB { DataInPort peer[3:0];')
+                    .replace('Module ReceiverCell {', 'Module ReceiverCell { DataInPort peer[3:0];')
+                    .replace('Instance a Of ReceiverCell {', 'Instance a Of ReceiverCell { InputPort peer = peer;')
+                    .replace('ScanRegister value[3:0] {', 'ScanRegister value[3:0] { CaptureSource peer;'))
+        board = board.replace('Instance cB Of ChipB {', 'Instance cB Of ChipB { InputPort peer = cA.sample;')
+        for index, name, text in ((3, 'producer.icl', producer), (4, 'receiver.icl', receiver),
+                                  (5, 'coupled.icl', board)):
+            path = self.root / name
+            path.write_text(text)
+            self.inputs[index] = path
+        stil = self.root / 'wait.stil'
+        active = ('--active_tck_period', '100', '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'CKB', '200')
+        setup = ('--stil', stil, *active, '90', '150', '40')
+        self.run_tool(self.source(''), 'reset.pdl', extra=setup)
+        start, reset_edges, _ = stil_timing_events(stil.read_text())
+        source = self.source('iRunLoop -time 200ns\n')
+        output = self.run_tool(source, extra=('--debug', *setup))
+        self.assertIn('iRunLoop -time 200ns\n', output)
+        waveform = stil.read_text()
+        end, edges, compares = stil_timing_events(waveform)
+        self.assertEqual(end - start, 200)
+        self.assertEqual(edges[:len(reset_edges)], reset_edges)
+        self.assertEqual([(time - start, pin, value) for time, pin, value in edges[len(reset_edges):]],
+                         [(25, 'CKA', '1'), (75, 'CKA', '0'), (90, 'CKB', '1'),
+                          (125, 'CKA', '1'), (150, 'CKB', '0'), (175, 'CKA', '0')])
+        self.assertFalse(compares)
+        generated = self.root / 'result.pdl'
+        flat = ['--icl', 'debug/Board.icl']
+        for pdl, inputs in ((source, flat), (generated, self.inputs), (generated, flat)):
+            self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=inputs, extra=setup))
+            self.assertEqual(stil.read_text(), waveform)
+        self.assertEqual(output, self.run_tool(source, 'physical.pdl',
+                                               extra=('--physical_pdl', *active, '90', '150', '40')))
+
+        tied = ('--stil', stil, *active, '75', '150', '40')
+        self.assertIn('coincident edges', self.run_tool(source, extra=tied, ok=False))
+        self.assertEqual(generated.read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
+
+        counted = self.source('iRunLoop -time 200ns\niRunLoop 2 -tck\n')
+        self.assertIn('isolated TCK domains', self.run_tool(counted, extra=setup, ok=False))
+        self.assertEqual(generated.read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
+
     def test_two_tap_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
         scans = '''iScan -ir IFA 4 -si 15 -so 1; iApply
