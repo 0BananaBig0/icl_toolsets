@@ -145,7 +145,7 @@ class ScanScheduler {
       const std::map<size_t, std::string>& preserved,
       std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
       const RawObservation& observe, bool physical,
-      std::vector<TapVector>* vectors = nullptr);
+      std::vector<TapVector>* vectors = nullptr, bool together = false);
   std::string Value(const std::string& target) const;
   std::optional<size_t> TapOwner(size_t node) const;
   // Bits that steer scan muxes and (in scan procedures) select interfaces.
@@ -164,7 +164,8 @@ class ScanScheduler {
                                std::set<size_t>* assigned,
                                std::vector<ScanStep>* preparations,
                                const RawObservation& observe, bool physical,
-                               std::vector<TapVector>* vectors = nullptr);
+                               std::vector<TapVector>* vectors = nullptr,
+                               bool together = false);
   class Impl;
   std::unique_ptr<Impl> impl_;
 };

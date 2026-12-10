@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -35,6 +36,25 @@ class TapStil {
   void Compare(const TapExecution& run, const std::string& pin, char value,
                TapVector* vector) const;
   bool HasDifferentTimeplates() const;
+  struct CascadeCycle {
+    struct Event {
+      std::set<size_t> rising, falling;
+      std::string clocks;
+      uint64_t duration;
+      bool strobe;
+    };
+    std::string output;
+    size_t return_index;
+    std::vector<Event> events;
+  };
+  std::optional<CascadeCycle> CascadeTiming(
+      const std::vector<std::string>& prefix, const std::set<size_t>& active,
+      const TapExecution& start) const;
+  void ReplayCascadeCycle(const CascadeCycle& cycle,
+                          const std::map<size_t, std::string>& pins,
+                          const TapVector& nominal, TapExecution& run,
+                          const std::function<void(const NetworkState&)>& check,
+                          std::vector<TapVector>* vectors) const;
   void Retime(std::vector<TapVector>* vectors, TapExecution& start,
               const TapExecution& reference,
               const std::function<void(const NetworkState&)>& check) const;

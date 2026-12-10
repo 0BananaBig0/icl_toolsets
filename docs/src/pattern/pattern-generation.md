@@ -12033,8 +12033,17 @@ STIL declares the tester TDI once and exposes only the root TDO pins. It
 places each cared comparison on the selected return and masks the other
 returns. Shared TMS is supported when the board replay can maintain the
 required TAP states. With separate TCK pins, a parked peer's TCK stays low.
-All clocks pulsed together in a cascade scan need matching timeplates.
-A clock that stays low can have a different override. Reset uses the
+Use the same timeplate for simultaneous register applies and for
+`iApply -together`. For an exact named `iScan` followed by plain `iApply`,
+the active clocks can have different edges within one common period. For
+example, add `--stil_clock_timing CKB 100 35 80 20` to a run that uses
+`--stil_timing 100 25 75 20` for CKA. Each downstream TCK must rise before
+its predecessor falls, and the selected return's strobe must precede
+every active rise. Rising and falling edges must occupy separate instants
+within the scan. The exporter splits the scan into level vectors at the
+requested times when the active timeplates differ.
+
+A clock that stays low can have a different period. Reset still uses the
 default timeplate. [Fixture and Tessent comparison](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
 ## Task188 independent TAP IR/DR phases

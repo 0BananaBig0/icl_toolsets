@@ -2573,7 +2573,7 @@ class ScanScheduler::Impl {
   std::vector<ScanStep> ApplyTapScan(
       const RawTapRequest& request,
       const std::map<size_t, std::string>& preserved,
-      const RawObservation& observe, bool physical) {
+      const RawObservation& observe, bool physical, bool together) {
     InvalidateRawRoute();
     const size_t offset = request.instruction ? 1 : 0;
     if (request.operation.arguments[3 + offset].find('x') !=
@@ -2624,9 +2624,9 @@ class ScanScheduler::Impl {
       const auto desired =
           DesiredPreserved(preserved, {}, true, request.accesses);
       auto native = TryNativeTapScan(
-          goals, expected, request.assigned, false, preserved, desired, true,
+          goals, expected, request.assigned, together, preserved, desired, true,
           request.permitted, sample, &request.lane,
-          internal ? InsertedScan::kInternal : InsertedScan::kNone);
+          internal ? InsertedScan::kInternal : InsertedScan::kNone, true);
       if (!native)
         throw std::runtime_error(
             "targeted raw TAP scan requires one exact CSU");
@@ -4897,7 +4897,7 @@ class ScanScheduler::Impl {
       bool physical = false,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       const Observation& observe = {}, const std::string* lane = nullptr,
-      InsertedScan mode = InsertedScan::kNone) {
+      InsertedScan mode = InsertedScan::kNone, bool named_raw = false) {
     const bool inserted_access = mode == InsertedScan::kInstrument;
     const bool internal = mode != InsertedScan::kNone;
     const bool cascade = lane && !netlist_.serial_taps.empty();
@@ -5033,7 +5033,7 @@ class ScanScheduler::Impl {
               id != tap.data_registers.at("BYPASS") && !instrument.count(id))
             external_reset_storage.emplace(id, state_.Value(id));
       }
-      const auto check = [&](const NetworkState& state) {
+      const auto check_state = [&](const NetworkState& state, auto& held) {
         CheckPreserved(state, held, desired_preserved);
         for (const auto& [id, original] : external_reset_storage)
           if (state.Value(id) != original)
@@ -5041,7 +5041,18 @@ class ScanScheduler::Impl {
                 "internal TAP scan changed external reset storage " +
                 netlist_.nodes[id].name);
       };
+      const auto check = [&](const NetworkState& state) {
+        check_state(state, held);
+      };
       check(run->State());
+      NetworkState::Check timed_check;
+      if (named_raw && cascade && !together && !internal && stil_ &&
+          stil_->HasDifferentTimeplates()) {
+        timed_check = [&,
+                       timed_held = held](const NetworkState& state) mutable {
+          check_state(state, timed_held);
+        };
+      }
       std::string returned;
       if (observe) returned.reserve(step.serial.size());
       const auto sample = [&](size_t tick, const NetworkState&) {
@@ -5065,8 +5076,9 @@ class ScanScheduler::Impl {
       const std::vector<std::pair<BitReference, ScanLane>> lanes = {
           {path.input,
            {step.input, step.output, step.serial, step.serial_expected}}};
-      const auto [writable, reset_held] = ReplayTapStep(
-          step, lanes, controls, run.get(), check, sample, lane, internal);
+      const auto [writable, reset_held] =
+          ReplayTapStep(step, lanes, controls, run.get(), check, sample, lane,
+                        internal, timed_check);
       const auto history = run->TakeControlEvents();
       const auto resets = run->TakeResetEvents();
       if (!exact && !resets.empty()) return std::nullopt;
@@ -10228,7 +10240,8 @@ class ScanScheduler::Impl {
       const std::map<size_t, ScanControl>& controls, TapExecution* tap_replay,
       const std::function<void(const NetworkState&)>& check,
       const std::function<void(size_t, const NetworkState&)>& observe = {},
-      const std::string* lane = nullptr, bool internal = false) {
+      const std::string* lane = nullptr, bool internal = false,
+      const NetworkState::Check& timed_check = {}) {
     const size_t clocks = lanes.front().second.serial.size();
     std::set<size_t> writable, reset_held;
     std::map<size_t, std::string> parked;
@@ -10282,10 +10295,23 @@ class ScanScheduler::Impl {
     std::unique_ptr<TapExecution> retiming;
     if (stil_ && !lane && stil_->HasDifferentTimeplates())
       retiming = std::make_unique<TapExecution>(*tap_replay);
+    std::optional<TapStil::CascadeCycle> skew;
+    if (timed_check) {
+      skew = stil_->CascadeTiming(TapPrefix(*lane), clock, *tap_replay);
+      if (skew) {
+        const size_t cycles = clocks + (step.instruction ? 6 : 5);
+        if (cycles > 1048576 / EventWorkSize() / skew->events.size()) {
+          throw std::runtime_error(
+              "serial TAP STIL scan event-work limit exceeded");
+        }
+        retiming = std::make_unique<TapExecution>(*tap_replay);
+      }
+    }
     const auto cycle =
         [&](char tms, std::map<size_t, std::string> pins = {},
             const std::function<void(const NetworkState&)>& sample = {},
             std::optional<size_t> shift = std::nullopt) {
+          TapVector nominal;
           std::function<void(const NetworkState&)> record;
           if (stil_) {
             record = [&](const NetworkState& state) {
@@ -10297,7 +10323,10 @@ class ScanScheduler::Impl {
                                  lane.serial_expected[*shift], &vector);
                 }
               }
-              step.tap_vectors.push_back(std::move(vector));
+              if (skew)
+                nominal = std::move(vector);
+              else
+                step.tap_vectors.push_back(std::move(vector));
             };
           }
           const auto& before_edge = stil_ ? record : sample;
@@ -10309,6 +10338,13 @@ class ScanScheduler::Impl {
           for (size_t mode : modes) pins.emplace(mode, std::string(1, tms));
           pins.emplace(netlist_.taps.at(*lane).pins.at("tap_scan_in"), "0");
           PulseTap(tap_replay, clock, pins, check, before_edge, internal);
+          if (skew) {
+            stil_->ReplayCascadeCycle(*skew, pins, nominal, *retiming,
+                                      timed_check, &step.tap_vectors);
+            if (!retiming->SameState(*tap_replay))
+              throw std::runtime_error(
+                  "serial TAP STIL timing changed cycle state");
+          }
         };
     const auto prefix = std::string(step.instruction ? "1100" : "100");
     for (size_t tick = 0; tick < prefix.size(); ++tick) {
@@ -10355,7 +10391,7 @@ class ScanScheduler::Impl {
     }
     cycle('1');
     cycle('0');
-    if (retiming)
+    if (retiming && !skew)
       stil_->Retime(&step.tap_vectors, *retiming, *tap_replay, check);
     return {std::move(writable), std::move(reset_held)};
   }
@@ -10876,7 +10912,7 @@ Operation ScanScheduler::ApplyScansWithMode(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
-    bool physical, std::vector<TapVector>* vectors) {
+    bool physical, std::vector<TapVector>* vectors, bool together) {
   impl_->CheckSharedInputRawCount(operations.size());
   impl_->ValidateOpaquePreserved(preserved);
   std::vector<Operation> completions;
@@ -10922,7 +10958,8 @@ Operation ScanScheduler::ApplyScansWithMode(
       return result;
     }
     ScanScheduler trial(*this);
-    auto steps = trial.impl_->ApplyTapScan(*tap, preserved, sample, physical);
+    auto steps =
+        trial.impl_->ApplyTapScan(*tap, preserved, sample, physical, together);
     const size_t offset = tap->instruction ? 1 : 0;
     const auto input = tap->operation.arguments[3 + offset].substr(2);
     const auto expected = tap->operation.arguments[5 + offset].substr(2);
@@ -10963,7 +11000,7 @@ std::vector<Operation> ScanScheduler::ApplyRawScans(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
-    bool physical, std::vector<TapVector>* vectors) {
+    bool physical, std::vector<TapVector>* vectors, bool together) {
   if (physical || vectors) {
     impl_->CheckPhysicalWait(true);
     if (operations.size() != 1) {
@@ -10971,7 +11008,7 @@ std::vector<Operation> ScanScheduler::ApplyRawScans(
           "physical raw TAP scans require one scan per apply");
     }
     return {ApplyScansWithMode(operations, preserved, assigned, preparations,
-                               observe, true, vectors)};
+                               observe, true, vectors, together)};
   }
   if (std::none_of(operations.begin(), operations.end(),
                    [&](const auto& operation) {
