@@ -21,6 +21,38 @@ class ModeledDataReadback(unittest.TestCase):
     run_tool = helpers.ModeledReadback.run_tool
     replay = helpers.ModeledReadback.replay
 
+    def test_ieee_callback_example_replays_connected_endpoint(self):
+        model = cli.ROOT / "tests/cases/standard/data_register/callback.icl"
+        program = self.root / "source.pdl"
+        program.write_text("""iPDLLevel 1
+iProcsForModule M3
+iProc read_proc {data reg} {
+    if {$reg ne "R1"} {error {wrong read callback register}}
+    iRead observed $data
+}
+iProc write_proc {data reg} {
+    if {$reg ne "W1"} {error {wrong write callback register}}
+    iWrite data[0] $data
+}
+iWrite data 0xA5; iApply
+iRead R1 0xA5; iApply
+iNote [iGetReadData observed -hex]; iNote [iGetStatus]
+iWrite data 0x3C; iApply
+iWrite W1 1; iApply
+iRead R1 0x3C; iApply
+iNote [iGetReadData observed -hex]; iNote [iGetStatus]
+""")
+        output = self.run_tool(model, program, top="M3")
+        flat = self.root / "debug/M3.icl"
+        for replay_model in (model, flat):
+            for replay_pdl in (program, self.root / "result.pdl"):
+                self.assertEqual(output, self.run_tool(
+                    replay_model, replay_pdl, "replay/result.pdl", top="M3"))
+        notes = [line for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line
+                 and not line.startswith(b"iNote -comment ")]
+        self.assertEqual(notes, [b"iNote 0xa5", b"iNote 0", b"iNote 0x3d", b"iNote 1"])
+
     def test_actual_storage_outputs_and_aliases(self):
         for target, actual, mask in (("value", "9", "1001"),
                                      ("q", "9", "1001"),

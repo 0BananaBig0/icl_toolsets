@@ -537,6 +537,14 @@ error by comparing the exact source with a single change to the supplied
 register and rerunning the inventory.
 [Cascaded one-hot model comparison](pattern/pattern-retargeting-references.md#ieee-cascaded-one-hot-model)
 
+When qualifying a callback declaration, run the model audit and the
+`test_ieee_callback_example_replays_connected_endpoint` method in
+`tests/src/pattern/test_modeled_data_readback.py` with each generator
+binary. It checks procedure dispatch and actual endpoint notes through
+source, flat and generated replay. The final comparison expects `0x3c`
+and records the actual `0x3d` with one miscompare.
+[Callback comparison](pattern/pattern-retargeting-references.md#ieee-callback-register-comparison)
+
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
 PDL. The WarpTAP comparison isolates a rejected scan source and tests it in
