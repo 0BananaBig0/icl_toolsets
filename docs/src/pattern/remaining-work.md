@@ -51,6 +51,13 @@ The separate-TMS Tessent waveform leaves the upstream TAP idle during
 the downstream IR entry. This advances items 2 and 8 for plain raw applies.
 [Skew comparison](pattern-retargeting-references.md#serial-tap-cascade-with-skewed-clocks)
 
+Modeled raw scans now support a scalar two-port `OneHotScanGroup` return
+with held Enables. The regression verifies opening and closing the route,
+the exact nine-bit root stream, and the child's retained `0xA6` after
+reopening. Tessent 2026.2 accepts the equivalent five root scans and
+reports that the local child interface is internal. This advances items 2
+and 8. [Comparison procedure](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return)
+
 Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
 that share one tester TDI. STIL also supports a common TMS with separate
 clocks, including when TDI is shared. Unique scan storage and direct reset

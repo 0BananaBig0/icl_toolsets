@@ -225,6 +225,16 @@ continue through the ordinary PIO path. The return-use check keeps the opaque
 serial bits on the scan route and private storage out of exported ICL.
 [Opaque route regressions](../../tests/src/pattern/test_dynamic_opaque_routes.py)
 
+The modeled root raw path qualifies scalar `OneHotScanGroup` returns with
+two directly enabled scan output ports. `RawTemplate` traces the Enables
+to held terminals. `RawRoute` checks those terminal values for one known
+active output and records the chosen branch and enabled outputs. It reads
+each held register once per route, even when Enables share forwarding.
+`RawSegmentFor` uses those selections to locate child offsets and checks
+that an enabled child return belongs to the active root path. Scan controls and
+point-in-time raw history checks then run on the same concrete state.
+[Root raw regressions](../../tests/src/pattern/test_modeled_root_scan.py)
+
 Independent TAPs with a shared root TDI use the same targeted raw replay.
 `CheckIndependentChains` checks the declared input of each lane before
 letting their paths converge at the tester pin. The isolation check

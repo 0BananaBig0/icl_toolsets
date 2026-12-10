@@ -29,6 +29,7 @@ ScanOutPort so""")
 CHILD = (opaque.ROOT / 'tests/cases/ours/pattern_generation/static_child_scans/model.icl').read_text()
 
 SIB = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/model.icl').read_text()
+ONE_HOT_SIB = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/one_hot.icl').read_text()
 
 
 class ModeledRootScan(unittest.TestCase):
@@ -51,6 +52,49 @@ class ModeledRootScan(unittest.TestCase):
         self.assertIn('iRead value 0b10100101', result)
         self.assertIn('iWrite value 0b00111100', result)
         self.assertIn('-so 0b00111100 -stable', result)
+
+    def test_one_hot_return_replays_root_and_active_child_scans(self):
+        result = self.replay('''iReset
+iScan client 1 -si 1 -so 0; iApply
+iScan child.local 8 -si 0xa6 -so 0 -stable; iApply
+iScan client 9 -si 0b101001100 -so 0b101001101; iApply
+iScan client 1 -si 1 -so 0; iApply
+iScan child.local 8 -si 0xa6 -so 0xa6 -stable; iApply
+iRead child.value 0xa6; iApply
+''', ONE_HOT_SIB)
+        self.assertEqual([line for line in result.splitlines() if line.startswith('iScan ')], [
+            'iScan client 1 -si 0b1 -so 0b0',
+            'iScan client 9 -si 0b101001101 -so 0b00000000x -stable',
+            'iScan client 9 -si 0b101001100 -so 0b101001101',
+            'iScan client 1 -si 0b1 -so 0b0',
+            'iScan client 9 -si 0b101001101 -so 0b10100110x -stable',
+        ])
+        self.assertIn('iRead child.value 0b10100110', result)
+
+    def test_one_hot_return_rejects_ambiguous_or_unstable_scans(self):
+        opening = 'iScan client 1 -si 1 -so 0'
+        for model, body, error in (
+                (ONE_HOT_SIB.replace('sel = ~open;', 'sel = open;'), opening + '; iApply',
+                 'known complete root route'),
+                (ONE_HOT_SIB.replace('sel = ~open;', "sel = 1'b1;"),
+                 opening + '; iApply; iScan client 9 -si 0; iApply', 'known complete root route'),
+                (ONE_HOT_SIB, 'iState open 0bx; ' + opening + '; iApply', 'known complete root route'),
+                (ONE_HOT_SIB, opening + ' -stable; iApply', 'stable')):
+            with self.subTest(body=body):
+                self.rejected('iReset; ' + body + '\n', error, model)
+
+    def test_an_enabled_alternate_does_not_expose_the_disabled_child_return(self):
+        model = ONE_HOT_SIB.replace(
+            'ScanOutPort so { Source value[0]; Enable sel; }',
+            "ScanOutPort so { Source value[0]; Enable 1'b0; }\n"
+            " ScanOutPort alternate { Source value[0]; Enable 1'b1; }")
+        model = model.replace('InputPort sel = open;', 'InputPort sel = sel;')
+        model = model.replace('Instance bypass Of RawSibBypass { InputPort si = si; InputPort sel = ~open; }', '')
+        model = model.replace('Port bypass.so;', 'Port child.alternate;')
+        root_scan = 'iReset; iScan client 9 -si 0 -so 0; iApply\n'
+        self.replay(root_scan, model)
+        self.rejected(root_scan + 'iScan child.local 8 -si 0; iApply\n',
+                      'contiguous modeled child client', model)
 
     def test_partial_unknown_retains_known_controlling_bits(self):
         result = self.replay('iReset; iScan client 8 -si 0b10x01x01; iApply\n'
