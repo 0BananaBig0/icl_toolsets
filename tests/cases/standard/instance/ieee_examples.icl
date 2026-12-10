@@ -3,9 +3,12 @@ NameSpace NS1; Module MyMod1 {} NameSpace;
 Module MyMod1 {}
 Module clock_gen { Parameter MSB = 1; ClockPort REFCLK; DataInPort BYPASS; }
 Module MyMod2 {
- ScanInPort SIa; ScanOutPort SOa; SelectPort Sela; ScanInterface A { Port SIa; }
- ScanInPort SIb; ScanOutPort SOb; SelectPort Selb; ScanInterface B { Port SIb; }
- ScanInPort SIc; ScanOutPort SOc; SelectPort Selc; ScanInterface C { Port SIc; }
+ ScanInPort SIa; ScanOutPort SOa { Source SIa; } SelectPort Sela;
+ ScanInterface A { Port SIa; Port SOa; Port Sela; }
+ ScanInPort SIb; ScanOutPort SOb { Source SIb; } SelectPort Selb;
+ ScanInterface B { Port SIb; Port SOb; Port Selb; }
+ ScanInPort SIc; ScanOutPort SOc { Source SIc; } SelectPort Selc;
+ ScanInterface C { Port SIc; Port SOc; Port Selc; }
 }
 Module Top {
  ClockPort CK_IN; DataInPort CK_BYP; ScanInPort SI[2:0]; DataInPort Sel[2:0];

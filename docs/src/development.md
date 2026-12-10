@@ -545,6 +545,12 @@ source, flat and generated replay. The final comparison expects `0x3c`
 and records the actual `0x3d` with one miscompare.
 [Callback comparison](pattern/pattern-retargeting-references.md#ieee-callback-register-comparison)
 
+The instance example checks canonical replay of three wired client
+interfaces and their broadcast declarations. Use the isolated vendor
+variants to distinguish port membership, black-box load requirements
+and namespace support.
+[Instance and interface comparison](pattern/pattern-retargeting-references.md#ieee-instance-and-client-interface-example)
+
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
 PDL. The WarpTAP comparison isolates a rejected scan source and tests it in
