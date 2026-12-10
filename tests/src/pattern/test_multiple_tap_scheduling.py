@@ -139,6 +139,51 @@ class MultipleTaps(unittest.TestCase):
         self.assertIn('isolated TCK domains', self.run_tool(program, extra=active, ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
 
+    def test_active_elapsed_wait_advances_each_root_at_its_declared_period(self):
+        _, _, program = self.rotating_taps(2)
+        read = 'iRead q0 0; iRead q1 0; iApply\n'
+        notes = ('iNote [iGetReadData q0 -dec]; iNote [iGetReadData q1 -dec]; '
+                 'iNote [iGetStatus]\n')
+        setup = 'iPDLLevel 1\niReset\niState c0.value 8; iState c1.value 2\n'
+        wait = 'iRunLoop -time 200ns\n'
+        program.write_text(setup + read + notes + wait + notes + read + notes)
+        timing = ('--active_tck_period', '100', '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
+        flags = ('--model_readback', *timing)
+        output = self.run_tool(program, extra=('--debug', *flags))
+        self.assertIn(wait, output)
+        self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list('822822244'))
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        generated = self.root / 'result.pdl'
+        for pdl, model in ((program, flat), (generated, self.inputs), (generated, flat)):
+            self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
+                                                   extra=flags))
+
+        reserved = setup.replace('iState c1.value 2', 'iTake c1.value; iState c1.value 2')
+        for invalid, diagnostic in (
+                (setup + 'iRunLoop -time 250ns\n', 'whole cycles on every active TCK'),
+                (setup + 'iRunLoop -time 200.000000000001ns\n', 'whole cycles on every active TCK'),
+                (reserved + wait + 'iRelease c1.value\n', 'reserved resource c1.value')):
+            with self.subTest(invalid=invalid):
+                program.write_text(invalid)
+                self.assertIn(diagnostic, self.run_tool(program, extra=flags, ok=False))
+                self.assertEqual(generated.read_text(), output)
+
+    def test_active_elapsed_wait_bounds_total_pulses_across_roots(self):
+        _, _, program = self.rotating_taps(16)
+        flags = ('--model_readback', '--active_tck_period', '100',
+                 '--stil_timing', '100', '25', '75', '20',
+                 '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
+        setup = 'iPDLLevel 1\niReset\n'
+        program.write_text(setup + 'iRunLoop -time 25600ns\n')
+        output = self.run_tool(program, extra=flags)
+        self.assertIn('iRunLoop -time 25600ns\n', output)
+
+        program.write_text(setup + 'iRunLoop -time 28000ns\n')
+        self.assertIn('timed TCK idle replay resource limit exceeded',
+                      self.run_tool(program, extra=flags, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), output)
+
     def test_inserted_controller_ir_and_bypass_without_bsdl(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         for chip, controller, fsm in (('chip', 'fb33604de4d0ce75', 'bf20eb113a8d5606'),

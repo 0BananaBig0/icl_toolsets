@@ -12022,23 +12022,38 @@ TRST inactive. Run `iReset` and finish any pending apply before the wait so
 each controller is in Run-Test/Idle. The generator checks reservations
 as the TAPs advance.
 
-For example, `iRunLoop -time 250ns` with `--active_tck_period 100`
-pulses each TCK three times. Group clocks share the period. For STIL,
-`--stil_clock_timing` can set a different rise and fall offset for each
-clock within that period. The idle vectors mask TDO and use the same
-configured timing when replaying the counted PDL.
-The retargeted PDL records `iRunLoop 3 -tck`, so the count survives ordinary
-counted replay. Use the same period and concurrent clock group on the
-equipment that runs the counted PDL. A zero duration produces zero pulses.
+For a common period, `iRunLoop -time 250ns` with `--active_tck_period 100`
+pulses each TCK three times. The retargeted PDL records `iRunLoop 3 -tck`,
+so the count survives ordinary counted replay. Use the same period and
+concurrent clock group on the equipment that runs the counted PDL. With
+STIL, each effective timeplate must match the active period.
+`--stil_clock_timing` can set different edge offsets within that period.
+
+For unequal periods, supply the default timeplate and override the timing
+by exact root TCK pin name. An `iRunLoop -time 200ns` with these settings
+pulses the default TCK twice and `CKB` once.
+
+```sh
+icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl wait.pdl \
+  --active_tck_period 100 --stil_timing 100 25 75 20 \
+  --stil_clock_timing CKB 200 50 150 40 --output wait-out.pdl --stil wait.stil
+```
+
+The wait must span a whole number of cycles on every TCK. STIL holds TMS
+and TDI low, masks TDO, and uses each TCK's declared rise and fall offsets.
+The emitted `iRunLoop -time 200ns` carries only the duration. Supply the
+same active timing options on every native replay of that PDL, including
+runs without `--stil` and runs with `--physical_pdl` or `--model_readback`.
+Omitting `--active_tck_period` selects the clock-low wait. Use the same
+edge schedule when executing the elapsed command on a tester.
+The aggregate pulse limit for an unequal-period wait depends on the model
+size and caps each wait at 4096 pulses. A zero duration produces zero pulses.
 
 This option works with logical retargeting, `--physical_pdl`, and
 `--model_readback`. The wait can change modeled registers while the
 previous read and comparison status remain available. Read and apply
-again to observe the new state. With `--stil`, the active period must
-match the effective root TCK timeplate, including per-pin overrides. Both
-clocks in a pair must use the same period, rise, fall and strobe offsets.
-The waveform holds TMS and TDI low during the counted wait and masks TDO.
-[Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Two-TAP comparison](pattern-retargeting-references.md#elapsed-waits-on-two-independent-tcks)
+again to observe the new state.
+[Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Two-TAP comparison](pattern-retargeting-references.md#elapsed-waits-on-two-independent-tcks) · [Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait)
 
 System-clock waits, callbacks, modeled readback and local-reset PDL
 generation require other output modes or remain unsupported.

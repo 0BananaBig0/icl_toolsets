@@ -34,6 +34,7 @@ class TapStil {
           const std::map<std::string, Timing>& overrides);
   TapVector Capture(const NetworkState& state,
                     const std::set<size_t>& clocks) const;
+  TapVector CaptureLevels(const NetworkState& state, uint64_t duration) const;
   void Compare(const TapExecution& run, const std::string& pin, char value,
                TapVector* vector) const;
   bool HasDifferentTimeplates() const;
@@ -86,5 +87,10 @@ class TapStil {
   bool has_vectors_ = false;
   mutable bool isolation_checked_ = false;
 };
+
+using TapClockTimings = std::map<size_t, TapStil::Timing>;
+TapClockTimings ResolveTapTimings(
+    const Netlist& netlist, const TapStil::Timing& timing,
+    const std::map<std::string, TapStil::Timing>& overrides);
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_STIL_H_

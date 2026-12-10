@@ -1382,10 +1382,39 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
             self.assertEqual(output, self.run_tool(program, 'again.pdl', inputs=model, extra=options))
             self.assertEqual(stil.read_text(), waveform)
         differing = ('--stil_clock_timing', 'CKB', '200', '25', '75', '20')
-        self.assertIn('matching STIL TCK periods',
+        self.assertIn('whole cycles on every active TCK',
                       self.run_tool(source, extra=(*timing, *active, *differing), ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
         self.assertEqual(stil.read_text(), waveform)
+
+    def test_stil_active_elapsed_wait_uses_unequal_clock_periods(self):
+        self.board('board_distinct')
+        stil = self.root / 'wait.stil'
+        timing = ('--active_tck_period', '100', '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'CKB', '200', '50', '150', '40')
+        flags = ('--stil', stil, *timing)
+        self.run_tool(self.source(''), 'reset.pdl', extra=flags)
+        wait_start, reset_edges, _ = stil_timing_events(stil.read_text())
+        source = self.source('iRunLoop -time 200ns\n')
+        output = self.run_tool(source, extra=('--debug', *flags))
+        waveform = stil.read_text()
+        self.assertIn('iRunLoop -time 200ns\n', output)
+        end, all_edges, compares = stil_timing_events(waveform)
+        self.assertEqual(end - wait_start, 200)
+        self.assertEqual(all_edges[:len(reset_edges)], reset_edges)
+        self.assertEqual([(time - wait_start, name, level)
+                          for time, name, level in all_edges[len(reset_edges):]],
+                         [(25, 'CKA', '1'), (50, 'CKB', '1'), (75, 'CKA', '0'),
+                          (125, 'CKA', '1'), (150, 'CKB', '0'), (175, 'CKA', '0')])
+        self.assertFalse(compares)
+        flat = ['--icl', 'debug/Board.icl']
+        for pdl, model in ((source, flat), (self.root / 'result.pdl', self.inputs),
+                           (self.root / 'result.pdl', flat)):
+            self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
+                                                   extra=flags))
+            self.assertEqual(stil.read_text(), waveform)
+        self.assertEqual(output, self.run_tool(source, 'physical.pdl',
+                                               extra=('--physical_pdl', *timing)))
 
     def test_two_tap_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
@@ -1466,7 +1495,7 @@ iNote [iGetStatus]
             self.assertEqual(output, self.run_tool(program, 'replay.pdl', inputs=model,
                                                    extra=(*skew, *flags)))
             self.assertEqual(stil.read_text(), skewed)
-        self.assertIn('matching STIL TCK periods', self.run_tool(source, ok=False, extra=(
+        self.assertIn('whole cycles on every active TCK', self.run_tool(source, ok=False, extra=(
             *timing, *active, '--stil_clock_timing', 'CKC', '200', '50', '150', '40')))
         self.assertEqual(generated.read_text(), output)
         self.assertEqual(stil.read_text(), skewed)
@@ -1493,6 +1522,16 @@ iNote [iGetStatus]
         self.assertRegex(waveform, r'Loop 2 \{\s+V \{ "CKA" = P; "CKB" = P;')
         self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'again.pdl',
                                                inputs=['--icl', 'debug/Board.icl'], extra=timing))
+        self.assertEqual(stil.read_text(), waveform)
+
+        first.write_text('iRunLoop -time 200ns\n')
+        second.write_text('iRunLoop -time 400ns\n')
+        mixed = (*timing, '--stil_clock_timing', 'CKB', '200', '50', '150', '40')
+        output = self.run_tool(header, extra=(*options, *mixed))
+        waveform = stil.read_text()
+        self.assertEqual(re.findall(r'^iRunLoop -time (\d+ns)$', output, re.M), ['200ns', '400ns'])
+        self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                               extra=('--active_tck_period', '100', *mixed)))
         self.assertEqual(stil.read_text(), waveform)
 
     def test_stil_large_wait_uses_portable_loop_counts(self):

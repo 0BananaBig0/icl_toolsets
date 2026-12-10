@@ -1400,17 +1400,21 @@ class ScanScheduler::Impl {
     run->FallingEdge(clocks, check, internal);
     if (check) check(run->State());
   }
-  void Cycle(
-      TapExecution* run, char tms,
-      const std::map<size_t, std::string>& serial = {},
-      const std::function<void(const NetworkState&)>& check = {},
-      const std::function<void(const NetworkState&)>& sample = {}) const {
+  std::map<size_t, std::string> TapCyclePins(
+      char tms, const std::map<size_t, std::string>& serial) const {
     auto pins = serial;
     for (const auto& [name, tap] : netlist_.taps) {
       pins.emplace(tap.pins.at("tap_scan_mode"), std::string(1, tms));
       pins.emplace(tap.pins.at("tap_scan_in"), "0");
     }
-    PulseTap(run, tap_clocks_, pins, check, sample);
+    return pins;
+  }
+  void Cycle(
+      TapExecution* run, char tms,
+      const std::map<size_t, std::string>& serial = {},
+      const std::function<void(const NetworkState&)>& check = {},
+      const std::function<void(const NetworkState&)>& sample = {}) const {
+    PulseTap(run, tap_clocks_, TapCyclePins(tms, serial), check, sample);
   }
   struct RawProfile {
     size_t client = 0, input = 0, output = 0, width = 0;
@@ -3882,6 +3886,25 @@ class ScanScheduler::Impl {
       throw std::logic_error("STIL TAP state is missing");
     return stil_->Capture(execution_->State(), {});
   }
+  size_t IdleStepLimit() const {
+    size_t work = netlist_.nodes.size();
+    for (const auto& node : netlist_.nodes) work += node.Width();
+    return std::min<size_t>(
+        4096,
+        std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
+  }
+  void ApplyIdleResets(const std::set<size_t>& resets,
+                       std::map<size_t, std::string>& fill) const {
+    for (size_t id : resets) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister") continue;
+      fill[id] = initial_fill_.at(id);
+      const auto& bits = node.constants.at("ResetValue").data;
+      for (size_t i = 0; i < bits.size(); ++i) {
+        if (bits[i] != 'x') fill[id][i] = bits[i];
+      }
+    }
+  }
   void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
             bool physical, TapVector* vector) {
     if (opaque_model_) {
@@ -3952,11 +3975,7 @@ class ScanScheduler::Impl {
           }))
         generated = &plan.receivers;
     }
-    size_t work = netlist_.nodes.size();
-    for (const auto& node : netlist_.nodes) work += node.Width();
-    const size_t limit = std::min<size_t>(
-        4096,
-        std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
+    const size_t limit = IdleStepLimit();
     // In definite Run-Test/Idle, low TMS keeps TAP phase and IR data fixed.
     bool find_period = cycles > limit && (!run || run->InRunTestIdle());
     struct IdleCheckpoint {
@@ -3986,16 +4005,7 @@ class ScanScheduler::Impl {
       }
       const auto resets =
           run ? run->TakeResetEvents() : standalone->TakeResetEvents();
-      for (size_t id : resets) {
-        const auto& node = netlist_.nodes[id];
-        if (node.kind == "ScanRegister") {
-          fill[id] = initial_fill_.at(id);
-          const auto& bits = node.constants.at("ResetValue").data;
-          for (size_t i = 0; i < bits.size(); ++i) {
-            if (bits[i] != 'x') fill[id][i] = bits[i];
-          }
-        }
-      }
+      ApplyIdleResets(resets, fill);
       const auto events =
           run ? run->TakeControlEvents() : standalone->TakeControlEvents();
       for (const auto& [id, event] : events) {
@@ -4034,6 +4044,78 @@ class ScanScheduler::Impl {
     execution_ = std::move(run);
     fill_ = std::move(fill);
     if (vector) *vector = std::move(idle_vector);
+  }
+  void TimedIdle(uint64_t ns, const TapClockTimings& timing,
+                 const std::map<size_t, std::string>& preserved, bool physical,
+                 std::vector<TapVector>* vectors) {
+    CheckConcurrentTapIdle();
+    if (vectors && !stil_) throw std::logic_error("STIL recorder is missing");
+    if (!ns) return;
+    size_t remaining = IdleStepLimit();
+    for (const auto& [clock, profile] : timing) {
+      const auto period = profile[0];
+      if (ns % period)
+        throw std::runtime_error(
+            "elapsed wait requires whole cycles on every active TCK");
+      const auto pulses = ns / period;
+      if (pulses > remaining)
+        throw std::runtime_error(
+            "timed TCK idle replay resource limit exceeded");
+      remaining -= pulses;
+    }
+    struct Event {
+      std::set<size_t> rising, falling;
+    };
+    std::map<uint64_t, Event> events;
+    events.try_emplace(0);
+    for (const auto& [clock, profile] : timing) {
+      const auto [period, rise, fall, strobe] = profile;
+      for (uint64_t base = 0; base < ns; base += period) {
+        events[base + rise].rising.insert(clock);
+        events[base + fall].falling.insert(clock);
+      }
+    }
+    auto run = std::make_unique<TapExecution>(*execution_);
+    run->TakeResetEvents();
+    run->TakeControlEvents();
+    auto held = preserved;
+    const auto check = [&](const NetworkState& state) {
+      CheckPreserved(state, held, preserved);
+    };
+    run->Drive(TapCyclePins('0', {}));
+    check(run->State());
+    std::vector<TapVector> recorded;
+    if (vectors) recorded.reserve(events.size());
+    const auto started = std::chrono::steady_clock::now();
+    for (auto it = events.begin(); it != events.end(); ++it) {
+      if (std::chrono::steady_clock::now() - started > std::chrono::seconds(15))
+        throw std::runtime_error(
+            "timed TCK idle replay resource limit exceeded");
+      const auto& event = it->second;
+      if (!event.falling.empty()) {
+        run->FallingEdge(event.falling, check);
+        check(run->State());
+      }
+      if (!event.rising.empty()) {
+        run->RisingEdge(event.rising, check);
+        check(run->State());
+      }
+      if (vectors) {
+        const auto next = std::next(it);
+        const auto end = next == events.end() ? ns : next->first;
+        recorded.push_back(stil_->CaptureLevels(run->State(), end - it->first));
+      }
+    }
+    auto fill = fill_;
+    ApplyIdleResets(run->TakeResetEvents(), fill);
+    run->TakeControlEvents();
+    if (physical) {
+      for (size_t id : registers_) fill.at(id) = run->State().Value(id);
+    }
+    state_.Restore(run->State());
+    execution_ = std::move(run);
+    fill_ = std::move(fill);
+    if (vectors) *vectors = std::move(recorded);
   }
   void Assume(const std::string& target, const std::string& bits) {
     if (opaque_model_) ResolvePdlTarget(source_, target);
@@ -10977,6 +11059,12 @@ void ScanScheduler::Idle(uint64_t cycles,
                          bool physical, TapVector* vector) {
   impl_->InvalidateRawRoute();
   impl_->Idle(cycles, preserved, physical, vector);
+}
+void ScanScheduler::TimedIdle(uint64_t ns, const TapClockTimings& timing,
+                              const std::map<size_t, std::string>& preserved,
+                              bool physical, std::vector<TapVector>* vectors) {
+  impl_->InvalidateRawRoute();
+  impl_->TimedIdle(ns, timing, preserved, physical, vectors);
 }
 void ScanScheduler::Assume(const std::string& target, const std::string& bits) {
   impl_->InvalidateRawRoute();

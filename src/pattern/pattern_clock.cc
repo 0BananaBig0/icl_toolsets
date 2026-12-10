@@ -634,8 +634,8 @@ void SystemClocks::BuildSafety() {
   }
   safety_ready_ = true;
 }
-uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
-                           const char* mode) {
+static uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
+                                  const char* mode, bool exact) {
   static constexpr std::array<std::string_view, 7> kUnits = {
       "as", "fs", "ps", "ns", "us", "ms", "s"};
   const auto unit_at = duration.find_first_not_of("0123456789.e-");
@@ -649,18 +649,28 @@ uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
   if (dot != std::string::npos) digits.erase(dot, 1);
   const auto first = digits.find_first_not_of('0');
   if (first == std::string::npos) return 0;
+  const auto inexact = [] {
+    return std::runtime_error(
+        "elapsed wait requires whole cycles on every active TCK");
+  };
 
   size_t exponent = 0;
   if (exponent_at != std::string::npos) {
     const auto parsed = std::from_chars(duration.data() + exponent_at + 2,
                                         duration.data() + unit_at, exponent);
-    if (parsed.ec == std::errc::result_out_of_range) return 1;
+    if (parsed.ec == std::errc::result_out_of_range) {
+      if (exact) throw inexact();
+      return 1;
+    }
   }
   // Move the decimal point to nanoseconds without losing sub-nanosecond
   // precision at a cycle boundary.
   const __int128_t places = static_cast<__int128_t>(integer_digits) - first +
                             3 * (scale - 3) - exponent;
-  if (places <= 0) return 1;
+  if (places <= 0) {
+    if (exact) throw inexact();
+    return 1;
+  }
   const auto overflow = [mode] {
     return std::runtime_error(std::string(mode) +
                               " wait cycle count exceeds 64 bits");
@@ -676,8 +686,13 @@ uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
     whole = whole * 10 + digit;
   }
   const bool fractional = digits.find_last_not_of('0') - first >= count;
+  if (exact && (fractional || whole % period)) throw inexact();
   if (whole == limit && fractional) throw overflow();
   return static_cast<uint64_t>(whole / period) + (whole % period || fractional);
+}
+uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
+                           const char* mode) {
+  return ElapsedWaitCycles(duration, period, mode, false);
 }
 void SystemClocks::CheckElapsedSafety(
     const std::map<size_t, std::string>& preserved) {
@@ -759,14 +774,21 @@ void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
   CheckElapsedSafety(preserved);
   if (!netlist_.taps.empty()) scheduler->CheckStationaryTap(preserved);
 }
-uint64_t SystemClocks::WaitActiveTck(
-    const std::string& duration, uint64_t period, ScanScheduler& scheduler,
-    const std::map<size_t, std::string>& preserved, bool physical,
-    TapVector* vector) {
+std::optional<uint64_t> SystemClocks::WaitActiveTck(
+    const std::string& duration, const ActiveTckTiming& timing,
+    ScanScheduler& scheduler, const std::map<size_t, std::string>& preserved,
+    bool physical, std::vector<TapVector>* vectors) {
   scheduler.CheckActiveTckWait();
   CheckElapsedSafety(preserved);
-  const auto cycles = ElapsedWaitCycles(duration, period, "active TCK");
-  scheduler.Idle(cycles, preserved, physical, vector);
+  if (!timing.mixed.empty()) {
+    const auto ns = ElapsedWaitCycles(duration, 1, "active TCK", true);
+    scheduler.TimedIdle(ns, timing.mixed, preserved, physical, vectors);
+    return std::nullopt;
+  }
+  const auto cycles = ElapsedWaitCycles(duration, timing.period, "active TCK");
+  TapVector vector;
+  scheduler.Idle(cycles, preserved, physical, vectors ? &vector : nullptr);
+  if (vectors && cycles) vectors->push_back(std::move(vector));
   return cycles;
 }
 std::string SystemClocks::Check(const std::string& target,

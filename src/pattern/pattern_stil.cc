@@ -50,6 +50,21 @@ void AppendRepeatedVector(std::string* pattern, const std::string& row,
 }
 }  // namespace
 
+TapClockTimings ResolveTapTimings(
+    const Netlist& netlist, const TapStil::Timing& timing,
+    const std::map<std::string, TapStil::Timing>& overrides) {
+  TapClockTimings clocks;
+  for (const auto& [name, tap] : netlist.taps)
+    clocks.emplace(tap.pins.at("tap_scan_clock"), timing);
+  for (const auto& [name, profile] : overrides) {
+    const auto pin = netlist.node_ids.find(name);
+    if (pin == netlist.node_ids.end() || !clocks.count(pin->second))
+      throw std::runtime_error("unknown STIL TCK pin " + name);
+    clocks.at(pin->second) = profile;
+  }
+  return clocks;
+}
+
 TapStil::TapStil(const Netlist& netlist, const Timing& timing,
                  const std::map<std::string, Timing>& overrides)
     : netlist_(netlist) {
@@ -61,19 +76,13 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
     if (pin.scope != 0 || pin.Width() != 1 || pin.indexed)
       throw std::runtime_error("STIL requires scalar root TAP pins");
   };
-  std::set<size_t> clocks;
-  for (const auto& [name, tap] : netlist.taps) {
-    const auto clock = tap.pins.at("tap_scan_clock");
+  const auto clock_timing = ResolveTapTimings(netlist, timing, overrides);
+  for (const auto& [clock, profile] : clock_timing) {
     check_pin(clock);
-    clocks.insert(clock);
+    clocks_.push_back(clock);
   }
-  clocks_.assign(clocks.begin(), clocks.end());
-  for (const auto& [name, profile] : overrides) {
-    const auto pin = netlist.node_ids.find(name);
-    if (pin == netlist.node_ids.end() || !clocks.count(pin->second))
-      throw std::runtime_error("unknown STIL TCK pin " + name);
-  }
-  std::set<size_t> inputs = clocks, outputs, resets, modes, serial_inputs;
+  std::set<size_t> inputs(clocks_.begin(), clocks_.end());
+  std::set<size_t> outputs, resets, modes, serial_inputs;
   for (const auto& [name, tap] : netlist.taps) {
     const size_t domain = std::lower_bound(clocks_.begin(), clocks_.end(),
                                            tap.pins.at("tap_scan_clock")) -
@@ -131,18 +140,12 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
   timings_.push_back(timing);
   std::map<Timing, size_t> tables{{timing, 0}};
   text_ = "STIL 1.0;\nSignals {\n";
-  for (size_t clock : clocks_) {
+  for (const auto& [clock, profile] : clock_timing) {
     const auto& name = netlist.nodes[clock].name;
     clock_names_.push_back(Signal(name));
     text_ += "  " + clock_names_.back() + " In;\n";
-    const auto found = overrides.find(name);
-    if (found == overrides.end()) {
-      clock_tables_.push_back(0);
-      continue;
-    }
-    const auto [entry, inserted] =
-        tables.emplace(found->second, timings_.size());
-    if (inserted) timings_.push_back(found->second);
+    const auto [entry, inserted] = tables.emplace(profile, timings_.size());
+    if (inserted) timings_.push_back(profile);
     clock_tables_.push_back(entry->second);
   }
   const auto group = [&](const auto& pins, const char* direction) {
@@ -202,6 +205,15 @@ TapVector TapStil::Capture(const NetworkState& state,
                                netlist_.nodes[id].name);
     vector.drives += bits;
   }
+  return vector;
+}
+
+TapVector TapStil::CaptureLevels(const NetworkState& state,
+                                 uint64_t duration) const {
+  auto vector = Capture(state, {});
+  for (size_t i = 0; i < clocks_.size(); ++i)
+    vector.clocks[i] = state.Value(clocks_[i]).front();
+  vector.duration = duration;
   return vector;
 }
 
