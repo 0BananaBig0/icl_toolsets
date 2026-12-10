@@ -71,6 +71,24 @@ scanner state between documents; do not introduce concurrent parsing without
 changing that ownership model. The semantic index is not a hardware elaborator.
 ICL and PDL must keep separate language definitions.
 
+### DataMux width resolution
+
+The elaborator finalizes omitted DataMux widths after registering instance
+declarations and before connecting input bindings or consumers. A shared
+operand reader supplies declared widths, slice spans and sized literals.
+A whole reference to another omitted-width DataMux is a dependency. The
+width pass visits those dependencies iteratively and requires every fully
+sized row to agree. An explicit slice supplies its span immediately, and
+connection resolution still checks the indices. This allows an acyclic
+bit slice of the mux itself.
+
+The prepass charges fixed widths and a minimum of one bit per unresolved
+operand before retaining dependencies. The usual aggregate expansion and
+connectivity checks run on the resolved widths. Inferred vectors serialize
+with explicit ranges so archived models retain their dimensions.
+[Native elaboration tests](../../tests/src/pattern/pattern_netlist_test.cc) ·
+[Reference comparison](pattern/pattern-retargeting-references.md#ieee-datamux-with-omitted-width)
+
 ## Pattern-generation architecture
 
 The generator consumes the existing language frontends. It does not add a

@@ -93,9 +93,11 @@ and general cyclic callback scheduling remain open.
 [Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
 The current default-model audit for items 11 and 12 covers 1,350
-parser-accepted files and 1,793 effective modules. It verifies 1,084
+parser-accepted files and 1,793 effective modules. It verifies 1,085
 canonical round trips and records 11 unbound standard TAP serialization
-limits and 698 default elaboration failures. The nested fixture's wrapper
+limits and 697 default elaboration failures. The bare eight-bit IEEE
+DataMux now passes native elaboration and canonical replay. Tessent 2026.2
+requires its explicit range. The nested fixture's wrapper
 needs the enabled returns connected by `Top`, so its standalone default
 fails elaboration. Ten of the unbound cases are
 pattern-generation fixtures. The remaining case is the IEEE example that
