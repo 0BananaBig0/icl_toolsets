@@ -511,6 +511,32 @@ a mux selected by TAP A's instruction. The scheduler must reject the
 cross-controller reset and retain any prior PDL and STIL files.
 [Maintained board test](../../../tests/src/pattern/test_raw_board_tap.py)
 
+### Shared tester TMS comparison
+
+IEEE 1149.1-2001 §4.3.1 defines TMS sampling on the rising edge of each TAP's
+TCK. The Tessent Shell manual documents common TMS and TCK on a serial chain.
+The exact shared-TMS board with separate clocks and returns remains unverified
+in Tessent IJTAG. Use pin replay to compare that layout with the separate-mode
+board.
+[IEEE 1149.1, p. 11](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=19) · [Tessent Shell User's Manual, v2021.3, p. 511](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=511)
+
+Use the five-scan PDL and 100 ns/200 ns timing from the shared-TDI comparison.
+In `board_distinct/board.icl`, remove `TMSPort MSB;` and use `MSA` in the
+instance connection for TAP B's TMS and in interface `IFB`. Keep the original
+TDI wiring for one run and join the TDI pins for another. In the reference
+with separate mode pins, take TMS from `MSA` during CKA pulses and from `MSB`
+during CKB pulses. In the common-mode board, use `MSA` for both. Check both
+mode and data against the selected clock edge, then sample the cared return
+before the shift. Repeat with debug-flat ICL and the generated PDL.
+
+Both common-TMS layouts matched all 46 rising edges and all 17 cared TDO
+samples. The separate TAP model finished idle on both controllers with `0xA`
+still in TAP B. Source, flat and generated replay produced identical PDL and
+STIL for each wiring. With both pins shared, 2,560 scans produced 1,426,358
+STIL bytes in 4.40–5.13 s with 100,488–100,840 KiB peak RSS across the dynamic
+source and static flat runs.
+[Maintained board test](../../../tests/src/pattern/test_raw_board_tap.py)
+
 ### Serial TAP cascade STIL comparison
 
 Use `singleA/complete.icl`, `singleB/complete.icl` and
