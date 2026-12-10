@@ -8,6 +8,56 @@ command/reference manuals for behavior the standard does not explicitly resolve.
 Ask the user if a material ambiguity remains. External implementations supply
 algorithm and test ideas; they do not establish language semantics.
 
+## Source terminals and oscillator comparisons
+
+The [source-kind and oscillator results](pattern-generation.md#embedded-oscillator-relative-waits-2026-11-14)
+apply these IEEE 1687-2014 clauses.
+
+| Model feature | IEEE 1687-2014 |
+|---|---|
+| Embedded oscillator periods and waits | §§6.4.6.20(d,f,j), 7.9.15(b) |
+| Oscillator source replacement | §7.9.16 |
+| Clock and child TCK source kinds | §§6.3.12(e–f), 6.4.7(i) |
+| Reset and local TRST bindings | §§6.3.12(b), 6.4.6.13(a), 6.4.6.14, 6.4.7(m) |
+| Scan controls | §§6.3.12(g–i), 6.4.6.8–10, 6.4.7(j–l) |
+| TMS, TRST and vector ports | §§6.3.10.4, 6.3.12(j–k), 6.4.5, 6.4.6.16, 6.4.6.22, 6.4.7(n–o) |
+| Concatenated and direct scan sources | §§6.3.12(c–d), 6.4.6.2(b), 6.4.7(f), 6.4.8(c,u), 6.4.11 |
+| Address and enable sources | §§6.4.6.24(b), 6.4.6.25(c), 6.4.6.26(d), 6.4.7(g,s–u), 6.4.9(l) |
+| DataMux source and matching control use | §§6.3.12(d), 6.4.12 |
+
+Use `make pattern-netlist-check pattern-scheduler-check` to check native
+terminal kinds, including explicit lowered `ToTCKPort` sources.
+For a vendor loading comparison, run
+`tessent -shell -dofile run.tcl` with Tessent 2026.2 in each retained case
+directory containing `model.icl` and `run.tcl`. The scripts select
+`patterns -ijtag`, read the ICL, and select `Top`. Check the diagnostics
+against the parent directory's `comparison.json` and submitted input hashes.
+These are elaboration tests.
+
+| Loading case | Retained inputs under `build/` | Controls and diagnostics |
+|---|---|---|
+| Scan terminals | `scan-terminal-qualified-vendor-probe` | Compare ICL65 source rejections and ICL68 warnings on deliberately inaccessible registers. The earlier `scan-terminal-vendor-probe` hit ICL101 at interface setup. |
+| Address and enables | `address-port-source-{vendor,boundary-vendor,forwarding-vendor}-probe` | Use `all_data` and `all_scan` as domain controls. Enabled output forwarding can cause a separate ICL81 result. |
+| DataMux | `data-mux-{context-vendor,context-qualified-vendor,update-write-vendor}-probe` | Use all-ones forcing for active-high reset positives and distinct rows for three-input models. For UpdateEn use both `exact_existing_fixture` and `without_typed_update_sink`. |
+
+The clock probes use the same Tessent context, add `root` at 100 ns,
+enter analysis, and open the comparison sets with `-no_initial_ireset`.
+Run the archived `run.tcl` and compare the emitted waits against the
+native `ours.pdl` and `comparison.json`.
+
+- `build/oscillator-vendor-probe` exports both source and normalized
+  programs. `build/oscillator-override-vendor-probe` exports the source
+  program after replacing the oscillator with `root * 2`. Check the
+  two old oscillator waits and the new root wait.
+- `build/reset-source-vendor-probe` exports both programs with clock
+  waits. The probe qualifies TRST wiring through loading and analysis.
+- `build/inferred-control-vector-vendor-probe/rejected-remote` records
+  ICL123 and ICL124 for vector inputs. Run the `scalar-source` case in
+  the same directory tree for accepted scalar loading and the source
+  export of `iClock root` followed by `iRunLoop 1 -sck root`.
+
+[IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
 ## WarpTAP scan output endpoints
 
 IEEE 1687-2014 §6.4.6.2(b) requires a direct `ScanOutPort` source from a

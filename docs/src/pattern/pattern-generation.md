@@ -4217,9 +4217,9 @@ polarity and ICL129 reset-state failures. Corrected cases accept aliases/chains,
 To* outputs, TRST-to-reset and unused/partly unused mux outputs. Tessent2026.2
 rejects the existing UE-to-ToUpdate plus DataRegister WriteEn fixture with ICL65,
 although the inspected IEEE generic DataMux data-signal list does not explicitly
-impose that gating exclusion. Keep the standard-first mixed-fanout interpretation
-separate from vendor compatibility; the matching-use plan records the distinction.
-No PDL or operational equivalence ran in these probes.
+impose that gating exclusion. The native mixed-fanout behavior follows the
+standard-first interpretation. These probes cover loading.
+[Matching-control rules](#conditional-datamux-matching-control-use-2026-11-14)
 
 Confirmed full integration passes in build/data-mux-source-union-confirmed-full.log/
 .exit0,1061.125s wall:41 dynamic/static suites,51 directional/seven legacy goldens,

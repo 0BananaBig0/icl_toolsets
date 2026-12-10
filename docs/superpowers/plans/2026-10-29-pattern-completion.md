@@ -1361,7 +1361,7 @@ refresh is claimed. Oscillators and broader clock/time/event work remain open.
 
 ## Task53: Embedded oscillator relative waits
 
-Completed [the focused plan](2026-11-14-oscillator-relative-waits.md). Positive
+Completed [embedded oscillator relative waits](../../src/pattern/pattern-generation.md#embedded-oscillator-relative-waits-2026-11-14). Positive
 Period ToClockPorts are distinct hierarchical/bit-specific roots. Typed positive
 signed64 magnitude/unit metadata preserves all seven units/default ns and canonical
 flat replay. Descendants scale once; existing fanout/reservation checks remain.
@@ -1379,7 +1379,7 @@ and Rocky8 qualification remain open.
 
 ## Task54: Explicit oscillator source overrides
 
-Completed [the focused plan](2026-11-14-oscillator-source-overrides.md). Period
+Completed [explicit oscillator source overrides](../../src/pattern/pattern-generation.md#explicit-oscillator-source-overrides-2026-11-14). Period
 targets accept an explicit replacement source; old checked versions retain their
 intrinsic oscillator duration while current reservations follow current routing.
 Other vector bits remain independent; each omitted factor restores its ICL default.
@@ -1395,7 +1395,7 @@ strict coverage or platform refresh is claimed.
 
 ## Task55: Clock source terminal eligibility
 
-Completed [the focused plan](2026-11-14-clock-source-kinds.md). The shared cached
+Completed [clock source eligibility](../../src/pattern/pattern-generation.md#clock-source-terminal-eligibility-2026-11-14). The shared cached
 alias classifier validates concat_clock consumers against positive clock terminals,
 ordinary data and constants. Differential references become typed before origin
 restoration. Internal differential inputs preserve explicit named/constant/partial
@@ -1413,7 +1413,7 @@ new vendor certification and later platform qualification remain open.
 
 ## Task56: Child TCK input source kinds
 
-Completed [the focused plan](2026-11-14-tck-input-source-kinds.md). Child TCKPort
+Completed [child TCK source eligibility](../../src/pattern/pattern-generation.md#child-tck-input-source-kinds-2026-11-14). Child TCKPort
 bindings accept TCK-family/data/constants and aliases, while ordinary clock
 consumers still accept TCK and general clocks. Explicit ToTCKPort Source remains
 a documented lowered-model extension. Two client and one native gate fixtures
@@ -1431,7 +1431,7 @@ new vendor certification and later platform qualification remain open.
 
 ## Task57: Reset source terminal eligibility
 
-Completed [the focused plan](2026-11-14-reset-source-kinds.md). ResetPort bindings
+Completed [reset source eligibility](../../src/pattern/pattern-generation.md#reset-source-terminal-eligibility-2026-11-14). ResetPort bindings
 and ToResetPort Sources accept reset/data/constants, preserved TRST paths and
 inferred global resets. Contextual forcing/direction/polarity remain separate.
 The native TCK-derived reset snapshot case explicitly constructs a lowered event
@@ -1450,8 +1450,8 @@ Strict coverage, formal vendor certification and platform refresh remain open.
 
 ## Tasks58–59: Scan controls and TMS/TRST source eligibility
 
-Completed [scan-control source kinds](2026-11-14-scan-control-source-kinds.md) and
-[TMS/TRST source kinds](2026-11-14-tms-trst-source-kinds.md) as one reviewed final
+Completed [scan-control source kinds](../../src/pattern/pattern-generation.md#scan-controls-and-tmstrst-source-eligibility-2026-11-14) and
+[TMS/TRST source kinds](../../src/pattern/pattern-generation.md#scan-controls-and-tmstrst-source-eligibility-2026-11-14) as one reviewed final
 snapshot, retaining separate focused checkpoints. Shared kind checks preserve
 ordinary data/constants and matching families; TRST permits asynchronous virtual
 reset. Scalar/virtual inference broadcasts to grouped destinations, rejects
@@ -1471,8 +1471,8 @@ remain open.
 
 ## Tasks60–61: Concat scan sources and strict register scan inputs
 
-Completed [concat-scan source eligibility](2026-11-14-concat-scan-source-kinds.md)
-and [bare-scan/alias tap checks](2026-11-14-strict-scan-source-kinds.md) in one
+Completed [concat-scan source eligibility](../../src/pattern/pattern-generation.md#scan-source-eligibility-and-alias-hidden-register-taps-2026-11-14)
+and [bare-scan and alias tap checks](../../src/pattern/pattern-generation.md#scan-source-eligibility-and-alias-hidden-register-taps-2026-11-14) in one
 reviewed final snapshot, retaining separate RED/GREEN checkpoints. Ordinary data
 remains valid in concat contexts; bare ScanInSource has the narrower scan union.
 Both register bit classifications remain ordinary data. Alias-hidden middle taps
@@ -1491,7 +1491,7 @@ remain open.
 
 ## Task62: Addressed-port source kinds
 
-Completed [the focused plan](2026-11-14-address-port-source-kinds.md). Matching
+Completed [addressed-port source eligibility](../../src/pattern/pattern-generation.md#address-write-enable-and-read-enable-source-kinds-2026-11-14). Matching
 address/write/read families, data ports and either register bit class remain
 eligible; other data primitives/constants/cross-family controls are rejected.
 Binding holes have a distinct cached kind. Native explicit/inherited/primary
@@ -1510,7 +1510,7 @@ and platform refresh remain open.
 
 ## Task63: Reject impossible DataMux input kinds
 
-Completed [the union-validation plan](2026-11-14-data-mux-source-union.md).
+Completed [DataMux source validation](../../src/pattern/pattern-generation.md#datamux-impossible-source-kinds-2026-11-14).
 Ordinary data/constants and the five conditional control families remain possible;
 unrelated signal kinds are rejected. Matching predicates and structural/operational
 constraints remain separate. Reviewed clock fixtures retain engine guard coverage
@@ -1529,14 +1529,13 @@ metadata assumptions remain recorded. Naming/style and independent product/fixtu
 reviews pass. Strict coverage, formal vendor certification and platform refresh
 remain open.
 
-Task64 matching-use work is completed in its separate focused plan. Task65 bounds
-aggregate mux source/code expansion and dependency work; node-bit limits alone do
-not bound those arrays. Previously listed runtime/clock/TAP, lifecycle, coverage,
-vendor and platform requirements remain open.
+Task65 bounds aggregate mux source/code expansion and dependency work. Node-bit
+limits alone do not bound those arrays. Previously listed runtime/clock/TAP,
+lifecycle, coverage, vendor and platform requirements remain open.
 
 ## Task64: Conditional DataMux matching control use
 
-Completed [the matching-use plan](2026-11-14-data-mux-matching-control-use.md).
+Completed [DataMux matching control use](../../src/pattern/pattern-generation.md#conditional-datamux-matching-control-use-2026-11-14).
 Per-bit observation and family masks preserve unused bits and alias/mux chains,
 including semantic reset references. Nontransparent consumers do not grant use.
 Mixed fanout follows the documented standard-first interpretation; vendor loading
