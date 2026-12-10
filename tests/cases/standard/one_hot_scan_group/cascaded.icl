@@ -11,6 +11,6 @@ Module M2 {
 }
 Module M3 {
  ScanInPort SI; DataInPort En1;
- ScanRegister R1 { ScanInSource SI; }
+ ScanRegister R1[0:0] { ScanInSource SI; }
  ScanOutPort SO { Source R1[0]; Enable En1; }
 }
