@@ -328,6 +328,7 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
       "ShiftEnPort",  "UpdateEnPort",    "TCKPort",       "ResetPort",
       "ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort", "ToUpdateEnPort",
       "ToTCKPort",    "ToResetPort"};
+  std::set<size_t> unqualified_outputs;
   for (const auto& current : netlist.nodes) {
     if (current.scan_interface || current.kind == "PortGroup" ||
         current.kind == "ScanRegister") {
@@ -351,9 +352,14 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
       }
       continue;
     }
-    if (current.model == ModelKind::kPort && scan_ports.count(current.kind) &&
-        current.Width() == 1) {
-      continue;
+    if (current.model == ModelKind::kPort && current.Width() == 1) {
+      if (scan_ports.count(current.kind)) continue;
+      if (current.kind == "DataOutPort" && !current.reset &&
+          current.inputs.size() == 1 && current.inputs.count("Source") &&
+          current.inputs.at("Source").size() == 1) {
+        unqualified_outputs.insert(netlist.node_ids.at(current.name));
+        continue;
+      }
     }
     if (current.model == ModelKind::kAlias && !current.reset &&
         current.inputs.size() == 1 && current.inputs.count("Source") &&
@@ -602,6 +608,25 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
           gates.emplace(Key{end->node, end->index}, gates.size()).first;
       requirements.push_back({opaque->second, gate->second, !end->inverted});
     }
+  }
+  if (!unqualified_outputs.empty()) {
+    // Only a port on an opaque leaf's select path belongs to this model.
+    // An unrelated output may be read by the ordinary PIO scheduler.
+    std::set<Key> visited;
+    for (const auto& child : children) {
+      const auto select = child.pins.find("SelectPort");
+      if (select == child.pins.end()) continue;
+      BitReference bit{select->second, netlist.nodes[select->second].left};
+      while (bit.node < netlist.nodes.size() &&
+             visited.emplace(bit.node, bit.index).second) {
+        unqualified_outputs.erase(bit.node);
+        const auto next = source(bit);
+        if (!next) break;
+        bit = *next;
+      }
+      if (unqualified_outputs.empty()) break;
+    }
+    if (!unqualified_outputs.empty()) return {};
   }
   if (!gates.empty()) {
     struct Edge {
