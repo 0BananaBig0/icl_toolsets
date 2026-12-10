@@ -466,6 +466,13 @@ logs should identify the Tessent release and the command context and mode.
   resulting pin events to the controller RTL and the source and flat ICL
   models. Check state at both clock edges and change a cared comparison to
   confirm the replay detects it. [Timed RTL procedure](pattern/pattern-generation.md#timed-rtl-reference-for-independent-taps) · [STIL compiler and fixture](pattern/pattern-generation.md#stil-vectors-for-independent-tck-rates)
+- **Independent stationary waits.** After the scheduler verifies scan
+  ownership and TCK isolation, it checks one rising and one falling phase
+  on a trial copy. Both phases must retain modeled state and held values
+  apart from the clock levels. Run the independent TAP history and raw
+  board STIL tests to verify source, flat, and generated replay. The
+  changing-peer and coupled-clock cases check output preservation.
+  [Clock-low wait comparison](pattern/pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
   replay test. The Tessent patterns -ijtag setup check reads the ICL and

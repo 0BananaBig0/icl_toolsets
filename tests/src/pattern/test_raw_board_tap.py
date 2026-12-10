@@ -1272,6 +1272,30 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         self.assertRegex(stil.read_text(), r'Loop 3 \{\s+'
                          r'V \{ "CK" = 0; Drives = 100100; Returns = XX; \}')
 
+    def test_stil_elapsed_wait_holds_two_independent_clocks_low(self):
+        self.board('board_distinct')
+        stil = self.root / 'wait.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'CKB', '200', '50', '150', '40')
+        self.run_tool(self.source(''), 'reset.pdl', extra=timing)
+        reset = stil.read_text()
+        source = self.source('iRunLoop -time 250ns\n')
+        output = self.run_tool(source, extra=('--debug', *timing))
+        self.assertIn('iRunLoop -time 250ns\n', output)
+        stop = '  Stop;\n}\n'
+        wait = ('  Loop 3 {\n'
+                '    V { "CKA" = 0; "CKB" = 0; Drives = 100100; Returns = XX; }\n'
+                '  }\n')
+        self.assertEqual(stil.read_text(), reset.removesuffix(stop) + wait + stop)
+        flat = ['--icl', 'debug/Board.icl']
+        for program, inputs in ((source, flat), (self.root / 'result.pdl', self.inputs),
+                                (self.root / 'result.pdl', flat)):
+            self.assertEqual(self.run_tool(program, 'replay.pdl', inputs=inputs,
+                                           extra=timing), output)
+            self.assertEqual(stil.read_text(), reset.removesuffix(stop) + wait + stop)
+        self.assertEqual(self.run_tool(source, 'physical.pdl', extra=('--physical_pdl',)),
+                         output)
+
     def test_active_elapsed_wait_uses_its_clock_timeplate(self):
         self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
                        '--bsdl', 'AccessProbe', tap.FIXTURE / 'simple.bsdl']
@@ -1363,25 +1387,32 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
         self.assertEqual(stil.read_text(), waveform)
 
-    def test_two_tap_active_elapsed_wait_preserves_physical_readback(self):
+    def test_two_tap_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
-        source = self.source('''iScan -ir IFA 4 -si 15 -so 1; iApply
+        scans = '''iScan -ir IFA 4 -si 15 -so 1; iApply
 iScan IFA 1 -si 1 -so 0; iApply
 iScan -ir IFB 4 -si 15 -so 0; iApply
-iRunLoop -time 250ns
+'''
+        observations = '''iRunLoop -time 250ns
 iNote [iGetReadData IFA -bin]
 iNote [iGetReadData IFB -bin]
 iNote [iGetMiscompares IFB -bin]
 iNote [iGetStatus]
-''')
+'''
         physical = ('--physical_pdl', '--model_readback')
-        output = self.run_tool(source, extra=('--debug', *physical, '--active_tck_period', '100'))
-        self.assertIn('iRunLoop 3 -tck\n', output)
-        self.assertTrue(output.endswith('iNote 0b0\niNote 0b0001\niNote 0b0001\niNote 1\n'))
         generated = self.root / 'result.pdl'
-        for model in (self.inputs, ['--icl', 'debug/Board.icl']):
-            self.assertEqual(output, self.run_tool(generated, 'physical-again.pdl', inputs=model,
-                                                   extra=physical))
+        for flags, wait in (((), 'iRunLoop -time 250ns\n'),
+                            (('--active_tck_period', '100'), 'iRunLoop 3 -tck\n')):
+            with self.subTest(flags=flags):
+                # Retire the scan update shadow before the invariant wait.
+                setup = '' if flags else 'iRunLoop 1 -tck\n'
+                source = self.source(scans + setup + observations)
+                output = self.run_tool(source, extra=('--debug', *physical, *flags))
+                self.assertIn(wait, output)
+                self.assertTrue(output.endswith('iNote 0b0\niNote 0b0001\niNote 0b0001\niNote 1\n'))
+                for model in (self.inputs, ['--icl', 'debug/Board.icl']):
+                    self.assertEqual(output, self.run_tool(generated, 'physical-again.pdl',
+                                                           inputs=model, extra=physical))
 
     def test_three_independent_tcks_share_the_elapsed_wait(self):
         self.board('board_cascade')
@@ -1520,8 +1551,8 @@ iNote [iGetStatus]
         self.assertIn('distinct root TCKs',
                       self.run_tool(program, extra=options, ok=False))
         self.board('board_distinct')
-        program = self.source('iRunLoop -time 250ns\n')
-        self.assertIn('absolute-time wait requires initialized TAPs',
+        program.write_text('iPDLLevel 1\niProcsForModule Board\niRunLoop -time 250ns\n')
+        self.assertIn('initialized TAPs',
                       self.run_tool(program, extra=options, ok=False))
         self.assertEqual(pdl.read_text(), 'previous PDL')
         self.assertEqual(stil.read_text(), 'previous STIL')

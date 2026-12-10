@@ -11994,19 +11994,22 @@ iRunLoop 3 -tck
 iRunLoop -time 250ns
 ```
 
-Use `iRunLoop -time` for elapsed time with TCK held low. All bound TAPs
-must share one TCK, have reached Run-Test/Idle, and pass the model's
-clock-invariance check. The exporter rounds up to a whole number of cycles
-of the default tester period from `--stil_timing`. With a 100 ns tester
-period, the 250 ns wait takes three cycles, even if a TCK override sets a
-different scan period. The PDL retains the original time literal. Zero
-duration adds no vectors. Both forms accept at most 2⁶⁴−1 tester cycles.
+Use `iRunLoop -time` for elapsed time with TCK held low. Each bound TAP
+must be in Run-Test/Idle and pass the model's clock-invariance check.
+The TAPs can share one TCK or use independent root clocks. With independent
+clocks, each TAP owns its scan storage and has an isolated clock domain.
+All root TCKs start low and TRST stays inactive. The exporter rounds up to
+whole cycles of the default tester period from `--stil_timing`. With a
+100 ns tester period, a 250 ns wait takes three cycles even if a TCK
+override sets a different scan period. The PDL retains the time literal.
+Zero duration adds no vectors. Both forms accept at most 2⁶⁴−1 tester
+cycles.
 
-With `--physical_pdl` alone, a stationary TAP wait keeps the duration in
-the PDL for the executor. The generator verifies the same initialized,
-shared-clock model. When `--model_readback` is enabled, prior actual register
-and scan observations and their comparison counts remain available across
-the wait.
+With `--physical_pdl` alone, the generator verifies the same idle and
+invariance conditions and keeps the duration in the PDL for the
+executor. With `--model_readback`, the previous actual register and scan
+observations and their comparison counts remain available across the wait.
+[Clock-low wait comparison](pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
 
 #### Pulse TCK during an elapsed wait
 

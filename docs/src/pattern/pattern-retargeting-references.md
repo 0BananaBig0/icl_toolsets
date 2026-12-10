@@ -1373,6 +1373,60 @@ wait. A 16-TAP wait with one offset clock produced the same
 The native runs took 0.04–0.05 s and used 51,824–55,796 KiB peak RSS.
 [Tessent per-pin timing syntax](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=550)
 
+### Clock-low elapsed waits on independent TCKs
+
+Use the two devices in `singleA/complete.icl` and `singleB/complete.icl`
+with `board_distinct/board.icl` from the
+[hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Tessent Shell 2026.2 exports both clocks held low when they are
+configured with `add_clocks 0 CKA CKB` and the tester period is 100 ns.
+Its reference manual describes rounding a clock-off wait up to a whole
+tester cycle. [Tessent Shell Reference Manual, v2021.3](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_ref.pdf#page=1285)
+
+```tcl
+set_context patterns -ijtag
+read_icl {singleA/complete.icl singleB/complete.icl board_distinct/board.icl} -force
+set_current_design Board
+add_clocks 0 CKA CKB
+set_ijtag_retargeting_options -tck_period 100ns
+set_system_mode analysis
+foreach case {reset elapsed} {
+  open_pattern_set $case -no_initial_ireset -tck_ratio 1
+  iPDLLevel 1
+  iReset
+  if {$case eq "elapsed"} { iRunLoop -time 250ns }
+  close_pattern_set
+  write_patterns $case.pdl -pdl -pattern_sets $case
+  write_patterns $case.stil -stil -pattern_sets $case
+}
+```
+
+Compare the wait after the reset-only vectors. Tessent's `Loop 3`
+holds CKA and CKB low and TRST inactive throughout three 100 ns cycles.
+Native exports those same values in the wait and masks TDO. Use the
+source `iPDLLevel 1; iProcsForModule Board; iReset; iRunLoop -time 250ns`
+or prepend `iPDLLevel 1` to Tessent's PDL export and append `iCall elapsed`.
+Supply `--top_module Board --bsdl ProbeA ProbeA.bsdl --bsdl ProbeB ProbeB.bsdl`,
+`--stil wait.stil --stil_timing 100 25 75 20`, and `--debug`. With
+`--stil_clock_timing CKB 200 50 150 40`, the native wait still uses the
+100 ns tester period and drives both clocks low. Both builds match PDL
+and STIL bytes across authored and vendor inputs and source and flat
+models for each native timing configuration. The Tessent default-timeplate
+experiment with `add_clocks 0 CKA -freq_multiplier 2`, `add_clocks 0 CKB`,
+and `-tck_period 200ns` fails to export STIL with P24.
+
+The independent-clock regression retains both actual register histories
+(`9` and `85`) and their six miscompares across the wait. The physical
+replay also retains the two raw histories and their miscompare mask
+after a counted idle cycle retires the scan update shadow. A state-changing
+second TAP or a coupled clock domain prevents publication.
+
+A 16-TAP board with one 200 ns scan timeplate and a 100 ns default tester
+period holds each clock low for 1,000,000,003 tester cycles. Source and flat
+ICL produced the same 5,340-byte STIL in 0.04–0.05 s and 52,040–54,504 KiB peak RSS
+on x86-64 Linux with GCC 16.2.1 `-O2`.
+[Modeled history regression](../../../tests/src/pattern/test_independent_tap_phases.py) · [STIL regression](../../../tests/src/pattern/test_raw_board_tap.py)
+
 ### Unequal-period elapsed wait
 
 In the reference schedule for an aligned 200 ns wait, the 100 ns TCK rises
