@@ -1212,11 +1212,84 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                 self.assertEqual(pdl.read_text(), 'previous PDL')
                 self.assertEqual(stil.read_text(), 'previous STIL')
         self.board('board_shared')
-        self.assertIn('one bound TAP route', self.run_tool(
+        self.assertIn('distinct root TCKs', self.run_tool(
             self.source('iRunLoop -time 250ns\n'), ok=False,
             extra=(*timing, '--active_tck_period', '100')))
         self.assertEqual(pdl.read_text(), 'previous PDL')
         self.assertEqual(stil.read_text(), 'previous STIL')
+
+    def test_two_tap_active_elapsed_wait_replays_with_two_tck_pulses(self):
+        self.board('board_distinct')
+        source = self.source('iRunLoop -time 250ns\n')
+        stil = self.root / 'wait.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        active = ('--active_tck_period', '100')
+        reset_only = self.root / 'reset-only.pdl'
+        reset_only.write_text(source.read_text().replace('iRunLoop -time 250ns\n', ''))
+        self.run_tool(reset_only, 'reset-only-out.pdl', extra=timing)
+        reset_stil = stil.read_text()
+        output = self.run_tool(source, extra=('--debug', *timing, *active))
+        waveform = stil.read_text()
+        self.assertIn('iRunLoop 3 -tck\n', output)
+        stop = '  Stop;\n}\n'
+        self.assertTrue(reset_stil.endswith(stop))
+        self.assertEqual(waveform, reset_stil.removesuffix(stop) +
+                         '  Loop 3 {\n'
+                         '    V { "CKA" = P; "CKB" = P; Drives = 100100; Returns = XX; }\n'
+                         '  }\n' + stop)
+        for program, model, options in (
+                (source, ['--icl', 'debug/Board.icl'], (*timing, *active)),
+                (self.root / 'result.pdl', self.inputs, timing),
+                (self.root / 'result.pdl', ['--icl', 'debug/Board.icl'], timing)):
+            self.assertEqual(output, self.run_tool(program, 'again.pdl', inputs=model, extra=options))
+            self.assertEqual(stil.read_text(), waveform)
+        for period, rise, fall, strobe in (('200', '25', '75', '20'), ('100', '30', '80', '20')):
+            with self.subTest(period=period, rise=rise, fall=fall):
+                differing = ('--stil_clock_timing', 'CKB', period, rise, fall, strobe)
+                self.assertIn('matching STIL timeplates',
+                              self.run_tool(source, extra=(*timing, *active, *differing), ok=False))
+                self.assertEqual((self.root / 'result.pdl').read_text(), output)
+                self.assertEqual(stil.read_text(), waveform)
+
+    def test_two_tap_active_elapsed_wait_preserves_physical_readback(self):
+        self.board('board_distinct')
+        source = self.source('''iScan -ir IFA 4 -si 15 -so 1; iApply
+iScan IFA 1 -si 1 -so 0; iApply
+iScan -ir IFB 4 -si 15 -so 0; iApply
+iRunLoop -time 250ns
+iNote [iGetReadData IFA -bin]
+iNote [iGetReadData IFB -bin]
+iNote [iGetMiscompares IFB -bin]
+iNote [iGetStatus]
+''')
+        physical = ('--physical_pdl', '--model_readback')
+        output = self.run_tool(source, extra=('--debug', *physical, '--active_tck_period', '100'))
+        self.assertIn('iRunLoop 3 -tck\n', output)
+        self.assertTrue(output.endswith('iNote 0b0\niNote 0b0001\niNote 0b0001\niNote 1\n'))
+        generated = self.root / 'result.pdl'
+        for model in (self.inputs, ['--icl', 'debug/Board.icl']):
+            self.assertEqual(output, self.run_tool(generated, 'physical-again.pdl', inputs=model,
+                                                   extra=physical))
+
+    def test_two_tap_active_elapsed_wait_carries_through_pattern_sets(self):
+        self.board('board_distinct')
+        header, first, second = (self.root / name for name in ('header.pdl', 'first.pdl', 'second.pdl'))
+        header.write_text('iPDLLevel 1\niProcsForModule Board\n')
+        first.write_text('iRunLoop -time 250ns\n')
+        second.write_text('iRunLoop -time 150ns\n')
+        stil = self.root / 'wait.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        options = ('--pattern_set', 'first', '--network_end_state', 'initial', '--pdl', first,
+                   '--pattern_set', 'carry', '--no_initial_ireset', '--pdl', second,
+                   '--active_tck_period', '100')
+        output = self.run_tool(header, extra=(*options, *timing, '--debug'))
+        waveform = stil.read_text()
+        self.assertEqual(re.findall(r'^iRunLoop (\d+) -tck$', output, re.M), ['3', '2'])
+        self.assertRegex(waveform, r'Loop 3 \{\s+V \{ "CKA" = P; "CKB" = P;')
+        self.assertRegex(waveform, r'Loop 2 \{\s+V \{ "CKA" = P; "CKB" = P;')
+        self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                               inputs=['--icl', 'debug/Board.icl'], extra=timing))
+        self.assertEqual(stil.read_text(), waveform)
 
     def test_stil_large_wait_uses_portable_loop_counts(self):
         self.inputs = ['--icl', FIXTURE.parent / 'resources/slices.icl',
@@ -1269,10 +1342,11 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                 self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(pdl.read_text(), 'previous PDL')
                 self.assertEqual(stil.read_text(), 'previous STIL')
-        self.board('board_distinct')
+        self.board('board_shared')
         program = self.source('iRunLoop 3 -tck\n')
-        self.assertIn('STIL TCK waits require one bound TAP route',
+        self.assertIn('distinct root TCKs',
                       self.run_tool(program, extra=options, ok=False))
+        self.board('board_distinct')
         program = self.source('iRunLoop -time 250ns\n')
         self.assertIn('absolute-time wait requires initialized TAPs',
                       self.run_tool(program, extra=options, ok=False))

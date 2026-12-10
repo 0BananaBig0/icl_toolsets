@@ -56,6 +56,57 @@ class MultipleTaps(unittest.TestCase):
     setUp = helpers.TapPdlReplay.setUp
     run_tool = helpers.TapPdlReplay.run_tool
 
+    def test_active_elapsed_wait_updates_two_independent_taps(self):
+        source, bsdl = network((4, 4), (4, 4), separate_clocks=True)
+        source = source.replace('Module MultiTapTop {',
+                                'Module MultiTapTop { DataOutPort q0[3:0] { Source c0.q; } '
+                                'DataOutPort q1[3:0] { Source c1.q; }')
+        source = source.replace('ScanInSource si; ResetValue 0;',
+                                "ScanInSource si; CaptureSource value[2:0], value[3]; ResetValue 4'b1000;")
+        for lane in range(2):
+            source = source.replace(f'InputPort reset = TRST{lane};',
+                                    f"InputPort reset = TRST{lane}; InputPort select = 1'b1; "
+                                    "InputPort capture = 1'b1; InputPort update = 1'b1; InputPort shift = 1'b0;")
+        model, bindings, program = (self.root / name for name in ('rotate.icl', 'board.bsdl', 'wait.pdl'))
+        model.write_text(source)
+        bindings.write_text(bsdl)
+        self.inputs = ['--icl', model, '--bsdl', 'Probe0', bindings, '--bsdl', 'Probe1', bindings]
+        read = 'iRead q0 0\niRead q1 0\niApply\n'
+        notes = 'iNote [iGetReadData q0 -dec]\niNote [iGetReadData q1 -dec]\niNote [iGetStatus]\n'
+        prefix = 'iPDLLevel 1\niReset\niState c0.value 8\niState c1.value 2\n' + read + notes
+        suffix = notes + read + notes
+        modeled = ('--model_readback',)
+        program.write_text(prefix + 'iRunLoop 3 -tck\n' + suffix)
+        counted = self.run_tool(program, 'counted.pdl', extra=modeled)
+        self.assertEqual(re.findall(r'^iNote (\d+)$', counted, re.M), list('822822414'))
+        program.write_text(prefix + 'iRunLoop -time 250ns\n' + suffix)
+        active = (*modeled, '--active_tck_period', '100')
+        self.assertEqual(counted, self.run_tool(program, extra=('--debug', *active)))
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        self.assertEqual(counted, self.run_tool(program, 'flat.pdl', inputs=flat, extra=active))
+        self.assertEqual(counted, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                               inputs=flat, extra=modeled))
+
+        program.write_text('iPDLLevel 1\niReset\niState c0.value 8\niTake c1.value\n'
+                           'iState c1.value 2\niRunLoop -time 400ns\niRelease c1.value\n')
+        self.assertIn('reserved resource c1.value', self.run_tool(program, extra=active, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), counted)
+        program.write_text('iPDLLevel 1\niRunLoop -time 250ns\n')
+        self.assertIn('initialized TAPs', self.run_tool(program, extra=active, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), counted)
+
+        program.write_text(prefix + 'iRunLoop -time 250ns\n' + suffix)
+        model.write_text(source.replace('Module MultiTapTop {', 'Module MultiTapTop { TCKPort spare;'))
+        self.assertIn('distinct root TCKs', self.run_tool(program, extra=active, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), counted)
+        crossed = source.replace('ScanInPort si;', 'DataInPort peer[3:0]; ScanInPort si;')
+        crossed = crossed.replace('CaptureSource value[2:0], value[3];', 'CaptureSource peer;')
+        crossed = crossed.replace('InputPort reset = TRST0;', 'InputPort reset = TRST0; InputPort peer = 0;')
+        crossed = crossed.replace('InputPort reset = TRST1;', 'InputPort reset = TRST1; InputPort peer = c0.q;')
+        model.write_text(crossed)
+        self.assertIn('isolated TCK domains', self.run_tool(program, extra=active, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), counted)
+
     def test_inserted_controller_ir_and_bypass_without_bsdl(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         for chip, controller, fsm in (('chip', 'fb33604de4d0ce75', 'bf20eb113a8d5606'),

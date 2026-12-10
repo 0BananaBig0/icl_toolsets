@@ -20,6 +20,7 @@ class TapExecution {
   const NetworkState& State() const { return state_; }
   bool SameState(const TapExecution& other) const;
   bool InRunTestIdle() const;
+  void CheckClockIsolation(const std::string& operation) const;
   std::set<size_t> TakeResetEvents() { return state_.TakeResetEvents(); }
   NetworkState::ControlEvents TakeControlEvents() {
     return state_.TakeControlEvents();

@@ -11865,11 +11865,12 @@ clocked sequence with wired TRST held inactive. Instrument reset follows the
 reset sources declared in ICL. The exporter supports scan storage and scalar
 root TAP pins. Include an initial reset to establish the board state.
 
-On a design with one bound TAP, insert `iRunLoop 3 -tck` after reset or a
-completed apply to clock the TAP in Run-Test/Idle. The STIL uses the TAP's
-selected TCK timeplate and emits one pulse per requested cycle. At 100 ns,
-three cycles take 300 ns. The PDL retains the count, and a zero count adds
-no vectors. Apply pending register and raw-scan operations before the wait.
+Insert `iRunLoop 3 -tck` after reset or a completed apply to clock a bound
+TAP in Run-Test/Idle. You can also pulse two qualified independent TAPs
+together under one STIL timeplate. STIL emits one pulse per root TCK in
+each requested cycle. At 100 ns, three cycles take 300 ns. The PDL retains
+the count, and a zero count adds no vectors. Apply pending register and
+raw-scan operations before the wait.
 
 ```tcl
 iReset
@@ -11894,24 +11895,28 @@ the wait.
 #### Pulse TCK during an elapsed wait
 
 Pass `--active_tck_period NS` to replay the TCK edges of an elapsed wait.
-The period must be a positive whole number of nanoseconds. Use one bound
-TAP with one root TCK. Run `iReset` and finish any pending apply before
-the wait so the TAP is in Run-Test/Idle. The generator checks clock
-connections and reservations as the TAP advances.
+Supply a positive whole number of nanoseconds. Use one bound TAP with a
+root TCK or two independent bound TAPs with separate scalar root TCKs.
+For a pair, each TAP owns its scan storage, and its register inputs,
+controls and resets belong to its clock domain. The TCKs start low with
+TRST inactive. Run `iReset` and finish any pending apply before the wait so
+each controller is in Run-Test/Idle. The generator checks reservations
+as the TAPs advance.
 
 For example, `iRunLoop -time 250ns` with `--active_tck_period 100`
-pulses TCK three times. The retargeted PDL records `iRunLoop 3 -tck`, so
-the pulse count survives replay with ordinary counted-wait support. Use
-the same TCK period on the equipment that runs the counted PDL to preserve
-the elapsed time. A zero duration produces zero pulses.
+pulses each TCK three times. For two TAPs both clocks rise and fall together.
+The retargeted PDL records `iRunLoop 3 -tck`, so the count survives ordinary
+counted replay. Use the same period and concurrent clock group on the
+equipment that runs the counted PDL. A zero duration produces zero pulses.
 
 This option works with logical retargeting, `--physical_pdl`, and
 `--model_readback`. The wait can change modeled registers while the
 previous read and comparison status remain available. Read and apply
 again to observe the new state. With `--stil`, the active period must
-match the selected root TCK timeplate, including a per-pin override.
+match the effective root TCK timeplate, including per-pin overrides. Both
+clocks in a pair must use the same period, rise, fall and strobe offsets.
 The waveform holds TMS and TDI low during the counted wait and masks TDO.
-[Tessent comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
+[Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Two-TAP comparison](pattern-retargeting-references.md#elapsed-waits-on-two-independent-tcks)
 
 System-clock waits, callbacks, modeled readback and local-reset PDL
 generation require other output modes or remain unsupported.

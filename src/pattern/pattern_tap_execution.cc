@@ -3,6 +3,7 @@
 #include "pattern/pattern_tap_execution.h"
 
 #include <algorithm>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -129,6 +130,71 @@ bool TapExecution::SameState(const TapExecution& other) const {
     if (latch.held != other.tdo_latches_.at(id).held) return false;
   }
   return true;
+}
+
+void TapExecution::CheckClockIsolation(const std::string& operation) const {
+  std::set<size_t> clocks, stable_resets;
+  for (const auto& [name, tap] : netlist_.taps) {
+    clocks.insert(tap.pins.at("tap_scan_clock"));
+    const auto reset = tap.pins.find("tap_scan_reset");
+    if (reset == tap.pins.end()) continue;
+    const auto& port = netlist_.nodes[reset->second];
+    if (port.scope != 0 || port.inputs.count("Source"))
+      throw std::runtime_error(operation + " requires root TRST inputs");
+    stable_resets.insert(reset->second);
+  }
+  // Clock domains may share literals and stable asynchronous reset inputs.
+  std::vector<size_t> parent(netlist_.nodes.size());
+  std::iota(parent.begin(), parent.end(), size_t{0});
+  const auto root = [&](size_t id) {
+    while (parent[id] != id) {
+      parent[id] = parent[parent[id]];
+      id = parent[id];
+    }
+    return id;
+  };
+  const auto join = [&](size_t a, size_t b) {
+    if (b < parent.size() && !stable_resets.count(a) && !stable_resets.count(b))
+      parent[root(a)] = root(b);
+  };
+  for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
+    const auto& node = netlist_.nodes[id];
+    const auto sources = [&](const auto& bits) {
+      for (const auto& bit : bits) join(id, bit.node);
+    };
+    for (const auto& [name, bits] : node.inputs) sources(bits);
+    for (const auto& choice : node.choices) sources(choice.source);
+    for (const auto& source : node.one_hot_sources) sources(source.bits);
+    for (const auto& instruction : node.logic) sources(instruction.signals);
+    if (node.reset) join(id, node.reset->node);
+  }
+  for (const auto& [name, tap] : netlist_.taps) {
+    const size_t ir = tap.instruction_register;
+    for (const auto* ports : {&tap.pins, &tap.controls,
+                              &tap.instruction_selects, &tap.scan_returns})
+      for (const auto& [role, pin] : *ports) join(ir, pin);
+    for (size_t id : {tap.scan_input, tap.scan_output, tap.ir_select})
+      join(ir, id);
+    for (const auto& pin :
+         {tap.state_output, tap.test_logic_reset, tap.tdo_enable})
+      if (pin) join(ir, *pin);
+  }
+  for (const auto& [ir, registers] : owned_registers_) {
+    for (size_t id : registers) join(ir, id);
+  }
+  for (const auto& [id, interfaces] : register_ports_) {
+    for (const auto& interface : interfaces)
+      for (const auto& [kind, ports] : interface)
+        for (const auto& [pin, bit] : ports) join(id, pin);
+  }
+  std::map<size_t, size_t> domains;
+  for (size_t id : clocks) {
+    const auto [other, inserted] = domains.emplace(root(id), id);
+    if (!inserted)
+      throw std::runtime_error(operation + " requires isolated TCK domains: " +
+                               netlist_.nodes[other->second].name + " and " +
+                               netlist_.nodes[id].name);
+  }
 }
 
 void TapExecution::CheckCascadeIsolation() const {
