@@ -65,6 +65,12 @@ Tessent 2026.2 accepts the six root scans with the corresponding physical
 load and return bits. Native child replay preserves local capture polarity.
 [Inverted return comparison](pattern-retargeting-references.md#inverted-one-hot-return)
 
+Nested scalar one-hot routes now accept direct subgroup contributions and
+subgroups behind forwarded scan ports. Tessent 2026.2 agrees on six root
+scans for each form, including the reset route with an inactive zero-hot
+subgroup. Native child replay preserves both local read histories after
+switching the selected branch. [Nested return comparison](pattern-retargeting-references.md#nested-one-hot-returns)
+
 Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
 that share one tester TDI. STIL also supports a common TMS with separate
 clocks, including when TDI is shared. Unique scan storage and direct reset
@@ -86,10 +92,12 @@ modeled endpoint reads. This advances item 4. Dynamic mux selection
 and general cyclic callback scheduling remain open.
 [Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
-The current default-model audit for items 11 and 12 covers 1,349
-parser-accepted files and 1,789 effective modules. It verifies 1,081
+The current default-model audit for items 11 and 12 covers 1,350
+parser-accepted files and 1,793 effective modules. It verifies 1,084
 canonical round trips and records 11 unbound standard TAP serialization
-limits and 697 default elaboration failures. Ten of the unbound cases are
+limits and 698 default elaboration failures. The nested fixture's wrapper
+needs the enabled returns connected by `Top`, so its standalone default
+fails elaboration. Ten of the unbound cases are
 pattern-generation fixtures. The remaining case is the IEEE example that
 names the missing `chip2542` BSDL. Use the [developer audit procedure](../development.md#audit-the-default-model-corpus)
 and the [configured TAP replay results](#configured-standard-tap-corpus-replay)

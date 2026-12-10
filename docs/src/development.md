@@ -238,6 +238,13 @@ point-in-time raw history checks then run on the same concrete state.
 walk accumulates that inversion, and `RawSegmentFor` translates the child
 payload and comparison into the physical root coordinates. The stored child
 history applies the same projection to recover the local return polarity.
+For nested groups, `RawTemplate` resolves each contributor through scan
+ports and aliases to a subgroup or an enabled output. It stops at an
+explicit Enable. `RawRoute` memoizes activity per subgroup in the current
+snapshot and distinguishes a zero-hot subgroup from an unresolved group
+on the traversal stack. Only groups on the selected serial path enter
+the metadata used by `RawSegmentFor`. This keeps inactive subgroup choices
+out of child replay and history.
 [Root raw regressions](../../tests/src/pattern/test_modeled_root_scan.py)
 
 Independent TAPs with a shared root TDI use the same targeted raw replay.
