@@ -490,11 +490,14 @@ logs should identify the Tessent release and the command context and mode.
 - **Capture-coupled waits.** For timestamped waits, check that the root
   clock domains separate after removing scan-register `CaptureSource`
   edges from the dependency graph. Restore those edges to identify groups
-  of coupled clocks. Check the planned timestamps for coincident edges
-  within each group before executing the trial. Timestamped replay retains
-  the existing ownership and reservation checks. Counted waits in physical
-  PDL or STIL modes, clock-low waits, and retimed concurrent STIL scans
-  retain strict clock isolation checks.
+  of coupled clocks. For coincident edges within a group, replay each
+  ordering from the state before that timestamp and compare with grouped
+  replay. Include reset and control events from that timestamp in the
+  comparison and check reservations after each transition. The wait
+  budget counts pulses and extra trial edge evaluations. Check the cost
+  before enumerating the orders. Counted waits in physical PDL or STIL
+  modes, clock-low waits, and retimed concurrent STIL scans retain strict
+  clock isolation checks.
   [Edge-order checks and vendor comparison](pattern/pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone

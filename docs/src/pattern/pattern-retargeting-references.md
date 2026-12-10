@@ -1427,6 +1427,46 @@ ICL produced the same 5,340-byte STIL in 0.04–0.05 s and 52,040–54,504 KiB p
 on x86-64 Linux with GCC 16.2.1 `-O2`.
 [Modeled history regression](../../../tests/src/pattern/test_independent_tap_phases.py) · [STIL regression](../../../tests/src/pattern/test_raw_board_tap.py)
 
+### Relative system-clock wait comparison
+
+Save this model as `model.icl` in an isolated comparison directory.
+
+```icl
+Module Divider {
+  ClockPort in;
+  ToClockPort out { Source in; FreqMultiplier 3; FreqDivider 10; }
+}
+Module Top {
+  ClockPort root;
+  Instance child Of Divider { InputPort in = root; }
+}
+```
+
+Save the clock check and waits as `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iClock child.out
+iRunLoop 2 -sck child.out
+iRunLoop 3 -sck child.out
+```
+
+Generate the native output and run Tessent with the probe script beside
+the inputs.
+
+```sh
+icl-pattern-generation --icl model.icl --top_module Top --pdl source.pdl --output ours.pdl
+tessent -shell -dofile probe_system_clocks.tcl
+```
+
+The script sets the root period to 100 ns and exports the authored and normalized pattern
+sets as `source-result.pdl` and `normalized-result.pdl` in `patterns -ijtag`
+analysis. Compare the ordered `iClock` and `iRunLoop` operations in both
+exports and the native output. The Tessent 2026.2 comparison
+agreed on `iClock root` followed by waits of seven and ten root cycles.
+[Probe script](../../../tests/src/pattern/probe_system_clocks.tcl) · [Relative wait behavior](pattern-generation.md#relative-system-clock-waits-2026-11-14)
+
 ### Clock-only elapsed wait
 
 Run `iRunLoop -time 1.25us` in a Tessent `patterns -ijtag` analysis
@@ -1543,7 +1583,10 @@ pattern set in `patterns -ijtag` analysis. Run `iReset` and
 `iRunLoop -time 200ns`. The PDL retains the command and STIL exports
 `Loop 2`. Repeat with the tested 2:1 clock declaration and 200 ns
 period. The default timeplate reports P24 at STIL export. The custom
-unequal timeplate reports W39 at `read_procfile`.
+unequal timeplate reports W39 at `read_procfile`. The same report occurs
+if the custom `CKB` pulse starts at 25 ns and lasts 125 ns, or starts at
+75 ns and lasts 75 ns. These align the receiver's rising edge with the
+producer's first rising or falling edge respectively.
 
 Run the native stateful and STIL regressions from the repository root.
 
@@ -1551,6 +1594,7 @@ Run the native stateful and STIL regressions from the repository root.
 set -e
 for bin in build/icl-pattern-generation build/icl-pattern-generation-static; do
   python3 tests/src/pattern/test_multiple_tap_scheduling.py "$bin" -k timed_elapsed_wait_captures_peer_data
+  python3 tests/src/pattern/test_multiple_tap_scheduling.py "$bin" -k bounds_coupled_edge_order
   python3 tests/src/pattern/test_raw_board_tap.py "$bin" -k capture_coupled_edge_order
 done
 ```
@@ -1566,6 +1610,23 @@ extracted edges into two registers with rising-edge capture and falling-edge
 update. Drive the producer's capture data from its rotated update value and
 the receiver's capture data from the producer's current update value.
 [Modeled fixture](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+
+Repeat the capture check at a 25 ns receiver offset with a strobe before
+25 ns. Both rising edges coincide and the receiver captures 8 in every
+edge order. Icarus driven from the exported STIL returns producer value
+2 and receiver value 8. At receiver offsets of 74 ns and 76 ns, Icarus
+returns receiver values 8 and 1, respectively. A receiver rise at 75 ns
+coincident with the producer's changing falling edge therefore fails
+the order check and preserves both output files. The clocked board
+control also checks a coincident falling and rising edge while the
+producer's value stays constant. That wait exports successfully.
+
+A five-TAP group with capture links from one producer replayed a
+799 ns minimum as 800 ns. The pulses and extra edge trials used 3,656
+budget units. The 2,993-byte model took a median of 0.06 s over three
+runs and peaked at 49,488 KiB RSS on an AMD Ryzen 7 H 260 under Linux.
+A minimum of 801 ns needs 4,570 units and preserves the preceding PDL
+after rejection.
 
 A 16-TAP group with one capture link and 4,092 pulses replayed the
 7,088-byte model in a median 0.07 s over three runs on an AMD Ryzen 7 H 260
