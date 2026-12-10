@@ -9680,10 +9680,12 @@ python3 tests/src/pattern/benchmark_mixed_callback_groups.py --binary build/icl-
 Task227 records widths 4/16/32/64/128 with 4/16 normal/static targets and a real
 four-target sanitizer sample. It retains the 10s/512MiB per-process acceptance
 limits and 30s process timeout. Discovery also records larger failures: an initial
-128-bit/64-target sanitizer source using the original small probe values hit
-its native time limit. Two other wider sanitizer sources with upper-bit values
-exceeded 512MiB despite correct output. These are
-measured boundaries; broader optimization and scaling remain open under item10.
+128-bit, 64-target source using the original small probe values took 9.095 s
+and 121,040 KiB RSS in the normal build. The sanitizer run hit its native time
+limit. With upper-bit probe values, the 32-bit, 64-target and 64-bit, 16-target
+sanitizer runs gave correct output and peaked at 538,968 and 525,884 KiB RSS
+respectively. Both exceeded the 512 MiB limit. Broader scaling remains open
+under item 10.
 Evidence: `build/wide-caller-receipts-20261129/`.
 
 All81 fresh mixed/control processes,60 preserved callback controls, six wide

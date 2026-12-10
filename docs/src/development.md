@@ -346,6 +346,12 @@ logs should identify the Tessent release and the command context and mode.
   Reference Manual v2023.4 gives the option in `Command_ReadIcl_idb38248e2.html`
   and the pragma in `Command_ReadDesign_id931fa10b.html`.
   [Native child-block test](../../tests/src/pattern/test_icl_pattern_generation_main.py) · [Child-block usage](../../README.md#generate-pdl-patterns) · [Alias comparison](pattern/pattern-generation.md#alias-instance-boundaries-2026-11-14)
+- **Decimal constant width.** Run `make pattern-expression-check` and
+  compare the adjacent inputs with Python's arbitrary-precision integers.
+  `python3 -c 'print((10**315652).bit_length(), (10**315653).bit_length())'`
+  reports 1,048,574 and 1,048,577 bits. The native test checks the first
+  value and rejects the second at the 1,048,576-bit cap.
+  [Native expression test](../../tests/src/pattern/pattern_expression_test.cc)
 - **Independent timing checks.** Decode STIL vector repeats and apply the
   resulting pin events to the controller RTL and the source and flat ICL
   models. Check state at both clock edges and change a cared comparison to
