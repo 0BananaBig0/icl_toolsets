@@ -3824,7 +3824,9 @@ class ScanScheduler::Impl {
   }
   void CheckStationaryTap(
       const std::map<size_t, std::string>& preserved) const {
-    if (!HasIdleTapState() || tap_clocks_.size() != 1) {
+    if (tap_clocks_.size() > 1) {
+      CheckConcurrentTapIdle();
+    } else if (!HasIdleTapState() || tap_clocks_.size() != 1) {
       throw std::runtime_error(
           "absolute-time wait requires initialized TAPs in Run-Test/Idle on "
           "one shared TCK");
@@ -3835,13 +3837,14 @@ class ScanScheduler::Impl {
     trial.TakeResetEvents();
     trial.TakeControlEvents();
     NetworkState expected(trial.State());
-    const auto clock = *tap_clocks_.begin();
     auto held = preserved;
     const auto check = [&](const NetworkState& current) {
       CheckPreserved(current, held, preserved);
     };
+    // Isolated domains can be checked together regardless of edge order.
     for (bool rising : {true, false}) {
-      expected.Drive(clock, rising ? "1" : "0");
+      for (size_t clock : tap_clocks_)
+        expected.Drive(clock, rising ? "1" : "0");
       if (rising) {
         trial.RisingEdge(tap_clocks_, check);
       } else {

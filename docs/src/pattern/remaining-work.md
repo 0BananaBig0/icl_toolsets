@@ -40,6 +40,14 @@ data, cared comparison mask and status through the wait, then captures
 the register again on the next instructed scan. This advances items 5
 and 6. [Physical replay test](../../../tests/src/pattern/test_modeled_raw_readback.py)
 
+That clock-low path also accepts isolated TAPs on separate root TCKs,
+including 100 ns and 200 ns scan timeplates. The independent-clock
+modeled regression retains each TAP's prior observation. Native and
+Tessent 2026.2 hold both clocks low for three 100 ns tester cycles in
+the equal-timeplate control. The quiet unequal-rate Tessent setup still
+reports P24. Native stateful mixed-period waits remain open.
+[Clock-low wait comparison](pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
+
 Serial TAP cascades now export STIL for register applies and exact-width
 raw IR and DR scans. The two-device midpoint and three-device final-return
 tests cover shared tester inputs, exposed TDO selection, clock alignment,
