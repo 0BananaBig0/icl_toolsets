@@ -17,10 +17,10 @@ class ModeledReadback(unittest.TestCase):
     replay = helpers.SimultaneousChains.replay
 
     def run_tool(self, icl, pdl, output="result.pdl", ok=True,
-                 modeled=True, extra=()):
+                 modeled=True, extra=(), top="Chains"):
         result = subprocess.run(
             [str(helpers.BIN), "--icl", str(icl), "--pdl", str(pdl),
-             "--top_module", "Chains", "--output", str(self.root / output),
+             "--top_module", top, "--output", str(self.root / output),
              "--debug", *(["--model_readback"] if modeled else []), *extra],
             capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)

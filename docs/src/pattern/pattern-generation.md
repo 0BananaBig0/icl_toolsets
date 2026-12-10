@@ -135,6 +135,40 @@ in its parent group. If the output is selected, native also checks the
 subgroup behind it before replaying the scan.
 [Nested return comparison](pattern-retargeting-references.md#nested-one-hot-returns)
 
+## Read a modeled callback endpoint
+
+The [IEEE callback example](../../../tests/cases/standard/data_register/callback.icl)
+uses `R1[7:0]` for its eight-bit `ReadDataSource` and a scalar `W1` for the
+write callback. The supplied ports loop `data` back to `observed`. Save
+these procedures and commands as `callback.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule M3
+iProc read_proc {data reg} {iRead observed $data}
+iProc write_proc {data reg} {iWrite {data[0]} $data}
+iWrite data 0xA5; iApply
+iRead R1 0xA5; iApply
+iNote [iGetReadData observed -hex]; iNote [iGetStatus]
+iWrite data 0x3C; iApply
+iWrite W1 1; iApply
+iRead R1 0x3D; iApply
+iNote [iGetReadData observed -hex]; iNote [iGetStatus]
+```
+
+```sh
+build/icl-pattern-generation \
+  --icl tests/cases/standard/data_register/callback.icl --top_module M3 \
+  --pdl callback.pdl --model_readback --debug --output callback.out.pdl
+```
+
+The output records `0xa5` and `0x3d`, with zero miscompares after each
+read. In the callback, `<D>` provides the expected read data, including
+any don't-care bits, or the write payload. `<R>` provides the register
+name relative to the callback's module. Query `observed` for modeled
+history. The abstract callback register's history is unavailable.
+[Tessent comparison](pattern-retargeting-references.md#ieee-callback-register-comparison)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with
