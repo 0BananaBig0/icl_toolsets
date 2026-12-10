@@ -224,6 +224,100 @@ bool TapStil::HasDifferentTimeplates() const {
                             std::not_equal_to<>{}) != clock_tables_.end();
 }
 
+std::optional<TapStil::CascadeCycle> TapStil::CascadeTiming(
+    const std::vector<std::string>& prefix, const std::set<size_t>& active,
+    const TapExecution& start) const {
+  const auto table = [&](size_t pin) {
+    return clock_tables_[std::lower_bound(clocks_.begin(), clocks_.end(), pin) -
+                         clocks_.begin()];
+  };
+  const auto first = table(*active.begin());
+  if (std::all_of(active.begin(), active.end(),
+                  [&](size_t pin) { return table(pin) == first; }))
+    return std::nullopt;
+  const auto& pins = netlist_.taps.at(prefix.back()).pins;
+  const uint64_t period = timings_[first][0];
+  const uint64_t strobe = timings_[table(pins.at("tap_scan_clock"))][3];
+  const auto& output = netlist_.nodes[pins.at("tap_scan_out")].name;
+  const auto found = return_pins_.find(output);
+  if (found == return_pins_.end())
+    throw std::runtime_error("serial TAP STIL requires an exposed return");
+  CascadeCycle cycle{output, found->second.index, {}};
+  std::map<uint64_t, CascadeCycle::Event> events;
+  events.try_emplace(0);
+  events.try_emplace(strobe);
+  for (size_t pin : active) {
+    const auto& timing = timings_[table(pin)];
+    if (timing[0] != period)
+      throw std::runtime_error("serial TAP STIL requires a common period");
+    if (strobe >= timing[1])
+      throw std::runtime_error(
+          "serial TAP STIL requires its strobe before every active TCK rise");
+    events[timing[1]].rising.insert(pin);
+    events[timing[2]].falling.insert(pin);
+  }
+  for (size_t i = 1; i < prefix.size(); ++i) {
+    const auto clock = [&](size_t device) {
+      return netlist_.taps.at(prefix[device]).pins.at("tap_scan_clock");
+    };
+    // TDO retains the old shifted bit only up to the upstream falling edge.
+    if (timings_[table(clock(i))][1] >= timings_[table(clock(i - 1))][2])
+      throw std::runtime_error(
+          "serial TAP STIL downstream rise reaches the upstream falling edge "
+          "or later at " +
+          prefix[i]);
+  }
+  for (size_t pin : clocks_) {
+    if (start.State().Value(pin) != "0")
+      throw std::runtime_error("serial TAP STIL requires low starting TCKs");
+  }
+  std::string levels(clocks_.size(), '0');
+  for (auto it = events.begin(); it != events.end(); ++it) {
+    auto& event = it->second;
+    if (!event.rising.empty() && !event.falling.empty())
+      throw std::runtime_error("serial TAP STIL has coincident opposite edges");
+    for (size_t i = 0; i < clocks_.size(); ++i) {
+      if (event.falling.count(clocks_[i])) levels[i] = '0';
+      if (event.rising.count(clocks_[i])) levels[i] = '1';
+    }
+    event.clocks = levels;
+    event.strobe = it->first == strobe;
+    const auto next = std::next(it);
+    event.duration = (next == events.end() ? period : next->first) - it->first;
+    cycle.events.push_back(std::move(event));
+  }
+  return cycle;
+}
+
+void TapStil::ReplayCascadeCycle(
+    const CascadeCycle& cycle, const std::map<size_t, std::string>& pins,
+    const TapVector& nominal, TapExecution& run,
+    const std::function<void(const NetworkState&)>& check,
+    std::vector<TapVector>* vectors) const {
+  const char care = nominal.compares[cycle.return_index];
+  run.Drive(pins);
+  check(run.State());
+  for (const auto& event : cycle.events) {
+    if (event.strobe && care == 'X') {
+      vectors->back().duration += event.duration;
+      continue;
+    }
+    TapVector vector{event.clocks, nominal.drives,
+                     std::string(returns_.size(), 'X'), event.duration};
+    if (!event.rising.empty()) {
+      run.RisingEdge(event.rising, check);
+      check(run.State());
+    }
+    if (!event.falling.empty()) {
+      run.FallingEdge(event.falling, check);
+      check(run.State());
+    }
+    if (event.strobe)
+      Compare(run, cycle.output, care == 'H' ? '1' : '0', &vector);
+    vectors->push_back(std::move(vector));
+  }
+}
+
 void TapStil::CheckActiveTckPeriod(uint64_t period) const {
   if (HasDifferentTimeplates() ||
       timings_[clock_tables_.front()][0] != period) {

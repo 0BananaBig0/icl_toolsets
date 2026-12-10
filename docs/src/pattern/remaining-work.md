@@ -36,6 +36,16 @@ flat-model round trips and output retention on failure. The fresh Tessent
 export agrees on all 115 cared cycles of the midpoint fixture. This advances
 items 2 and 8. [Comparison procedure](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
+Named raw cascade scans also export common-period TCKs with different edge
+offsets. The two-device test checks either rise order and all 115 cared bits.
+Three-device tests check the final return and a midpoint that parks a peer
+with a different period. Each timed cycle must preserve the full simultaneous
+TAP state. Fresh Tessent 2026.2 STIL honors the two waveforms. Independent
+pin replay agrees on all 115 comparisons when both devices share TMS.
+The separate-TMS Tessent waveform leaves the upstream TAP idle during
+the downstream IR entry. This advances items 2 and 8 for plain raw applies.
+[Skew comparison](pattern-retargeting-references.md#serial-tap-cascade-with-skewed-clocks)
+
 Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
 that share one tester TDI. STIL also supports a common TMS with separate
 clocks, including when TDI is shared. Unique scan storage and direct reset

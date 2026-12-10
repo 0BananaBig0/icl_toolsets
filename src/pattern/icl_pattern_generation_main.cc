@@ -814,7 +814,7 @@ std::string Generate(
                   ? pattern::ScanScheduler::RawObservation{[](const auto&,
                                                               const auto&) {}}
                   : pattern::ScanScheduler::RawObservation{},
-              physical, stil ? &vectors : nullptr);
+              physical, stil ? &vectors : nullptr, together);
           if (output_stil) output_stil->Append(vectors);
           if (phase)
             for (size_t id : assigned) {

@@ -9,6 +9,35 @@ from test_multiple_tap_scheduling import network
 FIXTURE = tap.FIXTURE.parent / 'tessent_hierarchical_tap'
 
 
+def stil_timing_events(text):
+    tables = {}
+    for name, period, waveforms in re.findall(
+            r'WaveformTable (\w+) \{\s+Period \'(\d+)ns\';\s+Waveforms \{\n(.*?)\n    \}',
+            text, re.S):
+        pulse = re.search(r"P \{ '0ns' D; '(\d+)ns' U; '(\d+)ns' D;", waveforms)
+        strobe = re.search(r"LHX \{ '(\d+)ns' L/H/X;", waveforms)
+        tables[name] = (int(period), tuple(map(int, pulse.groups())) if pulse else (),
+                        int(strobe[1]))
+    now, levels, edges, compares = 0, {}, [], []
+    for line in text.split('Pattern TapPatterns {', 1)[1].splitlines():
+        if match := re.fullmatch(r'  W (\w+);', line):
+            period, pulse, strobe = tables[match[1]]
+        elif match := re.fullmatch(r'  V \{ (.*?)Drives = ([01]+); Returns = ([LHX]+); \}', line):
+            for name, value in re.findall(r'"(\w+)" = ([01P]);', match[1]):
+                if value == 'P':
+                    edges.extend(((now + pulse[0], name, '1'), (now + pulse[1], name, '0')))
+                    value = '0'
+                elif value != levels.get(name, '0'):
+                    edges.append((now, name, value))
+                levels[name] = value
+            if set(match[3]) != {'X'}:
+                compares.append((now + strobe, match[2], match[3]))
+            now += period
+        elif line.strip() not in ('', 'Stop;', '}'):
+            raise AssertionError(f'unexpected STIL row {line}')
+    return now, sorted(edges), compares
+
+
 class RawBoardTap(unittest.TestCase):
     setUp = tap.TapPdlReplay.setUp
     run_tool = tap.TapPdlReplay.run_tool
@@ -441,10 +470,66 @@ iNote [iGetReadData IFB -bin]
         bad = self.root / 'wrong.pdl'
         bad.write_text(source.read_text().replace(f'-so {idcode};', f'-so {idcode ^ 1};', 1))
         self.assertIn('expected 0, observed 1', self.run_tool(bad, ok=False, extra=timing))
-        self.assertIn('matching timing', self.run_tool(source, ok=False, extra=(
-            *timing, '--stil_clock_timing', 'CKB', '100', '20', '70', '15')))
+        duration, edges, strobes = stil_timing_events(reference)
+        cycles = sum(width + (6 if target.startswith('-ir') else 5)
+                     for target, width, _, _ in frames)
+        first_scan = duration - cycles * 100
+        scan_time = {tick // 100 * 100 for tick, pin, _ in edges
+                     if tick >= first_scan and pin == 'CKB'}
+        for rise, fall, strobe in ((35, 80, 20), (20, 70, 15)):
+            with self.subTest(rise=rise, fall=fall, strobe=strobe):
+                skew = (*timing, '--stil_clock_timing', 'CKB',
+                        '100', str(rise), str(fall), str(strobe))
+                self.assertEqual(pdl, self.midpoint_replay(source, mode=skew, stil=stil))
+                want_edges = sorted((tick // 100 * 100 + (rise if edge == '1' else fall)
+                                     if tick // 100 * 100 in scan_time and pin == 'CKB'
+                                     else tick, pin, edge) for tick, pin, edge in edges)
+                want_strobes = [(tick // 100 * 100 + strobe if care[1] != 'X' else tick,
+                                 drives, care) for tick, drives, care in strobes]
+                self.assertEqual(stil_timing_events(stil.read_text()),
+                                 (duration, want_edges, want_strobes))
+        waveform = stil.read_text()
+        grouped = self.root / 'grouped.pdl'
+        grouped.write_text(source.read_text().replace('iApply', 'iApply -together', 1))
+        self.assertIn('matching timing', self.run_tool(grouped, ok=False, extra=skew))
         self.assertEqual((self.root / 'result.pdl').read_text(), pdl)
-        self.assertEqual(stil.read_text(), reference)
+        self.assertEqual(stil.read_text(), waveform)
+        for diagnostic, profile in (
+                ('common period', ('200', '35', '80', '20')),
+                ('upstream falling edge', ('100', '75', '90', '20')),
+                ('upstream falling edge', ('100', '80', '90', '20')),
+                ('strobe before every active', ('100', '50', '90', '30'))):
+            with self.subTest(profile=profile):
+                self.assertIn(diagnostic, self.run_tool(source, ok=False, extra=(
+                    *timing, '--stil_clock_timing', 'CKB', *profile)))
+                self.assertEqual((self.root / 'result.pdl').read_text(), pdl)
+                self.assertEqual(stil.read_text(), waveform)
+
+    def test_stil_skew_parks_a_third_clock_on_a_midpoint_scan(self):
+        self.board('board_cascade')
+        source = self.source('iScan -ir IFB 8 -si 0xf2 -so 0x11; iApply\n'
+                             'iScan IFB 33 -si 0 -so 0x10000003; iApply\n')
+        stil = self.root / 'midpoint.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        pdl = self.run_tool(source, extra=timing)
+        duration, edges, compares = stil_timing_events(stil.read_text())
+        start = duration - (8 + 6 + 33 + 5) * 100
+        skew = (*timing, '--stil_clock_timing', 'CKB', '100', '35', '80', '15',
+                '--stil_clock_timing', 'CKC', '200', '50', '150', '15')
+        self.assertEqual(pdl, self.midpoint_replay(source, mode=skew, stil=stil))
+        want_edges = sorted((tick // 100 * 100 + (35 if edge == '1' else 80)
+                             if tick >= start and pin == 'CKB' else tick, pin, edge)
+                            for tick, pin, edge in edges)
+        want_compares = [(tick - 5, drives, care) for tick, drives, care in compares]
+        self.assertEqual(stil_timing_events(stil.read_text()),
+                         (duration, want_edges, want_compares))
+        self.assertTrue(all(pin != 'CKC' for tick, pin, _ in edges if tick >= start))
+        previous = stil.read_bytes()
+        invalid = self.root / 'late.pdl'
+        invalid.write_text(source.read_text() + 'iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply\n')
+        self.assertIn('common period', self.run_tool(invalid, ok=False, extra=skew))
+        self.assertEqual((self.root / 'result.pdl').read_text(), pdl)
+        self.assertEqual(stil.read_bytes(), previous)
 
     def test_stil_cascade_uses_only_the_exposed_final_return(self):
         self.board('board_serial')
@@ -463,6 +548,32 @@ iNote [iGetReadData IFB -bin]
             self.root / 'result.pdl', 'flat.pdl', inputs=['--icl', 'debug/Board.icl'],
             extra=timing))
         self.assertEqual(stil.read_text(), text)
+
+    def test_stil_skew_preserves_three_device_final_return(self):
+        self.board('board_cascade')
+        board = self.root / 'final.icl'
+        board.write_text(re.sub(r'^ +(?:ScanOutPort DOUT[AB]|ScanInterface IF[AB]) .+\n',
+                                '', self.inputs[5].read_text(), flags=re.M))
+        self.inputs[5] = board
+        source = self.source('iScan -ir IFC 12 -si 0xf2f -so 0x111; iApply\n'
+                             'iScan IFC 34 -si 0 -so 0x20000006; iApply\n')
+        stil = self.root / 'tail.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        pdl = self.run_tool(source, extra=timing)
+        duration, edges, compares = stil_timing_events(stil.read_text())
+        self.assertEqual(len(compares), 46)
+        start = duration - (12 + 6 + 34 + 5) * 100
+        skew = (*timing, '--stil_clock_timing', 'CKB', '100', '35', '80', '20',
+                '--stil_clock_timing', 'CKC', '100', '45', '90', '22')
+        self.assertEqual(pdl, self.midpoint_replay(source, mode=skew, stil=stil))
+        text = stil.read_text()
+        self.assertIn('Returns = \'"DOUTC"\';', text)
+        times = {'CKB': {'1': 35, '0': 80}, 'CKC': {'1': 45, '0': 90}}
+        want_edges = sorted((tick // 100 * 100 + times[pin][edge]
+                             if tick >= start and pin in times else tick, pin, edge)
+                            for tick, pin, edge in edges)
+        self.assertEqual(stil_timing_events(text), (duration, want_edges,
+                         [(tick + 2, drives, care) for tick, drives, care in compares]))
 
     def test_stil_cascade_accepts_an_unequal_idle_peer(self):
         self.board('board_midpoint')
@@ -489,6 +600,9 @@ iNote [iGetReadData IFB -bin]
         output = self.run_tool(self.root / 'result.pdl', 'flat.pdl',
                                inputs=['--icl', 'debug/Board.icl'], extra=timing)
         self.assertEqual(output, expected)
+        self.assertEqual(stil.read_text(), wave)
+        self.assertIn('matching timing', self.run_tool(source, ok=False, extra=(
+            *timing, '--stil_clock_timing', 'CKB', '100', '35', '80', '20')))
         self.assertEqual(stil.read_text(), wave)
 
     def test_midpoint_downstream_write_preserves_upstream_instrument(self):

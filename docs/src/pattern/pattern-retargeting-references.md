@@ -635,6 +635,68 @@ with 93,740–94,388 KiB peak RSS. The 6,144-scan program produced
 while the regression ran on the same Linux host. The four runs at each size
 produced byte-identical PDL and STIL.
 
+### Serial TAP cascade with skewed clocks
+
+Use the [midpoint fixture and six scans](#serial-tap-cascade-stil-comparison).
+Add `--stil_clock_timing CKB 100 35 80 20` to the native command to give
+CKA 25/75 ns edges and CKB 35/80 ns edges. Keep the reset timeplate and
+the 20 ns TDO strobe. This samples each downstream TDI before the upstream
+TDO can change at its falling edge. [IEEE 1149.1-2001, §§4.4–4.5](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=20)
+
+Save the following test procedure file as `skew.proc` beside `source.pdl`.
+
+```text
+set time scale 1 ns;
+timeplate skew =
+  force_pi 0;
+  measure_po 20;
+  pulse_clock 25 50;
+  pulse "CKA" 25 50;
+  pulse "CKB" 35 45;
+  period 100;
+end;
+```
+
+Use the same Tessent ICL setup through `set_system_mode analysis`. Load
+the timeplate and export the timed pattern.
+
+```tcl
+read_procfile skew.proc
+open_pattern_set skew -no_initial_ireset -timeplate skew
+dofile source.pdl
+close_pattern_set
+write_patterns skew.stil -stil -pattern_sets skew
+write_patterns skew.pdl -pdl -pattern_sets skew
+```
+
+Tessent Shell 2026.2 applied both clock waveforms. The native and Tessent
+files declared the same 115 cared TDI, TDO pin and expected-bit triples.
+On the separate-TMS fixture, chronological pin replay caught a Tessent
+control discrepancy. Tessent held MSA low through the first `IFB` IR
+entry, so A was still idle when B shifted its first bit. This also occurs
+with the Tessent default timing. The Tessent-exported PDL replayed in both
+native builds against both hierarchical and flattened ICL, producing the
+same native PDL and STIL as the source program.
+
+As a control, remove `TMSPort MSB;` from `board_midpoint/board.icl` and
+connect both the B instance's TMS input and the IFB interface's TMS to
+MSA. Repeat both exports. Decode the waveform tables, follow each TAP's
+TMS-selected state and sample the upstream TDO at each downstream TCK
+rise. Replay checks all 115 cared samples and the final instructions
+(A IDCODE, B BYPASS) for both files with shared TMS. Tessent pulses both
+TCKs throughout. Native parks CKB on the midpoint scans and uses the
+default timing on reset. The files occupy 148 and 149 tester cycles,
+respectively. Native represents those cycles as 647 STIL vectors.
+[Tessent per-pin timeplates](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=550) · [Tessent `read_procfile`](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_ref.pdf#page=1453)
+
+For a scale check, repeat the six-scan program from `iReset` onward 128
+times as above. On the same Linux host, `/usr/bin/time -f '%e %M'`
+reported 2.09–2.19 s and 93,508–93,768 KiB with aligned timing, and
+3.30–4.40 s and 97,572–102,124 KiB with skew. The 768-scan STIL grew from
+1,145,021 to 6,175,625 bytes because each skewed cycle carries explicit
+levels. Both builds on both ICL forms produced identical skewed STIL.
+The aligned and skewed runs produced byte-identical PDL.
+
 ### Single-TAP wait comparison on 2026-12-09
 
 Tessent Shell 2026.2 exported reset-only, `iRunLoop 3 -tck`, and
