@@ -26,6 +26,12 @@ and carried observations independently.
 The same independent group can use separate TCK offsets within one period.
 Native and Tessent agree on all three edge pairs. Stateful waits at different
 periods or with coupled clock domains remain open under item 5.
+The reference schedule for an aligned 200 ns wait requires two pulses on
+the 100 ns TCK and one on the 200 ns TCK.
+The current native STIL path rejects it and retains both outputs. Tessent
+2026.2 exports the equal-rate control and reports W39 or P24 on the two
+tested unequal-rate timeplate setups.
+[Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait)
 [Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Independent group comparison](pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 
 Physical PDL now retains the same invariant TAP elapsed wait with or

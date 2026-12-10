@@ -1217,6 +1217,73 @@ wait. A 16-TAP wait with one offset clock produced the same
 The native runs took 0.04–0.05 s and used 51,824–55,796 KiB peak RSS.
 [Tessent per-pin timing syntax](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=550)
 
+### Unequal-period elapsed wait
+
+In the reference schedule for an aligned 200 ns wait, the 100 ns TCK rises
+at 25 and 125 ns and falls at 75 and 175 ns. The 200 ns TCK rises at 50 ns
+and falls at 150 ns. IEEE 1687-2014 §7.9.17 describes free-running clocks
+during the wait.
+[IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+Start Tessent 2026.2 in the
+[hierarchical TAP fixture directory](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Use `read_icl -force` because both device fixtures define `TapCell`.
+Set the design and declare the clocks before entering analysis.
+
+```tcl
+set_context patterns -ijtag
+read_icl {singleA/complete.icl singleB/complete.icl board_distinct/board.icl} -force
+set_current_design Board
+add_clocks 0 CKA -freq_multiplier 2 -pulse_always
+add_clocks 0 CKB -pulse_always
+set_ijtag_retargeting_options -tck_period 200ns
+```
+
+The custom timeplate uses these two waveforms in one 200 ns frame.
+
+```text
+set time scale 1 ns;
+timeplate unequal =
+  force_pi 0;
+  measure_po 20;
+  pulse_clock 25 50;
+  pulse "CKA" 25 50, 125 50;
+  pulse "CKB" 50 100;
+  period 200;
+end;
+```
+
+After entering analysis, `read_procfile unequal.proc` reports W39-1
+and W39-2 for that timeplate. With the default timeplate, open the set
+with `open_pattern_set elapsed -no_initial_ireset -tck_ratio 1`.
+Run `iReset` and `iRunLoop -time 200ns`, then close the set and export
+PDL and STIL. Tessent writes the elapsed command to PDL. The STIL export
+fails with P24 because the generated timing supplies only one pulse for the
+two-pulse clock. For the equal-rate control, omit `-freq_multiplier`, set
+`-tck_period 100ns`, and use `period 100` with `25 50` as the pulse on both
+clocks in the custom timeplate. The equal-rate control exports a STIL `Loop 2`.
+
+For the native model, use `rotating_taps(2)` from the
+[multiple TAP tests](../../../tests/src/pattern/test_multiple_tap_scheduling.py).
+Give `TapCell` a `SEED` parameter, use it for `ResetValue`, and seed
+`c0` with 4 and `c1` with 1. The reset-to-idle entry rotates them to
+8 and 2. Run a reset-only program first, then add
+`iRunLoop -time 200ns` and rerun this command on each build.
+
+```sh
+icl-pattern-generation --icl rotate.icl --top_module MultiTapTop \
+  --bsdl Probe0 board.bsdl --bsdl Probe1 board.bsdl --pdl wait.pdl \
+  --active_tck_period 100 --stil_timing 100 25 75 20 \
+  --stil_clock_timing TCK1 200 50 150 40 --output native.pdl --stil native.stil
+```
+
+Both native builds emit the reset-only control, then reject the mixed-period
+wait and preserve both output files. Separate counted modeled runs verify
+that two pulses change the first register from 8 to 2 and one pulse changes
+the second from 2 to 4. The prior read history stays at 8 and 2 during
+the wait. An integrated unequal-period replay still needs per-clock timing
+available to the scheduler and preserved in the physical PDL flow.
+
 ### Derived TCK with a root reset
 
 From the repository root, run the same modeled regression with each build
