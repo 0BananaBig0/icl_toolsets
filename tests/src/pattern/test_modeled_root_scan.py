@@ -115,6 +115,28 @@ iScan client 11 -si 0b01011011100 -so 0b01011011100; iApply
             'iScan client 11 -si 0b01011011100 -so 0b01011011100',
         ])
 
+    def test_inverted_one_hot_contributor_replays_physical_bits(self):
+        model = THREE_WAY.replace('Port a.so;', 'Port ~a.so;')
+        result = self.replay('''iReset
+iScan client 3 -si 2 -so 1; iApply
+iScan client 11 -si 0b10100110011 -so 0b11111111010; iApply
+iScan client 11 -si 0b01011011010 -so 4; iApply
+iScan client 11 -si 0b10100110110 -so 0b01011001010; iApply
+iScan client 3 -si 4 -so 1; iApply
+iScan client 11 -si 0b01011011100 -so 0b01011011100; iApply
+''', model)
+        self.assertEqual([line for line in result.splitlines() if line.startswith('iScan ')], [
+            'iScan client 3 -si 0b010 -so 0b001',
+            'iScan client 11 -si 0b10100110011 -so 0b11111111010',
+            'iScan client 11 -si 0b01011011010 -so 0b00000000100',
+            'iScan client 11 -si 0b10100110110 -so 0b01011001010',
+            'iScan client 3 -si 0b100 -so 0b001',
+            'iScan client 11 -si 0b01011011100 -so 0b01011011100',
+        ])
+        self.rejected('''iReset; iScan client 3 -si 2; iApply
+iScan client 11 -si 3 -stable; iApply
+''', 'raw scan -stable changes the eligible ordered interface route', model)
+
     def test_three_way_one_hot_requires_a_unique_known_return(self):
         for mode in ('000', '110', 'x10'):
             with self.subTest(mode=mode):

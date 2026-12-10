@@ -570,6 +570,48 @@ and generated replay took 0.17–0.35 s with 95,420–139,760 KiB peak RSS
 across both builds under GCC 16.2.1 `-O2`. The direct source control took
 0.10–0.11 s. Other checks ran concurrently.
 
+### Inverted one-hot return
+
+Create an inverted variant of the three-way model.
+
+```sh
+sed 's/Port a\.so;/Port ~a.so;/' \
+  tests/cases/ours/pattern_generation/gated_sib_raw/three_way.icl > inverted.icl
+```
+
+In the six-scan program above, replace the second and fourth scans with
+the following commands, keeping their positions and the other applies.
+
+```tcl
+iScan client 11 -si 0b10100110011 -so 0b11111111010; iApply
+iScan client 11 -si 0b10100110110 -so 0b01011001010; iApply
+```
+
+On the second scan, physical load suffix `011` sets `mode` to `100`
+through the inverted return. On the fourth scan, the captured word
+`01011001010` contains the complemented eight-bit value from A followed by
+the original three-bit selector. Run the same Tessent Tcl with
+`read_icl inverted.icl -force` and pattern set `raw_inverted`.
+Tessent 2026.2 exported all six scans with those exact loads and comparisons.
+Wrap the export with `iPDLLevel 1` and `iCall raw_inverted` to replay it on
+the native original and flattened models. Both builds reproduced the same
+359-byte native PDL from the authored and Tessent-exported programs.
+[IEEE 1687-2014 §6.4.14](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=2)
+
+The native child test writes `0xA6` and captures it through `a.local`.
+The physical root comparison is `01011001xxx`, which includes A's inverted
+return and a masked selector. The local slice and getter both preserve A's
+original polarity. [Modeled child readback](../../../tests/src/pattern/test_dynamic_child_prefix.py)
+
+For the fanout benchmark inputs, invert the odd-numbered contributor
+ports and complement each root load when the previously selected port is
+odd. Expected readback words stay the same because the mode register
+drives the root output directly. At 1,024 contributors, both builds
+replayed the eight captures on original and flat ICL and regenerated the
+same 25,053-byte PDL. The inverted variant took 0.17–0.31 s and reached
+139,780 KiB peak RSS under GCC 16.2.1 `-O2`. The control with direct
+polarity took 0.16–0.33 s.
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The
