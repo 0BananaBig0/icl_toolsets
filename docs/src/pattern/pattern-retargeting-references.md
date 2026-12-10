@@ -424,6 +424,35 @@ extending a vendor result to another topology or command variant.
 | Resource ownership and scheduling (7, 10) | Apply the directional comparison to ownership cases Tessent accepts. Compare held values and operation order across boundaries. For optimization, the Baranowski, Kochte, and Wunderlich model provides a bounded oracle for small networks with structural and sequential dependencies and unknown values. Measure the existing scheduler separately on representative larger networks. [Ownership comparison](remaining-work.md#capture-source-multi-tap-timing-and-pattern-set-comparisons) · [Reconfigurable Scan Networks](https://www.iti.uni-stuttgart.de/fileadmin/rami/files/publications/2015/TODAES_BaranKW2015.pdf) |
 | Model and vendor round trips (11, 12) | IEEE 1687-2014 §6.4.17 names `chip2542` and `ijtag_en` without supplying the BSDL opcodes. It leaves generic controller behavior to the implementation. The compatible expanded legacy board provides a separate executable case. Physical STIL qualification also needs the tester pin map and DUT timing. [IEEE §6.4.17, pp. 133–135](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8) · [IEEE 1450.3 tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/) |
 
+### Opaque child with a modeled selector output
+
+IEEE 1687-2014 §6.4.8 specifies held update behavior when scan registers
+drive data outputs or mux selects. The Tessent 2026.2 opaque-root probe
+accepted the visible-register control and rejected the unsourced scan
+return. The exact hierarchical selector fixture remains unverified in
+Tessent IJTAG.
+[IEEE 1687, p. 116](https://studylib.net/doc/27293768/1687-2014-1-) · [Tessent opaque-root comparison](pattern-generation.md#opaque-root-iscan-subset-task93)
+
+Use the `RouteSelectorCell` variant in the maintained regression. Its
+`ctrl.selected` output forwards the held `ctrl.open` bit to the child's
+select and to the bypass mux. Reset, request an eight-bit scan of
+`child.local` with SI `0xA6`, all SO bits masked and `-stable`, then apply.
+Run with `--model_readback --debug`. Compare the physical scan line and
+read history with the companion model that supplies an explicit eight-bit
+child register with unknown capture.
+
+Both models open `ctrl.open` to `1` and shift `0b101001101` through the
+root client. The child's actual result is `0bxxxxxxxx`, its miscompare
+mask is `0b00000000`, and a subsequent read of `ctrl.open` observes `1`.
+Repeat the opaque case on hierarchical and debug-flat ICL, then replay the
+generated PDL on both. The private shift interval stays absent from the
+exported files.
+
+Repeat `iReset` and the eight-bit request 64 or 256 times for a scale check.
+At 256 requests, the hierarchical dynamic and flat static runs wrote the
+same 71,001-byte PDL in 1.17–1.41 s with 120,496–121,012 KiB peak RSS.
+[Reproducible test and companion model](../../../tests/src/pattern/test_dynamic_opaque_routes.py)
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The

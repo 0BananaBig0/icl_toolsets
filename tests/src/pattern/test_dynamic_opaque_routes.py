@@ -26,6 +26,58 @@ class DynamicOpaqueRoutes(unittest.TestCase):
     notes = helpers.ModeledChildPrefix.notes
     continued = helpers.ModeledChildPrefix.continued
 
+    def test_opaque_selector_crosses_a_modeled_output_port(self):
+        selector = """Module RouteSelectorCell {
+ ScanInPort si;
+ ScanOutPort so { Source open; }
+ DataOutPort selected { Source open; }
+ ScanRegister open { ScanInSource si; CaptureSource open; ResetValue 1'b0; }
+}
+"""
+        source = single().replace('Module Chains {', selector + 'Module Chains {')
+        source = source.replace('InputPort sel = open;', 'InputPort sel = ctrl.selected;')
+        source = source.replace('SelectedBy open', 'SelectedBy ctrl.selected')
+        source = source.replace(
+            " ScanRegister open { ScanInSource route; CaptureSource open; ResetValue 1'b0; }",
+            ' Instance ctrl Of RouteSelectorCell { InputPort si = route; }')
+        source = source.replace('ScanOutPort so { Source open; }\n ScanInterface client',
+                                'ScanOutPort so { Source ctrl.so; }\n ScanInterface client')
+        prefix = '''iReset
+iScan child.local 8 -si 0xa6 -so 0bxxxxxxxx -stable; iApply
+'''
+        suffix = '''iNote [iGetReadData child.local -bin]
+iNote [iGetMiscompares child.local -bin]
+iRead ctrl.open 1; iApply
+iNote [iGetReadData ctrl.open -dec]
+iNote [iGetStatus]
+'''
+        generated, reference = self.continued(source, prefix, suffix,
+                                              [b'0bxxxxxxxx', b'0b00000000', b'1', b'0'])
+        self.assertIn(b'iWrite ctrl.open 0b1\niApply\n', generated)
+        self.assertIn(b'iScan client 9 -si 0b101001101', generated)
+        self.assertEqual(generated.count(b'\niApply\n'), 2)
+        self.assertNotIn(b'__opaque_scan_state', generated)
+        self.assertNotIn(b'__opaque_scan_state', (self.root / 'debug/Chains.icl').read_bytes())
+
+        twin = self.root / 'visible.icl'
+        twin.write_text(source.replace(
+            'ScanOutPort so;', "ScanRegister value[7:0] { ScanInSource si; CaptureSource 8'bx; ResetValue 8'bx; }\n"
+            ' ScanOutPort so { Source value[0]; }', 1))
+        control = self.run_tool(twin, self.root / 'full.pdl', 'visible.pdl')
+        self.assertEqual(self.notes(control), self.notes(reference))
+        self.assertEqual([line for line in control.splitlines() if line.startswith(b'iScan ')],
+                         [line for line in reference.splitlines() if line.startswith(b'iScan ')])
+
+    def test_unused_parent_output_preserves_modeled_port_read(self):
+        source = single().replace(' ScanMux route',
+                                  ' DataOutPort selected { Source open; }\n ScanMux route')
+        icl, pdl = self.root / 'monitor.icl', self.root / 'monitor.pdl'
+        icl.write_text(source)
+        pdl.write_text('iPDLLevel 1\niReset\niRead selected 0; iApply\n'
+                       'iNote [iGetReadData selected -bin]\n')
+        result = self.run_tool(icl, pdl)
+        self.assertEqual(self.notes(result), [b'0b0'])
+
     def test_root_opening_then_child_returns_unknown_without_root_overwrite(self):
         generated,_ = self.continued(single(),'''iReset
 iScan client 1 -si 1 -so 0bx; iApply

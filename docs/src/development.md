@@ -97,6 +97,7 @@ PDL Document          -> bounded Runtime -> ordered Operation records
 | `pattern_runtime.*` | Bounded Tcl/PDL execution and source-attributed operations; no invented hardware readback. |
 | `pattern_state.*`, `pattern_tap_execution.*` | Unknown-initial hardware state and concrete event execution. |
 | `pattern_symbolic.*`, `pattern_values.*`, `pattern_scheduler.*` | Z3 constraints, PDL values/targets and complete-scan scheduling. |
+| `pattern_opaque.*` | Qualified opaque shift intervals, held selectors, width checks and private return histories. |
 | `pattern_stil.*` | Select timeplates and serialize vectors captured during committed TAP replay. |
 | `pattern_flatten.*`, `icl_pattern_generation_main.cc`, `file_output.h` | Canonical structural output, CLI orchestration and shared staged file replacement. |
 
@@ -203,6 +204,13 @@ internal TDO links. Timeplate selection checks only the clocks each vector
 pulses, so a parked peer can have a different period. Clocks that advance
 together on the serial path keep aligned edges.
 [Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
+
+`ExpandOpaqueChild` can follow a modeled scalar `DataOutPort` on an opaque
+child's `SelectPort` path. It traces the `Source` connections to the held
+selector and checks the matching bypass conditions. Unrelated data outputs
+continue through the ordinary PIO path. The return-use check keeps the opaque
+serial bits on the scan route and private storage out of exported ICL.
+[Opaque route regressions](../../tests/src/pattern/test_dynamic_opaque_routes.py)
 
 Independent TAPs with a shared root TDI use the same targeted raw replay.
 `CheckIndependentChains` checks the declared input of each lane before

@@ -518,11 +518,11 @@ reset, bound TAPs.
 Other clock-driven histories and broader raw topologies remain open.
 See the [runnable readback examples](docs/src/pattern/pattern-generation.md#task152-raw-interface-and-chain-readback).
 
-One declared-width opaque scalar child can be traversed between modeled parent
-ScanRegisters, including pure scalar wrappers. Stable/default input supports
-implicit preparation; actual opaque returns remain unknown. Dynamic/multiple/
-parallel opaque children, raw merges, clock operations and physical PDL remain
-unsupported. See the [opaque-child example](docs/src/pattern/pattern-generation.md#one-fixed-width-opaque-child-on-a-scalar-scan-route).
+Declared-width opaque children can be scanned through qualified scalar routes
+with modeled parent registers. A held selector can pass through a modeled
+instance's `DataOutPort` to open an opaque child. The returned opaque bits stay
+unknown. See the [opaque-child examples](docs/src/pattern/pattern-generation.md#one-fixed-width-opaque-child-on-a-scalar-scan-route)
+and the [selector wiring](docs/src/pattern/pattern-generation.md#forward-an-opaque-child-selector-through-a-modeled-output).
 
 The generator's [verification record](docs/src/pattern/pattern-generation.md#current-verification)
 lists regression and replay checks, along with the strict coverage gate that

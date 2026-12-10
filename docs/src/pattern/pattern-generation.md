@@ -10922,6 +10922,21 @@ additional opaque length/completion handling is still required for that case.
 Failed requests leave state, histories and existing output files unchanged.
 The same source/flat/generated/default-provider/local-reset contracts apply.
 
+### Forward an opaque child selector through a modeled output
+
+Put the held selector in a modeled instance with a one-bit `DataOutPort`
+whose `Source` is the selector register. In the parent, use the instance
+output as the child's `SelectPort` input and the bypass `ScanMux` selector.
+Keep the selector on the accessible modeled scan route so the opening apply
+can update it while the opaque child is bypassed.
+
+Run `iReset` and request the fixed-width child scan, for example
+`iScan child.local 8 -si 0xa6 -stable` followed by `iApply`. The generator
+opens the route through the modeled selector before shifting the payload.
+With `--model_readback`, the child's actual bits remain unknown. A separate
+`iRead` of the modeled selector can observe its new value.
+[Fixture and comparison](pattern-retargeting-references.md#opaque-child-with-a-modeled-selector-output)
+
 Task180 qualification passes all88fresh gates on4,075input/38product hashes.
 Normal and static generators each pass86suites/1,391methods. All30native suites,
 6changed-C++quality checks,12new focused methods per build, existing focused

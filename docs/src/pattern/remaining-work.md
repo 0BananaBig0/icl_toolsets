@@ -44,6 +44,12 @@ preserve the selected return and its clock. Shared clock and overlapping-return
 cases remain open under items 2 and 8.
 [TDI comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison) · [TMS comparison](pattern-retargeting-references.md#shared-tester-tms-comparison)
 
+Scalar opaque-child scans now qualify a held selector forwarded through a
+modeled instance's `DataOutPort`. The parent opens the bypass with public
+scan storage, and modeled readback keeps the child's returned bits unknown.
+This advances item 8.
+[Visible-reference comparison](pattern-retargeting-references.md#opaque-child-with-a-modeled-selector-output)
+
 Automatic downstream write callbacks now follow fixed data muxes with
 known literal selectors and one matching row. Source and flat replay
 match the direct callback route, including selected-bit inversion and
