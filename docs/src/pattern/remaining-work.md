@@ -34,6 +34,13 @@ flat-model round trips and output retention on failure. The fresh Tessent
 export agrees on all 115 cared cycles of the midpoint fixture. This advances
 items 2 and 8. [Comparison procedure](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
+Ordered, exact raw scans now also run on independent BSDL-exported and
+inserted TAPs that share one tester TDI. Separate TCK, TMS and TDO, unique
+scan storage and direct reset provenance preserve the peer during each
+apply. Modeled readback and STIL preserve the selected return and its
+clock. Shared clock and overlapping-return cases remain open under
+items 2 and 8. [Independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
+
 Automatic downstream write callbacks now follow fixed data muxes with
 known literal selectors and one matching row. Source and flat replay
 match the direct callback route, including selected-bit inversion and
@@ -138,8 +145,9 @@ two independent Tessent-inserted TAPs. Each scan has its own `iApply`.
 Tessent 2026.2 accepted both source and native PDL and exported identical
 PDL and STIL vectors. Both native builds replayed the Tessent export to the
 same physical PDL. Tessent rejected scans for different interfaces in one
-`iApply`. Native checks also reject shared TDI, an incomplete active DR route
-and a wrong TDO comparison. The vendor input removed empty namespace
+`iApply`. The December 3 native check rejected shared TDI before the qualified
+shared-input support above. The current checks reject an incomplete active
+DR route and a wrong TDO comparison. The vendor input removed empty namespace
 directives from the archived controller extracts. See the [board regression](../../../tests/src/pattern/test_raw_board_tap.py)
 and the vendor receipts in `build/tessent-dual-inserted-tap-20261203/`.
 

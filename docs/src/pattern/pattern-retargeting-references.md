@@ -453,6 +453,64 @@ pattern was byte-identical to the equivalent direct data route. Explicit
 callback execution in a separate apply produced the same ordered
 assignments and observed word.
 
+### Shared tester TDI comparison
+
+IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure
+4-2 illustrates shared TDI with coordinated TMS. The qualified
+fixture here uses separate TCK, TMS and TDO. The existing Tessent
+comparisons exercise separate tester inputs. The shared-input result
+below is qualified by native state and pin replay against that topology.
+[IEEE 1149.1, pp. 13–14](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=22) · [Tessent board comparisons](remaining-work.md#tap-controller-qualification-after-the-december-3-inventory)
+
+The Tessent Scan and ATPG manual describes separate scan groups for
+independently loaded chains that share a scan-input pin. That comparison
+concerns ATPG scan groups. Tessent IJTAG support for the exact board wiring
+and raw PDL below remains unverified.
+[Tessent Scan and ATPG User’s Manual, v2014.2, pp. 74–75](https://picture.iczhiku.com/resource/eetop/WhIDETqzGQSEJbVV.pdf#page=74)
+
+Copy `board_distinct/board.icl` from the
+[hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
+Remove `ScanInPort DINB;` and change the two remaining `DINB` references
+to `DINA`. Load both `complete.icl` files and their matching BSDL
+files. In the `TapCell` definition loaded last, add `CaptureSource value;`
+to the four-bit `value` register. Use the same capture definition on the
+separate-input control.
+
+```tcl
+iPDLLevel 1
+iReset
+iScan -ir IFB 4 -si 3 -so 1; iApply
+iScan IFB 4 -si 10 -so 0; iApply
+iScan -ir IFA 4 -si 15 -so 1; iApply
+iScan IFA 1 -si 1 -so 0; iApply
+iScan IFB 4 -si 10 -so 10; iApply
+```
+
+Generate with `--physical_pdl --debug --stil pattern.stil` and
+`--stil_timing 100 25 75 20 --stil_clock_timing CKB 200 50 150 40`.
+Replay with the debug-flat ICL and the generated PDL. In the separate-input
+control, read TDI from `DINA` when `DOUTA` is compared and from `DINB`
+when `DOUTB` is compared. In the shared topology use `DINA` for both.
+Compare the ordered TDI, return pin and cared bit with the selected TCK
+and timeplate. The final four-bit compare checks that TAP B retains
+`0b1010` throughout the intervening TAP A scans.
+
+The two wiring variants matched all 17 cared cycles. A separate replay
+using the 1149.1 TAP transition table checked the 46 vectors. At each
+strobe, read the selected shift register's least significant bit before
+its TCK rising edge. Both TAPs finished idle and TAP B retained `0xA`.
+Changing a cared bit or pulsing the peer clock failed the replay. The
+shared-input PDL and STIL matched byte for byte in source, flat and
+generated replay. For a scale check, repeat the sequence from `iReset`
+onward 128 or 512 times. At 512 repetitions, 2,560 scans produced 1,449,930 STIL
+bytes in 5.12–5.46 s with 100,404–100,412 KiB peak RSS. Measure with
+`/usr/bin/time -f '%e %M'` on the source and debug-flat runs.
+
+For a negative control, connect the reset of TAP B's instrument through
+a mux selected by TAP A's instruction. The scheduler must reject the
+cross-controller reset and retain any prior PDL and STIL files.
+[Maintained board test](../../../tests/src/pattern/test_raw_board_tap.py)
+
 ### Serial TAP cascade STIL comparison
 
 Use `singleA/complete.icl`, `singleB/complete.icl` and

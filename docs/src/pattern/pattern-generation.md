@@ -11853,9 +11853,10 @@ clock pulse. A failed cared comparison prevents publication of both patterns.
 
 Use register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
 `iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
-update edge for supported IR and DR groups. Independent TAP paths need
-separate TMS, TDI and TDO pins. [Serial TAP cascades](#export-a-serial-tap-cascade)
-can share tester inputs and route TDO through another TAP. Bound TRST pins
+update edge for supported IR and DR groups. Use separate TMS, TDI and TDO
+pins for register PDL on independent TAPs. Exact raw scans can use
+[shared TDI](#share-one-tdi-across-independent-taps). [Serial TAP cascades](#export-a-serial-tap-cascade)
+can route TDO through another TAP. Bound TRST pins
 can be shared. A Tessent-inserted TAP can have TRST tied high internally.
 When a TAP has no driven TRST, `iReset` applies any wired TRST first, then
 clocks five TMS-high cycles and one idle cycle. `iReset -sync` emits the same
@@ -11949,6 +11950,24 @@ the same isolation and replay checks for that scan.
 
 Check the STIL pin names and timing against the target tester before use.
 [IEEE tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/)
+
+#### Share one TDI across independent TAPs
+
+On an independent board, both TAP interfaces can name the same scalar
+root `ScanInPort`. Give each controller its own TCK, TMS and TDO.
+Connect each register to its owning TAP's clock and scan controls. Keep
+each register's reset either inactive or directly tied to that TAP's TRST
+or Test-Logic-Reset output. The model checks the declared reset polarity
+and rejects a reset driven through another controller's register.
+
+Start with `iReset`. Submit one named, full-width binary IR or DR scan per
+apply. The other controller stays in Run-Test/Idle with its clock low.
+STIL lists the common tester TDI once and compares only the selected return.
+With separate clock overrides, each scan uses the timeplate of the active
+TCK. Shared TDI supports raw scans, including `--physical_pdl` and
+`--model_readback`. Use separate tester inputs for ordinary register
+applies or apply end-state constraints.
+[Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
 
 #### Export a serial TAP cascade
 
