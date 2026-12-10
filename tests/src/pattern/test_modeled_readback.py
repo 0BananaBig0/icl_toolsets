@@ -43,6 +43,35 @@ iNote [iGetStatus]; iNote [iGetStatus -clear]; iNote [iGetStatus]
         self.assertIn(b"iNote 0\n", output)
         self.assertEqual(output.count(LABEL), 1)
 
+    def test_inferred_datamux_width_preserves_modeled_observations(self):
+        example = (helpers.ROOT / 'tests/cases/standard/data_mux/command_status.icl').read_text()
+        source = example.replace('Module M {', 'Module Chains {').rsplit('}', 1)[0]
+        source += 'DataOutPort result[7:0] { Source C_S_REG; }\n}\n'
+        program = '''iPDLLevel 1
+iWrite status 0xA5; iWrite command 0x3C; iWrite select_bit 0; iApply
+iRead result 0xA5; iApply
+iNote [iGetReadData result -hex]; iNote [iGetStatus]
+iWrite select_bit 1; iApply
+iRead result 0x3C; iApply
+iNote [iGetReadData result -hex]; iNote [iGetStatus]
+'''
+        output = self.replay(source, program)
+        self.assertEqual([line for line in output.splitlines()
+                          if line.startswith(b'iNote ') and LABEL not in line],
+                         [b'iNote 0xa5', b'iNote 0', b'iNote 0x3c', b'iNote 0'])
+        flat = self.root / 'debug/Chains.icl'
+        self.assertRegex(flat.read_text(), r'(?m)^\s*DataMux \w+\[7:0\] SelectedBy')
+        self.assertEqual(output, self.run_tool(flat, self.root / 'result.pdl',
+                                              'flat-replay/result.pdl'))
+        explicit = source.replace('DataMux C_S_REG SelectedBy', 'DataMux C_S_REG[7:0] SelectedBy')
+        self.assertEqual(output, self.replay(explicit, program))
+
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        icl.write_text(source.replace('command[7:0]; }', 'command[6:0]; }'))
+        previous = (self.root / 'result.pdl').read_bytes()
+        self.assertIn('source width does not match target width', self.run_tool(icl, pdl, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_bytes(), previous)
+
     def test_masks_latest_reads_partial_history_and_accumulation(self):
         output = self.replay(BASE, """iPDLLevel 1
 iState p 15; iRead q 0; iRead q[1:0] 0bx1; iApply

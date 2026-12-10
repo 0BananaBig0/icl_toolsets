@@ -3200,6 +3200,80 @@ void TestMuxNumericCodes() {
   }
 }
 
+void TestInferredDataMuxWidths() {
+  pattern::Design design;
+  design.AddIcl("inferred_mux.icl", R"(
+Module Sink {
+  DataInPort value[7:0]; DataOutPort result[7:0] { Source value; }
+}
+Module Top {
+  Instance child Of Sink { InputPort value = second; }
+  DataMux second SelectedBy sel { 1'b0: first; 1'b1: 15; }
+  DataMux first SelectedBy sel { 1'b0: 1; 1'b1: reverse; }
+  Alias reverse[7:0] = d[0:7];
+  DataMux sliced SelectedBy sel { 1'b0: 1'b0, sliced[7:1]; 1'b1: d; }
+  DataMux scalar SelectedBy sel { 1'b0: 0; 1'b1: 1; }
+  DataMux indexed[11] SelectedBy sel { 1'b0: d[0]; 1'b1: 1'b1; }
+  DataInPort sel; DataInPort d[0:7];
+  DataOutPort result[7:0] { Source child.result; }
+}
+)");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  for (const auto* name : {"first", "second", "sliced"}) {
+    const auto& mux = netlist.NodeAt(name);
+    Require(mux.indexed && mux.left == 7 && mux.right == 0,
+            "omitted DataMux width uses the sized choice and canonical range");
+  }
+  Require(netlist.NodeAt("child.value").inputs.at("Source").size() == 8,
+          "infer widths before connecting forward instance bindings");
+  Require(!netlist.NodeAt("scalar").indexed &&
+              netlist.NodeAt("scalar").Width() == 1,
+          "unsized alternatives retain scalar behavior");
+  Require(netlist.NodeAt("indexed").left == 11 &&
+              netlist.NodeAt("indexed").right == 11,
+          "explicit single index retains its declared position");
+  const auto flat = pattern::SerializeIcl(netlist);
+  pattern::Design replay;
+  replay.AddIcl("inferred_mux_flat.icl", flat);
+  Require(pattern::SerializeIcl(pattern::Elaborate(replay, "Top")) == flat,
+          "inferred widths survive canonical flat reload");
+
+  pattern::Design cyclic;
+  cyclic.AddIcl("cyclic_mux.icl", R"(
+Module Top {
+  DataInPort sel;
+  DataMux a SelectedBy sel { 1'b0: b; 1'b1: 0; }
+  DataMux b SelectedBy sel { 1'b0: a; 1'b1: 0; }
+}
+)");
+  Fails([&] { pattern::Elaborate(cyclic, "Top"); },
+        "combinational connection cycle");
+}
+
+void TestInferredDataMuxDependencyBudget() {
+  std::string source = R"(
+Module Cell {
+  DataMux unit_data SelectedBy 1'b0 { 1'b0: 1'b0; }
+  DataMux wide SelectedBy 1'b0 { 1'b0: unit_data
+)";
+  for (size_t bit = 1; bit < 65536; ++bit) source += ", unit_data";
+  source += R"(; } }
+Module Late {
+  DataMux late_mux SelectedBy 1'b0 { 1'b0: missing; }
+}
+Module Top {
+)";
+  for (size_t instance = 0; instance < 65; ++instance) {
+    source += "Instance c" + std::to_string(instance) + " Of Cell;\n";
+  }
+  pattern::Design design;
+  // The dependency budget must be exhausted before the later row is parsed.
+  design.AddIcl("mux_dependency_budget.icl",
+                source + "Instance last Of Late; }\n");
+  Fails([&] { pattern::Elaborate(design, "Top"); },
+        "c63.wide: mux expansion bit limit exceeded");
+}
+
 void TestMuxSelectorGraph() {
   const std::vector<std::pair<std::string, bool>> cases = {
       {"DataInPort mode[1:0]; DataMux mux[1:0] SelectedBy mode { "
@@ -4455,6 +4529,8 @@ int main() {
                           TestBitConnections,
                           TestResetInference,
                           TestMuxExpansionBudget,
+                          TestInferredDataMuxWidths,
+                          TestInferredDataMuxDependencyBudget,
                           TestMuxNumericCodes,
                           TestMuxSelectorGraph,
                           TestMuxAndEnum,

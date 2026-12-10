@@ -58,6 +58,59 @@ native `ours.pdl` and `comparison.json`.
 
 [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
 
+## IEEE DataMux with omitted width
+
+IEEE 1687-2014 §6.4.12 describes an eight-bit `C_S_REG` with an optional
+`[7:0]` declaration. Copy the repository example to `bare.icl` and add
+`DataOutPort result[7:0] { Source C_S_REG; }` inside module `M`.
+Create `ranged.icl` by changing `DataMux C_S_REG SelectedBy` to
+`DataMux C_S_REG[7:0] SelectedBy`.
+[IEEE 1687-2014 §6.4.12](https://studylib.net/doc/27293768/1687-2014-1-) ·
+[Repository example](../../../tests/cases/standard/data_mux/command_status.icl)
+
+Save the following commands as `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule M
+iWrite status 0xA5; iWrite command 0x3C; iWrite select_bit 0; iApply
+iRead result 0xA5; iApply
+iWrite select_bit 1; iApply
+iRead result 0x3C; iApply
+```
+
+Tessent Shell 2026.2 reports ICL52 when loading `bare.icl`. For
+`ranged.icl` it elaborates the model and exports both cared observations.
+
+```tcl
+set_context patterns -ijtag
+read_icl ranged.icl -force
+set_current_design M
+set_system_mode analysis
+open_pattern_set datamux_width -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets datamux_width
+```
+
+Wrap the export with `iPDLLevel 1` and `iCall datamux_width` for native
+replay. Run the generator with `--top_module M --debug` on each form of
+the model and on its `debug/M.icl`. Both builds normalized the authored
+and exported programs to the same 201-byte PDL on all forms. Native
+modeled replay of the authored program observes `0xA5` and `0x3C` with
+zero miscompares. The modeled test adds the getter after each applied read.
+[Modeled DataMux regression](../../../tests/src/pattern/test_modeled_readback.py)
+
+For a scale comparison, build `pattern_netlist_inventory` and generate
+a chain of 4,096 muxes with an eight-bit input to the first row, an unsized
+zero in the second row, and each downstream mux's first row driven by
+the preceding mux. Declare the chain in reverse order to exercise forward
+width references. Run the inventory on the bare chain and on the explicit
+`[7:0]` control. Both round-tripped with 803,643 flattened bytes. The bare
+chain took 0.31 s and reached 77,128 KiB peak RSS in two runs on x86-64
+Linux under GCC 16.2.1 `-O2`. The explicit control took 0.30–0.34 s before
+the change and 0.31 s after it.
+
 ## WarpTAP scan output endpoints
 
 IEEE 1687-2014 §6.4.6.2(b) requires a direct `ScanOutPort` source from a

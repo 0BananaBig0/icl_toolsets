@@ -193,6 +193,45 @@ std::optional<std::pair<int64_t, int64_t>> SelectedRange(
                                   : left);
 }
 
+struct SignalOperand {
+  Expression expression;
+  std::string name;
+  std::optional<std::pair<int64_t, int64_t>> selection;
+  bool has_inversion = false;
+  bool inverted = false;
+};
+
+template <typename Visitor>
+void VisitSignalOperands(const Netlist& netlist, const Expression& expression,
+                         Visitor visit) {
+  const auto& tokens = SourceTokens(netlist, expression.scope);
+  const auto& scope = netlist.scopes.at(expression.scope);
+  for (size_t first = expression.begin; first < expression.end;) {
+    size_t end = first;
+    while (end < expression.end && tokens[end].text != ",") ++end;
+    SignalOperand operand;
+    operand.has_inversion = tokens[first].text == "~";
+    while (first < end && tokens[first].text == "~") {
+      operand.inverted = !operand.inverted;
+      ++first;
+    }
+    if (first == end) throw std::runtime_error("empty signal reference");
+    operand.expression = {expression.scope, first, end};
+    if (std::isalpha(static_cast<unsigned char>(tokens[first].text[0]))) {
+      std::string name = tokens[first++].text;
+      while (first + 1 < end && tokens[first].text == ".") {
+        name += "." + tokens[first + 1].text;
+        first += 2;
+      }
+      operand.name = Path(scope.path, name);
+      operand.selection =
+          SelectedRange(netlist, {expression.scope, first, end});
+    }
+    visit(operand);
+    first = end + 1;
+  }
+}
+
 constexpr unsigned char kResetUse = 1;
 constexpr unsigned char kCaptureUse = 2;
 constexpr unsigned char kUpdateUse = 4;
@@ -1001,6 +1040,7 @@ class Elaborator {
     }
     IndexPortGroups(&netlist_);
     AddTopPorts();
+    InferDataMuxWidths();
     Connect();
     const bool restored = RestoreFlatOrigins(&netlist_);
     ValidatePortGroupMembers(netlist_);
@@ -2216,6 +2256,186 @@ class Elaborator {
     return value ? *value : netlist_.Value(expression, node.Width());
   }
 
+  template <typename Visitor>
+  void VisitMuxRows(const NetlistNode& node, Visitor visit) const {
+    const auto& module = netlist_.scopes[node.scope].definition;
+    const auto& tokens = SourceTokens(netlist_, node.scope);
+    const auto* block = dynamic_cast<const icl::AstBlock*>(node.ast);
+    for (const auto* item : block->body()) {
+      if (dynamic_cast<const icl::AstComment*>(item)) continue;
+      const auto* statement = dynamic_cast<const icl::AstStatement*>(item);
+      if (!statement || statement->named_kind() == icl::NamedKind::kAttribute) {
+        continue;
+      }
+      auto expression = Tokens(module, *item, node.scope);
+      --expression.end;
+      size_t colon = expression.begin;
+      while (colon < expression.end && tokens[colon].text != ":") ++colon;
+      visit(Expression{node.scope, expression.begin, colon},
+            Expression{node.scope, colon + 1, expression.end});
+    }
+  }
+
+  void InferDataMuxWidths() {
+    // Only whole references to other bare DataMuxes depend on inferred
+    // widths. A slice supplies its span while Connect validates its indices.
+    struct Row {
+      size_t bits = 0;
+      std::vector<size_t> dependencies;
+    };
+    enum class Visit { kUnseen, kActive, kDone };
+    struct Shape {
+      size_t row_count = 0;
+      std::vector<Row> sized_rows;
+      Visit visit = Visit::kUnseen;
+    };
+    std::map<size_t, Shape> shapes;
+    for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind == "DataMux" && !node.indexed) shapes.try_emplace(id);
+    }
+    const auto add_bits = [](size_t& width, uint64_t bits) {
+      if (bits > kMaxWidth - width) {
+        throw std::runtime_error("signal operand bit limit exceeded");
+      }
+      width += static_cast<size_t>(bits);
+    };
+    const auto range_bits = [](int64_t left, int64_t right) {
+      const auto span = static_cast<uint64_t>(std::max(left, right)) -
+                        static_cast<uint64_t>(std::min(left, right));
+      if (span >= kMaxWidth) {
+        throw std::runtime_error("signal operand bit limit exceeded");
+      }
+      return span + 1;
+    };
+    size_t minimum_bits_remaining = kMaxMuxBits;
+    for (auto& entry : shapes) {
+      const size_t id = entry.first;
+      auto& shape = entry.second;
+      const auto& node = netlist_.nodes[id];
+      try {
+        VisitMuxRows(node, [&](const Expression&, const Expression& source) {
+          ++shape.row_count;
+          Row row;
+          size_t minimum_width = 0;
+          bool exact = true;
+          const auto charge = [&](uint64_t bits) {
+            add_bits(minimum_width, bits);
+            SpendMuxBits(static_cast<size_t>(bits), &minimum_bits_remaining);
+          };
+          const auto fixed = [&](uint64_t bits) {
+            charge(bits);
+            row.bits += static_cast<size_t>(bits);
+          };
+          VisitSignalOperands(
+              netlist_, source, [&](const SignalOperand& operand) {
+                if (operand.name.empty()) {
+                  const auto value = netlist_.Value(operand.expression);
+                  if (value.is_string)
+                    throw std::runtime_error("string used as signal");
+                  if (value.sized) {
+                    fixed(value.data.size());
+                  } else {
+                    if (operand.has_inversion) {
+                      throw std::runtime_error(
+                          "unsized signal element cannot be inverted");
+                    }
+                    if (!exact) {
+                      throw std::runtime_error(
+                          "unsized signal requires a target width");
+                    }
+                    charge(1);
+                    exact = false;
+                  }
+                  return;
+                }
+                if (operand.selection) {
+                  fixed(range_bits(operand.selection->first,
+                                   operand.selection->second));
+                  return;
+                }
+                const auto ref = netlist_.node_ids.find(operand.name);
+                if (ref != netlist_.node_ids.end()) {
+                  if (shapes.count(ref->second)) {
+                    charge(1);
+                    row.dependencies.push_back(ref->second);
+                  } else {
+                    fixed(netlist_.nodes[ref->second].Width());
+                  }
+                  return;
+                }
+                const auto grouped = netlist_.port_groups.find(operand.name);
+                if (grouped == netlist_.port_groups.end()) {
+                  throw std::runtime_error("unknown signal " + operand.name);
+                }
+                fixed(range_bits(grouped->second.left, grouped->second.right));
+              });
+          if (!minimum_width) charge(1);
+          if (exact) shape.sized_rows.push_back(std::move(row));
+        });
+      } catch (const std::runtime_error& error) {
+        throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                                 error.what());
+      }
+    }
+
+    size_t inferred_bits_remaining = kMaxMuxBits;
+    std::vector<std::pair<size_t, bool>> pending;
+    for (const auto& [start, unused] : shapes) {
+      pending.emplace_back(start, false);
+      while (!pending.empty()) {
+        const auto [id, resolve] = pending.back();
+        pending.pop_back();
+        auto& node = netlist_.nodes[id];
+        auto& shape = shapes.at(id);
+        if (shape.visit == Visit::kDone) continue;
+        if (!resolve) {
+          if (shape.visit == Visit::kActive) {
+            throw std::runtime_error(node.origin +
+                                     ": combinational connection cycle at " +
+                                     node.name);
+          }
+          shape.visit = Visit::kActive;
+          pending.emplace_back(id, true);
+          for (const auto& row : shape.sized_rows) {
+            for (size_t dependency : row.dependencies) {
+              pending.emplace_back(dependency, false);
+            }
+          }
+          continue;
+        }
+        try {
+          std::optional<size_t> width;
+          for (const auto& row : shape.sized_rows) {
+            size_t bits = row.bits;
+            for (size_t dependency : row.dependencies) {
+              add_bits(bits, netlist_.nodes[dependency].Width());
+            }
+            if (width && *width != bits) {
+              throw std::runtime_error(
+                  "source width does not match target width");
+            }
+            width = bits;
+          }
+          const size_t inferred = std::max(size_t{1}, width.value_or(1));
+          if (shape.row_count > inferred_bits_remaining / inferred) {
+            throw std::runtime_error("mux expansion bit limit exceeded");
+          }
+          SpendMuxBits(shape.row_count * inferred, &inferred_bits_remaining);
+          if (inferred > 1) {
+            node.left = static_cast<int64_t>(inferred - 1);
+            node.right = 0;
+            node.indexed = true;
+          }
+        } catch (const std::runtime_error& error) {
+          throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                                   error.what());
+        }
+        shape.visit = Visit::kDone;
+      }
+    }
+  }
+
   void ConnectMux(NetlistNode* node) {
     std::vector<BitReference> selector;
     try {
@@ -2232,23 +2452,12 @@ class Elaborator {
     const size_t width = selector.size();
     SpendMuxBits(width, &mux_bits_remaining_);
     node->inputs.emplace("SelectedBy", std::move(selector));
-    const auto& module = netlist_.scopes[node->scope].definition;
     const auto& tokens = SourceTokens(netlist_, node->scope);
-    const auto* block = dynamic_cast<const icl::AstBlock*>(node->ast);
-    for (const auto* item : block->body()) {
-      if (dynamic_cast<const icl::AstComment*>(item)) continue;
-      const auto* statement = dynamic_cast<const icl::AstStatement*>(item);
-      if (!statement || statement->named_kind() == icl::NamedKind::kAttribute) {
-        continue;
-      }
-      auto expression = Tokens(module, *item, node->scope);
-      --expression.end;
-      size_t colon = expression.begin;
-      while (colon < expression.end && tokens[colon].text != ":") ++colon;
+    VisitMuxRows(*node, [&](const Expression& codes, const Expression& source) {
       MuxChoice choice;
-      for (size_t begin = expression.begin; begin < colon;) {
+      for (size_t begin = codes.begin; begin < codes.end;) {
         size_t end = begin;
-        while (end < colon && tokens[end].text != "|") ++end;
+        while (end < codes.end && tokens[end].text != "|") ++end;
         SpendMuxBits(width, &mux_bits_remaining_);
         auto code = netlist_.Value({node->scope, begin, end}, width);
         if (code.is_string) {
@@ -2258,10 +2467,9 @@ class Elaborator {
         begin = end + 1;
       }
       SpendMuxBits(node->Width(), &mux_bits_remaining_);
-      choice.source = netlist_.Resolve({node->scope, colon + 1, expression.end},
-                                       node->Width());
+      choice.source = netlist_.Resolve(source, node->Width());
       node->choices.push_back(std::move(choice));
-    }
+    });
   }
 
   bool ActiveLow(const NetlistNode& node) const {
@@ -2933,33 +3141,19 @@ std::vector<BitReference> Netlist::Resolve(const Expression& expression,
   };
   std::vector<Segment> segments;
   size_t known = 0, unsized = 0;
-  for (size_t first = expression.begin; first < expression.end;) {
-    size_t end = first;
-    while (end < expression.end && tokens[end].text != ",") ++end;
+  VisitSignalOperands(*this, expression, [&](const SignalOperand& operand) {
     Segment segment;
-    const bool has_inversion = tokens[first].text == "~";
-    while (first < end && tokens[first].text == "~") {
-      segment.inverted = !segment.inverted;
-      ++first;
-    }
-    if (first == end) throw std::runtime_error("empty signal reference");
-    if (std::isalpha(static_cast<unsigned char>(tokens[first].text[0]))) {
-      std::string name = tokens[first++].text;
-      while (first + 1 < end && tokens[first].text == ".") {
-        name += "." + tokens[first + 1].text;
-        first += 2;
-      }
-      const auto path = Path(scope.path, name);
-      std::optional<std::pair<int64_t, int64_t>> range;
-      range = SelectedRange(*this, {expression.scope, first, end});
+    segment.inverted = operand.inverted;
+    if (!operand.name.empty()) {
+      auto range = operand.selection;
       if (!range && scan_input) {
-        const auto id = node_ids.find(path);
+        const auto id = node_ids.find(operand.name);
         if (id != node_ids.end() && nodes[id->second].kind == "ScanRegister" &&
             nodes[id->second].indexed) {
           range = {nodes[id->second].right, nodes[id->second].right};
         }
       }
-      segment.bits = ResolveSignal(path, range, max_bits - known);
+      segment.bits = ResolveSignal(operand.name, range, max_bits - known);
       for (auto& bit : segment.bits) {
         const auto& source = nodes[bit.node];
         if (source.model == ModelKind::kEnum ||
@@ -2986,11 +3180,11 @@ std::vector<BitReference> Netlist::Resolve(const Expression& expression,
       known += segment.bits.size();
     } else {
       segment.literal = true;
-      segment.value = Value({expression.scope, first, end});
+      segment.value = Value(operand.expression);
       if (segment.value.is_string) {
         throw std::runtime_error("string used as signal");
       }
-      if (has_inversion && !segment.value.sized) {
+      if (operand.has_inversion && !segment.value.sized) {
         throw std::runtime_error("unsized signal element cannot be inverted");
       }
       if (segment.value.sized) {
@@ -3003,8 +3197,7 @@ std::vector<BitReference> Netlist::Resolve(const Expression& expression,
       throw std::runtime_error("signal operand bit limit exceeded");
     }
     segments.push_back(std::move(segment));
-    first = end + 1;
-  }
+  });
   if (unsized > 1 || (unsized && !width)) {
     throw std::runtime_error("unsized signal requires a target width");
   }

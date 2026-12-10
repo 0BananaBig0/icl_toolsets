@@ -481,6 +481,18 @@ and concrete replay, not compilation. The prior backend rejected this input,
 so there is no supported old throughput baseline or claimed speedup. This is
 a scale check, not a throughput guarantee for arbitrary logic cones.
 
+### DataMux output width
+
+A bare `DataMux` takes its output width from fully sized alternatives
+that agree. An eight-bit result has range `[7:0]` in flattened ICL. An
+unsized value such as `0` can fill the width set by a sized row. When every
+row contains an unsized value, the output keeps the scalar default.
+Explicit ranges and positional indices keep their declared order.
+
+Use an explicit range when exporting this model to Tessent 2026.2.
+Its loader requires `[7:0]` for the eight-bit IEEE example.
+[Example and comparison](pattern-retargeting-references.md#ieee-datamux-with-omitted-width)
+
 ## DataRegister access
 
 The primary-input backend supports selectable and addressed DataRegisters,
