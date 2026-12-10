@@ -1357,13 +1357,11 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                 (self.root / 'result.pdl', ['--icl', 'debug/Board.icl'], timing)):
             self.assertEqual(output, self.run_tool(program, 'again.pdl', inputs=model, extra=options))
             self.assertEqual(stil.read_text(), waveform)
-        for period, rise, fall, strobe in (('200', '25', '75', '20'), ('100', '30', '80', '20')):
-            with self.subTest(period=period, rise=rise, fall=fall):
-                differing = ('--stil_clock_timing', 'CKB', period, rise, fall, strobe)
-                self.assertIn('matching STIL timeplates',
-                              self.run_tool(source, extra=(*timing, *active, *differing), ok=False))
-                self.assertEqual((self.root / 'result.pdl').read_text(), output)
-                self.assertEqual(stil.read_text(), waveform)
+        differing = ('--stil_clock_timing', 'CKB', '200', '25', '75', '20')
+        self.assertIn('matching STIL TCK periods',
+                      self.run_tool(source, extra=(*timing, *active, *differing), ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
 
     def test_two_tap_active_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
@@ -1407,9 +1405,10 @@ iNote [iGetStatus]
         waveform = stil.read_text()
         self.assertIn('iRunLoop 3 -tck\n', output)
         stop = '  Stop;\n}\n'
-        self.assertEqual(waveform, reset_wave.removesuffix(stop) + '  Loop 3 {\n'
-                         '    V { "CKA" = P; "CKB" = P; "CKC" = P; '
-                         'Drives = 100100100; Returns = XXX; }\n  }\n' + stop)
+        wait = ('  Loop 3 {\n'
+                '    V { "CKA" = P; "CKB" = P; "CKC" = P; '
+                'Drives = 100100100; Returns = XXX; }\n  }\n' + stop)
+        self.assertEqual(waveform, reset_wave.removesuffix(stop) + wait)
         flat = ['--icl', 'debug/Board.icl']
         generated = self.root / 'result.pdl'
         for model, program, flags in ((flat, source, active),
@@ -1417,14 +1416,33 @@ iNote [iGetStatus]
             self.assertEqual(output, self.run_tool(program, 'replay.pdl', inputs=model,
                                                    extra=(*timing, *flags)))
             self.assertEqual(stil.read_text(), waveform)
-        self.assertIn('matching STIL timeplates', self.run_tool(source, ok=False, extra=(
+        skew = (*timing, '--stil_clock_timing', 'CKB', '100', '35', '80', '20',
+                '--stil_clock_timing', 'CKC', '100', '45', '90', '22')
+        self.assertEqual(output, self.run_tool(source, extra=('--debug', *skew, *active)))
+        skewed = stil.read_text()
+        reset_pattern = reset_wave.split('Pattern TapPatterns {', 1)[1].removesuffix(stop)
+        pattern = skewed.split('Pattern TapPatterns {', 1)[1]
+        self.assertTrue(pattern.startswith(reset_pattern))
+        table, loop = re.fullmatch(r'  W (\w+);\n(.*)', pattern[len(reset_pattern):], re.S).groups()
+        self.assertEqual(loop, wait)
+        wave = re.search(rf'WaveformTable {table} \{{\s+Period \'100ns\';(.*?)\n  \}}',
+                         skewed, re.S)[1]
+        for clock, rise, fall in (('CKA', 25, 75), ('CKB', 35, 80), ('CKC', 45, 90)):
+            self.assertIn(f'"{clock}" {{ 0 {{ \'0ns\' D; }} '
+                          f'P {{ \'0ns\' D; \'{rise}ns\' U; \'{fall}ns\' D; }} }}', wave)
+        for model, program, flags in ((flat, source, active),
+                                      (self.inputs, generated, ()), (flat, generated, ())):
+            self.assertEqual(output, self.run_tool(program, 'replay.pdl', inputs=model,
+                                                   extra=(*skew, *flags)))
+            self.assertEqual(stil.read_text(), skewed)
+        self.assertIn('matching STIL TCK periods', self.run_tool(source, ok=False, extra=(
             *timing, *active, '--stil_clock_timing', 'CKC', '200', '50', '150', '40')))
         self.assertEqual(generated.read_text(), output)
-        self.assertEqual(stil.read_text(), waveform)
+        self.assertEqual(stil.read_text(), skewed)
         board.write_text(board.read_text().replace('TCKPort CKC; ', '').replace('CKC;', 'CKB;'))
         self.assertIn('distinct root TCKs', self.run_tool(source, ok=False, extra=(*timing, *active)))
         self.assertEqual(generated.read_text(), output)
-        self.assertEqual(stil.read_text(), waveform)
+        self.assertEqual(stil.read_text(), skewed)
 
     def test_two_tap_active_elapsed_wait_carries_through_pattern_sets(self):
         self.board('board_distinct')

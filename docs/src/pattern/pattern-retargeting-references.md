@@ -880,6 +880,36 @@ pulses per clock in a 4,094-byte STIL file. The dynamic hierarchical and
 static flattened forms matched byte for byte. Both took 0.05 s, with
 51,944–54,380 KiB peak RSS on x86-64 Linux with GCC 16.2.1 `-O2`.
 
+To compare different edge offsets at the same period, add
+`--stil_clock_timing CKB 100 35 80 20` and
+`--stil_clock_timing CKC 100 45 90 22` to the native command. In Tessent,
+after entering analysis, read the following `offsets.proc` with
+`read_procfile offsets.proc` and add `-timeplate offsets` to
+`open_pattern_set` in the same export loop.
+
+```text
+set time scale 1 ns;
+timeplate offsets =
+  force_pi 0;
+  measure_po 20;
+  pulse_clock 25 50;
+  pulse "CKA" 25 50;
+  pulse "CKB" 35 45;
+  pulse "CKC" 45 45;
+  period 100;
+end;
+```
+
+Both native and Tessent wait patterns use three cycles at 100 ns with
+CKA edges at 25/75 ns, CKB at 35/80 ns and CKC at 45/90 ns in each cycle.
+Both vendor PDL variants reproduced native PDL and STIL bytes in the
+dynamic and static builds on the original and flattened ICL. Native uses
+the default timeplate for reset and selects the per-clock table for the
+wait. A 16-TAP wait with one offset clock produced the same
+1,000,000,003 pulses per clock as the aligned case in 6,572 STIL bytes.
+The native runs took 0.04–0.05 s and used 51,824–55,796 KiB peak RSS.
+[Tessent per-pin timing syntax](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=550)
+
 ### Derived TCK with a root reset
 
 From the repository root, run the same modeled regression with each build

@@ -159,12 +159,11 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
   const auto returns = group(returns_, "Out");
   text_ += "}\nSignalGroups {\n  " + drive_group_ + " = '" + drives + "';\n  " +
            return_group_ + " = '" + returns + "';\n}\nTiming TapTiming {\n";
-  for (const auto& profile : timings_) AddTable(profile, false);
+  for (const auto& profile : timings_) AddTable(profile, ClockWaveform::kPulse);
   patterns_ = "  W TapWaveform;\n";
 }
 
-size_t TapStil::AddTable(const Timing& timing, bool levels) {
-  const auto [period, rise, fall, strobe] = timing;
+size_t TapStil::AddTable(const Timing& timing, ClockWaveform waveform) {
   const auto ns = [](uint64_t number) {
     return "'" + std::to_string(number) + "ns'";
   };
@@ -172,18 +171,21 @@ size_t TapStil::AddTable(const Timing& timing, bool levels) {
   table_names_.push_back(table ? "TapWaveform" + std::to_string(table)
                                : "TapWaveform");
   text_ += "  WaveformTable " + table_names_.back() + " {\n    Period " +
-           ns(period) + ";\n    Waveforms {\n";
-  for (const auto& name : clock_names_) {
-    text_ += "      " + name;
-    if (levels) {
+           ns(timing[0]) + ";\n    Waveforms {\n";
+  for (size_t i = 0; i < clock_names_.size(); ++i) {
+    text_ += "      " + clock_names_[i];
+    if (waveform == ClockWaveform::kLevel) {
       text_ += " { 01 { '0ns' D/U; } }\n";
     } else {
-      text_ += " { 0 { '0ns' D; } P { '0ns' D; " + ns(rise) + " U; " +
-               ns(fall) + " D; } }\n";
+      const auto& clock = waveform == ClockWaveform::kPerClockPulse
+                              ? timings_[clock_tables_[i]]
+                              : timing;
+      text_ += " { 0 { '0ns' D; } P { '0ns' D; " + ns(clock[1]) + " U; " +
+               ns(clock[2]) + " D; } }\n";
     }
   }
   text_ += "      " + drive_group_ + " { 01 { '0ns' D/U; } }\n      " +
-           return_group_ + " { LHX { " + ns(strobe) +
+           return_group_ + " { LHX { " + ns(timing[3]) +
            " L/H/X; } }\n    }\n  }\n";
   return table;
 }
@@ -318,11 +320,19 @@ void TapStil::ReplayCascadeCycle(
   }
 }
 
-void TapStil::CheckActiveTckPeriod(uint64_t period) const {
-  if (HasDifferentTimeplates() ||
-      timings_[clock_tables_.front()][0] != period) {
+uint64_t TapStil::CommonWaitPeriod() const {
+  const auto period = timings_[clock_tables_.front()][0];
+  if (std::any_of(clock_tables_.begin(), clock_tables_.end(),
+                  [&](size_t id) { return timings_[id][0] != period; })) {
     throw std::runtime_error(
-        "active TCK period requires matching STIL timeplates");
+        "concurrent waits require matching STIL TCK periods");
+  }
+  return period;
+}
+
+void TapStil::CheckActiveTckPeriod(uint64_t period) const {
+  if (CommonWaitPeriod() != period) {
+    throw std::runtime_error("active TCK period differs from STIL TCK period");
   }
 }
 
@@ -457,7 +467,12 @@ void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
       const auto [entry, inserted] =
           event_tables_.emplace(vector.duration, table_names_.size());
       table = entry->second;
-      if (inserted) AddTable({vector.duration, 0, 0, 0}, true);
+      if (inserted) AddTable({vector.duration, 0, 0, 0}, ClockWaveform::kLevel);
+    } else if (vector.independent_idle) {
+      if (!independent_idle_table_)
+        independent_idle_table_ = AddTable(timings_[clock_tables_.front()],
+                                           ClockWaveform::kPerClockPulse);
+      table = *independent_idle_table_;
     } else if (!reset) {
       const auto first = vector.clocks.find('P');
       if (first != std::string::npos) {

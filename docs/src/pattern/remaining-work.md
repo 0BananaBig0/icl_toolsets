@@ -23,7 +23,9 @@ directly and the STIL uses one effective timeplate for all active clocks.
 Native and Tessent 2026.2 agree on the elapsed and counted pulses of the
 three-TAP board. The modeled rotation test checks each member's stored value
 and carried observations independently.
-Stateful waits at different periods or phase offsets remain open under item 5.
+The same independent group can use separate TCK offsets within one period.
+Native and Tessent agree on all three edge pairs. Stateful waits at different
+periods or with coupled clock domains remain open under item 5.
 [Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Independent group comparison](pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 
 Physical PDL now retains the same invariant TAP elapsed wait with or
