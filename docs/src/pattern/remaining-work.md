@@ -120,6 +120,12 @@ the full sample and elaborates the namespace-free wired control with
 either spelling of the broadcast declarations.
 [Instance and interface comparison](pattern-retargeting-references.md#ieee-instance-and-client-interface-example)
 
+When the two IEEE namespace files are loaded together, explicit `::ex1`
+now retains the selected root module through generation and flat replay.
+`ex1ns::ex1` selects the other module, and unqualified `ex1` remains
+ambiguous. The default audit still checks each file in isolation.
+[Namespace comparison](pattern-retargeting-references.md#qualified-root-module-selection)
+
 The bare eight-bit IEEE DataMux now passes native elaboration and
 canonical replay. Tessent 2026.2 requires its explicit range. The nested
 fixture's wrapper needs the enabled returns connected by `Top`, so its

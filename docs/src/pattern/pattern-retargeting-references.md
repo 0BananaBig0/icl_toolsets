@@ -795,6 +795,55 @@ isolated vector form enters analysis. The scalar form still fails to load.
 Use the complete [nested return fixtures](#nested-one-hot-returns)
 for Tessent pattern export and native scan replay.
 
+### Qualified root module selection
+
+Load both ICL files from the [IEEE namespace example](../../../tests/cases/standard/module).
+They define `ex1` in the root and `ex1ns` namespaces. IEEE 1687-2014
+§§6.4.3–6.4.5 describe namespaces and give the two-file example.
+Save `iPDLLevel 1` and `iNote {namespace example}` as two lines in
+`namespace.pdl`, then select the root module explicitly.
+[IEEE 1687-2014 §§6.4.3–6.4.5](https://studylib.net/doc/27293768/1687-2014-1-)
+
+```sh
+build/icl-pattern-generation \
+  --icl tests/cases/standard/module/namespace_file1.icl \
+        tests/cases/standard/module/namespace_file2.icl \
+  --top_module ::ex1 --pdl namespace.pdl --debug --output out/ex1.pdl
+```
+
+Use `ex1ns::ex1` to select the named definition. Both native builds
+replay the respective generated PDL from their flat models. Unqualified
+`ex1` reports ambiguity and preserves existing output.
+
+Tessent Shell 2026.2 reports a portless module and an empty module when
+loading the two printed examples. To isolate namespace support, start
+`patterns -ijtag`, run `read_icl -force` on this control, and select `ex1`.
+
+```icl
+Module ex1 { DataInPort d; DataOutPort q { Source d; } }
+```
+
+The control enters analysis. Run `open_pattern_set namespace_control -no_initial_ireset`,
+`iPDLLevel 1`, `iWrite d 1; iApply`, and `iRead q 1; iApply`. Close the
+set and run `write_patterns direct.pdl -pdl -pattern_sets namespace_control`.
+For native replay, prepend `iPDLLevel 1` to the export and append
+`iCall namespace_control`, `iNote [iGetReadData q -bin]`, and
+`iNote [iGetStatus]`. Run the generator with `--model_readback`.
+In the ICL control, append `NameSpace ex1ns;` and a second
+`Module ex1 { DataInPort d; DataOutPort q { Source ~d; } }`. Tessent then
+reports that ICL namespaces are unsupported during `read_icl`.
+Native `::ex1` replays the export on the two-module model with zero
+miscompares. Changing the PDL procedure binding and the top to
+`ex1ns::ex1` gives one miscompare.
+
+As a scale check, add 4,096 empty modules after the second `ex1`.
+Repeat the write, compare, and readback notes with `--model_readback`
+in both top selections.
+The root selection reads `1` with zero miscompares, and the named
+selection reads `0` with one miscompare. The native runs took 0.07–0.09 s
+with about 115,400 KiB peak RSS on x86-64 Linux with GCC 16.2.1 `-O2`.
+The prior named selection took 0.06 s and emitted identical PDL.
+
 ### IEEE instance and client interface example
 
 The [instance fixture](../../../tests/cases/standard/instance/ieee_examples.icl)
