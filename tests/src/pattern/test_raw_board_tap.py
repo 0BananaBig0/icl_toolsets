@@ -1381,11 +1381,6 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                 (self.root / 'result.pdl', ['--icl', 'debug/Board.icl'], timing)):
             self.assertEqual(output, self.run_tool(program, 'again.pdl', inputs=model, extra=options))
             self.assertEqual(stil.read_text(), waveform)
-        differing = ('--stil_clock_timing', 'CKB', '200', '25', '75', '20')
-        self.assertIn('whole cycles on every active TCK',
-                      self.run_tool(source, extra=(*timing, *active, *differing), ok=False))
-        self.assertEqual((self.root / 'result.pdl').read_text(), output)
-        self.assertEqual(stil.read_text(), waveform)
 
     def test_stil_active_elapsed_wait_uses_unequal_clock_periods(self):
         self.board('board_distinct')
@@ -1395,26 +1390,38 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         flags = ('--stil', stil, *timing)
         self.run_tool(self.source(''), 'reset.pdl', extra=flags)
         wait_start, reset_edges, _ = stil_timing_events(stil.read_text())
-        source = self.source('iRunLoop -time 200ns\n')
-        output = self.run_tool(source, extra=('--debug', *flags))
-        waveform = stil.read_text()
-        self.assertIn('iRunLoop -time 200ns\n', output)
-        end, all_edges, compares = stil_timing_events(waveform)
-        self.assertEqual(end - wait_start, 200)
-        self.assertEqual(all_edges[:len(reset_edges)], reset_edges)
-        self.assertEqual([(time - wait_start, name, level)
-                          for time, name, level in all_edges[len(reset_edges):]],
-                         [(25, 'CKA', '1'), (50, 'CKB', '1'), (75, 'CKA', '0'),
-                          (125, 'CKA', '1'), (150, 'CKB', '0'), (175, 'CKA', '0')])
-        self.assertFalse(compares)
+        first_frame = [(25, 'CKA', '1'), (50, 'CKB', '1'), (75, 'CKA', '0'),
+                       (125, 'CKA', '1'), (150, 'CKB', '0'), (175, 'CKA', '0')]
+        second_frame = [(225, 'CKA', '1'), (250, 'CKB', '1'), (275, 'CKA', '0'),
+                        (325, 'CKA', '1'), (350, 'CKB', '0'), (375, 'CKA', '0')]
         flat = ['--icl', 'debug/Board.icl']
-        for pdl, model in ((source, flat), (self.root / 'result.pdl', self.inputs),
-                           (self.root / 'result.pdl', flat)):
-            self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
-                                                   extra=flags))
-            self.assertEqual(stil.read_text(), waveform)
-        self.assertEqual(output, self.run_tool(source, 'physical.pdl',
-                                               extra=('--physical_pdl', *timing)))
+        generated = self.root / 'result.pdl'
+        for minimum, elapsed, edges in (('200ns', 200, first_frame),
+                                        ('250ns', 400, first_frame + second_frame)):
+            with self.subTest(minimum=minimum):
+                command = f'iRunLoop -time {minimum}\n'
+                source = self.source(command)
+                output = self.run_tool(source, extra=('--debug', *flags))
+                waveform = stil.read_text()
+                self.assertIn(command, output)
+                end, all_edges, compares = stil_timing_events(waveform)
+                self.assertEqual(end - wait_start, elapsed)
+                self.assertEqual(all_edges[:len(reset_edges)], reset_edges)
+                self.assertEqual([(time - wait_start, name, level)
+                                  for time, name, level in all_edges[len(reset_edges):]], edges)
+                self.assertFalse(compares)
+                for pdl, model in ((source, flat), (generated, self.inputs), (generated, flat)):
+                    self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
+                                                           extra=flags))
+                    self.assertEqual(stil.read_text(), waveform)
+                self.assertEqual(output, self.run_tool(source, 'physical.pdl',
+                                                       extra=('--physical_pdl', *timing)))
+
+        too_long = self.source('iRunLoop -time 18446744073709551615ns\n')
+        self.assertIn('rounded elapsed wait exceeds 64 bits',
+                      self.run_tool(too_long, extra=flags, ok=False))
+        self.assertEqual(generated.read_text(), output)
+        self.assertEqual(stil.read_text(), waveform)
 
     def test_two_tap_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
@@ -1495,10 +1502,6 @@ iNote [iGetStatus]
             self.assertEqual(output, self.run_tool(program, 'replay.pdl', inputs=model,
                                                    extra=(*skew, *flags)))
             self.assertEqual(stil.read_text(), skewed)
-        self.assertIn('whole cycles on every active TCK', self.run_tool(source, ok=False, extra=(
-            *timing, *active, '--stil_clock_timing', 'CKC', '200', '50', '150', '40')))
-        self.assertEqual(generated.read_text(), output)
-        self.assertEqual(stil.read_text(), skewed)
         board.write_text(board.read_text().replace('TCKPort CKC; ', '').replace('CKC;', 'CKB;'))
         self.assertIn('distinct root TCKs', self.run_tool(source, ok=False, extra=(*timing, *active)))
         self.assertEqual(generated.read_text(), output)

@@ -1442,8 +1442,8 @@ v2023.4 documents tester quantization and TCK waveform policy in
 
 In the reference schedule for an aligned 200 ns wait, the 100 ns TCK rises
 at 25 and 125 ns and falls at 75 and 175 ns. The 200 ns TCK rises at 50 ns
-and falls at 150 ns. IEEE 1687-2014 §7.9.17 describes free-running clocks
-during the wait.
+and falls at 150 ns. IEEE 1687-2014 §7.9.17 defines the requested duration
+as a minimum and describes free-running clocks during the wait.
 [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
 
 Start Tessent 2026.2 in the
@@ -1483,6 +1483,11 @@ fails with P24 because the generated timing supplies only one pulse for the
 two-pulse clock. For the equal-rate control, omit `-freq_multiplier`, set
 `-tck_period 100ns`, and use `period 100` with `25 50` as the pulse on both
 clocks in the custom timeplate. The equal-rate control exports a STIL `Loop 2`.
+For the partial minimum, change the wait to `iRunLoop -time 250ns`. Tessent
+2026.2 exports a three-cycle loop at 100 ns with the default equal-rate
+timeplate. With the unequal rates above, it retains the elapsed PDL but
+reports P24 during default-timeplate STIL export. The custom unequal
+timeplate reports W39 before export.
 
 On each native build, run the modeled regression and raw board STIL
 regression from the repository root.
@@ -1496,25 +1501,30 @@ done
 ```
 
 The raw board test subtracts the reset-only STIL prefix and checks the
-remaining 200 ns against the six edges above. The modeled test seeds the
-two rotating scan registers with `iState` and reads 8 and 2. Across the wait,
-those prior observations stay at 8 and 2, then a fresh read returns 2 and
-4. Original and flattened ICL and generated PDL produce the same results
-with the same profile. Fractional and partial cycles fail without replacing
-published output. A 250 ns wait cannot finish a whole cycle on either
-the 100 ns or 200 ns clock.
+200 ns wait against the six edges above. A 250 ns minimum rounds to 400 ns
+and repeats that edge sequence once, with the second frame offset by 200 ns.
+The modeled test seeds rotating scan registers with `iState` and reads 8
+and 2. The prior observations stay at 8 and 2. A fresh read returns 2 and
+4 after 200 ns or 8 and 8 after the rounded wait. The tests also cover a
+fraction just above 200 ns and a 250 ns request on 100 ns and 140 ns clocks,
+which rounds to 700 ns. Original and flattened ICL and generated PDL
+produce the same results with the same profile. Overflow, a reservation
+violation, and pulse budget exhaustion preserve previously published output.
 
 To cross-check the STIL schedule with Icarus, use `stil_timing_events` in the
 raw board test to decode the wait edges. Feed the timestamp differences as
 nanosecond delays into a testbench with two initially low clock pins. Start
 two 4-bit registers at 8 and 2. Capture `{value[2:0], value[3]}` on each
 register's rising root edge and transfer that captured value on the falling
-edge. The independent simulation finished at 200 ns with both clocks low,
-two and one pulses, and register values 2 and 4.
+edge. For the 250 ns request, the independent simulation finished at
+400 ns with both clocks low, four and two pulses, and register values 8 and 8.
 
-The 16-TAP check uses fifteen 100 ns clocks and one 200 ns clock. A 25,600 ns
-wait replayed 3,968 pulses in 0.08 s on an AMD Ryzen 7 H 260 under Linux.
-The 28,000 ns run reaches 4,340 pulses, exceeds the budget, and keeps the
+The 16-TAP check uses fifteen 100 ns clocks and one 200 ns clock. A 26,399 ns
+minimum rounds to 26,400 ns and produces 4,092 pulses. On an AMD Ryzen 7 H 260
+under Linux, the 6,563-byte model took a median of 0.07 s over three runs
+and peaked at 52,548 KiB RSS. The previous build's aligned 26,400 ns control
+also took a median of 0.07 s and peaked at 52,824 KiB RSS. A 26,401 ns minimum
+rounds to 26,600 ns, exceeds the budget at 4,123 pulses, and keeps the
 previous PDL. [Modeled rotations and pulse budget](../../../tests/src/pattern/test_multiple_tap_scheduling.py) · [STIL and pattern sets](../../../tests/src/pattern/test_raw_board_tap.py)
 
 ### Derived TCK with a root reset

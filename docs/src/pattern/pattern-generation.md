@@ -12039,15 +12039,23 @@ icl-pattern-generation --icl board.icl tap.icl tap_fsm.icl --pdl wait.pdl \
   --stil_clock_timing CKB 200 50 150 40 --output wait-out.pdl --stil wait.stil
 ```
 
-The wait must span a whole number of cycles on every TCK. STIL holds TMS
-and TDI low, masks TDO, and uses each TCK's declared rise and fall offsets.
-The emitted `iRunLoop -time 200ns` carries only the duration. Supply the
-same active timing options on every native replay of that PDL, including
-runs without `--stil` and runs with `--physical_pdl` or `--model_readback`.
-Omitting `--active_tck_period` selects the clock-low wait. Use the same
-edge schedule when executing the elapsed command on a tester.
-The aggregate pulse limit for an unequal-period wait depends on the model
-size and caps each wait at 4096 pulses. A zero duration produces zero pulses.
+The duration is a minimum. The generator rounds up to the next multiple
+of the least common multiple of the declared periods, so every TCK finishes
+its last cycle before the next command. With the settings above,
+`iRunLoop -time 250ns` runs for 400 ns and pulses the default TCK four
+times and `CKB` twice. STIL holds TMS and TDI low, masks TDO, and uses
+each TCK's declared rise and fall offsets.
+
+The emitted PDL retains `iRunLoop -time 250ns`. Supply the same active
+timing options on every native replay, including runs without `--stil` and
+runs with `--physical_pdl` or `--model_readback`. Omitting
+`--active_tck_period` selects the clock-low wait. Use the same edge schedule
+when executing the elapsed command on a tester.
+
+For a positive wait, the shared cycle period and the rounded duration
+must fit in 64-bit nanoseconds. The scheduler checks the rounded pulse
+count against a model-size limit capped at 4096 pulses per wait. A zero
+duration produces zero pulses.
 
 This option works with logical retargeting, `--physical_pdl`, and
 `--model_readback`. The wait can change modeled registers while the

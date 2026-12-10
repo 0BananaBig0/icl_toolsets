@@ -145,28 +145,38 @@ class MultipleTaps(unittest.TestCase):
         notes = ('iNote [iGetReadData q0 -dec]; iNote [iGetReadData q1 -dec]; '
                  'iNote [iGetStatus]\n')
         setup = 'iPDLLevel 1\niReset\niState c0.value 8; iState c1.value 2\n'
-        wait = 'iRunLoop -time 200ns\n'
-        program.write_text(setup + read + notes + wait + notes + read + notes)
         timing = ('--active_tck_period', '100', '--stil_timing', '100', '25', '75', '20',
-                  '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
-        flags = ('--model_readback', *timing)
-        output = self.run_tool(program, extra=('--debug', *flags))
-        self.assertIn(wait, output)
-        self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list('822822244'))
+                  '--stil_clock_timing', 'TCK1')
+        flags = ('--model_readback', *timing, '200', '50', '150', '40')
         flat = ['--icl', 'debug/MultiTapTop.icl']
         generated = self.root / 'result.pdl'
-        for pdl, model in ((program, flat), (generated, self.inputs), (generated, flat)):
-            self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
-                                                   extra=flags))
+        nonharmonic = ('--model_readback', *timing, '140', '35', '105', '20')
+        for minimum, expected, options in (
+                ('0ns', '822822824', flags),
+                ('200ns', '822822244', flags),
+                ('250ns', '822822884', flags),
+                ('200.000000000001ns', '822822884', flags),
+                ('250ns', '822822444', nonharmonic)):
+            with self.subTest(minimum=minimum, second_period=options[-4]):
+                wait = f'iRunLoop -time {minimum}\n'
+                program.write_text(setup + read + notes + wait + notes + read + notes)
+                output = self.run_tool(program, extra=('--debug', *options))
+                self.assertIn(wait, output)
+                self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list(expected))
+                for pdl, model in ((program, flat), (generated, self.inputs), (generated, flat)):
+                    self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=model,
+                                                           extra=options))
 
+        output = generated.read_text()
         reserved = setup.replace('iState c1.value 2', 'iTake c1.value; iState c1.value 2')
-        for invalid, diagnostic in (
-                (setup + 'iRunLoop -time 250ns\n', 'whole cycles on every active TCK'),
-                (setup + 'iRunLoop -time 200.000000000001ns\n', 'whole cycles on every active TCK'),
-                (reserved + wait + 'iRelease c1.value\n', 'reserved resource c1.value')):
+        huge_period = ('--model_readback', *timing, '18446744073709551615', '50', '150', '40')
+        for invalid, diagnostic, options in (
+                (setup + 'iRunLoop -time 1ns\n', 'shared cycle period exceeds 64 bits', huge_period),
+                (reserved + 'iRunLoop -time 250ns\niRelease c1.value\n',
+                 'reserved resource c1.value', flags)):
             with self.subTest(invalid=invalid):
                 program.write_text(invalid)
-                self.assertIn(diagnostic, self.run_tool(program, extra=flags, ok=False))
+                self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
     def test_active_elapsed_wait_bounds_total_pulses_across_roots(self):
@@ -175,11 +185,11 @@ class MultipleTaps(unittest.TestCase):
                  '--stil_timing', '100', '25', '75', '20',
                  '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
         setup = 'iPDLLevel 1\niReset\n'
-        program.write_text(setup + 'iRunLoop -time 25600ns\n')
+        program.write_text(setup + 'iRunLoop -time 26399ns\n')
         output = self.run_tool(program, extra=flags)
-        self.assertIn('iRunLoop -time 25600ns\n', output)
+        self.assertIn('iRunLoop -time 26399ns\n', output)
 
-        program.write_text(setup + 'iRunLoop -time 28000ns\n')
+        program.write_text(setup + 'iRunLoop -time 26401ns\n')
         self.assertIn('timed TCK idle replay resource limit exceeded',
                       self.run_tool(program, extra=flags, ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
