@@ -86,6 +86,31 @@ Use a plain `iApply` for the group. Place other ordinary targets and
 additional raw scans in separate applies.
 [Test model and Tessent comparison](pattern-retargeting-references.md#ordinary-instruction-preparation-and-raw-data-scan-in-one-apply)
 
+## Raw scans through a one-hot return
+
+Modeled `iScan` can traverse a scalar `OneHotScanGroup` with two explicit
+enabled `ScanOutPort` contributors. Each enable must resolve through wiring
+to a binary literal or held `ScanRegister` bit. Start with `iReset`. A scan
+requires one known enabled contributor and one known disabled contributor.
+Use the exact length of the active route at the start of the apply.
+
+In the example model, a one-bit root scan opens the child. While the route
+is open, use its local eight-bit interface to write `0xA6`. The generator
+lowers the local scan into a nine-bit root scan and retains the exact
+child read history in `--model_readback` mode.
+
+```tcl
+iReset
+iScan client 1 -si 1 -so 0
+iApply
+iScan child.local 8 -si 0xa6 -so 0 -stable
+iApply
+```
+
+Use `-stable` when the requested route must stay selected after update.
+A scan that opens or closes the path uses plain `iScan`.
+[Fixture and Tessent comparison](pattern-retargeting-references.md#raw-scans-through-a-one-hot-return)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with

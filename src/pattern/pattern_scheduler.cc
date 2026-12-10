@@ -1418,6 +1418,7 @@ class ScanScheduler::Impl {
     std::vector<std::pair<size_t, bool>> registers;
     bool inverted = false;
     std::map<size_t, size_t> indices, muxes;
+    std::set<size_t> enabled_outputs;
     std::vector<size_t> offsets;
   };
   struct RawSlice {
@@ -1453,6 +1454,7 @@ class ScanScheduler::Impl {
         "ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort", "ToUpdateEnPort",
         "ToTCKPort",    "ToResetPort",     "DataOutPort"};
     std::map<std::string, size_t> ports;
+    std::set<size_t> enabled_outputs, one_hot_outputs;
     size_t client = kMissing;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       const auto& node = netlist_.nodes[id];
@@ -1473,6 +1475,22 @@ class ScanScheduler::Impl {
             node.inputs.at("Source").size() != node.Width()) {
           fail();
         }
+      } else if (node.kind == "OneHotScanGroup") {
+        if (node.Width() != 1 || node.reset || !node.inputs.empty() ||
+            node.one_hot_sources.size() != 2) {
+          fail();
+        }
+        for (const auto& source : node.one_hot_sources) {
+          if (source.kind != OneHotSourceKind::kPort ||
+              source.bits.size() != 1 || source.bits.front().node == kMissing ||
+              source.bits.front().inverted) {
+            fail();
+          }
+          one_hot_outputs.insert(source.bits.front().node);
+        }
+        if (node.one_hot_sources[0].bits[0].node ==
+            node.one_hot_sources[1].bits[0].node)
+          fail();
       } else if (node.kind == "ScanMux") {
         if (node.Width() != 1 || node.reset || node.inputs.size() != 1 ||
             !node.inputs.count("SelectedBy") ||
@@ -1495,15 +1513,23 @@ class ScanScheduler::Impl {
           fail();
         }
         const bool physical = node.scope == 0 && inputs.count(node.kind);
+        const bool enabled =
+            node.kind == "ScanOutPort" && node.inputs.count("Enable");
+        if (enabled) {
+          if (physical || node.inputs.at("Enable").size() != 1) fail();
+          enabled_outputs.insert(id);
+        }
         if (physical && !ports.emplace(node.kind, id).second) fail();
         if (physical && node.kind != "ScanOutPort") {
           if (!node.inputs.empty()) fail();
-        } else if (node.inputs.size() != 1 || !node.inputs.count("Source") ||
+        } else if (node.inputs.size() != (enabled ? 2 : 1) ||
+                   !node.inputs.count("Source") ||
                    node.inputs.at("Source").size() != 1) {
           fail();
         }
       }
     }
+    if (one_hot_outputs != enabled_outputs) fail();
     size_t root_clients = 0;
     for (const auto& binding : EffectiveScanInterfaces(netlist_)) {
       if (binding.interface.kind != ScanInterfaceKind::kClient ||
@@ -1619,6 +1645,9 @@ class ScanScheduler::Impl {
       }
       return end;
     };
+    for (size_t id : enabled_outputs)
+      raw_one_hot_enables_.emplace(
+          id, held(netlist_.nodes[id].inputs.at("Enable").front()));
     const auto endpoint = [&](BitReference bit, const std::string& role,
                               bool positive) {
       const auto end = terminal(bit);
@@ -1665,7 +1694,8 @@ class ScanScheduler::Impl {
     result.client = client;
     result.input = ports.at("ScanInPort");
     result.output = ports.at("ScanOutPort");
-    result.dynamic = raw_gated_ || !raw_selectors_.empty();
+    result.dynamic =
+        raw_gated_ || !raw_selectors_.empty() || !enabled_outputs.empty();
     if (result.dynamic) {
       raw_profile_ = std::move(result);
     } else {
@@ -1683,6 +1713,21 @@ class ScanScheduler::Impl {
     }
     auto bit = netlist_.nodes[result.output].inputs.at("Source")[0];
     std::map<size_t, std::string> selector_values;
+    const auto read_held = [&](const BitReference& selector) {
+      char value = selector.constant;
+      if (selector.node != kMissing) {
+        auto cached = selector_values.find(selector.node);
+        if (cached == selector_values.end()) {
+          cached = selector_values
+                       .emplace(selector.node, snapshot.Value(selector.node))
+                       .first;
+        }
+        value = cached->second.at(
+            Offset(netlist_.nodes[selector.node], selector.index));
+      }
+      if (selector.inverted && value != 'x') value = value == '1' ? '0' : '1';
+      return value;
+    };
     std::set<size_t> seen;
     std::set<Key> visited;
     bool inverted = false;
@@ -1700,23 +1745,27 @@ class ScanScheduler::Impl {
       if (node.model == ModelKind::kAlias ||
           (node.model == ModelKind::kPort &&
            (node.kind == "ScanInPort" || node.kind == "ScanOutPort"))) {
+        if (const auto enable = raw_one_hot_enables_.find(bit.node);
+            enable != raw_one_hot_enables_.end()) {
+          if (read_held(enable->second) != '1') fail();
+          result.enabled_outputs.insert(bit.node);
+        }
         bit = node.inputs.at("Source").at(Offset(node, bit.index));
         continue;
       }
+      if (node.kind == "OneHotScanGroup") {
+        const auto first = node.OneHotSourceBit(0, 0);
+        const auto second = node.OneHotSourceBit(1, 0);
+        const char a = read_held(raw_one_hot_enables_.at(first.node));
+        const char b = read_held(raw_one_hot_enables_.at(second.node));
+        if (!((a == '1' && b == '0') || (a == '0' && b == '1'))) fail();
+        const size_t selected = a == '1' ? 0 : 1;
+        result.muxes.emplace(bit.node, selected);
+        bit = selected == 0 ? first : second;
+        continue;
+      }
       if (node.kind == "ScanMux") {
-        const auto& selector = raw_selectors_.at(bit.node);
-        char value = selector.constant;
-        if (selector.node != kMissing) {
-          auto cached = selector_values.find(selector.node);
-          if (cached == selector_values.end()) {
-            cached = selector_values
-                         .emplace(selector.node, snapshot.Value(selector.node))
-                         .first;
-          }
-          value = cached->second.at(
-              Offset(netlist_.nodes[selector.node], selector.index));
-        }
-        if (selector.inverted && value != 'x') value = value == '1' ? '0' : '1';
+        const char value = read_held(raw_selectors_.at(bit.node));
         if (value != '0' && value != '1') fail();
         const auto selected = node.choices[0].codes[0].data[0] == value ? 0 : 1;
         result.muxes.emplace(bit.node, selected);
@@ -1858,6 +1907,9 @@ class ScanScheduler::Impl {
           netlist_.nodes.at(id).name);
     };
     const auto [input, output] = RawClientPorts(id);
+    if (netlist_.nodes[output].inputs.count("Enable") &&
+        !root.enabled_outputs.count(output))
+      fail();
     auto bit = netlist_.nodes[output].inputs.at("Source")[0];
     std::set<Key> visited;
     size_t next = kMissing;
@@ -1881,14 +1933,19 @@ class ScanScheduler::Impl {
       if (node.model == ModelKind::kAlias ||
           (node.model == ModelKind::kPort &&
            (node.kind == "ScanInPort" || node.kind == "ScanOutPort"))) {
-        if (!node.inputs.count("Source")) fail();
+        if (!node.inputs.count("Source") ||
+            (node.inputs.count("Enable") &&
+             !root.enabled_outputs.count(bit.node)))
+          fail();
         bit = node.inputs.at("Source").at(Offset(node, bit.index));
         continue;
       }
-      if (node.kind == "ScanMux") {
+      if (node.kind == "ScanMux" || node.kind == "OneHotScanGroup") {
         const auto choice = root.muxes.find(bit.node);
         if (choice == root.muxes.end()) fail();
-        bit = node.choices.at(choice->second).source.at(0);
+        bit = node.kind == "ScanMux"
+                  ? node.choices.at(choice->second).source.at(0)
+                  : node.OneHotSourceBit(choice->second, 0);
         continue;
       }
       const auto position = root.indices.find(bit.node);
@@ -10777,6 +10834,7 @@ class ScanScheduler::Impl {
   std::map<size_t, RawSlice> raw_history_segments_;
   size_t raw_history_work_ = 0;
   std::map<size_t, BitReference> raw_selectors_;
+  std::map<size_t, BitReference> raw_one_hot_enables_;
   std::map<Key, BitReference> raw_control_terminals_;
   bool raw_gated_ = false;
   std::map<size_t, RawSegment> raw_segments_;

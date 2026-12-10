@@ -453,6 +453,74 @@ At 256 requests, the hierarchical dynamic and flat static runs wrote the
 same 71,001-byte PDL in 1.17–1.41 s with 120,496–121,012 KiB peak RSS.
 [Reproducible test and companion model](../../../tests/src/pattern/test_dynamic_opaque_routes.py)
 
+### Raw scans through a one-hot return
+
+Use `one_hot.icl` from the [gated SIB fixture](../../../tests/cases/ours/pattern_generation/gated_sib_raw).
+The closed route uses the bypass port. Opening the SIB connects the child
+and makes the exact root width nine. A concrete raw route requires exactly
+one known enabled source. [IEEE 1687-2014 §6.4.14](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=2)
+
+Save this root-only sequence as `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan client 1 -si 1 -so 0; iApply
+iScan client 9 -si 0b101001101 -so 1; iApply
+iScan client 9 -si 0b101001100 -so 0b101001101; iApply
+iScan client 1 -si 1 -so 0; iApply
+iScan client 9 -si 0b101001101 -so 0b101001101; iApply
+```
+
+In Tessent Shell 2026.2, run the root sequence against the same ICL.
+
+```tcl
+set_context patterns -ijtag
+read_icl one_hot.icl -force
+set_current_design Top
+set_system_mode analysis
+open_pattern_set raw_1hot -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets raw_1hot
+```
+
+Generate native PDL from `source.pdl` with `--icl one_hot.icl
+--top_module Top --debug`. Add `iPDLLevel 1` before the vendor procedure
+and `iCall raw_1hot` after it. Both native builds on the original and flat
+ICL reproduced the same five scans, including the cared `101001101`
+capture on closing and after reopening.
+
+For the second and fifth root scans, substitute `iScan child.local 8
+-si 0xa6 -so 0 -stable` and `iScan child.local 8 -si 0xa6 -so 0xa6
+-stable` respectively. Tessent reports that `child.local` is internal in
+this pattern context and warns that it ignores `-stable`. The native
+test verifies both local captures, preserves the earlier root history
+through each child scan, and lowers each child scan to the same root
+load with a masked SIB comparison.
+[Child readback and replay tests](../../../tests/src/pattern/test_dynamic_child_prefix.py)
+
+For scale, repeat the five root scans with `iReset` between groups, 256
+times. Both builds and both ICL forms produced 62,752 identical PDL bytes
+for 1,280 scans in 1.26–1.44 s with 94,516–94,932 KiB peak RSS on x86-64
+Linux with GCC 16.2.1 `-O2`. The equivalent `ScanMux` model took 1.19 s
+and produced the same PDL.
+
+To check a deeper route, run the shared-enable benchmark with each build.
+It compares the same eight scans and modeled observations through 256, 512,
+and 1,024 groups with equally long shared Enable alias chains.
+
+```sh
+python3 tests/src/pattern/benchmark_one_hot_raw.py --binary build/icl-pattern-generation
+python3 tests/src/pattern/benchmark_one_hot_raw.py --binary build/icl-pattern-generation-static
+```
+
+At 512 groups, caching the resolved Enables reduced the dynamic runtime
+from 4.61 s to 0.35 s. At 1,024 groups, both builds matched the mux
+control byte for byte in 0.58–0.71 s with 152,144–152,276 KiB peak RSS.
+The earlier forwarding walk had exceeded the existing time limit at that size.
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The

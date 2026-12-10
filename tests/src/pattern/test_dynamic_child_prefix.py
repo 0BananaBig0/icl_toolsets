@@ -43,6 +43,20 @@ iScan child.local 8 -si 60 -so 0 -stable; iApply
 iNote [iGetMiscompares child.local -dec]; iNote [iGetStatus]
 ''',[b'165',b'165',b'4'])
 
+    def test_one_hot_child_keeps_actual_history_after_reopening(self):
+        self.continued(fixture('gated_sib_raw/one_hot.icl'), '''iReset
+iScan client 1 -si 1 -so 0; iApply
+iScan child.local 8 -si 0xa6 -so 0 -stable; iApply
+iNote [iGetReadData child.local -bin]
+iNote [iGetReadData client -bin]
+iScan client 9 -si 0b101001100 -so 0b101001101; iApply
+iScan client 1 -si 1 -so 0; iApply
+iScan child.local 8 -si 0xa6 -so 0xa6 -stable; iApply
+''', '''iNote [iGetReadData child.local -bin]
+iNote [iGetMiscompares child.local -bin]
+iNote [iGetReadData client -bin]; iNote [iGetStatus]
+''', [b'0b00000000', b'0b0', b'0b10100110', b'0b00000000', b'0b0', b'0'])
+
     def test_disjoint_same_type_children_keep_old_long_histories(self):
         self.continued(dynamic_model(2,8),'''iReset
 iWrite head 5; iWrite tail 19; iWrite child0.enable 1; iWrite child1.enable 1; iApply
