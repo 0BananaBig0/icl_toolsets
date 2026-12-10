@@ -179,6 +179,49 @@ Module Chains {""").replace(" Alias inverse", """
             segmented)
         self.assertEqual(self.notes(result), [b"value=0b0101"])
 
+    def test_fixed_data_mux_invokes_selected_downstream_callback(self):
+        body = "iReset; iWrite dest 9; iWrite other 9; iApply; if {$::calls != 1} {error count}"
+        for select, codes, arm, expected in (
+                ("1'b1", ("1'b0", "1'b1"), "value", b"value=0b1001"),
+                ("2'b10", ("2'b0x", "2'b1x"), "~value", b"value=0b0110")):
+            with self.subTest(select=select, arm=arm):
+                model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
+                mux = (f" DataMux selected[3:0] SelectedBy {select} "
+                       f"{{{codes[0]}: 4'b0000; {codes[1]}: {arm};}}")
+                model = model.replace(" DataRegister dest", mux + "\n DataRegister dest", 1)
+                output = self.generation_replay(body, model)
+                self.assertEqual(self.notes(output), [expected])
+
+                icl, pdl = self.root / "source.icl", self.root / "observed.pdl"
+                pdl.write_text(PROCS + body + """
+iRead endpoint 0bxxxx; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+""")
+                modeled = self.run_tool(icl, pdl, "observed/result.pdl")
+                self.assertEqual(self.notes(modeled), [
+                    expected, b"{endpoint=" + expected.split(b"=", 1)[1] + b" status=0}"])
+                self.assertEqual(modeled, self.run_tool(
+                    self.root / "observed/debug/Chains.icl", pdl, "observed-flat/result.pdl"))
+
+    def test_data_mux_requires_one_fixed_matching_row_for_automatic_callback(self):
+        model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
+        for prelude, selector, rows in (
+                ("", "1'b1", "1'bx: value; 1'b1: 4'b1111;"),
+                (" DataInPort choose;", "choose", "1'b0: 4'b0000; 1'b1: value;")):
+            with self.subTest(selector=selector, rows=rows):
+                mux = prelude + f" DataMux selected[3:0] SelectedBy {selector} {{{rows}}}"
+                source = model.replace(" DataRegister dest", mux + "\n DataRegister dest", 1)
+                self.rejected("""iProc store {data reg} {error {unexpected callback}}
+iReset; iWrite dest 9; iApply
+""", "cannot justify primary-input write requirements", source)
+        source = model.replace(" DataRegister dest", """ DataMux selected[3:0] SelectedBy 1'b0 {
+   1'b0: 4'b0101; 1'b1: value;
+ }
+ DataRegister dest""", 1)
+        output = self.generation_replay(
+            "iReset; iWrite dest 5; iApply; if {$::calls != 0} {error count}", source)
+        self.assertEqual(self.notes(output), [])
+
     def test_sparse_inverted_segments(self):
         for declaration in (
                 "DataRegister sparse[1:0] {WriteDataSource value[3],value[1]; WriteEnSource en;}",

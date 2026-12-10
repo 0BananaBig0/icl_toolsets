@@ -759,8 +759,15 @@ class Runtime::Impl {
                  !node.properties.count("EnableSource")) {
         role = "Source";
       }
-      if (!role || !node.inputs.count(role)) break;
-      auto next = node.inputs.at(role).at(HistoryOffset(bit));
+      const std::vector<BitReference>* source = nullptr;
+      if (node.kind == "DataMux") {
+        source = FixedCallbackMuxSource(bit.node);
+      } else if (role) {
+        const auto input = node.inputs.find(role);
+        if (input != node.inputs.end()) source = &input->second;
+      }
+      if (!source) break;
+      auto next = source->at(HistoryOffset(bit));
       next.inverted = next.inverted != bit.inverted;
       bit = next;
     }
@@ -770,6 +777,40 @@ class Runtime::Impl {
       callback_sources_.emplace(key, source);
     }
     return result;
+  }
+  const std::vector<BitReference>* FixedCallbackMuxSource(size_t id) {
+    const auto [entry, inserted] =
+        callback_mux_sources_.try_emplace(id, nullptr);
+    if (!inserted) return entry->second;
+    const auto& mux = netlist_->nodes.at(id);
+    const auto& select = mux.inputs.at("SelectedBy");
+    std::string selector;
+    selector.reserve(select.size());
+    for (const auto& bit : select) {
+      if (bit.node != std::numeric_limits<size_t>::max() ||
+          (bit.constant != '0' && bit.constant != '1')) {
+        return nullptr;
+      }
+      selector +=
+          bit.inverted ? (bit.constant == '0' ? '1' : '0') : bit.constant;
+    }
+    // Overlapping rows can drive different data even with a known selector.
+    const std::vector<BitReference>* matched = nullptr;
+    for (const auto& choice : mux.choices) {
+      const bool matches = std::any_of(
+          choice.codes.begin(), choice.codes.end(), [&](const auto& code) {
+            return std::equal(code.data.begin(), code.data.end(),
+                              selector.begin(), selector.end(),
+                              [](char pattern, char actual) {
+                                return pattern == 'x' || pattern == actual;
+                              });
+          });
+      if (!matches) continue;
+      if (matched) return nullptr;
+      matched = &choice.source;
+    }
+    entry->second = matched;
+    return matched;
   }
   std::vector<Operation> CallbackOrdinaryAccesses(const Operation& operation,
                                                   const PdlTarget& target,
@@ -2276,6 +2317,7 @@ class Runtime::Impl {
 
   std::map<std::pair<size_t, int64_t>, std::optional<BitReference>>
       callback_sources_;
+  std::map<size_t, const std::vector<BitReference>*> callback_mux_sources_;
   size_t callback_dependency_budget_ = 4 * 1024 * 1024;
   size_t callback_reset_generation_ = 0;
   bool has_callbacks_ = false, callback_failed_ = false,

@@ -34,6 +34,13 @@ flat-model round trips and output retention on failure. The fresh Tessent
 export agrees on all 115 cared cycles of the midpoint fixture. This advances
 items 2 and 8. [Comparison procedure](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
+Automatic downstream write callbacks now follow fixed data muxes with
+known literal selectors and one matching row. Source and flat replay
+match the direct callback route, including selected-bit inversion and
+modeled endpoint reads. This advances item 4. Dynamic mux selection
+and general cyclic callback scheduling remain open.
+[Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
+
 The current default-model audit for items 11 and 12 covers 1,347
 parser-accepted files and 1,783 effective modules. It verifies 1,075
 canonical round trips and records 11 unbound standard TAP serialization
