@@ -617,6 +617,19 @@ For performance changes, measure representative merged ICL and larger/deeper
 inputs with command, toolchain, input size, wall time and peak memory recorded.
 Do not claim a speedup from code inspection alone.
 
+### Check scheduler C++17 portability
+
+After generating the parser headers in `build/gen`, run the Clang syntax
+check from the repository root. The extension warning catches C++20-only
+code that otherwise compiles with `-std=c++17`. Use the include directory
+for the Z3 headers selected by your build.
+
+```sh
+clang++ -std=c++17 -fsyntax-only -Werror=c++20-extensions \
+  -Isrc -Ibuild/gen -isystem build/deps/z3-4.13.3/include \
+  src/pattern/pattern_scheduler.cc
+```
+
 ## Formatter I/O and parser regression checks
 
 The common formatter CLI reads files and stdin through checked stream reads.

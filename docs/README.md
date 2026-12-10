@@ -13,8 +13,9 @@ programs, [test docs](tests/) cover reproduction and acceptance, and
 |---|---|
 | [Project requirements](requirements.md) | Current product, architecture, quality, testing and delivery requirements. |
 | [Pattern-generation user guide](src/pattern/pattern-generation.md) | Build, command support, runnable serial/TAP/alias examples, replay checks, output safety and remaining requirements. |
-| [Pattern-generation design](superpowers/specs/2026-10-25-icl-pattern-generation-design.md) | Complete requested scope and architecture; implementation in progress; executable has serial and single-TAP backends. |
+| [Pattern-generation design](superpowers/specs/2026-10-25-icl-pattern-generation-design.md) | Project scope and architecture. |
 | [Pattern-generation model coverage](src/pattern/pattern-model-coverage.md) | Current model/runtime/scheduler support, remaining gaps and dated implementation evidence. |
+| [Retargeting comparisons](src/pattern/pattern-retargeting-references.md) | Tessent and independent-model procedures, fixtures and results. |
 | [Tessent-qualified standards](tests/tessent-goldens.md) | Current directional acceptance policy, certified cases, formatter/testbench qualification and offline checks. |
 | [Tessent oracle history](tests/tessent-oracle.md) | Earlier independent-source comparisons, BSDL contract, corpus accounting and retained remote evidence. |
 | [Combined language/editor audit](tests/combined-language-audit.md) | Sequential ICL/PDL block revalidation, upstream comparison, highlighting fix and verification. |

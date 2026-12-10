@@ -1021,6 +1021,44 @@ reset-free control took 5.04 s on the parent and 4.34 s on the candidate.
 Every output matched the reset-free control byte for byte. Other checks
 ran concurrently.
 
+### Ordinary preparation and modeled raw queues
+
+Ordinary `iWrite` and `iRead` operations prepare the scan route before
+the raw load in the same `iApply`. The active route determines the raw
+scan length at execution. IEEE 1687-2014 §§7.3.3–7.3.4 and §7.9.12
+describe the queued state and execution rules. The Tessent Shell Reference
+Manual v2023.4 describes the ordering under `iScan`
+(`tshell_ref/topics/Command_Iscan_idb66e0799.html`).
+[IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+Compare `mixed_root_raw_preparation`, `native_ordinary_scans` and
+`root_raw_queue_order` in both directions using the Tessent 2026.2
+prepare, run, record and offline check commands. The manifest supplies
+the actual ICL, PDL and top name for each case. Both directions passed
+ordered comparisons for these fixtures. For `native_ordinary_scans`, retain
+the explicit gate read in each later apply. The first forward trial with
+that expectation omitted failed on the extra gate compare in the export.
+[Round-trip commands](../../tests/tessent-goldens.md#commands) ·
+[Case manifest](../../../tests/cases/ours/tessent_golden/cases.json)
+
+`mixed_child_raw_preparation` passed the forward comparison using the
+native physical output. Tessent rejected the reverse input because
+`child.local` was an internal interface in the tested context, even
+with the procedure scoped to the child module.
+[Child fixture](../../../tests/cases/ours/pattern_generation/mixed_child_raw_preparation/README.md)
+
+Reproduce the root queue-order scale comparison from the repository root.
+The runner supplies ordinary-first reference PDL and raw-first input PDL.
+It checks byte equality across source, flat and generated replay and
+records elapsed time and peak RSS in `results.json`. Use a second binary
+as `--reference` to compare builds.
+
+```sh
+python3 tests/src/pattern/benchmark_root_raw_queue_order.py \
+  --binary build/icl-pattern-generation --reference build/icl-pattern-generation \
+  --output build/raw-queue-order-comparison
+```
+
 ### Ordinary instruction preparation and raw data scan in one apply
 
 Load the [RawDrTop model and BSDL](../../../tests/cases/ours/pattern_generation/raw_tap_dr/README.md)

@@ -153,8 +153,7 @@ Each language server supplies both language services and its corresponding
 formatter; no separate formatter server is required. Personal editor settings
 were not edited.
 
-Raw logs remain under ignored `build/combined-audit/`; the execution checklist is in
-[the plan](../superpowers/plans/2026-10-24-combined-language-audit.md).
+Raw logs remain under ignored `build/combined-audit/`.
 
 ## Follow-up: scan-data lexical boundaries
 
@@ -220,6 +219,4 @@ dynamic-script, live-coc/Tcl-version and platform limitations above still apply;
 none of these results establishes complete language conformance. No generated
 outputs are tracked and no vendor PDL was evaluated.
 
-The
-[follow-up plan](../superpowers/plans/2026-10-24-language-boundary-followup.md)
-records execution; raw logs remain under ignored `build/boundary-audit/`.
+Raw logs remain under ignored `build/boundary-audit/`.
