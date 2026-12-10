@@ -3765,12 +3765,14 @@ class ScanScheduler::Impl {
       throw std::runtime_error("timed opaque child execution is unsupported");
     }
     if (vector && !stil_) throw std::logic_error("STIL recorder is missing");
+    bool independent_idle = false;
     if (physical || vector) {
       if (netlist_.taps.size() > 1) {
         CheckConcurrentTapIdle();
-        if (vector && stil_->HasDifferentTimeplates()) {
-          throw std::runtime_error(
-              "simultaneous STIL TCK pulses require matching timing");
+        if (vector) {
+          stil_->CommonWaitPeriod();
+          // Disjoint clock domains see the same idle cycle at any offsets.
+          independent_idle = stil_->HasDifferentTimeplates();
         }
       } else {
         CheckPhysicalWait(false, vector ? "STIL TCK" : "physical PDL");
@@ -3805,6 +3807,7 @@ class ScanScheduler::Impl {
       record = [&, count = cycles](const NetworkState& state) {
         idle_vector = stil_->Capture(state, tap_clocks_);
         idle_vector.repetitions = count;
+        idle_vector.independent_idle = independent_idle;
       };
     }
     const IdleClockRegisters no_generated_clocks;

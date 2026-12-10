@@ -22,6 +22,7 @@ struct TapVector {
   std::string clocks, drives, compares;
   uint64_t duration = 0;
   uint64_t repetitions = 1;
+  bool independent_idle = false;
 };
 
 // The scheduler captures vectors on its trial ScanSteps. Only committed steps
@@ -60,6 +61,7 @@ class TapStil {
               const std::function<void(const NetworkState&)>& check) const;
   void Append(const std::vector<TapVector>& vectors, bool reset = false);
   uint64_t TesterPeriod() const { return timings_.front()[0]; }
+  uint64_t CommonWaitPeriod() const;
   void CheckActiveTckPeriod(uint64_t period) const;
   std::string Finish();
 
@@ -69,7 +71,8 @@ class TapStil {
     size_t index;
   };
   void CheckIsolation(const TapExecution& run) const;
-  size_t AddTable(const Timing& timing, bool levels);
+  enum class ClockWaveform { kPulse, kLevel, kPerClockPulse };
+  size_t AddTable(const Timing& timing, ClockWaveform waveform);
   const Netlist& netlist_;
   std::vector<size_t> clocks_, drives_, returns_, clock_tables_;
   std::vector<size_t> drive_domains_, return_domains_;
@@ -77,6 +80,7 @@ class TapStil {
   std::vector<std::string> clock_names_, table_names_;
   std::map<std::string, Return> return_pins_;
   std::map<uint64_t, size_t> event_tables_;
+  std::optional<size_t> independent_idle_table_;
   std::string drive_group_, return_group_, text_, patterns_;
   size_t current_table_ = 0;
   bool has_vectors_ = false;

@@ -11886,7 +11886,7 @@ root TAP pins. Include an initial reset to establish the board state.
 
 Insert `iRunLoop 3 -tck` after reset or a completed apply to clock a bound
 TAP in Run-Test/Idle. You can also pulse a qualified group of independent TAPs
-together under one STIL timeplate. STIL emits one pulse per root TCK in
+under one STIL timeplate. STIL emits one pulse per root TCK in
 each requested cycle. At 100 ns, three cycles take 300 ns. The PDL retains
 the count, and a zero count adds no vectors. Apply pending register and
 raw-scan operations before the wait.
@@ -11923,7 +11923,10 @@ each controller is in Run-Test/Idle. The generator checks reservations
 as the TAPs advance.
 
 For example, `iRunLoop -time 250ns` with `--active_tck_period 100`
-pulses each TCK three times. The clocks in a group rise and fall together.
+pulses each TCK three times. Group clocks share the period. For STIL,
+`--stil_clock_timing` can set a different rise and fall offset for each
+clock within that period. The idle vectors mask TDO and use the same
+configured timing when replaying the counted PDL.
 The retargeted PDL records `iRunLoop 3 -tck`, so the count survives ordinary
 counted replay. Use the same period and concurrent clock group on the
 equipment that runs the counted PDL. A zero duration produces zero pulses.

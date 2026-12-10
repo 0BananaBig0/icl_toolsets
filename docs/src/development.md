@@ -191,8 +191,10 @@ Independent TAP groups with separate root TCKs use the same counted-idle
 path. `TapExecution::CheckClockIsolation` checks for cross-clock data, control
 and reset dependencies using the proof shared with STIL retiming. The
 scheduler verifies a distinct return and clock per member, storage ownership,
-clock levels, and idle state. All clocks rise and fall together under one
-effective waveform table.
+clock levels, and idle state. When the clock profiles differ only within
+the common period, `TapStil` writes one waveform table with the configured
+edges per clock. Only qualified idle vectors select it. The isolation proof
+lets the counted state replay preserve exact results at any such edge offsets.
 [TAP group rotation and reservation tests](../../tests/src/pattern/test_multiple_tap_scheduling.py)
 
 STIL lifecycle checkpoints use the same TAP scheduler and timeplates as final
@@ -322,8 +324,8 @@ logs should identify the Tessent release and the command context and mode.
   modeled rotation test to verify state changes and history.
   [Tessent and native procedure](pattern/pattern-retargeting-references.md#active-tck-during-an-elapsed-wait)
 - **Elapsed waits on independent TCKs.** Compare the reset-only and elapsed STIL
-  files for the independent board. Decode each clock against the same
-  timeplate, check each rotating register, and replay the counted PDL on
+  files for the independent board. Decode each clock's edges within the
+  common timeplate, check each rotating register, and replay the counted PDL on
   source and flat ICL.
   [Three-TAP Tessent comparison](pattern/pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 - **Pattern-set ownership in STIL.** Use the archived SliceTop inputs and
