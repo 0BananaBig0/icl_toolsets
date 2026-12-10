@@ -1467,9 +1467,15 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
                                                extra=('--physical_pdl', *active, '90', '150', '40')))
 
         tied = ('--stil', stil, *active, '75', '150', '40')
-        self.assertIn('coincident edges', self.run_tool(source, extra=tied, ok=False))
-        self.assertEqual(generated.read_text(), output)
-        self.assertEqual(stil.read_text(), waveform)
+        self.assertEqual(output, self.run_tool(source, extra=tied))
+        waveform = stil.read_text()
+        end, edges, compares = stil_timing_events(waveform)
+        self.assertEqual(end - start, 200)
+        self.assertEqual(edges[:len(reset_edges)], reset_edges)
+        self.assertEqual([(time - start, pin, value) for time, pin, value in edges[len(reset_edges):]],
+                         [(25, 'CKA', '1'), (75, 'CKA', '0'), (75, 'CKB', '1'),
+                          (125, 'CKA', '1'), (150, 'CKB', '0'), (175, 'CKA', '0')])
+        self.assertFalse(compares)
 
         counted = self.source('iRunLoop -time 200ns\niRunLoop 2 -tck\n')
         self.assertIn('isolated TCK domains', self.run_tool(counted, extra=setup, ok=False))

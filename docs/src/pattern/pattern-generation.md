@@ -12052,18 +12052,20 @@ runs with `--physical_pdl` or `--model_readback`. Omitting
 when executing the elapsed command on a tester.
 
 For a positive wait, the shared cycle period and the rounded duration
-must fit in 64-bit nanoseconds. The scheduler checks the rounded pulse
-count against a model-size limit capped at 4096 pulses per wait. A zero
-duration produces zero pulses.
+must fit in 64-bit nanoseconds. The rounded pulses and any extra edge
+trials share a work limit capped at 4096 per wait, with smaller limits
+for larger models. A zero duration produces zero pulses.
 
 With unequal periods, one TAP's data may feed another TAP's scan-register
 `CaptureSource`. Controls, reset paths, and serial paths remain isolated.
 The receiver samples using its declared rising edge. In the example above,
 `CKB` captures the producer's previous value at 50 ns, before `CKA` updates
 at 75 ns. Set `CKB`'s rising offset to 90 ns to capture the new value.
-Choose edge offsets that avoid coincident edges within each group of TAPs
-connected by capture data. The generator rejects a collision and reports
-its timestamp before publishing output. [Capture-coupled comparison](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
+Coincident edges within a capture-coupled group are accepted when every
+modeled edge order produces the same state and respects reservations.
+When `CKA` changes the source data at 75 ns and `CKB` also rises at 75 ns,
+the capture depends on edge order. The generator reports the timestamp
+before publishing output. [Capture-coupled comparison](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 
 This option works with logical retargeting, `--physical_pdl`, and
 `--model_readback`. The wait can change modeled registers while the

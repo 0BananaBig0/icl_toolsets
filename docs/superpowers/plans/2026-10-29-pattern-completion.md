@@ -1289,8 +1289,9 @@ open. Task49's equivalent-root design is reviewed separately.
 
 ## Task49: Equivalent TCK root snapshots
 
-Completed [the focused plan](2026-11-14-equivalent-tck-snapshots.md). The equivalent
-TCK rule covers distinct physical root ports, including roots without a BSDL TAP.
+The [generator manual](../../src/pattern/pattern-generation.md#equivalent-tck-root-snapshots-2026-11-14)
+describes the completed equivalent TCK work for distinct physical root
+ports, including roots without a BSDL TAP.
 Batch old/new levels before controller/control snapshots and one shared state
 clock. Preserve singleton observed-edge semantics and actual child gate behavior.
 Focused native and22-method CLI tests pass, with4/16-root measurements and clean
@@ -1324,8 +1325,9 @@ Strict coverage, later vendor and platform qualification remain open.
 
 ## Task51: Relative system-clock waits
 
-Completed [the focused plan](2026-11-14-relative-system-clocks.md). Checked clock
-routes emit root-relative waits with exact reduced ratios and rounded-up counts.
+The [generator manual](../../src/pattern/pattern-generation.md#relative-system-clock-waits-2026-11-14)
+describes the completed relative waits. Checked clock routes emit
+root-relative waits with exact reduced ratios and rounded-up counts.
 Preserve scheduler state and reject unsupported fanout/events; recheck applied
 routing after state changes. Scalar/indexed targets and first-match ClockMux
 semantics are covered through original/flat/generated/reset-only replay.

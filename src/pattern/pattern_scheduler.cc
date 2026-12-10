@@ -4058,16 +4058,20 @@ class ScanScheduler::Impl {
     if (vectors && !stil_) throw std::logic_error("STIL recorder is missing");
     if (!ns) return;
     size_t remaining = IdleStepLimit();
+    const auto limit_error = [] {
+      return std::runtime_error(
+          "timed TCK idle replay resource limit exceeded");
+    };
+    const auto spend = [&](uint64_t work) {
+      if (work > remaining) throw limit_error();
+      remaining -= work;
+    };
     for (const auto& [clock, profile] : timing) {
       const auto period = profile[0];
       if (ns % period)
         throw std::runtime_error(
             "elapsed wait requires whole cycles on every active TCK");
-      const auto pulses = ns / period;
-      if (pulses > remaining)
-        throw std::runtime_error(
-            "timed TCK idle replay resource limit exceeded");
-      remaining -= pulses;
+      spend(ns / period);
     }
     struct Event {
       std::set<size_t> rising, falling;
@@ -4079,21 +4083,6 @@ class ScanScheduler::Impl {
       for (uint64_t base = 0; base < ns; base += period) {
         events[base + rise].rising.insert(clock);
         events[base + fall].falling.insert(clock);
-      }
-    }
-    const auto& coupled = *timed_capture_groups_;
-    if (!coupled.empty()) {
-      for (const auto& [time, event] : events) {
-        std::set<size_t> groups;
-        for (const auto* clocks : {&event.rising, &event.falling}) {
-          for (size_t clock : *clocks) {
-            const auto group = coupled.find(clock);
-            if (group != coupled.end() && !groups.insert(group->second).second)
-              throw std::runtime_error(
-                  "timed TCK wait has coincident edges at " +
-                  std::to_string(time) + " ns in a capture-coupled group");
-          }
-        }
       }
     }
     auto run = std::make_unique<TapExecution>(*execution_);
@@ -4108,19 +4097,79 @@ class ScanScheduler::Impl {
     std::vector<TapVector> recorded;
     if (vectors) recorded.reserve(events.size());
     const auto started = std::chrono::steady_clock::now();
-    for (auto it = events.begin(); it != events.end(); ++it) {
+    const auto deadline = [&] {
       if (std::chrono::steady_clock::now() - started > std::chrono::seconds(15))
-        throw std::runtime_error(
-            "timed TCK idle replay resource limit exceeded");
+        throw limit_error();
+    };
+    const auto apply_edge = [](TapExecution& target,
+                               const std::set<size_t>& clocks, bool rising,
+                               const NetworkState::Check& check) {
+      if (clocks.empty()) return;
+      if (rising) {
+        target.RisingEdge(clocks, check);
+      } else {
+        target.FallingEdge(clocks, check);
+      }
+      check(target.State());
+    };
+    using Edge = std::pair<size_t, bool>;
+    const auto prove_order = [&](std::vector<Edge>& order, uint64_t time) {
+      if (order.size() < 2) return;
+      // Count the grouped reference and every sequential edge evaluation.
+      spend(order.size());
+      size_t cost = order.size();
+      for (size_t factor = 2; factor <= order.size(); ++factor) {
+        if (cost > remaining / factor) throw limit_error();
+        cost *= factor;
+      }
+      spend(cost);
+      Event group;
+      for (const auto& [clock, rising] : order)
+        (rising ? group.rising : group.falling).insert(clock);
+      // Earlier events must not hide differences in the two event journals.
+      TapExecution before(*run);
+      before.TakeResetEvents();
+      before.TakeControlEvents();
+      auto proof_held = held;
+      const auto proof_check = [&](const NetworkState& state) {
+        CheckPreserved(state, proof_held, preserved);
+      };
+      TapExecution expected(before);
+      apply_edge(expected, group.falling, false, proof_check);
+      apply_edge(expected, group.rising, true, proof_check);
+      const auto expected_held = proof_held;
+      std::sort(order.begin(), order.end());
+      do {
+        deadline();
+        TapExecution trial(before);
+        proof_held = held;
+        for (const auto& [clock, rising] : order)
+          apply_edge(trial, {clock}, rising, proof_check);
+        if (proof_held != expected_held || !trial.SameState(expected))
+          throw std::runtime_error("timed TCK wait has coincident edges at " +
+                                   std::to_string(time) +
+                                   " ns with order-dependent capture state");
+      } while (std::next_permutation(order.begin(), order.end()));
+    };
+    const auto& coupled = *timed_capture_groups_;
+    for (auto it = events.begin(); it != events.end(); ++it) {
+      deadline();
       const auto& event = it->second;
-      if (!event.falling.empty()) {
-        run->FallingEdge(event.falling, check);
-        check(run->State());
+      if (!coupled.empty() && event.falling.size() + event.rising.size() > 1) {
+        std::map<size_t, std::vector<Edge>> orders;
+        const auto collect = [&](const std::set<size_t>& clocks, bool rising) {
+          for (size_t clock : clocks) {
+            const auto group = coupled.find(clock);
+            if (group != coupled.end())
+              orders[group->second].emplace_back(clock, rising);
+          }
+        };
+        collect(event.falling, false);
+        collect(event.rising, true);
+        for (auto& [group, order] : orders) prove_order(order, it->first);
       }
-      if (!event.rising.empty()) {
-        run->RisingEdge(event.rising, check);
-        check(run->State());
-      }
+      apply_edge(*run, event.falling, false, check);
+      apply_edge(*run, event.rising, true, check);
       if (vectors) {
         const auto next = std::next(it);
         const auto end = next == events.end() ? ns : next->first;
