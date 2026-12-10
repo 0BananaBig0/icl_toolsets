@@ -532,6 +532,11 @@ parser inventory, elaborates each accepted module with its default inputs,
 serializes it to flat ICL, reloads it, and checks for canonical output.
 Inspect `build/model_source_audit.json` for the per-module stage and
 diagnostic. A default elaboration failure occurs before flat serialization.
+The cascaded one-hot example shows how to isolate a fixture declaration
+error by comparing the exact source with a single change to the supplied
+register and rerunning the inventory.
+[Cascaded one-hot model comparison](pattern/pattern-retargeting-references.md#ieee-cascaded-one-hot-model)
+
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
 PDL. The WarpTAP comparison isolates a rejected scan source and tests it in

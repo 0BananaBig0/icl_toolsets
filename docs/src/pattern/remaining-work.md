@@ -99,13 +99,18 @@ and general cyclic callback scheduling remain open.
 [Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
 The current default-model audit for items 11 and 12 covers 1,350
-parser-accepted files and 1,793 effective modules. It verifies 1,085
+parser-accepted files and 1,793 effective modules. It verifies 1,088
 canonical round trips and records 11 unbound standard TAP serialization
-limits and 697 default elaboration failures. The bare eight-bit IEEE
-DataMux now passes native elaboration and canonical replay. Tessent 2026.2
-requires its explicit range. The nested fixture's wrapper
-needs the enabled returns connected by `Top`, so its standalone default
-fails elaboration. Ten of the unbound cases are
+limits and 694 default elaboration failures. The IEEE cascaded one-hot
+fixture now uses a one-bit vector for `R1[0]`, so all three modules
+round-trip. Tessent flags the old scalar declaration in the isolated
+leaf and requires additional interface ports for the abbreviated model.
+[Cascaded model comparison](pattern-retargeting-references.md#ieee-cascaded-one-hot-model)
+
+The bare eight-bit IEEE DataMux now passes native elaboration and
+canonical replay. Tessent 2026.2 requires its explicit range. The nested
+fixture's wrapper needs the enabled returns connected by `Top`, so its
+standalone default fails elaboration. Ten of the unbound cases are
 pattern-generation fixtures. The remaining case is the IEEE example that
 names the missing `chip2542` BSDL. Use the [developer audit procedure](../development.md#audit-the-default-model-corpus)
 and the [configured TAP replay results](#configured-standard-tap-corpus-replay)

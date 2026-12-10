@@ -760,6 +760,41 @@ source, flat and generated replay took 1.50–3.19 s and peaked at
 192,896 KiB on x86-64 Linux with GCC 16.2.1 `-O2`. The direct source
 control took 0.10–0.11 s. Other checks ran concurrently.
 
+#### IEEE cascaded one-hot model
+
+The printed example references `R1[0]` in `M3` and leaves `R1` undeclared.
+The [repository fixture](../../../tests/cases/standard/one_hot_scan_group/cascaded.icl)
+supplies the one-bit vector `R1[0:0]`. Run the native model inventory
+on the fixture to check that `M1`, `M2`, and `M3` all round-trip to
+canonical flat ICL. To reproduce the former failure, change the declaration
+to `ScanRegister R1` in a copy and keep `Source R1[0]`.
+[IEEE 1687-2014 §6.4.14](https://studylib.net/doc/27293768/1687-2014-1-)
+
+```sh
+make build/pattern_netlist_inventory
+build/pattern_netlist_inventory tests/cases/standard/one_hot_scan_group/cascaded.icl
+```
+
+In Tessent Shell 2026.2, run this load sequence with each declaration.
+
+```tcl
+set_context patterns -ijtag
+read_icl cascaded.icl -force
+set_current_design M1
+set_system_mode analysis
+```
+
+Both files stop at `read_icl` because the abbreviated `M1` has no
+`ScanInPort`. To isolate the register check, keep only module `M3` and
+select it as the current design. Tessent rejects the scalar declaration
+during `read_icl` because `R1[0]` uses it as a vector. The one-bit vector
+loads and reaches the ICL71 check for the missing client `ScanInterface`.
+To complete that control, add `SelectPort SEL` and
+`ScanInterface Access { Port SI; Port SO; Port SEL; }` to `M3`. This
+isolated vector form enters analysis. The scalar form still fails to load.
+Use the complete [nested return fixtures](#nested-one-hot-returns)
+for Tessent pattern export and native scan replay.
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The
