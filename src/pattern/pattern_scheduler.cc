@@ -3429,13 +3429,41 @@ class ScanScheduler::Impl {
     }
   }
   using IdleClockRegisters = std::map<Key, std::vector<size_t>>;
-  IdleClockRegisters IdleRegisterClocks() const {
-    IdleClockRegisters result;
-    for (const auto& node : netlist_.nodes) {
-      if (node.kind == "DataRegister" ||
-          (node.reset && node.reset->node != kMissing))
-        return result;
+  struct IdleClockPlan {
+    IdleClockRegisters receivers;
+    std::vector<BitReference> resets;
+  };
+  std::optional<BitReference> IdleRootReset(BitReference bit) const {
+    std::set<size_t> visited;
+    while (bit.node != kMissing && visited.insert(bit.node).second) {
+      const auto& node = netlist_.nodes[bit.node];
+      if (node.Width() != 1 ||
+          (node.kind != "ResetPort" && node.kind != "ToResetPort"))
+        break;
+      if (node.scope == 0 && node.kind == "ResetPort" && node.inputs.empty())
+        return bit;
+      const auto source = node.inputs.find("Source");
+      if (source == node.inputs.end() || node.inputs.size() != 1 ||
+          source->second.size() != 1)
+        break;
+      auto upstream = source->second.front();
+      upstream.inverted = upstream.inverted != bit.inverted;
+      bit = upstream;
     }
+    return std::nullopt;
+  }
+  IdleClockPlan IdleRegisterClocks() const {
+    IdleClockPlan plan;
+    std::set<std::pair<size_t, bool>> reset_sources;
+    for (const auto& node : netlist_.nodes) {
+      if (node.kind == "DataRegister") return {};
+      if (!node.reset || node.reset->node == kMissing) continue;
+      const auto reset = IdleRootReset(*node.reset);
+      if (!reset) return {};
+      if (reset_sources.emplace(reset->node, reset->inverted).second)
+        plan.resets.push_back(*reset);
+    }
+    auto& result = plan.receivers;
     for (const auto& pin : client_clocks_) {
       const auto& clock = netlist_.nodes[pin.first];
       const auto source = clock.inputs.find("Source");
@@ -3451,7 +3479,7 @@ class ScanScheduler::Impl {
         // Muxes, gates and computed sources retain the timing guard.
       }
     }
-    if (result.empty()) return result;
+    if (result.empty()) return {};
     std::map<size_t, bool> held_scan_updates;
     for (const auto& [id, interfaces] : register_ports_) {
       for (const auto& ports : interfaces) {
@@ -3469,13 +3497,11 @@ class ScanScheduler::Impl {
         }
       }
     }
-    return result;
+    return plan;
   }
-  void ClientIdleCycle(NetworkState* state,
+  void ClientIdleCycle(NetworkState* state, const IdleClockRegisters& generated,
                        const std::function<void(const NetworkState&)>& check) {
     const std::vector<TapExecution::InterfacePorts> empty;
-    if (!idle_register_clocks_) idle_register_clocks_ = IdleRegisterClocks();
-    const auto& generated = *idle_register_clocks_;
     for (bool rising : {true, false}) {
       std::map<Key, char> clocks, reverse_clocks;
       bool has_reverse = false;
@@ -3781,6 +3807,8 @@ class ScanScheduler::Impl {
         idle_vector.repetitions = count;
       };
     }
+    const IdleClockRegisters no_generated_clocks;
+    const auto* generated = &no_generated_clocks;
     if (standalone) {
       for (const auto& [id, role] : client_pins_) {
         if (role == "select") continue;
@@ -3790,6 +3818,13 @@ class ScanScheduler::Impl {
       }
       standalone->Reset();
       check(*standalone);
+      if (!idle_clock_plan_) idle_clock_plan_ = IdleRegisterClocks();
+      const auto& plan = *idle_clock_plan_;
+      // Only root TCK drivers change during a standalone wait.
+      if (std::all_of(plan.resets.begin(), plan.resets.end(), [&](auto reset) {
+            return standalone->Read(reset) == '0';
+          }))
+        generated = &plan.receivers;
     }
     size_t work = netlist_.nodes.size();
     for (const auto& node : netlist_.nodes) work += node.Width();
@@ -3821,7 +3856,7 @@ class ScanScheduler::Impl {
         Cycle(run.get(), '0', {}, check, record);
         record = {};
       } else {
-        ClientIdleCycle(standalone.get(), check);
+        ClientIdleCycle(standalone.get(), *generated, check);
       }
       const auto resets =
           run ? run->TakeResetEvents() : standalone->TakeResetEvents();
@@ -10760,7 +10795,7 @@ class ScanScheduler::Impl {
   std::map<size_t, std::string> client_pins_;
   std::map<size_t, std::set<size_t>> client_pin_bits_;
   std::set<Key> client_clocks_;
-  std::optional<IdleClockRegisters> idle_register_clocks_;
+  std::optional<IdleClockPlan> idle_clock_plan_;
   std::set<Key> idle_selects_;
   std::map<size_t, std::vector<TapExecution::InterfacePorts>> register_ports_;
   std::unique_ptr<DataReadRoutes> data_read_routes_, scan_read_routes_,

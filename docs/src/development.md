@@ -158,6 +158,10 @@ The held-register proof resolves ordinary data connections to reset-free
 update storage with one interface and literal-zero update enable. It
 caches eligibility by register while qualifying the topology. The generated
 clock still captures on its rising edge and commits on its falling edge.
+The same plan records scalar root reset sources by traversing reset-port
+connections and accumulating their polarity. `Idle` checks their normalized
+levels before the wait. Only the root TCK drivers change during the wait, so
+these reset inputs stay inactive across the entire replay.
 [Standalone replay tests](../../tests/src/pattern/test_modeled_scan_readback.py)
 
 For STIL elapsed waits, `SystemClocks::CheckTimeWait` checks clock fanout,
@@ -429,7 +433,7 @@ logs should identify the Tessent release and the command context and mode.
   it to `12` before the first falling edge, and then to `10x0` before the
   third rising edge. The child starting at `3` observes `0011` before the
   first falling edge, then `0110`, `1100`, and `10x0` after the falls.
-  [Comparison result](pattern/remaining-work.md#held-capture-data-on-a-derived-scan-clock)
+  [Held capture comparison](pattern/remaining-work.md#held-capture-data-on-a-derived-scan-clock) · [Independent root reset comparison](pattern/pattern-retargeting-references.md#derived-tck-with-a-root-reset)
 
 The coverage gate currently requires 100% lines and 90% raw branches and is not
 met by the last recorded run. Full rule coverage does not prove that all actions
