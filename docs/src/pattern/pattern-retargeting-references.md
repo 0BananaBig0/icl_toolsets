@@ -662,6 +662,51 @@ same 25,053-byte PDL. The inverted variant took 0.17–0.31 s and reached
 139,780 KiB peak RSS under GCC 16.2.1 `-O2`. The control with direct
 polarity took 0.16–0.33 s.
 
+### Nested one-hot returns
+
+Run the [three-way root program](#three-way-one-hot-return) against
+`nested_one_hot.icl` in the [gated SIB fixtures](../../../tests/cases/ours/pattern_generation/gated_sib_raw).
+The wrapper forwards both child returns to a subgroup, and the parent
+selects between that subgroup and bypass. At reset, both subgroup leaves
+are disabled, so the first root scan uses the three-bit bypass route.
+Later scans select each eight-bit child in an 11-bit root scan.
+
+For the direct form, start with `three_way.icl` and replace its
+`OneHotScanGroup route` declaration with these two declarations.
+
+```icl
+OneHotScanGroup leaves { Port a.so; Port b.so; }
+OneHotScanGroup route { Port leaves; Port bypass.so; }
+```
+
+Run the same Tessent procedure with pattern set `raw_nested` for each
+form. Tessent Shell 2026.2 exported all six root scans for both forms.
+Wrap each export in `iPDLLevel 1` and `iCall raw_nested`. Both native
+builds generated 359 identical bytes from the authored and exported PDL
+on original and flattened ICL. Native replay also verifies the two
+children's local `0xA6` and `0x5B` captures after changing the selected
+branch. A subgroup with an unknown Enable or multiple active outputs
+rejects the scan when the parent depends on that subgroup for selection.
+An explicit disabled wrapper keeps its subgroup off the selected route.
+[IEEE 1687-2014 §6.4.14](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=2) ·
+[Root scan tests](../../../tests/src/pattern/test_modeled_root_scan.py) ·
+[Modeled child histories](../../../tests/src/pattern/test_dynamic_child_prefix.py)
+
+Run the fanout benchmark with `--nested` to create a chain of groups.
+Each new group adds an alternative controlled by a separate bit of the
+same held selector register.
+
+```sh
+python3 tests/src/pattern/benchmark_one_hot_fanout.py --nested \
+  build/icl-pattern-generation build/icl-pattern-generation-static
+```
+
+With 1,024 contributors in 1,023 nested groups, both builds matched the
+direct control's 25,053 bytes and all eight modeled captures. Nested
+source, flat and generated replay took 1.50–3.19 s and peaked at
+192,896 KiB on x86-64 Linux with GCC 16.2.1 `-O2`. The direct source
+control took 0.10–0.11 s. Other checks ran concurrently.
+
 ### Fixed data mux write callback comparison
 
 Tessent 2026.2 rejected the archived callback-register fixture. The

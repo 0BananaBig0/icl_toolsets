@@ -127,6 +127,14 @@ selector. During a root scan through A, complement the three load bits for
 the local captured value, and the generator translates the physical root scan.
 [Inverted return comparison](pattern-retargeting-references.md#inverted-one-hot-return)
 
+One-hot groups can nest directly or through forwarded scan ports. An
+inactive subgroup can have all its contributors disabled. The active
+route still needs a single known return at each selected group. An
+explicit Enable on a forwarded output controls that output's participation
+in its parent group. If the output is selected, native also checks the
+subgroup behind it before replaying the scan.
+[Nested return comparison](pattern-retargeting-references.md#nested-one-hot-returns)
+
 ## Comparing local-reset designs with Tessent
 
 Supply the original logical program to the native generator with

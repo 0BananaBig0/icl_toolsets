@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 
-def model(ports, grouped):
+def model(ports, grouped, nested=False):
     lines = [
         'Module Leg { ScanInPort si; SelectPort sel; ScanOutPort so { Source si; Enable sel; } }',
         'Module Top { ScanInPort si; SelectPort sel; CaptureEnPort ce; '
@@ -16,10 +16,17 @@ def model(ports, grouped):
     if grouped:
         lines.extend(f'Instance b{bit} Of Leg {{ InputPort si = si; InputPort sel = mode[{bit}]; }}'
                      for bit in range(ports))
+    source = 'si'
+    if grouped and nested:
+        source = 'b0.so'
+        for bit in range(1, ports):
+            lines.append(f'OneHotScanGroup r{bit} {{ Port {source}; Port b{bit}.so; }}')
+            source = f'r{bit}'
+    elif grouped:
         lines.append('OneHotScanGroup route {')
         lines.extend(f'Port b{bit}.so;' for bit in range(ports))
         lines.append('}')
-    source = 'route' if grouped else 'si'
+        source = 'route'
     lines += [
         f'ScanRegister mode[{ports - 1}:0] {{ ScanInSource {source}; '
         f"CaptureSource mode; ResetValue {ports}'b1; }}",
@@ -40,7 +47,7 @@ def run(root, binary, icl, pdl, output, extra=()):
     return (root / output).read_bytes(), (root / 'time.txt').read_text().strip()
 
 
-def compare(root, binaries, ports):
+def compare(root, binaries, ports, nested):
     active = 0
     program = ['iPDLLevel 1', 'iProcsForModule Top', 'iReset']
     expected_reads = []
@@ -55,7 +62,7 @@ def compare(root, binaries, ports):
     reference = None
     for binary in binaries:
         for grouped in (False, True):
-            (root / 'model.icl').write_text(model(ports, grouped))
+            (root / 'model.icl').write_text(model(ports, grouped, nested))
             output, elapsed = run(root, binary, 'model.icl', 'source.pdl',
                                   'result.pdl', ('--debug',))
             if reference is None:
@@ -63,7 +70,8 @@ def compare(root, binaries, ports):
                 if reads != expected_reads or output.count(b'iScan ') != len(expected_reads):
                     raise RuntimeError(f'{binary.name}: direct scan capture mismatch at {ports} bits')
                 reference = output
-            label = f'{binary.name} ports={ports} grouped={grouped} bytes={len(output)}'
+            label = (f'{binary.name} ports={ports} grouped={grouped} '
+                     f'nested={grouped and nested} bytes={len(output)}')
             if output != reference:
                 raise RuntimeError(f'{label}: output differs from the direct scan')
             print(f'{label} source seconds/rss_kib {elapsed}', flush=True)
@@ -78,10 +86,11 @@ def compare(root, binaries, ports):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binaries', nargs='+', type=Path)
+    parser.add_argument('--nested', action='store_true', help='arrange the outputs into nested groups')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix='icl-onehot-fanout.') as directory:
         for ports in (16, 128, 512, 1024):
-            compare(Path(directory), [binary.resolve() for binary in args.binaries], ports)
+            compare(Path(directory), [binary.resolve() for binary in args.binaries], ports, args.nested)
 
 
 if __name__ == '__main__':
