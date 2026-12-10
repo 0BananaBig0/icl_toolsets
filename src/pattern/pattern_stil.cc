@@ -90,20 +90,19 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
         drive_domains_.push_back(clocks_.size());
       }
     }
-    const auto add_drive = [&](const char* role, std::set<size_t>& pins,
-                               bool allow_shared) {
+    const auto add_drive = [&](const char* role, std::set<size_t>& pins) {
       const auto id = tap.pins.at(role);
       check_pin(id);
       if (!inputs.insert(id).second) {
-        if (allow_shared && pins.count(id)) return;
+        if (pins.count(id)) return;
         throw std::runtime_error("STIL requires independent TMS and TDI pins");
       }
       pins.insert(id);
       drives_.push_back(id);
       drive_domains_.push_back(domain);
     };
-    add_drive("tap_scan_mode", modes, cascade);
-    add_drive("tap_scan_in", serial_inputs, true);
+    add_drive("tap_scan_mode", modes);
+    add_drive("tap_scan_in", serial_inputs);
     const auto id = tap.pins.at("tap_scan_out");
     if (cascade && netlist.nodes.at(id).scope != 0) continue;
     check_pin(id);

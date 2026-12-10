@@ -11855,7 +11855,8 @@ Use register PDL with `iWrite`, `iRead`, `iApply`, `iReset`,
 `iNote`, `iTake`, and `iRelease`. `iApply -together` preserves the shared
 update edge for supported IR and DR groups. Use separate TMS, TDI and TDO
 pins for register PDL on independent TAPs. Exact raw scans can use
-[shared TDI](#share-one-tdi-across-independent-taps). [Serial TAP cascades](#export-a-serial-tap-cascade)
+[shared TDI](#share-one-tdi-across-independent-taps) or
+[shared TMS](#share-one-tms-across-independent-taps). [Serial TAP cascades](#export-a-serial-tap-cascade)
 can route TDO through another TAP. Bound TRST pins
 can be shared. A Tessent-inserted TAP can have TRST tied high internally.
 When a TAP has no driven TRST, `iReset` applies any wired TRST first, then
@@ -11954,7 +11955,8 @@ Check the STIL pin names and timing against the target tester before use.
 #### Share one TDI across independent TAPs
 
 On an independent board, both TAP interfaces can name the same scalar
-root `ScanInPort`. Give each controller its own TCK, TMS and TDO.
+root `ScanInPort`. Give each controller its own TCK and TDO. You can also
+[share TMS](#share-one-tms-across-independent-taps).
 Connect each register to its owning TAP's clock and scan controls. Keep
 each register's reset either inactive or directly tied to that TAP's TRST
 or Test-Logic-Reset output. The model checks the declared reset polarity
@@ -11968,6 +11970,19 @@ TCK. Shared TDI supports raw scans, including `--physical_pdl` and
 `--model_readback`. Use separate tester inputs for ordinary register
 applies or apply end-state constraints.
 [Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
+
+#### Share one TMS across independent TAPs
+
+Connect both TAP interfaces to the same scalar root `TMSPort`. Keep separate
+TCK and TDO pins. You can also share TDI. Apply the same scan-storage and reset
+rules as on the shared-TDI board. Start with `iReset` and use one full-width
+binary scan of a named interface per `iApply`.
+
+The selected controller samples TMS on its TCK rising edges. Its peer remains
+idle with its clock low. STIL declares the common TMS once and uses the selected
+clock's timeplate. This supports per-clock overrides, such as 100 ns on CKA and
+200 ns on CKB.
+[Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tms-comparison)
 
 #### Export a serial TAP cascade
 

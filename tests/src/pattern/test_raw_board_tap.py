@@ -29,12 +29,14 @@ class RawBoardTap(unittest.TestCase):
         path.write_text('iPDLLevel 1\niProcsForModule Board\niReset\n' + body)
         return path
 
-    def shared_input_board(self, cross_reset=False, active_low_tlr=False):
-        self.board('board_distinct')
+    def shared_input_board(self, cross_reset=False, active_low_tlr=False,
+                           shared_tdi=True, shared_tms=False):
+        self.board('board_distinct', shared_tms)
         chip_a, chip_b, board = (path.read_text() for path in self.inputs[3:6])
         chip_b = chip_b.replace('ScanRegister value[3:0] {',
                                 'ScanRegister value[3:0] { CaptureSource value;')
-        board = board.replace('ScanInPort DINB; ', '').replace('DINB', 'DINA')
+        if shared_tdi:
+            board = board.replace('ScanInPort DINB; ', '').replace('DINB', 'DINA')
         if active_low_tlr:
             chip_a = chip_a.replace('ToResetPort tlr;',
                                     'ToResetPort tlr { ActivePolarity 0; }')
@@ -59,36 +61,40 @@ DataMux PeerReset SelectedBy cA.trigger { 1'b0 : RSB; 1'b1 : 1'b0; }""")
             path.write_text(data)
             self.inputs[index] = path
 
-    def test_shared_tdi_keeps_separate_raw_tap_state_and_stil_clocks(self):
-        self.shared_input_board()
+    def test_shared_inputs_keep_separate_raw_tap_state_and_stil_clocks(self):
         body = """iScan -ir IFB 4 -si 3 -so 1; iApply
 iScan IFB 4 -si 10 -so 0; iApply
 iScan -ir IFA 4 -si 15 -so 1; iApply
 iScan IFA 1 -si 1 -so 0; iApply
 iScan IFB 4 -si 10 -so 10; iApply
 """
-        source = self.source(body)
-        pdl = self.midpoint_replay(source, mode=('--physical_pdl',))
         stil = self.root / 'shared.stil'
-        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
-        self.assertEqual(pdl, self.run_tool(source, extra=timing))
-        waveform = stil.read_text()
-        self.assertEqual(waveform.count('"DINA" In;'), 1)
-        self.assertNotIn('"DINB"', waveform)
-        rows = re.findall(r'V \{ "CKA" = ([P0]); "CKB" = ([P0]); Drives = [01]+; Returns = ([LHX]{2});',
-                          waveform)
-        expected = [('0', 'P', 'X' + bit) for bit in 'HLLLLLLL']
-        expected += [('P', '0', bit + 'X') for bit in 'HLLLL']
-        expected += [('0', 'P', 'X' + bit) for bit in 'LHLH']
-        self.assertEqual([row for row in rows if row[2] != 'XX'], expected)
-        self.assertEqual(pdl, self.run_tool(self.root / 'result.pdl', 'replayed.pdl',
-                                           inputs=['--icl', 'debug/Board.icl'], extra=timing))
-        self.assertEqual(stil.read_text(), waveform)
-
-        observed = self.source(body + 'iNote [iGetReadData IFB -bin]\n'
-                               'iNote [iGetReadData IFA -bin]\niNote [iGetStatus]\n')
-        output = self.midpoint_replay(observed, mode=('--physical_pdl', '--model_readback'))
-        self.assertTrue(output.endswith('iNote 0b1010\niNote 0b0\niNote 0\n'))
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'CKB', '200', '50', '150', '40')
+        for shared_tdi, shared_tms in ((True, False), (False, True), (True, True)):
+            with self.subTest(shared_tdi=shared_tdi, shared_tms=shared_tms):
+                self.shared_input_board(shared_tdi=shared_tdi, shared_tms=shared_tms)
+                source = self.source(body)
+                pdl = self.run_tool(source, extra=('--physical_pdl',))
+                self.assertEqual(pdl, self.midpoint_replay(source, mode=timing, stil=stil))
+                waveform = stil.read_text()
+                for pin, count in (('DINA', 1), ('DINB', int(not shared_tdi)),
+                                   ('MSA', 1), ('MSB', int(not shared_tms))):
+                    self.assertEqual(waveform.count(f'"{pin}" In;'), count)
+                rows = re.findall(
+                    r'V \{ "CKA" = ([P0]); "CKB" = ([P0]); Drives = [01]+; Returns = ([LHX]{2});',
+                    waveform)
+                expected = [('0', 'P', 'X' + bit) for bit in 'HLLLLLLL']
+                expected += [('P', '0', bit + 'X') for bit in 'HLLLL']
+                expected += [('0', 'P', 'X' + bit) for bit in 'LHLH']
+                self.assertEqual([row for row in rows if row[2] != 'XX'], expected)
+                self.assertEqual(len(rows), 46)
+                self.assertEqual(re.findall(r'^  W (\w+);', waveform, re.M),
+                                 ['TapWaveform', 'TapWaveform1', 'TapWaveform', 'TapWaveform1'])
+                observed = self.source(body + 'iNote [iGetReadData IFB -bin]\n'
+                                       'iNote [iGetReadData IFA -bin]\niNote [iGetStatus]\n')
+                output = self.midpoint_replay(observed, mode=('--physical_pdl', '--model_readback'))
+                self.assertTrue(output.endswith('iNote 0b1010\niNote 0b0\niNote 0\n'))
 
     def test_shared_tdi_respects_active_low_tap_reset(self):
         self.shared_input_board(active_low_tlr=True)
@@ -133,18 +139,46 @@ iScan IFB 4 -si 10 -so 0; iApply
                       self.run_tool(self.source('iApply\n'), ok=False))
         board.write_text(model.replace('TCKPort CKB;\n', '')
                          .replace(' = CKB;', ' = CKA;').replace('Port CKB;', 'Port CKA;'))
-        self.assertIn('shared TAP input requires separate TCK, TMS and TDO pins',
+        self.assertIn('shared TAP input requires separate TCK and TDO pins',
                       self.run_tool(self.source('iScan -ir IFA 4 -si 15; iApply\n'),
                                     ok=False))
 
-    def midpoint_replay(self, source, mode=(), procedure=None):
+    def test_shared_tms_stil_requires_targeted_scans_and_isolated_reset(self):
+        stil = self.root / 'shared.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        previous = self.root / 'result.pdl'
+        previous.write_text('previous result')
+        stil.write_text('previous STIL')
+        for reset, body, diagnostic in (
+                (False, 'iWrite cA.a.value 3; iApply', 'one raw scan per apply'),
+                (False, 'iScan -ir IFA 4 -si 15; iScan -ir IFB 4 -si 15; iApply',
+                 'one scan per apply'),
+                (True, 'iScan -ir IFA 4 -si 15; iApply', 'cannot isolate reset')):
+            with self.subTest(body=body, reset=reset):
+                self.shared_input_board(cross_reset=reset, shared_tdi=False, shared_tms=True)
+                self.assertIn(diagnostic, self.run_tool(self.source(body), extra=timing, ok=False))
+                self.assertEqual(previous.read_text(), 'previous result')
+                self.assertEqual(stil.read_text(), 'previous STIL')
+
+        self.board('board_shared', shared_tms=True)
+        source = self.source('iScan -ir IFA 4 -si 15; iApply')
+        self.assertIn('requires separate TCK and TDO pins',
+                      self.run_tool(source, extra=timing, ok=False))
+        self.assertEqual(previous.read_text(), 'previous result')
+        self.assertEqual(stil.read_text(), 'previous STIL')
+
+    def midpoint_replay(self, source, mode=(), procedure=None, stil=None):
         pdl = ['--pdl', procedure] if procedure else []
         text = self.run_tool(source, inputs=self.inputs + pdl, extra=('--debug', *mode))
+        waveform = stil.read_bytes() if stil is not None else None
         flat = ['--icl', 'debug/Board.icl']
-        self.assertEqual(text, self.run_tool(source, 'flat.pdl', inputs=flat + pdl, extra=mode))
         generated = self.root / 'result.pdl'
-        self.assertEqual(text, self.run_tool(generated, 'again.pdl', extra=mode))
-        self.assertEqual(text, self.run_tool(generated, 'flat-again.pdl', inputs=flat, extra=mode))
+        for program, result, inputs in ((source, 'flat.pdl', flat + pdl),
+                                        (generated, 'again.pdl', self.inputs),
+                                        (generated, 'flat-again.pdl', flat)):
+            self.assertEqual(text, self.run_tool(program, result, inputs=inputs, extra=mode))
+            if stil is not None:
+                self.assertEqual(stil.read_bytes(), waveform)
         return text
 
     def test_independent_inserted_taps_replay_separate_applies(self):

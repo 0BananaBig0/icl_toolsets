@@ -34,12 +34,13 @@ flat-model round trips and output retention on failure. The fresh Tessent
 export agrees on all 115 cared cycles of the midpoint fixture. This advances
 items 2 and 8. [Comparison procedure](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 
-Ordered, exact raw scans now also run on independent BSDL-exported and
-inserted TAPs that share one tester TDI. Separate TCK, TMS and TDO, unique
-scan storage and direct reset provenance preserve the peer during each
-apply. Modeled readback and STIL preserve the selected return and its
-clock. Shared clock and overlapping-return cases remain open under
-items 2 and 8. [Independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
+Ordered, exact raw scans run on independent BSDL-exported and inserted TAPs
+that share one tester TDI. STIL also supports a common TMS with separate
+clocks, including when TDI is shared. Unique scan storage and direct reset
+provenance preserve the peer during each apply. Modeled readback and STIL
+preserve the selected return and its clock. Shared clock and overlapping-return
+cases remain open under items 2 and 8.
+[TDI comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison) · [TMS comparison](pattern-retargeting-references.md#shared-tester-tms-comparison)
 
 Automatic downstream write callbacks now follow fixed data muxes with
 known literal selectors and one matching row. Source and flat replay

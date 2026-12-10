@@ -151,15 +151,15 @@ class ScanScheduler::Impl {
  public:
   using OpaqueQueues = std::map<size_t, OpaqueScanQueue>;
   explicit Impl(const Netlist& netlist, const TapStil* stil = nullptr)
-      : Impl(netlist, ExpandOpaqueChild(netlist)) {
-    stil_ = stil;
-  }
-  Impl(const Netlist& source, std::shared_ptr<const OpaqueChildModel> opaque)
+      : Impl(netlist, ExpandOpaqueChild(netlist), stil) {}
+  Impl(const Netlist& source, std::shared_ptr<const OpaqueChildModel> opaque,
+       const TapStil* stil = nullptr)
       : source_(source),
         opaque_model_(std::move(opaque)),
         netlist_(opaque_model_ ? opaque_model_->netlist : source),
         state_(netlist_),
-        one_hot_(netlist_) {
+        one_hot_(netlist_),
+        stil_(stil) {
     const auto& netlist = netlist_;
     if (!netlist.taps.empty()) {
       tap_ = &netlist.taps.begin()->second;
@@ -333,11 +333,14 @@ class ScanScheduler::Impl {
     });
     if (parallel_chains_) {
       if (netlist.serial_taps.empty()) {
-        std::set<size_t> tester_inputs;
+        std::set<size_t> tester_inputs, tester_modes;
         for (const auto& [name, tap] : netlist.taps) {
-          if (!tester_inputs.insert(tap.pins.at("tap_scan_in")).second) {
-            shared_tap_input_ = true;
-          }
+          const bool shared_tdi =
+              !tester_inputs.insert(tap.pins.at("tap_scan_in")).second;
+          const bool shared_tms =
+              stil_ &&
+              !tester_modes.insert(tap.pins.at("tap_scan_mode")).second;
+          shared_tap_input_ |= shared_tdi || shared_tms;
         }
         if (shared_tap_input_) CheckSharedTapInputIsolation();
       }
@@ -843,13 +846,12 @@ class ScanScheduler::Impl {
   }
 
   void CheckSharedTapInputIsolation() {
-    std::set<size_t> clocks, modes, outputs, owned;
+    std::set<size_t> clocks, outputs, owned;
     for (const auto& [name, tap] : netlist_.taps) {
       if (!clocks.insert(tap.pins.at("tap_scan_clock")).second ||
-          !modes.insert(tap.pins.at("tap_scan_mode")).second ||
           !outputs.insert(tap.pins.at("tap_scan_out")).second) {
         throw std::runtime_error(
-            "shared TAP input requires separate TCK, TMS and TDO pins");
+            "shared TAP input requires separate TCK and TDO pins");
       }
       const auto input = tap.pins.at("tap_scan_in");
       const auto& port = netlist_.nodes.at(input);
@@ -966,8 +968,8 @@ class ScanScheduler::Impl {
     }
   }
 
-  Impl(const Impl& other) : Impl(other.source_, other.opaque_model_) {
-    stil_ = other.stil_;
+  Impl(const Impl& other)
+      : Impl(other.source_, other.opaque_model_, other.stil_) {
     state_.Restore(other.state_);
     fill_ = other.fill_;
     opaque_queues_ = other.opaque_queues_;
