@@ -99,9 +99,9 @@ and general cyclic callback scheduling remain open.
 [Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
 The current default-model audit for items 11 and 12 covers 1,350
-parser-accepted files and 1,793 effective modules. It verifies 1,089
+parser-accepted files and 1,793 effective modules. It verifies 1,091
 canonical round trips and records 11 unbound standard TAP serialization
-limits and 693 default elaboration failures. The IEEE cascaded one-hot
+limits and 691 default elaboration failures. The IEEE cascaded one-hot
 fixture now uses a one-bit vector for `R1[0]`, so all three modules
 round-trip. Tessent flags the old scalar declaration in the isolated
 leaf and requires additional interface ports for the abbreviated model.
@@ -113,6 +113,12 @@ supplies a connected endpoint for read and write callback replay. Tessent
 control exports the same cared endpoint values. Native source and flat
 replay observe `0xa5` and `0x3d`, with zero miscompares.
 [Callback comparison](pattern-retargeting-references.md#ieee-callback-register-comparison)
+
+The IEEE instance example's three connected client interfaces now allow
+`MyMod2` and `Top` to round-trip. Tessent 2026.2 rejects the namespace in
+the full sample and elaborates the namespace-free wired control with
+either spelling of the broadcast declarations.
+[Instance and interface comparison](pattern-retargeting-references.md#ieee-instance-and-client-interface-example)
 
 The bare eight-bit IEEE DataMux now passes native elaboration and
 canonical replay. Tessent 2026.2 requires its explicit range. The nested

@@ -795,6 +795,38 @@ isolated vector form enters analysis. The scalar form still fails to load.
 Use the complete [nested return fixtures](#nested-one-hot-returns)
 for Tessent pattern export and native scan replay.
 
+### IEEE instance and client interface example
+
+The [instance fixture](../../../tests/cases/standard/instance/ieee_examples.icl)
+completes the three abbreviated child interfaces in IEEE 1687-2014
+§6.4.7. Listing each scan input, scan output and select port resolves the
+native elaboration error. The loopbacks supply modeled connectivity for
+the example. The native inventory round-trips `MyMod2` and `Top`, and
+`Top` preserves `Inst4`'s broadcast permissions for `A`, `B`, and `C`.
+[IEEE 1687-2014 §§6.4.7 and 6.4.16](https://studylib.net/doc/27293768/1687-2014-1-)
+
+Tessent Shell 2026.2 stops at the namespace declaration in the full
+fixture. To isolate the scan interfaces, keep `MyMod2` and `Top`, remove
+`Inst1`, `Inst2`, `Inst3` and the clock generator's top inputs, and replace
+the vector input ports of `Top` with three scalar client interfaces.
+Use this lane for `A`, repeat it for `B` and `C`, and bind `Inst4`'s scan
+and select inputs to the corresponding scalar ports.
+
+```icl
+ScanInPort SIa; SelectPort Sela;
+ScanOutPort SOa { Source Inst4.SOa; }
+ScanInterface A { Port SIa; Port SOa; Port Sela; }
+```
+
+Load the result with `set_context patterns -ijtag`, `read_icl` with
+`-force`, `set_current_design Top`, and `set_system_mode analysis`.
+Tessent reports ICL101 if the child interfaces list only their scan
+inputs. With all three child ports listed but no sources on the child
+scan outputs, it reports ICL104 for missing black-box `DefaultLoad`.
+The wired control enters analysis with either one comma-separated
+`AllowBroadcastOnScanInterface A,B,C` statement or three separate
+statements. These checks cover loading and model elaboration.
+
 ### IEEE callback register comparison
 
 The example in IEEE 1687-2014 §6.4.9 omits the range on `R1` while
