@@ -197,6 +197,15 @@ pulses, so a parked peer can have a different period. Clocks that advance
 together on the serial path keep aligned edges.
 [Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
 
+Independent TAPs with a shared root TDI use the same targeted raw replay.
+`CheckIndependentChains` checks the declared input of each lane before
+letting their paths converge at the tester pin. The isolation check
+validates exclusive storage ownership, peer TCK and scan controls, and
+direct reset ancestry with the bound reset polarity. Both raw apply APIs
+enforce a single request. The STIL exporter records one shared drive and
+uses the active controller's timeplate.
+[Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
+
 Alias hardware-use validation runs after resolving connections and before
 restoring flattened origins. `CheckAliasConsumers` propagates immediate-child
 internal-object restrictions through local wrappers with a reverse dependency
@@ -352,6 +361,11 @@ logs should identify the Tessent release and the command context and mode.
   flattened replay. Use an overlapping-row case with a callback that
   raises an error if invoked to check the ambiguity guard.
   [Comparison procedure](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
+- **Shared tester TDI.** Use the same raw program on the separate-input
+  and shared-input boards and compare cared bits by selected interface.
+  Check the pulse clocks and timeplates and then repeat on flat ICL.
+  Run the peer-reset and active-low Test-Logic-Reset controls in both builds.
+  [Comparison procedure](pattern/pattern-retargeting-references.md#shared-tester-tdi-comparison)
 - **Child-block skipping and alias boundaries.** In Tessent setup, apply
   `read_icl -skip_child_blocks` to the selected ICL loads in their original
   order. Compare the retained module definitions and confirm that a separately

@@ -332,6 +332,15 @@ class ScanScheduler::Impl {
              std::make_pair(netlist.nodes[right.node].name, right.index);
     });
     if (parallel_chains_) {
+      if (netlist.serial_taps.empty()) {
+        std::set<size_t> tester_inputs;
+        for (const auto& [name, tap] : netlist.taps) {
+          if (!tester_inputs.insert(tap.pins.at("tap_scan_in")).second) {
+            shared_tap_input_ = true;
+          }
+        }
+        if (shared_tap_input_) CheckSharedTapInputIsolation();
+      }
       CheckIndependentChains(chain_inputs);
     } else if (clients_.empty() && roots_.size() > 1) {
       // Forwarded observations of one path do not create extra clock events.
@@ -526,6 +535,9 @@ class ScanScheduler::Impl {
       }
     }
     BuildEndStates();
+    if (shared_tap_input_ && !end_states_.empty()) {
+      throw std::runtime_error("shared TAP input cannot use iApplyEndState");
+    }
     initial_fill_ = fill_;
     BuildResetOrder();
     for (const auto& node : netlist.nodes) {
@@ -830,6 +842,74 @@ class ScanScheduler::Impl {
     return inferred;
   }
 
+  void CheckSharedTapInputIsolation() {
+    std::set<size_t> clocks, modes, outputs, owned;
+    for (const auto& [name, tap] : netlist_.taps) {
+      if (!clocks.insert(tap.pins.at("tap_scan_clock")).second ||
+          !modes.insert(tap.pins.at("tap_scan_mode")).second ||
+          !outputs.insert(tap.pins.at("tap_scan_out")).second) {
+        throw std::runtime_error(
+            "shared TAP input requires separate TCK, TMS and TDO pins");
+      }
+      const auto input = tap.pins.at("tap_scan_in");
+      const auto& port = netlist_.nodes.at(input);
+      if (port.scope != 0 || port.kind != "ScanInPort" || port.Width() != 1 ||
+          port.indexed || !port.inputs.empty()) {
+        throw std::runtime_error(
+            "shared TAP input requires a scalar tester TDI");
+      }
+      if (!NativeTapControls({}, false, &tap)) {
+        throw std::runtime_error(
+            "shared TAP input cannot isolate controls of " + name);
+      }
+      const auto trst = tap.pins.find("tap_scan_reset");
+      const auto check_register = [&](size_t id) {
+        if (!owned.insert(id).second) {
+          throw std::runtime_error(
+              "shared TAP input requires disjoint storage");
+        }
+        const auto& node = netlist_.nodes.at(id);
+        if (!node.reset) return;
+        const auto& reset = *node.reset;
+        if (reset.node == kMissing &&
+            reset.virtual_signal == VirtualSignal::kNone &&
+            reset.constant == (reset.inverted ? '1' : '0')) {
+          return;
+        }
+        const auto uses_pin = [&](size_t pin, bool inverted) {
+          try {
+            const auto source = EndStateSource(reset, pin);
+            return source.node == pin && source.inverted == inverted &&
+                   source.index == netlist_.nodes.at(pin).left;
+          } catch (const std::runtime_error&) {
+            return false;
+          }
+        };
+        if (trst != tap.pins.end() && uses_pin(trst->second, true)) return;
+        if (tap.test_logic_reset &&
+            uses_pin(*tap.test_logic_reset,
+                     netlist_.nodes.at(*tap.test_logic_reset).active_low)) {
+          return;
+        }
+        throw std::runtime_error("shared TAP input cannot isolate reset of " +
+                                 node.name);
+      };
+      check_register(tap.instruction_register);
+      for (size_t id :
+           execution_->RegisterOwners().at(tap.instruction_register)) {
+        if (id != tap.instruction_register) check_register(id);
+      }
+    }
+    for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
+      const auto& storage = netlist_.nodes[id];
+      if (storage.model == ModelKind::kRegister &&
+          (storage.kind != "ScanRegister" || !owned.count(id))) {
+        throw std::runtime_error("shared TAP input has unowned storage " +
+                                 storage.name);
+      }
+    }
+  }
+
   void CheckIndependentChains(
       const std::map<Key, Key>& inputs,
       std::map<size_t, size_t>* registers = nullptr) const {
@@ -842,26 +922,31 @@ class ScanScheduler::Impl {
         ingresses.insert(ids_.at({port, netlist_.nodes[port].left}));
       }
     }
+    const auto check_input = [&](const BitReference& input, size_t root) {
+      const auto& output = graph_[root].bit;
+      if (inputs.at({output.node, output.index}) !=
+          Key{input.node, input.index}) {
+        throw std::runtime_error(
+            "scan chain does not reach its declared input");
+      }
+    };
     for (size_t root : roots_) owner[root] = root;
     for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
       const size_t id = *it;
       // The downstream lane joins the already validated upstream device here.
       if (owner[id] == kMissing || ingresses.count(id)) continue;
       const auto& vertex = graph_[id];
-      if (vertex.input) {
-        const auto& output = graph_[owner[id]].bit;
-        if (inputs.at({output.node, output.index}) !=
-            Key{vertex.bit.node, vertex.bit.index}) {
-          throw std::runtime_error(
-              "scan chain does not reach its declared input");
-        }
-      }
+      if (vertex.input) check_input(vertex.bit, owner[id]);
       for (const auto& edge : vertex.edges) {
         // TAP mux alternatives can end at the same interned literal (or
         // disconnected terminal). Such a leaf has no lane-owned storage.
         // Concrete scan replay still requires a route to the selected TDI.
         if (netlist_.taps.size() > 1 && graph_[edge.next].bit.node == kMissing)
           continue;
+        if (shared_tap_input_ && graph_[edge.next].input) {
+          check_input(graph_[edge.next].bit, owner[id]);
+          continue;
+        }
         if (owner[edge.next] != kMissing && owner[edge.next] != owner[id]) {
           throw std::runtime_error(
               "shared scan inputs or storage require overlapping-event "
@@ -3570,6 +3655,12 @@ class ScanScheduler::Impl {
       }
     }
   }
+  void CheckSharedInputRawCount(size_t count) const {
+    if (shared_tap_input_ && count != 1) {
+      throw std::runtime_error(
+          "shared TAP input requires one raw scan per apply");
+    }
+  }
   void CheckPhysicalWait(bool targeted_raw = false,
                          const char* mode = "physical PDL") const {
     const bool serial_target = targeted_raw && !netlist_.serial_taps.empty();
@@ -3789,6 +3880,10 @@ class ScanScheduler::Impl {
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
       bool preparation = false) {
+    if (shared_tap_input_ && !operations.empty()) {
+      throw std::runtime_error(
+          "shared TAP input requires one raw scan per apply");
+    }
     if (!opaque_model_) {
       return ApplyNative(operations, together, preserved, explicit_writes,
                          permitted_tap_data, physical, observe);
@@ -10077,6 +10172,20 @@ class ScanScheduler::Impl {
     std::set<size_t> writable, reset_held;
     std::map<size_t, std::string> parked;
     std::set<size_t> clock, modes;
+    if (shared_tap_input_) {
+      if (!lane || lanes.size() != 1) {
+        throw std::runtime_error(
+            "shared TAP input requires one raw scan per apply");
+      }
+      for (const auto& [name, tap] : netlist_.taps) {
+        const auto reset = tap.pins.find("tap_scan_reset");
+        if (reset != tap.pins.end() &&
+            tap_replay->State().Value(reset->second) != "1") {
+          throw std::runtime_error(
+              "shared TAP input requires inactive TRST on " + name);
+        }
+      }
+    }
     if (lane) {
       if (!tap_replay->InRunTestIdle())
         throw std::runtime_error(
@@ -10538,7 +10647,7 @@ class ScanScheduler::Impl {
   std::map<size_t, RawSegment> raw_segments_;
   size_t raw_profile_work_ = 0;
   std::set<size_t> cascade_transit_registers_;
-  bool parallel_chains_ = false;
+  bool parallel_chains_ = false, shared_tap_input_ = false;
   std::vector<std::vector<ConcretePath>> shared_input_paths_;
   std::set<size_t> fanout_reset_checks_;
   bool data_reset_dependencies_ = false, feedback_resets_ = false;
@@ -10706,6 +10815,7 @@ Operation ScanScheduler::ApplyScansWithMode(
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
     bool physical, std::vector<TapVector>* vectors) {
+  impl_->CheckSharedInputRawCount(operations.size());
   impl_->ValidateOpaquePreserved(preserved);
   std::vector<Operation> completions;
   Impl::OpaqueQueues opaque;

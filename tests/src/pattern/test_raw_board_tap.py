@@ -29,6 +29,114 @@ class RawBoardTap(unittest.TestCase):
         path.write_text('iPDLLevel 1\niProcsForModule Board\niReset\n' + body)
         return path
 
+    def shared_input_board(self, cross_reset=False, active_low_tlr=False):
+        self.board('board_distinct')
+        chip_a, chip_b, board = (path.read_text() for path in self.inputs[3:6])
+        chip_b = chip_b.replace('ScanRegister value[3:0] {',
+                                'ScanRegister value[3:0] { CaptureSource value;')
+        board = board.replace('ScanInPort DINB; ', '').replace('DINB', 'DINA')
+        if active_low_tlr:
+            chip_a = chip_a.replace('ToResetPort tlr;',
+                                    'ToResetPort tlr { ActivePolarity 0; }')
+            chip_a = re.sub(r'Source (~?)fsm\.tlr;',
+                            lambda match: 'Source ' + ('' if match[1] else '~') + 'fsm.tlr;',
+                            chip_a)
+        if cross_reset:
+            chip_a = chip_a.replace('Module ChipA {',
+                                    'Module ChipA { DataOutPort trigger { Source tapA.trigger; }')
+            chip_a = chip_a.replace('Module ProbeA_bsdl_tap {',
+                                    'Module ProbeA_bsdl_tap { DataOutPort trigger { Source INSTRUCTION[0]; }')
+            chip_b = chip_b.replace('Module ChipB {',
+                                    'Module ChipB { ResetPort extraReset { ActivePolarity 0; }')
+            chip_b = chip_b.replace('InputPort reset = TRSTB;', 'InputPort reset = extraReset;')
+            board = board.replace('Module Board {', """Module Board {
+DataMux PeerReset SelectedBy cA.trigger { 1'b0 : RSB; 1'b1 : 1'b0; }""")
+            board = board.replace('InputPort TRSTB = RSB;',
+                                  'InputPort TRSTB = RSB; InputPort extraReset = PeerReset;')
+        for index, name, data in ((3, 'chipA.icl', chip_a), (4, 'chipB.icl', chip_b),
+                                   (5, 'board.icl', board)):
+            path = self.root / name
+            path.write_text(data)
+            self.inputs[index] = path
+
+    def test_shared_tdi_keeps_separate_raw_tap_state_and_stil_clocks(self):
+        self.shared_input_board()
+        body = """iScan -ir IFB 4 -si 3 -so 1; iApply
+iScan IFB 4 -si 10 -so 0; iApply
+iScan -ir IFA 4 -si 15 -so 1; iApply
+iScan IFA 1 -si 1 -so 0; iApply
+iScan IFB 4 -si 10 -so 10; iApply
+"""
+        source = self.source(body)
+        pdl = self.midpoint_replay(source, mode=('--physical_pdl',))
+        stil = self.root / 'shared.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        self.assertEqual(pdl, self.run_tool(source, extra=timing))
+        waveform = stil.read_text()
+        self.assertEqual(waveform.count('"DINA" In;'), 1)
+        self.assertNotIn('"DINB"', waveform)
+        rows = re.findall(r'V \{ "CKA" = ([P0]); "CKB" = ([P0]); Drives = [01]+; Returns = ([LHX]{2});',
+                          waveform)
+        expected = [('0', 'P', 'X' + bit) for bit in 'HLLLLLLL']
+        expected += [('P', '0', bit + 'X') for bit in 'HLLLL']
+        expected += [('0', 'P', 'X' + bit) for bit in 'LHLH']
+        self.assertEqual([row for row in rows if row[2] != 'XX'], expected)
+        self.assertEqual(pdl, self.run_tool(self.root / 'result.pdl', 'replayed.pdl',
+                                           inputs=['--icl', 'debug/Board.icl'], extra=timing))
+        self.assertEqual(stil.read_text(), waveform)
+
+        observed = self.source(body + 'iNote [iGetReadData IFB -bin]\n'
+                               'iNote [iGetReadData IFA -bin]\niNote [iGetStatus]\n')
+        output = self.midpoint_replay(observed, mode=('--physical_pdl', '--model_readback'))
+        self.assertTrue(output.endswith('iNote 0b1010\niNote 0b0\niNote 0\n'))
+
+    def test_shared_tdi_respects_active_low_tap_reset(self):
+        self.shared_input_board(active_low_tlr=True)
+        source = self.source("""iScan -ir IFA 4 -si 15 -so 1; iApply
+iScan IFA 1 -si 1 -so 0; iApply
+iScan IFB 32 -si 0 -so 0x10000003; iApply
+""")
+        output = self.midpoint_replay(source, mode=('--physical_pdl',))
+        self.assertEqual(output.count('iApply\n'), 3)
+
+    def test_shared_tdi_rejects_a_peer_reset_driven_by_the_active_tap(self):
+        self.shared_input_board(cross_reset=True)
+        source = self.source("""iScan -ir IFB 4 -si 3 -so 1; iApply
+iScan IFB 4 -si 10 -so 0; iApply
+iScan -ir IFA 4 -si 15 -so 1; iApply
+iScan IFB 4 -si 10 -so 0; iApply
+""")
+        previous = self.root / 'result.pdl'
+        previous.write_text('previous result')
+        stil = self.root / 'shared.stil'
+        stil.write_text('previous STIL')
+        for flags in (('--physical_pdl',),
+                      ('--stil', stil, '--stil_timing', '100', '25', '75', '20')):
+            error = self.run_tool(source, extra=flags, ok=False)
+            self.assertIn('shared TAP input cannot isolate reset', error)
+            self.assertEqual(previous.read_text(), 'previous result')
+            self.assertEqual(stil.read_text(), 'previous STIL')
+
+    def test_shared_tdi_rejects_ordinary_and_multiple_raw_applies(self):
+        self.shared_input_board()
+        for body in ('iWrite cA.a.value 3; iApply\n',
+                     'iScan -ir IFA 4 -si 15; iScan -ir IFB 4 -si 15; iApply\n'):
+            with self.subTest(body=body):
+                self.assertIn('shared TAP input requires one raw scan per apply',
+                              self.run_tool(self.source(body), ok=False))
+        board = self.inputs[5]
+        model = board.read_text()
+        board.write_text(model.replace('Module Board {',
+                                       "Module Board { DataInPort marker; "
+                                       "Alias held = marker { iApplyEndState 1'b1; }"))
+        self.assertIn('shared TAP input cannot use iApplyEndState',
+                      self.run_tool(self.source('iApply\n'), ok=False))
+        board.write_text(model.replace('TCKPort CKB;\n', '')
+                         .replace(' = CKB;', ' = CKA;').replace('Port CKB;', 'Port CKA;'))
+        self.assertIn('shared TAP input requires separate TCK, TMS and TDO pins',
+                      self.run_tool(self.source('iScan -ir IFA 4 -si 15; iApply\n'),
+                                    ok=False))
+
     def midpoint_replay(self, source, mode=(), procedure=None):
         pdl = ['--pdl', procedure] if procedure else []
         text = self.run_tool(source, inputs=self.inputs + pdl, extra=('--debug', *mode))
@@ -80,9 +188,12 @@ iScan ifA 1 -si 0 -so 0; iApply
         shared_input.write_text(inputs[1].read_text().replace('  ScanInPort diB;\n', '')
                                 .replace('diB', 'diA'))
         source.write_text(body)
-        error = self.run_tool(source, inputs=['--icl', shared_input, *inputs[2:]],
-                              extra=('--physical_pdl',), ok=False)
-        self.assertIn('shared scan inputs or storage', error)
+        self.assertEqual(expected, self.run_tool(
+            source, inputs=['--icl', shared_input, *inputs[2:]],
+            extra=('--debug', '--physical_pdl')))
+        self.assertEqual(expected, self.run_tool(
+            self.root / 'result.pdl', 'shared-replay.pdl', inputs=flat,
+            extra=('--physical_pdl',)))
 
     def test_three_device_cascade_uses_only_prefix_to_return(self):
         self.board('board_cascade')

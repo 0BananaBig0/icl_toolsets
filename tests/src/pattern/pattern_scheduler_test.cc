@@ -4581,6 +4581,47 @@ void TestLoweredClockDataFanout() {
             "lowered data fanout remains unsafe through clock branches");
   }
 }
+void TestSharedTapInputRawApply() {
+  const std::string folder =
+      "tests/cases/ours/pattern_generation/tessent_hierarchical_tap/";
+  const auto read = [&](const std::string& path) {
+    std::ifstream file(folder + path);
+    return std::string(std::istreambuf_iterator<char>(file), {});
+  };
+  auto board = read("board_distinct/board.icl");
+  const std::string declaration = "ScanInPort DINB; ";
+  const auto at = board.find(declaration);
+  Require(at != std::string::npos, "shared input fixture has a second TDI");
+  board.erase(at, declaration.size());
+  for (size_t pos = board.find("DINB"); pos != std::string::npos;
+       pos = board.find("DINB", pos)) {
+    board.replace(pos, 4, "DINA");
+  }
+  pattern::Design design;
+  design.AddIcl("A.icl", read("singleA/complete.icl"));
+  design.AddIcl("B.icl", read("singleB/complete.icl"));
+  design.AddIcl("board.icl", board);
+  for (const std::string name : {"ProbeA", "ProbeB"})
+    design.AddBsdl(name + ".bsdl", read(name + ".bsdl"), name);
+  const auto network = pattern::ElaborateTapNetwork(design, "Board");
+  pattern::ScanScheduler scheduler(network.netlist);
+  scheduler.Reset();
+  const std::vector<pattern::Operation> scans{
+      {"iScan", {"-ir", "IFA", "4", "-si", "3", "-so", "1"}, "", {}},
+      {"iScan", {"-ir", "IFA", "4", "-si", "15", "-so", "1"}, "", {}}};
+  bool rejected = false;
+  try {
+    scheduler.ApplyScans(scans);
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("one raw scan per apply") !=
+               std::string::npos;
+  }
+  Require(rejected && scheduler.Value("cA.tapA.INSTRUCTION") == "0010",
+          "a multi-scan call on shared TDI preserves the original instruction");
+  scheduler.ApplyScan(scans.back());
+  Require(scheduler.Value("cA.tapA.INSTRUCTION") == "1111",
+          "a single scan can update an instruction through shared TDI");
+}
 void TestMultipleTapResetSnapshot() {
   const std::string fixture =
       "tests/cases/ours/pattern_generation/multiple_taps/";
@@ -8446,6 +8487,7 @@ int main(int argc, char* argv[]) {
     TestRelativeSystemClocks();
     TestOscillatorWaits();
     TestOscillatorSourceOverrides();
+    TestSharedTapInputRawApply();
     TestMultipleTapResetSnapshot();
     TestLoweredClockDataFanout();
     TestStandaloneIdle();
