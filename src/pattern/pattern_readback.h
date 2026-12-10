@@ -9,6 +9,7 @@
 #include "pattern/pattern_runtime.h"
 
 namespace pattern {
+struct ActiveTckTiming;
 inline constexpr char kModeledReadbackNote[] =
     "modeled register/PIO readback; no live device";
 inline constexpr char kStatusClearNote[] = "modeled readback status clear ";
@@ -51,6 +52,7 @@ Runtime::Readback MakeModeledReadback(
 Runtime::Readback MakeModeledReadback(
     const Netlist& netlist, bool physical,
     Runtime::StatusReadback* status_readback,
-    Runtime::HistoryReadback* history_readback, uint64_t active_tck_period);
+    Runtime::HistoryReadback* history_readback,
+    const ActiveTckTiming& active_tck);
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_READBACK_H_

@@ -24,11 +24,12 @@ Native and Tessent 2026.2 agree on the elapsed and counted pulses of the
 three-TAP board. The modeled rotation test checks each member's stored value
 and carried observations independently.
 The same independent group can use separate TCK offsets within one period.
-Native and Tessent agree on all three edge pairs. Stateful waits at different
-periods or with coupled clock domains remain open under item 5.
-The reference schedule for an aligned 200 ns wait requires two pulses on
-the 100 ns TCK and one on the 200 ns TCK.
-The current native STIL path rejects it and retains both outputs. Tessent
+Native and Tessent agree on all three edge pairs. Native now also replays
+aligned active waits on independent TAPs with unequal periods. An elapsed
+wait of 200 ns emits two pulses on the 100 ns TCK and one on the 200 ns TCK.
+The modeled histories, physical PDL replay and STIL tests cover original,
+flat and generated inputs. Durations that end partway through a cycle and
+stateful waits on coupled clock domains remain open under item 5. Tessent
 2026.2 exports the equal-rate control and reports W39 or P24 on the two
 tested unequal-rate timeplate setups.
 [Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait)
@@ -44,8 +45,8 @@ That clock-low path also accepts isolated TAPs on separate root TCKs,
 including 100 ns and 200 ns scan timeplates. The independent-clock
 modeled regression retains each TAP's prior observation. Native and
 Tessent 2026.2 hold both clocks low for three 100 ns tester cycles in
-the equal-timeplate control. The quiet unequal-rate Tessent setup still
-reports P24. Native stateful mixed-period waits remain open.
+the equal-timeplate control. The quiet unequal-rate Tessent setup reports
+P24.
 [Clock-low wait comparison](pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
 
 Serial TAP cascades now export STIL for register applies and exact-width

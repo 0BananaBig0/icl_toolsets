@@ -1427,6 +1427,17 @@ ICL produced the same 5,340-byte STIL in 0.04–0.05 s and 52,040–54,504 KiB p
 on x86-64 Linux with GCC 16.2.1 `-O2`.
 [Modeled history regression](../../../tests/src/pattern/test_independent_tap_phases.py) · [STIL regression](../../../tests/src/pattern/test_raw_board_tap.py)
 
+### Clock-only elapsed wait
+
+Run `iRunLoop -time 1.25us` in a Tessent `patterns -ijtag` analysis
+pattern set with free-running clocks and no clock-driven storage. Export
+the set as PDL and check that the elapsed literal is `1.25us`. Tessent
+2026.2 preserved it. Replay the export on the native original and flattened
+models and compare the ordered operations. The Tessent Shell Reference Manual
+v2023.4 documents tester quantization and TCK waveform policy in
+`Command_Irunloop_id1c6d2724.html`.
+[Native clock-only tests](../../../tests/src/pattern/test_system_clocks.py)
+
 ### Unequal-period elapsed wait
 
 In the reference schedule for an aligned 200 ns wait, the 100 ns TCK rises
@@ -1473,26 +1484,38 @@ two-pulse clock. For the equal-rate control, omit `-freq_multiplier`, set
 `-tck_period 100ns`, and use `period 100` with `25 50` as the pulse on both
 clocks in the custom timeplate. The equal-rate control exports a STIL `Loop 2`.
 
-For the native model, use `rotating_taps(2)` from the
-[multiple TAP tests](../../../tests/src/pattern/test_multiple_tap_scheduling.py).
-Give `TapCell` a `SEED` parameter, use it for `ResetValue`, and seed
-`c0` with 4 and `c1` with 1. The reset-to-idle entry rotates them to
-8 and 2. Run a reset-only program first, then add
-`iRunLoop -time 200ns` and rerun this command on each build.
+On each native build, run the modeled regression and raw board STIL
+regression from the repository root.
 
 ```sh
-icl-pattern-generation --icl rotate.icl --top_module MultiTapTop \
-  --bsdl Probe0 board.bsdl --bsdl Probe1 board.bsdl --pdl wait.pdl \
-  --active_tck_period 100 --stil_timing 100 25 75 20 \
-  --stil_clock_timing TCK1 200 50 150 40 --output native.pdl --stil native.stil
+set -e
+for bin in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  python3 tests/src/pattern/test_multiple_tap_scheduling.py "$bin" -k active_elapsed_wait
+  python3 tests/src/pattern/test_raw_board_tap.py "$bin" -k elapsed_wait
+done
 ```
 
-Both native builds emit the reset-only control, then reject the mixed-period
-wait and preserve both output files. Separate counted modeled runs verify
-that two pulses change the first register from 8 to 2 and one pulse changes
-the second from 2 to 4. The prior read history stays at 8 and 2 during
-the wait. An integrated unequal-period replay still needs per-clock timing
-available to the scheduler and preserved in the physical PDL flow.
+The raw board test subtracts the reset-only STIL prefix and checks the
+remaining 200 ns against the six edges above. The modeled test seeds the
+two rotating scan registers with `iState` and reads 8 and 2. Across the wait,
+those prior observations stay at 8 and 2, then a fresh read returns 2 and
+4. Original and flattened ICL and generated PDL produce the same results
+with the same profile. Fractional and partial cycles fail without replacing
+published output. A 250 ns wait cannot finish a whole cycle on either
+the 100 ns or 200 ns clock.
+
+To cross-check the STIL schedule with Icarus, use `stil_timing_events` in the
+raw board test to decode the wait edges. Feed the timestamp differences as
+nanosecond delays into a testbench with two initially low clock pins. Start
+two 4-bit registers at 8 and 2. Capture `{value[2:0], value[3]}` on each
+register's rising root edge and transfer that captured value on the falling
+edge. The independent simulation finished at 200 ns with both clocks low,
+two and one pulses, and register values 2 and 4.
+
+The 16-TAP check uses fifteen 100 ns clocks and one 200 ns clock. A 25,600 ns
+wait replayed 3,968 pulses in 0.08 s on an AMD Ryzen 7 H 260 under Linux.
+The 28,000 ns run reaches 4,340 pulses, exceeds the budget, and keeps the
+previous PDL. [Modeled rotations and pulse budget](../../../tests/src/pattern/test_multiple_tap_scheduling.py) · [STIL and pattern sets](../../../tests/src/pattern/test_raw_board_tap.py)
 
 ### Derived TCK with a root reset
 

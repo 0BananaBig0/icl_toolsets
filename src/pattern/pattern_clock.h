@@ -15,6 +15,11 @@
 #include "pattern/pattern_values.h"
 
 namespace pattern {
+struct ActiveTckTiming {
+  uint64_t period = 0;
+  TapClockTimings mixed;
+};
+
 // Relative clock duration only: accepted roots cannot drive modeled
 // data/events. The immutable netlist must outlive this copyable checked-clock
 // state.
@@ -35,10 +40,11 @@ class SystemClocks {
       const std::map<size_t, std::string>& preserved = {});
   void CheckTimeWait(const std::map<size_t, std::string>& preserved = {},
                      const ScanScheduler* scheduler = nullptr);
-  uint64_t WaitActiveTck(const std::string& duration, uint64_t period,
-                         ScanScheduler& scheduler,
-                         const std::map<size_t, std::string>& preserved,
-                         bool physical, TapVector* vector = nullptr);
+  // Returns a count only when the elapsed command can be lowered to -tck.
+  std::optional<uint64_t> WaitActiveTck(
+      const std::string& duration, const ActiveTckTiming& timing,
+      ScanScheduler& scheduler, const std::map<size_t, std::string>& preserved,
+      bool physical, std::vector<TapVector>* vectors = nullptr);
   // Call after changing applied hardware state, not after merely queueing
   // writes.
   void Invalidate();

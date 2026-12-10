@@ -56,11 +56,11 @@ std::optional<Netlist> ObservationNetlist(const Netlist& netlist) {
 class ModelReadback {
  public:
   ModelReadback(const Netlist& netlist, bool physical,
-                uint64_t active_tck_period)
+                const ActiveTckTiming& active_tck)
       : observation_netlist_(ObservationNetlist(netlist)),
         netlist_(observation_netlist_ ? *observation_netlist_ : netlist),
         physical_(physical),
-        active_tck_period_(active_tck_period),
+        active_tck_(active_tck),
         clocks_(netlist_),
         reservations_(netlist_) {
     const bool opaque =
@@ -352,12 +352,12 @@ class ModelReadback {
         clocks_.Wait(*target, PdlCycleCount(context_, args[0]), *scheduler_,
                      preserved);
       } else {
-        if (active_tck_period_) {
+        if (active_tck_.period) {
           if (!scheduler_)
             throw std::runtime_error(
                 "active TCK waits require one bound TAP route");
-          clocks_.WaitActiveTck(args.at(1), active_tck_period_, *scheduler_,
-                                preserved, physical_);
+          clocks_.WaitActiveTck(args.at(1), active_tck_, *scheduler_, preserved,
+                                physical_);
         } else {
           clocks_.CheckTimeWait(preserved, scheduler_.get());
         }
@@ -573,7 +573,7 @@ class ModelReadback {
   std::optional<Netlist> observation_netlist_;
   const Netlist& netlist_;
   bool physical_;
-  uint64_t active_tck_period_;
+  ActiveTckTiming active_tck_;
   SystemClocks clocks_;
   std::map<std::vector<std::string>, std::set<size_t>> callback_pending_;
   std::vector<bool> callback_storage_;
@@ -615,19 +615,19 @@ Runtime::Readback MakeModeledReadback(
     Runtime::StatusReadback* status_readback,
     Runtime::HistoryReadback* history_readback) {
   return MakeModeledReadback(netlist, physical, status_readback,
-                             history_readback, 0);
+                             history_readback, {});
 }
 Runtime::Readback MakeModeledReadback(
     const Netlist& netlist, bool physical,
     Runtime::StatusReadback* status_readback,
-    Runtime::HistoryReadback* history_readback, uint64_t active_tck_period) {
+    Runtime::HistoryReadback* history_readback,
+    const ActiveTckTiming& active_tck) {
   auto model = std::make_shared<std::unique_ptr<ModelReadback>>();
-  const auto read = [&netlist, physical, active_tck_period, model](
+  const auto read = [&netlist, physical, active_tck, model](
                         const auto& operations, bool clear_status,
                         bool publish) {
     if (!*model)
-      *model =
-          std::make_unique<ModelReadback>(netlist, physical, active_tck_period);
+      *model = std::make_unique<ModelReadback>(netlist, physical, active_tck);
     return (*model)->Read(operations, clear_status, publish);
   };
   if (status_readback) {

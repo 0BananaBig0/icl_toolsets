@@ -47,7 +47,7 @@ struct Options {
   std::string top, output, log, local_reset, stil;
   std::optional<pattern::TapStil::Timing> stil_timing;
   std::map<std::string, pattern::TapStil::Timing> stil_clock_timing;
-  uint64_t active_tck_period = 0;
+  pattern::ActiveTckTiming active_tck;
   std::vector<PatternSet> sets;
   std::vector<std::string> setup, end;
   std::string setup_state, end_state;
@@ -113,14 +113,14 @@ Options Parse(int argc, char** argv) {
       continue;
     }
     if (option == "--active_tck_period") {
-      if (result.active_tck_period)
+      if (result.active_tck.period)
         throw std::runtime_error("repeated option " + option);
       const auto arg = value_arg();
       const auto end = arg.data() + arg.size();
       const auto parsed =
-          std::from_chars(arg.data(), end, result.active_tck_period);
+          std::from_chars(arg.data(), end, result.active_tck.period);
       if (parsed.ec != std::errc{} || parsed.ptr != end ||
-          !result.active_tck_period) {
+          !result.active_tck.period) {
         throw std::runtime_error(
             "--active_tck_period requires positive whole ns");
       }
@@ -227,15 +227,46 @@ Options Parse(int argc, char** argv) {
   }
   if (!result.stil.empty() && !result.stil_timing)
     throw std::runtime_error("--stil requires --stil_timing");
-  if (result.stil_timing && result.stil.empty())
+  const bool replay_timing =
+      result.active_tck.period && !result.stil_clock_timing.empty();
+  if (replay_timing && !result.stil_timing)
+    throw std::runtime_error(
+        "per-clock active TCK timing requires --stil_timing");
+  if (result.stil_timing && result.stil.empty() && !replay_timing)
     throw std::runtime_error("--stil_timing requires --stil");
-  if (!result.stil_clock_timing.empty() && result.stil.empty())
+  if (!result.stil_clock_timing.empty() && result.stil.empty() &&
+      !replay_timing)
     throw std::runtime_error("--stil_clock_timing requires --stil");
   if (!result.stil.empty() &&
       (result.model_readback || !result.local_reset.empty()))
     throw std::runtime_error(
         "--stil cannot use modeled readback or local-reset generation");
   return result;
+}
+void BindActiveTckTiming(Options& options, const pattern::Netlist& netlist) {
+  auto& active = options.active_tck;
+  if (!active.period) return;
+  if (netlist.taps.empty())
+    throw std::runtime_error("active TCK waits require a bound TAP route");
+  if (options.stil_clock_timing.empty()) return;
+  auto timings = pattern::ResolveTapTimings(netlist, *options.stil_timing,
+                                            options.stil_clock_timing);
+  const auto first_period = timings.begin()->second[0];
+  if (std::all_of(timings.begin(), timings.end(), [&](const auto& entry) {
+        return entry.second[0] == first_period;
+      })) {
+    if (options.stil.empty() && first_period != active.period)
+      throw std::runtime_error(
+          "active TCK period differs from STIL TCK period");
+    return;
+  }
+  for (const auto& [id, timing] : timings) {
+    if (!options.stil_clock_timing.count(netlist.nodes[id].name) &&
+        timing[0] != active.period)
+      throw std::runtime_error(
+          "active TCK period differs from the default STIL period");
+  }
+  active.mixed = std::move(timings);
 }
 std::string Read(const std::string& path) {
   std::ifstream input(path, std::ios::binary);
@@ -495,7 +526,8 @@ std::string Generate(
     ResetVariants* variants = nullptr, bool physical = false,
     ResetOccurrences* occurrences = nullptr, bool modeled_readback = false,
     bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
-    pattern::TapStil* stil = nullptr, uint64_t active_tck_period = 0) {
+    pattern::TapStil* stil = nullptr,
+    const pattern::ActiveTckTiming& active_tck = {}) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -650,7 +682,7 @@ std::string Generate(
             Generate(netlist, group, nullptr, &strict, nullptr, &scheduler,
                      &reservations, false, &clocks, nullptr, physical, nullptr,
                      modeled_readback, retain_clocks, nullptr, nullptr,
-                     active_tck_period);
+                     active_tck);
             ready = true;
           } catch (const std::runtime_error&) {
             // A failed preview leaves the live state for prerequisite planning.
@@ -921,14 +953,17 @@ std::string Generate(
           }
           if (!pdl::IsTimeValue(args[1]))
             throw std::runtime_error("invalid PDL time value");
-          if (active_tck_period) {
-            if (stil) stil->CheckActiveTckPeriod(active_tck_period);
-            pattern::TapVector vector;
+          if (active_tck.period) {
+            if (stil && active_tck.mixed.empty())
+              stil->CheckActiveTckPeriod(active_tck.period);
+            std::vector<pattern::TapVector> vectors;
             const auto cycles = clocks.WaitActiveTck(
-                args[1], active_tck_period, scheduler, preserved, physical,
-                stil ? &vector : nullptr);
-            if (output_stil && cycles) output_stil->Append({std::move(vector)});
-            result += Command({"iRunLoop", std::to_string(cycles), "-tck"});
+                args[1], active_tck, scheduler, preserved, physical,
+                output_stil ? &vectors : nullptr);
+            if (!vectors.empty()) output_stil->Append(vectors);
+            result +=
+                cycles ? Command({"iRunLoop", std::to_string(*cycles), "-tck"})
+                       : Command({"iRunLoop", "-time", args[1]});
           } else {
             clocks.CheckTimeWait(preserved, &scheduler);
             if (stil) {
@@ -1063,7 +1098,7 @@ std::string Generate(
 std::string GenerateMerged(const pattern::Netlist& netlist,
                            const std::vector<pattern::Operation>& operations,
                            bool modeled_readback = false, bool combine = true,
-                           uint64_t active_tck_period = 0) {
+                           const pattern::ActiveTckTiming& active_tck = {}) {
   if (std::any_of(operations.begin(), operations.end(),
                   [](const auto& op) { return op.command == "iMerge"; }) &&
       pattern::ExpandOpaqueChild(netlist)) {
@@ -1094,8 +1129,7 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
   const auto generate = [&](const auto& ordered) {
     return Generate(netlist, ordered, nullptr, nullptr, nullptr, nullptr,
                     nullptr, true, nullptr, nullptr, false, nullptr,
-                    modeled_readback, false, nullptr, nullptr,
-                    active_tck_period);
+                    modeled_readback, false, nullptr, nullptr, active_tck);
   };
   // Inspect raw operations before merging can erase unsupported interactions.
   if (const auto opaque = GenerateOpaque(netlist, operations)) return *opaque;
@@ -1117,7 +1151,7 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
 void AdvancePhase(const pattern::Netlist& netlist,
                   const pattern::Runtime& runtime, bool physical, bool modeled,
                   PhaseCheckpoint& phase, pattern::TapStil* stil,
-                  uint64_t active_tck_period) {
+                  const pattern::ActiveTckTiming& active_tck) {
   const auto& all = runtime.operations();
   if (phase.scheduler && phase.cursor == all.size()) return;
   std::vector<pattern::Operation> next(all.begin() + phase.cursor, all.end());
@@ -1126,7 +1160,7 @@ void AdvancePhase(const pattern::Netlist& netlist,
     next = pattern::MergeOperations(netlist, next, false);
   Generate(netlist, next, nullptr, nullptr, nullptr, phase.scheduler.get(),
            phase.reservations.get(), false, phase.clocks.get(), nullptr,
-           physical, nullptr, modeled, false, &phase, stil, active_tck_period);
+           physical, nullptr, modeled, false, &phase, stil, active_tck);
   phase.cursor = all.size();
 }
 
@@ -1226,7 +1260,7 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   PhaseCheckpoint phase;
   const auto advance = [&] {
     AdvancePhase(netlist, runtime, options.physical, options.model_readback,
-                 phase, stil, options.active_tck_period);
+                 phase, stil, options.active_tck);
   };
   std::optional<RoutingValues> reset, initial;
   const auto begin = [&](const std::string& mode, bool named) {
@@ -1364,6 +1398,8 @@ int main(int argc, char** argv) {
            "  --active_tck_period NS\n"
            "                       Pulse bound TAP clocks at this period "
            "during elapsed waits\n"
+           "                       Per-clock timeplates also apply to active "
+           "waits during PDL replay\n"
            "  --log PATH           Copy diagnostics to a file\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
@@ -1400,7 +1436,7 @@ int main(int argc, char** argv) {
   }
   std::string log_path, messages;
   try {
-    const auto options = Parse(argc, argv);
+    auto options = Parse(argc, argv);
     std::vector<std::string> inputs = options.icl;
     inputs.insert(inputs.end(), options.pdl.begin(), options.pdl.end());
     for (const auto& [entity, path] : options.bsdl) inputs.push_back(path);
@@ -1429,11 +1465,9 @@ int main(int argc, char** argv) {
                {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
-    if (options.active_tck_period && network.netlist.taps.empty()) {
-      throw std::runtime_error("active TCK waits require a bound TAP route");
-    }
+    BindActiveTckTiming(options, network.netlist);
     std::optional<pattern::TapStil> stil;
-    if (options.stil_timing)
+    if (!options.stil.empty())
       stil.emplace(network.netlist, *options.stil_timing,
                    options.stil_clock_timing);
     if (options.model_readback) {
@@ -1448,7 +1482,7 @@ int main(int argc, char** argv) {
     if (options.model_readback) {
       readback = [provider = pattern::MakeModeledReadback(
                       network.netlist, options.physical, &status_readback,
-                      &history_readback, options.active_tck_period),
+                      &history_readback, options.active_tck),
                   &merge_readback_requested,
                   &observed_cursor](const auto& operations, bool clear_status) {
         while (!merge_readback_requested &&
@@ -1517,7 +1551,7 @@ int main(int argc, char** argv) {
           return Generate(network.netlist, operations, nullptr, nullptr,
                           nullptr, nullptr, nullptr, true, nullptr, nullptr,
                           options.physical, nullptr, false, false, nullptr,
-                          &*stil, options.active_tck_period);
+                          &*stil, options.active_tck);
         };
         if ((!options.sets.empty() || !options.setup.empty() ||
              !options.end.empty()) &&
@@ -1533,12 +1567,11 @@ int main(int argc, char** argv) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,
                         nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
                         nullptr, options.model_readback, false, nullptr,
-                        nullptr, options.active_tck_period);
+                        nullptr, options.active_tck);
       }
-      return GenerateMerged(network.netlist, *output_operations,
-                            options.model_readback,
-                            !merge_readback_requested && !ordered_phases,
-                            options.active_tck_period);
+      return GenerateMerged(
+          network.netlist, *output_operations, options.model_readback,
+          !merge_readback_requested && !ordered_phases, options.active_tck);
     }();
     if (!options.local_reset.empty()) {
       const auto verify_source =
@@ -1551,7 +1584,7 @@ int main(int argc, char** argv) {
                 options.model_readback
                     ? pattern::MakeModeledReadback(
                           network.netlist, options.physical, &verified_status,
-                          &verified_history, options.active_tck_period)
+                          &verified_history, options.active_tck)
                     : pattern::Runtime::Readback{};
             pattern::Runtime verified(design, network.netlist, false,
                                       verified_readback, verified_status,
@@ -1580,7 +1613,7 @@ int main(int argc, char** argv) {
             Generate(network.netlist, actual, nullptr, &strict, nullptr,
                      nullptr, nullptr, true, nullptr, nullptr, false, nullptr,
                      options.model_readback, false, nullptr, nullptr,
-                     options.active_tck_period);
+                     options.active_tck);
           };
       const auto rewrite = [&](bool whole_commands, bool after_arguments,
                                bool dispatch_arguments = false,
@@ -1596,7 +1629,7 @@ int main(int argc, char** argv) {
                  dispatch_arguments ? &variants : nullptr, false,
                  dispatch_occurrences ? &occurrences : nullptr,
                  options.model_readback, false, nullptr, nullptr,
-                 options.active_tck_period);
+                 options.active_tck);
         const auto state = dispatch_occurrences
                                ? InvocationEdits(sources, actions, occurrences,
                                                  runtime.Level(), &edits)
@@ -1660,10 +1693,9 @@ int main(int argc, char** argv) {
                 std::remove_if(expected.begin(), expected.end(), is_model_note),
                 expected.end());
           }
-          pdl =
-              GenerateMerged(network.netlist, expected, options.model_readback,
-                             !merge_readback_requested && !ordered_phases,
-                             options.active_tck_period);
+          pdl = GenerateMerged(
+              network.netlist, expected, options.model_readback,
+              !merge_readback_requested && !ordered_phases, options.active_tck);
         }
         return rewritten_source;
       };

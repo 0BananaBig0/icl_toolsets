@@ -78,6 +78,9 @@ class ScanScheduler {
   void Idle(uint64_t cycles,
             const std::map<size_t, std::string>& preserved = {},
             bool physical = false, TapVector* vector = nullptr);
+  void TimedIdle(uint64_t ns, const TapClockTimings& timing,
+                 const std::map<size_t, std::string>& preserved, bool physical,
+                 std::vector<TapVector>* vectors);
   void Assume(const std::string& target, const std::string& bits);
   void Assume(const std::string& target, const std::string& bits,
               const std::map<size_t, std::string>& preserved);
