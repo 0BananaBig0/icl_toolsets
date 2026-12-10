@@ -24,14 +24,14 @@ Native and Tessent 2026.2 agree on the elapsed and counted pulses of the
 three-TAP board. The modeled rotation test checks each member's stored value
 and carried observations independently.
 The same independent group can use separate TCK offsets within one period.
-Native and Tessent agree on all three edge pairs. Native now also replays
-aligned active waits on independent TAPs with unequal periods. An elapsed
-wait of 200 ns emits two pulses on the 100 ns TCK and one on the 200 ns TCK.
-The modeled histories, physical PDL replay and STIL tests cover original,
-flat and generated inputs. Durations that end partway through a cycle and
-stateful waits on coupled clock domains remain open under item 5. Tessent
-2026.2 exports the equal-rate control and reports W39 or P24 on the two
-tested unequal-rate timeplate setups.
+Native and Tessent agree on all three edge pairs. Native also rounds an
+elapsed minimum up to a shared cycle boundary on independent TAPs with
+unequal periods. With 100 ns and 200 ns periods, 200 ns emits two and one
+pulses, and 250 ns emits four and two pulses over 400 ns. Modeled histories,
+physical PDL replay and STIL tests cover original, flat and generated
+inputs. Stateful waits on coupled clock domains remain open under item 5.
+Tessent 2026.2 exports the equal-rate control and reports W39 or P24 on
+the two tested unequal-rate timeplate setups.
 [Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait)
 [Single-TAP comparison](pattern-retargeting-references.md#active-tck-during-an-elapsed-wait) · [Independent group comparison](pattern-retargeting-references.md#elapsed-waits-on-an-independent-tck-group)
 

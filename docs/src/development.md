@@ -476,13 +476,16 @@ logs should identify the Tessent release and the command context and mode.
 - **Independent active waits at unequal rates.** Resolve the CLI timeplates
   to root TCK node IDs after elaboration. Generation, named phases and
   modeled readback pass this profile through `SystemClocks::WaitActiveTck`.
-  The duration must divide exactly into cycles on each root. `TimedIdle`
-  checks the aggregate pulse budget before creating events, then advances a
-  trial TAP execution by timestamp. Falling edges precede rising edges at
-  shared timestamps. The scheduler checks reserved values across every
-  transition. STIL emits the resulting fixed clock levels over each
-  interval. Commit the trial and emit the original elapsed command after a
-  successful wait. The common-period path retains counted replay.
+  The decimal duration parser rounds the minimum up to whole nanoseconds.
+  `RoundMixedTckWait` uses GCD reductions to compute the common cycle
+  boundary and checks the shared period and duration for overflow. `TimedIdle`
+  checks the rounded aggregate pulse budget before creating events, then
+  advances a trial TAP execution by timestamp. Falling edges precede
+  rising edges at shared timestamps. The scheduler checks reserved values
+  across every transition. STIL emits the resulting fixed clock levels
+  over each interval. Commit the trial and emit the original elapsed
+  command after a successful wait. The common-period path retains counted
+  replay.
   [Reproduction, model checks and vendor comparison](pattern/pattern-retargeting-references.md#unequal-period-elapsed-wait)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
