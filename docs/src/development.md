@@ -478,6 +478,10 @@ hidden and build directories and does not follow symlink directories. Open
 documents override disk content; watched file events update unopened documents.
 Completed statements in an incomplete module can remain useful for completion,
 but stale symbols from a previous document version must not survive an update.
+The workspace indexes ICL members by document, module, and name on reindex.
+Use the reference-lookup benchmark to check lookup time, stale member removal,
+and duplicate-member ambiguity after changes to the index.
+[Workspace indexing and benchmark](icl/workspace-resolution-review.md#reference-lookup-performance)
 
 Protocol limits are currently 8192-byte headers, 64 MiB payloads and JSON nesting
 of 256. Invalid framing terminates the stream; malformed JSON in a valid frame

@@ -40,6 +40,7 @@ programs, [test docs](tests/) cover reproduction and acceptance, and
 | [CLI, namespace and source ownership](src/pdl/review-cli-namespace-copy.md) | Checked indentation arguments, namespace normalization and LSP source-copy reduction. |
 | [Expressions, navigation and positions](src/icl/review-expression-navigation-position.md) | Tcl expression checks, ICL member resolution and UTF-16 lookup scaling. |
 | [Encoding and qualified Tcl commands](src/pdl/review-encoding-qualified-tcl.md) | Invalid UTF-8 handling, qualified builtins and workspace URI behavior. |
+| [Workspace indexing and Tcl resolution](src/icl/workspace-resolution-review.md) | File identity, open overlays, Tcl bindings and the reference-lookup benchmark. |
 | [Runtime/corpus review](tests/src/runtime-corpus-review.md) | Formatter/LSP/editor fixes, corpus verification and remaining limits. |
 
 Read each report's scope and date; the current requirements remain the acceptance
