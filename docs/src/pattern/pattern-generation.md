@@ -320,12 +320,16 @@ icl-pattern-generation \
   --output result/Top.pdl --debug --log result/run.log
 ```
 
-ICL files are loaded in order; later module definitions replace earlier ones
-with warnings. PDL runs in file/source order, so a later iProc replacement only
-affects later calls. If omitted, the top is the unique uninstantiated module
-and the output is `out/<top>.pdl`. `--debug` also writes
-`<output-directory>/debug/<top>.icl`. Generated PDL contains explicit prerequisite
-writes and applies, without procedure calls or variables.
+The generator loads ICL files in order and warns when a later definition
+replaces a module. PDL runs in file and source order, so an `iProc`
+replacement affects later calls. Use `--top_module ::Top` for a module in
+the root namespace or `--top_module library::Top` for a named namespace.
+An unqualified name must identify one module. If `--top_module` is omitted,
+the generator selects the unique uninstantiated module. The default
+output is `out/<top>.pdl`. `--debug` also writes
+`<output-directory>/debug/<top>.icl`. Generated PDL contains explicit
+prerequisite writes and applies, without procedure calls or variables.
+[Two-file namespace example](pattern-retargeting-references.md#qualified-root-module-selection)
 
 For an IEEE 1149.1 AccessLink, load its BSDL entity explicitly (repeat the option
 for additional models):

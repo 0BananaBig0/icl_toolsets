@@ -52,6 +52,34 @@ class Generator(unittest.TestCase):
         self.assertNotIn("source overrides require source and both frequency factors", help_text)
         self.assertIn("icl-pattern-generation", self.run_tool("--version").stdout)
 
+    def test_qualified_top_survives_elaboration_and_flat_replay(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/standard/module"
+        source = ("--icl", fixture / "namespace_file1.icl", fixture / "namespace_file2.icl")
+        (self.root / "source.pdl").write_text("iPDLLevel 1\niNote {namespace example}\n")
+        for qualified, canonical in (("::ex1", "ex1"), ("ex1ns::ex1", "ex1ns::ex1")):
+            with self.subTest(top=qualified):
+                output = self.root / canonical / "result.pdl"
+                self.run_tool(*source, "--top_module", qualified, "--pdl", "source.pdl",
+                              "--debug", "--output", output)
+                flat = output.parent / "debug" / f"{canonical}.icl"
+                line, = (line for line in flat.read_text().splitlines()
+                         if "Attribute icl_pattern_origins_v1" in line)
+                origins = json.loads(json.loads(line.split("=", 1)[1].strip().removesuffix(";")))
+                self.assertEqual(origins["scopes"][0][:2], ["", canonical])
+                result = output.parent / "replay.pdl"
+                self.run_tool("--icl", flat, "--pdl", output, "--output", result)
+                pattern = output.read_bytes()
+                self.assertIn(b"iNote {namespace example}", pattern)
+                self.assertEqual(pattern, result.read_bytes())
+
+        output = self.root / "ambiguous.pdl"
+        previous = b"previous artifact\n"
+        output.write_bytes(previous)
+        result = self.run_tool(*source, "--top_module", "ex1", "--pdl", "source.pdl",
+                               "--output", output, ok=False)
+        self.assertIn("ambiguous top module ex1", result.stdout + result.stderr)
+        self.assertEqual(output.read_bytes(), previous)
+
     def test_argument_errors_preserve_outputs(self):
         (self.root / "debug").mkdir()
         outputs = ("result.pdl", "reset.pdl", "debug/Network.icl")

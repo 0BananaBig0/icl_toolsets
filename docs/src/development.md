@@ -551,6 +551,13 @@ variants to distinguish port membership, black-box load requirements
 and namespace support.
 [Instance and interface comparison](pattern/pattern-retargeting-references.md#ieee-instance-and-client-interface-example)
 
+The generator and TAP network elaborator keep the lookup explicitly
+qualified after each top selection. The canonical name still determines
+artifact names and PDL module binding. The CLI regression loads the two
+IEEE namespace files together and checks `::ex1`, `ex1ns::ex1`, and
+ambiguous `ex1`, including generated replay and output retention.
+[Namespace comparison](pattern/pattern-retargeting-references.md#qualified-root-module-selection)
+
 For a standard TAP link that needs an external BSDL, rerun the configured
 fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
 PDL. The WarpTAP comparison isolates a rejected scan source and tests it in

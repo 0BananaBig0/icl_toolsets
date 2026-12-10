@@ -1428,7 +1428,7 @@ int main(int argc, char** argv) {
     CheckPaths(inputs,
                {output, debug, options.log, options.local_reset, options.stil});
     log_path = options.log;
-    const auto network = pattern::ElaborateTapNetwork(design, top);
+    const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
     if (options.active_tck_period && network.netlist.taps.empty()) {
       throw std::runtime_error("active TCK waits require a bound TAP route");
     }

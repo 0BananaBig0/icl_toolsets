@@ -726,7 +726,7 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
     }
   }
   TapNetwork result;
-  result.netlist = Elaborate(design, module.name(), definitions, ports);
+  result.netlist = Elaborate(design, "::" + module.name(), definitions, ports);
   BindTessentTaps(&result.netlist, design.bsdl_taps());
   BindTessentIclTaps(&result.netlist);
   if (!result.netlist.serial_taps.empty() &&
