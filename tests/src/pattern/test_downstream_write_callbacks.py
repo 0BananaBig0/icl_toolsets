@@ -337,11 +337,12 @@ iReset; iWrite dest 9; iApply
                               "DataRegister other[3:0] {WriteDataSource inverse_selected;")
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         literal = self.root / "literal.icl"
-        pdl.write_text(PROCS + """iReset; iWrite dest 9; iWrite other 9; iApply
+        body = """iReset; iWrite dest 9; iWrite other 9; iApply
 if {$::calls != 1} {error {expected one callback}}
 iRead endpoint 9; iApply
 iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
-""")
+"""
+        update_live = PROCS.replace("iWrite p $data", "iWrite p $data; iWrite live 15")
         for expression, active, tie in (
                 ("strap[0]", 1, "4'b1010"),
                 ("!strap[0]", 0, "4'b1010"),
@@ -353,8 +354,13 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 ("strap == 4'b10xx", 1, "4'b1010"),
                 ("either && inside", 1, "4'b1010"),
                 ("!either || !inside", 0, "4'b1010"),
+                ("strap[0] && strap[2]", 0, "1'b0,live[1:3]"),
+                ("strap[0] || strap[2]", 1, "live[0:1],1'b1,live[3]"),
+                ("either && inside", 1, "1'b1,live[1],1'b1,live[3]"),
+                ("strap == 4'b100x", 0, "live[0:1],1'b1,live[3]"),
                 ("strap == 4'bx0xx", 1, "live[0],1'b0,live[2:3]")):
             with self.subTest(expression=expression):
+                pdl.write_text((update_live if "live" in tie else PROCS) + body)
                 case = model.replace("EXPR", expression).replace("OTHER", str(1 - active))
                 case = case.replace("ACTIVE", str(active))
                 case = case.replace("InputPort strap = 4'b1010", f"InputPort strap = {tie}")
@@ -377,7 +383,8 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
         gated = fixed.replace("{Source selected;}", "{Source selected; Enable 1'b0;}")
         combined = variable.replace("!strap[0]", "strap[0] && strap[2]")
         partly_fixed = combined.replace("InputPort strap = live",
-                                         "InputPort strap = 1'b0,live[1:3]")
+                                         "InputPort strap = 1'b1,live[1:3]")
+        comparison = partly_fixed.replace("strap[0] && strap[2]", "strap == 4'b10xx")
         gated_operand = model.replace("EXPR", "strap[0] && strap[2]")
         gated_operand = gated_operand.replace("OTHER", "0").replace("ACTIVE", "1")
         gated_operand = gated_operand.replace(" DataOutPort mode",
@@ -388,6 +395,7 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
             " DataMux selected[3:0] SelectedBy unproven")
         for label, source in (("variable", variable), ("gated", gated),
                               ("combined", combined), ("partly fixed", partly_fixed),
+                              ("live comparison", comparison),
                               ("gated operand", gated_operand)):
             with self.subTest(selector=label):
                 message = self.rejected("""iProc store {data reg} {error {unexpected callback}}
