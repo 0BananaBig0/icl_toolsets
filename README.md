@@ -539,8 +539,8 @@ networks. A wait does not invoke register callbacks. Logical PDL also accepts
 initialized TAPs sharing one TCK in Run-Test/Idle when both clock edges
 preserve the complete scan state. Use `--active_tck_period` to replay a
 state-changing elapsed wait on one bound TAP or a group of separately clocked
-TAPs. With unequal per-pin periods, the wait rounds up to the next shared
-cycle boundary. Scan-register capture data may cross between TAPs when the
+TAPs. The wait rounds up to a shared cycle boundary. With explicit per-pin
+timeplates, scan-register capture data may cross between TAPs when the
 declared edges have a unique modeled result. Replay the elapsed PDL with
 the same active timing options.
 Counted standalone TCK waits can advance independently gated registers on

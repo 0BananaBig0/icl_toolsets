@@ -1482,6 +1482,23 @@ iRead tdrA.value 5; iRead tdrB.value 0; iApply -together
         self.assertEqual(generated.read_text(), output)
         self.assertEqual(stil.read_text(), waveform)
 
+        equal = ('--stil', stil, *active[:-1], '100', '85', '95', '20')
+        self.run_tool(self.source(''), 'equal-reset.pdl', extra=equal)
+        start, reset_edges, _ = stil_timing_events(stil.read_text())
+        source = self.source('iRunLoop -time 200ns\n')
+        self.assertEqual(output, self.run_tool(source, extra=equal))
+        waveform = stil.read_text()
+        end, edges, compares = stil_timing_events(waveform)
+        self.assertEqual(end - start, 200)
+        self.assertEqual(edges[:len(reset_edges)], reset_edges)
+        self.assertEqual([(time - start, pin, value) for time, pin, value in edges[len(reset_edges):]],
+                         [(25, 'CKA', '1'), (75, 'CKA', '0'), (85, 'CKB', '1'),
+                          (95, 'CKB', '0'), (125, 'CKA', '1'), (175, 'CKA', '0'),
+                          (185, 'CKB', '1'), (195, 'CKB', '0')])
+        self.assertFalse(compares)
+        self.assertEqual(output, self.run_tool(generated, 'equal-replay.pdl', inputs=flat, extra=equal))
+        self.assertEqual(stil.read_text(), waveform)
+
     def test_two_tap_elapsed_wait_preserves_physical_readback(self):
         self.board('board_distinct')
         scans = '''iScan -ir IFA 4 -si 15 -so 1; iApply

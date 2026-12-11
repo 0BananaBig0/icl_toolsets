@@ -473,19 +473,20 @@ logs should identify the Tessent release and the command context and mode.
   board STIL tests to verify source, flat, and generated replay. The
   changing-peer and coupled-clock cases check output preservation.
   [Clock-low wait comparison](pattern/pattern-retargeting-references.md#clock-low-elapsed-waits-on-independent-tcks)
-- **Active waits at unequal rates.** Resolve the CLI timeplates
+- **Timed active waits.** Resolve the CLI timeplates
   to root TCK node IDs after elaboration. Generation, named phases and
   modeled readback pass this profile through `SystemClocks::WaitActiveTck`.
   The decimal duration parser rounds the minimum up to whole nanoseconds.
-  `RoundMixedTckWait` uses GCD reductions to compute the common cycle
+  `RoundTimedTckWait` uses GCD reductions to compute the common cycle
   boundary and checks the shared period and duration for overflow. `TimedIdle`
   checks the rounded aggregate pulse budget before creating events, then
   advances a trial TAP execution by timestamp. Falling edges precede
   rising edges at shared timestamps. The scheduler checks reserved values
   across every transition. STIL emits the resulting fixed clock levels
   over each interval. Commit the trial and emit the original elapsed
-  command after a successful wait. The common-period path retains counted
-  replay.
+  command after a successful wait. Independent TAPs with one effective
+  period retain counted replay. Capture coupling selects timed replay
+  when the caller provides per-pin profiles, including at a common period.
   [Reproduction, model checks and vendor comparison](pattern/pattern-retargeting-references.md#unequal-period-elapsed-wait)
 - **Capture-coupled waits.** For timestamped waits, check that the root
   clock domains separate after removing scan-register `CaptureSource`
@@ -499,6 +500,12 @@ logs should identify the Tessent release and the command context and mode.
   modes, clock-low waits, and retimed concurrent STIL scans retain strict
   clock isolation checks.
   [Edge-order checks and vendor comparison](pattern/pattern-retargeting-references.md#capture-coupled-elapsed-waits)
+- **Simultaneous IR and DR applies.** Mixed `-together` groups select the
+  phase for each TAP. The IR path starts with TMS `1100` and the DR path
+  uses `0100` to align capture and the final update edge. Track the IR
+  TAPs in `ScanStep` and check actual capture, ownership, and held state
+  during concrete replay. TAPs sharing TMS need the same phase choices.
+  [Operation and vendor comparison](pattern/pattern-generation.md#independent-ir-and-dr-phases-across-taps-2026-11-26)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
   replay test. The Tessent patterns -ijtag setup check reads the ICL and

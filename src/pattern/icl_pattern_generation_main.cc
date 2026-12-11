@@ -252,21 +252,22 @@ void BindActiveTckTiming(Options& options, const pattern::Netlist& netlist) {
   auto timings = pattern::ResolveTapTimings(netlist, *options.stil_timing,
                                             options.stil_clock_timing);
   const auto first_period = timings.begin()->second[0];
-  if (std::all_of(timings.begin(), timings.end(), [&](const auto& entry) {
-        return entry.second[0] == first_period;
-      })) {
+  active.unequal_periods = std::any_of(
+      timings.begin(), timings.end(),
+      [&](const auto& entry) { return entry.second[0] != first_period; });
+  if (!active.unequal_periods) {
     if (options.stil.empty() && first_period != active.period)
       throw std::runtime_error(
           "active TCK period differs from STIL TCK period");
-    return;
+  } else {
+    for (const auto& [id, timing] : timings) {
+      if (!options.stil_clock_timing.count(netlist.nodes[id].name) &&
+          timing[0] != active.period)
+        throw std::runtime_error(
+            "active TCK period differs from the default STIL period");
+    }
   }
-  for (const auto& [id, timing] : timings) {
-    if (!options.stil_clock_timing.count(netlist.nodes[id].name) &&
-        timing[0] != active.period)
-      throw std::runtime_error(
-          "active TCK period differs from the default STIL period");
-  }
-  active.mixed = std::move(timings);
+  active.timeplates = std::move(timings);
 }
 std::string Read(const std::string& path) {
   std::ifstream input(path, std::ios::binary);
@@ -954,7 +955,7 @@ std::string Generate(
           if (!pdl::IsTimeValue(args[1]))
             throw std::runtime_error("invalid PDL time value");
           if (active_tck.period) {
-            if (stil && active_tck.mixed.empty())
+            if (stil && !active_tck.unequal_periods)
               stil->CheckActiveTckPeriod(active_tck.period);
             std::vector<pattern::TapVector> vectors;
             const auto cycles = clocks.WaitActiveTck(

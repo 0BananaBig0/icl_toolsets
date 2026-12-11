@@ -17,7 +17,8 @@
 namespace pattern {
 struct ActiveTckTiming {
   uint64_t period = 0;
-  TapClockTimings mixed;
+  TapClockTimings timeplates;
+  bool unequal_periods = false;
 };
 
 // Relative clock duration only: accepted roots cannot drive modeled

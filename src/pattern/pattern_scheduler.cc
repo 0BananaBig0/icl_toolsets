@@ -3816,10 +3816,10 @@ class ScanScheduler::Impl {
       concurrent_idle_checked_ = true;
     }
   }
-  void CheckActiveTckWait(bool timed) const {
+  bool CheckActiveTckWait(bool allow_capture_links) const {
     if (netlist_.taps.size() > 1) {
-      CheckConcurrentTapIdle(timed);
-      return;
+      CheckConcurrentTapIdle(allow_capture_links);
+      return allow_capture_links && !timed_capture_groups_->empty();
     }
     if (netlist_.taps.size() != 1 || roots_.size() != 1) {
       throw std::runtime_error("active TCK waits require a bound TAP route");
@@ -3831,6 +3831,7 @@ class ScanScheduler::Impl {
           "active TCK wait requires an initialized TAP in Run-Test/Idle on "
           "one root TCK");
     }
+    return false;
   }
   void CheckStationaryTap(
       const std::map<size_t, std::string>& preserved) const {
@@ -11117,8 +11118,8 @@ void ScanScheduler::Reset(bool synchronous, bool physical,
   impl_->ResetOpaqueState();
 }
 void ScanScheduler::CheckPhysicalWait() const { impl_->CheckPhysicalWait(); }
-void ScanScheduler::CheckActiveTckWait(bool timed) const {
-  impl_->CheckActiveTckWait(timed);
+bool ScanScheduler::CheckActiveTckWait(bool allow_capture_links) const {
+  return impl_->CheckActiveTckWait(allow_capture_links);
 }
 void ScanScheduler::CheckStationaryTap(
     const std::map<size_t, std::string>& preserved) const {

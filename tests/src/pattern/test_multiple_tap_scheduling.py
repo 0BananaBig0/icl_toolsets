@@ -218,34 +218,37 @@ class MultipleTaps(unittest.TestCase):
         program.write_text(setup + read + notes + wait + notes + read + notes)
         timing = ('--model_readback', '--active_tck_period', '100',
                   '--stil_timing', '100', '25', '75', '20',
-                  '--stil_clock_timing', 'TCK1', '200')
+                  '--stil_clock_timing', 'TCK1')
         flat = ['--icl', 'debug/MultiTapTop.icl']
         generated = self.root / 'result.pdl'
         # TCK0 and the unrelated TCK2 use identical edge times.
-        for rise, fall, sample, peer in (('25', '150', '20', '8'),
-                                         ('50', '175', '40', '8'),
-                                         ('90', '150', '40', '1')):
-            flags = (*timing, rise, fall, sample)
+        for period, rise, fall, sample, peer in (('200', '25', '150', '20', '8'),
+                                                 ('200', '50', '175', '40', '8'),
+                                                 ('100', '35', '70', '20', '1'),
+                                                 ('100', '85', '95', '40', '2'),
+                                                 ('200', '90', '150', '40', '1')):
+            flags = (*timing, period, rise, fall, sample)
             output = self.run_tool(program, extra=('--debug', *flags))
             self.assertIn(wait, output)
             self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M),
-                             list(f'8228222{peer}4'), f'capture at {rise} ns')
+                             list(f'8228222{peer}4'), f'{period} ns period, capture at {rise} ns')
             for pdl, inputs in ((program, flat), (generated, self.inputs), (generated, flat)):
                 self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=inputs,
                                                        extra=flags))
 
         output = generated.read_text()
-        self.assertIn('coincident edges at 75 ns', self.run_tool(
-            program, extra=(*timing, '75', '150', '20'), ok=False))
-        self.assertEqual(generated.read_text(), output)
+        for period, fall in (('100', '95'), ('200', '150')):
+            self.assertIn('coincident edges at 75 ns', self.run_tool(
+                program, extra=(*timing, period, '75', fall, '20'), ok=False))
+            self.assertEqual(generated.read_text(), output)
 
         stil = self.root / 'ordered.stil'
         program.write_text('iPDLLevel 1\niReset\n' + wait)
         physical_output = self.run_tool(program, 'physical.pdl',
-                                        extra=(*timing[1:], '25', '150', '20', '--stil', stil))
+                                        extra=(*timing[1:], '200', '25', '150', '20', '--stil', stil))
         waveform = stil.read_text()
         self.assertIn('coincident edges at 75 ns', self.run_tool(
-            program, 'physical.pdl', extra=(*timing[1:], '75', '150', '20', '--stil', stil), ok=False))
+            program, 'physical.pdl', extra=(*timing[1:], '200', '75', '150', '20', '--stil', stil), ok=False))
         self.assertEqual((self.root / 'physical.pdl').read_text(), physical_output)
         self.assertEqual(stil.read_text(), waveform)
 

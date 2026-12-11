@@ -30,7 +30,9 @@ unequal periods. With 100 ns and 200 ns periods, 200 ns emits two and one
 pulses, and 250 ns emits four and two pulses over 400 ns. Modeled histories,
 physical PDL replay and STIL tests cover original, flat and generated
 inputs. Timed waits also replay capture-only links between distinct root
-clock domains with unequal periods. Coincident edges are supported when
+clock domains with equal or unequal periods and explicit per-pin timing.
+Native and Tessent 2026.2 agree on all eight wait edges at each of the two
+tested 100 ns offset profiles. Coincident edges are supported when
 all checked edge orders produce the same modeled state. Order-dependent
 captures and further coupled-clock cases remain open under item 5.
 [Capture-coupled comparison](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
