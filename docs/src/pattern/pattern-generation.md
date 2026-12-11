@@ -502,6 +502,10 @@ same interface share its latest raw history. Implicit fills for other lanes
 and root lowering needed to reach a child preserve the other logical histories.
 A new getter after replaying expanded PDL checks that history scope.
 
+A known `iGetStatus` count includes cared miscompares from each scan applied
+since the last clear. `iGetStatus -clear` clears that count and preserves
+the latest raw return and miscompare mask for subsequent getters.
+
 ### TCK idle cycles in modeled raw programs
 
 Apply pending requests before a counted TCK wait. A qualified standalone

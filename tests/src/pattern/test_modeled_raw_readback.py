@@ -58,6 +58,18 @@ iScan client 4 -si 0; iApply; iNote [iGetReadData client -hex]
 """)
         self.assertEqual(self.notes(output), [b"9", b"0b1001", b"2", b"0", b"0x6"])
 
+    def test_raw_backlog_keeps_latest_history_and_accumulates_failures(self):
+        output = self.replay(ROOT, """iPDLLevel 1
+iReset; iWrite r 9; iApply
+iScan client 4 -si 6 -so 0b0xx0; iApply
+iScan client -chain default 4 -si 3 -so 0b01x1; iApply
+iNote [iGetStatus -clear]
+iNote [iGetReadData client -chain default -bin]
+iNote [iGetMiscompares client -bin]
+iNote [iGetStatus]
+""")
+        self.assertEqual(self.notes(output), [b"3", b"0b0110", b"0b0001", b"0"])
+
     def test_raw_and_register_histories_are_independent(self):
         output = self.replay(ROOT, """iPDLLevel 1
 iReset; iWrite r 9; iApply; iRead r 0; iApply

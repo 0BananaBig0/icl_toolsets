@@ -259,6 +259,12 @@ conversion rounds up exactly before using the same bounded loop serializer
 as counted waits. The raw-scan regression checks a cared read after the wait
 and replays the generated PDL on flat ICL. [Board-TAP tests](../../tests/src/pattern/test_raw_board_tap.py)
 
+The raw-history backlog regression applies two equal-width scans before any
+getter. It checks the latest return and mask, the accumulated status, and
+status clearing on source and flat ICL. Replaying the generated PDL must
+reproduce the output byte for byte.
+[Raw readback tests](../../tests/src/pattern/test_modeled_raw_readback.py)
+
 Physical PDL replay also accepts stationary elapsed waits without STIL.
 `CheckTimeWait` proves that the wait leaves the modeled TAP state invariant
 before execution continues. The modeled readback path retains prior
