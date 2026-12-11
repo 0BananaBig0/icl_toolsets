@@ -310,6 +310,62 @@ iReset; iWrite dest 9; iApply
 """, "iWrite dest 0b1001", source, modeled=True)
                 self.assertNotIn("unexpected callback", message)
 
+    def test_data_mux_selector_follows_fixed_logic(self):
+        # IEEE 1687-2014 6.4.10 and 6.4.12 permit LogicSignal mux selectors.
+        decode = """Module Decode {
+ DataInPort strap[0:3];
+ LogicSignal selected { EXPR; }
+ DataOutPort mode {Source selected;}
+}
+"""
+        mux = """ Instance decode Of Decode {InputPort strap = 4'b1010;}
+ DataMux selected[3:0] SelectedBy decode.mode {
+  1'bOTHER: 4'b0000;
+  1'bACTIVE: value;
+ }
+"""
+        model = decode + MODEL.replace("WriteDataSource value;", "WriteDataSource selected;", 1)
+        model = model.replace("Module Chains {", "Module Chains { DataInPort live[0:3];")
+        model = model.replace(" DataRegister dest", mux + " DataRegister dest", 1)
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        literal = self.root / "literal.icl"
+        pdl.write_text(PROCS + """iReset; iWrite dest 9; iApply
+if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 9; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+""")
+        for expression, active, tie in (
+                ("strap[0]", 1, "4'b1010"),
+                ("!strap[0]", 0, "4'b1010"),
+                ("!strap[1]", 1, "4'b1010"),
+                ("strap == 4'bx0xx", 1, "live[0],1'b0,live[2:3]")):
+            with self.subTest(expression=expression):
+                case = model.replace("EXPR", expression).replace("OTHER", str(1 - active))
+                case = case.replace("ACTIVE", str(active))
+                case = case.replace("InputPort strap = 4'b1010", f"InputPort strap = {tie}")
+                literal.write_text(case.replace("SelectedBy decode.mode", f"SelectedBy 1'b{active}"))
+                expected = self.run_tool(literal, pdl, "literal/result.pdl")
+                self.assertEqual(self.notes(expected), [
+                    b"value=0b1001", b"{endpoint=0b1001 status=0}"])
+                icl.write_text(case)
+                self.assertEqual(expected, self.run_tool(icl, pdl))
+                flat, generated = self.root / "debug/Chains.icl", self.root / "result.pdl"
+                for source, program, label in (
+                        (flat, pdl, "flat"), (icl, generated, "generated"),
+                        (flat, generated, "flat-generated")):
+                    self.assertEqual(expected, self.run_tool(source, program, f"{label}/result.pdl"))
+
+        fixed = model.replace("EXPR", "!strap[0]").replace("OTHER", "1").replace("ACTIVE", "0")
+        variable = fixed.replace("InputPort strap = 4'b1010", "InputPort strap = live")
+        gated = fixed.replace("{Source selected;}", "{Source selected; Enable 1'b0;}")
+        combined = variable.replace("!strap[0]", "strap[0] && strap[2]")
+        for label, source in (("variable", variable), ("gated", gated), ("combined", combined)):
+            with self.subTest(selector=label):
+                message = self.rejected("""iProc store {data reg} {error {unexpected callback}}
+iReset; iWrite dest 9; iApply
+""", "iWrite dest 0b1001", source, modeled=True)
+                self.assertNotIn("unexpected callback", message)
+
     def test_data_mux_ignores_unresolved_bits_in_one_covering_row(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         mux = """ DataInPort choose;

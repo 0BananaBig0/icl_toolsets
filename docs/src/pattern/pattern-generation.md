@@ -1672,6 +1672,29 @@ and inversions. Outputs with an `Enable` property and paths that end at a
 runtime input stay unresolved in the fixed-selector proof.
 [IEEE selector test](pattern-retargeting-references.md#forwarded-child-selector-test)
 
+### Decode a fixed callback selector with LogicSignal
+
+In the fixed-mux example, add this child module and instantiate it inside
+`Chains`. Replace `SelectedBy 1'b1` with `SelectedBy decode.mode`.
+
+```icl
+Module StrapDecode {
+  DataInPort strap;
+  LogicSignal active { !strap; }
+  DataOutPort mode { Source active; }
+}
+// Inside Chains
+Instance decode Of StrapDecode { InputPort strap = 1'b0; }
+```
+
+The tied-low input makes `active` high. `iWrite dest 9; iApply` selects the
+callback source and invokes `store` once with `0b1001`. The fixed-selector
+walk follows a single-bit identity or inversion, including a comparison with
+exactly one cared bit. It can follow these expressions through ungated outputs.
+Selectors that depend on a live input or a gated output remain unresolved in
+this walk.
+[IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison)
+
 ### Route a write callback through a partially decoded mux
 
 Starting with the `Chains` model from

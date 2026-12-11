@@ -1179,6 +1179,50 @@ per build took 0.09–0.10 s at up to 82,340 KiB RSS by
 build on the same model with literal selector `8'b10000000`.
 [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+### Fixed logic selector comparison
+
+Use [the fixed logic selector example](pattern-generation.md#decode-a-fixed-callback-selector-with-logicsignal)
+with the documented `Chains` callback and an endpoint that exposes `p`.
+IEEE 1687-2014 §6.4.10 defines the Boolean selector, §6.4.12 defines the
+data mux, and §6.4.9 defines the callback data argument. Tessent rejects
+the callback declaration in the [existing callback comparison](#fixed-data-mux-write-callback-comparison).
+
+Run `iWrite dest 9; iApply` with `--model_readback`, then apply `iRead endpoint 9`
+and check `iGetReadData endpoint -bin` and `iGetStatus`. The callback runs
+once with `0b1001`, and the endpoint returns that value with status zero.
+Replace `decode.mode` with literal `1'b1` as a control. The regression also
+checks a direct identity, both input values through inversion on an ascending
+bus, and a wildcard comparison with one tied cared bit and live uncared bits.
+It compares source, flat ICL and generated PDL. Live inputs, gated outputs
+and unresolved multi-input expressions serve as negative controls.
+[IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-) · [Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+For a scale check, take the automatic workload from the
+[downstream callback benchmark](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py).
+Feed each destination through a two-row mux of the destination's width.
+Use a zero row and a callback row, with either a literal one selector or the
+same shared tied-input inversion from the example. Time each of the four-apply
+programs three times.
+
+```sh
+/usr/bin/time -f '%e %M' build/icl-pattern-generation --icl source.icl \
+  --pdl source.pdl --top_module Chains --output result.pdl --debug
+```
+
+The matched outputs were byte-identical on x86-64 Linux/WSL2 with GCC 16.2.1
+at `-O2`. Measure wall time around the subprocess with Python's
+`time.monotonic()` and use GNU time for peak RSS. Report the median wall time
+and the maximum peak RSS of three runs.
+
+| Destinations × bits | Logic ICL bytes | Input PDL bytes | Literal wall time / RSS | Logic wall time / RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 16 × 4 | 3,379 | 1,152 | 0.115 s / 75,684 KiB | 0.116 s / 75,848 KiB |
+| 128 × 4 | 26,031 | 7,092 | 2.021 s / 82,184 KiB | 2.335 s / 82,284 KiB |
+| 1 × 256 | 669 | 404 | 0.053 s / 75,368 KiB | 0.052 s / 75,232 KiB |
+
+On the same host, the base executable at `a2b1261` ran the 128-destination
+literal control in 1.964 s at 82,144 KiB RSS.
+
 ### Multiple codes in a data mux row
 
 Run the user-guide `Chains` example with the two-bit `choose` input and
