@@ -11,7 +11,6 @@ Assumes the tree was already built with --coverage and the test suites run.
 """
 
 import argparse
-import glob
 import re
 from pathlib import Path
 import sys
@@ -45,9 +44,10 @@ SOURCES += ['pattern_data.cc', 'pattern_data.h', 'pattern_merge.cc',
             'pattern_readback.cc']
 
 
-SOURCE_PATHS = {path.name: path for path in
-                (Path(__file__).resolve().parents[1] / 'src').glob('*/*')
-                if path.is_file()}
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE_PATHS = {
+    path.name: path for path in (ROOT / 'src').glob('*/*') if path.is_file()
+}
 
 
 LINE = re.compile(r'^\s*([0-9]+\*?|#####|=====|-):\s*(\d+):')
@@ -98,6 +98,19 @@ def source_line(name, number):
     return '<source not found>'
 
 
+def emitted_headers(reports):
+    """Find project header reports beyond the required source inventory."""
+    for name in sorted(reports.keys() - set(SOURCES)):
+        source = SOURCE_PATHS.get(name)
+        if source is None or source.suffix != '.h':
+            continue
+        with reports[name].open(encoding='utf-8', errors='replace') as report:
+            metadata = report.readline().rstrip('\n')
+        match = re.fullmatch(r'\s*-:\s*0:Source:(.+)', metadata)
+        if match and (ROOT / match[1]).resolve() == source.resolve():
+            yield name
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--min-line', type=float, default=0.0)
@@ -105,18 +118,19 @@ def main():
     parser.add_argument('--strict', action='store_true')
     args = parser.parse_args()
 
-    if not glob.glob('*.gcov'):
+    reports = {path.stem: path for path in Path('.').glob('*.gcov') if path.is_file()}
+    if not reports:
         print('error: no .gcov files; run gcov first', file=sys.stderr)
         return 2
 
-    missing = [name for name in SOURCES if not Path(name + '.gcov').exists()]
+    missing = [name for name in SOURCES if name not in reports]
     if missing:
         print('error: missing source reports: ' + ', '.join(missing), file=sys.stderr)
         return 2
     tl = cl = tb = cb = 0
     rows = []
-    for name in SOURCES:
-        path = name + '.gcov'
+    for name in [*SOURCES, *emitted_headers(reports)]:
+        path = reports[name]
         c, t, ul = line_coverage(path)
         b, bt, ub = branch_coverage(path)
         cl += c; tl += t; cb += b; tb += bt

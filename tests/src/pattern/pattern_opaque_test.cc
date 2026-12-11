@@ -12,6 +12,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pattern/pattern_design.h"
@@ -87,20 +88,39 @@ void TestCompletionFailureAndCopies() {
   CheckScan(queue.Complete(kApply), "10xx1100", "xxxxxxxx", true);
   queue.Add(context,
             {"iScan", {"client", "8", "-si", "165", "-stable"}, "valid", {}});
-  Rejects(
-      [&] {
-        queue.Add(context,
-                  {"iScan", {"client", "8", "-si", "256"}, "invalid", {}});
-      },
-      "scan");
-  Require(queue.Pending().size() == 1,
-          "invalid replacement retains valid queue");
+  const auto pending = queue.Pending().at("");
+  const auto unchanged = [&] {
+    const auto& actual = queue.Pending().at("");
+    return queue.Pending().size() == 1 &&
+           actual.arguments == pending.arguments &&
+           actual.origin == pending.origin;
+  };
+  const std::pair<std::vector<std::string>, const char*> rejected[] = {
+      {{"client", "8", "-si", "256"}, "invalid scan data"},
+      {{"client", "0bx"}, "scan length must be known"},
+      {{"client", "0"}, "scan length must be between"},
+      {{"client", "1048577"}, "scan length must be between"},
+      {{"other", "8"}, "scan target must be the root client"},
+      {{"client", "-chain", "missing", "8"}, "unsupported opaque scan chain"},
+      {{"client", "8", "-stable", "-stable"}, "duplicate opaque scan option"},
+      {{"client", "8", "-si"}, "unsupported opaque scan option -si"},
+  };
+  for (const auto& [args, diagnostic] : rejected) {
+    Rejects([&] { queue.Add(context, {"iScan", args, "invalid", {}}); },
+            diagnostic);
+    Require(unchanged(), "rejected request preserves pending scan and origin");
+  }
+  Rejects([&] { queue.Reset({"iReset", {"-invalid"}, "bad reset", {}}); },
+          "unsupported opaque iReset option");
+  Require(unchanged(), "rejected reset preserves pending scan and origin");
   Rejects([&] { queue.Complete({"iApply", {"-invalid"}, "bad apply", {}}); },
           "iApply");
   Require(queue.Pending().size() == 1,
           "invalid Apply does not consume requests");
   auto copy = queue;
   CheckScan(copy.Complete(kApply), "10100101", "xxxxxxxx", true);
+  Rejects([&] { copy.Reset({"iReset", {"-invalid"}, "bad reset", {}}); },
+          "unsupported opaque iReset option");
   queue.Reset(kReset);
   CheckScan(queue.Complete(kApply), "10xx1100", "xxxxxxxx", true);
   CheckScan(copy.Complete(kApply), "10100101", "xxxxxxxx", true);
