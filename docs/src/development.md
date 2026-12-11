@@ -145,6 +145,15 @@ A coverage hole or exhausted proof budget leaves every bit to ordinary
 scheduling. A source disagreement leaves the affected bit to ordinary scheduling.
 [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+When a masked write has a cared automatic bit and only Xs in the ordinary
+portion of the same data register, keep the ordinary projection pending
+through effect resolution. At a single inferred callback's implicit apply,
+the dependent write can supply the register's fill. Both native generation
+and incremental readback use the same suppression decision. An explicit
+apply, read, reset or controlling state change leaves the original fill in
+the ordinary queue. Held and superseded requests also preserve that fill.
+[Masked callback comparison](pattern/pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
+
 Modeled readback replays expanded ordinary writes from the callback body and
 keeps abstract callback storage unknown. Verify endpoint observations with
 `test_callback_endpoint_readback.py` and repeat with `--local_reset` when changing
@@ -458,7 +467,12 @@ logs should identify the Tessent release and the command context and mode.
   For rows that share only part of the source, verify a PDL write slice and
   a sliced ICL `WriteDataSource`. Check the callback argument and observe the
   endpoint with its unrequested bits initialized.
-  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources) · [Slice comparison](pattern/pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits)
+  Compare a full-word mask with the write slice. After queuing the masked
+  write and before applying it, call `iGetReadData` on a previously completed
+  endpoint read. Then verify the new value and the native fill of an independent
+  port. Include a callback that applies a read before resetting the caller's
+  pending write.
+  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources) · [Slice comparison](pattern/pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits) · [Mask comparison](pattern/pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 - **Shared tester TDI.** Use the same raw program on the separate-input
   and shared-input boards and compare cared bits by selected interface.
   Check the pulse clocks and timeplates and then repeat on flat ICL.

@@ -3,6 +3,8 @@
 #ifndef ICL_TOOLSETS_SRC_PATTERN_PATTERN_ACCESS_QUEUE_H_
 #define ICL_TOOLSETS_SRC_PATTERN_PATTERN_ACCESS_QUEUE_H_
 
+#include <algorithm>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -22,9 +24,12 @@ class QueuedAccesses {
     operations_.clear();
     values_.clear();
     references_.clear();
+    has_callback_fills_ = false;
   }
   void Add(const pattern::Operation& operation,
            const pattern::PdlTarget& target, std::string bits) {
+    if (RedundantFill(operation)) return;
+    has_callback_fills_ |= static_cast<bool>(operation.callback_fill);
     const size_t index = operations_.size();
     operations_.push_back(operation);
     values_.push_back(std::move(bits));
@@ -32,6 +37,42 @@ class QueuedAccesses {
       const auto& bit = target.bits[i];
       references_[{bit.node, bit.index, operation.command == "iRead"}]
           .push_back({index, i, bit.inverted});
+    }
+  }
+  void DiscardRedundantCallbackFills() {
+    if (!has_callback_fills_ ||
+        std::none_of(operations_.begin(), operations_.end(), RedundantFill)) {
+      return;
+    }
+    constexpr auto removed = std::numeric_limits<size_t>::max();
+    std::vector<size_t> remap(operations_.size(), removed);
+    size_t retained = 0;
+    has_callback_fills_ = false;
+    for (size_t i = 0; i < operations_.size(); ++i) {
+      if (RedundantFill(operations_[i])) continue;
+      has_callback_fills_ |= static_cast<bool>(operations_[i].callback_fill);
+      remap[i] = retained;
+      if (retained != i) {
+        operations_[retained] = std::move(operations_[i]);
+        values_[retained] = std::move(values_[i]);
+      }
+      ++retained;
+    }
+    operations_.resize(retained);
+    values_.resize(retained);
+    for (auto it = references_.begin(); it != references_.end();) {
+      auto& refs = it->second;
+      refs.erase(std::remove_if(refs.begin(), refs.end(),
+                                [&](const auto& ref) {
+                                  return remap[ref.operation] == removed;
+                                }),
+                 refs.end());
+      for (auto& ref : refs) ref.operation = remap[ref.operation];
+      if (refs.empty()) {
+        it = references_.erase(it);
+      } else {
+        ++it;
+      }
     }
   }
   void Assume(const pattern::PdlTarget& target, const std::string& bits) {
@@ -42,7 +83,18 @@ class QueuedAccesses {
         const auto found = references_.find({bit.node, bit.index, read});
         if (found == references_.end()) continue;
         auto& references = found->second;
-        const auto last = references.back();
+        auto active = references.rbegin();
+        if (has_callback_fills_) {
+          active =
+              std::find_if(active, references.rend(), [&](const auto& ref) {
+                return !RedundantFill(operations_[ref.operation]);
+              });
+        }
+        if (active == references.rend()) {
+          references_.erase(found);
+          continue;
+        }
+        const auto last = *active;
         // Retire overwritten references once, avoiding repeated queue scans.
         for (const auto& ref : references) {
           values_[ref.operation][ref.offset] = 'x';
@@ -93,6 +145,10 @@ class QueuedAccesses {
   }
 
  private:
+  static bool RedundantFill(const pattern::Operation& operation) {
+    return operation.callback_fill && operation.callback_fill->redundant;
+  }
+
   std::pair<std::vector<BitReference>, std::string> Model(bool reads) const {
     std::pair<std::vector<BitReference>, std::string> result;
     for (const auto& [key, references] : references_) {
@@ -115,6 +171,7 @@ class QueuedAccesses {
   }
   std::vector<pattern::Operation> operations_;
   std::vector<std::string> values_;
+  bool has_callback_fills_ = false;
   std::map<std::tuple<size_t, int64_t, bool>, std::vector<Reference>>
       references_;
 };

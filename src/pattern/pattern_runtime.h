@@ -24,6 +24,11 @@ struct SourceAction {
   // Evaluated caller arguments, excluding the command word.
   std::vector<std::string> arguments{};
 };
+struct CallbackFillProjection {
+  size_t node;
+  bool redundant = false;
+};
+
 struct Operation {
   std::string command;
   std::vector<std::string> arguments;
@@ -49,6 +54,8 @@ struct Operation {
   std::optional<size_t> modeled_history_source{};
   // Non-owning identity of a completed dynamic raw route; never serialized.
   std::weak_ptr<const void> modeled_history_route{};
+  // Resolve at Apply, after effective writes and callback dispatch are known.
+  std::shared_ptr<CallbackFillProjection> callback_fill{};
 };
 
 struct ReadbackUpdate {
