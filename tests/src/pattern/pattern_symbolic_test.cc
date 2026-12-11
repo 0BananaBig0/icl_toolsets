@@ -796,16 +796,132 @@ Module Consensus {
         }
       }
 }
+void TestSharedMuxSelectorRegion() {
+  pattern::Design design;
+  design.AddIcl("shared_mux_region.icl", R"(
+Module Shared {
+  DataInPort live[1:0];
+  DataInPort data[1:0];
+  ScanInPort si;
+  ResetPort rst;
+  ScanRegister reset_bit { ScanInSource si; ResetValue 1'b1; }
+  DataMux common[1:0] SelectedBy 1'b1, live {
+    3'b0xx: 2'b00;
+    3'b10x | 3'b1x1: ~data;
+    3'b110: ~data;
+  }
+  DataMux complete[1:0] SelectedBy live {
+    2'b0x: data;
+    2'bx0: data;
+    2'b11: data;
+  }
+  DataMux hole[1:0] SelectedBy 1'b1, live {
+    3'b0xx: 2'b00;
+    3'b10x: ~data;
+    3'b111: ~data;
+  }
+  DataMux conflicting[1:0] SelectedBy 1'b1, live {
+    3'b0xx: 2'b00;
+    3'b10x: ~data;
+    3'b11x: data;
+  }
+  DataMux reset_select[1:0] SelectedBy reset_bit, live {
+    3'b0xx: data;
+    3'b1xx: ~data;
+  }
+})");
+  const auto netlist = pattern::Elaborate(design, "Shared");
+  const auto live = netlist.node_ids.at("live");
+  const auto payload = netlist.node_ids.at("data");
+  const auto reset = netlist.node_ids.at("reset_bit");
+  z3::context context;
+  pattern::SymbolicNetwork symbolic(
+      netlist, context,
+      {{live, {context.bv_const("sel", 2), context.bv_const("sel_known", 2)}},
+       {payload,
+        {context.bv_const("data", 2), context.bv_const("data_known", 2)}}});
+  for (const auto* name : {"common", "complete"}) {
+    const auto id = netlist.node_ids.at(name);
+    const auto row = std::string(name) == "common" ? 1U : 0U;
+    const auto expected =
+        symbolic.Bits(netlist.nodes.at(id).choices[row].source);
+    const auto result = symbolic.Value(id);
+    Require(z3::eq(result.bits, expected.bits) &&
+                z3::eq(result.known, expected.known),
+            "covered selector region must reuse the common payload");
+  }
+
+  pattern::NetworkState concrete(netlist);
+  concrete.Drive(payload, "x1");
+  for (const auto* selection : {"00", "01", "10", "11", "xx"}) {
+    for (const auto* level : {"0", "1", "x"}) {
+      concrete.Drive(live, selection);
+      concrete.Assume(reset, level);
+      symbolic.Assign(
+          {{live, pattern::SymbolicValue::Literal(context, selection)},
+           {payload, pattern::SymbolicValue::Literal(context, "x1")},
+           {reset, pattern::SymbolicValue::Literal(context, level)}});
+      for (const auto* name :
+           {"common", "complete", "hole", "conflicting", "reset_select"}) {
+        const auto id = netlist.node_ids.at(name);
+        const auto expected =
+            pattern::SymbolicValue::Literal(context, concrete.Value(id));
+        const auto result = symbolic.Value(id);
+        Require(
+            z3::eq(result.bits.simplify(), expected.bits) &&
+                z3::eq(result.known.simplify(), expected.known),
+            "mux coverage and source disagreement must match concrete replay");
+      }
+    }
+  }
+
+  auto edited = netlist;
+  const auto id = edited.node_ids.at("common");
+  auto& mux = edited.nodes.at(id);
+  const auto check_edit = [&](const std::string& selection,
+                              const char* message) {
+    pattern::NetworkState replay(edited);
+    replay.Drive(live, selection);
+    replay.Drive(payload, "01");
+    pattern::SymbolicNetwork fresh(
+        edited, context,
+        {{live, pattern::SymbolicValue::Literal(context, selection)},
+         {payload, pattern::SymbolicValue::Literal(context, "01")}});
+    const auto value = fresh.Value(id);
+    const auto expected =
+        pattern::SymbolicValue::Literal(context, replay.Value(id));
+    Require(z3::eq(value.bits.simplify(), expected.bits) &&
+                z3::eq(value.known.simplify(), expected.known),
+            message);
+  };
+  auto& literal = mux.inputs.at("SelectedBy").front().constant;
+  literal = '0';
+  check_edit("00", "edited selector literal must invalidate the shared proof");
+  literal = '1';
+  auto& last_row = mux.choices.back();
+  last_row.codes.front().data = "111";
+  check_edit("10", "edited opcode must invalidate the shared proof");
+  last_row.codes.front().data = "110";
+  last_row.source = mux.choices.front().source;
+  check_edit("10", "edited row source must invalidate the shared proof");
+}
+
 void TestMuxCoverageBudget() {
   constexpr size_t kWidth = 4096;
   pattern::Design design;
   design.AddIcl("wide-mux.icl",
                 "Module Wide { DataInPort sel[4095:0]; "
                 "DataMux out SelectedBy sel { 4096'b" +
-                    std::string(kWidth, '0') + ": 1'b1; } }");
+                    std::string(kWidth, '0') +
+                    ": 1'b1; } "
+                    "DataMux after SelectedBy sel[1:0] { "
+                    "2'b0x: 1'b1; 2'b10: 1'b1; 2'b11: 1'b1; } }");
   const auto netlist = pattern::Elaborate(design, "Wide");
   const auto selector = netlist.node_ids.at("sel");
   const auto output = netlist.node_ids.at("out");
+  const auto after = netlist.node_ids.at("after");
+  Require(!netlist.nodes.at(after).SharedDataMuxPayload(),
+          "coverage work on the first mux leaves no proof for the next");
   pattern::NetworkState state(netlist);
   state.Drive(selector, std::string(kWidth, '0'));
   Require(state.Value(output) == "1", "known wide selector retains fast path");
@@ -825,11 +941,15 @@ void TestMuxCoverageBudget() {
         std::string(error.what()).find("mux coverage resource limit") !=
         std::string::npos;
   }
+  pattern::SymbolicNetwork unknown(
+      netlist, context,
+      {{selector,
+        pattern::SymbolicValue::Literal(context, std::string(kWidth, 'x'))}});
+  Require(unknown.Value(after).bits.simplify().get_numeral_uint() == 1 &&
+              unknown.Value(after).known.simplify().get_numeral_uint() == 1 &&
+              state.Value(after) == "1",
+          "mux after exhausted proof budget still uses ordinary coverage");
   try {
-    pattern::SymbolicNetwork unknown(
-        netlist, context,
-        {{selector,
-          pattern::SymbolicValue::Literal(context, std::string(kWidth, 'x'))}});
     unknown.Value(output);
   } catch (const std::runtime_error& error) {
     symbolic_limited =
@@ -1514,6 +1634,7 @@ int main(int argc, char* argv[]) {
     TestMalformedMuxWidth();
     TestMuxChainScale();
     TestMuxConsensus();
+    TestSharedMuxSelectorRegion();
     TestMuxCoverageBudget();
     TestTernaryAgreement();
     TestSignalRunAgreement();

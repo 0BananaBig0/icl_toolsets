@@ -76,6 +76,13 @@ bool IsBinaryMux(const NetlistNode& node) {
           (node.choices[0].codes[0].data == "1" &&
            node.choices[1].codes[0].data == "0"));
 }
+const std::vector<BitReference>* SharedMuxPayload(const NetlistNode& node) {
+  if (node.model != ModelKind::kMux || node.kind != "DataMux") return nullptr;
+  if (IsBinaryMux(node) && node.choices[0].source == node.choices[1].source) {
+    return &node.choices[0].source;
+  }
+  return node.SharedDataMuxPayload();
+}
 }  // namespace
 SymbolicValue SymbolicValue::Literal(z3::context& context,
                                      const std::string& value) {
@@ -272,7 +279,7 @@ SymbolicValue SymbolicNetwork::Value(size_t node, bool scan) {
   struct Visit {
     Key key;
     bool expanded = false;
-    bool shared_mux_payload = false;
+    const std::vector<BitReference>* shared_mux_payload = nullptr;
   };
   std::vector<Visit> stack{{requested}};
   while (!stack.empty()) {
@@ -290,11 +297,8 @@ SymbolicValue SymbolicNetwork::Value(size_t node, bool scan) {
       throw std::runtime_error(object.origin +
                                ": symbolic combinational cycle");
     }
-    const bool shares_payload =
-        object.model == ModelKind::kMux && object.kind == "DataMux" &&
-        IsBinaryMux(object) &&
-        object.choices[0].source == object.choices[1].source;
-    stack.push_back({key, true, shares_payload});
+    const auto* shared = SharedMuxPayload(object);
+    stack.push_back({key, true, shared});
     if (object.model == ModelKind::kRegister) continue;
     const bool serial =
         has_shift_state_ &&
@@ -306,11 +310,15 @@ SymbolicValue SymbolicNetwork::Value(size_t node, bool scan) {
       if (bit.node != kMissing) dependencies.emplace(bit.node, shift);
     };
     for (const auto& [name, bits] : object.inputs) {
-      if (shares_payload && name == "SelectedBy") continue;
+      if (shared && name == "SelectedBy") continue;
       for (const auto& bit : bits) add(bit, serial && name == "Source");
     }
-    for (const auto& choice : object.choices) {
-      for (const auto& bit : choice.source) add(bit, serial);
+    if (shared) {
+      for (const auto& bit : *shared) add(bit, serial);
+    } else {
+      for (const auto& choice : object.choices) {
+        for (const auto& bit : choice.source) add(bit, serial);
+      }
     }
     for (const auto& source : object.one_hot_sources) {
       for (const auto& bit : source.bits) add(bit, serial);
@@ -454,8 +462,8 @@ SymbolicValue SymbolicNetwork::Logic(const NetlistNode& node) {
   }
   return values.back();
 }
-SymbolicValue SymbolicNetwork::Compute(size_t id, bool scan,
-                                       bool shared_mux_payload) {
+SymbolicValue SymbolicNetwork::Compute(
+    size_t id, bool scan, const std::vector<BitReference>* shared_mux_payload) {
   const auto& node = netlist_.nodes.at(id);
   const auto unknown =
       SymbolicValue::Literal(context_, std::string(node.Width(), 'x'));
@@ -471,8 +479,7 @@ SymbolicValue SymbolicNetwork::Compute(size_t id, bool scan,
        node.kind == "ScanOutPort" || node.kind == "OneHotScanGroup");
   auto result = unknown;
   if (shared_mux_payload) {
-    // Both selector values drive the same payload, including its known mask.
-    result = Bits(node.choices[0].source, serial);
+    result = Bits(*shared_mux_payload, serial);
   } else if (node.model == ModelKind::kMux) {
     const auto selector = Bits(node.inputs.at("SelectedBy"));
     const auto zero = context_.bv_val(0, selector.bits.get_sort().bv_size());

@@ -1768,10 +1768,12 @@ Together with the last row, they cover every reachable selector value.
 `choose` changes during the procedure. If a reachable selector value has
 no matching code, the mux supplies no inferred route. When compatible
 rows differ on a bit, ordinary scheduling handles that bit.
-For a `DataMux` with a one-bit selector and identical sources on its `0`
-and `1` rows, the scheduler uses the shared payload for either value. The
-payload's known bits still propagate when the selector is unknown, and
-the scheduler can skip evaluating that selector for the shared payload.
+The scheduler can also use the shared payload when literal selector bits
+leave a set of reachable rows that all drive the same ordered source bits.
+Those rows must cover every remaining selector setting. In the example,
+the leading `1'b1` excludes the zero row. The other rows cover every value
+of `choose`, so the shared payload's known bits propagate while `choose`
+remains free.
 [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 #### Route a slice through shared callback bits
