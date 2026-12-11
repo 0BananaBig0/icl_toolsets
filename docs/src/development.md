@@ -571,7 +571,19 @@ Run `make model-corpus-check` from the repository root. The audit builds a
 parser inventory, elaborates each accepted module with its default inputs,
 serializes it to flat ICL, reloads it, and checks for canonical output.
 Inspect `build/model_source_audit.json` for the per-module stage and
-diagnostic. A default elaboration failure occurs before flat serialization.
+diagnostic. The audit writes `ok: false` when it starts and records success
+only after both inventory steps pass. If another requested target fails
+before the audit starts, Make may leave the previous report on disk.
+A default elaboration failure occurs before flat serialization.
+
+You can combine the audit with other build or test targets in one parallel
+Make invocation. Make compiles the parser and model objects shared by the
+audit and generator once.
+
+```sh
+make -j4 corpuscheck syntaxcheck build/icl-pattern-generation-static
+```
+
 The cascaded one-hot example shows how to isolate a fixture declaration
 error by comparing the exact source with a single change to the supplied
 register and rerunning the inventory.

@@ -9169,11 +9169,11 @@ retain their behavior. Failed generation preserves the previous output file.
 make model-corpus-check
 ~~~
 
-This builds the existing shared-frontend corpus inventory and the new public
-model inventory. It writes build/model_source_corpus.json and
-build/model_source_audit.json. BUILD_DIR selects both helper executables;
-corpuscheck includes this target and the related producer/protocol/build
-selection regression tests.
+The audit builds both inventory tools and writes
+`build/model_source_corpus.json` and `build/model_source_audit.json`.
+`BUILD_DIR` selects the tools and report directory.
+`make corpuscheck` also runs the import, protocol and build regressions.
+It can run alongside generator builds in the same parallel Make invocation.
 
 The current inventory is2562 ICL files, with1228 parser-rejected inputs still
 checked for byte provenance. The1334 parser-accepted files contain1765 module
