@@ -10074,9 +10074,9 @@ identifies one row, so the generator invokes `store` once with
 `value` and `0b1001` before it enables the destination write. A selected
 constant row needs no callback. The generator accepts binary literals
 and selectors wired to them through child `DataInPort` connections and
-aliases, including bit slices and inversion. Compatible rows must drive
-identical ordered bits and their codes must cover every setting of the
-unresolved selector bits.
+aliases, including bit slices and inversion. Each bit on an inferred route
+must have the same source in all compatible rows, and the codes must cover
+every setting of the unresolved selector bits.
 
 To move this mux into a child, add the following module.
 
@@ -10171,9 +10171,36 @@ The first and third rows both match `3'b100` and drive the same bits.
 Together with the last row, they cover every reachable selector value.
 `iWrite dest 9; iApply` invokes `store` once with `0b1001`, even if
 `choose` changes during the procedure. If a reachable selector value has
-no matching code, or a compatible row drives different bits, ordinary
-scheduling handles the request without an inferred callback.
+no matching code, the mux supplies no inferred route. When compatible
+rows differ on a bit, ordinary scheduling handles that bit.
 [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
+
+#### Route a slice through shared callback bits
+
+Use the same two-bit `choose` and replace the mux rows with the following.
+
+```icl
+DataMux selected[3:0] SelectedBy 1'b1,choose {
+  3'b10x: value[3:2], 2'b00;
+  3'b0xx: 4'b0000;
+  3'b1x0: value[3:2], 2'b11;
+  3'b111: value[3:2], 2'b11;
+}
+```
+
+With the four-bit destination, use `iWrite dest[3:2] 2; iApply`. If the
+destination declaration instead uses `DataRegister dest[1:0]` with
+`WriteDataSource selected[3:2]`, use `iWrite dest 2; iApply`. Both write
+routes use `value[3:2]`, and `store` receives `0b10xx` once. Initialize
+`p` to `1` in a prior apply to verify that the modeled endpoint's low bits
+keep their data. After the callback, the endpoint reads `0b1001`.
+
+Use a slice to exclude ordinary destination bits when their fill update
+would conflict with a callback operation in the same apply. With the example
+`store` that drives `en=0`, the full-word write `iWrite dest 0b10xx` can
+queue such a fill update. The explicit slice keeps that update outside the
+callback group.
+[Slice comparison](pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits)
 
 ## Callbacks within merge calls
 

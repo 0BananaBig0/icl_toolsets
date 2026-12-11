@@ -763,17 +763,23 @@ class Runtime::Impl {
                  !node.properties.count("EnableSource")) {
         role = "Source";
       }
-      const std::vector<BitReference>* source = nullptr;
+      const BitReference* source = nullptr;
       if (node.kind == "DataMux") {
-        source = FixedCallbackMuxSource(bit.node);
+        const auto& mux = FixedCallbackMuxBits(bit.node);
+        const auto offset = HistoryOffset(bit);
+        if (mux.source && (mux.stable.empty() || mux.stable.at(offset))) {
+          source = &mux.source->at(offset);
+        }
       } else if (role) {
         const auto input = node.inputs.find(role);
-        if (input != node.inputs.end()) source = &input->second;
+        if (input != node.inputs.end()) {
+          source = &input->second.at(HistoryOffset(bit));
+        }
       }
       if (!source) break;
-      auto next = source->at(HistoryOffset(bit));
-      next.inverted = next.inverted != bit.inverted;
-      bit = next;
+      const bool inverted = source->inverted != bit.inverted;
+      bit = *source;
+      bit.inverted = inverted;
     }
     for (const auto& [key, inverted] : path) {
       auto source = result;
@@ -818,9 +824,14 @@ class Runtime::Impl {
     return inverted ? opposite : value;
   }
 
-  const std::vector<BitReference>* FixedCallbackMuxSource(size_t id) {
-    const auto [entry, inserted] =
-        callback_mux_sources_.try_emplace(id, nullptr);
+  struct CallbackMuxBits {
+    const std::vector<BitReference>* source = nullptr;
+    // An empty mask means all bits in the source are stable.
+    std::vector<bool> stable;
+  };
+
+  const CallbackMuxBits& FixedCallbackMuxBits(size_t id) {
+    const auto [entry, inserted] = callback_mux_sources_.try_emplace(id);
     if (!inserted) return entry->second;
     const auto& mux = netlist_->nodes.at(id);
     const auto& select = mux.inputs.at("SelectedBy");
@@ -831,6 +842,8 @@ class Runtime::Impl {
     }
     const MuxChoice* first = nullptr;
     const MuxChoice* last = nullptr;
+    std::vector<bool> stable;
+    size_t remaining = 0;
     bool covered = selector.find('x') == std::string::npos;
     const auto same_bit = [](const BitReference& left,
                              const BitReference& right) {
@@ -852,10 +865,17 @@ class Runtime::Impl {
       if (!compatible) continue;
       if (!first) {
         first = &choice;
-      } else if (!std::equal(first->source.begin(), first->source.end(),
-                             choice.source.begin(), choice.source.end(),
-                             same_bit)) {
-        return nullptr;
+        remaining = first->source.size();
+      } else {
+        if (stable.empty()) stable.assign(first->source.size(), true);
+        for (size_t offset = 0; offset < stable.size(); ++offset) {
+          if (stable[offset] &&
+              !same_bit(first->source[offset], choice.source.at(offset))) {
+            stable[offset] = false;
+            --remaining;
+          }
+        }
+        if (remaining == 0) return entry->second;
       }
       last = &choice;
       covered =
@@ -869,12 +889,12 @@ class Runtime::Impl {
                                   });
               });
     }
-    if (!first) return nullptr;
+    if (!first) return entry->second;
     // Incompatible rows between the matches cannot cover any selector setting.
     if (covered ||
         MuxChoicesCoverSelector(first, static_cast<size_t>(last - first + 1),
                                 std::move(selector))) {
-      entry->second = &first->source;
+      entry->second = {&first->source, std::move(stable)};
     }
     return entry->second;
   }
@@ -2384,7 +2404,7 @@ class Runtime::Impl {
   std::map<std::pair<size_t, int64_t>, std::optional<BitReference>>
       callback_sources_;
   std::map<std::pair<size_t, int64_t>, char> callback_selector_bits_;
-  std::map<size_t, const std::vector<BitReference>*> callback_mux_sources_;
+  std::map<size_t, CallbackMuxBits> callback_mux_sources_;
   size_t callback_dependency_budget_ = 4 * 1024 * 1024;
   size_t callback_reset_generation_ = 0;
   bool has_callbacks_ = false, callback_failed_ = false,
