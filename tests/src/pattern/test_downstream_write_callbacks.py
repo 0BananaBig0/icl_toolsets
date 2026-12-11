@@ -203,6 +203,63 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 self.assertEqual(modeled, self.run_tool(
                     self.root / "observed/debug/Chains.icl", pdl, "observed-flat/result.pdl"))
 
+    def test_wired_data_mux_selector_preserves_callback_and_observation(self):
+        model = """Module Tied {
+ DataInPort mode[0:1]; DataInPort data[3:0]; DataInPort enable;
+ Alias select[1:0] = ~mode[1],mode[0];
+ DataMux selected[3:0] SelectedBy select {
+  2'b00: 4'b0000;
+  2'b11: data;
+ }
+ DataRegister dest[3:0] {WriteDataSource selected; WriteEnSource enable;}
+}
+Module Bridge {
+ DataInPort mode[0:1]; DataInPort data[3:0]; DataInPort enable;
+ Instance leaf Of Tied {
+  InputPort mode = mode; InputPort data = data; InputPort enable = enable;
+ }
+}
+""" + MODEL.replace(" Alias inverse", """ Instance wired Of Bridge {
+  InputPort mode = 2'b10; InputPort data = value; InputPort enable = en;
+ }
+ Alias inverse""")
+        sequence = "iWrite wired.leaf.dest 9; iApply"
+        body = PROCS + "iReset; " + sequence + """
+if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 0bxxxx; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+"""
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        pdl.write_text(body)
+        observed = self.run_tool(icl, pdl)
+        self.assertEqual(self.notes(observed), [
+            b"value=0b1001", b"{endpoint=0b1001 status=0}"])
+        flat, generated = (self.root / "debug/Chains.icl",
+                           self.root / "result.pdl")
+        self.assertEqual(observed, self.run_tool(flat, pdl, "flat/result.pdl"))
+        self.assertEqual(observed, self.run_tool(icl, generated, "generated/result.pdl"))
+        self.assertEqual(observed, self.run_tool(flat, generated, "flat-generated/result.pdl"))
+        direct = self.root / "direct.pdl"
+        direct.write_text(body.replace(sequence, "iWrite value 9; " + sequence))
+        self.assertEqual(observed, self.run_tool(icl, direct, "direct/result.pdl"))
+
+        repeated = model.replace("~mode[1],mode[0]", "mode[0],~mode[0]").replace(
+            "2'b11: data;", "2'b10: data;")
+        icl.write_text(repeated)
+        self.assertEqual(observed, self.run_tool(icl, pdl, "repeated/result.pdl"))
+
+        rejected = ("iProc store {data reg} {error {unexpected callback}}; iReset; "
+                    + sequence + "; iRead endpoint; iApply")
+        for tie in ("2'b1x", "choose"):
+            with self.subTest(tie=tie):
+                source = model.replace("InputPort mode = 2'b10", f"InputPort mode = {tie}")
+                if tie == "choose":
+                    source = source.replace(
+                        "Module Chains {", "Module Chains { DataInPort choose[0:1];")
+                self.rejected(rejected, "cannot justify primary-input write requirements",
+                              source, modeled=True)
+
     def test_data_mux_requires_one_fixed_matching_row_for_automatic_callback(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         for prelude, selector, rows in (

@@ -109,9 +109,12 @@ This advances item 8.
 Automatic downstream write callbacks now follow fixed data muxes with
 known literal selectors and one matching row. Source and flat replay
 match the direct callback route, including selected-bit inversion and
-modeled endpoint reads. This advances item 4. Dynamic mux selection
-and general cyclic callback scheduling remain open.
-[Comparison procedure](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
+modeled endpoint reads. The selector can also reach a binary literal
+through child input connections or aliases. The wired case invokes one
+callback, observes the actual endpoint word, and matches explicit callback
+generation across source, flat and generated PDL. This advances items 4
+and 6. Dynamic mux selection and general cyclic callback scheduling remain
+open. [Literal comparison](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison)
 
 The current default-model audit for items 11 and 12 covers 1,350
 parser-accepted files and 1,793 effective modules. It verifies 1,091

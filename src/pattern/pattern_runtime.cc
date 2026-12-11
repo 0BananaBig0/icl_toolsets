@@ -718,6 +718,13 @@ class Runtime::Impl {
     return operations_[index].callback &&
            !consumed_callback_operations_.count(index);
   }
+  void SpendCallbackDependency() {
+    if (callback_dependency_budget_ == 0) {
+      throw std::runtime_error("callback dependency resource limit exceeded");
+    }
+    --callback_dependency_budget_;
+  }
+
   std::optional<BitReference> WriteCallbackSource(BitReference bit) {
     using Bit = std::pair<size_t, int64_t>;
     std::vector<std::pair<Bit, bool>> path;
@@ -732,10 +739,7 @@ class Runtime::Impl {
         break;
       }
       if (!visiting.insert(key).second) break;
-      if (callback_dependency_budget_ == 0) {
-        throw std::runtime_error("callback dependency resource limit exceeded");
-      }
-      --callback_dependency_budget_;
+      SpendCallbackDependency();
       path.push_back({key, bit.inverted});
       const auto& node = netlist_->nodes.at(bit.node);
       if (node.write_callback) {
@@ -778,6 +782,42 @@ class Runtime::Impl {
     }
     return result;
   }
+  char FixedCallbackSelectorBit(BitReference bit) {
+    constexpr size_t kLiteral = std::numeric_limits<size_t>::max();
+    std::vector<std::pair<char*, bool>> path;
+    bool inverted = bit.inverted;
+    char value = 'x';
+    while (bit.node != kLiteral) {
+      const auto [cached, inserted] = callback_selector_bits_.try_emplace(
+          std::make_pair(bit.node, bit.index), 'x');
+      if (!inserted) {
+        value = cached->second;
+        break;
+      }
+      SpendCallbackDependency();
+      const auto& node = netlist_->nodes.at(bit.node);
+      const auto source = node.inputs.find("Source");
+      if ((node.model != ModelKind::kAlias &&
+           (node.kind != "DataInPort" || node.scope == 0)) ||
+          source == node.inputs.end() || node.inputs.size() != 1) {
+        break;
+      }
+      path.emplace_back(&cached->second, inverted);
+      bit = source->second.at(HistoryOffset(bit));
+      inverted = inverted != bit.inverted;
+    }
+    if (bit.node == kLiteral && bit.virtual_signal == VirtualSignal::kNone) {
+      value = bit.constant;
+    }
+    if (value != '0' && value != '1') return 'x';
+    const char opposite = value == '0' ? '1' : '0';
+    // Store each wire's value before the inversion on the path to that wire.
+    for (const auto& [cached, prefix] : path) {
+      *cached = inverted != prefix ? opposite : value;
+    }
+    return inverted ? opposite : value;
+  }
+
   const std::vector<BitReference>* FixedCallbackMuxSource(size_t id) {
     const auto [entry, inserted] =
         callback_mux_sources_.try_emplace(id, nullptr);
@@ -787,12 +827,9 @@ class Runtime::Impl {
     std::string selector;
     selector.reserve(select.size());
     for (const auto& bit : select) {
-      if (bit.node != std::numeric_limits<size_t>::max() ||
-          (bit.constant != '0' && bit.constant != '1')) {
-        return nullptr;
-      }
-      selector +=
-          bit.inverted ? (bit.constant == '0' ? '1' : '0') : bit.constant;
+      const char value = FixedCallbackSelectorBit(bit);
+      if (value == 'x') return nullptr;
+      selector += value;
     }
     // Overlapping rows can drive different data even with a known selector.
     const std::vector<BitReference>* matched = nullptr;
@@ -2317,6 +2354,7 @@ class Runtime::Impl {
 
   std::map<std::pair<size_t, int64_t>, std::optional<BitReference>>
       callback_sources_;
+  std::map<std::pair<size_t, int64_t>, char> callback_selector_bits_;
   std::map<size_t, const std::vector<BitReference>*> callback_mux_sources_;
   size_t callback_dependency_budget_ = 4 * 1024 * 1024;
   size_t callback_reset_generation_ = 0;
