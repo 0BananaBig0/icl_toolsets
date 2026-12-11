@@ -1770,7 +1770,8 @@ no matching code, the mux supplies no inferred route. When compatible
 rows differ on a bit, ordinary scheduling handles that bit.
 For a `DataMux` with a one-bit selector and identical sources on its `0`
 and `1` rows, the scheduler uses the shared payload for either value. The
-selector can remain unknown and the payload's known bits still propagate.
+payload's known bits still propagate when the selector is unknown, and
+the scheduler can skip evaluating that selector for the shared payload.
 [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 #### Route a slice through shared callback bits

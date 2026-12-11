@@ -596,15 +596,16 @@ void TestIdenticalBinaryMuxRows() {
 Module Shared {
   DataInPort select;
   DataInPort data[0:1];
-  DataMux shared[1:0] SelectedBy select { 1'b0: ~data; 1'b1: ~data; }
-  DataMux reversed[1:0] SelectedBy select { 1'b1: ~data; 1'b0: ~data; }
-  DataMux hole[1:0] SelectedBy select { 1'b1: ~data; }
-  DataMux polarity[1:0] SelectedBy select { 1'b0: data; 1'b1: ~data; }
-  DataMux reordered[1:0] SelectedBy select {
+  LogicSignal choice { select && 1'b1; }
+  DataMux shared[1:0] SelectedBy choice { 1'b0: ~data; 1'b1: ~data; }
+  DataMux reversed[1:0] SelectedBy choice { 1'b1: ~data; 1'b0: ~data; }
+  DataMux hole[1:0] SelectedBy choice { 1'b1: ~data; }
+  DataMux polarity[1:0] SelectedBy choice { 1'b0: data; 1'b1: ~data; }
+  DataMux reordered[1:0] SelectedBy choice {
     1'b0: ~data;
     1'b1: ~data[1], ~data[0];
   }
-  DataOutPort gated[1:0] { Source shared; Enable select; }
+  DataOutPort gated[1:0] { Source shared; Enable choice; }
 })");
   const auto netlist = pattern::Elaborate(design, "Shared");
   const auto selector = netlist.node_ids.at("select");
@@ -634,8 +635,8 @@ Module Shared {
       symbolic.Assign(
           {{selector, pattern::SymbolicValue::Literal(context, selection)},
            {payload, pattern::SymbolicValue::Literal(context, word)}});
-      for (const auto* name :
-           {"shared", "reversed", "hole", "polarity", "reordered", "gated"}) {
+      for (const auto* name : {"shared", "reversed", "gated", "hole",
+                               "polarity", "reordered", "choice"}) {
         const auto id = netlist.node_ids.at(name);
         const auto expected =
             pattern::SymbolicValue::Literal(context, concrete.Value(id));

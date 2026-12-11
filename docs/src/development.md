@@ -181,12 +181,14 @@ Unresolved results, wider expressions and virtual reset references use the
 Z3 expression path. Assigning inputs invalidates derived results in both cases.
 [Symbolic regression](../../tests/src/pattern/pattern_symbolic_test.cc) · [Shared decoder benchmark](pattern/pattern-retargeting-references.md#shared-multi-input-logic)
 
-`SymbolicNetwork::Compute` reads one payload for a `DataMux` with a one-bit
-selector, complete `0` and `1` rows, and identical ordered source references.
-It uses the same bit-reference equality as callback routing, including index,
-polarity, literals and virtual signals. The payload uses the caller's scan
-or data view and passes through the ordinary enable checks. Other row
-shapes use the existing selection and coverage rules.
+`SymbolicNetwork::Value` recognizes a `DataMux` with a one-bit selector,
+complete `0` and `1` rows, and identical ordered source references. The
+dependency walk skips the selector for that mux and passes the shared-payload
+decision to `Compute`. The payload uses the caller's scan or data view and
+passes through the ordinary enable checks. Other consumers still request the
+selector when needed. Elaboration and TAP assembly validate the full declared
+connection graph, including selector connections. Source equality uses the
+same index, polarity, literal and virtual-signal rules as callback routing.
 [Identical-row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 For mixed-alias projections, run `benchmark_mixed_callback_aliases.py` with
