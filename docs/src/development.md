@@ -618,6 +618,10 @@ the tests, use `cd .worktrees/coverage && python3 ../../tests/coverage.py`.
 Only that coverage subdirectory is removed by `make clean`; sibling checkouts
 and archived reports are retained.
 
+The reader requires reports for its source inventory and includes additional
+emitted header reports whose gcov source paths resolve to the project's
+`src/` files. This includes inline code in the readback queue and graph helpers.
+
 For focused checks:
 
 ```sh

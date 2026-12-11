@@ -108,6 +108,7 @@ extending a behavior.
   when a reference cannot elaborate or export the fixture, then use an
   independent model where available. [Certification procedures](../../tests/tessent-goldens.md#commands)
 
-The project-wide authored-code coverage gate remains 100% lines and 90% raw
-branches. The last recorded strict measurement was 96.68% lines and 62.97%
-raw branches. [Coverage requirement](../../requirements.md#tests-provenance-and-coverage)
+The project-wide authored-code coverage gate requires 100% lines and 90% raw
+branches. The instrumented GCC run measured 96.21% lines (27,805 of 28,901)
+and 62.79% raw branches (46,815 of 74,563).
+[Coverage requirement](../../requirements.md#tests-provenance-and-coverage)
