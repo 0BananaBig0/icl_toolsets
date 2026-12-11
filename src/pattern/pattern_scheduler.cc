@@ -6564,7 +6564,7 @@ class ScanScheduler::Impl {
             AppendDataGoalIntent(id, goal->second, &step);
           }
         }
-        AppendDataEndOverrides(replay, &step);
+        AppendDataEndOverrides(replay, true, &step);
         if (!step.writes.empty() || !step.expected.empty()) {
           steps.push_back(std::move(step));
         }
@@ -6606,25 +6606,35 @@ class ScanScheduler::Impl {
       step->writes.emplace(netlist_.nodes[id].name, goal);
     }
   }
-  void AppendDataEndOverrides(const NetworkState& replay,
+  void AppendDataEndOverrides(const NetworkState& replay, bool parallel,
                               ScanStep* step) const {
-    if (!step->writes.empty()) {
-      // Preserve temporary data-register overrides when flat PDL writes
-      // the physical ports instead of naming the abstract register.
-      for (const auto& [id, defaults] : end_states_) {
-        if (!state_.DataRegisters().writes.count(id) &&
-            !PrimaryInput(netlist_.nodes[id])) {
+    const bool read_only = step->writes.empty();
+    if (read_only && (!parallel || step->expected.empty() || step->together)) {
+      return;
+    }
+    const auto& data_plan = replay.DataRegisters();
+    for (const auto& [id, defaults] : end_states_) {
+      const auto& node = netlist_.nodes[id];
+      if (!data_plan.writes.count(id) && !PrimaryInput(node)) {
+        continue;
+      }
+      const auto bits = replay.Value(id);
+      if (read_only) {
+        const auto controllers = data_plan.scan_inputs.find(id);
+        // Replaying a comparison must avoid scan updates and reset releases.
+        if ((controllers != data_plan.scan_inputs.end() &&
+             !controllers->second.empty()) ||
+            (node.reset && replay.Read(*node.reset) != '0') ||
+            bits.find('x') != std::string::npos) {
           continue;
         }
-        const auto bits = replay.Value(id);
-        bool overridden = false;
-        for (size_t bit = 0; bit < bits.size(); ++bit) {
-          overridden =
-              overridden || (defaults[bit] != 'x' && bits[bit] != 'x' &&
-                             defaults[bit] != bits[bit]);
-        }
-        if (overridden) step->writes.emplace(netlist_.nodes[id].name, bits);
       }
+      bool overridden = false;
+      for (size_t bit = 0; bit < bits.size(); ++bit) {
+        overridden = overridden || (defaults[bit] != 'x' && bits[bit] != 'x' &&
+                                    defaults[bit] != bits[bit]);
+      }
+      if (overridden) step->writes.emplace(node.name, bits);
     }
   }
   z3::expr DataReadGuardActive(SymbolicNetwork& values,
@@ -10343,7 +10353,7 @@ class ScanScheduler::Impl {
             }
           }
         }
-        AppendDataEndOverrides(replay, &step);
+        AppendDataEndOverrides(replay, parallel, &step);
         FilterTapData(&step, parallel, permitted_tap_data);
         if (!step.writes.empty() || !step.expected.empty()) {
           steps.push_back(std::move(step));

@@ -215,6 +215,15 @@ the TAP executor delegates to the same state method. Port assumptions use no
 clock/reset processing. The scheduler reads each affected object's previous
 vector once, then edits its selected bits, avoiding repeated whole-vector copies.
 
+The primary and mixed scan/parallel schedulers serialize `iApplyEndState`
+overrides from concrete replay state. A parallel comparison-only frame in a plain
+`iApply` carries the logical write for a known held DataRegister value when
+its controllers require no scan update and any local reset is inactive.
+This preserves the boundary before
+restoration on replay. The end-state tests compare source, flat and generated
+replay, check modeled observations around restoration and guard against a
+spurious scan-controller update or reset release. [End-state tests](../../tests/src/pattern/test_apply_end_state.py)
+
 Registers model ports, state, behavior and connections to other components;
 they are not expanded into internal flip-flop/gate netlists. The scheduler uses
 runtime interface membership and must replay candidate scans before committing

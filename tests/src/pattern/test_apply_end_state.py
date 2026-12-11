@@ -34,10 +34,11 @@ class ApplyEndState(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / output).read_text() if ok else result.stdout
 
-    def replay(self, text):
-        self.assertEqual(text, self.run_tool(source='result.pdl', output='replay.pdl'))
-        self.assertEqual(text, self.run_tool(icl='debug/EndState.icl', output='flat.pdl'))
-        self.assertEqual(text, self.run_tool(icl='debug/EndState.icl', source='result.pdl', output='both.pdl'))
+    def replay(self, text, extra=()):
+        self.assertEqual(text, self.run_tool(source='result.pdl', output='replay.pdl', extra=extra))
+        self.assertEqual(text, self.run_tool(icl='debug/EndState.icl', output='flat.pdl', extra=extra))
+        self.assertEqual(text, self.run_tool(icl='debug/EndState.icl', source='result.pdl', output='both.pdl',
+                                             extra=extra))
 
     def test_final_override_restored_and_unrelated_bits_preserved(self):
         text = self.run_tool('iReset\niWrite trigger 3\niApply\n', extra=('--debug',))
@@ -184,6 +185,79 @@ class ApplyEndState(unittest.TestCase):
             'iWrite data 0; iApply; iState marker 1; '
             'iRead a 0; iWrite b 5; iWrite marker 1; iApply\n', extra=('--debug',))
         self.replay(text)
+
+    def test_data_register_override_through_read_and_restoration(self):
+        data_path = """  DataInPort data;
+  DataInPort en;
+  DataRegister value { WriteDataSource data; WriteEnSource en; ResetValue 1'b0; }
+  DataOutPort observed { Source value; }
+  Alias idle_value = value { iApplyEndState 1'b0; }
+"""
+        for mixed in (False, True):
+            with self.subTest(mixed=mixed):
+                model = MODEL.replace('  ScanInPort si;', data_path + '  ScanInPort si;')
+                if mixed:
+                    model = model.replace('ScanInSource si;', 'ScanInSource si; CaptureSource trigger;')
+                else:
+                    model = 'Module EndState {\n' + data_path + '}'
+                (self.root / 'source.icl').write_text(model)
+                scan_write = 'iWrite trigger 3; ' if mixed else ''
+                scan_read = 'iRead trigger 3; ' if mixed else ''
+                text = self.run_tool('iPDLLevel 1\niReset; iWrite value 1; ' + scan_write + 'iApply\n'
+                                     'iRead observed 1; ' + scan_read + 'iApply\n'
+                                     'iNote [iGetReadData observed -bin]\n'
+                                     'iRead observed 0; iApply\n'
+                                     'iNote [iGetReadData observed -bin]; iNote [iGetStatus]\n',
+                                     extra=('--debug', '--model_readback'))
+                self.assertEqual(text.count('iWrite data 0b0\niApply\n'), 1)
+                self.assertIn('iRead observed 0b1\niApply\niWrite data 0b0\niApply\niNote 0b1\n', text)
+                self.assertTrue(text.endswith('iRead observed 0b0\niApply\niNote 0b0\niNote 0\n'))
+                self.replay(text, extra=('--model_readback',))
+
+    def test_scan_driven_end_state_reads_leave_scan_update_to_restoration(self):
+        (self.root / 'source.icl').write_text("""Module EndState {
+  ScanInPort si;
+  ScanRegister bus[1:0] { ScanInSource si; ResetValue 2'b00; }
+  DataRegister value { WriteDataSource bus[0]; WriteEnSource bus[1]; ResetValue 1'b0; }
+  ScanOutPort so { Source bus[0]; }
+  DataOutPort observed { Source value; }
+  Alias idle_value = value { iApplyEndState 1'b0; }
+}""")
+        text = self.run_tool('iReset; iWrite value 1; iApply\n'
+                             'iRead observed 1; iApply\niRead observed 0; iApply\n')
+        self.assertIn('iRead observed 0b1\niApply\niWrite bus 0b10\niApply\n', text)
+        replay = self.run_tool(source='result.pdl', output='replay.pdl')
+        self.assertEqual(replay.count('iWrite bus 0b11\n'), 1)
+
+    def test_end_state_read_under_local_reset_preserves_reset_release_replay(self):
+        (self.root / 'source.icl').write_text("""Module Cell {
+  ResetPort rst;
+  DataInPort data;
+  DataInPort en;
+  DataRegister value { WriteDataSource data; WriteEnSource en; ResetValue 0; }
+  DataOutPort q { Source value; }
+  Alias idle = value { iApplyEndState 1'b0; }
+}
+Module EndState {
+  ResetPort rst;
+  DataInPort data;
+  DataInPort en;
+  DataInPort reset_data;
+  DataRegister reset_hold { WriteDataSource reset_data; WriteEnSource 0; ResetValue 0; }
+  DataMux reset_gate SelectedBy reset_hold { 1'b0: rst; 1'b1: 1'b1; }
+  Instance c Of Cell { InputPort data = data; InputPort en = en; InputPort rst = reset_gate; }
+  DataOutPort observed { Source c.q; }
+}""")
+        self.run_tool('iPDLLevel 1\niReset; iState reset_data 0; iWrite c.value 1; iApply\n'
+                      'iState reset_hold 1; iRead observed 1; iApply\n'
+                      'iNote [iGetReadData observed -bin]\n'
+                      'iRead observed 0; iApply; iNote [iGetReadData observed -bin]\n',
+                      extra=('--model_readback', '--local_reset', 'released.pdl'))
+        replay = self.run_tool(source='result.pdl', output='replay.pdl',
+                               extra=('--model_readback', '--local_reset', 'replayed-release.pdl'))
+        self.assertIn('iNote 0b1\n', replay)
+        self.assertTrue(replay.endswith('iRead observed 0b0\niApply\niNote 0b0\n'))
+        self.assertNotIn('iWrite reset_hold', (self.root / 'replayed-release.pdl').read_text())
 
     def test_invalid_directives_do_not_publish(self):
         models = [

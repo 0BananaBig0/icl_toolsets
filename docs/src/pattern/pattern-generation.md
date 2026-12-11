@@ -204,6 +204,48 @@ cleanup restores it. An end-state update can close a scan gate on the same
 edge that writes its target. Automatic restoration respects reservations.
 [Alias end-state reference](pattern-retargeting-references.md#alias-end-state-obligations)
 
+### DataRegister end-state example
+
+Save this ICL as `end-state.icl`.
+
+```icl
+Module EndState {
+  DataInPort data;
+  DataInPort en;
+  DataRegister value {
+    WriteDataSource data;
+    WriteEnSource en;
+    ResetValue 1'b0;
+  }
+  DataOutPort observed { Source value; }
+  Alias idle_value = value { iApplyEndState 1'b0; }
+}
+```
+
+Save the following PDL as `end-state.pdl`.
+
+```pdl
+iProcsForModule EndState
+iReset
+iWrite value 1
+iApply
+iRead observed 1
+iApply
+iRead observed 0
+iApply
+```
+
+```sh
+build/icl-pattern-generation --icl end-state.icl --pdl end-state.pdl \
+  --output out/end-state.pdl --debug
+```
+
+The first comparison sees the override. The generated PDL names the held
+register value in that comparison frame so replay preserves it until the
+following restore frame. The second comparison sees the default. Use
+`out/end-state.pdl` with either the source ICL or `out/debug/EndState.icl`
+to regenerate the same sequence.
+
 ## Combinational primary-input writes
 
 A supported write to a computed DataOutPort or alias asks the solver to drive its
