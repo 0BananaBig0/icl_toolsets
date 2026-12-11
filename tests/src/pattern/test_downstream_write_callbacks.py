@@ -314,6 +314,8 @@ iReset; iWrite dest 9; iApply
         # IEEE 1687-2014 6.4.10 and 6.4.12 permit LogicSignal mux selectors.
         decode = """Module Decode {
  DataInPort strap[0:3];
+ LogicSignal either { strap[0] || strap[1]; }
+ LogicSignal inside { either && strap[2]; }
  LogicSignal selected { EXPR; }
  DataOutPort mode {Source selected;}
 }
@@ -323,13 +325,19 @@ iReset; iWrite dest 9; iApply
   1'bOTHER: 4'b0000;
   1'bACTIVE: value;
  }
+ DataMux inverse_selected[3:0] SelectedBy ~decode.mode {
+  1'bACTIVE: 4'b0000;
+  1'bOTHER: value;
+ }
 """
         model = decode + MODEL.replace("WriteDataSource value;", "WriteDataSource selected;", 1)
         model = model.replace("Module Chains {", "Module Chains { DataInPort live[0:3];")
         model = model.replace(" DataRegister dest", mux + " DataRegister dest", 1)
+        model = model.replace("DataRegister other[3:0] {WriteDataSource value;",
+                              "DataRegister other[3:0] {WriteDataSource inverse_selected;")
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         literal = self.root / "literal.icl"
-        pdl.write_text(PROCS + """iReset; iWrite dest 9; iApply
+        pdl.write_text(PROCS + """iReset; iWrite dest 9; iWrite other 9; iApply
 if {$::calls != 1} {error {expected one callback}}
 iRead endpoint 9; iApply
 iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
@@ -338,12 +346,21 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 ("strap[0]", 1, "4'b1010"),
                 ("!strap[0]", 0, "4'b1010"),
                 ("!strap[1]", 1, "4'b1010"),
+                ("1'b1", 1, "4'b1010"),
+                ("strap[0] && strap[2]", 1, "4'b1010"),
+                ("strap[0] && strap[3]", 0, "4'b1010"),
+                ("strap[1] || strap[3]", 0, "4'b1010"),
+                ("strap == 4'b10xx", 1, "4'b1010"),
+                ("either && inside", 1, "4'b1010"),
+                ("!either || !inside", 0, "4'b1010"),
                 ("strap == 4'bx0xx", 1, "live[0],1'b0,live[2:3]")):
             with self.subTest(expression=expression):
                 case = model.replace("EXPR", expression).replace("OTHER", str(1 - active))
                 case = case.replace("ACTIVE", str(active))
                 case = case.replace("InputPort strap = 4'b1010", f"InputPort strap = {tie}")
-                literal.write_text(case.replace("SelectedBy decode.mode", f"SelectedBy 1'b{active}"))
+                control = case.replace("SelectedBy decode.mode", f"SelectedBy 1'b{active}")
+                control = control.replace("SelectedBy ~decode.mode", f"SelectedBy 1'b{1 - active}")
+                literal.write_text(control)
                 expected = self.run_tool(literal, pdl, "literal/result.pdl")
                 self.assertEqual(self.notes(expected), [
                     b"value=0b1001", b"{endpoint=0b1001 status=0}"])
@@ -359,7 +376,19 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
         variable = fixed.replace("InputPort strap = 4'b1010", "InputPort strap = live")
         gated = fixed.replace("{Source selected;}", "{Source selected; Enable 1'b0;}")
         combined = variable.replace("!strap[0]", "strap[0] && strap[2]")
-        for label, source in (("variable", variable), ("gated", gated), ("combined", combined)):
+        partly_fixed = combined.replace("InputPort strap = live",
+                                         "InputPort strap = 1'b0,live[1:3]")
+        gated_operand = model.replace("EXPR", "strap[0] && strap[2]")
+        gated_operand = gated_operand.replace("OTHER", "0").replace("ACTIVE", "1")
+        gated_operand = gated_operand.replace(" DataOutPort mode",
+            " DataOutPort guarded {Source strap[0]; Enable 1'b0;}\n"
+            " DataOutPort tied {Source strap[2];}\n DataOutPort mode")
+        gated_operand = gated_operand.replace(" DataMux selected[3:0] SelectedBy decode.mode",
+            " LogicSignal unproven { decode.guarded && decode.tied; }\n"
+            " DataMux selected[3:0] SelectedBy unproven")
+        for label, source in (("variable", variable), ("gated", gated),
+                              ("combined", combined), ("partly fixed", partly_fixed),
+                              ("gated operand", gated_operand)):
             with self.subTest(selector=label):
                 message = self.rejected("""iProc store {data reg} {error {unexpected callback}}
 iReset; iWrite dest 9; iApply

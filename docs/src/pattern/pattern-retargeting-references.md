@@ -1197,6 +1197,15 @@ It compares source, flat ICL and generated PDL. Live inputs, gated outputs
 and unresolved multi-input expressions serve as negative controls.
 [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-) · [Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+Use the two-input `StrapDecode` variation from the guide to compare a tied AND
+against the same literal selector. An independent truth table gives one for
+`2'b11` and zero when either cared input is zero. The regression compares those
+mux row outcomes, also exercising a constant expression, an OR, a comparison
+with two cared bits, and nested decisions that share a dependency. It preserves
+the callback arguments and modeled endpoint observations through source, flat,
+and generated replay. With a live or gated operand, the general expression
+remains unresolved.
+
 For a scale check, take the automatic workload from the
 [downstream callback benchmark](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py).
 Feed each destination through a two-row mux of the destination's width.
@@ -1222,6 +1231,26 @@ and the maximum peak RSS of three runs.
 
 On the same host, the base executable at `a2b1261` ran the 128-destination
 literal control in 1.964 s at 82,144 KiB RSS.
+
+#### Shared multi-input logic
+
+Keep a shared decoder in both models. Tie its two inputs high and form the
+first gate with AND. Form the second gate by ORing the first gate with the
+second tied input. Each subsequent gate ANDs the two preceding gates.
+Use the last gate as the shared selector for all destination muxes. In the
+literal control, change their selectors to a literal one and keep the
+decoder declarations. Use the same workload and timing command above.
+
+| Destinations × bits | Gates | Logic ICL bytes | Input PDL bytes | Literal wall time / RSS | Logic wall time / RSS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 × 4 | 24 | 4,333 | 1,152 | 0.124 s / 76,076 KiB | 0.239 s / 76,004 KiB |
+| 128 × 4 | 24 | 26,985 | 7,092 | 1.907 s / 82,648 KiB | 9.094 s / 82,448 KiB |
+| 1 × 256 | 256 | 11,833 | 404 | 0.062 s / 76,200 KiB | 0.083 s / 76,848 KiB |
+
+The logic and literal workloads produced byte-identical PDL at each size.
+These measurements use three runs per workload with GCC 16.2.1 at -O2 on
+x86-64 Linux/WSL2. At 128 destinations, the base executable at 07ff49b ran
+the equivalent literal control in 1.942 s at 82,348 KiB RSS.
 
 ### Multiple codes in a data mux row
 
