@@ -79,8 +79,7 @@ class ModelReadback {
       scheduler_ = std::make_unique<ScanScheduler>(netlist_);
     }
     supports_tck_history_ =
-        scheduler_ && !scheduler_->HasOpaqueChild() &&
-        !observation_netlist_ &&
+        scheduler_ && !scheduler_->HasOpaqueChild() && !observation_netlist_ &&
         (physical_ || !netlist_.taps.empty() ||
          std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
                      [](const auto& node) {
@@ -484,8 +483,8 @@ class ModelReadback {
             "mixed raw preparation cannot use iApply -together");
       }
       if (physical_ && !raw_pending_.empty() && !pending_.Empty()) {
-        pending_.CheckPhysicalRawPreparation(
-            netlist_, raw_pending_.size(), raw_pending_.begin()->second);
+        pending_.CheckPhysicalRawPreparation(netlist_, raw_pending_.size(),
+                                             raw_pending_.begin()->second);
       }
       if (raw_pending_.empty() || !pending_.Empty()) {
         if (planning_) {

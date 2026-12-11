@@ -4504,10 +4504,10 @@ class ScanScheduler::Impl {
     return tap_ && !opaque_model_ && tap_ready_ && global_resets_ == "00" &&
            !tap_->inserted_controller && netlist_.taps.size() == 1 &&
            roots_.size() == 1 && !client_controls_ &&
-           fanout_reset_checks_.empty() &&
-           end_states_.empty() && netlist_.nodes.size() <= 128 &&
-           operation.command == "iWrite" && operation.arguments.size() == 2 &&
-           !operation.callback && !operation.callback_execution &&
+           fanout_reset_checks_.empty() && end_states_.empty() &&
+           netlist_.nodes.size() <= 128 && operation.command == "iWrite" &&
+           operation.arguments.size() == 2 && !operation.callback &&
+           !operation.callback_execution &&
            !operation.callback_read_execution &&
            !operation.callback_prerequisite &&
            operation.callback_preserved.empty() &&
@@ -4537,7 +4537,8 @@ class ScanScheduler::Impl {
         run->TakeControlEvents();
         step.tap_vectors.clear();
         const std::vector<std::pair<BitReference, ScanLane>> lanes{
-            {pin, {step.input, step.output, step.serial, step.serial_expected}}};
+            {pin,
+             {step.input, step.output, step.serial, step.serial_expected}}};
         const auto compare = [&](size_t tick, const NetworkState&) {
           const auto expected = step.serial_expected.at(tick);
           if (expected != 'x' && run->ReadTdo(tap.first) != expected) {
@@ -4546,15 +4547,14 @@ class ScanScheduler::Impl {
         };
         ReplayTapStep(step, lanes, {}, run.get(), {}, compare);
         const auto& original = plan.steps[i].tap_vectors;
-        const bool same_vectors =
-            std::equal(step.tap_vectors.begin(), step.tap_vectors.end(),
-                       original.begin(), original.end(),
-                       [](const auto& a, const auto& b) {
-                         return std::tie(a.clocks, a.drives, a.compares,
-                                         a.duration, a.repetitions) ==
-                                std::tie(b.clocks, b.drives, b.compares,
-                                         b.duration, b.repetitions);
-                       });
+        const bool same_vectors = std::equal(
+            step.tap_vectors.begin(), step.tap_vectors.end(), original.begin(),
+            original.end(), [](const auto& a, const auto& b) {
+              return std::tie(a.clocks, a.drives, a.compares, a.duration,
+                              a.repetitions) == std::tie(b.clocks, b.drives,
+                                                         b.compares, b.duration,
+                                                         b.repetitions);
+            });
         if (!same_vectors) return std::nullopt;
       }
     } catch (const std::runtime_error&) {
@@ -4617,10 +4617,10 @@ class ScanScheduler::Impl {
               return step.lanes.empty() && !step.serial.empty();
             })) {
           try {
-            auto plan = std::make_shared<const TapPlan>(TapPlan{
-                arguments, std::move(initial_state), state_,
-                std::move(initial_tap), *execution_, previous_fill, fill_,
-                std::move(controls), steps});
+            auto plan = std::make_shared<const TapPlan>(
+                TapPlan{arguments, std::move(initial_state), state_,
+                        std::move(initial_tap), *execution_, previous_fill,
+                        fill_, std::move(controls), steps});
             constexpr size_t kPlanLimit = 4;
             if (tap_plans_.size() == kPlanLimit)
               tap_plans_.erase(tap_plans_.begin());

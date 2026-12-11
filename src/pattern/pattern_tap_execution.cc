@@ -117,7 +117,8 @@ TapExecution::TapExecution(const Netlist& netlist)
   if (!netlist_.serial_taps.empty()) CheckCascadeIsolation();
 }
 bool TapExecution::SameState(const TapExecution& other) const {
-  if (!state_.SameState(other.state_) || builtin_bypass_ != other.builtin_bypass_ ||
+  if (!state_.SameState(other.state_) ||
+      builtin_bypass_ != other.builtin_bypass_ ||
       instrument_route_ != other.instrument_route_ ||
       internal_prepared_ != other.internal_prepared_) {
     return false;

@@ -1023,8 +1023,8 @@ class Runtime::Impl {
                         operation.callback_preserved,
                         operation.callback_prerequisite});
       if (deferred_registers.count(id)) {
-        result.back().callback_fill =
-            std::make_shared<CallbackFillProjection>(CallbackFillProjection{id});
+        result.back().callback_fill = std::make_shared<CallbackFillProjection>(
+            CallbackFillProjection{id});
       }
     }
     return result;

@@ -27,9 +27,9 @@ bool TapInstructionRegister::SameState(
   return controller_.SameState(other.controller_) &&
          std::tie(capture_, shift_bits_, reset_codes_, codes_, shift_head_,
                   shift_valid_, has_trst_) ==
-         std::tie(other.capture_, other.shift_bits_, other.reset_codes_,
-                  other.codes_, other.shift_head_, other.shift_valid_,
-                  other.has_trst_);
+             std::tie(other.capture_, other.shift_bits_, other.reset_codes_,
+                      other.codes_, other.shift_head_, other.shift_valid_,
+                      other.has_trst_);
 }
 
 namespace {
