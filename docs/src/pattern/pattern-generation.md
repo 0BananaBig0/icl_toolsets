@@ -1691,8 +1691,19 @@ The tied-low input makes `active` high. `iWrite dest 9; iApply` selects the
 callback source and invokes `store` once with `0b1001`. The fixed-selector
 walk follows a single-bit identity or inversion, including a comparison with
 exactly one cared bit. It can follow these expressions through ungated outputs.
-Selectors that depend on a live input or a gated output remain unresolved in
-this walk.
+To use a two-input decision, change the child port and expression to the
+following and bind the instance's `strap` to `2'b11`.
+
+```icl
+DataInPort strap[0:1];
+LogicSignal active { strap[0] && strap[1]; }
+```
+
+The generator proves both inputs fixed, evaluates the AND, and selects the
+same callback row. Nested logic can share a tied dependency. For general
+expressions, every referenced signal bit must resolve to a binary value.
+The single-cared-bit comparison still checks only its cared input.
+Live inputs and gated output connections remain unresolved.
 [IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison)
 
 ### Route a write callback through a partially decoded mux

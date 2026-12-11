@@ -790,21 +790,40 @@ class Runtime::Impl {
   }
   char FixedCallbackSelectorBit(BitReference bit) {
     constexpr size_t kLiteral = std::numeric_limits<size_t>::max();
-    std::vector<std::pair<char*, bool>> path;
-    bool inverted = bit.inverted;
-    char value = 'x';
-    while (bit.node != kLiteral) {
-      const auto [cached, inserted] = callback_selector_bits_.try_emplace(
-          std::make_pair(bit.node, bit.index), 'x');
-      if (!inserted) {
-        value = cached->second;
-        break;
+    using Bit = std::pair<size_t, int64_t>;
+    const auto read = [&](const BitReference& reference) {
+      char value = 'x';
+      if (reference.node != kLiteral) {
+        const auto known =
+            callback_selector_bits_.find({reference.node, reference.index});
+        if (known != callback_selector_bits_.end()) value = known->second;
+      } else if (reference.virtual_signal == VirtualSignal::kNone) {
+        value = reference.constant;
+      }
+      if (value != '0' && value != '1') return 'x';
+      return reference.inverted ? (value == '0' ? '1' : '0') : value;
+    };
+    struct Frame {
+      Bit bit;
+      std::optional<BitReference> source;
+      const std::vector<BitReference>* operands = nullptr;
+      size_t next = 0;
+    };
+    std::vector<Frame> stack;
+    std::set<Bit> active;
+    const auto visit = [&](BitReference reference) {
+      if (reference.node == kLiteral) return;
+      const Bit key{reference.node, reference.index};
+      if (callback_selector_bits_.count(key) || !active.insert(key).second) {
+        return;
       }
       SpendCallbackDependency();
-      const auto& node = netlist_->nodes.at(bit.node);
-      std::optional<BitReference> source;
+      const auto& node = netlist_->nodes.at(reference.node);
+      Frame frame{key, std::nullopt};
       if (node.model == ModelKind::kLogic) {
-        source = LogicCallbackInput(node);
+        frame.source = LogicCallbackInput(node);
+        if (!frame.source)
+          frame.operands = &node.inputs.at("LogicDependencies");
       } else {
         const auto input = node.inputs.find("Source");
         const bool forwarded = node.model == ModelKind::kAlias ||
@@ -813,24 +832,56 @@ class Runtime::Impl {
                                 !node.properties.count("EnableSource"));
         if (forwarded && input != node.inputs.end() &&
             node.inputs.size() == 1) {
-          source = input->second.at(HistoryOffset(bit));
+          frame.source = input->second.at(HistoryOffset(reference));
         }
       }
-      if (!source) break;
-      path.emplace_back(&cached->second, inverted);
-      bit = *source;
-      inverted = inverted != bit.inverted;
+      stack.push_back(frame);
+    };
+
+    visit(bit);
+    while (!stack.empty()) {
+      auto& frame = stack.back();
+      if (frame.source && frame.next == 0) {
+        ++frame.next;
+        visit(*frame.source);
+        continue;
+      }
+      const bool fixed_operands =
+          frame.operands &&
+          (frame.next == 0 || read(frame.operands->at(frame.next - 1)) != 'x');
+      if (fixed_operands && frame.next < frame.operands->size()) {
+        SpendCallbackDependency();
+        visit(frame.operands->at(frame.next++));
+        continue;
+      }
+      char value = 'x';
+      if (frame.source) {
+        value = read(*frame.source);
+      } else if (fixed_operands) {
+        const auto& node = netlist_->nodes.at(frame.bit.first);
+        // LogicDependencies excludes literals and virtual signal references.
+        const bool fixed = std::none_of(
+            node.logic.begin(), node.logic.end(), [&](const auto& term) {
+              return std::any_of(term.signals.begin(), term.signals.end(),
+                                 [&](const auto& input) {
+                                   return input.node == kLiteral &&
+                                          read(input) == 'x';
+                                 });
+            });
+        if (fixed) {
+          value = EvaluateLogic(node, [&](auto input) {
+            input.inverted = false;  // EvaluateLogic applies inversion itself.
+            return read(input);
+          });
+        }
+      }
+      // Publish only completed bits so a failed walk cannot cache a pending
+      // bit.
+      callback_selector_bits_.emplace(frame.bit, value);
+      active.erase(frame.bit);
+      stack.pop_back();
     }
-    if (bit.node == kLiteral && bit.virtual_signal == VirtualSignal::kNone) {
-      value = bit.constant;
-    }
-    if (value != '0' && value != '1') return 'x';
-    const char opposite = value == '0' ? '1' : '0';
-    // Store each wire's value before the inversion on the path to that wire.
-    for (const auto& [cached, prefix] : path) {
-      *cached = inverted != prefix ? opposite : value;
-    }
-    return inverted ? opposite : value;
+    return read(bit);
   }
 
   struct CallbackMuxBits {
