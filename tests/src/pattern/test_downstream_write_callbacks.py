@@ -423,12 +423,21 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
         expected = [b"value=0b10xx", b"{endpoint=0b1001 status=0}"]
         projected = model.replace("dest[3:0] {WriteDataSource selected;",
                                   "dest[1:0] {WriteDataSource selected[3:2];")
+        before_apply = """if {[iGetReadData endpoint -bin] ne "0b0001"} {error {prior endpoint changed}}
+iApply
+"""
         for label, source, write in (("slice", model, "dest[3:2] 2"),
+                                     ("mask", model, "dest 0b10xx"),
+                                     ("overwritten-mask", model,
+                                      "dest 0b01xx; iWrite dest 0b10xx"),
                                      ("projected", projected, "dest 2")):
             with self.subTest(route=label):
                 icl.write_text(source)
-                pdl.write_text(PROCS + initial + f"iWrite {write}; iApply\n" + observation)
+                pdl.write_text(PROCS + initial + "iRead endpoint 1; iApply\n" +
+                               f"iWrite {write}\n" + before_apply + observation)
                 observed = self.run_tool(icl, pdl, f"{label}/result.pdl")
+                if label in {"mask", "overwritten-mask"}:
+                    self.assertEqual(observed, (self.root / "slice/result.pdl").read_bytes())
                 self.assertEqual(self.notes(observed), expected)
                 base = self.root / label
                 flat, generated = base / "debug/Chains.icl", base / "result.pdl"
@@ -456,6 +465,74 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 message = self.rejected(no_call + f"iWrite {write}; iApply\n",
                                         diagnostic, source, modeled=True)
                 self.assertNotIn("unexpected callback", message)
+
+    def test_masked_callback_write_preserves_independent_fill(self):
+        model = MODEL.replace(
+            "dest[3:0] {WriteDataSource value;",
+            "dest[3:0] {WriteDataSource value[3:2], 2'b01;")
+        model = model.replace(" DataRegister other[3:0] {WriteDataSource value; WriteEnSource en;}\n", "")
+        model = model.replace(" Alias inverse", " Alias request[7:0] = dest,spare;\n Alias inverse")
+        body = """iReset; iState spare 5; iState dest 0bxx01
+iWrite request 0b10xxxxxx; iApply
+if {$::calls != 1} {error {expected one callback}}
+"""
+        output = self.generation_replay(body, model)
+        self.assertEqual(self.notes(output), [b"value=0b10xx"])
+        self.assertIn(b"iWrite spare 0b0101", output)
+        sliced = body.replace("iWrite request 0b10xxxxxx",
+                              "iWrite spare 0bxxxx; iWrite dest[3:2] 2")
+        self.assertEqual(output, self.generation_replay(sliced, model))
+
+    def test_masked_fill_survives_without_an_inferred_callback(self):
+        model = """Module Chains {
+ DataInPort en; DataInPort p; DataOutPort q {Source p;}
+ DataRegister value {WriteCallBack Chains store <D>;}
+ DataRegister other {WriteCallBack Chains observe <D>;}
+ DataRegister dest[1:0] {WriteDataSource value,p; WriteEnSource en;}
+ Alias duplicate[2:0] = dest[1],dest[1],dest[0];
+}
+"""
+        program = """iProc store {d} {error {unexpected value callback}}
+iProc observe {d} {
+ iRead q 0bx; iApply
+ iNote "inside=[iGetReadData q -bin]"
+ iReset
+}
+iReset; iState en 0; iState p 1; iState value 1
+"""
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        for label, write in (
+                ("held", "iState dest 0b1x; iWrite dest 0b1x"),
+                ("superseded", "iState dest 0b1x; iWrite dest 0b1x; iWrite dest[1] 0bx"),
+                ("duplicate", "iState dest 0b1x; iWrite duplicate 0b1xx")):
+            with self.subTest(mode=label):
+                pdl.write_text(PROCS + program + write + "; iWrite other 1; iApply\n")
+                observed = self.run_tool(icl, pdl, f"{label}/result.pdl")
+                self.assertEqual(self.notes(observed), [b"inside=0b0"])
+                self.assertIn(b"iWrite p 0b0", observed)
+
+    def test_masked_fill_survives_an_explicit_callback_apply_and_reset(self):
+        model = """Module Chains {
+ DataInPort en; DataInPort p; DataOutPort q {Source p;}
+ DataRegister value {WriteCallBack Chains store <D>;}
+ DataRegister dest[1:0] {WriteDataSource value,p; WriteEnSource en;}
+}
+"""
+        program = """iProc store {d} {
+ iRead q 0bx; iApply
+ iNote "store=$d inside=[iGetReadData q -bin]"
+ iReset
+}
+iReset; iState en 0; iState p 1; iState dest 0b1x; iState value 1
+iWrite dest 0b0x; iApply
+"""
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        pdl.write_text(PROCS + program)
+        observed = self.run_tool(icl, pdl)
+        self.assertEqual(self.notes(observed), [b"{store=0b0 inside=0b0}"])
+        self.assertIn(b"iWrite p 0b0", observed)
 
     def test_data_mux_rejects_differing_or_incomplete_callback_routes(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")

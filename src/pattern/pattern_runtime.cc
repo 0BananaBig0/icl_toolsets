@@ -904,6 +904,7 @@ class Runtime::Impl {
                                                   bool deferred = false) {
     const bool read = operation.command == "iRead";
     std::map<std::pair<size_t, int64_t>, char> ordinary;
+    std::set<size_t> deferred_registers;
     for (size_t i = 0; i < target.bits.size(); ++i) {
       const auto& bit = target.bits[i];
       const auto& node = netlist_->nodes.at(bit.node);
@@ -912,11 +913,30 @@ class Runtime::Impl {
         continue;
       }
       const bool automatic = !read && WriteCallbackSource(bit).has_value();
-      if (automatic != deferred) continue;
+      if (automatic != deferred) {
+        if (automatic && bits[i] != 'x' && node.kind == "DataRegister") {
+          deferred_registers.insert(bit.node);
+        }
+        continue;
+      }
       const char value = bit.inverted && bits[i] != 'x'
                              ? (bits[i] == '1' ? '0' : '1')
                              : bits[i];
       ordinary[{bit.node, bit.index}] = value;
+    }
+    for (auto reg = deferred_registers.begin();
+         reg != deferred_registers.end();) {
+      const auto first =
+          ordinary.lower_bound({*reg, std::numeric_limits<int64_t>::min()});
+      const auto last =
+          ordinary.upper_bound({*reg, std::numeric_limits<int64_t>::max()});
+      if (first == last || std::any_of(first, last, [](const auto& bit) {
+            return bit.second != 'x';
+          })) {
+        reg = deferred_registers.erase(reg);
+      } else {
+        ++reg;
+      }
     }
     std::vector<Operation> result;
     auto next = ordinary.begin();
@@ -951,6 +971,10 @@ class Runtime::Impl {
                         operation.callback_read_execution,
                         operation.callback_preserved,
                         operation.callback_prerequisite});
+      if (deferred_registers.count(id)) {
+        result.back().callback_fill =
+            std::make_shared<CallbackFillProjection>(CallbackFillProjection{id});
+      }
     }
     return result;
   }
@@ -986,6 +1010,11 @@ class Runtime::Impl {
     }
   }
 
+  struct CallbackTailFills {
+    std::vector<std::shared_ptr<CallbackFillProjection>> projections;
+    bool other_accesses = false;
+  };
+
   bool ExecuteCallbacks(const Operation& apply) {
     if (!has_callbacks_ || !pending_) return false;
     const size_t begin = pending_operation_;
@@ -1013,7 +1042,9 @@ class Runtime::Impl {
     std::map<size_t, std::vector<size_t>> read_anchors;
     std::map<std::pair<size_t, int64_t>, Order> write_sources;
     std::vector<size_t> anchors;
-    bool ordinary_pending = false;
+    size_t ordinary_pending = 0;
+    std::vector<std::shared_ptr<CallbackFillProjection>> callback_fills;
+    std::set<size_t> assumed_fill_registers;
     bool access_together = false, raw_access = false;
     for (size_t i = 0; i < pending.size(); ++i) {
       const auto& op = pending[i];
@@ -1036,7 +1067,8 @@ class Runtime::Impl {
           }
         }
         if (!op.callback) {
-          ordinary_pending = true;
+          ++ordinary_pending;
+          if (op.callback_fill) callback_fills.push_back(op.callback_fill);
           queue.Add(op, target, data);
           continue;
         }
@@ -1064,13 +1096,17 @@ class Runtime::Impl {
         anchors.push_back(begin + i);
       } else if (op.command == "iScan") {
         raw_access = true;
-        ordinary_pending = true;
+        ++ordinary_pending;
       } else if (op.command == "iState" &&
                  (op.arguments.size() != 3 ||
                   op.arguments[2] == "-LastWrittenValue")) {
         const auto target = ResolvePdlTarget(*netlist_, op.arguments.at(0));
         queue.Assume(target, PdlNumber(*history_context_, op.arguments.at(1),
                                        target.bits.size()));
+        if (!callback_fills.empty()) {
+          for (const auto& bit : target.bits)
+            assumed_fill_registers.insert(bit.node);
+        }
       }
     }
     using Bit = std::pair<size_t, int64_t>;
@@ -1257,8 +1293,37 @@ class Runtime::Impl {
       }
     }
     consumed_callback_operations_.insert(anchors.begin(), anchors.end());
+    CallbackTailFills tail_fills;
+    if (requests.size() == 1 && !callback_fills.empty() &&
+        !prerequisite_callbacks.empty() &&
+        std::none_of(pending.begin(), pending.end(),
+                     [](const auto& op) { return op.command == "iRead"; })) {
+      std::set<size_t> fill_registers;
+      for (const auto& fill : callback_fills) {
+        if (!assumed_fill_registers.count(fill->node))
+          fill_registers.insert(fill->node);
+      }
+      std::set<size_t> active_registers;
+      for (size_t i = 0; i < writes.first.size(); ++i) {
+        const auto& bit = writes.first[i];
+        if (writes.second[i] == 'x' || !fill_registers.count(bit.node) ||
+            !loading.count(bit.node))
+          continue;
+        const auto source = WriteCallbackSource(bit);
+        if (source && prerequisite_callbacks.count(source->node)) {
+          active_registers.insert(bit.node);
+        }
+      }
+      for (const auto& fill : callback_fills) {
+        if (active_registers.count(fill->node)) {
+          tail_fills.projections.push_back(fill);
+        }
+      }
+      tail_fills.other_accesses =
+          ordinary_pending > tail_fills.projections.size();
+    }
     callback_caller_writes_.push_back(std::move(caller_writes));
-    pending_ = ordinary_pending;
+    pending_ = ordinary_pending != 0;
     try {
       for (const auto& request : requests) {
         const auto& source = pending.at(request.source.first);
@@ -1328,7 +1393,7 @@ class Runtime::Impl {
               definition, binding.instance, arguments,
               std::string(read ? "ReadCallBack " : "WriteCallBack ") +
                   node.name + " at " + source.origin,
-              source.origin, true);
+              source.origin, true, &tail_fills);
         } catch (...) {
           if (read) --read_callback_depth_;
           callback_stack_.pop_back();
@@ -1850,10 +1915,29 @@ class Runtime::Impl {
     }
   }
 
+  void SuppressCallbackTailFills(const CallbackTailFills& fills, size_t first) {
+    bool writes = false;
+    for (size_t i = first; i < operations_.size(); ++i) {
+      const auto& op = operations_[i];
+      // An explicit boundary or an observation can make the fill visible
+      // before the caller's dependent register write takes place.
+      if (op.callback || op.command == "iApply" || op.command == "iReset" ||
+          op.command == "iRead" || op.command == "iScan" ||
+          op.command == "iState" || op.command == "iTake" ||
+          op.command == "iRelease") {
+        return;
+      }
+      writes |= op.command == "iWrite";
+    }
+    for (const auto& fill : fills.projections) fill->redundant = true;
+    pending_ = fills.other_accesses || writes;
+  }
+
   void InvokeProcedure(const Procedure& definition, const std::string& instance,
                        const std::vector<std::string>& arguments,
                        const std::string& invocation, const std::string& origin,
-                       bool apply_tail = false) {
+                       bool apply_tail = false,
+                       const CallbackTailFills* tail_fills = nullptr) {
     if (frames_.size() >= kRecursionLimit) {
       throw std::runtime_error("PDL procedure recursion limit exceeded");
     }
@@ -1880,10 +1964,14 @@ class Runtime::Impl {
     call.insert(call.end(), arguments.begin(), arguments.end());
     frames_.push_back({instance, "", "", invocation, 0, definition.level});
     const size_t merge_count = merges_.size();
+    const size_t first_operation = operations_.size();
     try {
       EvalWords(call);
       if (merges_.size() != merge_count) {
         throw std::runtime_error("iProc returned with unclosed iMerge");
+      }
+      if (pending_ && tail_fills && !tail_fills->projections.empty()) {
+        SuppressCallbackTailFills(*tail_fills, first_operation);
       }
       if (apply_tail && pending_) Command({"iApply"}, origin, nullptr);
       if (apply_tail && callback_failed_) {

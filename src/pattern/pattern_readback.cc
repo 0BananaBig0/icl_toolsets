@@ -340,6 +340,7 @@ class ModelReadback {
       return;
     }
     if (op.command == "iRunLoop") {
+      pending_.DiscardRedundantCallbackFills();
       if (!pending_.Empty() || !raw_pending_.empty()) {
         throw std::runtime_error("iRunLoop has unapplied operations");
       }
@@ -451,6 +452,8 @@ class ModelReadback {
                             : std::string(target.bits.size(), 'x');
       pending_.Add(op, target, bits);
     } else if (op.command == "iApply") {
+      // A getter can queue a conditional projection before its Apply.
+      pending_.DiscardRedundantCallbackFills();
       const auto caller_values = reservations_.CallbackValues(op, pending_);
       const auto& preserved =
           caller_values ? *caller_values : reservations_.Values();

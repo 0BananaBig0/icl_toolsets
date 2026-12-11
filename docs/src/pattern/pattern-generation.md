@@ -10195,12 +10195,21 @@ routes use `value[3:2]`, and `store` receives `0b10xx` once. Initialize
 `p` to `1` in a prior apply to verify that the modeled endpoint's low bits
 keep their data. After the callback, the endpoint reads `0b1001`.
 
-Use a slice to exclude ordinary destination bits when their fill update
-would conflict with a callback operation in the same apply. With the example
-`store` that drives `en=0`, the full-word write `iWrite dest 0b10xx` can
-queue such a fill update. The explicit slice keeps that update outside the
-callback group.
 [Slice comparison](pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits)
+
+#### Mask a write to shared callback bits
+
+For the four-bit destination and the example `store` procedure, apply
+`iWrite dest 0b10xx`. The procedure receives `0b10xx` once and queues its
+endpoint writes for its implicit apply. The dependent register update
+then supplies the fill for the uncared ordinary bits. The mask and the
+explicit slice generate identical PDL for this example.
+
+When a callback executes its own apply, observe the earlier frame as
+usual. An independent all-X write still requests its own fill. To exclude
+ordinary bits from a callback group with an earlier apply, target the
+register slice explicitly.
+[Mask comparison](pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 
 ## Callbacks within merge calls
 

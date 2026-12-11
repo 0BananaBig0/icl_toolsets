@@ -1185,6 +1185,38 @@ Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux with GCC
 16.2.1 at `-O2`. A 128-row probe reached the native primary-input solver
 limit. [Model and operation](pattern-generation.md#route-a-slice-through-shared-callback-bits)
 
+### Masked downstream writes with a callback
+
+Run the preceding `Chains` slice example twice. Use `iWrite dest[3:2] 2`
+for the control and `iWrite dest 0b10xx` for the masked run. Initialize
+`p` to `1` and apply before either write. Run `iRead endpoint 0b10xx` after
+the callback apply and print the actual endpoint and compare status. Both
+native runs invoke `store` once with `0b10xx` and observe `0b1001` with
+zero miscompares. The generated PDL matches. Replaying the masked program
+with `--local_reset` preserves the `store` definition and produces the
+same pattern on source and flat ICL.
+[User-guide operation](pattern-generation.md#mask-a-write-to-shared-callback-bits) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+Repeat the preceding Tessent comparison with the same ordinary model and
+the two write forms. Tessent 2026.2 rejects `WriteCallBack` during `read_icl`.
+Its ordinary exports match byte for byte. They write `en`, select `choose=0b11`,
+drive the upper bits of `p` and compare only the upper bits of `endpoint`.
+Replay both exports on source and flat ICL with the native `verify` call
+and endpoint getters. Each observes `0b1000` with zero miscompares.
+[Tessent setup and replay](#data-mux-slices-with-shared-callback-bits)
+
+For a scale comparison, use the preceding section's mixed-source table
+with 5 variable selector bits, 128 data bits and a full-width destination.
+Compare the masked upper-half write against the preceding build's explicit
+upper-half slice using the same model and initial `iWrite p 1`. Read the
+endpoint with only the upper half cared. At 32 reachable rows, three runs
+per build generated identical PDL. The mask took 0.77–1.09 s and up to
+135,956 KiB. The slice took 0.88–1.13 s and up to 140,464 KiB. Use
+`/usr/bin/time -f '%e %M'` with the generator's `--model_readback` and
+`--debug` options. The measurements used GCC 16.2.1 at `-O2` on x86-64
+Linux. One 64-row probe reached the existing solver limit in the initial
+primary-input write.
+
 ### Shared tester TDI comparison
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure
