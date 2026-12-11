@@ -1628,6 +1628,39 @@ runs and peaked at 49,488 KiB RSS on an AMD Ryzen 7 H 260 under Linux.
 A minimum of 801 ns needs 4,570 units and preserves the preceding PDL
 after rejection.
 
+#### Equal periods with offset capture edges
+
+Use the same capture-coupled board. Set both clocks to `-pulse_always`
+and the TCK period to 100 ns before entering analysis. Read this custom
+timeplate and select `skewed` when opening the pattern set.
+
+```text
+set time scale 1 ns;
+timeplate skewed =
+  force_pi 0;
+  measure_po 20;
+  pulse_clock 25 50;
+  pulse "CKA" 25 50;
+  pulse "CKB" 35 35;
+  period 100;
+end;
+```
+
+Export `iReset` followed by `iRunLoop -time 200ns`. Repeat with the
+receiver pulse at `85 10`. Tessent 2026.2 preserved the requested
+offsets in both comparisons and exported `Loop 2`. The native equivalent
+uses `--stil_clock_timing CKB 100 35 70 20` for the first export or
+`--stil_clock_timing CKB 100 85 95 20` for the second, with the same
+100 ns default timing and active period. Compare only the wait portion
+after reset. All eight edges match for each profile. Icarus driven by
+the native STIL finishes with producer value 2, and receiver value 1 or
+2 for the early or late profile, respectively.
+
+A 16-TAP 7,088-byte model with one capture link replayed 4,096 pulses at
+the late profile in a median 0.08 s over three runs and peaked at
+52,656 KiB RSS on an AMD Ryzen 7 H 260 under Linux. The independent
+6,563-byte comparison took 0.07 s with peak RSS of 52,136 KiB.
+
 A 16-TAP group with one capture link and 4,092 pulses replayed the
 7,088-byte model in a median 0.07 s over three runs on an AMD Ryzen 7 H 260
 under Linux. Maximum RSS was 52,460 KiB. The independent 6,563-byte control

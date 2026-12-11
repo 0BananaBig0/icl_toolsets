@@ -12021,8 +12021,9 @@ TRST inactive. Run `iReset` and finish any pending apply before the wait so
 each controller is in Run-Test/Idle. The generator checks reservations
 as the TAPs advance.
 
-For a common period, `iRunLoop -time 250ns` with `--active_tck_period 100`
-pulses each TCK three times. The retargeted PDL records `iRunLoop 3 -tck`,
+For independent TAPs with a common period, `iRunLoop -time 250ns` with
+`--active_tck_period 100` pulses each TCK three times. The retargeted PDL
+records `iRunLoop 3 -tck`,
 so the count survives ordinary counted replay. Use the same period and
 concurrent clock group on the equipment that runs the counted PDL. With
 STIL, each effective timeplate must match the active period.
@@ -12056,8 +12057,10 @@ must fit in 64-bit nanoseconds. The rounded pulses and any extra edge
 trials share a work limit capped at 4096 per wait, with smaller limits
 for larger models. A zero duration produces zero pulses.
 
-With unequal periods, one TAP's data may feed another TAP's scan-register
-`CaptureSource`. Controls, reset paths, and serial paths remain isolated.
+With explicit `--stil_clock_timing` and `--stil_timing` options, one TAP's
+data may feed another TAP's scan-register `CaptureSource` at equal or
+unequal periods. The PDL retains the elapsed literal. Controls, reset
+paths, and serial paths remain isolated.
 The receiver samples using its declared rising edge. In the example above,
 `CKB` captures the producer's previous value at 50 ns, before `CKA` updates
 at 75 ns. Set `CKB`'s rising offset to 90 ns to capture the new value.

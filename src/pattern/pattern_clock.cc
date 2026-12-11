@@ -678,7 +678,7 @@ uint64_t ElapsedWaitCycles(const std::string& duration, uint64_t period,
   if (whole == limit && fractional) throw overflow();
   return static_cast<uint64_t>(whole / period) + (whole % period || fractional);
 }
-static uint64_t RoundMixedTckWait(uint64_t minimum_ns,
+static uint64_t RoundTimedTckWait(uint64_t minimum_ns,
                                   const TapClockTimings& timing) {
   if (!minimum_ns) return 0;
   const auto limit = std::numeric_limits<uint64_t>::max();
@@ -780,12 +780,13 @@ std::optional<uint64_t> SystemClocks::WaitActiveTck(
     const std::string& duration, const ActiveTckTiming& timing,
     ScanScheduler& scheduler, const std::map<size_t, std::string>& preserved,
     bool physical, std::vector<TapVector>* vectors) {
-  scheduler.CheckActiveTckWait(!timing.mixed.empty());
+  const bool capture_coupled =
+      scheduler.CheckActiveTckWait(!timing.timeplates.empty());
   CheckElapsedSafety(preserved);
-  if (!timing.mixed.empty()) {
+  if (timing.unequal_periods || capture_coupled) {
     const auto minimum = ElapsedWaitCycles(duration, 1, "active TCK");
-    const auto ns = RoundMixedTckWait(minimum, timing.mixed);
-    scheduler.TimedIdle(ns, timing.mixed, preserved, physical, vectors);
+    const auto ns = RoundTimedTckWait(minimum, timing.timeplates);
+    scheduler.TimedIdle(ns, timing.timeplates, preserved, physical, vectors);
     return std::nullopt;
   }
   const auto cycles = ElapsedWaitCycles(duration, timing.period, "active TCK");
