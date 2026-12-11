@@ -1244,53 +1244,39 @@ literal control in 1.964 s at 82,144 KiB RSS.
 #### Shared multi-input logic
 
 Start with `fixture(destinations, "automatic")` from the downstream callback
-benchmark above. Add a shared child decoder and tie its two inputs high.
-Form the first gate with AND and the second by ORing the first gate with the
-second tied input. Each subsequent gate ANDs the two preceding gates. Connect
-the final gate to an ungated child data output. Route each destination's write
-data through a two-row mux that uses this output to select either zero or the
-original callback source. For the literal control, keep the decoder and use
-`SelectedBy 1'b1` on every destination mux. To exercise a deeper cone, start
-with `fixture(1, "automatic", width=256)` and use 256 gates.
+benchmark above. Add a shared child decoder with a two-bit input and a
+top-level `DataInPort choose`. For the tied model, tie both decoder inputs
+high and form the first gate with AND. Form the second gate by ORing the
+first gate with the second input. Each subsequent gate ANDs the two preceding
+gates. Connect the final gate to an ungated child data output. Route each
+destination's write data through a two-row mux that selects either zero or
+the original callback source. To exercise a deeper cone, start with
+`fixture(1, "automatic", width=256)` and use 256 gates.
 
-For a live-input control, connect the second decoder input to a top-level
-`DataInPort` and route both mux rows to the original callback source. This
-keeps callback routing deterministic while the decoder remains symbolic.
+For a partially known selector, connect the second input to `choose` and
+change the first gate to OR. Keep the first input tied high. For the literal
+control, keep that decoder and all of its wiring and use `SelectedBy 1'b1`
+on every destination mux. For a live selector, keep the first gate as AND,
+connect the second input to `choose`, and route both mux rows to the
+original callback source.
+
 Run each workload with the timing command above and use `physical_counts`
 from the benchmark to verify callback arguments, order and physical frames.
 Compare emitted PDL byte for byte across both builds and all controls at each
-destination count.
+destination count. The 24-gate workloads below matched across all runs.
+Measurements use GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2. Wall times
+are medians of three runs per build and RSS is the highest peak across
+those runs.
 
-The 24-gate runs used GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2. Wall times
-are medians from three runs per build, and RSS is the highest peak across
-those runs. All PDL comparisons matched.
-
-| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `db569e3` wall time / RSS | Concrete gate caching wall time / RSS |
+| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `1bd93fa` wall time / RSS | Current wall time / RSS |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 16 × 4 | Literal | 4,221 | 1,152 | 0.099 s / 76,004 KiB | 0.092 s / 78,060 KiB |
-| 16 × 4 | Tied logic | 4,333 | 1,152 | 0.217 s / 76,212 KiB | 0.147 s / 78,156 KiB |
-| 16 × 4 | Live logic | 4,285 | 1,152 | 0.462 s / 76,388 KiB | 0.515 s / 78,564 KiB |
-| 128 × 4 | Literal | 26,089 | 7,092 | 1.877 s / 82,636 KiB | 1.802 s / 84,652 KiB |
-| 128 × 4 | Tied logic | 26,985 | 7,092 | 8.952 s / 82,560 KiB | 4.546 s / 84,732 KiB |
-
-For a partially known decoder benchmark, keep the zero and callback rows,
-connect the second input to `choose`, and change the first gate to an OR.
-The first input stays tied high. Compare with the literal selector on this
-same model, including the child decoder fed by `choose`. The new route
-produced byte-identical PDL and passed the physical frame checks. The
-build at `8e435a1` reached the callback-count error in both partial cases.
-
-The following runs used 24 gates and GCC 16.2.1 at `-O2` on x86-64
-Linux/WSL2. Each reported wall time is the median of three runs and RSS
-is the highest peak across those runs.
-
-| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `8e435a1` wall time / RSS | Current wall time / RSS |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 16 × 4 | Partially known | 4,394 | 1,152 | Callback-count error | 0.309 s / 78,260 KiB |
-| 128 × 4 | Literal | 26,348 | 7,092 | 2.540 s / 84,396 KiB | 2.556 s / 84,648 KiB |
-| 128 × 4 | Tied logic | 27,244 | 7,092 | 5.357 s / 84,660 KiB | 5.460 s / 84,792 KiB |
-| 128 × 4 | Live logic | 26,776 | 7,092 | 26.240 s / 85,288 KiB | 25.323 s / 85,184 KiB |
-| 128 × 4 | Partially known | 27,270 | 7,092 | Callback-count error | 10.167 s / 85,168 KiB |
+| 16 × 4 | Literal | 4,282 | 1,152 | 0.112 s / 78,320 KiB | 0.126 s / 78,772 KiB |
+| 16 × 4 | Partially known | 4,394 | 1,152 | 0.223 s / 78,240 KiB | 0.164 s / 78,620 KiB |
+| 16 × 4 | Live logic | 4,320 | 1,152 | 0.443 s / 78,560 KiB | 0.458 s / 78,968 KiB |
+| 16 × 4 | Tied logic | 4,387 | 1,152 | 0.157 s / 78,300 KiB | 0.164 s / 78,640 KiB |
+| 128 × 4 | Literal | 26,374 | 7,092 | 1.877 s / 85,100 KiB | 1.873 s / 85,572 KiB |
+| 128 × 4 | Partially known | 27,270 | 7,092 | 9.108 s / 85,144 KiB | 4.732 s / 85,544 KiB |
+| 128 × 4 | Tied logic | 27,263 | 7,092 | 4.399 s / 84,908 KiB | 4.368 s / 85,548 KiB |
 
 ### Multiple codes in a data mux row
 

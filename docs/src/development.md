@@ -171,13 +171,14 @@ callback-heavy and unused-declaration controls and records actual emitted
 operations. [Primary solver benchmark](pattern/pattern-generation.md#primary-solver-state-in-callback-heavy-models)
 
 `SymbolicNetwork::Logic` represents each gate with a one-bit value and a
-one-bit known mask. When all node-backed operands already have numeral values
-and masks in the current data-view cache, gates with operands and terms up to
-64 bits can use the shared three-valued `EvaluateLogic` routine. The cached
-result is a numeral pair, which keeps tied gate chains compact downstream.
-Symbolic operands, wider expressions and virtual reset references use the
-Z3 expression path. Assigning inputs invalidates derived results in both
-cases.
+one-bit known mask. Gates with operands and terms up to 64 bits can use the
+shared three-valued `EvaluateLogic` routine. The evaluator reads numeral bits
+and masks from the current data-view cache, including numeral parts of
+bit-vector concatenations, and represents unresolved bits as X. A fully
+concrete evaluation or a binary result proved from partial information enters
+the cache as a numeral pair. This keeps fixed gate chains compact downstream.
+Unresolved results, wider expressions and virtual reset references use the
+Z3 expression path. Assigning inputs invalidates derived results in both cases.
 [Symbolic regression](../../tests/src/pattern/pattern_symbolic_test.cc) · [Shared decoder benchmark](pattern/pattern-retargeting-references.md#shared-multi-input-logic)
 
 For mixed-alias projections, run `benchmark_mixed_callback_aliases.py` with

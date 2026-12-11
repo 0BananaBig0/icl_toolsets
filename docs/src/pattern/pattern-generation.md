@@ -1708,8 +1708,8 @@ A tied low input similarly fixes an AND to zero. A known mismatch in a
 cared comparison bit fixes equality to zero. When any unresolved operand
 can change the result, mux routing still requires agreement across the
 compatible rows.
-During scheduling, a shared decoder with concrete operands can reuse compact
-gate results for the destination muxes.
+During scheduling, destination muxes can reuse a shared decoder's fixed gate
+results, including results proved from tied bits within a partly live word.
 [IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison) · [Shared decoder benchmark](pattern-retargeting-references.md#shared-multi-input-logic)
 
 ### Route a write callback through a partially decoded mux
