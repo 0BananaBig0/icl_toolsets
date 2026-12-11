@@ -1072,47 +1072,47 @@
   "unsupported": {
     "cases/ours/pattern_generation/mixed_io/vendor.icl::MixedPrimaryDataProbe": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/mixed_io/vendor.icl::MixedScanDataProbe": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/multiple_taps/multiple_explicit.icl::MultiTapTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/multiple_taps/multiple_implicit.icl::MultiTapTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/multiple_taps/single_explicit.icl::MultiTapTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/multiple_taps/single_second_entity.icl::MultiTapTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/port_control_merge/network.icl::PortControlTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/resources/slices.icl::SliceTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/resources/vendor.icl::ResourceAccessTop": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/ours/pattern_generation/scan_data_registers/vendor.icl::ScanData": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
     "cases/standard/access_link/ieee_examples.icl::Top": {
       "stage": "serialize",
-      "diagnostic": "flat serialization is not implemented for AccessLink"
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     }
   }
 }

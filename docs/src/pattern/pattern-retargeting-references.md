@@ -309,6 +309,45 @@ capture data. Section8.1.1(d), printed36/PDF44, requires otherwise unused binary
 codes to act as BYPASS. These rules now inform the native datapath; see
 [model coverage and remaining limitations](pattern-model-coverage.md).
 
+### Compare standard AccessLink binding in Tessent
+
+Use Tessent Shell 2026.2 and the local
+`tests/cases/ours/pattern_generation/multiple_taps` fixtures. In a fresh
+directory, copy `single_explicit.icl`, `single_explicit.pdl`, and
+`models.bsdl`. The BSDL file contains two entities. Extract the complete
+ProbeA entity with `sed -n '1,/^end ProbeA;/p' models.bsdl > ProbeA.bsdl`.
+Run the following with `tessent -shell -dofile compare.tcl -logfile compare.log`.
+
+```tcl
+set_context patterns -ijtag
+read_icl single_explicit.icl -force -bsdl_file ProbeA.bsdl
+set_current_design MultiTapTop
+set_system_mode analysis
+open_pattern_set verify -no_initial_ireset
+dofile single_explicit.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets verify
+exit -force
+```
+
+Run two controls in separate Shell sessions. First omit `-bsdl_file
+ProbeA.bsdl`. Then restore that argument and remove only the `Instance a
+Of TapCell` declaration from the ICL copy. Tessent stopped at `read_icl`
+in both controls, reporting the missing ProbeA entity and invalid
+`ScanInterface` specifications, respectively. The intact fixture with
+ProbeA produced three applies and a cared `a.value` compare of `0101`.
+Tessent selected opcode `0100`; native generation selected `0011`.
+Both opcode declarations select `a.client`. Both native builds reproduced
+byte-identical PDL and flat ICL on the four source/flat/generated replay
+forms. [Native commands](pattern-generation.md#bind-a-standard-accesslink-before-flat-export)
+
+For the IEEE example, copy `tests/cases/standard/access_link/ieee_examples.icl`
+and remove its separate generic link. Run the first three setup commands
+with the ICL copy, omit the BSDL argument, and select `Top`. Tessent
+reported the missing `chip2542` entity at `read_icl`. The example names
+the entity and instruction, and a physical replay requires their actual
+model. [IEEE 1687-2014 §6.4.17](https://studylib.net/doc/27293768/1687-2014-)
+
 ### Native TAP controller timing
 
 IEEE Std 1149.1-2001 (R2008), local Zotero `RLZEUHNS`: Figure 6-1 and

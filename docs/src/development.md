@@ -598,9 +598,21 @@ IEEE namespace files together and checks `::ex1`, `ex1ns::ex1`, and
 ambiguous `ex1`, including generated replay and output retention.
 [Namespace comparison](pattern/pattern-retargeting-references.md#qualified-root-module-selection)
 
-For a standard TAP link that needs an external BSDL, rerun the configured
-fixture with `--bsdl ENTITY FILE` and compare source, flat, and generated
-PDL. The WarpTAP comparison isolates a rejected scan source and tests it in
+A standard TAP link that still references a child instance stops at
+`serialize` in the default audit. Keep that result separate from configured
+replay. The generator calls `ElaborateTapNetwork` with the source hierarchy
+and BSDL before `SerializeIcl` writes the bound model. The replay test runs
+source and generated PDL against both the source hierarchy and the bound
+flat model. Its failure cases assert that missing BSDL, missing child
+instances and missing reset wiring preserve previous PDL and flat ICL.
+
+```sh
+make pattern-flatten-check pattern-flatten-static-check model-corpus-check
+python3 tests/src/pattern/test_tap_pdl_replay.py build/icl-pattern-generation
+python3 tests/src/pattern/test_tap_pdl_replay.py build/icl-pattern-generation-static
+```
+
+The WarpTAP comparison isolates a rejected scan source and tests it in
 both register range directions.
 [Current corpus results](pattern/remaining-work.md) · [Configured TAP regression](../../tests/src/pattern/test_tap_pdl_replay.py) · [WarpTAP scan endpoint comparison](pattern/pattern-retargeting-references.md#warptap-scan-output-endpoints)
 

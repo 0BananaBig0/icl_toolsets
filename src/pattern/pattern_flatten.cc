@@ -409,6 +409,11 @@ std::string Declaration(const Netlist& netlist, const NetlistNode& node) {
       }
       return GenericAccessLink(node, *source->second);
     }
+    if (dynamic_cast<const icl::AstBlock*>(node.ast)) {
+      throw std::runtime_error(node.origin +
+                               ": unbound IEEE 1149.1 AccessLink: bind the "
+                               "matching BSDL before flat export");
+    }
   }
   if ((node.model == ModelKind::kGroup && node.kind != "OneHotScanGroup" &&
        node.kind != "OneHotDataGroup" && node.kind != "PortGroup") ||
