@@ -10117,6 +10117,34 @@ Task163 passes63 final qualification gates:15 native and15 leak-enabled sanitize
 [Callback benchmark script](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py)
 
 
+### Forward a fixed selector through child data outputs
+
+A mux selector can receive its fixed value through an ungated `DataOutPort`.
+In the fixed-mux `Chains` example above, define a child that supplies the selector.
+
+```icl
+Module TieSelect {
+  DataOutPort mode[1:0] { Source 2'b11; }
+}
+```
+
+Instantiate it inside `Chains` and replace the example mux with this
+two-bit decode.
+
+```icl
+Instance tied Of TieSelect {}
+DataMux selected[3:0] SelectedBy tied.mode {
+  2'b00: 4'b0000;
+  2'b11: value;
+}
+```
+
+`iWrite dest 9; iApply` invokes `store` once with `0b1001`. The same route
+can pass through several ungated outputs, child input connections, slices
+and inversions. Outputs with an `Enable` property and paths that end at a
+runtime input stay unresolved in the fixed-selector proof.
+[IEEE selector test](pattern-retargeting-references.md#forwarded-child-selector-test)
+
 ### Route a write callback through a partially decoded mux
 
 Starting with the `Chains` model from

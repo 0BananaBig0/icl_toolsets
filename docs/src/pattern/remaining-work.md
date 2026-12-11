@@ -110,9 +110,10 @@ Automatic downstream write callbacks now follow fixed data muxes with
 known literal selectors and one matching row. Source and flat replay
 match the direct callback route, including selected-bit inversion and
 modeled endpoint reads. The selector can also reach a binary literal
-through child input connections or aliases. The wired case invokes one
-callback, observes the actual endpoint word, and matches explicit callback
-generation across source, flat and generated PDL. A partially decoded
+through child input connections, aliases, and ungated child data outputs.
+The wired case invokes one callback, observes the actual endpoint word, and
+matches explicit callback generation across source, flat and generated PDL.
+A partially decoded
 selector also qualifies when compatible rows share the source bits for the
 inferred route and their codes cover every setting of the variable bits.
 Explicit PDL and ICL slices can use the shared bits when the other bits vary
@@ -120,7 +121,7 @@ by row. A full-word mask also qualifies for a single inferred callback that
 queues writes for its implicit apply. The dependent write supplies the fill
 for the masked ordinary bits. This advances items 4 and 6. Conflicting fills
 in earlier callback frames, selection among distinct sources for a bit, and
-general cyclic callback scheduling remain open. [Literal comparison](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources) · [Slice comparison](pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits) · [Mask comparison](pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
+general cyclic callback scheduling remain open. [Literal comparison](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [IEEE child selector test](pattern-retargeting-references.md#forwarded-child-selector-test) · [Partially decoded comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources) · [Slice comparison](pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits) · [Mask comparison](pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 
 The current default-model audit for items 11 and 12 covers 1,350
 parser-accepted files and 1,793 effective modules. It verifies 1,091
