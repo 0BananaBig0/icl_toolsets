@@ -34,6 +34,21 @@ SymbolicValue Invert(const SymbolicValue& value) {
 SymbolicValue Concat(const SymbolicValue& a, const SymbolicValue& b) {
   return {z3::concat(a.bits, b.bits), z3::concat(a.known, b.known)};
 }
+bool IsBinaryConcat(const z3::expr& value) {
+  return value.is_app() && value.decl().decl_kind() == Z3_OP_CONCAT &&
+         value.num_args() == 2;
+}
+// The caller limits the word to 64 bits. Each step narrows the word.
+char NumeralBit(const z3::expr& value, unsigned offset) {
+  if (value.is_numeral()) {
+    return ((value.as_uint64() >> offset) & 1U) != 0 ? '1' : '0';
+  }
+  if (!IsBinaryConcat(value)) return 'x';
+  const auto low = value.arg(1);
+  const auto width = low.get_sort().bv_size();
+  return offset < width ? NumeralBit(low, offset)
+                        : NumeralBit(value.arg(0), offset - width);
+}
 unsigned BitOffset(const NetlistNode& node, int64_t index) {
   if (index < std::min(node.left, node.right) ||
       index > std::max(node.left, node.right)) {
@@ -307,18 +322,23 @@ SymbolicValue SymbolicNetwork::OneHotActive(const OneHotSource& source) {
 }
 SymbolicValue SymbolicNetwork::Logic(const NetlistNode& node) {
   const auto dependencies = node.inputs.find("LogicDependencies");
-  const auto concrete = [&] {
+  bool all_numerals = true;
+  const auto can_fold = [&] {
     if (dependencies == node.inputs.end()) return false;
+    bool has_concat = false;
     size_t previous = kMissing;
     for (const auto& dependency : dependencies->second) {
       if (dependency.node == previous) continue;
       const auto& input = cache_.at({dependency.node, false});
-      if (!input.bits.is_numeral() || !input.known.is_numeral() ||
-          netlist_.nodes.at(dependency.node).Width() > 64) {
-        return false;
+      if (netlist_.nodes.at(dependency.node).Width() > 64) return false;
+      if (!input.bits.is_numeral() || !input.known.is_numeral()) {
+        all_numerals = false;
+        has_concat = has_concat || IsBinaryConcat(input.bits) ||
+                     IsBinaryConcat(input.known);
       }
       previous = dependency.node;
     }
+    if (!all_numerals && !has_concat) return false;
     for (const auto& term : node.logic) {
       if (term.width > 64) return false;
       for (const auto& bit : term.signals) {
@@ -331,17 +351,18 @@ SymbolicValue SymbolicNetwork::Logic(const NetlistNode& node) {
     }
     return true;
   };
-  if (concrete()) {
-    // Reuse the concrete evaluator to avoid invoking Z3's rewriter per gate.
+  if (can_fold()) {
+    // Evaluate unresolved bits as X and keep results the operands determine.
     const char bit = EvaluateLogic(node, [&](const BitReference& reference) {
       const auto& input = cache_.at({reference.node, false});
       const auto offset =
           BitOffset(netlist_.nodes.at(reference.node), reference.index);
-      const auto mask = uint64_t{1} << offset;
-      if ((input.known.as_uint64() & mask) == 0) return 'x';
-      return (input.bits.as_uint64() & mask) != 0 ? '1' : '0';
+      if (NumeralBit(input.known, offset) != '1') return 'x';
+      return NumeralBit(input.bits, offset);
     });
-    return SymbolicValue::Literal(context_, std::string(1, bit));
+    if (all_numerals || bit != 'x') {
+      return SymbolicValue::Literal(context_, std::string(1, bit));
+    }
   }
   std::vector<SymbolicValue> values;
   for (const auto& term : node.logic) {

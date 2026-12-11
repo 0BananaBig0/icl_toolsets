@@ -849,6 +849,54 @@ Module Top {
   }
 }
 
+void TestPartialLogicCache() {
+  pattern::Design design;
+  design.AddIcl("partial_logic.icl", R"(
+Module Decode {
+  DataInPort strap[0:2];
+  LogicSignal high { strap[0] || strap[1]; }
+  LogicSignal low { strap[1] && strap[2]; }
+  LogicSignal mismatch { strap == 3'b01x; }
+  LogicSignal observed { strap[0] && strap[1]; }
+}
+Module Top {
+  DataInPort live;
+  Instance decode Of Decode { InputPort strap = 1'b1, live, 1'b0; }
+})");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  z3::context context;
+  const auto live = netlist.node_ids.at("live");
+  const auto pin = context.bv_const("live_value", 1);
+  const auto mask = context.bv_const("live_known", 1);
+  const auto one = context.bv_val(1, 1);
+  pattern::SymbolicNetwork symbolic(netlist, context, {{live, {pin, mask}}});
+
+  for (const auto& [name, expected] :
+       std::vector<std::pair<std::string, unsigned>>{
+           {"decode.high", 1}, {"decode.low", 0}, {"decode.mismatch", 0}}) {
+    const auto result = symbolic.Value(netlist.node_ids.at(name));
+    Require(z3::eq(result.bits, context.bv_val(expected, 1)) &&
+                z3::eq(result.known, one),
+            "partially known LogicSignal must cache its fixed numeral result");
+  }
+
+  const auto observed = netlist.node_ids.at("decode.observed");
+  const auto dynamic = symbolic.Value(observed);
+  z3::solver solver(context);
+  solver.add(dynamic.bits != (pin & mask) || dynamic.known != mask);
+  Require(solver.check() == z3::unsat,
+          "partially known dependencies preserve live bits and their mask");
+
+  for (const auto* value : {"0", "1", "x"}) {
+    const auto literal = pattern::SymbolicValue::Literal(context, value);
+    symbolic.Assign({{live, literal}});
+    const auto updated = symbolic.Value(observed);
+    Require(z3::eq(updated.bits.simplify(), literal.bits) &&
+                z3::eq(updated.known.simplify(), literal.known),
+            "assignments refresh live bits inside the partially known word");
+  }
+}
+
 void TestTernaryAgreement() {
   pattern::Design design;
   design.AddIcl("symbolic.icl", R"(
@@ -1391,6 +1439,7 @@ int main(int argc, char* argv[]) {
     TestTapOutputScanValues();
     TestMutableSymbolicState();
     TestConcreteLogicCache();
+    TestPartialLogicCache();
     TestLiteralWordBoundaries();
     TestSparseOneHotAgreement();
     TestSparseOneHotScale();
