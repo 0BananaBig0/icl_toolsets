@@ -1146,6 +1146,45 @@ up to 169,588 KiB peak RSS. The wildcard control took 0.16–0.18 s at up to
 135,680 KiB. Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux
 with GCC 16.2.1 at `-O2`.
 
+### Data mux slices with shared callback bits
+
+Use the shared-bit `Chains` example and add
+`DataOutPort endpoint[3:0] { Source p; }`. Apply `iWrite p 1` first, then
+apply `iWrite dest[3:2] 2` with `--model_readback`. The callback is invoked
+once with `0b10xx`. Apply `iRead endpoint 0b10xx` and use the actual-value
+and status getters. Both builds observe `0b1001` with zero miscompares.
+Source, flat ICL, and generated PDL replay agree. `--local_reset` retains
+the `store` definition and produces equivalent replay. IEEE 1687-2014
+§6.4.12 defines the ordered wildcard decode, and §7.9.11 describes
+write slices and retaining the controlling state for X bits.
+[User-guide model](pattern-generation.md#route-a-slice-through-shared-callback-bits) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py) · [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+Tessent 2026.2 rejects `WriteCallBack` at `read_icl`. For the ordinary
+controls, remove `value` and replace `value[3:2]` with `p[3:2]` on the
+three rows. Use the earlier Tessent setup, export, and replay commands.
+In `source.pdl`, apply `iWrite dest[3:2] 2`, then apply
+`iRead endpoint 0b10xx`. Repeat with `iWrite dest 0b10xx` and compare the
+exports. They match byte for byte. Tessent drives `choose=0b11`, writes
+the upper two bits of `p`, and compares the upper two bits of `endpoint`.
+It exports uncared reads of the lower bits. In a third control, replace
+the three rows with `3'b1xx: p[3:2], 2'b00;`. Tessent leaves `choose` free
+and preserves the endpoint compare mask. Native replay of each Tessent
+export observes `0b1000` with zero miscompares on source and flat ICL.
+[Tessent setup and replay](#partially-decoded-data-mux-selector-comparison)
+
+For a scale comparison, select with a fixed high one and 2, 4, 5, or 6
+variable bits. Use 4, 32, 64, or 128 data bits, respectively. Give each
+reachable binary code its own row. Drive the upper half of every row from
+the same callback slice and alternate an all-zero and all-one lower half.
+Use the upper half as `dest`'s ICL `WriteDataSource`, write a repeated
+`10` word, and read the endpoint with `--model_readback`. The generated
+PDL matches the preceding build with a single wildcard row. At 64 reachable
+rows and 128 data bits, three runs per build took 1.69–1.80 s at up to
+218,640 KiB. The wildcard control took 0.19–0.24 s at up to 130,388 KiB.
+Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux with GCC
+16.2.1 at `-O2`. A 128-row probe reached the native primary-input solver
+limit. [Model and operation](pattern-generation.md#route-a-slice-through-shared-callback-bits)
+
 ### Shared tester TDI comparison
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure

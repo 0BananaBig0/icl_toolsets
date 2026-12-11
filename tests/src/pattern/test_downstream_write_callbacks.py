@@ -400,6 +400,63 @@ iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
                                         model.replace(last, invalid), modeled=True)
                 self.assertNotIn("unexpected callback", message)
 
+    def test_data_mux_routes_only_the_bits_shared_by_compatible_rows(self):
+        model = """Module Chains {
+ DataInPort en; DataInPort p[3:0]; DataOutPort endpoint[3:0] {Source p;}
+ DataRegister value[3:0] {WriteCallBack Chains store <D> <R>;}
+ DataInPort choose[1:0];
+ DataMux selected[3:0] SelectedBy 1'b1,choose {
+  3'b10x: value[3:2], 2'b00;
+  3'b0xx: 4'b0000;
+  3'b1x0: value[3:2], 2'b11;
+  3'b111: value[3:2], 2'b11;
+ }
+ DataRegister dest[3:0] {WriteDataSource selected; WriteEnSource en;}
+}
+"""
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        observation = """if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 0b10xx; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+"""
+        initial = "iReset; iWrite p 1; iApply\n"
+        expected = [b"value=0b10xx", b"{endpoint=0b1001 status=0}"]
+        projected = model.replace("dest[3:0] {WriteDataSource selected;",
+                                  "dest[1:0] {WriteDataSource selected[3:2];")
+        for label, source, write in (("slice", model, "dest[3:2] 2"),
+                                     ("projected", projected, "dest 2")):
+            with self.subTest(route=label):
+                icl.write_text(source)
+                pdl.write_text(PROCS + initial + f"iWrite {write}; iApply\n" + observation)
+                observed = self.run_tool(icl, pdl, f"{label}/result.pdl")
+                self.assertEqual(self.notes(observed), expected)
+                base = self.root / label
+                flat, generated = base / "debug/Chains.icl", base / "result.pdl"
+                for source, program, mode in ((flat, pdl, "flat"),
+                                              (icl, generated, "generated"),
+                                              (flat, generated, "flat-generated")):
+                    self.assertEqual(observed, self.run_tool(
+                        source, program, f"{label}/{mode}/result.pdl"))
+
+        flip = PROCS.replace("iWrite p $data", "iWrite p $data; iWrite choose 3")
+        icl.write_text(model)
+        pdl.write_text(flip + initial + "iWrite choose 0; iApply\n"
+                       "iWrite dest[3:2] 2; iApply\n" + observation)
+        observed = self.run_tool(icl, pdl, "changed/result.pdl")
+        self.assertIn(b"iWrite choose 0b11", observed)
+        self.assertEqual(self.notes(observed), expected)
+
+        no_call = "iProc store {data reg} {error {unexpected callback}}\niReset\n"
+        for row, write, diagnostic in (
+                ("", "dest[3:2] 2", "iWrite dest[3:2] 0b10"),
+                ("3'b111: ~value[3:2], 2'b11;", "dest[3:2] 2", "iWrite dest[3:2] 0b10"),
+                ("3'b111: value[3:2], 2'b11;", "dest[1:0] 1", "iWrite dest[1:0] 0b01")):
+            with self.subTest(row=row, write=write):
+                source = model.replace("3'b111: value[3:2], 2'b11;", row)
+                message = self.rejected(no_call + f"iWrite {write}; iApply\n",
+                                        diagnostic, source, modeled=True)
+                self.assertNotIn("unexpected callback", message)
+
     def test_data_mux_rejects_differing_or_incomplete_callback_routes(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         for prelude, selector, rows in (
