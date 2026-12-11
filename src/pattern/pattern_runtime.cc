@@ -802,17 +802,23 @@ class Runtime::Impl {
       }
       SpendCallbackDependency();
       const auto& node = netlist_->nodes.at(bit.node);
-      const auto source = node.inputs.find("Source");
-      const bool forwarded = node.model == ModelKind::kAlias ||
-                             (node.kind == "DataInPort" && node.scope != 0) ||
-                             (node.kind == "DataOutPort" &&
-                              !node.properties.count("EnableSource"));
-      if (!forwarded || source == node.inputs.end() ||
-          node.inputs.size() != 1) {
-        break;
+      std::optional<BitReference> source;
+      if (node.model == ModelKind::kLogic) {
+        source = LogicCallbackInput(node);
+      } else {
+        const auto input = node.inputs.find("Source");
+        const bool forwarded = node.model == ModelKind::kAlias ||
+                               (node.kind == "DataInPort" && node.scope != 0) ||
+                               (node.kind == "DataOutPort" &&
+                                !node.properties.count("EnableSource"));
+        if (forwarded && input != node.inputs.end() &&
+            node.inputs.size() == 1) {
+          source = input->second.at(HistoryOffset(bit));
+        }
       }
+      if (!source) break;
       path.emplace_back(&cached->second, inverted);
-      bit = source->second.at(HistoryOffset(bit));
+      bit = *source;
       inverted = inverted != bit.inverted;
     }
     if (bit.node == kLiteral && bit.virtual_signal == VirtualSignal::kNone) {
