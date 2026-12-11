@@ -160,6 +160,12 @@ apply, read, reset or controlling state change leaves the original fill in
 the ordinary queue. Held and superseded requests also preserve that fill.
 [Masked callback comparison](pattern/pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 
+When a queued fill becomes redundant before a state assumption,
+`QueuedAccesses::Assume` updates the latest surviving read and write
+references for each affected bit. The readback suite checks overlapping slices,
+inverted aliases, and the reference indexes after fill removal. Run
+`make pattern-readback-check`. [Readback tests](../../tests/src/pattern/pattern_readback_test.cc)
+
 Modeled readback replays expanded ordinary writes from the callback body and
 keeps abstract callback storage unknown. Verify endpoint observations with
 `test_callback_endpoint_readback.py` and repeat with `--local_reset` when changing

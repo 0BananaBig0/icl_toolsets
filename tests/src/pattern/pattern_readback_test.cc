@@ -7,6 +7,7 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <memory>
 #include <stdexcept>
 
 #include "pattern/pattern_access_queue.h"
@@ -992,6 +993,70 @@ Module Top {
   queue.Clear();
   Require(queue.ReadModel().first.empty(), "clear discards read model");
 }
+void TestQueuedAssumptionsWithCallbackFills() {
+  pattern::Design design;
+  design.AddIcl("callback_fills.icl", R"(
+Module Top {
+ DataInPort data[3:0]; DataInPort en;
+ DataRegister value[3:0] {
+   WriteDataSource data;
+   WriteEnSource en;
+ }
+ Alias inverted[3:0] = ~value;
+})");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  const auto id = netlist.node_ids.at("value");
+  pattern::QueuedAccesses queue;
+  const auto add =
+      [&](const char* command, const char* name, const char* bits,
+          std::shared_ptr<pattern::CallbackFillProjection> fill = {}) {
+        pattern::Operation op{
+            command, {name, "0b" + std::string(bits)}, "queue", {}};
+        op.callback_fill = fill;
+        queue.Add(op, pattern::ResolvePdlTarget(netlist, name), bits);
+      };
+  const auto suppressed = std::make_shared<pattern::CallbackFillProjection>(
+      pattern::CallbackFillProjection{id});
+  const auto retained = std::make_shared<pattern::CallbackFillProjection>(
+      pattern::CallbackFillProjection{id});
+  add("iWrite", "value[3:2]", "00");
+  add("iWrite", "value[2:0]", "xxx", suppressed);
+  add("iWrite", "inverted[3]", "0");
+  add("iRead", "value[1:0]", "00");
+  add("iWrite", "value[0]", "x", retained);
+
+  suppressed->redundant = true;
+  queue.Assume(pattern::ResolvePdlTarget(netlist, "inverted[3:1]"), "100");
+  const std::vector<pattern::BitReference> live_bits{{id, 0}, {id, 2}, {id, 3}};
+  const auto [bits, values] = queue.WriteModel();
+  Require(
+      bits == live_bits && values == "x10",
+      "assumption uses live writes and drops bits with only redundant fills");
+
+  queue.DiscardRedundantCallbackFills();
+  const auto& operations = queue.Operations();
+  Require(operations.size() == 4 && operations[0].arguments[1] == "0bx1" &&
+              operations[1].arguments[1] == "0b1" &&
+              operations[2].arguments[1] == "0b10" &&
+              operations[3].arguments[1] == "0bx" &&
+              operations[3].callback_fill == retained,
+          "fill removal retains ordinary writes, reads, and live projections");
+
+  retained->redundant = true;
+  queue.Assume(pattern::ResolvePdlTarget(netlist, "value[0]"), "1");
+  const auto [remaining_bits, remaining_values] = queue.WriteModel();
+  Require(
+      remaining_bits == std::vector<pattern::BitReference>{{id, 2}, {id, 3}} &&
+          remaining_values == "10",
+      "compaction keeps the index of a fill that becomes redundant later");
+  queue.DiscardRedundantCallbackFills();
+  const auto [read_bits, expected] = queue.ReadModel();
+  Require(
+      queue.Operations().size() == 3 &&
+          read_bits == std::vector<pattern::BitReference>{{id, 0}, {id, 1}} &&
+          expected == "11",
+      "the later assumption reaches the surviving read comparison");
+}
 void TestModeledReadback() {
   pattern::Design design;
   design.AddIcl("model.icl", R"(
@@ -1545,6 +1610,7 @@ int main() {
     TestFeedbackResetActualReadback();
     TestCallbackHistoryBoundary();
     TestReadModel();
+    TestQueuedAssumptionsWithCallbackFills();
     TestModeledReadback();
     TestModeledClockWaitUsesCurrentRoute();
     TestModeledClockOverridePreservesCheckedVersion();
