@@ -1359,19 +1359,19 @@ row as the different-source control. Compare PDL bytes and use
 `physical_counts` to verify callback counts, arguments and physical frames.
 
 The dynamic builds used GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2.
-Wall times are medians of three runs per build and RSS is the maximum
+Wall times are medians of three runs per build, and RSS is the maximum
 peak. All PDL and physical-frame comparisons matched. At 16 destinations,
-Callgrind counted 4,699,943,288 instructions in the base live run
-and 1,715,490,540 with shared payload evaluation.
+Callgrind counted 1,716,192,401 instructions in the base live run and
+746,968,177 with unused selector evaluation skipped.
 
-| Destinations × bits | Control | ICL bytes | Input PDL bytes | `a9040e4` wall time / RSS | Shared payload wall time / RSS |
+| Destinations × bits | Control | ICL bytes | Input PDL bytes | `4bfcb04` wall time / RSS | Selector skipped wall time / RSS |
 | --- | --- | ---: | ---: | ---: | ---: |
-| 16 × 4 | Literal selector | 4,208 | 1,152 | 0.133 s / 78,644 KiB | 0.137 s / 78,772 KiB |
-| 16 × 4 | Live selector | 4,320 | 1,152 | 0.525 s / 78,884 KiB | 0.211 s / 78,612 KiB |
-| 16 × 4 | Different sources | 4,394 | 1,152 | 0.189 s / 78,708 KiB | 0.168 s / 78,516 KiB |
-| 128 × 4 | Literal selector | 25,880 | 7,092 | 2.082 s / 85,540 KiB | 1.806 s / 85,484 KiB |
-| 128 × 4 | Live selector | 26,776 | 7,092 | 22.664 s / 85,848 KiB | 6.604 s / 85,652 KiB |
-| 128 × 4 | Different sources | 27,270 | 7,092 | 4.722 s / 85,624 KiB | 4.676 s / 85,476 KiB |
+| 16 × 4 | Literal selector | 4,208 | 1,152 | 0.120 s / 78,712 KiB | 0.106 s / 76,776 KiB |
+| 16 × 4 | Live selector | 4,320 | 1,152 | 0.205 s / 78,712 KiB | 0.122 s / 76,776 KiB |
+| 16 × 4 | Different sources | 4,394 | 1,152 | 0.171 s / 78,768 KiB | 0.176 s / 76,776 KiB |
+| 128 × 4 | Literal selector | 25,880 | 7,092 | 1.883 s / 85,528 KiB | 1.815 s / 83,580 KiB |
+| 128 × 4 | Live selector | 26,776 | 7,092 | 7.090 s / 85,496 KiB | 2.311 s / 83,624 KiB |
+| 128 × 4 | Different sources | 27,270 | 7,092 | 5.231 s / 85,624 KiB | 5.135 s / 83,628 KiB |
 
 ### Data mux slices with shared callback bits
 

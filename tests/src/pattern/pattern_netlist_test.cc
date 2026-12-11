@@ -3283,6 +3283,9 @@ void TestMuxSelectorGraph() {
        "2'bxx : mux[0], mux[1]; }",
        true},
       {"DataMux mux[1:0] SelectedBy mux { 2'bxx : 0; }", true},
+      {"DataInPort pin; LogicSignal mode { mux && pin; } "
+       "DataMux mux SelectedBy mode { 1'b0: pin; 1'b1: pin; }",
+       true},
       {"Alias mode[1:0] = mux; DataMux mux[1:0] SelectedBy mode { "
        "2'bxx : 0; }",
        true},
