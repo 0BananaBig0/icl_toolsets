@@ -846,10 +846,7 @@ class Runtime::Impl {
         visit(*frame.source);
         continue;
       }
-      const bool fixed_operands =
-          frame.operands &&
-          (frame.next == 0 || read(frame.operands->at(frame.next - 1)) != 'x');
-      if (fixed_operands && frame.next < frame.operands->size()) {
+      if (frame.operands && frame.next < frame.operands->size()) {
         SpendCallbackDependency();
         visit(frame.operands->at(frame.next++));
         continue;
@@ -857,10 +854,10 @@ class Runtime::Impl {
       char value = 'x';
       if (frame.source) {
         value = read(*frame.source);
-      } else if (fixed_operands) {
+      } else if (frame.operands) {
         const auto& node = netlist_->nodes.at(frame.bit.first);
         // LogicDependencies excludes literals and virtual signal references.
-        const bool fixed = std::none_of(
+        const bool supported_literals = std::none_of(
             node.logic.begin(), node.logic.end(), [&](const auto& term) {
               return std::any_of(term.signals.begin(), term.signals.end(),
                                  [&](const auto& input) {
@@ -868,7 +865,8 @@ class Runtime::Impl {
                                           read(input) == 'x';
                                  });
             });
-        if (fixed) {
+        if (supported_literals) {
+          // A controlling operand can fix the result with other inputs unknown.
           value = EvaluateLogic(node, [&](auto input) {
             input.inverted = false;  // EvaluateLogic applies inversion itself.
             return read(input);

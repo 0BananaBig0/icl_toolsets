@@ -1585,9 +1585,9 @@ single-input expressions effectively identifying a callback bit, such as
 all compatible rows must collectively cover unresolved selector settings.
 An inferred bit follows one effective source and polarity across those rows.
 An unsupported bit follows ordinary scheduling, which may report that it
-cannot establish the goal. General multi-input logic, ambiguous mux routes,
-callback-dependent enables/addresses and general automatic serial
-prerequisites remain outside this inference.
+cannot establish the goal. General multi-input expressions on the write
+data path, ambiguous mux routes, callback-dependent enables or addresses,
+and general automatic serial prerequisites remain outside this inference.
 
 ### Route a write callback through a fixed data mux
 
@@ -1700,10 +1700,14 @@ LogicSignal active { strap[0] && strap[1]; }
 ```
 
 The generator proves both inputs fixed, evaluates the AND, and selects the
-same callback row. Nested logic can share a tied dependency. For general
-expressions, every referenced signal bit must resolve to a binary value.
-The single-cared-bit comparison still checks only its cared input.
-Live inputs and gated output connections remain unresolved.
+same callback row. For a partially known selector, change the expression
+to `strap[0] || strap[1]` and bind `strap` to `1'b1,live`, where
+`live` is a top-level `DataInPort`. The tied high input determines the
+same row for either value of `live`, including when the callback writes it.
+A tied low input similarly fixes an AND to zero. A known mismatch in a
+cared comparison bit fixes equality to zero. When any unresolved operand
+can change the result, mux routing still requires agreement across the
+compatible rows.
 During scheduling, a shared decoder with concrete operands can reuse compact
 gate results for the destination muxes.
 [IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison) · [Shared decoder benchmark](pattern-retargeting-references.md#shared-multi-input-logic)

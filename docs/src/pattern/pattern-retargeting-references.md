@@ -1203,8 +1203,17 @@ against the same literal selector. An independent truth table gives one for
 mux row outcomes, also exercising a constant expression, an OR, a comparison
 with two cared bits, and nested decisions that share a dependency. It preserves
 the callback arguments and modeled endpoint observations through source, flat,
-and generated replay. With a live or gated operand, the general expression
-remains unresolved.
+and generated replay.
+
+For a partially known selector, compare a tied zero AND and a tied one OR
+against literal zero and one, respectively, with the other operand supplied
+by a top-level input. Also compare an equality whose tied cared bit
+mismatches, while another cared bit remains live, against a literal zero.
+Have the callback drive the live input before it returns. Check the same
+invocation, endpoint value and status and compare expanded PDL across source,
+flat and generated replay. A tied one AND or an equality with a matching tied
+bit and an unresolved cared bit retains its dependency and serves as a
+negative control.
 
 For a scale check, take the automatic workload from the
 [downstream callback benchmark](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py).
@@ -1263,6 +1272,25 @@ those runs. All PDL comparisons matched.
 | 16 × 4 | Live logic | 4,285 | 1,152 | 0.462 s / 76,388 KiB | 0.515 s / 78,564 KiB |
 | 128 × 4 | Literal | 26,089 | 7,092 | 1.877 s / 82,636 KiB | 1.802 s / 84,652 KiB |
 | 128 × 4 | Tied logic | 26,985 | 7,092 | 8.952 s / 82,560 KiB | 4.546 s / 84,732 KiB |
+
+For a partially known decoder benchmark, keep the zero and callback rows,
+connect the second input to `choose`, and change the first gate to an OR.
+The first input stays tied high. Compare with the literal selector on this
+same model, including the child decoder fed by `choose`. The new route
+produced byte-identical PDL and passed the physical frame checks. The
+build at `8e435a1` reached the callback-count error in both partial cases.
+
+The following runs used 24 gates and GCC 16.2.1 at `-O2` on x86-64
+Linux/WSL2. Each reported wall time is the median of three runs and RSS
+is the highest peak across those runs.
+
+| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `8e435a1` wall time / RSS | Current wall time / RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 16 × 4 | Partially known | 4,394 | 1,152 | Callback-count error | 0.309 s / 78,260 KiB |
+| 128 × 4 | Literal | 26,348 | 7,092 | 2.540 s / 84,396 KiB | 2.556 s / 84,648 KiB |
+| 128 × 4 | Tied logic | 27,244 | 7,092 | 5.357 s / 84,660 KiB | 5.460 s / 84,792 KiB |
+| 128 × 4 | Live logic | 26,776 | 7,092 | 26.240 s / 85,288 KiB | 25.323 s / 85,184 KiB |
+| 128 × 4 | Partially known | 27,270 | 7,092 | Callback-count error | 10.167 s / 85,168 KiB |
 
 ### Multiple codes in a data mux row
 

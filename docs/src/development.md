@@ -137,13 +137,18 @@ resolved bit references. A `DataMux` contributes a route for each output bit
 whose source reference agrees across compatible rows. The comparison covers
 node, index, literal, inversion, and virtual signal. Selector resolution follows
 aliases, sourced child `DataInPort` bits, and ungated `DataOutPort` bits.
-It caches each wire bit before caller inversion. The runtime treats unresolved
-bits as independently variable and caches the representative source and the
-agreed bit positions per mux. A single covering code proves coverage.
+For a `LogicSignal`, the bounded walk evaluates resolved operands with
+`EvaluateLogic`, using X for unresolved operands. A controlling value or
+known mismatch can yield a binary result despite unknown inputs. The walk
+caches each wire bit before caller inversion. The runtime treats unresolved
+selector bits as independently variable and caches the representative
+source and the agreed bit positions per mux. A single covering code proves
+coverage.
 Otherwise, the bounded check subtracts compatible row codes from the
 possible selector region.
-A coverage hole or exhausted proof budget leaves every bit to ordinary
+A coverage hole or exhausted mux coverage budget leaves every bit to ordinary
 scheduling. A source disagreement leaves the affected bit to ordinary scheduling.
+The dependency walk reports a resource-limit error if it exhausts its budget.
 [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
 
 When a masked write has a cared automatic bit and only Xs in the ordinary
