@@ -129,6 +129,30 @@ probes remain in `end-state-forward` and `end-state-reverse`. Local retrieved
 bundles use the corresponding `build/*-evidence` names. No new formatter or RTL
 simulation qualification is claimed by these runs.
 
+The [DataRegister end-state example](../src/pattern/pattern-generation.md#dataregister-end-state-example)
+also runs in Tessent Shell 2026.2. Use the standalone DataRegister
+[reference dofile](../../tests/golden/tessent_roundtrip/data_register_selectable-reverse/inputs/run.tcl.expected).
+Set the design to `EndState`, put the ICL in `design_0.icl` and run the dofile
+in separate directories named `vendor-source` and `vendor-generated`. Use
+the original PDL as `source_0.pdl` in the first and the generated PDL as
+`source_0.pdl` in the second. Extract the ordered apply groups from both
+exports with the same model.
+
+```sh
+build/pdl_pattern_trace vendor-source/result.pdl oracle \
+  --apply-groups EndState --icl end-state.icl
+build/pdl_pattern_trace vendor-generated/result.pdl oracle \
+  --apply-groups EndState --icl end-state.icl
+```
+
+Both exports care for `observed=1` before restoration and `observed=0`
+after it. The source export compares and restores in the same apply.
+The generated input export retains a separate restore apply and repeats
+the held data and enable writes in the comparison apply. The source export
+also runs in the local generator via `iCall oracle` and schedules a
+separate restoration. The ordered-apply comparison reports a mismatch
+in each direction.
+
 ## DataRegister qualification
 
 Three certificates exercise selectable and addressed primary-input storage:

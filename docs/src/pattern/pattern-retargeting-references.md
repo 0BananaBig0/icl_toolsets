@@ -572,7 +572,8 @@ load/unload operation and requires an error when simultaneous access cannot
 be achieved. This differs from §7.9.14(c) `iApply -together`, which groups all
 queued writes and does not group reads.
 
-The serial backend enforces this when resolving a PDL alias target. A partial
+The scheduler enforces this for qualified scan, DataRegister and primary-port
+targets when resolving a PDL alias. A partial
 reference retains the full alias group; nested marked aliases expand that
 group transitively. This is the implementation's conservative application of
 “all elements”; no Tessent slice/nesting equivalence result is claimed. Read
@@ -583,8 +584,7 @@ apply; constraints scale with the scan horizon and expanded group membership.
 Only grouped read targets add observation-frame decisions. Existing solver
 bounds still apply; no large-network throughput claim is made.
 
-The implementation does not validate all unused alias groups, implement
-parallel-port/DataRegister access, or implement `iApplyEndState` restoration.
+The simultaneous-access check runs when PDL uses an alias group.
 
 ### Alias end-state obligations
 
@@ -595,12 +595,13 @@ This is a persistent ICL directive, not a property enabled only when PDL uses
 the alias name. Treating it as `DefaultLoadValue`, or accepting it while emitting
 only the requested final write, is insufficient.
 
-Until restoration scheduling is implemented, the shared scheduler rejects
-models containing this directive before generating patterns, including when
-PDL names the underlying storage. The diagnostic names the alias and its ICL
-source. The frontend, elaborator and flat serializer continue to preserve the
-property; source/flat rejection and output preservation have regression tests.
-The guard does not claim complete end-state semantic validation or execution.
+The scheduler resolves the directive along ungated direct access paths. It
+checks binary values, conflicting directives, compatible constants and matching
+register reset values. It schedules restoration for qualified targets and
+checks reservations during replay. Use the [DataRegister example](pattern-generation.md#dataregister-end-state-example)
+to exercise an override, a comparison of the held value and a comparison after
+restoration. The [end-state qualification](../../tests/tessent-goldens.md#end-state-qualification)
+records the ordered apply comparison procedure and the Tessent result.
 
 
 ### Combinational port writes

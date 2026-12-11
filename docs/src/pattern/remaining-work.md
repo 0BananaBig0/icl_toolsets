@@ -54,6 +54,11 @@ extending a behavior.
 
 ## DataRegister and readback
 
+- Preserve generated PDL apply boundaries when a parallel comparison precedes
+  restoration of a scan-driven DataRegister. The held-value logical write
+  requires a controller update under IEEE 1687-2014 §7.9.14(a). Check source,
+  flat and generated replay for one restoration and the original observation.
+  [End-state regression](../../../tests/src/pattern/test_apply_end_state.py)
 - Extend bounded feedback settlement and callback execution to general
   symbolic/serial prerequisites and cyclic or conflicting callback queues
   where the event model can establish the result. Derive procedure behavior
