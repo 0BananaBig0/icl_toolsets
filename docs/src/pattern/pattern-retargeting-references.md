@@ -10,7 +10,7 @@ algorithm and test ideas; they do not establish language semantics.
 
 ## Source terminals and oscillator comparisons
 
-The [source-kind and oscillator results](pattern-generation.md#embedded-oscillator-relative-waits-2026-11-14)
+The [source-kind and oscillator results](pattern-generation.md#embedded-oscillator-relative-waits)
 apply these IEEE 1687-2014 clauses.
 
 | Model feature | IEEE 1687-2014 |
@@ -57,6 +57,52 @@ native `ours.pdl` and `comparison.json`.
   export of `iClock root` followed by `iRunLoop 1 -sck root`.
 
 [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+### Capture and update mux loading
+
+Copy the tracked loading probe and one variant of the model into a fresh
+directory as `run.tcl` and `model.icl`. Run `tessent -shell -dofile run.tcl`.
+The probe loads `Top` in
+`patterns -ijtag` setup. Test a canonical control gated by zero, repeated
+zero rows, a chain of two gates, select inversions and constant/parameter
+ports. Use separate controls for forced one or X, a third independent
+control/data source, and duplicate aliased control rows. Compare the
+`ICL_TOOLSETS_DATAMUX_MODEL_LOADED` marker or the actual elaboration error.
+Tessent 2026.2 rejects duplicate control rows with ICL115 and a one-data-
+source mux driving a typed control output with ICL65. Preserve these
+observed vendor boundaries separately from the native structural checks.
+[Loading probe](../../../tests/src/pattern/probe_data_mux_gating.tcl) · [Native structural cases](../../../tests/src/pattern/pattern_netlist_test.cc)
+
+### Source-less ToTCK forwarding
+
+Copy `probe_totck_associations.tcl` and the source variant to the same
+fresh directory as `model.icl`. Run Tessent Shell with that dofile.
+The probe loads `Top`, enumerates its `out*` ports, and reports fan-ins
+from both query APIs. A minimal positive is
+`Module Top { TCKPort ck; ToTCKPort out[3:0]; }`.
+Repeat with a single indexed clock, multiple scalar clocks, mixed scalar
+and vector clocks, vector clocks only, and no local TCKPort. Tessent
+2026.2 reports the one source for all output bits when there is only one
+scalar or indexed scalar clock. Its queries did not expose an inferred
+association for the other tested forms. IEEE 1687-2014 §§6.4.6.17–18
+requires a local owner and describes equivalent TCK definitions. Native
+accepts a scalar representative where available and rejects an unproved
+vector-only mapping. Check forwarding in the source and canonical flat
+model with the native netlist suite.
+[Fan-in probe](../../../tests/src/pattern/probe_totck_associations.tcl) · [Native forwarding tests](../../../tests/src/pattern/pattern_netlist_test.cc)
+
+### Sized and unsized source inversion
+
+Use the exact conflicting IEEE 1687-2014 §6.3.11 known-width example
+`ResetValue 1'b0, ~0, 5'h1a;` in a ten-bit ScanRegister. Use an explicitly
+sized inverse with the same total width as a positive control. The normative
+rule in §6.3.12(m) rejects the embedded unsized inversion, and the native
+regression also checks that double inversion cannot hide it. Test an
+unsized parameter and its sized counterpart in `CaptureSource` as
+additional controls. Tessent Shell 2026.2 accepted the conflicting example
+and the sized and unsized variants during its ICL setup/analysis probes.
+Use native modeled replay for accepted sized forms and check that the
+diagnostic cases preserve the prior PDL. [Source literal fixtures and assertions](../../../tests/src/pattern/test_source_literals.py) · [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
 
 ## IEEE DataMux with omitted width
 
@@ -218,6 +264,18 @@ them as an oracle. Do not copy its use of a side-effecting solver call inside
 Also distinguish solver `unknown`/budget exhaustion from proven unreachable
 targets; the inspected bounded solver path does not make that distinction.
 
+For the optional independent syntax check, use the pinned checkout above
+and a Python environment containing `antlr4-python3-runtime==4.7.2`.
+Run from the repository root and verify the reference-dependent cases ran
+without skips.
+
+```sh
+ICL_REF_DIR=/path/to/pinned/icl_parser /path/to/venv/bin/python tests/tests/test_antlr_diff.py
+```
+
+This compares syntax acceptance. Use the vendor and native pin or state
+tests for retargeting. [Adapter test](../../../tests/tests/test_antlr_diff.py)
+
 ## Addressed models: inspected sources and vendor experiment
 
 IEEE 1687-2014 provides these relevant rules:
@@ -265,6 +323,24 @@ addressed Instance contribution. It is not a test of numeric padding for an
 ordinary 16-bit ScanRegister. The test inputs, command flow, results and remaining
 comparison dependencies are recorded in [Tessent oracle verification](../../tests/tessent-oracle.md).
 
+### Primary and scan-driven DataRegister controls
+
+The mixed-I/O vendor probe uses two self-constructed cases with the same
+write/write-and-read sequence. Stage `primary_data.icl` and
+`scan_data.icl` next to the Tcl script and copy the `AccessProbe`
+BSDL as `model.bsdl`. The Tcl adds the explicit client interface and
+matching AccessLink. Run each case in a fresh output directory with
+`ICL_TOOLSETS_CASE` set to `primary_data` or `scan_data`. The remote
+wrapper stages both cases in its designated probe directory. For a fresh
+comparison, preserve previous output directories before running the wrapper.
+
+For each case compare the generated `mixed_model.icl`, exported
+`result.pdl`, and Verilog in that case's output directory. Both cases
+request an initial write of 5, then write 9 while comparing the prior
+value 5. Compare active write and capture edges and replay against the
+same ICL and BSDL. Keep the primary and scan-driven sources as separate
+controls. [Mixed-I/O fixtures](../../../tests/cases/ours/pattern_generation/mixed_io/) · [AccessProbe BSDL](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl) · [Tcl driver](../../../tests/src/pattern/probe_mixed_io.tcl) · [Remote wrapper](../../../tests/src/pattern/run_mixed_io_probe.sh)
+
 ## AccessLink and external BSDL dependency
 
 IEEE 1687-2014 §6.4.17, printed pp.133–135, distinguishes standard IEEE 1149.1
@@ -298,7 +374,7 @@ accepts `--bsdl ENTITY FILE`, builds the supported TAP model through
 `ElaborateTapNetwork`, and includes that model in `--debug` flat output.
 The BSDL registry rejects duplicate entities and retains the original model.
 Unbound links still need their actual BSDL for instruction replay.
-[Configured standard TAP validation](remaining-work.md#configured-standard-tap-corpus-replay)
+[Configured standard TAP validation](#configured-standard-tap-corpus-replay)
 
 The local **IEEE Std 1149.1-2001 (R2008)** PDF is
 `~/win11/Zotero/storage/RLZEUHNS/IEEE Standard Test Access Port and Boundary-Scan Architecture.pdf`.
@@ -366,7 +442,7 @@ remain alternatives on reset rather than selecting an arbitrary encoding.
 Optional TRST is handled from the parsed `TAP_SCAN_RESET` role. Reset replay
 uses the wiring or modeled Test-Logic-Reset sequence for the bound controller.
 DR capture, shift, and update use the selected route's modeled state.
-[TAP execution and comparison](remaining-work.md#tap-controller-qualification-after-the-december-3-inventory)
+[TAP execution and comparison](#tessent-hierarchical-tap-and-board-replay)
 
 ### AccessLink connection precedence probes
 
@@ -425,7 +501,7 @@ retained probe's order; shared instruction routes deduplicate identical codes.
 Explicit control bindings remain intact. The initial probe qualified
 connectivity. Later vendor runs check physical IR and DR replay on supported
 controller and board fixtures.
-[Vendor replay results](remaining-work.md#december-3-vendor-comparison-and-native-replay)
+[Vendor replay results](#tessent-hierarchical-tap-and-board-replay)
 
 ## Scheduling solver and PDL operand interpretation
 
@@ -464,7 +540,7 @@ period information. The generator replays counted TCK waits, qualified
 system-clock waits, and invariant elapsed waits. Fixed-point acceleration
 reduces replay work while keeping the emitted count. Clock-driven elapsed
 changes still require a model of the active clock events.
-[Supported clock paths](pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18)
+[Supported clock paths](pattern-generation.md#absolute-time-waits-without-clock-driven-state)
 
 ### Enumerated read/write operands
 
@@ -550,8 +626,8 @@ enables against §6.4.15 and Tessent's OneHotDataGroup reference topic.
 
 ## Remaining retargeter work and independent references
 
-The comparisons below use Tessent Shell 2026.2 pattern-generation runs
-recorded in the [completion tracker](remaining-work.md). The installed
+The comparisons below use Tessent Shell 2026.2 pattern-generation runs.
+Use the [remaining requirements](remaining-work.md) to choose additional cases. The installed
 2023.4 *Tessent IJTAG User’s Manual*, “ICL and PDL Limitations”, also lists
 callback DataRegisters, ICL black boxes in `iScan`, `iScan -stable`, and
 `iApply -together` as limitations for retargeted patterns. These limits
@@ -560,11 +636,11 @@ extending a vendor result to another topology or command variant.
 
 | Work | Evidence and comparison |
 |---|---|
-| Multi-TAP paths and opaque raw scans (2, 8) | Tessent and native replay agree on qualified cascaded and intermediate returns and on separate raw applies for different named TAPs. IEEE 1687-2014 §6.4.14 requires one active source on an active `OneHotScanGroup` and leaves its value undefined when multiple sources are enabled. Check dynamic returns with known, unknown, and conflicting enables and verify the shift and update of shared storage independently. [TAP results](remaining-work.md#tap-controller-qualification-after-the-december-3-inventory) · [IEEE §6.4.14, p. 128](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=2) |
-| Scan events and elapsed time (3, 5) | Tessent 2026.2 exported consecutive 100 ns and 200 ns pattern sets. An attempt to put multiple TCK pulses in one timeplate failed `W39-1`. Downgrading that diagnostic exported vectors that failed pin replay. IEEE 1687-2014 §7.9.17 makes `iRunLoop -time` a minimum elapsed interval with clocks running. Clock-dependent cases need known timing or a supplied waveform, with before-edge observations and after-edge state checked against an independent reference. [Vendor comparison](remaining-work.md#follow-up-on-the-three-tap-reference-cases) · [IEEE §7.9.17, pp. 175–176](https://studylib.net/doc/27293768/1687-2014-1-) |
-| DataRegister callbacks and readback (4, 6) | Tessent 2026.2 rejected the archived callback fixture and the tested self-fed and mutually fed DataRegisters. IEEE 1687-2014 §6.4.9 describes callback registers in terms of PDL procedures and modeled endpoints. Test procedure arguments, ordering, unknown results, and endpoint state directly. Real sample histories require a device transport. Siemens documents `iGetReadData` in interactive SiliconInsight, a distinct mode from manufacturing pattern export. [Vendor comparison](remaining-work.md#december-3-vendor-comparison-and-native-replay) · [IEEE 1687-2014](https://standards.ieee.org/ieee/1687/3931/) · [SiliconInsight 2022.4, interactive IJTAG](https://iccircle.com/static/upload/img20241019140114.pdf#page=153) |
-| Resource ownership and scheduling (7, 10) | Apply the directional comparison to ownership cases Tessent accepts. Compare held values and operation order across boundaries. For optimization, the Baranowski, Kochte, and Wunderlich model provides a bounded oracle for small networks with structural and sequential dependencies and unknown values. Measure the existing scheduler separately on representative larger networks. [Ownership comparison](remaining-work.md#capture-source-multi-tap-timing-and-pattern-set-comparisons) · [Reconfigurable Scan Networks](https://www.iti.uni-stuttgart.de/fileadmin/rami/files/publications/2015/TODAES_BaranKW2015.pdf) |
-| Model and vendor round trips (11, 12) | IEEE 1687-2014 §6.4.17 names `chip2542` and `ijtag_en` without supplying the BSDL opcodes. It leaves generic controller behavior to the implementation. The compatible expanded legacy board provides a separate executable case. Physical STIL qualification also needs the tester pin map and DUT timing. [IEEE §6.4.17, pp. 133–135](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8) · [IEEE 1450.3 tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/) |
+| Multi-TAP paths and opaque raw scans | Tessent and native replay agree on qualified cascaded and intermediate returns and on separate raw applies for different named TAPs. IEEE 1687-2014 §6.4.14 requires one active source on an active `OneHotScanGroup` and leaves its value undefined when multiple sources are enabled. Check dynamic returns with known, unknown, and conflicting enables and verify the shift and update of shared storage independently. [TAP results](#tessent-hierarchical-tap-and-board-replay) · [IEEE §6.4.14, p. 128](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=2) |
+| Scan events and elapsed time | Tessent 2026.2 exported consecutive 100 ns and 200 ns pattern sets. An attempt to put multiple TCK pulses in one timeplate failed `W39-1`. Downgrading that diagnostic exported vectors that failed pin replay. IEEE 1687-2014 §7.9.17 makes `iRunLoop -time` a minimum elapsed interval with clocks running. Clock-dependent cases need known timing or a supplied waveform, with before-edge observations and after-edge state checked against an independent reference. [Vendor comparison](#consecutive-and-concurrent-tck-rates) · [IEEE §7.9.17, pp. 175–176](https://studylib.net/doc/27293768/1687-2014-1-) |
+| DataRegister callbacks and readback | Tessent 2026.2 rejected the archived callback fixture and the tested self-fed and mutually fed DataRegisters. IEEE 1687-2014 §6.4.9 describes callback registers in terms of PDL procedures and modeled endpoints. Test procedure arguments, ordering, unknown results, and endpoint state directly. Real sample histories require a device transport. Siemens documents `iGetReadData` in interactive SiliconInsight, a distinct mode from manufacturing pattern export. [Vendor comparison](#tessent-hierarchical-tap-and-board-replay) · [IEEE 1687-2014](https://standards.ieee.org/ieee/1687/3931/) · [SiliconInsight 2022.4, interactive IJTAG](https://iccircle.com/static/upload/img20241019140114.pdf#page=153) |
+| Resource ownership and scheduling | Apply the directional comparison to ownership cases Tessent accepts. Compare held values and operation order across boundaries. For optimization, the Baranowski, Kochte, and Wunderlich model provides a bounded oracle for small networks with structural and sequential dependencies and unknown values. Measure the existing scheduler separately on representative larger networks. [Ownership comparison](#pattern-lifecycle-in-stil) · [Reconfigurable Scan Networks](https://www.iti.uni-stuttgart.de/fileadmin/rami/files/publications/2015/TODAES_BaranKW2015.pdf) |
+| Model and vendor round trips | IEEE 1687-2014 §6.4.17 names `chip2542` and `ijtag_en` without supplying the BSDL opcodes. It leaves generic controller behavior to the implementation. The compatible expanded legacy board provides a separate executable case. Physical STIL qualification also needs the tester pin map and DUT timing. [IEEE §6.4.17, pp. 133–135](https://www.elecenghub.com/NewSamples/IEEE/191443269/IEEE-1687-2014-2.pdf#page=8) · [IEEE 1450.3 tester resource constraints](https://standards.ieee.org/ieee/1450.3/2161/) |
 
 ### Opaque child with a modeled selector output
 
@@ -573,7 +649,7 @@ drive data outputs or mux selects. The Tessent 2026.2 opaque-root probe
 accepted the visible-register control and rejected the unsourced scan
 return. The exact hierarchical selector fixture remains unverified in
 Tessent IJTAG.
-[IEEE 1687, p. 116](https://studylib.net/doc/27293768/1687-2014-1-) · [Tessent opaque-root comparison](pattern-generation.md#opaque-root-iscan-subset-task93)
+[IEEE 1687, p. 116](https://studylib.net/doc/27293768/1687-2014-1-) · [Tessent opaque-root comparison](pattern-generation.md#opaque-root-scans)
 
 Use the `RouteSelectorCell` variant in the maintained regression. Its
 `ctrl.selected` output forwards the held `ctrl.open` bit to the child's
@@ -961,7 +1037,7 @@ Tessent 2026.2 rejected the archived callback-register fixture. The
 Tessent IJTAG manual lists callback DataRegisters as unsupported by its
 retargeter. IEEE 1687-2014 §6.4.9 defines the selectable data source and
 callback procedures that provide the reference behavior here.
-[Vendor run](remaining-work.md#december-3-vendor-comparison-and-native-replay) · [Tessent IJTAG limitations](https://studylib.net/doc/26226952/tshell-ijtag-user) · [IEEE 1687-2014](https://standards.ieee.org/ieee/1687/3931/)
+[Vendor run](#tessent-hierarchical-tap-and-board-replay) · [Tessent IJTAG limitations](https://studylib.net/doc/26226952/tshell-ijtag-user) · [IEEE 1687-2014](https://standards.ieee.org/ieee/1687/3931/)
 
 Use the `Chains` example in the [user guide](pattern-generation.md#route-a-write-callback-through-a-fixed-data-mux).
 Add `DataOutPort endpoint[3:0] { Source p; }`, and run it with
@@ -1252,7 +1328,7 @@ IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure
 fixture here uses separate TCK, TMS and TDO. The existing Tessent
 comparisons exercise separate tester inputs. The shared-input result
 below is qualified by native state and pin replay against that topology.
-[IEEE 1149.1, pp. 13–14](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=22) · [Tessent board comparisons](remaining-work.md#tap-controller-qualification-after-the-december-3-inventory)
+[IEEE 1149.1, pp. 13–14](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=22) · [Tessent board comparisons](#tessent-hierarchical-tap-and-board-replay)
 
 The Tessent Scan and ATPG manual describes separate scan groups for
 independently loaded chains that share a scan-input pin. That comparison
@@ -1554,7 +1630,7 @@ Tessent Shell v2022.4 documents multiple pulse-always clocks in one
 unverified in Tessent. Use the single-TAP elapsed export as the reference
 for the wait timing and the equal-rate board export as the reference for
 pulsing both clocks together.
-[Tessent Shell Reference Manual, v2022.4](https://iccircle.com/static/upload/img20241019140041.pdf#page=142) · [Equal-rate board evidence](remaining-work.md#follow-up-on-the-three-tap-reference-cases)
+[Tessent Shell Reference Manual, v2022.4](https://iccircle.com/static/upload/img20241019140041.pdf#page=142) · [Equal-rate board evidence](#consecutive-and-concurrent-tck-rates)
 
 Load `board_distinct/board.icl`, the two `complete.icl` files and their
 matching BSDL models from the [hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
@@ -1765,7 +1841,7 @@ sets as `source-result.pdl` and `normalized-result.pdl` in `patterns -ijtag`
 analysis. Compare the ordered `iClock` and `iRunLoop` operations in both
 exports and the native output. The Tessent 2026.2 comparison
 agreed on `iClock root` followed by waits of seven and ten root cycles.
-[Probe script](../../../tests/src/pattern/probe_system_clocks.tcl) · [Relative wait behavior](pattern-generation.md#relative-system-clock-waits-2026-11-14)
+[Probe script](../../../tests/src/pattern/probe_system_clocks.tcl) · [Relative wait behavior](pattern-generation.md#relative-system-clock-waits)
 
 ### Clock-only elapsed wait
 
@@ -2000,7 +2076,7 @@ test and remove the unused `ClockForward` module, `ClockMux gate`, and
 `set_current_design Chains`. Compare the native readbacks with the RTL
 model for this register-driven TCK extension. IEEE 1687 describes the
 behavioral test clock and equivalent forwarding through ToTCKPort.
-[Earlier Tessent and RTL results](remaining-work.md#held-capture-data-on-a-derived-scan-clock) · [IEEE 1687-2014, §§6.4.6.17–18](https://studylib.net/doc/27293768/1687-2014-1-)
+[Earlier Tessent and RTL results](#held-capture-data-on-a-derived-scan-clock) · [IEEE 1687-2014, §§6.4.6.17–18](https://studylib.net/doc/27293768/1687-2014-1-)
 
 For a scale check, repeat the two TCK waits and their four readbacks 256
 times after setup. On x86-64 Linux with GCC 16.2.1 `-O2`, the 512 waits
@@ -2081,3 +2157,300 @@ To replay the vendor export, put `iPDLLevel 1` before the exported procedure
 and append `iReset` and `iCall mixed` on separate lines. Supply the same ICL
 and BSDL to the native generator with `--physical_pdl`, or supply the debug
 flat ICL. Both dynamic and static builds preserve the 20 compared bits.
+
+## Configured standard TAP corpus replay
+
+Run the default-model audit independently of the configured TAP check.
+
+```sh
+make model-corpus-check
+make build/icl-pattern-generation build/icl-pattern-generation-static
+for generator in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  python3 tests/src/pattern/test_tap_pdl_replay.py "$generator"
+done
+```
+
+The default audit starts from parser-accepted corpus inputs and elaborates each
+effective module with its default parameters. Its output distinguishes
+canonical round trips, elaboration errors, and serialization boundaries. A
+hierarchical standard AccessLink reaches the serialization boundary if its TAP
+model has not been bound. Read the totals in
+`build/model_source_audit.json` for the revision under test. The recorded full
+audit covers 1,350 files and 1,793 effective modules, with 1,091 canonical
+round trips, 11 unbound standard TAP cases and 691 elaboration failures.
+[Developer audit procedure](../development.md#audit-the-default-model-corpus)
+
+The configured test runs nine maintained BSDL-backed PDL programs, including the
+primary and serial variants of one mixed-I/O fixture. For each program it
+checks a payload read or write and compares generated PDL and canonical flat
+ICL bytes across source, flat, generated, and flat/generated combinations.
+Flat input carries the bound model without another BSDL load. The negative
+controls omit the BSDL, omit the referenced child instance, or use the
+multi-TAP input without explicit reset connectivity. Each control checks the
+specific diagnostic and preservation of existing artifacts.
+[Configured fixture list and assertions](../../../tests/src/pattern/test_tap_pdl_replay.py)
+
+If the default audit reports a missing module, rebuild the documented ordered
+input set before treating it as an elaboration defect. Use the import manifests
+for vendor files. For the modular SLM sets, the configured audit reconstructs
+the ordered gate and RTL design/TAI source groups offline and checks the full
+and TAI topologies separately. Keep the configured result separate from the
+standalone counts. [EDA input manifest](../../../tests/cases/eda_sources.json) · [Configured corpus assertions](../../../tests/tests/src/pattern/test_audit_model_corpus.py)
+
+The §6.4.17 example uses `chip2542` and `ijtag_en` without supplying the BSDL.
+Both tools diagnose the missing entity on the example. Scan replay also needs
+a concrete TDO implementation. Use the BSDL-backed comparison above for
+positive controls and preserve the unmodified example for syntax and binding
+diagnostics. [IEEE AccessLink test](../../../tests/cases/standard/access_link/ieee_examples.icl) · [Standard binding comparison](#compare-standard-accesslink-binding-in-tessent)
+
+### BSDL register and opcode variants
+
+Use the fixture and variants generated by `test_raw_tap_builtin_dr.py`.
+Run it with each generator. For Tessent 2026.2, substitute each complete
+variant for the BSDL argument in the standard AccessLink Tcl procedure and
+use `BuiltinDrTop` as the current design. Run one setup/analysis/export per
+variant. Preserve the BSDL attribute order, including private instruction
+metadata before `REGISTER_ACCESS`. Compare IR capture and cared DR bits
+with the ordered native reference operations and replay accepted vendor PDL
+on both source and flat input.
+
+```sh
+python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generation
+python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generation-static
+```
+
+| Tessent Shell 2026.2 accepted | Tessent Shell 2026.2 stopped at BSDL input |
+| --- | --- |
+| Baseline, per-instruction CAPTURES, unused private instruction, IDCODE capture alternatives, implicit BYPASS, and compatible shared opcode masks. | Repeated instruction descriptions trigger its one-name rule. Comma-separated IR and USERCODE capture alternatives trigger its comma diagnostic. |
+
+The native model shares a custom register's width across later associations
+and preserves only guaranteed bits across capture alternatives. IEEE
+1149.1-2001 (R2008) Annex B.8.13.3(c) permits omission of an already known
+width, while the BNF shows brackets. Compare alternative capture lists,
+compatible and conflicting shared masks, and no-IDCODE reset. A declared
+private instruction without a supplied route and an unassigned binary
+opcode have different models. [BSDL source fixture](../../../tests/cases/ours/pattern_generation/raw_tap_builtin_dr/model.bsdl) · [Variants and negative controls](../../../tests/src/pattern/test_raw_tap_builtin_dr.py) · [IEEE 1149.1](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf)
+
+## Tessent hierarchical TAP and board replay
+
+The hierarchical fixture includes the BSDL source devices, their expanded
+Tessent ICL, several board wirings, and reference PDL. Generate a source
+reference in Tessent Shell 2026.2 with `FIXTURE` pointing to the absolute
+fixture path and `CASE` set to `singleA`, `singleB`, `boardA`,
+`board_shared`, `board_distinct`, or `board_midpoint`. The tracked Tcl
+loads the corresponding sources or expanded devices and writes a new
+`result.pdl`. Set `REPLAY` to the absolute path of native PDL for vendor
+re-export. Use the Tessent source export as input for the native reverse
+comparison. For the midpoint return case use
+`CASE=board_midpoint` and `REPLAY="$FIXTURE/board_midpoint/source.pdl"`.
+That source writes 5 to A and 10 to B.
+Use a fresh output directory for each run.
+[Tcl driver](../../../tests/src/pattern/probe_tessent_hierarchical_tap.tcl) · [Fixtures and command inputs](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap/README.md)
+
+- **Legacy two-chip board.** Tessent can elaborate the devices one at a time
+  with their matching BSDL and then assemble the board from those exports.
+  The original dual-AccessLink input stops at `set_current_design` in the tested
+  release. Loading both BSDL descriptions before selecting either device
+  can leave the first TAP definition unresolved. Use expanded devices for
+  shared- and distinct-TCK controls. Compare the writes and readbacks with
+  native `--physical_pdl` on both source and flat models. Equivalent access
+  opcodes and apply counts can differ in independently planned schedules.
+- **Cascade and intermediate returns.** In the midpoint fixture A.TDO feeds
+  both DOUTA and B.TDI. A scan to B can shift combined IR `0001_0100` and
+  combined DR `0_1010` through A.BOUNDARY and B's instrument. In the
+  three-device fixture, using the middle return leaves the last controller
+  idle. Run a separate compare with IDCODE and BYPASS swapped between devices
+  to check the one-bit boundary of the 33-bit packet. For a grouped-raw
+  negative control, put one four-bit IR scan on IFA and a second on IFB
+  before one apply. Test plain and `-together` forms.
+  [Raw board replay](../../../tests/src/pattern/test_raw_board_tap.py) · [STIL cascade procedure](#serial-tap-cascade-stil-comparison)
+- **Complete inserted controller.** Run the maintained `chip_top` SRI
+  procedure at chip design level. Check the HOSTIJTAG_1 selection, the
+  change from one SIB to a nine-bit DR route, and the three reference frames.
+  Native logical replay and Tessent re-export use the original comparison
+  masks. In strict physical replay, flip one cared TDO bit to confirm
+  failure. [SRI program](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap/fullchip/sri.pdl) · [Full-chip and board regression](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+- **Instrument reset release.** Compare the unreleased `ResetAccessTop`
+  input with the source-preserving local-reset output. The output inserts
+  `core.root=1` and `core.branch.release=1`, with an apply for each. Tessent
+  2026.2 rejects the unreleased input and exports the two released payloads
+  `a.value=10` and `b.value=3`. Keep TAP Test-Logic-Reset separate from the
+  reset lines controlled by the two instrument TDRs.
+  [Native local-reset regression](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+
+### Full-chip raw BYPASS replay
+
+Use the complete `chip_top` ICL from the `chip_top_rtl2.dft_inserted_design`
+source in the [EDA corpus](../../../tests/cases/EDA_CORPUS.md). Stage it as
+`full-chip.icl` and run the following in Tessent Shell 2026.2.
+
+```tcl
+set_context patterns -ijtag
+read_icl full-chip.icl -force
+set_current_design chip_top
+set_design_level chip
+set_system_mode analysis
+open_pattern_set test -no_initial_ireset
+iReset
+iScan -ir tap 4 -si 15 -so 1
+iApply
+iScan tap 1 -si 1 -so 0
+iApply
+close_pattern_set
+write_patterns fullchip-vendor.pdl -pdl -pattern_sets test
+```
+
+To replay the exported procedure locally, prepend `iPDLLevel 1` and append
+`iCall test`. Use `--physical_pdl` on the complete ICL and its debug flat model.
+The two cared captures are IR `0001` and the one-bit BYPASS DR `0`. The first
+update loads the BYPASS instruction `1111`. The vendor Tcl and source and export
+PDL are in the retained `build/tessent-inserted-tap-20261203/fullchip*` artifacts.
+
+### Independent pin replay
+
+Run the timed TAP check with Icarus Verilog and the matching Tessent
+`chip_top_rtl1_tessent_tap_main.v` controller. Its test harness compares
+native source and flat ICL with the RTL and has a deliberately changed
+TDO comparison. The input includes two clocks at 100 ns and 200 ns with a
+25 ns start offset and a local asynchronous reset while the peer clock is
+high. The checked STIL fixture uses a 25 ns vector period. Check ordering
+at both edges, reset convergence, and each TDO strobe after decoding the STIL.
+
+```sh
+make pattern-timed-tap-check TESSENT_TAP_RTL=/path/to/chip_top_rtl1_tessent_tap_main.v
+```
+
+For a grouped update, compare the actual commit times, even if all TDO
+checks pass. Include unequal IR/DR packet lengths and deliberately displace
+one controller by a cycle. In the ordered unequal-rate control, verify that
+each apply pulses only its own root TCK. In the simultaneous control, align
+the updates and include a negative peer capture dependency. For reset,
+use the mixed wired/tied-high TRST model and check the five TMS-high
+clocks, the subsequent idle clock, immediate asynchronous TRST, and the
+falling-edge load of the instruction reset state. A Semi-ATE STIL decoder
+or an independent pin decoder can feed the RTL harness. [Timed TAP harness](../../../tests/src/pattern/test_timed_tap_replay.py) · [STIL fixture](../../../tests/src/pattern/timed_tap_two_rate.stil)
+
+### Capture source and cared comparisons
+
+Copy the `raw_tap_ir` fixture for each control, bind `RawIrProbe`, and open
+a pattern set in Tessent 2026.2 with `RawIrTop` as the design. Follow the
+standard AccessLink Tcl procedure with the matching files. In the PDL,
+the first read captures before the update to `A5` and the second
+reads after it. Repeat with only the changes below. Export PDL, compare the cared
+masks, and replay it strictly with native `--physical_pdl` on source and
+flat ICL. The reset value describes the parallel state. IEEE 1687-2014
+§6.4.8(j) describes the capture source needed to predict the read.
+
+| `core.r` capture source | Requested bytes | Tessent 2026.2 exported comparison | Native modeled bytes |
+| --- | --- | --- | --- |
+| Omitted | 00, A5 | 00, A5 | XX, XX |
+| Omitted | 3C, 5A | 3C, 5A | XX, XX |
+| `CaptureSource r;` | 00, A5 | 00, A5 | 00, A5 |
+| `CaptureSource 8'h3c;` | 3C, 3C | 3C, 3C | 3C, 3C |
+
+Each `XX` denotes an unknown byte. Strict replay fails a cared comparison
+on the omitted-source cases and passes the explicit feedback and constant
+cases. The initial IR capture is independent of that instrument source.
+[ICL, BSDL and PDL inputs](../../../tests/cases/ours/pattern_generation/raw_tap_ir/) · [IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-)
+
+### Consecutive and concurrent TCK rates
+
+Use the expanded two-chip board to compare a common 100 ns timeplate and
+a same-period offset control. The common edges are at 20 ns and 60 ns.
+For the offset control, change CKB to 40 ns and 80 ns. Decode both output
+clocks and confirm the logical PDL still targets the same registers.
+Then export two consecutive pattern sets at 100 ns and 200 ns, carrying
+state with `-no_initial_ireset`. Tessent 2026.2 emits both timeplates.
+
+For a concurrent unequal-rate negative control, request two pulses for one
+clock in a tester period. Tessent reports `W39-1`. Downgrading the
+diagnostic allowed export in the recorded case. Its independent pin replay
+failed five of 16 TDO comparisons, while the equal-period control passed
+all 16. Compare edge counts and final register state whenever the vendor
+accepts an alternate timeplate. Use a separate independent event model for
+concurrent unequal-rate replay. [Independent pin replay](#independent-pin-replay) · [Unequal-period elapsed comparison](#unequal-period-elapsed-wait)
+
+## Pattern lifecycle in STIL
+
+Use `SliceTop` with `AccessProbe` from the normal BSDL fixture. With
+Tessent Shell 2026.2 in `patterns -ijtag` analysis, open a first set and
+apply these operations. Close the first set before opening the second.
+
+```tcl
+iTake core.gate -persistent
+iWrite core.gate 0
+iApply
+```
+
+In the second set, `iWrite core.target 5; iApply` needs gate bit 0. With
+`-no_initial_ireset` the take carries and blocks the write. Run the same
+input in a separate session with `iRelease core.gate` before the write,
+then with default reset on the second set. Both permit the payload. Run the
+native files with `--pattern_set` and the matching reset options. Compare
+the stored gate after cleanup in addition to the payload. In the release
+and reset controls, native restore can close the gate to `00` and the
+vendor PDL can leave it at `01`.
+
+To compare `initial` restoration, first write and apply `core.gate=1`,
+then carry into a second set that writes and applies `core.target=5` and
+executes `iRunLoop -time 250ns`. Close the second set in Tessent with
+`-network_end_state initial`. In native output use the same option on that
+set and a 100 ns STIL timeplate. Both leave the gate open and emit a
+three-cycle wait. The total cycle count can differ when the tools choose
+different valid instructions.
+
+For setup/end ownership, take the gate during the setup procedure and
+attempt the dependent write in the end procedure. Compare an ordinary
+procedure-scoped take, a persistent take, and a persistent take with
+release during the end call. A port-only RTL stand-in checks ownership and
+procedure expansion only. For TAP instruction ownership, hold BYPASS
+across the set boundary and check that the conflicting IR mask excludes
+both access opcodes. With the SliceTop access codes `0011` and `0100`, a
+one on bit 2 permits `0100`, and a one on bit 3 blocks both.
+[SliceTop fixture](../../../tests/cases/ours/pattern_generation/resources/slices.icl) · [Native lifecycle, STIL and rollback tests](../../../tests/src/pattern/test_pattern_sets.py)
+
+### Repeated closed TAP routes
+
+Generate 32 and 128 named sets on the same SliceTop model. In each set,
+write `core.target=5`, apply, and wait 250 ns, with an initial reset on
+open and initial-route restoration on close. Compare source and flat
+model outputs and keep an open-route control that carries state. Count
+loops and verify the restored instruction. Use an intervening different
+payload and a reservation to check invalidation. The pinned regression
+checks individual payloads, expected STIL loops and artifact retention.
+[Runnable workload and timing command](../development.md#compare-with-tessent-or-an-independent-model) · [Native regression](../../../tests/src/pattern/test_pattern_sets.py)
+
+The recorded GCC 16.2.1 `-O2` x86-64 Linux run used an 890-byte ICL and
+49-byte PDL. The 128-set closed-route dynamic runs took 4.80–5.03 s
+with up to 117,940 KiB RSS. The equivalent pre-reuse run took 110.90 s
+and 115,568 KiB. The PDL and STIL matched byte for byte. The open-route
+control was 2.12 s before reuse and 2.27 s after reuse. These measurements
+apply to that fixture. Tessent 2026.2 completed four matching closed-route
+sets, choosing `0100` where native chose the equivalent `0011`. The
+vendor PDL passed all eight cared IR comparisons in strict native replay.
+
+### Held capture data on a derived scan clock
+
+Run `test_derived_clock_samples_a_held_scan_register`,
+`test_registered_clock_rejects_changing_capture_or_held_update` and
+`test_cascaded_registered_clocks_preserve_capture_until_falling_edge` in
+`test_modeled_scan_readback.py` with each generator. Check the sampled value
+before update as well as the value committed at the trailing edge. An
+independent Icarus edge model for the held-source case agrees on
+`0011`, `0110`, `1100`, and `10x0`. Tessent 2026.2 rejects the direct
+connection from a register bit to child TCK. Its diagnostic allows a parent
+TCK port, an instance ToTCKPort or a constant. A derived-clock native
+extension needs separate verification from IEEE behavioral forwarding.
+[Model regression](../../../tests/src/pattern/test_modeled_scan_readback.py) · [Runnable Icarus control with root reset](#derived-tck-with-a-root-reset) · [IEEE 1687-2014 §§6.4.6.17–18](https://studylib.net/doc/27293768/1687-2014-1-)
+
+### Child-block file loading
+
+Create one ICL file declaring `Module Retained {}`, then the line
+`//tessent_pragma child_block_beginning`, then `Module Child {}`. In
+isolated Tessent Shell 2026.2 sessions compare ordinary `read_icl` with
+`read_icl -skip_child_blocks`. Check that the first run loads both
+`Retained` and `Child` and the second loads `Retained` only. Repeat the
+second run with invalid syntax in the skipped block. In native CLI runs,
+apply `--skip_child_block` or `--skip_child_blocks` to the selected ICL
+entry and test ordered overrides.
+[File-loading regression](../../../tests/src/pattern/test_icl_pattern_generation_main.py)

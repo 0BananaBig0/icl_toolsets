@@ -348,7 +348,7 @@ before TAP transactions.
 
 Contiguous vector-port functions can share a base name while preserving their
 individual types, attributes and enums. Whole/sliced references and child bindings
-replay through associated flat models. See [typed port functions and bounds](docs/src/pattern/pattern-generation.md#task142-typed-vector-port-functions).
+replay through associated flat models. See [typed port functions and bounds](docs/src/pattern/pattern-generation.md#typed-vector-port-functions).
 
 Flat TAP output includes instruction-register writes, capture comparisons and
 their `iApply` boundaries. Explicit `tap.INSTRUCTION` reads/writes can be replayed
@@ -472,10 +472,10 @@ See [mixed alias bits](docs/src/pattern/pattern-generation.md#mixed-ordinary-and
 See [mixed caller groups](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
 See
 [write-callback observations](docs/src/pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks).
-See the [callback example and limits](docs/src/pattern/pattern-generation.md#task153-explicit-dataregister-callback-execution).
+See the [callback example and limits](docs/src/pattern/pattern-generation.md#explicit-dataregister-callback-execution).
 For callback-heavy models with unused storage, the measured1,024-target
 primary-scheduling case improves from26.21s to2.61s with matching output;
-see the [workload and limits](docs/src/pattern/pattern-generation.md#task154-primary-solver-state-in-callback-heavy-models).
+see the [workload and limits](docs/src/pattern/pattern-generation.md#primary-solver-state-in-callback-heavy-models).
 
 Scalar `OneHotScanGroup` returns also work on standalone and single-TAP scan
 networks, including nested groups and inverted returns. Scheduling requires one
@@ -516,7 +516,7 @@ Reads after a TCK wait reflect the replayed idle clock edges for modeled standal
 networks with an explicit root client, including fixed named chains, and for
 reset, bound TAPs.
 Other clock-driven histories and broader raw topologies remain open.
-See the [runnable readback examples](docs/src/pattern/pattern-generation.md#task152-raw-interface-and-chain-readback).
+See the [runnable readback examples](docs/src/pattern/pattern-generation.md#raw-interface-and-chain-readback).
 
 Declared-width opaque children can be scanned through qualified scalar routes
 with modeled parent registers. A held selector can pass through a modeled
@@ -545,7 +545,7 @@ declared edges have a unique modeled result. Replay the elapsed PDL with
 the same active timing options.
 Counted standalone TCK waits can advance independently gated registers on
 opposite phases of the same root clock. See the
-[clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state-2026-11-18).
+[clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state).
 
 | Option | Behavior |
 |---|---|
@@ -599,8 +599,8 @@ single-TAP networks and primary-output reads. The shared scheduler preserves
 pending observations and reservations, verifies concrete state transitions, and
 retains required scan-controller updates. Forwarded, inverted and computed data-port
 writes use the same scheduler, including mux/logic/one-hot sources and supported
-`AccessTogether` groups; see [data-port writes](docs/src/pattern/pattern-generation.md#computed-data-port-writes-2026-10-29). Two mixed-I/O cases have forward
-Tessent fixed-point certificates; see [support and limits](docs/src/pattern/pattern-generation.md#mixed-parallel-and-serial-frames-2026-10-29).
+`AccessTogether` groups; see [data-port writes](docs/src/pattern/pattern-generation.md#computed-data-port-writes). Two mixed-I/O cases have forward
+Tessent fixed-point certificates; see [support and limits](docs/src/pattern/pattern-generation.md#mixed-parallel-and-serial-frames).
 
 Independent register accesses and direct primary-input writes, including slices,
 aliases and X masks, inside an
@@ -614,22 +614,23 @@ The offline suite contains 81 directional certificates across 55 cases
 (40 forward and 41 reverse), plus seven legacy certificates.
 [Run the comparisons](docs/tests/tessent-goldens.md#commands).
 
-This is an experimental retargeter. Common-phase multiple TAPs, qualified
-relative system-clock waits and bounded feedback reset handling are supported.
-Independent TAP phases/shared serial storage, general gated or serial-derived
-events, overlapping scan-return lanes, broader resource assignment/lifecycle,
-stateful absolute time, and comprehensive vendor round-trip qualification
-remain unfinished. See the [current completion tracker](docs/src/pattern/remaining-work.md).
+The experimental retargeter supports qualified multi-TAP, system-clock waits,
+feedback reset handling and shared serial routes. The
+[model coverage matrix](docs/src/pattern/pattern-model-coverage.md) describes
+the supported combinations. [Open requirements](docs/src/pattern/remaining-work.md)
+cover additional overlapping routes, gated events, resource lifecycles,
+stateful elapsed waits and vendor qualification.
+
 Single-TAP shadow registers with phase-qualified capture, shift and
 update controls now use event scheduling and full concrete replay, including
 bypassed storage. Four slice-reservation probes have fresh Tessent 2026.2
-certificates in both directions. See [shadow-register support and bounds](docs/src/pattern/pattern-generation.md#hidden-serial-storage-events-2026-10-29).
+certificates in both directions. See [shadow-register support and bounds](docs/src/pattern/pattern-generation.md#hidden-serial-storage-events).
 Earlier Tessent 2026.2 runs qualify the three reservation probes and
 the SIB-close/reopen probe in both directions, and the transitive-reset probe
 in the forward direction. The latter feeds our flat output to Tessent; Tessent
 does not automatically release the local resets in the original source PDL.
 These certified cases run offline in ordinary regression; see
-[evidence and remaining limits](docs/tests/tessent-goldens.md#tap-and-reset-qualification-2026-10-28).
+[evidence and remaining limits](docs/tests/tessent-goldens.md#tap-and-reset-qualification).
 Unsupported cases report errors. Search limits are reported as limits, not proof
 that a target is unreachable. Generated PDL describes register operations, not
 ATE pin-vector files. Input files are protected from output-path aliasing.
@@ -643,16 +644,16 @@ independent of PDL execution and pattern generation.
 
 Fixed disjoint modeled root parallel raw chains now retain actual per-chain
 readback under one common capture/shift/update group. See the
-[parallel raw example and limits](docs/src/pattern/pattern-generation.md#task155-modeled-parallel-raw-scans).
+[parallel raw example and limits](docs/src/pattern/pattern-generation.md#modeled-parallel-raw-scans).
 
 Use make model-corpus-check to audit per-file default models against an explicit
 canonical/unsupported registry, with current source and tool evidence. See the
-[model audit commands and limits](docs/src/pattern/pattern-generation.md#task156-default-model-and-source-round-trip-audit).
+[model audit commands and limits](docs/src/pattern/pattern-generation.md#current-verification).
 
 ## Documentation and license
 
 The [documentation index](docs/README.md) links user guides, architecture,
-requirements, compatibility decisions, and verification records. The
+requirements, compatibility decisions, and verification procedures. The
 [developer guide](docs/src/development.md) covers tests and the optional local
 `.worktrees/` layout; no worktree directory is required to use the tools.
 
@@ -668,4 +669,3 @@ and [remaining inventory](docs/src/pattern/remaining-work.md) for current bounda
 
 Callback-containing iCall procedures can execute within iMerge using complete
 serial fallback. See [the complete model and replay example](docs/src/pattern/pattern-generation.md#callbacks-within-merge-calls).
-Task164 passes full qualification; broader inventory remains open.

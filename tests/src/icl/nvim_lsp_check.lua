@@ -4,11 +4,10 @@
 -- converts our diagnostics into its own diagnostic API, and applies our
 -- TextEdits to a real buffer.
 --
---   LSPBIN=build/icl-lsp nvim --headless -u NONE -c "luafile tests/nvim_lsp_check.lua"
+-- Run with make nvimcheck.
 
-local binary = os.getenv('LSPBIN') or 'build/icl-lsp'
-local dir = '/tmp/icl-nvim-lsp'
-vim.fn.mkdir(dir, 'p')
+local binary = assert(vim.env.LSPBIN)
+local dir = assert(arg[1])
 
 local failures = 0
 
@@ -25,25 +24,18 @@ local function make_buf(name, lines)
   local bufnr = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(bufnr, dir .. '/' .. name)
   vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, lines)
-  vim.api.nvim_buf_set_option(bufnr, 'filetype', 'icl')
+  vim.bo[bufnr].filetype = 'icl'
   return bufnr
-end
-
-local client_id, err = vim.lsp.start_client({
-  name = 'icl-lsp',
-  cmd = {binary},
-  root_dir = dir,
-})
-
-if not client_id then
-  print('could not start client: ' .. tostring(err))
-  os.exit(1)
 end
 
 print('=== A. diagnostics on an invalid file ===')
 
 local bad = make_buf('bad.icl', {'Module m {', '  ScanInPort SI', '}'})
-vim.lsp.buf_attach_client(bad, client_id)
+local client_id = assert(vim.lsp.start({
+  name = 'icl-lsp',
+  cmd = {binary},
+  root_dir = dir,
+}, {bufnr = bad}), 'could not start icl-lsp')
 vim.wait(8000, function() return #vim.diagnostic.get(bad) > 0 end, 100)
 
 local diags = vim.diagnostic.get(bad)
@@ -61,12 +53,9 @@ end
 
 print('=== B. no diagnostics on a valid file ===')
 
-local good = make_buf('good.icl', {'Module m {', '  ScanInPort SI;', '}'})
-vim.lsp.buf_attach_client(good, client_id)
--- Give the server a moment; then assert what it reported is empty.
-vim.wait(1500, function() return false end, 100)
-check('valid file -> no diagnostics',
-      #vim.diagnostic.get(good) == 0, vim.inspect(vim.diagnostic.get(good)))
+vim.api.nvim_buf_set_lines(bad, 0, -1, false, {'Module m {', '  ScanInPort SI;', '}'})
+local cleared = vim.wait(8000, function() return #vim.diagnostic.get(bad) == 0 end, 100)
+check('corrected buffer clears diagnostics', cleared, vim.inspect(vim.diagnostic.get(bad)))
 
 print('=== C. formatting applied to a real buffer ===')
 
@@ -79,10 +68,10 @@ local function format_with_shiftwidth(name, width)
   vim.bo[bufnr].shiftwidth = width
   vim.bo[bufnr].tabstop = width
   vim.bo[bufnr].expandtab = true
-  vim.lsp.buf_attach_client(bufnr, client_id)
+  assert(vim.lsp.buf_attach_client(bufnr, client_id))
   vim.wait(1500, function() return false end, 100)
   vim.api.nvim_set_current_buf(bufnr)
-  vim.lsp.buf.formatting_sync(nil, 8000)
+  vim.lsp.buf.format({id = client_id, timeout_ms = 8000})
   return vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
 end
 
@@ -106,20 +95,17 @@ print('=== D. a syntactically invalid buffer is left alone ===')
 
 local broken = make_buf('broken.icl', {'Module m {', '  @ bad', '}'})
 local before = vim.api.nvim_buf_get_lines(broken, 0, -1, false)
-vim.lsp.buf_attach_client(broken, client_id)
-vim.wait(1500, function() return false end, 100)
+assert(vim.lsp.buf_attach_client(broken, client_id))
+assert(vim.wait(8000, function() return #vim.diagnostic.get(broken) > 0 end, 100),
+       'invalid formatting buffer did not receive a diagnostic')
 vim.api.nvim_set_current_buf(broken)
-vim.lsp.buf.formatting_sync(nil, 8000)
+vim.lsp.buf.format({id = client_id, timeout_ms = 8000})
 local after = vim.api.nvim_buf_get_lines(broken, 0, -1, false)
 check('invalid buffer unchanged by formatting',
       table.concat(before, '\n') == table.concat(after, '\n'),
       vim.inspect(after))
 
-print('')
-if failures == 0 then
-  print('nvim LSP check: all passed')
-else
-  print('nvim LSP check: ' .. failures .. ' failure(s)')
+if failures > 0 then
+  error('nvim LSP check: ' .. failures .. ' failure(s)')
 end
-
-vim.cmd('qa!')
+print('nvim LSP check: all passed')

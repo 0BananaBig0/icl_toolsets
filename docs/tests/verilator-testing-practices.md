@@ -40,16 +40,15 @@ Verilator-inspired change.
 Source/expected pairs change together. The reusable runner owns execution and
 comparison; its self-tests live in `tests/tests/test_golden_test.py`. Language
 fixtures retain separate roots, and both formatter/LSP pairs still share their
-existing per-language document and formatting code. No production code changed.
+existing per-language document and formatting code.
 
-## New coverage
+## Golden and protocol checks
 
 The [PDL golden fixtures](../../tests/cases/ours/pdl/golden/README.md) cover recursive
 iProc/if/foreach bodies; namespace/proc/try handlers; multiline braced data;
 quoted text and substitutions; constant/dynamic argument expansion; and comments
 adjacent to commands. Expected bytes were written and reviewed as formatting
-contracts, not recorded from the current executable. The unchanged formatter
-passed them. All six also enter `pdl_blocks.json` for diagnostics, idempotence
+contracts. The cases also enter `pdl_blocks.json` for diagnostics, idempotence
 and CLI/LSP parity; the editor corpus runner discovers them automatically.
 
 Runner self-tests check exact-byte failures despite stable token content,
@@ -71,33 +70,7 @@ python3 tests/golden_test.py --language pdl --timeout 30
 goldens and runner self-tests. Existing ICL commands remain compatible; the
 default language/binary is ICL. Regressions remain offline and never evaluate PDL.
 
-## Validation record
-
-Before implementation, the new runner tests reported eight failures against the
-old runner. After implementation, all 11 self-tests, 13 existing ICL goldens,
-six new PDL goldens and six new live LSP block cases passed.
-
-| Check | Result |
-|---|---|
-| `make check-dynamic BISON=/usr/bin/bison -j4` | Passed, exit 0, including 207 PDL block cases and 438 PDL syntax-property cases. |
-| Grammar/scanner reachability within full regression | 334/334 ICL grammar productions and 119/119 scanner rules reached across 2,325 files. This is rule reachability, not proof of complete language support. |
-| Vim and Neovim corpus checks within full regression | Each checked 38,488 ICL files (449,354 lines) and 728 PDL files (76,607 lines), with no errors. All six editor tests passed, including standalone and vim-plug loading. |
-| Static executable checks | All 13 ICL and six PDL goldens, four shared LSP protocol tests, and six new PDL block cases passed. |
-| `make formatcheck namingcheck BISON=/usr/bin/bison` | Passed. |
-| Independent change review | No actionable findings; reviewer independently reran the 11 runner tests and both golden suites successfully. |
-| `make coverage BISON=/usr/bin/bison -j4` | All functional checks passed, including the newly integrated runner/golden tests. The strict gate failed (exit 2): 4,141/4,248 lines (97.5%) and 7,002/11,401 branches (61.4%), below the unchanged 100%/90% thresholds. |
-| `git diff --check` and `python3 tests/tree_clean_test.py` | Passed; no generated files among the 2,805 tracked files. New files are maintained tests, expectations and documentation. |
-
-Full regression used the existing local Honza reference checkout through
-`ICL_REF_DIR=/tmp/icl-reference-honza-20261021` and the existing reference virtual
-environment at `build/combined-audit/reference-venv/bin` on `PATH`. Logs remain
-under ignored `build/verilator-review/`.
-
-The coverage failure was checked against the pre-change
-[runtime review baseline](src/runtime-corpus-review.md): both covered/total counts
-are identical. It is an existing coverage gap, not a newly failing functional
-case. No production source, coverage exclusions or thresholds changed. These
-new tests strengthen formatting contracts and test-runner failure handling;
-they do not establish full ICL/PDL syntax support or close the strict coverage
-requirement. Static verification was focused; the complete functional suite
-ran against the dynamic binaries.
+Run the shared LSP protocol tests with the two dynamic or static server
+paths to check formatting response ranges and diagnostics. See the
+[verification guide](src/icl/icl-verification.md#coverage) for the separate
+handwritten coverage gate.

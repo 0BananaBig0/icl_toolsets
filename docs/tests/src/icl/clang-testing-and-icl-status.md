@@ -1,4 +1,4 @@
-# Clang testing methods and current ICL evidence — 2026-10-22
+# Clang testing practices for ICL
 
 ## What Clang actually establishes
 
@@ -45,7 +45,7 @@ to share one parser and AST between its formatter and LSP as required.
 | Independent implementation comparison | Real Honza ANTLR parser, with token exhaustion and lexer errors checked | The reference is not a normative oracle |
 | Fuzzing and coverage | Deterministic mutation fuzzing, 334/334 reductions and 119/119 scanner rules | Current mutation fuzzing is not libFuzzer-style coverage guided; rule reachability is not branch coverage |
 
-## New systematic context check
+## Identifier context check
 
 `make keywordcheck` takes 58 maintained templates in
 `tests/cases/ours/keyword_contexts/` and substitutes 92 independently maintained
@@ -79,83 +79,7 @@ the parser was not weakened. The corpus audit also caught an identical module
 in two new templates; the module-name template was reduced to an empty module,
 preserving its purpose without adding a duplicate exemption.
 
-## Fresh results
-
-Base production behavior: commit `2ded0ce`. No executable behavior change was
-needed during this follow-up; one obsolete parser comment falsely claiming
-unsupported blocks were accepted was corrected.
-
-- `make check-dynamic formatcheck namingcheck BISON=/usr/bin/bison -j4` passed:
-  **1,943 classified inputs**, all also exercised through live LSP edits;
-  **5,568 identifier/context cases**, zero failures; **27,364 metamorphic
-  variants across 45 blocks**, zero unexpected results.
-- Grammar/scanner traces reached **334/334 productions and 119/119 rules**.
-  The deduplication policy passed with zero duplicate-file groups and no new
-  unreviewed module repetition. Five matrix-oracle tests pass.
-- The actual reference adapter passed **6/6 tests**, using
-  `antlr4-python3-runtime==4.7.2` installed only into ignored `build/reference/python`
-  and Honza revision `333f8bc7a54964138ac14a34fde9e942c496436d`.
-- The corpus differential run covered **2,211 files**: **1,811 agreements**,
-  **264 local-only accepts**, **136 reference-only accepts**. All 136
-  reference-only cases are classified local negatives. The added diagnostic
-  Enum-width mismatch explains the increase from the earlier 135; IEEE §6.5.3(a)
-  requires consistent enum widths, which the reference grammar alone does not
-  enforce. No reference-only case was a maintained positive rejected locally.
-- Of 264 local-only accepts, 259 are maintained positives. The remaining five
-  are existing semantic-LSP fixtures: keyword identifiers in
-  `completion_keywords.icl`, `hierarchy.icl` and `review.icl` (IEEE 6.3.3), the
-  standard AccessLink body in `interface.icl` (IEEE 6.4.17), and documented legacy
-  PortGroup compatibility in `port_groups.icl`. These are expected differences,
-  not evidence of 264 implementation defects.
-
-The reviewed matrix took **3.09 s wall time / 28,200 KiB peak RSS**
-on Linux 6.18.33.2 WSL2 x86_64, with existing `-O2` binaries and generated directory,
-measured using `/usr/bin/time`. These are test-runner resource measurements,
-not product performance improvements.
-
-Reference commands (the comparison deliberately exits1 when differences exist):
-
-```sh
-PYTHONPATH=build/reference/python \
-ICL_REF_DIR=/tmp/icl-reference-honza-20261021 \
-python3 tests/tests/test_antlr_diff.py
-
-PYTHONPATH=build/reference/python \
-ICL_REF_DIR=/tmp/icl-reference-honza-20261021 \
-python3 tests/antlr_diff.py --binary build/icl-format
-
-make keywordcheck BISON=/usr/bin/bison
-```
-
-Independent review found and verified a false-green path in the first version
-of the matrix: comparing whitespace-stripped LSP output ignored malformed
-whitespace and replacement ranges. The final runner checks exact output and
-full-document ranges against cached CLI formatting expectations. The reviewer
-intercepted 92 positive responses, collapsed their whitespace and changed their
-ranges to insertions: the old runner passed; the final runner detects all 92 and
-returns failure. No remaining review findings were reported.
-
-The final full regression ran with `PYTHONPATH=build/reference/python` and
-`ICL_REF_DIR` pointing at the pinned checkout, so its six ANTLR adapter tests
-actually ran. An archive produced by `make dist` also built and passed
-`make keywordcheck BISON=false FLEX=false -j4`: all 5 oracle tests and all 5,568
-matrix cases passed without invoking generators or linking static runtimes.
-No executable behavior changed, so the existing installed programs and editor
-settings were not changed in this testing-only follow-up. Static builds and a
-new GUI/editor session were not rerun.
-
-## Honest support statement
-
-These checks found **no newly reproduced IEEE syntax defect**. All maintained
-positive and negative expectations pass, and the new systematic context campaign
-passes. That supports the reviewed/tested IEEE 1687-2014 ICL syntax scope; it does
-**not** certify every recursive input or all normative semantics.
-
-Known limits remain: no full parameter/width elaboration or connectivity DRC,
-first-error reporting rather than multi-error recovery, opaque Generic AccessLink
-payloads, and documented vendor/legacy extensions accepted alongside IEEE syntax.
-The handwritten line/branch-coverage acceptance gate remains open as described in
-[verification and limits](icl-verification.md). Coverage-guided fuzzing,
-mutation-testing the implementation, and differential testing against a running
-vendor tool were not added or claimed in this follow-up. Future failures need
-small source-backed regressions before fixes, just as compiler projects do.
+The runner compares complete byte-for-byte formatter output. On the LSP side it
+also checks the full-document replacement range. The
+[ICL verification guide](icl-verification.md) covers reproduction and the
+independent Honza ANTLR comparison.

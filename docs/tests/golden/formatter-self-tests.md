@@ -69,22 +69,3 @@ syntax acceptance/rejection, token/literal preservation, standards-based cases,
 and reference comparisons. Likewise, formatting checks do not establish LSP
 definition/reference/completion correctness; those have separate protocol and
 semantic tests. Collected PDL is parsed and formatted, never evaluated.
-
-## Validation of this change
-
-The new runner tests first failed on the previous runner. All 19 runner tests
-now pass, including unstable second output, crashes/timeouts, wrong-but-stable
-formatting, LSP diagnostic/response/range mismatches, and update failure paths.
-All 13 ICL / 6 PDL golden cases pass through both dynamic and static CLI/LSP
-pairs. Independent review found no actionable issues.
-
-Full `make check-dynamic BISON=/usr/bin/bison -j4` passed, including 334/334
-grammar productions, 119/119 scanner rules, and both Vim and Neovim checking
-38,488 ICL / 728 PDL files. The run used the existing local Honza reference
-checkout and reference virtual environment. Diff/artifact checks passed and
-no expected output files were modified.
-
-Coverage's functional suites passed. Its unchanged strict gate remains below
-100% lines / 90% branches: 4,308/4,418 lines (97.5%) and 7,382/11,965 branches
-(61.7%), identical to the preceding review. Logs remain ignored at
-`build/self-test-regression.log` and `build/self-test-coverage.log`.
