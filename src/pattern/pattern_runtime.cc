@@ -845,7 +845,7 @@ class Runtime::Impl {
       matched = &choice;
     }
     if (!matched) return nullptr;
-    // A covering code accepts every setting of the unresolved selector bits.
+    // Check for a covering code before subtracting the full set of codes.
     const bool covered =
         selector.find('x') == std::string::npos ||
         std::any_of(matched->codes.begin(), matched->codes.end(),
@@ -856,7 +856,9 @@ class Runtime::Impl {
                             return pattern == 'x' || pattern == actual;
                           });
                     });
-    if (covered) entry->second = &matched->source;
+    if (covered || MuxRowCoversSelector(*matched, std::move(selector))) {
+      entry->second = &matched->source;
+    }
     return entry->second;
   }
   std::vector<Operation> CallbackOrdinaryAccesses(const Operation& operation,

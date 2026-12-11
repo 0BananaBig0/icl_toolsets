@@ -2679,22 +2679,25 @@ std::vector<ScanInterfaceBinding> EffectiveScanInterfaces(
   return result;
 }
 
-std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
-  const size_t width = node.inputs.at("SelectedBy").size();
+namespace {
+
+std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
+    std::string selector, const MuxChoice* choices, size_t choice_count) {
+  const size_t width = selector.size();
   size_t remaining = 4 * 1024 * 1024;
   const auto spend = [&]() {
-    if (width > remaining) {
-      throw std::runtime_error("mux coverage resource limit exceeded");
-    }
+    if (width > remaining) return false;
     remaining -= width;
+    return true;
   };
-  spend();
-  std::vector<std::string> uncovered{std::string(width, 'x')};
-  for (const auto& choice : node.choices) {
-    for (const auto& code : choice.codes) {
+  if (!spend()) return std::nullopt;
+  std::vector<std::string> uncovered;
+  uncovered.push_back(std::move(selector));
+  for (size_t row = 0; row < choice_count; ++row) {
+    for (const auto& code : choices[row].codes) {
       std::vector<std::string> next;
       for (auto& cube : uncovered) {
-        spend();
+        if (!spend()) return std::nullopt;
         bool overlaps = true;
         for (size_t bit = 0; bit < width; ++bit) {
           if (cube[bit] != 'x' && code.data.at(bit) != 'x' &&
@@ -2707,10 +2710,10 @@ std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
           next.push_back(std::move(cube));
           continue;
         }
-        spend();
+        if (!spend()) return std::nullopt;
         for (size_t bit = 0; bit < width; ++bit) {
           if (cube[bit] == 'x' && code.data[bit] != 'x') {
-            spend();
+            if (!spend()) return std::nullopt;
             next.push_back(cube);
             next.back()[bit] = code.data[bit] == '0' ? '1' : '0';
             cube[bit] = code.data[bit];
@@ -2722,6 +2725,24 @@ std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
     }
   }
   return uncovered;
+}
+
+}  // namespace
+
+std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
+  auto uncovered = BoundedUncoveredMuxCodes(
+      std::string(node.inputs.at("SelectedBy").size(), 'x'),
+      node.choices.data(), node.choices.size());
+  if (!uncovered) {
+    throw std::runtime_error("mux coverage resource limit exceeded");
+  }
+  return std::move(*uncovered);
+}
+
+bool MuxRowCoversSelector(const MuxChoice& choice, std::string selector) {
+  const auto uncovered =
+      BoundedUncoveredMuxCodes(std::move(selector), &choice, 1);
+  return uncovered && uncovered->empty();
 }
 
 bool IsInputPort(const std::string& kind) {

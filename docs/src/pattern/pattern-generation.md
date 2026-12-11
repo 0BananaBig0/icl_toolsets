@@ -10075,9 +10075,8 @@ identifies one row, so the generator invokes `store` once with
 constant row needs no callback. The generator accepts binary literals
 and selectors wired to them through child `DataInPort` connections and
 aliases, including bit slices and inversion. Exactly one row must be
-compatible with the selector. For an unresolved selector bit, one code
-in that row must cover every possible setting of that bit and any other
-unresolved selector bits.
+compatible with the selector. The codes in that row must cover every
+setting of the unresolved selector bits.
 
 To move this mux into a child, add the following module.
 
@@ -10135,9 +10134,24 @@ DataMux selected[3:0] SelectedBy 1'b1,choose {
 Run `iWrite dest 9; iApply`. The fixed high bit excludes row `0x`.
 Row `1x` covers both settings of `choose`, so the generator invokes
 `store` once with `0b1001`. The setting of `choose` can change during
-the callback and the route still holds. Automatic discovery requires a
-single compatible row and a single covering code within that row.
+the callback and the route still holds.
 [Partially decoded selector comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison)
+
+Several codes on the same row can supply that coverage. Replace the
+`choose` and `selected` declarations above with the following.
+
+```icl
+DataInPort choose[1:0];
+DataMux selected[3:0] SelectedBy 1'b1,choose {
+  3'b0xx: 4'b0000;
+  3'b10x | 3'b1x0 | 3'b111: value;
+}
+```
+
+The three codes together cover all four settings of `choose`. The same
+`iWrite dest 9; iApply` invokes `store` once. Automatic inference requires
+coverage by the selected row and excludes any competing compatible row.
+[Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row)
 
 ## Callbacks within merge calls
 

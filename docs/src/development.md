@@ -134,11 +134,13 @@ member-name lookup is involved. Numeric-only commands continue using `PdlNumber`
 
 `Runtime::WriteCallbackSource` builds automatic callback prerequisites from
 resolved bit references. A `DataMux` contributes a route when exactly one
-row is compatible and one of its codes covers all unresolved selector
-bits. Selector resolution follows aliases and sourced child `DataInPort`
-bits. It caches each wire bit before caller inversion and uses the callback
-dependency budget. The runtime treats unresolved bits as independently
-variable, scans the row codes and caches the result per mux. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
+row is compatible and its codes cover every setting of the unresolved
+selector bits. Selector resolution follows aliases and sourced child
+`DataInPort` bits, caching each wire bit before caller inversion. The
+runtime treats unresolved bits as independently variable and caches the
+result per mux. For coverage across several codes, the bounded check
+subtracts the row's codes from the possible selector region.
+A hole or exhausted proof budget leaves the request to ordinary scheduling. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
 
 `NetworkState::Assume` handles supported `iState` snapshots. The scheduler checks
 every alias target through shared validation before committing any changes;
@@ -439,7 +441,9 @@ logs should identify the Tessent release and the command context and mode.
   during the callback. For a decode with a hole or a competing compatible
   row, use a callback that raises an error if invoked. Check that the
   previous outputs survive.
-  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison)
+  Check a row whose overlapping codes together cover the selector and
+  a control that removes one of those codes.
+  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row)
 - **Shared tester TDI.** Use the same raw program on the separate-input
   and shared-input boards and compare cared bits by selected interface.
   Check the pulse clocks and timeplates and then repeat on flat ICL.
