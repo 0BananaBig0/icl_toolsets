@@ -2,7 +2,7 @@
 
 Every file under `tests/cases/` sits in a directory naming where it came from. `pass/` files must format cleanly, idempotently and without losing a character; `fail/` files must be rejected with exit code 2. Both are run through stdin *and* through a real file.
 
-## Additional public corpus — 2026-10-24
+## Public corpus
 
 - [warptap wrapper chain](pass/warptap/README.md): one byte-identical ICL golden
   fixture, five new module definitions, Apache-2.0. The smaller block-only
@@ -12,14 +12,14 @@ Every file under `tests/cases/` sits in a directory naming where it came from. `
   Both enter CLI/LSP procedure checks and the editor corpus, with MIT notice
   retained. The upstream ICL examples already exist here and were not copied.
 
-## Verilator-inspired formatting contracts — 2026-10-24
+## Verilator-inspired formatting contracts
 
 [ours/pdl/golden](ours/pdl/golden/README.md) contains six handwritten PDL
 source/expected pairs. Only the testing approach is inspired by Verilator;
 the fixtures are original ICL Toolsets tests, not upstream Verilog examples.
 They enter exact-byte CLI tests, PDL block/LSP checks and editor corpus discovery.
 
-## PDL fixtures — 2026-10-23
+## PDL fixtures
 
 The [PDL block manifest](pdl_blocks.json) additionally classifies maintained
 `block_review/` inputs under `standard/pdl`, `ours/pdl`, `tessent/pdl` and
@@ -42,16 +42,16 @@ PDL test. Imported complete vendor streams retain their own
   LSP scenarios, including values from clauses 7.7–7.8; tests create their own
   temporary workspace ICL/PDL inputs and do not execute PDL.
 
-## Constructed syntax edge fixtures — 2026-10-22
+## Constructed syntax edge fixtures
 
 [`ours/syntax_edges/`](ours/syntax_edges/README.md) adds 72 handwritten cases
 across 15 blocks: 33 accepted and 39 rejected inputs. The conformance manifest
 records their IEEE clauses and expected outcomes. Numeric boundaries, lexical
 separators and recursive combinations supplement the existing keyword/rule
-coverage. A separate `ours/diagnostics/parameter_width_overflow.icl` is an explicit
-expected failure for the documented parameter-width elaboration limitation.
+coverage. `ours/diagnostics/parameter_width_overflow.icl` checks rejection of a
+literal whose resolved local parameter width would truncate a set bit.
 
-## EDA project snapshots — 2026-10-22 and 2026-10-26
+## EDA project snapshots
 
 `pass/tessent/eda/` contains 202 standalone module fixtures and
 `pass/syn_slm/eda/` contains 39. Another 47 imported definitions share the four
@@ -416,7 +416,7 @@ reproduce byte for byte).
 The pinned Honza reference ships `pdl.g4` alongside `icl.g4`. The ICL corpus
 checks language boundaries with `fail/upstream/pdl_hash_comment.icl` and
 `pass/upstream/pdl_shared_lexer.icl`. The local comparison uses the two grammars
-separately. [Comparison procedure](../../docs/tests/combined-language-audit.md) ·
+separately. [Comparison procedure](../../docs/tests/src/icl/icl-verification.md) ·
 [PDL test sources](pdl_eda/README.md)
 
 ## published — papers, application notes, tutorials
@@ -426,7 +426,7 @@ separately. [Comparison procedure](../../docs/tests/combined-language-audit.md) 
   own header says it follows the Origen-SDK/ijtag examples. It is the only
   file that names a `client` ScanInterface and uses `SelectPort` for TMS.
 
-## Task 7 provenance corrections
+## Unsupported declarations and legacy forms
 
 Original synthetic positives containing invalid Alias parameters, Attribute signal
 expressions, unsized concatenations, module-level broadcast directives, nested
@@ -441,7 +441,7 @@ ScanMux and LaunchEdge compatibility), not attributed to Tessent or IEEE2014.
 The real merged user files remain byte-identical. New source-specific fixtures and
 precise decisions are indexed by cases/conformance.json.
 
-## Task 8 lexical and upstream audit
+## Upstream and lexical fixtures
 
 See `docs/tests/src/icl/honza-icl-comparison.md` for the pinned revision, all268 production/fragment
 mappings, keyword inventory, original input hashes and all30 distinct numeric API

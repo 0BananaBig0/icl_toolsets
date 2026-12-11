@@ -711,8 +711,11 @@ uninstall:
 # found). Skipped when nvim is absent.
 nvimcheck: $(LSP_BIN)
 	@if command -v nvim >/dev/null 2>&1; then \
-	  LSPBIN=$(CURDIR)/$(LSP_BIN) nvim --headless -u NONE \
-	    -c "luafile tests/nvim_lsp_check.lua"; \
+	  scratch=$$(mktemp -d) || exit 1; \
+	  trap 'rm -rf -- "$$scratch"' EXIT; \
+	  XDG_STATE_HOME="$$scratch" NVIM_LOG_FILE="$$scratch/nvim.log" \
+	  LSPBIN="$(abspath $(LSP_BIN))" \
+	    nvim --headless -u NONE -i NONE -l tests/src/icl/nvim_lsp_check.lua "$$scratch"; \
 	else \
 	  echo "nvim not installed; skipping the live client check"; \
 	fi
@@ -928,7 +931,7 @@ dist: dynamic
 	# unit_tests.cc is part of `make check` (the `unitcheck` target builds it),
 	# so a tarball without it cannot run its own test suite. The copy list was
 	# once only .py/.vim/.sh/.lua, and `make dist` still reported success.
-	cp tests/*.py tests/*.cc tests/*.vim tests/*.sh tests/*.lua $(DIST_DIR)/tests/
+	cp tests/*.py tests/*.cc tests/*.vim tests/*.sh $(DIST_DIR)/tests/
 	cp Makefile README.md LICENSE .clang-format .clang-tidy $(DIST_DIR)/
 	cp -r docs $(DIST_DIR)/
 	cp -r vim-icl-pdl-modern $(DIST_DIR)/

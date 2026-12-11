@@ -1,12 +1,11 @@
-# ICL conformance and language-service review
+# ICL conformance and language services
 
-Baseline: `44fc3db`. Reference: IEEE 1687-2014, normative Clause 6.
-External comparison: Honza255/icl_parser `333f8bc7a54964138ac14a34fde9e942c496436d`.
-ICL and PDL remain separate languages; this project has no PDL parser.
-
-The latest [block-coverage audit](../../tests/block-coverage-audit.md) revalidates this review
-against the current classified corpus and records per-block trace evidence.
-Historical counts below describe their respective implementation stages.
+The grammar and checks follow normative IEEE 1687-2014 Clause 6. The
+[Honza comparison](../../tests/src/icl/honza-icl-comparison.md) maps the pinned
+ANTLR grammar to the local grammar. Tessent-specific forms are identified by
+their vendor references. See [block verification](../../tests/block-coverage-audit.md)
+for case selection and [ICL verification](../../tests/src/icl/icl-verification.md)
+for reference comparison, coverage and performance commands.
 
 ## Enum — syntax and local checks verified
 
@@ -29,21 +28,10 @@ Evidence: §6.5.3, printed 137–138 / PDF 151–152; dependencies §§6.3.7–8
   width comparison. This is a syntax tool, not a complete numerical elaborator.
 - `tests/cases/conformance.json` records provenance and acceptance independently
   of the directory name. The runner checks acceptance, content and idempotence.
-- Original baseline failed 24/39 initial cases, then 5 additional comment/name
-  cases and 2 fixed-width cases reproduced further defects. Corrected binary:
-  **48/48 conformance cases pass**.
 - Moved the fabricated nested-enum positive to the rejection corpus (§6.5.3);
   replaced the signed Verilog literal in the old positive block review. No merged
   Tessent fixture was modified. Tessent's Enum example contains overflowing
   constants; the derived test explicitly records corrections to those values.
-
-## Review status
-
-All planned syntax blocks, the lexer, shared AST/LSP services, upstream
-comparison and installation have been reviewed and tested as recorded below.
-The follow-up closes additional decision-path and navigation gaps; exact coverage
-limits remain in [icl-verification.md](../../tests/src/icl/icl-verification.md). This is evidence of
-the tested language behavior, not a claim of full hardware elaboration.
 
 ## DataOutPort — syntax and local cardinality verified
 
@@ -59,21 +47,16 @@ Dependencies reuse the same numeric and comment productions as Enum. String
 scanning now supports literal/escaped newlines (§6.3.9), and nested block
 comments are rejected (§6.3.7).
 
-Initial result: 27/44 failures; then 3/3 lexical edge failures. Corrected result:
-47/47 DataOutPort, 95/95 cumulative cases, 494 regression assertions and 730
-legacy block cases pass. Corrected two derived positive fixtures and one inline
-case claiming Enable lists were legal; the negative cases preserve that defect.
-Cross-object signal widths/types and instance elaboration are not validated here.
-
 ## DataInPort and ScanInPort
 
-DataInPort (§6.4.6.6, printed 86–87) was checked separately: 8/16 initial failures, then 19/19 corrected cases including IEEE/Tessent examples. Only Attribute, RefEnum and DefaultLoadValue are admitted; RefEnum is a singleton. ScanInPort (§6.4.6.1, printed 82) then reproduced 16/22 failures and passed 22/22 after restricting its body to Attribute. Cumulative 136 cases, 494 regression assertions and 730 legacy block cases passed. Parameter reference W in an old range test was corrected to $W with a rejection fixture for the original error.
-
+DataInPort (§6.4.6.6) accepts Attribute, RefEnum and DefaultLoadValue.
+RefEnum is a singleton. ScanInPort (§6.4.6.1) accepts Attribute in its body.
+The classified corpus checks the detailed IEEE and Tessent forms.
 
 ## Remaining port blocks — syntax and local properties
 
 Reviewed each port independently against IEEE 1687-2014 §6.4.6.1–26,
-printed 82–110 (PDF 96–124), with failing fixtures before each correction.
+printed 82–110 (PDF 96–124), using positive and negative test cases.
 Every port uses the same header, range, comment, attribute and signal grammar.
 The shared driver enforces the permitted properties and stated singleton rules.
 Empty bodies are rejected for ToSelectPort, ToResetPort, ToClockPort and
@@ -118,40 +101,6 @@ retargeting or full semantic DRC is claimed by these checks.
 
 Per-block classified fixtures (each positive also checks content and idempotence):
 
-| Block | Cases |
-| --- | ---: |
-| enum | 48 |
-| data_out_port | 47 |
-| data_in_port | 19 |
-| scan_in_port | 22 |
-| scan_out_port | 29 |
-| shift_en_port | 22 |
-| capture_en_port | 22 |
-| update_en_port | 22 |
-| to_shift_en_port | 23 |
-| to_capture_en_port | 25 |
-| to_update_en_port | 24 |
-| select_port | 22 |
-| to_select_port | 24 |
-| reset_port | 29 |
-| to_reset_port | 29 |
-| tms_port | 22 |
-| to_tms_port | 23 |
-| tck_port | 22 |
-| to_tck_port | 23 |
-| clock_port | 27 |
-| to_clock_port | 70 |
-| trst_port | 22 |
-| to_trst_port | 24 |
-| to_ir_select_port | 22 |
-| address_port | 22 |
-| write_en_port | 22 |
-| read_en_port | 22 |
-| port_inventory | 6 |
-
-Verification: `make check-dynamic BISON=/usr/bin/bison` exited 0: 734 classified conformance cases, 494 regression assertions, 730 block-review cases, 12 golden cases, 71 CLI checks and 62 existing LSP checks, plus unit/whitespace/fuzz/separation checks. Current trace reader reports 261/261 grammar source lines and 112/112 lexer rules over 981 files; distinct production-ID and handwritten branch accounting remain task 10.
-
-
 ## ScanRegister and DataRegister
 
 IEEE §6.4.8 (printed 113–116/PDF 127–130) and §6.4.9 (printed
@@ -193,9 +142,6 @@ instance is supplied. Former synthetic positives with missing callback names,
 mixed access types, Selectable/Addressable blocks, unsupported members, nested
 indices or string ResetValue are now corrected or classified as negatives.
 
-Register-stage verification: `make check-dynamic BISON=/usr/bin/bison` exited 0 with 886 classified cases (59 ScanRegister, 93 DataRegister/dependencies), 494 regression assertions, 730 legacy block cases and all remaining dynamic recipes passing. Trace reader: 291/291 grammar source lines, 112/112 lexer rules over 1133 files; production-ID and handwritten branch accounting still pending. Removed obsolete generic namespace/iProc-marker value alternatives and unproven bare Reg/Field declarations after reproducing their illegal acceptance. All keyword-name checks now use actual Attribute syntax, including Instance and AccessLink, with no exclusion list.
-
-
 ## LogicSignal and multiplexers
 
 Reviewed IEEE §6.4.10–13, printed 122–127/PDF 136–141, and Tessent Shell
@@ -214,15 +160,14 @@ no ternary syntax is invented. Prose and BNF precedence differ; the formatter
 preserves token order and explicit parentheses without evaluation or regrouping.
 Widths and enum binding still require semantic elaboration.
 
-Each mux block was verified before moving to the next. All share a numeric
+The muxes share a numeric
 selection-list grammar (`|` between concatenations) and signal concatenation
 syntax. At least one actual selection is required. Attributes are explicitly a
 Tessent extension; their order and the selection priority order are preserved.
 The old arbitrary assignments, bare-source and empty-table alternatives were
 removed. The documented pre-standard ScanMux form with a scalar identifier
 selector remains; omitted SelectedBy is rejected for DataMux and ClockMux.
-The LiU paper could not be downloaded again (DNS failed even with escalation);
-this compatibility decision relies on the earlier verified Listings 3 and 8.
+The pre-standard compatibility form is from LiU P1687 Listings 3 and 8.
 
 Completed standard examples and normalized Tessent chip2 examples are classified
 by source. The two genuine merged files retain their original checksums.
@@ -230,14 +175,6 @@ The constructed `tessent_style.icl` was incorrectly pinned as a vendor positive:
 its original bytes and checksum now remain in the rejection corpus because it
 contains `LogicSignal { Source TCK; }`. A corrected derived positive is classified
 under ours. Old invented bare ClockMux inputs likewise have negative counterparts.
-
-Focused results: LogicSignal 85 cases, ScanMux 48, DataMux 47 and ClockMux 47;
-1113 cumulative classified fixtures. The initial mux suites reproduced 27/48,
-28/47 and 28/47 failures respectively before correction. Final full-suite results
-are recorded below after the dynamic verification.
-
-Task 4 full verification: `make check-dynamic BISON=/usr/bin/bison` exited 0; 1113 classified cases, 500 regression assertions, 730 block-review cases, 12 golden, 71 CLI, 62 existing LSP checks and remaining dynamic recipes pass. Removed the leftover generic bitwise-operator branch after three new Parameter negatives reproduced illegal acceptance. Current trace accounting is still source-line-based, pending task 10.
-
 
 ## OneHot groups and ScanInterface/Chain
 
@@ -249,9 +186,7 @@ OneHotScanGroup accepts a nonempty Port list. OneHotDataGroup accepts Port,
 Instance and DataRegister items, sharing the same signal syntax without admitting
 AccessLink or unrelated nested blocks. Register placement checks remain shared.
 The Tessent OneHotDataGroup example documents concatenated DataRegister
-AddressValue, extending the IEEE number-only form; this newly found evidence
-supersedes the earlier restriction. Both its completed multi-level example and
-an isolated concatenation fixture now pass.
+AddressValue, extending the IEEE number-only form; the verifier exercises this extension in multi-level and isolated examples.
 
 ScanInterface and Chain have distinct, nonempty bodies. Their Port statement
 requires a local scalar/vector name, without hierarchical paths, inversion or
@@ -271,15 +206,6 @@ files use lowercase `port`, without a documented extension authorizing it; their
 bytes remain in fail/p2654, with corrected derived positives under ours.
 The PDL-separation test now exercises ICL iApplyEndState in its actual Alias
 context rather than an illegal ScanInterface property, which has a negative test.
-
-Focused cases: OneHotScanGroup 33, OneHotDataGroup 42, ScanInterface/Chain 68.
-Initial failing cases were 22/33, 24/42 and 39/62, followed by the unsupported-keyword
-reproduction. Full dynamic verification results follow below.
-
-The coverage pass also exposed obsolete generic-body Instance/DataRegister alternatives. New negative Alias nesting cases reproduced their illegal acceptance before removal; keyword-as-identifier fixtures cover the surviving names.
-
-Task 5 full verification: `make check-dynamic BISON=/usr/bin/bison` exited 0 with 1256 classified cases, 508 regression assertions, 730 block cases, 12 golden,71 CLI and62 existing LSP checks, plus unit/whitespace/fuzz/separation checks. Current source-line grammar trace is not the final honest action/branch coverage report.
-
 
 ## Instance and AccessLink
 
@@ -331,13 +257,7 @@ old upstream free-text rejection fixture is now a positive. The generic type
 such as BSDL_Entity/ScanPath are preserved there, but are rejected when incorrectly
 attached to the standard `STD_1149_1_2001`/`2013` types.
 
-Initial failures: Instance32/63, AccessLink41/65. Final focused totals include
-63 Instance and73 AccessLink cases, plus the exact-output and scanner-recovery
-checks. Final full dynamic results follow below.
-
-Task 6 full verification: `make check-dynamic BISON=/usr/bin/bison` exited 0 with 1392 classified cases,530 regression assertions,730 block-review cases,13 golden,74 CLI and62 existing LSP checks, plus unit/whitespace/fuzz/separation checks. Current trace:368/368 grammar source lines and123/123 lexer rules over1657 files. Removed obsolete generic assignment/unnamed-block paths after negative Alias dependency tests; retained comments, legal numeric concatenation and all keyword identifiers in persisted fixtures.
-
-## Task 7 — Alias, Parameter, Attribute and module structure
+## Alias, Parameter, Attribute and module structure
 
 Sources: IEEE1687-2014 §§6.5.2,6.5.4–5 (printed136–140/PDF150–154),
 §§6.4.2–5 (printed73–78/PDF87–92), and lexical dependencies6.3.4–8.
@@ -393,161 +313,31 @@ metadata skips only its token's trivia, while formatting keeps the original spel
 and comments. Zero widths, nested comments and two independent sizes still fail.
 The normative no-whitespace rule between quote and base remains enforced.
 
-Task7 verification: make check-dynamic BISON=/usr/bin/bison exited0:1602 classified
-cases,568 regression assertions,714 remaining valid block-review cases (invalid
-legacy cases retained as classified negatives),13 golden,74 CLI,62 existing LSP;
-unit,whitespace,fuzz,separation checks green. Current trace:332/332 grammar source
-lines and118/118 lexer rules over1866 files. This is not yet production-ID or
-handwritten action/branch coverage (Task10). A follow-up PortGroup test reproduced
-and fixed comma loss when a comment preceded the comma; token order is preserved.
+## Lexical rules and compatibility
 
-## Task8: cross-cutting lexical rules and upstream comparison
+IEEE 1687-2014 §§6.3.5–10 governs whitespace, literal forms and identifiers.
+The scanner rejects truncation of nonzero bits in explicitly sized literals
+and validates bounded local parameter defaults before formatting. See
+[literal parameter-width validation](parameter-width-validation.md) for
+forward aliases and elaboration limits. Strings preserve IEEE-permitted
+escapes. Hierarchical dots require adjacent identifiers. Paths deeper than
+one instance are permitted in Alias under §6.3.10.5.
 
-IEEE1687-2014 §§6.3.5–10 (printed61–68/PDF75–82) reviewed against scanner and
-shared literal metadata. Corrected fixed-width nonzero-bit truncation, whitespace
-alphabet, literal-base trivia, embedded NUL handling and invalid-byte diagnostics.
-Strings preserve arbitrary escapes per normative prose; BNF's narrower examples
-are not treated as a prohibition. Hierarchical dots require adjacent identifiers;
-paths deeper than one instance are restricted to Alias (§6.3.10.5). Exact scanner
-line/column accounting is now centralized, a prerequisite for this check and LSP.
-All original user merged files still pass unchanged.
+## Shared semantic documents and LSP
 
-Honza comparison is in `honza-icl-comparison.md`;268 named grammar entries and75
-multi-character keywords are mapped, all8 original files retained and all30
-numeric API inputs transcribed. The ANTLR adapter counts lexer errors and EOF;
-its6 real-reference tests pass. Differential2007 inputs:1625 agree,253 local-only,
-129 reference-only; all reference-only cases are expected local negatives with
-recorded normative grounds. This is differential evidence, not hardware DRC.
+`ParsedDocument` owns the driver, AST and scanner tokens with exact byte spans.
+Formatting uses `FormatParsedDocument` in both frontends. Semantic lookup uses
+module scopes, namespace directives and instance targets. Unresolved or
+ambiguous targets produce no speculative links. Enum lookups follow RefEnum,
+including CaptureSource's precedence over same-named signals with fallback to
+signal resolution. Indexed, concatenated and hierarchical operands retain
+their signal interpretation. PortGroup member references include commented
+names.
 
-Full `make check-dynamic BISON=/usr/bin/bison` passed:1743 classified cases,
-570 regression assertions,714 block cases,13 golden,74 CLI,62 LSP; unit,
-whitespace, fuzz and language separation checks passed. The system-Python reference
-adapter suite skipped5 dependency tests; the separate venv run executed all6.
-Trace reports333/333 grammar source lines and118/118 scanner rules over2007 files;
-production-ID/action/branch accounting remains task10. Numeric parameter-width
-elaboration and known-target concatenation width inference remain semantic limits.
-
-## Task9: shared semantic documents and LSP
-
-`ParsedDocument` owns one `IclDriver`, AST and scanner tokens with exact byte
-spans. `FormatDocument` and the cached LSP path share `FormatParsedDocument`.
-The semantic model walks accepted AST node boundaries and scanner leaves; there
-is no regex parser or PDL token set. Module/instance/port/register/parameter/
-alias/enum symbols and references use module scopes, namespace directives and
-instance targets. Enum lookups follow RefEnum, including equal member spellings
-in separate enums. Unresolved or ambiguous targets do not produce guessed jumps.
-
-Module header reduction now retains completed body statements before an incomplete
-edit. A failed parse still produces no formatter output. UTF-16 conversion occurs
-only at the LSP JSON boundary. Workspace `.icl` files are discovered once, open
-text takes precedence, and registered file watchers refresh unopened files.
-Rename is unadvertised; implementation means an ICL Module body, not inferred HDL.
-
-Verified `make check-dynamic BISON=/usr/bin/bison`:1743 classified,570 regression,
-714 block,13 golden,74 CLI,62 existing LSP and26 new semantic protocol tests,
-unit/whitespace/fuzz/separation checks all pass. Pre-task10 trace reader reports
-334/334 source lines and119/119 scanner rules over2012 inputs.
-
-Live Vim9.2 + installed coc.nvim0.0.82 completed diagnostics, formatting,
-unchanged-invalid-input, definition, hover, symbols and completion checks against
-the worktree binary. Command: `COC_ROOT=/tmp/icl-coc-20261022
-COC_PLUGIN=/home/banana/.vim/plugged/coc.nvim COC_VIM=/usr/bin/vim
-bash tests/run_coc_check.sh`. Test config/data/inputs stayed under the isolated
-COC_ROOT. The runner uses Python's PTY support because util-linux `script` is not
-installed; Vim runs with `-u NONE -i NONE`. User editor settings were not edited.
-
-
-## Task 10 — final verification, performance and installation
-
-Coverage readers now count zero/starred lines, never-executed branches, inline
-headers and distinct same-line productions. Full dynamic regression passes;
-strict coverage remains below its unchanged thresholds. Independent review's four
-LSP findings were reproduced and fixed in shared semantics, then independently
-rechecked. Long integer expressions no longer copy right-hand tails quadratically.
-JSON/framing malformed-input and recovery tests pass. The dynamic pair is installed
-under `/home/banana/.local/bin`; installed formatter1744/1744 and LSP37/37 checks
-pass. Static runtime libraries are absent. Real Vim9.2/coc0.0.82 integration passes.
-
-[Final verification report](../../tests/src/icl/icl-verification.md) records exact coverage, compiler
-mapping artifacts, test commands, reference comparison, performance costs and
-remaining language/toolchain limits. [Editor configurations](../../vim-icl-pdl-modern/doc/coc-lsp.json)
-and [optional CLI adapter](../../vim-icl-pdl-modern/doc/coc-cli.json) are printed by installation.
-
-## Follow-up: decision paths and semantic references
-
-Reused the completed normative block inventory and reviewed remaining conditions
-in order: Enum, DataOutPort, DataRegister, LogicSignal, lexical rules. Thirteen
-constructed inputs now cover invalid logical numeric inversion, double WriteEnSource
-inversion, a newline before a hierarchy dot, both sides of unknown propagation,
-numeric/signal concatenation, noninteger arithmetic RHS, and displaced BOMs.
-Each classified block passed before moving on. No parser behavior change was needed.
-
-GCC 16.2.1 masking MC/DC (`-fcondition-coverage`, `gcov -g`) improved the measured
-parser conditions from 93/106 to 105/106 and scanner conditions from 23/26 to
-25/26. The remaining parser mapping is the aggregate construction on line 662,
-which has no handwritten condition. The scanner miss is the null-buffer branch
-of `icl_scan_end`; normal callers always pair scanning and cleanup. Retained both
-in the denominator. Ruling: use native gcov reports, not a custom condition reader;
-compiler-inserted conditions prevent treating this as a pure source-decision gate.
-Raw line/branch coverage and its existing thresholds remain unchanged.
-
-Two navigation regressions were reproduced before shared semantic-layer fixes:
-PortGroup member references disappeared when comments changed the AST layout;
-CaptureSource selected a same-named signal instead of the RefEnum member required
-by IEEE 1687-2014 §6.4.8(t). Tests cover commented/inline PortGroup names, keyword
-identifiers, enum precedence, signal fallback, absent RefEnum, indexed,
-concatenated and hierarchical signal operands, plus reference counts. The latter
-forms must not be reinterpreted as enum symbols. The focused LSP suite passes39/39.
-ICL and PDL definitions remain separate; no additional parser or grammar was added.
-
-Final follow-up verification: `make check-dynamic BISON=/usr/bin/bison` passed,
-1757 classified cases and39 semantic LSP tests; all334 Bison productions and119
-Flex rules reached over2033 input files. Independent review found no functional
-issues and corrected the new standard citations. `make coverage` retained its
-nonzero threshold result (98.3% lines,59.1% raw branches). Real Vim/coc checks
-passed using the prepared isolated configuration. Reinstallation and installed
-1757-case/39-test checks passed; executable bytes match the tested build.
-
-## Renewed audit at3999c65
-
-Revalidated the classified corpus in the established order, stopping on any
-failure before proceeding: Enum49, DataOutPort48, each remaining port, registers,
-LogicSignal/muxes, groups/interfaces, Instance64, AccessLink73, Alias46,
-Parameter44, Attribute51, Module27, compatibility43, and lexical138. All1757
-classified cases passed. Reused the completed normative/Tessent evidence and the
-268-production upstream matching inventory; no new syntax gap was found.
-
-Real protocol tests reproduced keyword-context defects in shared completion:
-a signal named Of was mistaken for an Instance type introducer, and a namespace
-named Of was treated as the global namespace. The fix checks the Instance header
-context and preserves explicit namespace selection, including incomplete edits.
-Independent review caught the additional `Source Instance, Of` case; persisted
-concat and Boolean-operand regressions failed before the strengthened guard.
-This uses a bounded lookback over existing parser tokens, not a second parser.
-
-LTO exposed an inconsistent scanner interface: `icl_scan_bytes` was declared void
-by the driver but defined to return a buffer pointer. `-flto -Werror=odr` failed
-before correction; the definition now matches its sole caller. The repaired LTO
-pair builds and passes570 formatter regression assertions. Removed an unused
-comment-layout scan and redundant null-buffer guard; Flex's generated deletion
-routine explicitly handles null. The actual allocation/deletion pairing stays
-unchanged. Existing scanner error/recovery and layout tests cover these paths.
-
-The native condition probe now measures parser105/106 and scanner24/24. The only
-remaining mapped parser outcome is on aggregate construction, with no handwritten
-condition there. This is retained in reporting. Raw coverage remains a separate,
-unchanged strict gate. Updated stale README claims about multiline strings,
-inter-token comments, arbitrary block properties and real Tessent fixtures.
-
-Rechecked the real Honza adapter (6/6) and refreshed its corpus comparison;
-all135 reference-only inputs have maintained source-based adjudications, including
-six newly recorded negatives from the previous coverage pass. No classified
-positive is among them. Both programs still share ParsedDocument, AST definitions,
-format-tree construction and rendering; ICL and PDL tokens remain separate.
-
-Final renewed verification:42/42 semantic LSP tests and full dynamic checks pass;
-all334 Bison productions and119 Flex rules are exercised over2035 inputs.
-Strict raw coverage remains nonzero:2247/2286 lines(98.3%),3829/6452 branches(59.3%).
-Installed formatter1757/1757 and LSP42/42 checks passed, with matching binary bytes.
-Both coc configurations were printed by the installation target. No user editor
-settings or third-party license notices were changed.
+The LSP retains completed statements before an incomplete edit and converts
+byte offsets to UTF-16 at the protocol boundary. Workspace files are indexed
+with open text taking precedence. Completion interprets keyword names in
+context, including an Instance type or a namespace named Of and a signal named
+Of in a Source concatenation. Implementation navigation returns ICL Module
+bodies. The [developer guide](../development.md) describes architecture and
+editor setup.

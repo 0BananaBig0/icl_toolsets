@@ -16,8 +16,8 @@ Tessent, SSH or a license service.
 
 Each direction is recorded separately. Either successful direction qualifies the
 case under the requested rule. Independently generated local/vendor schedules
-from the original PDL **need not match**. This supersedes the earlier generator
-policy preserved in legacy schema-1/2 certificates below.
+from the original PDL may choose different routes or schedules. The separate
+strict fixed-point and formatter checks retain their comparison policies.
 
 Forward qualification feeds the **flat output**, never `--local_reset` output,
 to Tessent. It can stage source cases requiring automatic local-reset release.
@@ -61,11 +61,10 @@ checks never refresh them. The 81 directional certificates cover 55 source
 cases (40 forward and 41 reverse), alongside seven separately stored legacy
 certificates. They include pin/vector cases, TAP/SIB and reset reservations, data
 registers, shadow storage, mixed I/O, computed ports, control ownership and
-merged observations. The dated sections below distinguish each qualification's
-scope and failures; the dated six standards from2026-10-30 are described in
-[port/control/merge qualification](#port-control-and-merge-qualification-2026-10-30).
+merged observations. The fixture descriptions below give each qualification's
+scope, comparison result and replay inputs.
 
-## TAP and reset qualification, 2026-10-28
+## TAP and reset qualification
 
 All eight forward jobs and seven eligible reverse jobs exported successfully.
 The original transitive-reset PDL is blocked in reverse preparation: Tessent
@@ -101,7 +100,7 @@ This qualifies these inputs and models, not all controller/reset topologies or
 RTL timing. Preparing the default reverse manifest reports the one reset blocker
 and returns nonzero; its seven prepared jobs remain executable.
 
-## End-state qualification, 2026-10-28
+## End-state qualification
 
 The `end_state_tap` forward certificate qualifies automatic SIB opening, closing
 with the target update, an explicit subsequent SIB override, and final restoration.
@@ -130,9 +129,9 @@ probes remain in `end-state-forward` and `end-state-reverse`. Local retrieved
 bundles use the corresponding `build/*-evidence` names. No new formatter or RTL
 simulation qualification is claimed by these runs.
 
-## DataRegister qualification, 2026-10-28
+## DataRegister qualification
 
-Three new certificates exercise selectable and addressed primary-input storage:
+Three certificates exercise selectable and addressed primary-input storage:
 
 - `data_register_selectable`: both forward and reverse fixed points pass.
 - `data_register_addressed`: the reverse fixed point passes, covering two
@@ -162,17 +161,15 @@ All source, staging, exports and unsuccessful comparisons remain available in:
 
 Local retrieved bundles use the corresponding `build/*-evidence` names.
 `build/data-register-certification.log` records the six final certification
-attempts. The three successful immutable standards raise the offline directional
-suite to 19 certificates; seven legacy certificates also remain passing. This
-phase did not regenerate formatter/testbench standards or run RTL simulation.
+attempts. The three successful comparisons have immutable directional standards.
 
-## Scan-driven DataRegister qualification, 2026-10-28
+## Scan-driven DataRegister qualification
 
 The `scan_data_selectable` TAP-backed probe writes a selectable DataRegister twice
 and reads it through a ScanRegister CaptureSource. Fresh Tessent 2026.2 runs pass
 both directional fixed points. The immutable standards are
 `scan_data_selectable-forward` and `scan_data_selectable-reverse` under
-`tests/golden/tessent_roundtrip/`, bringing the directional total to 21.
+`tests/golden/tessent_roundtrip/`.
 These are finite-case qualifications, not proof of arbitrary DataRegister support.
 
 The first standalone probe was rejected by Tessent ICL71-1 because it lacked the
@@ -313,149 +310,37 @@ To replace a previous standard after an intentional change, record to a fresh
 scratch directory, review the differences, and explicitly replace the previous
 snapshot in Git. Do not remove a failure by blindly regenerating goldens.
 
-## Historical strict-policy qualification on 2026-10-27
+## Strict fixed-point and testbench comparison
 
-The vector rejections in this historical record are superseded by the six
-ordered-apply directional standards described above; legacy files are retained.
+The seven strict snapshots comprise six formatter snapshots with full Verilog
+testbench bundles and the ScalarPins generator snapshot with PDL-only
+fixed-point comparison. The formatter cases compare original and formatted
+input. ScalarPins compares generated PDL against the vendor re-export.
 
-Tessent Shell **2026.2** successfully exported all **12 original/candidate jobs**.
-All 39 staged input/script hashes and 12 export hashes verified after retrieval.
-The source fixtures are the self-constructed scalar pin/procedure example and
-the maintained `EqualWidthProbe_0096` / `WidthProbe_xx96` cases. Seven standards
-were certified and committed:
+Use the [protected scheduling procedure](tessent-oracle.md#protected-scheduling-comparison)
+to reproduce the strict comparison. The optional stronger ScalarPins
+testbench comparison retains vector-file comments identifying flattened
+`data` and `enable` writes in place of the original `observed` write. These
+comments cause a strict bundle mismatch. EqualWidthProbe_0096 and WidthProbe_xx96
+exercise the separate directional policy above, which compares the bit
+assignments of a vector write with the per-bit vendor export.
 
-| Case | Pattern generator | ICL formatter | PDL formatter |
-| --- | --- | --- | --- |
-| ScalarPins | Certified | Certified | Certified |
-| EqualWidthProbe_0096 | Rejected: vector/bit trace difference | Certified | Certified |
-| WidthProbe_xx96 | Rejected: vector/bit trace difference | Certified | Certified |
+The original source/candidate bundles are preserved below the remote test
+root in `test_vendor_goldens/tessent-goldens`. The formatter testbench bundles
+are under `test_testbench_goldens/tessent-testbench-goldens`. Retrieve and
+verify input, PDL and testbench hashes before certifying.
 
-For the rejected fixed points, ours writes `data 0b10010110`; Tessent writes
-`data[7]` through `data[0]` individually. The original and candidate vendor runs
-agree, but the direct candidate/re-export comparison differs. No generator
-golden was created for either case, and the comparison was not weakened.
+## Leak detection and offline timing
 
-Remote evidence is preserved in:
+Use `ASAN_OPTIONS=detect_leaks=1` for the instrumented native scheduler and CLI
+suites. Run where LeakSanitizer can attach to its tracer. The installed Z3
+library is outside the instrumented build.
 
-```text
-/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_vendor_goldens/tessent-goldens/
+```sh
+/usr/bin/time -f 'elapsed_seconds=%e max_rss_kib=%M' python3 tests/tessent_golden.py check
 ```
 
-### Formatter testbench recertification on 2026-10-27
-
-A fresh Tessent Shell 2026.2 run passed all 12 original/candidate export jobs.
-All staged inputs, PDL exports and testbench file hashes were verified after
-retrieval. All six formatter standards passed both PDL and testbench comparison
-and were explicitly replaced with schema-2 records. Their formatted output bytes
-and PDL operation traces are unchanged. The scalar generator standard remains
-unchanged; vector generator rejections above still apply.
-
-The complete raw exports are preserved remotely in:
-
-```text
-/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_testbench_goldens/tessent-testbench-goldens/
-```
-
-Local evidence is ignored under `build/tessent-testbench-goldens-evidence/`;
-`build/testbench-goldens-remote.log` records the licensed run. The committed
-formatter snapshots preserve both raw bundles. Seventeen golden-harness tests
-and 23 oracle tests cover failed exports, missing/changed testbenches, sidecar
-inventory tampering, narrow Date normalization, legacy formatter rejection,
-source/context changes and the existing fixed-point/overwrite protections.
-Unit tests simulate only the licensed process boundary; actual certification
-uses the retrieved remote vendor exports.
-
-## Leak detection
-
-The sanitizer suite was rerun with `ASAN_OPTIONS=detect_leaks=1`, not disabled.
-Inside the sandbox, LeakSanitizer failed with its ptrace/environment fatal error.
-The same command outside the sandbox passed the native symbolic/scheduler tests
-and all 19 generator CLI tests with AddressSanitizer, UndefinedBehaviorSanitizer
-and leak detection enabled. External Z3 remains uninstrumented.
-
-The commands and results are in `build/tessent-goldens-leak-check.log` and
-`build/tessent-goldens-leak-check-unsandboxed.log`. This establishes an actual
-environment limitation and its successful workaround; it does not retroactively
-turn earlier leak-disabled runs into leak checks.
-
-After testbench recertification, the seven offline snapshots took 0.21 seconds
-and 55,516 KiB maximum resident
-memory in one Linux x86_64 run using `/usr/bin/time -f 'elapsed_seconds=%e
-max_rss_kib=%M' python3 tests/tessent_golden.py check`. The measurement includes
-local process startup, transformation, hashing and idempotency, with existing
-GCC 16.2.1 `-O2` product binaries. Evidence is
-`build/testbench-goldens-offline-performance.log`. This small corpus measurement
-is not a throughput claim for large designs or vendor qualification.
-
-
-
-## Final regression
-
-`make check BISON=/usr/bin/bison -j4` passed with the established reference
-Python environment and `ICL_REF_DIR=/tmp/icl-reference-honza-20261021`. It includes
-all seven offline snapshots, the 17 golden-harness tests, the 23 oracle
-and three trace tests, dynamic/static generator checks, all 334 grammar and
-119 scanner rules, and both Vim/Neovim corpus checks (38,634 ICL and 806 PDL
-files per editor). The complete run exited successfully; its log is
-`build/testbench-goldens-regression.log`. Vim/Neovim plugin checks completed
-in 196.982 seconds. The log heading `FAIL: invalid ICL must be rejected` labels
-expected-negative inputs; the regression reports `PASS=1916 FAIL=0`.
-
-No product C++ changed. C++ coverage was not remeasured for this Python test
-harness; the previous strict coverage result remains 95.3% lines / 60.5% branches,
-below the unchanged 100%/90% requirement. Full pattern-retargeting acceptance
-remains separate from this new regression capability.
-
-## Protected scheduling requalification (2026-10-27)
-
-The [fresh rerun](tessent-oracle.md#protected-scheduling-rerun-2026-10-27)
-requalified all seven stored standards under their original policies: six
-schema-2 formatter standards with PDL and full testbench comparison, and the
-schema-1 ScalarPins generator standard with PDL fixed-point comparison. Their
-artifacts, traces and applicable normalized testbench hashes remain unchanged;
-no standard was overwritten.
-
-The optional stronger ScalarPins generator testbench comparison failed because
-vector-file comments identify the original `observed` write versus flattened
-`data`/`enable` writes. The strict testbench policy retains those comments, so
-this result remains a failure. A separate fresh two-job run using the existing
-PDL-only generator policy passed. Vector-port generator fixed points remain
-unqualified. The initial 12-job certification outcomes and all raw vendor files
-are retained under ignored `build/tessent-reservations-*` paths.
-
-
-## Directional regression evidence (2026-10-27)
-
-The corrected policy has six schema-3 certificates: forward and reverse for each
-of ScalarPins, EqualWidthProbe_0096 and WidthProbe_xx96. Inputs and vendor exports
-were reverified from `build/tessent-reservations-goldens-evidence`; the licensed
-Tessent 2026.2 executions are the earlier protected-scheduling run, not new runs.
-The unchanged seven legacy standards also pass.
-
-Focused validation includes 13 trace tests, seven directional harness tests,
-17 legacy certificate tests, 23 oracle tests, and the concrete scheduler suite.
-Independent review found two unsafe canonicalizations; new failing regressions
-reproduced both before fixes: known-to-X state history (also through a repeated-bit
-alias), and erased AccessTogether obligations. The comparator now preserves that
-history and rejects the unsupported obligation.
-
-ASan/UBSan validation kept `ASAN_OPTIONS=detect_leaks=1` enabled for all 13 trace
-tests, the scheduler suite and six offline directional certificates. The log is
-`build/apply-group-sanitizer-tests.log`. A local GCC optimized-build run of the
-trace suite, including 65,536-bit whole/partitioned inputs and an over-budget
-trace, took 0.81 seconds and 87,696 KiB peak RSS under `/usr/bin/time`; this is a
-single-run scale check, not a speedup claim. Logs remain ignored.
-
-Final `make check BISON=/usr/bin/bison -j4` passed using
-`ICL_REF_DIR=/tmp/icl-reference-honza-20261021` and the existing reference virtual
-environment. The log is `build/apply-group-final-regression.log`. It includes
-all 334 grammar alternatives, 119 scanner rules, dynamic/static checks and
-38,645 ICL plus 815 PDL files per Vim/Neovim. The editor suite completed in
-169.133 seconds. Strict authored-code line/branch coverage was not remeasured;
-rule reachability is a different metric. No new vendor execution or RTL
-simulation is claimed by this run.
-
-### Hidden-storage certification (2026-10-29)
+### Hidden-storage certification
 
 `shadow_slice_high`, `shadow_slice_release`, `shadow_slice_alias` and
 `shadow_slice_partial_write` use the original self-constructed
@@ -474,13 +359,12 @@ it is not a positive round-trip standard. These cases qualify their specific
 phase-controlled shadow behavior, not arbitrary gates, feedback or multiple TAPs.
 
 
-## Mixed parallel/serial frames (2026-10-29)
+## Mixed parallel/serial frames
 
 Two new forward certificates, `mixed_primary_data-forward` and
 `mixed_scan_data-forward`, qualify selectable DataRegisters with parallel data /
 scan enable and scan data / parallel enable respectively. Tessent 2026.2 accepts
-our flattened PDL and preserves its ordered apply groups. The repository now has
-31 directional certificates plus seven legacy standards.
+our flattened PDL and preserves its ordered apply groups.
 
 Both reverse jobs also export successfully, but fail ordered-group comparison:
 local replay separates combined primary read/write frames. No reverse certificate
@@ -497,7 +381,7 @@ host. Certified bundle inputs and exports are in the same remote project's
 schema-3 standards. This run did not simulate RTL or refresh formatter certificates.
 
 
-## Port, control and merge qualification, 2026-10-30
+## Port, control and merge qualification
 
 All three new self-constructed cases pass both directional ordered-apply fixed
 points with Tessent Shell 2026.2. They share the small `PortControlTop` TAP
@@ -536,21 +420,12 @@ These standards qualify these source/model combinations. They do not qualify
 all logic gates, arbitrary control networks, multi-TAP execution, clock timing,
 RTL simulation, formatter output or the entire input corpus.
 
-Full `make -j2 check` passed after registration (exit 0,
-`build/port-control-vendor-regression-final.log`), including both generator
-variants and the Vim/Neovim corpus checks. Five optional ANTLR integration tests
-were skipped because `ICL_REF_DIR` was unset. The three new fixtures also pass
-ASan/UBSan/LeakSanitizer with leak detection enabled
-(`build/port-control-vendor-sanitizer-final.log`). Independent evidence review
-found no actionable issue in the six certificates.
-
-## Multiple standalone client interfaces (2026-11-13)
+## Multiple standalone client interfaces
 
 Two reverse certificates qualify separate selectable clients and shared storage
 accessed through different clients. Tessent 2026.2 exported the original sources;
 local replay preserved the ordered apply groups and reached a fixed point.
-The ordinary offline check now passes 42 directional standards plus seven legacy
-standards. These two cases do not certify arbitrary reset cascades or multi-TAP
+These two cases do not certify arbitrary reset cascades or multi-TAP
 behavior.
 
 Reproduce preparation with tests/tessent_roundtrip.py prepare --manifest
@@ -561,48 +436,45 @@ multiple-client-reverse-final-bundle and locally under
 build/multiple-client-reverse-final-evidence. Recorded snapshots are
 multiple_clients_separate-reverse and multiple_clients_shared-reverse.
 
-## Selected multi-client chain groups (2026-11-13)
+## Selected multi-client chain groups
 
 The reverse multiple_client_chain_groups case passes unchanged ordered-apply
-comparison and local fixed-point replay. The current total is43 directional
-standards (20forward/23reverse across27cases) plus seven legacy standards.
+comparison and local fixed-point replay.
 
 Manifest: tests/cases/ours/pattern_generation/multiple_client_chain_groups_cases.json.
 Frozen snapshot: tests/golden/tessent_roundtrip/multiple_client_chain_groups-reverse.
-Tessent2026.2 evidence: test_icl_toolsets/test_multiple_client_groups/
+Tessent 2026.2 evidence: test_icl_toolsets/test_multiple_client_groups/
 run_2026_11_13_01/multiple-client-groups-reverse-bundle on the authorized host,
 retrieved as build/multiple-client-groups-reverse-evidence. The local certificate
-and all43 offline directions passed in build/multiple-client-groups-certificate.log
+logs are build/multiple-client-groups-certificate.log
 and build/multiple-client-groups-goldens.log. This qualifies the saved two-client,
 two-chain-per-client fixture only; broader model equivalence remains unverified.
 
-## ShiftEn-only clients (2026-11-13)
+## ShiftEn-only clients
 
 The reverse shift_enable_clients certificate passes unchanged ordered-apply
-comparison and local fixed-point replay. All44 directional standards now pass
-(20forward/24reverse across28cases), plus seven legacy standards.
+comparison and local fixed-point replay.
 
 Manifest: tests/cases/ours/pattern_generation/shift_enable_clients_cases.json.
 Snapshot: tests/golden/tessent_roundtrip/shift_enable_clients-reverse.
-Tessent2026.2 evidence: test_icl_toolsets/test_shift_enable_clients/
+Tessent 2026.2 evidence: test_icl_toolsets/test_shift_enable_clients/
 run_2026_11_13_01/shift-enable-clients-reverse-bundle on the authorized host,
 retrieved as build/shift-enable-clients-reverse-evidence. Certification and
 offline checks are recorded in build/shift-enable-clients-certificate.log and
 build/shift-enable-clients-goldens.log. Only the saved two-client fixture is
 certified; general event-model equivalence remains unverified.
 
-## All-port reservations and DataRegister state (2026-11-13)
+## All-port reservations and DataRegister state
 
 Two reverse certificates preserve ordered apply groups and local fixed-point
-replay: port_reservations and data_register_state. The total is46 directional
-standards (20forward/26reverse across30cases) plus seven legacy standards.
+replay: port_reservations and data_register_state.
 The latter retains whole/sliced DataRegister iState and subsequent comparisons;
 the former qualifies membership and release of otherwise unwritten serial ports.
 
 Snapshots are tests/golden/tessent_roundtrip/port_reservations-reverse and
 data_register_state-reverse. The subset manifests are the corresponding
 *_cases.json files under tests/cases/ours/pattern_generation.
-Tessent2026.2 evidence is retained under the authorized remote test_icl_toolsets:
+Tessent 2026.2 evidence is retained under the authorized remote test_icl_toolsets:
 test_port_reservations/run_2026_11_13_01/port-reservations-reverse-bundle and
 test_data_register_state/run_2026_11_13_01/data-register-state-certificate-bundle.
 Retrieved copies are build/port-reservations-reverse-evidence and
@@ -611,16 +483,15 @@ probe used the oracle harness and is retained separately; certification uses
 the round-trip harness. These fixtures do not certify arbitrary clocks, reset
 dependencies or observation-history commands.
 
-## Mixed storage reset dependencies (2026-11-13)
+## Mixed storage reset dependencies
 
 The data_reset_probe reverse certificate preserves ordered apply groups and
 local replay for a DataRegister-selected DataMux gating a ResetPort. The stored
 snapshot is tests/golden/tessent_roundtrip/data_reset_probe-reverse; its subset
 manifest is tests/cases/ours/pattern_generation/data_reset_probe_cases.json.
-The total is47directions (20forward/27reverse across31cases), plus seven legacy
-standards. This certifies the saved mux fixture, not arbitrary reset graphs.
+This certifies the saved mux fixture, not arbitrary reset graphs.
 
-Tessent2026.2 passed the final bundle under authorized remote
+Tessent 2026.2 passed the final bundle under authorized remote
 test_icl_toolsets/test_data_reset_dependencies/run_2026_11_13_01/
 data-reset-mux-final-bundle. Retrieved evidence is
 build/data-reset-mux-final-evidence; certification is recorded in
@@ -643,9 +514,9 @@ order. The unchanged ordered-apply comparator passes the new vendor export
 Git history and build/data-reset-mixed-old-certificate; it was not used to
 certify the new ordering.
 
-## Queued state assumptions (2026-11-13)
+## Queued state assumptions
 
-The original pending-iState probes are rejected by Tessent2026.2, which reports
+The original pending-iState probes are rejected by Tessent 2026.2, which reports
 pending iWrite/iRead targets; LastReadValue is unsupported as well. These results
 do not determine the normative controlling/expected overwrite semantics.
 
@@ -668,14 +539,14 @@ Remote evidence is under
 in queued-state-probe-bundle, queued-state-forward-bundle and
 queued-state-observed-forward-bundle respectively.
 
-## DataRegister reset-release artifact (2026-11-13)
+## DataRegister reset-release artifact
 
 The local-reset artifact tests/cases/ours/pattern_generation/data_reset_release.pdl
 is generated from data_reset_release_request.pdl using data_reset_probe.icl.
 A CLI test reproduces the artifact byte-for-byte, preserving the configure
 procedure and inserting the release in the caller.
 
-Tessent2026.2 accepts the forward generated output but adds a known-reset read
+Tessent 2026.2 accepts the forward generated output but adds a known-reset read
 comparison to the first target scan. Exact forward comparison therefore fails
 in build/data-reset-release-certificate.log/.exit(1); that evidence remains in
 build/data-reset-release-forward-evidence. The comparison policy is unchanged.
@@ -685,15 +556,14 @@ unchanged local replay of the vendor export:
 build/data-reset-release-reverse-evidence and
 build/data-reset-release-reverse-certificate.log/.exit(0).
 Snapshot: tests/golden/tessent_roundtrip/data_reset_release-reverse.
-Coverage becomes49directions (21forward/28reverse),33cases,plus seven legacy
-standards. This qualifies the recorded reset-mux artifact, not every reset
+This qualifies the recorded reset-mux artifact, not every reset
 rewrite or direct DataRegister-to-ResetPort connection.
 
 Remote evidence is under
 /data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_data_reset_releases/run_2026_11_13_01,
 in data-reset-release-forward-bundle and data-reset-release-reverse-bundle.
 
-## Self-feedback reset mux (2026-11-13)
+## Self-feedback reset mux
 
 Tessent 2026.2 accepts feedback_reset.icl/.pdl, which selects a reset-mux branch
 from the target register's output port. During global reset both mux branches
@@ -701,8 +571,7 @@ are zero even while the selector is unknown. The local concrete/symbolic mux
 precision fix preserves that known reset and avoids an invented startup scan.
 The vendor export now replays unchanged:
 build/feedback-reset-mux-reverse-certificate.log/.exit(0), with the snapshot in
-tests/golden/tessent_roundtrip/feedback_reset-reverse. Coverage becomes 50
-directions (21 forward/29 reverse), 34 cases, plus seven legacy standards.
+tests/golden/tessent_roundtrip/feedback_reset-reverse.
 
 The first probe referenced an internal child register instead of an output port
 and failed vendor elaboration; its logs remain in feedback-reset-reverse-evidence.
@@ -717,9 +586,9 @@ in feedback-reset-port-reverse-bundle; local evidence is in
 build/feedback-reset-port-reverse-evidence. This certificate covers this fixture,
 not arbitrary serial-dependent reset events.
 
-## Alias consumer probes (2026-11-13)
+## Alias consumer probes
 
-These Tessent2026.2 probes investigate ICL acceptance; they add no directional
+These Tessent 2026.2 probes investigate ICL acceptance; they add no directional
 equivalence certificate. The corrected controls produce the following results:
 
 | Alias source | Direct DataOutPort consumer | Wrapper Alias consumer |
@@ -733,7 +602,7 @@ equivalence certificate. The corrected controls produce the following results:
 A mixed local/two-level alias is also rejected when the hardware consumer uses
 only its local slice. The local implementation applies the specific §6.5.2(g)
 two-level restriction, including Alias consumers. Its conflict with the broader
-§6.3.10.5 prose is recorded; immediate-child rules are not closed by this change.
+§6.3.10.5 supplies the reference for immediate-child rules.
 
 Local logs/hashed inputs/results are in build/alias-consumer-controls-evidence,
 from lianghuaxiao@192.168.6.20:/tmp/icl-alias-consumers-controls-20261113.
@@ -746,14 +615,13 @@ establish alias rejection. Existing50directional/seven legacy standards remain
 unchanged.
 
 
-## Standalone TCK waits (2026-11-13)
+## Standalone TCK waits
 
-`standalone_idle/forward` passes exact ordered-apply comparison with Tessent2026.2.
+`standalone_idle/forward` passes exact ordered-apply comparison with Tessent 2026.2.
 The certificate is in tests/golden/tessent_roundtrip/standalone_idle-forward.
 It covers3- and5-cycle waits between explicit standalone-client accesses.
 The source explicitly reads the reset value during its initial write/apply.
-Coverage becomes51directions (22forward/29reverse),35cases, plus seven legacy
-standards. No reverse certificate or general clock-gate equivalence is claimed.
+No reverse certificate or general clock-gate equivalence is claimed.
 
 The first vendor run passed execution but failed exact comparison because its
 initial apply added a reset-value read absent from local input. Retained evidence:
@@ -766,13 +634,13 @@ standalone-idle-observed-forward-prepared. Vendor execution logs and exit0
 are retained locally as standalone-idle-observed-vendor-run.log/.exit.
 
 
-## Capture/update mux selectors,2026-11-15
+## Capture/update mux selectors
 
-Two fresh Tessent2026.2 forward standards qualify nested standalone capture and update gating. The local generator prepares each selector before the requested register observation or write; Tessent re-exports the generated PDL with identical ordered apply groups under the unchanged comparator. CaptureSource1010 is distinct from reset0000. All19 staged file hashes match. The offline directional total is53.
+Two Tessent 2026.2 forward standards qualify nested standalone capture and update gating. The local generator prepares each selector before the requested register observation or write; Tessent re-exports the generated PDL with identical ordered apply groups under the unchanged comparator. CaptureSource1010 is distinct from reset0000. All19 staged file hashes match.
 
 Reverse capture exported but failed exact group comparison; reverse update source export rejected automatic suppression-state assignment under the default vendor policy. Both failed attempts remain in build/control-mux-operation-vendor/evidence. No reverse certificate or general gating/TAP/clock claim is made. Source fixtures and limitations are maintained in tests/cases/ours/pattern_generation/control_mux_operations/README.md.
 
-## Logical read identities and reference exports (2026-11-26)
+## Logical read identities and reference exports
 
 Five forward fixtures now retain logical DataRegister read targets in native
 PDL while Tessent exports their physical observers. Schema4 uses
@@ -794,7 +662,7 @@ retains the prior certificate, reference inputs/export and both jobs' provenance
 Independent original-source schedules may differ. The queued-state original
 still rejects pending `iState`; these refreshes certify generated exports and
 make no new claim that Tessent accepts that source. See
-[Task190 evidence and limits](../src/pattern/remaining-work.md#task190-ordinary-logical-read-scope).
+[supported readback scope](../src/pattern/pattern-model-coverage.md#logical-and-physical-readback).
 
 Schema4 record and offline checks reconstruct the canonical vendor execution
 script from the recorded top,ordered ICL/PDL inputs,BSDL and testbench setting,

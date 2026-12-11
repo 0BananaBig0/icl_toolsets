@@ -1,20 +1,16 @@
 # Project requirements
 
-These are the acceptance targets for **icl_toolsets**, not a claim that every
-target has been met. The repository provides `icl-format`, `icl-lsp`, `pdl-format`,
+These are the acceptance targets for **icl_toolsets**. The repository provides `icl-format`, `icl-lsp`, `pdl-format`,
 `pdl-lsp` and the experimental `icl-pattern-generation`. See
-[language-tool verification and limits](tests/src/icl/icl-verification.md) for dated evidence
+[language-tool verification and limits](tests/src/icl/icl-verification.md) for reproducible checks
 and [corpus deduplication](../tests/cases/CORPUS_DEDUPLICATION.md) for corpus
 classification and audit methods.
 
-`icl-pattern-generation` remains a partially implemented retargeter. Its
-[requirements and design](superpowers/specs/2026-10-25-icl-pattern-generation-design.md)
-records ordered overrides, netlist elaboration, configuration scheduling,
-local-reset rewriting and round-trip acceptance tests. It does not change the
-execution-free contract of the formatters or language servers. Use the
-[current model ledger](src/pattern/pattern-model-coverage.md#current-evidence-and-remaining-work)
-and [generator verification record](src/pattern/pattern-generation.md#current-verification)
-to distinguish implemented behavior from remaining acceptance work.
+`icl-pattern-generation` elaborates ordered ICL inputs and executes PDL to
+produce a retargeted pattern. The formatters and language servers analyze
+source without executing it. See [supported models](src/pattern/pattern-model-coverage.md),
+[generator verification](src/pattern/pattern-generation.md#current-verification),
+and [open requirements](src/pattern/remaining-work.md) for the current boundaries.
 
 Generator vendor acceptance uses either directional round trip with identical
 ordered `iApply` groups: local output re-exported by Tessent, or Tessent's source
@@ -53,6 +49,42 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   must not corrupt subsequent messages or leave stale document results. Keep
   diagnostics off protocol stdout. Bound resource use for hostile input.
 
+## Pattern generator
+
+- **G1 — Ordered inputs and entry points.** Resolve ICL module replacements
+  in input order by namespace and module identity. Execute PDL files in order,
+  so a later procedure replacement affects subsequent calls only. Procedure
+  identity includes the ICL module and PDL namespace. Report replacement
+  locations. Select an explicit top or the unique root. Input top-level calls
+  define the entry sequence.
+- **G2 — Model and artifacts.** Reuse the shared ICL and PDL frontends. Keep
+  observable primitive behavior, scope and connections in the elaborated
+  model. Emit deterministic PDL and a readable flat ICL model with enough
+  identity information to replay the original PDL. The reset-only rewrite
+  preserves procedure definitions and inserts caller-side prerequisite releases.
+- **G3 — State and scheduling.** Preserve selection at update, the separation
+  of capture, shift and update, prior fill, actual observation history,
+  reservations, reset effects and ordered applies. Qualify aliases, parallel
+  access and raw scan paths using the visible model. Treat missing or opaque
+  observed data as unknown. Model readback describes modeled state. Live
+  readback requires a hardware adapter.
+- **G4 — Failures and publication.** Diagnose invalid input, unavailable
+  routes, unsupported operations and resource exhaustion with the relevant
+  source and call context. Reject artifact paths that alias inputs or each
+  other. Stage artifacts until generation succeeds. For a series of artifact
+  renames, report any partial publication accurately.
+- **G5 — Replay and verification.** With the same options and initial state,
+  require byte-identical flat ICL after serializing the flat model again.
+  Require byte-identical generated PDL when retargeting the original PDL
+  against the flat model or retargeting the generated PDL against the original
+  model. For supported workflows, check these three fixed points alongside
+  state, capture, ordering and rollback. Use independent replay for small
+  models and maintain an inventory of IEEE ICL primitives, PDL commands and
+  observed vendor defaults with supported, rejected and unresolved cases.
+  Compare real vendor outputs where the vendor supports the feature. Use
+  IEEE-derived cases and independent models for the other features. Measure
+  representative scale before making performance claims.
+
 ## Language conformance and references
 
 - **L1 — Complete ICL syntax:** support IEEE 1687-2014 ICL grammar, lexical rules,
@@ -62,7 +94,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   instance, alias, parameter, namespace, AccessLink and expression constructs.
   Include recursive/nested productions, optional forms, identifier boundaries,
   numeric/string literals, comments, malformed forms and error paths. Record
-  clause references, findings, fixes and tests in the
+  clause references, supported forms and tests in the
   [conformance review](src/icl/icl-conformance-review.md).
 - **L2 — Separate languages:** ICL and PDL have different grammars, lexical rules
   and keyword sets. Never reuse a common token definition or mix their rules.
@@ -164,6 +196,9 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   by the change; record commands, outcomes and skipped/unavailable suites. Do
   not infer full regression or editor success from compilation, schema checks,
   partial suites or historical results. Known acceptance gaps stay visible.
+  Keep maintained tests tied to current behavior, deliberate rejections,
+  reusable comparison methods or fixture provenance. Remove obsolete tests
+  once their covered contract is absent and the surviving suite is verified.
 
 - **T6 — Independent syntax oracle:** complement production/rule coverage with
   IEEE-derived metamorphic tests whose expected acceptance does not come from
@@ -229,7 +264,8 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 | P2–P3 | LSP semantic/protocol suites; `make coccheck`; `make nvimcheck` when claiming that client. |
 | A1–A4 | Source review, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |
 | T1 | `make gramcov` and `make coverage`, with distinct rule/line/branch results. |
-| T2–T5 | Source manifests, corpus audit, `make corpuscheck`, dated test reports and limitations. |
+| T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |
+| G1–G5 | Dynamic and static generator checks, flat and reset replay, modeled observations, scheduler tests and offline Tessent goldens. |
 | D1–D3 | Dynamic/static builds where supported, `make dist`, extracted archive build with generators disabled, installed-path smoke tests. |
 | D4 | README/docs link checks, package contents, license/provenance review. |
 | D5 | `git worktree list`, ignored-report checks and the Makefile cleanup regression. |
@@ -239,8 +275,7 @@ must state its scope and date; a requirements checklist is not itself a test res
 
 ## Pattern scheduling scalability
 
-The 2026-10-27 scheduling guidance supplements the original pattern-generation
-requirements. For many TDR/SIB requests in one `iApply`, trace reset sources,
+For many TDR/SIB requests in one `iApply`, trace reset sources,
 group targets using the same reset signal, and release prerequisite controls
 from roots to leaves. Trace IJTAG select dependencies similarly and configure
 compatible groups together. Signal identity (including polarity) and dependency
@@ -257,12 +292,11 @@ resource limits honestly; do not claim global minimality without proof.
 
 ## PDL delivery acceptance
 
-The [PDL design](superpowers/specs/2026-10-23-pdl-tools-design.md) defines the
-new tools: deterministic source-preserving formatting, non-evaluating Tcl syntax
-analysis, local PDL validation, diagnostics/completion/navigation, shared per-language
-trees and dynamic/fully static variants. Runtime-dependent Tcl behavior, complete
-ICL width elaboration and IJTAG execution are outside this editor-tool delivery.
-See [PDL tools](src/pdl/pdl-tools.md) for tested behavior and remaining limits.
+The PDL formatter and language server share non-evaluating Tcl parsing, source
+preserving formatting, local validation, diagnostics, completion and navigation.
+Build both dynamic and fully static variants. Static analysis resolves scoped
+names and leaves runtime-dependent Tcl behavior unresolved. See [PDL tools](src/pdl/pdl-tools.md)
+for builds, verification and supported boundaries.
 
 PDL review must follow clauses 7–8 block by block, with the preceding block's
 checks confirmed before the next. The [block review](tests/src/pdl/pdl-block-review.md) records

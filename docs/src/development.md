@@ -163,7 +163,7 @@ callback replay or reset settlement. [Endpoint readback](pattern/pattern-generat
 For primary-write solver changes, use the callback-state benchmark to compare
 source, flat, and generated PDL with the preceding executable. It exercises
 callback-heavy and unused-declaration controls and records actual emitted
-operations. [Primary solver benchmark](pattern/pattern-generation.md#task154-primary-solver-state-in-callback-heavy-models)
+operations. [Primary solver benchmark](pattern/pattern-generation.md#primary-solver-state-in-callback-heavy-models)
 
 For mixed-alias projections, run `benchmark_mixed_callback_aliases.py` with
 `--binary`, `--parent`, `--sanitized`, and `--output`. The control queues
@@ -313,7 +313,7 @@ queue. PDL can use these aliases. Hardware can use aliases of child output
 ports. The queue visits each alias and resolved dependency at most once.
 
 See [current support](pattern/pattern-generation.md) and the
-[model ledger](pattern/pattern-model-coverage.md) before extending an unsupported path.
+[supported models](pattern/pattern-model-coverage.md) before extending an unsupported path.
 
 ## Build and test
 
@@ -389,7 +389,7 @@ record the clause, inputs and results in the test or its comparison notes.
   exports from source and normalized PDL, then replay locally on source and
   flat ICL. Verify the next capture and the remembered scan fill after idle.
   Keep the native zero-count no-op as a separate negative vendor control.
-  [Fixture](../../tests/cases/ours/pattern_generation/raw_scan_tck_idle/README.md) · [Task 98 evidence](pattern/pattern-generation.md#tck-idle-cycles-in-modeled-raw-programs-task98)
+  [Fixture](../../tests/cases/ours/pattern_generation/raw_scan_tck_idle/README.md) · [Modeled idle cycles](pattern/pattern-generation.md#tck-idle-cycles-in-modeled-raw-programs)
 - **Elapsed waits with active TCK.** Compare a reset-only SliceTop pattern,
   a 250 ns elapsed wait and a three-cycle counted wait at 100 ns. In
   Tessent, declare TCK with `-pulse_always`. In native generation, set
@@ -415,7 +415,7 @@ record the clause, inputs and results in the test or its comparison notes.
   the second set with `close_pattern_set -network_end_state initial` and
   export both sets in order. In native PDL, add `--network_end_state initial`
   to the second set.
-  [Comparison results](pattern/remaining-work.md#pattern-lifecycle-in-stil)
+  [Comparison results](pattern/pattern-retargeting-references.md#pattern-lifecycle-in-stil)
 - **Repeated closed TAP routes.** Use the same SliceTop ICL and AccessProbe
   BSDL. From the repository root, run the 32-set workload below with each
   generator build. Increase `count` to 128 for the larger case. Compare the
@@ -425,7 +425,7 @@ record the clause, inputs and results in the test or its comparison notes.
   `close_pattern_set -network_end_state initial`. Compare the target writes,
   gate values, wait durations and restored instruction. The fixture maps two
   instructions to the same scan interface.
-  [Measured workload](pattern/remaining-work.md#repeated-closed-tap-routes)
+  [Measured workload](pattern/pattern-retargeting-references.md#repeated-closed-tap-routes)
 
   Scheduler checkpoints share immutable plan entries. Match scheduler state
   separately from TAP execution state because the two track reset and control
@@ -504,7 +504,7 @@ record the clause, inputs and results in the test or its comparison notes.
   of that wrapper. Record the rejection stage for each tool. The Tessent Shell
   Reference Manual v2023.4 gives the option in `Command_ReadIcl_idb38248e2.html`
   and the pragma in `Command_ReadDesign_id931fa10b.html`.
-  [Native child-block test](../../tests/src/pattern/test_icl_pattern_generation_main.py) · [Child-block usage](../../README.md#generate-pdl-patterns) · [Alias comparison](pattern/pattern-generation.md#alias-instance-boundaries-2026-11-14)
+  [Native child-block test](../../tests/src/pattern/test_icl_pattern_generation_main.py) · [Child-block usage](../../README.md#generate-pdl-patterns) · [Alias comparison](pattern/pattern-generation.md#alias-instance-boundaries)
 - **Decimal constant width.** Run `make pattern-expression-check` and
   compare the adjacent inputs with Python's arbitrary-precision integers.
   `python3 -c 'print((10**315652).bit_length(), (10**315653).bit_length())'`
@@ -554,7 +554,7 @@ record the clause, inputs and results in the test or its comparison notes.
   uses `0100` to align capture and the final update edge. Track the IR
   TAPs in `ScanStep` and check actual capture, ownership, and held state
   during concrete replay. TAPs sharing TMS need the same phase choices.
-  [Operation and vendor comparison](pattern/pattern-generation.md#independent-ir-and-dr-phases-across-taps-2026-11-26)
+  [Operation and vendor comparison](pattern/pattern-generation.md#independent-ir-and-dr-phases-across-taps)
 - **Derived scan clocks.** Export the held source from
   `ModeledScanReadback.held_register_clock_source("1'b0")` in the standalone
   replay test. The Tessent patterns -ijtag setup check reads the ICL and
@@ -565,7 +565,7 @@ record the clause, inputs and results in the test or its comparison notes.
   it to `12` before the first falling edge, and then to `10x0` before the
   third rising edge. The child starting at `3` observes `0011` before the
   first falling edge, then `0110`, `1100`, and `10x0` after the falls.
-  [Held capture comparison](pattern/remaining-work.md#held-capture-data-on-a-derived-scan-clock) · [Independent root reset comparison](pattern/pattern-retargeting-references.md#derived-tck-with-a-root-reset)
+  [Held capture comparison](pattern/pattern-retargeting-references.md#held-capture-data-on-a-derived-scan-clock) · [Independent root reset comparison](pattern/pattern-retargeting-references.md#derived-tck-with-a-root-reset)
 
 The coverage gate currently requires 100% lines and 90% raw branches and is not
 met by the last recorded run. Full rule coverage does not prove that all actions
@@ -573,9 +573,9 @@ or error branches have executed. See [verification](../tests/src/icl/icl-verific
 measurement scope and remaining gaps. Generated Bison/Flex implementation code
 is excluded; handwritten `.l`/`.yy` logic and C++ headers remain in scope.
 
-Run full regression and coverage sequentially: their fixture-generation paths
-overlap. The latest generator-inclusive measurements are recorded in
-[pattern-generation.md](pattern/pattern-generation.md).
+Run full regression and coverage sequentially because their fixture-generation
+paths overlap. The [generator verification](pattern/pattern-generation.md#current-verification)
+describes the checks for pattern behavior.
 
 Coverage reports are stored under `.worktrees/coverage/` (ignored by Git).
 Instrumented binaries and counters remain in `build/cov/`. `make coverage`
@@ -682,7 +682,7 @@ python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generatio
 python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generation-static
 ```
 
-[Modeled BSDL forms and Tessent results](pattern/pattern-model-coverage.md#task140-audited-bsdl-modeldefault-forms)
+[Modeled BSDL forms and Tessent results](pattern/pattern-model-coverage.md#bsdl-and-tap-behavior)
 
 The WarpTAP comparison isolates a rejected scan source and tests it in
 both register range directions.
@@ -704,7 +704,8 @@ report. Vim's `.icl` association must be overridden with `setlocal filetype=icl`
 `setfiletype` alone may leave the file classified as Clean. coc.nvim forwards the
 buffer's indentation setting to LSP formatting.
 
-`icl-lsp` advertises full-document synchronization. Workspace discovery excludes
+Both servers advertise full-document synchronization. They ignore ranged
+change notifications without advancing the document version. Workspace discovery excludes
 hidden and build directories and does not follow symlink directories. Open
 documents override disk content; watched file events update unopened documents.
 Completed statements in an incomplete module can remain useful for completion,
@@ -712,7 +713,34 @@ but stale symbols from a previous document version must not survive an update.
 The workspace indexes ICL members by document, module, and name on reindex.
 Use the reference-lookup benchmark to check lookup time, stale member removal,
 and duplicate-member ambiguity after changes to the index.
-[Workspace indexing and benchmark](icl/workspace-resolution-review.md#reference-lookup-performance)
+
+```sh
+python3 tests/src/pdl/test_pdl_document.py --server build/pdl-lsp --benchmark
+```
+
+The benchmark measures lookup over one ICL module with many ports and one PDL
+file with matching reads. The regression checks the two-second query budget at
+32,000 objects. Parsing and editor startup are outside the measured query.
+
+Canonical filesystem identities deduplicate disk declarations. Each client URI
+retains its own buffer version and text. Queries use the requesting URI's overlay
+when aliases have different unsaved text. Closing an alias restores another
+overlay or reads the current disk target. Watched changes remove stale entries
+for deleted or retargeted aliases. Invalid UTF-8 is rejected before disk indexing.
+
+Procedure identities keep their binding, namespace and name in distinct key
+fields. Runs of two or more colons act as Tcl namespace separators. A single
+colon remains part of the name. PDL object lookup excludes enum labels.
+Known `namespace eval` bodies have namespace variable scope, while
+substitutions in the caller use its frame. Static `global` binds qualified names
+and array bases. Relative Tcl calls may fall back to global names. Unknown
+namespace or dynamic command words remain unresolved. Supported global Tcl
+builtins such as `::proc` retain their spelling and use the same syntax checks.
+
+The shared position index stores UTF-16 prefix counts at 256-byte checkpoints.
+Position lookup examines only the remainder of the checkpoint span. Reference
+tests cover multibyte characters, stale edits and long lines without measuring
+parse time as part of lookup.
 
 Protocol limits are currently 8192-byte headers, 64 MiB payloads and JSON nesting
 of 256. Invalid framing terminates the stream; malformed JSON in a valid frame
@@ -736,25 +764,12 @@ retained reports. Local contents may include:
 |---|---|
 | `.worktrees/icl-conformance/` | Registered detached Git checkout; inspect with `git worktree list`. |
 | `.worktrees/coverage/` | Generated gcov reports; recreated by `make coverage`. |
-| `.worktrees/audit-fixes/`, `.worktrees/pre-integration/` | Retained local audit/integration records; ordinary directories, not registered checkouts. |
+| `.worktrees/<report>/` | Local report directory without a Git worktree registration. |
 
 These local contents are not required to build or install the tools and are
 not included in a clone. Git worktrees are identified by Git's registration,
 not merely by being inside `.worktrees/`. Use `git worktree move` when relocating
 a registered checkout; use ordinary file moves for report directories.
-
-The former singular report directory was consolidated into `.worktrees/`.
-Coverage and audit files were moved without overwriting existing entries, and
-their contents and file modes were verified. The registered checkout stayed at
-its existing path. Do not use the former directory name for new output.
-
-The 2026-10-25 consolidation verified 87 moved entries, a clean registered
-checkout, and the cleanup regression. Full `make check-dynamic` passed, as did
-66 local documentation links and the README's coc.nvim JSON comparison.
-`make coverage` wrote reports to the new location; its functional checks passed,
-while the existing strict gate remained at 97.5% lines / 61.7% branches.
-Local evidence is ignored under `build/worktree-consolidation.json`,
-`build/worktrees-regression.log` and `build/worktrees-coverage.log`.
 
 ### Source archives and installation
 
@@ -840,17 +855,6 @@ the grammar, preserving enum context through parentheses, subscripts and unary
 operators. PDL declarations reuse a variable identity within the same owner,
 namespace and name; subsequent assignments are references to that identity.
 
-The 2026-10-24 path benchmark used GCC 16.2.1, `-O2`, Linux/WSL2 and the command
-above. Inputs contained 500/1000/2000/4000 repeated dotted components (about
-1/2/4/8 KiB). Median results from three new runs were:
-
-| Components | Baseline RSS (KiB) | New RSS (KiB) | Baseline wall (ms) | New wall (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| 500 | 9,276 | 4,676 | 10.28 | 4.88 |
-| 1,000 | 23,316 | 4,820 | 18.83 | 4.34 |
-| 2,000 | 74,132 | 4,792 | 75.20 | 4.83 |
-| 4,000 | 270,456 | 5,632 | 274.59 | 5.89 |
-
-Wall time includes process startup and is noisy at this scale. The regression
-also runs the 4,000-component case under a 128 MiB address-space limit. This
-measures parsing/formatting of this input, not LSP throughput for all workloads.
+The path benchmark runs 500, 1000, 2000, and 4000 repeated dotted components.
+Its wall time includes process startup. A separate regression runs the
+4000-component case under a 128 MiB address-space limit.

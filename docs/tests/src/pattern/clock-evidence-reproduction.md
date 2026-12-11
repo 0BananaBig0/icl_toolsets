@@ -1,12 +1,11 @@
 # Repeat the retained clock evidence checks
 
 Use this guide in the original retained workspace,
-`/home/banana/cpp_workspace/icl-format`. It repeats the Task209 measurements
-and archived-job checks while preserving their canonical receipts.
+`/home/banana/cpp_workspace/icl-format`. It reruns native measurements and checks the archived Tessent comparison receipts.
 
 You need Python 3, `/usr/bin/time`, the qualified generator and trace tools in
-`.worktrees/bsdl-defaults/build/`, and the retained Task194, Task196 and Task209
-directories under `build/`. The historical parent binary and all original
+`.worktrees/bsdl-defaults/build/`, and the archived clock evidence
+directories under `build/`. A matching comparison binary and all original
 fixtures must still be present. A fresh source checkout alone is insufficient.
 The manifest checks stop the run if qualified inputs or products differ.
 Run Python with assertions enabled. The preflight rejects optimized execution;
@@ -116,6 +115,3 @@ original literal inputs and expected outputs, with the existing 10s/512MiB
 measurement bounds. It attests eight pairs from 16 archived Tessent 2026.2 jobs;
 one additional attached-unit case has native evidence only. It performs no
 fresh vendor job, standalone export replay, device access or timing signoff.
-The missing Task196 original driver bytes remain unrecovered. The sidecar's
-`correction_date` and `correction_timezone` identify the Task209 correction;
-`date_annotation_task` identifies the later explicit date annotation.

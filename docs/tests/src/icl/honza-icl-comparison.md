@@ -1,4 +1,4 @@
-# Honza ICL comparison — 2026-10-22
+# Honza ICL comparison
 
 Reference: https://github.com/Honza255/icl_parser at `333f8bc7a54964138ac14a34fde9e942c496436d`.
 The grammar comparison below uses `src/icl_parser/icl.g4`; the separate PDL
@@ -311,64 +311,18 @@ All eight upstream `.icl` files have exact SHA256 matches locally, including the
 
 All nine `tests/test_*.py` modules were inspected through their AST. None contains an embedded Module/ScanRegister source string; they load the ICL files/configured benchmark library. Their simulation, retargeting and numeric-object evaluation assertions are outside the formatter/LSP responsibility. `test_icl_number.py` has 33 literal constructor calls,30 distinct argument tuples: all30 are now separately represented under `tests/cases/upstream/lexical`, with source line and API-to-ICL normalization recorded. The original partial15-literal fixture remains as a representative aggregate. The upstream MIT notice is preserved at `tests/cases/upstream/LICENSE_Honza255`.
 
-## Differential result
+## Differential procedure
 
-Command: `build/reference-venv/bin/python tests/antlr_diff.py --binary build/icl-format --ref-dir /tmp/icl-reference-honza-20261021`. Runtime: ANTLR4.7.2, Python3.14; a type-import alias only makes the generated `typing.io.TextIO` annotation importable, without altering grammar tables.
+Run the [pinned ANTLR comparison](icl-verification.md#honza-antlr-comparison)
+with the production version above. The adapter loads the generated parser with
+an import alias for `typing.io.TextIO` where needed. Grammar tables stay intact.
 
-The adapter fills the token stream, counts lexer and parser errors, and requires EOF. Missing external dependencies exit77 (unrun), not0. Six direct adapter tests pass with the real reference. Final task8 run:2007 files,1625 agreements,253 local-only acceptances and129 reference-only acceptances (exit1 intentionally flags differences). All129 reference-only cases are local negatives with recorded grounds in `tests/cases/upstream/differential-adjudication.json`; none is a classified positive rejected locally. Local-only cases cover keyword identifiers, normative examples, supported extensions and the reference lexer/AccessLink gaps. The generated difference log is a local build artifact at `build/reference/differential-results.txt`, excluded from Git; the source-backed adjudication remains a maintained test expectation.
-
-
-Hierarchical identifier whitespace and deep non-Alias paths are rejected under IEEE6.3.10.5, despite reference acceptance. Arbitrary string escapes follow §6.3.9 prose (the BNF only enumerates slash/quote); original spelling is preserved.
-
-## Renewed audit after the MIT license change
-
-Rechecked the pinned ICL grammar: all75 keyword/fixed-word spellings still have
-explicit Flex rules; the remaining six multi-character words are time units in
-TIME/clock_period (the single-character unit `s` is covered too). No PDL grammar
-was used. The existing268-production matching inventory remains applicable;
-no parser productions changed in this follow-up.
-
-Real adapter tests pass6/6. The refreshed differential run over2035 inputs has
-1642 agreements,258 local-only accepts and135 reference-only accepts (exit1
-intentionally reports differences). Six additional reference-only inputs are
-constructed negatives already added during the previous coverage pass: a newline
-inside a hierarchical identifier (§6.3.10.5(a), printed67) and five LogicSignal
-unknown operands outside a comparison numeric argument (§6.4.10(g), printed123).
-All six were checked against those normative rules and added to the maintained
-adjudication file. No classified positive is among the135 reference-only inputs.
-New local-only cases exercise keyword identifiers and the previously documented
-legacy PortGroup support. The raw log stays in ignored
-`build/reference/renewed-differential-results.txt`.
-
-
-## Block-coverage audit at3612110
-
-Rechecked the pinned checkout without changing its grammar: all268 named
-productions/fragments have matching paths in the table above, all75 documented
-keyword spellings have explicit local Flex patterns, and all8 upstream ICL
-files still have byte-identical local copies. The real adapter tests pass6/6.
-No PDL tokens were imported.
-
-The refreshed differential run covers2284 files:1866 agreements,270 local-only
-acceptances and148 reference-only acceptances. All148 reference-only cases are
-maintained rejections; none is a classified positive. The13 newly recorded
-adjudications cover the CRLF Enum diagnostic, hierarchy whitespace/depth,
-unknown Alias end states, wide numeric overflow and unequal Enum widths,
-parameter-reference spelling/types, nested LogicSignal unknowns and a selectable
-DataRegister in an addressable group. Their individual normative references
-remain in the conformance manifest and the adjudication file. Local-only forms
-continue to exercise the documented keyword identifiers, reference lexer gaps,
-IEEE examples and explicitly classified extensions. The raw output is ignored
-at `build/renewed-differential.log`.
-
-
-## Literal parameter-width follow-up at97bb610
-
-With the bounded literal/alias default checks, the comparison covers2,324 files:
-1,889 agreements,270 local-only acceptances and165 reference-only acceptances.
-All165 rejections have maintained source-based adjudications; none is a classified
-positive. The17 additions since the block audit exercise local numeric defaults,
-forward aliases, zero widths, significant-bit truncation and cycles. The reference
-grammar alone does not perform these value checks. The explicitly unresolved
-arithmetic-width example is preserved outside positive conformance classification.
-No keyword or production mapping changed. Log: `build/parameter-width-differential.log`.
+The adapter fills the token stream, counts lexer and parser errors and requires
+EOF. Missing reference dependencies return 77. Reference-only acceptances
+return 1. Consult
+the maintained [case adjudications](../../../../tests/cases/upstream/differential-adjudication.json)
+for reference-only negatives and compare new differences against the standard.
+Examples include hierarchy whitespace and depth, unknown operands and end
+states, literal width overflow, parameter alias/cycle checks and an addressable
+DataRegister with a selectable body. Local-only acceptance also includes
+nonreserved keyword identifiers, IEEE examples and documented extensions.
