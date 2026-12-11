@@ -803,9 +803,12 @@ class Runtime::Impl {
       SpendCallbackDependency();
       const auto& node = netlist_->nodes.at(bit.node);
       const auto source = node.inputs.find("Source");
-      if ((node.model != ModelKind::kAlias &&
-           (node.kind != "DataInPort" || node.scope == 0)) ||
-          source == node.inputs.end() || node.inputs.size() != 1) {
+      const bool forwarded = node.model == ModelKind::kAlias ||
+                             (node.kind == "DataInPort" && node.scope != 0) ||
+                             (node.kind == "DataOutPort" &&
+                              !node.properties.count("EnableSource"));
+      if (!forwarded || source == node.inputs.end() ||
+          node.inputs.size() != 1) {
         break;
       }
       path.emplace_back(&cached->second, inverted);

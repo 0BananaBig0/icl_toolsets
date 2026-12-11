@@ -1042,6 +1042,34 @@ peak RSS on x86-64 Linux with GCC 16.2.1 at `-O2`, measured with
 `/usr/bin/time -f '%e %M'`. Wired and literal generated PDL match.
 [Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+### Forwarded child selector test
+
+IEEE 1687-2014 §6.4.6.7 describes how a `DataOutPort` connects its source
+and requires an active enable when one is declared. Section 6.4.12 defines
+the selector and row codes of a data mux. The regression wires `2'b10` to
+`mode[0:1]`, forwards it through two ungated outputs, and concatenates the
+inverted bit 1 with bit 0. The reference selector is therefore `2'b11`.
+[IEEE 1687-2014](https://studylib.net/doc/27293768/1687-2014-1-) · [User-guide model](pattern-generation.md#forward-a-fixed-selector-through-child-data-outputs)
+
+Apply `iWrite dest 9` with `--model_readback`. The output route and the
+`SelectedBy 2'b11` control both invoke `store` once with `0b1001`, then
+observe `0b1001` with zero miscompares after `iRead endpoint 9; iApply`.
+The generated PDL matches across source and flat ICL and replays unchanged.
+During `--local_reset` rewriting the `store` definition is preserved.
+The negative controls disable an output and drive the selector from a
+runtime input. Neither route invokes the callback for that write, and the
+failed native requests preserve the previous outputs.
+[Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+For scale, forward the two-bit input through 1, 16, and 64 child outputs
+with 4, 32, and 128 callback data bits, respectively. Write a repeated
+`1001` word and compare the generated PDL with the preceding build using
+the literal selector on the same hierarchy. At 64 levels and 128 data bits,
+both controls produce identical PDL. Three runs per build took 0.29–0.34 s
+at up to 138,832 KiB for the forwarded selector. The literal control took
+0.27–0.31 s at up to 141,052 KiB. Measurements used `/usr/bin/time -f '%e %M'`
+with GCC 16.2.1 at `-O2` on x86-64 Linux.
+
 ### Partially decoded data mux selector comparison
 
 Use the top-level `DataMux` example with selector `1'b1,choose` and

@@ -136,11 +136,12 @@ member-name lookup is involved. Numeric-only commands continue using `PdlNumber`
 resolved bit references. A `DataMux` contributes a route for each output bit
 whose source reference agrees across compatible rows. The comparison covers
 node, index, literal, inversion, and virtual signal. Selector resolution follows
-aliases and sourced child `DataInPort` bits, caching each wire bit before caller
-inversion. The runtime treats unresolved bits as independently variable and
-caches the representative source and the agreed bit positions per mux. A
-single covering code proves coverage immediately. Otherwise, the bounded check
-subtracts codes in the compatible row span from the possible selector region.
+aliases, sourced child `DataInPort` bits, and ungated `DataOutPort` bits.
+It caches each wire bit before caller inversion. The runtime treats unresolved
+bits as independently variable and caches the representative source and the
+agreed bit positions per mux. A single covering code proves coverage.
+Otherwise, the bounded check subtracts compatible row codes from the
+possible selector region.
 A coverage hole or exhausted proof budget leaves every bit to ordinary
 scheduling. A source disagreement leaves the affected bit to ordinary scheduling.
 [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
@@ -158,6 +159,11 @@ Modeled readback replays expanded ordinary writes from the callback body and
 keeps abstract callback storage unknown. Verify endpoint observations with
 `test_callback_endpoint_readback.py` and repeat with `--local_reset` when changing
 callback replay or reset settlement. [Endpoint readback](pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks)
+
+For primary-write solver changes, use the callback-state benchmark to compare
+source, flat, and generated PDL with the preceding executable. It exercises
+callback-heavy and unused-declaration controls and records actual emitted
+operations. [Primary solver benchmark](pattern/pattern-generation.md#task154-primary-solver-state-in-callback-heavy-models)
 
 For mixed-alias projections, run `benchmark_mixed_callback_aliases.py` with
 `--binary`, `--parent`, `--sanitized`, and `--output`. The control queues
@@ -342,6 +348,10 @@ and run a vendor bundle or replay a vendor export. Record command acceptance,
 ordered applies and cared comparisons for each direction. The fixtures and
 logs should identify the Tessent release and the command context and mode.
 
+For features unavailable in Tessent, use the applicable IEEE clauses to define
+the expected behavior. Exercise them with independently known controls and
+record the clause, inputs and results in the test or its comparison notes.
+
 - **Counted and elapsed TAP waits.** Use the [SliceTop ICL](../../tests/cases/ours/pattern_generation/resources/slices.icl)
   and [AccessProbe BSDL](../../tests/cases/ours/pattern_generation/access_link/simple.bsdl).
   The Tcl below uses these files under the names `slices.icl` and `simple.bsdl`.
@@ -472,6 +482,10 @@ logs should identify the Tessent release and the command context and mode.
   endpoint read. Then verify the new value and the native fill of an independent
   port. Include a callback that applies a read before resetting the caller's
   pending write.
+  For a selector forwarded through child `DataOutPort` connections, compare
+  against its equivalent literal selector. Check inversion and range direction.
+  Use an output with a disabled enable and a runtime input as negative controls.
+  [IEEE selector test](pattern/pattern-retargeting-references.md#forwarded-child-selector-test)
   [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources) · [Slice comparison](pattern/pattern-retargeting-references.md#data-mux-slices-with-shared-callback-bits) · [Mask comparison](pattern/pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 - **Shared tester TDI.** Use the same raw program on the separate-input
   and shared-input boards and compare cared bits by selected interface.

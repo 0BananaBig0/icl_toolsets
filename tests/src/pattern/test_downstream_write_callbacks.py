@@ -260,6 +260,56 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 self.rejected(rejected, "cannot justify primary-input write requirements",
                               source, modeled=True)
 
+    def test_data_mux_selector_follows_ungated_child_outputs(self):
+        # IEEE 1687-2014 6.4.6.7 connects Source to an ungated DataOutPort.
+        model = """Module Link {
+ DataInPort mode[0:1];
+ DataOutPort pins[0:1] {Source mode;}
+}
+Module Forward {
+ DataInPort mode[0:1];
+ Instance link Of Link {InputPort mode = mode;}
+ DataOutPort select[1:0] {Source ~link.pins[1],link.pins[0];}
+}
+"""
+        mux = """ Instance wired Of Forward {InputPort mode = 2'b10;}
+ DataMux selected[3:0] SelectedBy wired.select {
+  2'b00: 4'b0000;
+  2'b11: value;
+ }
+"""
+        model += MODEL.replace("WriteDataSource value;", "WriteDataSource selected;", 1).replace(
+            " DataRegister dest", mux + " DataRegister dest", 1)
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        body = """iReset; iWrite dest 9; iApply
+if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 9; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+"""
+        pdl.write_text(PROCS + body)
+        observed = self.run_tool(icl, pdl)
+        self.assertEqual(self.notes(observed), [
+            b"value=0b1001", b"{endpoint=0b1001 status=0}"])
+        flat, generated = self.root / "debug/Chains.icl", self.root / "result.pdl"
+        for source, program, label in (
+                (flat, pdl, "flat"), (icl, generated, "generated"),
+                (flat, generated, "flat-generated")):
+            self.assertEqual(observed, self.run_tool(source, program, f"{label}/result.pdl"))
+        literal = self.root / "literal.icl"
+        literal.write_text(model.replace("SelectedBy wired.select", "SelectedBy 2'b11"))
+        self.assertEqual(observed, self.run_tool(literal, pdl, "literal/result.pdl"))
+
+        disabled = model.replace("{Source mode;}", "{Source mode; Enable 1'b0;}")
+        variable = model.replace("Module Chains {", "Module Chains { DataInPort live[0:1];")
+        variable = variable.replace("InputPort mode = 2'b10", "InputPort mode = live")
+        for label, source in (("disabled", disabled), ("variable", variable)):
+            with self.subTest(selector=label):
+                message = self.rejected("""iProc store {data reg} {error {unexpected callback}}
+iReset; iWrite dest 9; iApply
+""", "iWrite dest 0b1001", source, modeled=True)
+                self.assertNotIn("unexpected callback", message)
+
     def test_data_mux_ignores_unresolved_bits_in_one_covering_row(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         mux = """ DataInPort choose;
