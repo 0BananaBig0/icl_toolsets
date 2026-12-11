@@ -15,7 +15,7 @@ class ModelCorpusBuildDirectory(unittest.TestCase):
     def invoke(self, build):
         return subprocess.run(
             ["make", "--no-print-directory", "model-corpus-check",
-             "BUILD_DIR=" + str(build), "MAKE=/usr/bin/true",
+             "BUILD_DIR=" + str(build),
              "--old-file=" + str(build / "icl_corpus_inventory"),
              "--old-file=" + str(build / "pattern_netlist_inventory")],
             cwd=ROOT, capture_output=True, text=True, timeout=30)
@@ -53,6 +53,38 @@ class ModelCorpusBuildDirectory(unittest.TestCase):
             self.assertFalse(json.loads(report.read_text())["ok"])
             self.assertNotIn("old", json.loads(report.read_text()))
             self.assertNotIn("unexpected-backend", result.stderr)
+
+    def test_combined_build_schedules_shared_objects_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            result = subprocess.run(
+                ["make", "--no-print-directory", "-n", "-j4",
+                 "BUILD_DIR=" + str(build), "corpuscheck",
+                 str(build / "icl-pattern-generation-static")],
+                cwd=ROOT, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for source in ("icl/icl_driver.cc", "pattern/pattern_flatten.cc"):
+                with self.subTest(source=source):
+                    self.assertEqual(result.stdout.count(" -c src/" + source + " "), 1)
+
+    def test_inventory_build_failure_invalidates_prior_success(self):
+        variants = [("-j4",)]
+        if "--shuffle" in subprocess.check_output(["make", "--help"], text=True):
+            variants.append(("-j1", "--shuffle=reverse"))
+        for options in variants:
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as directory:
+                build = Path(directory)
+                report = self.prepare(build, "#!/bin/sh\nexit 23\n")
+                result = subprocess.run(
+                    ["make", "--no-print-directory", *options, "model-corpus-check",
+                     "BUILD_DIR=" + str(build), "CXX=/usr/bin/false",
+                     "--old-file=" + str(build / "icl_corpus_inventory")],
+                    cwd=ROOT, capture_output=True, text=True, timeout=30)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("/usr/bin/false", result.stdout)
+                data = json.loads(report.read_text())
+                self.assertFalse(data["ok"])
+                self.assertNotIn("old", data)
 
     def test_producer_and_protocol_suites_use_selected_parser(self):
         with tempfile.TemporaryDirectory() as directory:
