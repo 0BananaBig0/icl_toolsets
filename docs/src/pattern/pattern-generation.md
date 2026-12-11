@@ -10074,9 +10074,9 @@ identifies one row, so the generator invokes `store` once with
 `value` and `0b1001` before it enables the destination write. A selected
 constant row needs no callback. The generator accepts binary literals
 and selectors wired to them through child `DataInPort` connections and
-aliases, including bit slices and inversion. Exactly one row must be
-compatible with the selector. The codes in that row must cover every
-setting of the unresolved selector bits.
+aliases, including bit slices and inversion. Compatible rows must drive
+identical ordered bits and their codes must cover every setting of the
+unresolved selector bits.
 
 To move this mux into a child, add the following module.
 
@@ -10149,9 +10149,31 @@ DataMux selected[3:0] SelectedBy 1'b1,choose {
 ```
 
 The three codes together cover all four settings of `choose`. The same
-`iWrite dest 9; iApply` invokes `store` once. Automatic inference requires
-coverage by the selected row and excludes any competing compatible row.
+`iWrite dest 9; iApply` invokes `store` once.
 [Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row)
+
+#### Route through several rows with the same source
+
+The codes can also appear on separate rows that drive the same bits in
+the same order and polarity. Keep `choose` and split the example's codes
+as follows.
+
+```icl
+DataMux selected[3:0] SelectedBy 1'b1,choose {
+  3'b10x: value;
+  3'b0xx: 4'b0000;
+  3'b1x0: value;
+  3'b111: value;
+}
+```
+
+The first and third rows both match `3'b100` and drive the same bits.
+Together with the last row, they cover every reachable selector value.
+`iWrite dest 9; iApply` invokes `store` once with `0b1001`, even if
+`choose` changes during the procedure. If a reachable selector value has
+no matching code, or a compatible row drives different bits, ordinary
+scheduling handles the request without an inferred callback.
+[Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 ## Callbacks within merge calls
 

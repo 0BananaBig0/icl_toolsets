@@ -829,9 +829,18 @@ class Runtime::Impl {
     for (const auto& bit : select) {
       selector += FixedCallbackSelectorBit(bit);
     }
-    // A compatible row can drive data for at least one selector setting.
-    const MuxChoice* matched = nullptr;
+    const MuxChoice* first = nullptr;
+    const MuxChoice* last = nullptr;
+    bool covered = selector.find('x') == std::string::npos;
+    const auto same_bit = [](const BitReference& left,
+                             const BitReference& right) {
+      return std::tie(left.node, left.index, left.constant, left.inverted,
+                      left.virtual_signal) ==
+             std::tie(right.node, right.index, right.constant, right.inverted,
+                      right.virtual_signal);
+    };
     for (const auto& choice : mux.choices) {
+      // A compatible row can drive data for at least one selector setting.
       const bool compatible = std::any_of(
           choice.codes.begin(), choice.codes.end(), [&](const auto& code) {
             return std::equal(
@@ -841,23 +850,31 @@ class Runtime::Impl {
                 });
           });
       if (!compatible) continue;
-      if (matched) return nullptr;
-      matched = &choice;
+      if (!first) {
+        first = &choice;
+      } else if (!std::equal(first->source.begin(), first->source.end(),
+                             choice.source.begin(), choice.source.end(),
+                             same_bit)) {
+        return nullptr;
+      }
+      last = &choice;
+      covered =
+          covered ||
+          std::any_of(
+              choice.codes.begin(), choice.codes.end(), [&](const auto& code) {
+                return std::equal(code.data.begin(), code.data.end(),
+                                  selector.begin(), selector.end(),
+                                  [](char pattern, char actual) {
+                                    return pattern == 'x' || pattern == actual;
+                                  });
+              });
     }
-    if (!matched) return nullptr;
-    // Check for a covering code before subtracting the full set of codes.
-    const bool covered =
-        selector.find('x') == std::string::npos ||
-        std::any_of(matched->codes.begin(), matched->codes.end(),
-                    [&](const auto& code) {
-                      return std::equal(
-                          code.data.begin(), code.data.end(), selector.begin(),
-                          selector.end(), [](char pattern, char actual) {
-                            return pattern == 'x' || pattern == actual;
-                          });
-                    });
-    if (covered || MuxRowCoversSelector(*matched, std::move(selector))) {
-      entry->second = &matched->source;
+    if (!first) return nullptr;
+    // Incompatible rows between the matches cannot cover any selector setting.
+    if (covered ||
+        MuxChoicesCoverSelector(first, static_cast<size_t>(last - first + 1),
+                                std::move(selector))) {
+      entry->second = &first->source;
     }
     return entry->second;
   }

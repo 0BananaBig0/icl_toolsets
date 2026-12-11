@@ -113,10 +113,10 @@ modeled endpoint reads. The selector can also reach a binary literal
 through child input connections or aliases. The wired case invokes one
 callback, observes the actual endpoint word, and matches explicit callback
 generation across source, flat and generated PDL. A partially decoded
-selector also qualifies when one compatible row's codes together cover
-every setting of the variable bits. This advances items 4 and 6. Selection
-among multiple possible routes and general cyclic callback scheduling
-remain open. [Literal comparison](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row)
+selector also qualifies when compatible rows drive identical ordered bits
+and their codes together cover every setting of the variable bits. This
+advances items 4 and 6. Selection among distinct sources and general cyclic
+callback scheduling remain open. [Literal comparison](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 The current default-model audit for items 11 and 12 covers 1,350
 parser-accepted files and 1,793 effective modules. It verifies 1,091

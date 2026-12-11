@@ -1042,7 +1042,7 @@ peak RSS on x86-64 Linux with GCC 16.2.1 at `-O2`, measured with
 `/usr/bin/time -f '%e %M'`. Wired and literal generated PDL match.
 [Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
-### Partially decoded DataMux selector comparison
+### Partially decoded data mux selector comparison
 
 Use the top-level `DataMux` example with selector `1'b1,choose` and
 rows `0x` and `1x`. Add `DataOutPort endpoint[3:0] { Source p; }`
@@ -1075,7 +1075,7 @@ per build took 0.09–0.10 s at up to 82,340 KiB RSS by
 build on the same model with literal selector `8'b10000000`.
 [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
-### Multiple codes in a DataMux row
+### Multiple codes in a data mux row
 
 Run the user-guide `Chains` example with the two-bit `choose` input and
 the row `3'b10x | 3'b1x0 | 3'b111`. Add
@@ -1106,6 +1106,45 @@ Compare the generated PDL with the preceding build on the equivalent
 `8'b1xxxxxxx` row. The output bytes match. With GCC 16.2.1 on
 x86-64 Linux, three runs of the multiple-code model per build took
 0.09–0.11 s at up to 81,740 KiB RSS by `/usr/bin/time -f '%e %M'`.
+
+### Data mux rows with identical sources
+
+IEEE 1687-2014 §6.4.12(c) gives earlier rows priority and allows wildcard
+bits in opcodes. When the matching rows drive the same ordered source
+bits, the result is independent of which row matches first. A selector
+value with no matching opcode leaves the mux output undefined.
+[IEEE 1687-2014, pp. 125–126](https://studylib.net/doc/27293768/1687-2014-1-)
+
+Use the `Chains` example with rows `10x`, `1x0`, and `111` driving `value`
+and row `0xx` driving zero. Add `DataOutPort endpoint[3:0] { Source p; }`.
+With `--model_readback`, `iWrite dest 9; iApply` invokes `store` once with
+`0b1001`. The subsequent `iRead endpoint 9; iApply` observes `0b1001` with
+zero miscompares. The regression changes `choose` during the callback and
+checks a missing row, inverted bits and reversed bit order. Source, flat ICL,
+and generated PDL agree. With `--local_reset`, the rewritten program preserves
+the `store` definition and generates the same output.
+[User-guide model](pattern-generation.md#route-through-several-rows-with-the-same-source) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+Tessent 2026.2 rejects `WriteCallBack` during `read_icl`. For the ordinary
+control, remove the `value` register and use `p` on its three rows. Make
+a second control with the three rows replaced by `3'b1xx: p;`. Reuse the
+partially decoded selector setup, export and native replay steps. Tessent assigns
+`choose=0b11` with the separate rows and leaves it free with the wildcard
+row. Both exports drive `en=1` and `p=0b1001` and compare all four endpoint
+bits at `0b1001`. Both native builds replay both exports on source and flat
+ICL with endpoint `0b1001` and zero miscompares.
+[Setup and replay](#partially-decoded-data-mux-selector-comparison)
+
+For a scale comparison, use 2, 4, and 7 variable selector bits below the
+fixed leading one and 4, 32, and 128 data bits, respectively. Give each
+reachable selector value its own row driving `value` and include one
+unreachable zero-data row. Write the repeated binary word `1001` through
+`dest` and read the endpoint with `--model_readback`. Compare against the
+preceding build with the equivalent wildcard row. Generated PDL matches.
+For 128 rows and 128 data bits, three runs per build took 1.51–1.70 s at
+up to 169,588 KiB peak RSS. The wildcard control took 0.16–0.18 s at up to
+135,680 KiB. Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux
+with GCC 16.2.1 at `-O2`.
 
 ### Shared tester TDI comparison
 

@@ -133,14 +133,22 @@ elaborated constants and PDL bit-sizing helper; no second enum parser or global
 member-name lookup is involved. Numeric-only commands continue using `PdlNumber`.
 
 `Runtime::WriteCallbackSource` builds automatic callback prerequisites from
-resolved bit references. A `DataMux` contributes a route when exactly one
-row is compatible and its codes cover every setting of the unresolved
-selector bits. Selector resolution follows aliases and sourced child
+resolved bit references. A `DataMux` contributes a route when its compatible
+rows have identical ordered bit references and their codes cover every setting
+of the unresolved selector bits. The comparison includes node, index, literal,
+inversion, and virtual signal. Selector resolution follows aliases and sourced child
 `DataInPort` bits, caching each wire bit before caller inversion. The
 runtime treats unresolved bits as independently variable and caches the
-result per mux. For coverage across several codes, the bounded check
-subtracts the row's codes from the possible selector region.
-A hole or exhausted proof budget leaves the request to ordinary scheduling. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
+result per mux. A single covering code proves coverage immediately. Otherwise,
+the bounded check subtracts codes in the compatible row span from the possible
+selector region. Incompatible codes within that span cannot cover any part of
+the region. A source disagreement, a hole or an exhausted proof budget leaves
+the request to ordinary scheduling. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+Modeled readback replays expanded ordinary writes from the callback body and
+keeps abstract callback storage unknown. Verify endpoint observations with
+`test_callback_endpoint_readback.py` and repeat with `--local_reset` when changing
+callback replay or reset settlement. [Endpoint readback](pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks)
 
 `NetworkState::Assume` handles supported `iState` snapshots. The scheduler checks
 every alias target through shared validation before committing any changes;
@@ -438,12 +446,11 @@ logs should identify the Tessent release and the command context and mode.
   automatic and explicit callback requests on literal and wired selectors.
   Check the invocation count, argument bits, and modeled endpoint on
   source, flat ICL, and generated replay. Change a wildcarded input
-  during the callback. For a decode with a hole or a competing compatible
-  row, use a callback that raises an error if invoked. Check that the
-  previous outputs survive.
-  Check a row whose overlapping codes together cover the selector and
-  a control that removes one of those codes.
-  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row)
+  during the callback. Check coverage across overlapping codes in one row
+  and across rows with the same source. Remove a code or change the polarity
+  or order of a compatible row's bits, and use a callback that raises an
+  error if invoked. Check that the previous outputs survive.
+  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison) · [Partially decoded comparison](pattern/pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison) · [Multiple-code comparison](pattern/pattern-retargeting-references.md#multiple-codes-in-a-data-mux-row) · [Identical-source row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 - **Shared tester TDI.** Use the same raw program on the separate-input
   and shared-input boards and compare cared bits by selected interface.
   Check the pulse clocks and timeplates and then repeat on flat ICL.

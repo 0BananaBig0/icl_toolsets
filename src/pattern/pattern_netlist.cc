@@ -2739,9 +2739,10 @@ std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
   return std::move(*uncovered);
 }
 
-bool MuxRowCoversSelector(const MuxChoice& choice, std::string selector) {
+bool MuxChoicesCoverSelector(const MuxChoice* choices, size_t choice_count,
+                             std::string selector) {
   const auto uncovered =
-      BoundedUncoveredMuxCodes(std::move(selector), &choice, 1);
+      BoundedUncoveredMuxCodes(std::move(selector), choices, choice_count);
   return uncovered && uncovered->empty();
 }
 
