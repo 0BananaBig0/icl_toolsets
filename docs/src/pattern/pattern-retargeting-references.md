@@ -1075,6 +1075,38 @@ per build took 0.09–0.10 s at up to 82,340 KiB RSS by
 build on the same model with literal selector `8'b10000000`.
 [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+### Multiple codes in a DataMux row
+
+Run the user-guide `Chains` example with the two-bit `choose` input and
+the row `3'b10x | 3'b1x0 | 3'b111`. Add
+`DataOutPort endpoint[3:0] { Source p; }` in `Chains`. Apply `iWrite dest 9`
+with `--model_readback`, then apply `iRead endpoint 9` and print the
+endpoint and compare status. The native callback runs once and the
+endpoint reads `0b1001` with zero miscompares. Source, flat ICL, and
+generated PDL agree. The regression also drives `choose` during the
+callback and exercises a missing code and a competing row.
+[User-guide model](pattern-generation.md#route-a-write-callback-through-a-partially-decoded-mux) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
+Tessent 2026.2 rejects the callback declaration at `read_icl`. For
+its ordinary control, remove the `value` declaration and use `p`
+as the data source on the multiple-code row. Make a second ordinary
+control with that row's codes replaced by `3'b1xx`. Reuse the
+partially decoded comparison's `source.pdl` and Shell export flow.
+Tessent drives `choose[1]=0` in the multiple-code export and leaves
+`choose` free in the wildcard export. Both exports drive `en=1`
+and `p=0b1001` and compare the four endpoint bits at `0b1001`.
+Replay the two procedures by the same native method on source and
+flat ICL. Both builds observe `0b1001` with zero miscompares.
+[Setup and replay](#partially-decoded-data-mux-selector-comparison)
+
+For a scale comparison, use seven variable bits below the fixed
+leading one. Put codes 128 through 255 on one row selecting a 128-bit
+callback source, and put the code `8'b0xxxxxxx` on a zero-data row.
+Compare the generated PDL with the preceding build on the equivalent
+`8'b1xxxxxxx` row. The output bytes match. With GCC 16.2.1 on
+x86-64 Linux, three runs of the multiple-code model per build took
+0.09–0.11 s at up to 81,740 KiB RSS by `/usr/bin/time -f '%e %M'`.
+
 ### Shared tester TDI comparison
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure

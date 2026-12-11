@@ -235,6 +235,8 @@ void ValidatePortGroupMembers(const Netlist& netlist);
 
 // Disjoint selector cubes not covered by any mux code; work is bounded.
 std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node);
+// Prove coverage of a selector cube. Exhausting the proof budget returns false.
+bool MuxRowCoversSelector(const MuxChoice& choice, std::string selector);
 bool IsInputPort(const std::string& kind);
 struct ScanInterfaceBinding {
   size_t scope;

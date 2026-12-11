@@ -309,6 +309,51 @@ iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
                                         model.replace("2'b1x: value;", row), modeled=True)
                 self.assertNotIn("unexpected callback", message)
 
+    def test_data_mux_combines_codes_in_one_callback_row(self):
+        model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
+        row = "3'b10x | 3'b1x0 | 3'b111: value;"
+        mux = f""" DataInPort choose[1:0];
+ DataMux selected[3:0] SelectedBy 1'b1,choose {{
+  3'b0xx: 4'b0000;
+  {row}
+ }}
+"""
+        model = model.replace(" DataRegister dest", mux + " DataRegister dest", 1)
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        body = """iWrite dest 9; iApply
+if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 9; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+"""
+        pdl.write_text(PROCS + "iReset\n" + body)
+        observed = self.run_tool(icl, pdl)
+        expected = [b"value=0b1001", b"{endpoint=0b1001 status=0}"]
+        self.assertEqual(self.notes(observed), expected)
+        flat, generated = self.root / "debug/Chains.icl", self.root / "result.pdl"
+        for source, program, label in (
+                (flat, pdl, "flat"), (icl, generated, "generated"),
+                (flat, generated, "flat-generated")):
+            with self.subTest(replay=label):
+                self.assertEqual(observed, self.run_tool(
+                    source, program, f"{label}/result.pdl"))
+
+        flip = PROCS.replace("iWrite p $data", "iWrite p $data; iWrite choose 3")
+        pdl.write_text(flip + "iReset; iWrite choose 0; iApply\n" + body)
+        observed = self.run_tool(icl, pdl, "changed/result.pdl")
+        self.assertIn(b"iWrite choose 0b11", observed)
+        self.assertEqual(self.notes(observed), expected)
+
+        rejected = """iProc store {data reg} {error {unexpected callback}}
+iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
+"""
+        for invalid in (row.replace(" | 3'b111", ""),
+                        row + " 3'b101: 4'b1111;"):
+            with self.subTest(row=invalid):
+                message = self.rejected(rejected, "iWrite dest 0b1001",
+                                        model.replace(row, invalid), modeled=True)
+                self.assertNotIn("unexpected callback", message)
+
     def test_data_mux_requires_one_fixed_matching_row_for_automatic_callback(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         for prelude, selector, rows in (
