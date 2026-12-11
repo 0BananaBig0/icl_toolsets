@@ -607,10 +607,21 @@ flat model. Its failure cases assert that missing BSDL, missing child
 instances and missing reset wiring preserve previous PDL and flat ICL.
 
 ```sh
-make pattern-flatten-check pattern-flatten-static-check model-corpus-check
+make pattern-flatten-check pattern-flatten-static-check
+make model-corpus-check
 python3 tests/src/pattern/test_tap_pdl_replay.py build/icl-pattern-generation
 python3 tests/src/pattern/test_tap_pdl_replay.py build/icl-pattern-generation-static
 ```
+
+For BSDL defaults and built-in data registers, run the focused check with
+each generator binary.
+
+```sh
+python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generation
+python3 tests/src/pattern/test_raw_tap_builtin_dr.py build/icl-pattern-generation-static
+```
+
+[Modeled BSDL forms and Tessent results](pattern/pattern-model-coverage.md#task140-audited-bsdl-modeldefault-forms)
 
 The WarpTAP comparison isolates a rejected scan source and tests it in
 both register range directions.

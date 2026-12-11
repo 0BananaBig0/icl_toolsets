@@ -336,7 +336,7 @@ Of TapCell` declaration from the ICL copy. Tessent stopped at `read_icl`
 in both controls, reporting the missing ProbeA entity and invalid
 `ScanInterface` specifications, respectively. The intact fixture with
 ProbeA produced three applies and a cared `a.value` compare of `0101`.
-Tessent selected opcode `0100`; native generation selected `0011`.
+Tessent selected opcode `0100`, and native generation selected `0011`.
 Both opcode declarations select `a.client`. Both native builds reproduced
 byte-identical PDL and flat ICL on the four source/flat/generated replay
 forms. [Native commands](pattern-generation.md#bind-a-standard-accesslink-before-flat-export)
