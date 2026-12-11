@@ -984,6 +984,64 @@ pattern was byte-identical to the equivalent direct data route. Explicit
 callback execution in a separate apply produced the same ordered
 assignments and observed word.
 
+### Wired data mux selector comparison
+
+Use the `Leaf` and `child` variant of the user-guide example and add
+`DataOutPort endpoint[3:0] { Source p; }` to `Chains`. Run the native
+generator with `--model_readback`. It invokes `store` once with `0b1001`
+for `iWrite child.dest 9; iApply`.
+After that apply, run `iRead endpoint 0bxxxx; iApply` and print
+`iGetReadData endpoint -bin` and `iGetStatus` using `iNote`. Both native
+builds observe `0b1001` with zero miscompares. The expanded PDL matches
+the control that explicitly queues `iWrite value 9` in the same apply.
+[User-guide model](pattern-generation.md#route-a-write-callback-through-a-fixed-data-mux)
+
+Tessent 2026.2 rejects the `WriteCallBack` declaration at `read_icl`.
+For the ordinary comparison, delete the `value` declaration and change
+`InputPort data = value;` to `InputPort data = p;`. In a second copy,
+also change the mux selector to the equivalent literal `2'b11`.
+Save the two copies as separate `model.icl` inputs. Use this `source.pdl`
+for each.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Chains
+iWrite child.dest 9
+iApply
+iRead endpoint 9
+iApply
+```
+
+In a fresh Tessent Shell session for each input, run the following.
+
+```tcl
+set_context patterns -ijtag
+read_icl model.icl -force
+set_current_design Chains
+set_system_mode analysis
+open_pattern_set verify -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns result.pdl -pdl -pattern_sets verify
+```
+
+The two Tessent exports match byte for byte. Each drives `en=1` and
+`p=0b1001`, then compares all four endpoint bits. To replay the exported
+procedure in the native generator, add `iPDLLevel 1` before its declarations
+and `iCall verify` after the procedure. After the call, use `iNote` with
+the endpoint and status getters above. Both builds observe `0b1001` with
+zero miscompares on source and flat ordinary ICL.
+
+For a scale check, forward the mode, data and enable inputs through nested
+copies of a wrapper with one child instance. Test 1, 16, and 64 nested
+instances with 4, 32, and 128 data bits, respectively. Write a repeated
+`1001` word through the selected row and compare against a control with
+the same hierarchy and a literal selector. At 64 levels and 128 bits,
+three runs of each native variant took 0.06–0.07 s at up to 79,128 KiB
+peak RSS on x86-64 Linux with GCC 16.2.1 at `-O2`, measured with
+`/usr/bin/time -f '%e %M'`. Wired and literal generated PDL match.
+[Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
 ### Shared tester TDI comparison
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure

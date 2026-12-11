@@ -10069,9 +10069,39 @@ DataMux selected[3:0] SelectedBy 1'b1 {
 Run the same `iWrite dest 9` and `iApply` program. The literal selector
 identifies one row, so the generator invokes `store` once with
 `value` and `0b1001` before it enables the destination write. A selected
-constant row needs no callback. The generator accepts fully known literal
-selectors and one matching row, including a row with wildcard bits. Bit slices
-and inversion on the selected data follow the ordinary callback rules.
+constant row needs no callback. The generator accepts binary literals
+and selectors wired to them through child `DataInPort` connections and
+aliases, including bit slices and inversion. Exactly one row must match.
+Its code can contain wildcard bits.
+
+To move this mux into a child, add the following module.
+
+```icl
+Module Leaf {
+  DataInPort mode[0:1];
+  DataInPort data[3:0];
+  DataInPort enable;
+  DataMux selected[3:0] SelectedBy ~mode[1],mode[0] {
+    2'b00: 4'b0000;
+    2'b11: data;
+  }
+  DataRegister dest[3:0] { WriteDataSource selected; WriteEnSource enable; }
+}
+```
+
+Replace the `selected` mux and `dest` declarations in `Chains` with
+the instance below. The input tie and inversion select row `11`.
+
+```icl
+Instance child Of Leaf {
+  InputPort mode = 2'b10;
+  InputPort data = value;
+  InputPort enable = en;
+}
+```
+
+Run `iWrite child.dest 9` in the same program. The native generator
+discovers the same callback and argument. [Wired-selector comparison](pattern-retargeting-references.md#wired-data-mux-selector-comparison)
 
 In a modeled run, read an observable endpoint to verify the procedure's
 actual writes. For this example, add a four-bit `DataOutPort` sourced by
@@ -10080,6 +10110,7 @@ storage remains opaque to modeled reads that depend on the procedure's
 private state. [Comparison and regression](pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
 
 Task163 passes63 final qualification gates:15 native and15 leak-enabled sanitizer suites,73 suites/1189 methods in each generator variant,15 C++ quality checks, source packaging and4039 input/38 product hashes. The72 regular downstream processes peak at4.2884s/373760KiB; six512/1024-bit runs peak at1.1308s/121236KiB. All324 new/preserved matrix and guide processes plus4 dynamic allocation probes pass. Independent review found0Critical/5Important/1Minor; one test-first pass fixes all five Important findings. The benchmark checks postcondition counts, widths and allowed names; exact ordered register/value pairs remain a deferred Minor. Functional regressions check identities and payloads. All26 merged-result checks pass on identical4039 inputs and20 copied qualified executables, with117 stashes preserved. Broader inventory and excluded coverage item1 remain open.
+[Callback benchmark script](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py)
 
 
 ## Callbacks within merge calls

@@ -134,11 +134,11 @@ member-name lookup is involved. Numeric-only commands continue using `PdlNumber`
 
 `Runtime::WriteCallbackSource` builds automatic callback prerequisites from
 resolved bit references. A fixed `DataMux` contributes a route when every
-selector bit resolves to a binary literal and one row matches. The runtime
-caches the selected row per mux and applies the existing bit order, inversion,
-cycle and prerequisite checks. The match uses the mux's wildcard code
-semantics. Distinct matching rows keep their existing joined effects in
-the state model. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
+selector bit resolves to a binary literal and one row matches. Selector
+resolution follows aliases and sourced child `DataInPort` bits. It caches
+each wire bit before caller inversion and uses the callback dependency
+budget. The runtime caches the matching row per mux and applies its
+wildcard code and the existing callback prerequisite checks. [Downstream callback tests](../../tests/src/pattern/test_downstream_write_callbacks.py)
 
 `NetworkState::Assume` handles supported `iState` snapshots. The scheduler checks
 every alias target through shared validation before committing any changes;
@@ -433,11 +433,12 @@ logs should identify the Tessent release and the command context and mode.
   [Tessent procedure and results](pattern/pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 - **Fixed mux callback routes.** Run
   `test_downstream_write_callbacks.py` with each generator build. Compare
-  automatic and explicit callback requests on the same literal-selector
-  model. Check the callback count, argument bits, endpoint value and
-  flattened replay. Use an overlapping-row case with a callback that
-  raises an error if invoked to check the ambiguity guard.
-  [Comparison procedure](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison)
+  automatic and explicit callback requests on literal and wired selectors.
+  Check the invocation count, argument bits, and modeled endpoint on
+  source, flat ICL, and generated replay. Use overlapping rows and
+  unknown or mutable selector bits with a callback that raises an error
+  if invoked. Check that the previous outputs survive.
+  [Literal comparison](pattern/pattern-retargeting-references.md#fixed-data-mux-write-callback-comparison) · [Wired comparison](pattern/pattern-retargeting-references.md#wired-data-mux-selector-comparison)
 - **Shared tester TDI.** Use the same raw program on the separate-input
   and shared-input boards and compare cared bits by selected interface.
   Check the pulse clocks and timeplates and then repeat on flat ICL.
