@@ -7,6 +7,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "pattern/pattern_logic.h"
+
 namespace pattern {
 namespace {
 constexpr size_t kMissing = std::numeric_limits<size_t>::max();
@@ -304,6 +306,43 @@ SymbolicValue SymbolicNetwork::OneHotActive(const OneHotSource& source) {
   return enabled;
 }
 SymbolicValue SymbolicNetwork::Logic(const NetlistNode& node) {
+  const auto dependencies = node.inputs.find("LogicDependencies");
+  const auto concrete = [&] {
+    if (dependencies == node.inputs.end()) return false;
+    size_t previous = kMissing;
+    for (const auto& dependency : dependencies->second) {
+      if (dependency.node == previous) continue;
+      const auto& input = cache_.at({dependency.node, false});
+      if (!input.bits.is_numeral() || !input.known.is_numeral() ||
+          netlist_.nodes.at(dependency.node).Width() > 64) {
+        return false;
+      }
+      previous = dependency.node;
+    }
+    for (const auto& term : node.logic) {
+      if (term.width > 64) return false;
+      for (const auto& bit : term.signals) {
+        if (bit.node == kMissing &&
+            (bit.virtual_signal != VirtualSignal::kNone ||
+             bit.constant == '?')) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  if (concrete()) {
+    // Reuse the concrete evaluator to avoid invoking Z3's rewriter per gate.
+    const char bit = EvaluateLogic(node, [&](const BitReference& reference) {
+      const auto& input = cache_.at({reference.node, false});
+      const auto offset =
+          BitOffset(netlist_.nodes.at(reference.node), reference.index);
+      const auto mask = uint64_t{1} << offset;
+      if ((input.known.as_uint64() & mask) == 0) return 'x';
+      return (input.bits.as_uint64() & mask) != 0 ? '1' : '0';
+    });
+    return SymbolicValue::Literal(context_, std::string(1, bit));
+  }
   std::vector<SymbolicValue> values;
   for (const auto& term : node.logic) {
     if (term.operation == LogicOperation::kLiteral) {

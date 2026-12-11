@@ -777,6 +777,78 @@ void TestMuxCoverageBudget() {
   Require(native_limited && symbolic_limited,
           "wide sparse mux coverage fails within the character-work budget");
 }
+void TestConcreteLogicCache() {
+  pattern::Design design;
+  design.AddIcl("tied_logic.icl", R"(
+Module Decode {
+  DataInPort straps[2:0];
+  DataInPort wide[0:64];
+  LogicSignal first { straps[2] && straps[1]; }
+  LogicSignal branch { first || straps[1]; }
+  LogicSignal selected { first && branch; }
+  LogicSignal masked { straps == 3'b11x; }
+  LogicSignal uncertain { straps[0] && straps[2]; }
+  LogicSignal wide_high { wide[0] && !wide[64]; }
+}
+Module Top {
+  DataInPort live;
+  Instance decode Of Decode {
+    InputPort straps = 3'b11x;
+    InputPort wide = 65'h10000000000000000;
+  }
+  LogicSignal observed { live && 1'b1; }
+})");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  z3::context context;
+  const auto live = netlist.node_ids.at("live");
+  const auto pin = context.bv_const("live_input", 1);
+  const auto one = context.bv_val(1, 1);
+  pattern::SymbolicNetwork symbolic(netlist, context, {});
+
+  for (const auto& [name, expected] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"decode.selected", "1"},
+           {"decode.masked", "1"},
+           {"decode.uncertain", "x"}}) {
+    const auto result = symbolic.Value(netlist.node_ids.at(name));
+    const auto literal = pattern::SymbolicValue::Literal(context, expected);
+    Require(result.bits.is_numeral() && result.known.is_numeral(),
+            "concrete LogicSignal must cache numeral bits and known mask");
+    Require(z3::eq(result.bits, literal.bits) &&
+                z3::eq(result.known, literal.known),
+            "concrete LogicSignal must preserve its three-valued result");
+  }
+
+  const auto wide = symbolic.Value(netlist.node_ids.at("decode.wide_high"));
+  Require(
+      z3::eq(wide.bits.simplify(), one) && z3::eq(wide.known.simplify(), one),
+      "wide operands preserve the high bit through symbolic evaluation");
+
+  const auto observed = netlist.node_ids.at("observed");
+  const auto unknown = symbolic.Value(observed);
+  const auto x = pattern::SymbolicValue::Literal(context, "x");
+  Require(z3::eq(unknown.bits, x.bits) && z3::eq(unknown.known, x.known),
+          "unassigned input initially folds to an unknown result");
+  symbolic.Assign({{live, {pin, one}}});
+  const auto dynamic = symbolic.Value(observed);
+  for (unsigned value : {0U, 1U}) {
+    const auto expected = context.bv_val(value, 1);
+    z3::solver solver(context);
+    solver.add(pin == expected);
+    solver.add(dynamic.bits != expected || dynamic.known != one);
+    Require(solver.check() == z3::unsat,
+            "live LogicSignal retains its solver input dependency");
+  }
+  for (const auto* value : {"0", "1", "x"}) {
+    const auto literal = pattern::SymbolicValue::Literal(context, value);
+    symbolic.Assign({{live, literal}});
+    const auto updated = symbolic.Value(observed);
+    Require(z3::eq(updated.bits.simplify(), literal.bits) &&
+                z3::eq(updated.known.simplify(), literal.known),
+            "assignment refreshes derived logic and its known mask");
+  }
+}
+
 void TestTernaryAgreement() {
   pattern::Design design;
   design.AddIcl("symbolic.icl", R"(
@@ -1318,6 +1390,7 @@ int main(int argc, char* argv[]) {
     TestBitInversionMarkers();
     TestTapOutputScanValues();
     TestMutableSymbolicState();
+    TestConcreteLogicCache();
     TestLiteralWordBoundaries();
     TestSparseOneHotAgreement();
     TestSparseOneHotScale();
