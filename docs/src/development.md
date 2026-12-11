@@ -181,14 +181,21 @@ Unresolved results, wider expressions and virtual reset references use the
 Z3 expression path. Assigning inputs invalidates derived results in both cases.
 [Symbolic regression](../../tests/src/pattern/pattern_symbolic_test.cc) · [Shared decoder benchmark](pattern/pattern-retargeting-references.md#shared-multi-input-logic)
 
-`SymbolicNetwork::Value` recognizes a `DataMux` with a one-bit selector,
-complete `0` and `1` rows, and identical ordered source references. The
-dependency walk skips the selector for that mux and passes the shared-payload
-decision to `Compute`. The payload uses the caller's scan or data view and
-passes through the ordinary enable checks. Other consumers still request the
-selector when needed. Elaboration and TAP assembly validate the full declared
-connection graph, including selector connections. Source equality uses the
-same index, polarity, literal and virtual-signal rules as callback routing.
+DataMux elaboration uses direct literal selector bits to identify reachable
+rows. It records a shared row when the existing bounded coverage check proves
+that the reachable codes cover the selector region and all those rows use the
+same ordered source references. Live and virtual reset bits remain variable.
+One coverage-work allowance bounds the proofs for an elaboration. Muxes with
+unproved coverage or competing sources use the ordinary selection rules.
+
+`SymbolicNetwork::Value` uses the proved source in its dependency walk and
+passes that payload to `Compute`. It checks the saved selector region and
+opcodes against the current node and verifies that compatible sources still
+agree. This keeps edited netlists correct without repeating coverage
+subtraction. The caller's scan or data view and enable checks apply to the
+payload. Elaboration and TAP assembly validate the full declared graph,
+including selector and row connections. Source equality uses the same index,
+polarity, literal and virtual-signal rules as callback routing.
 [Identical-row comparison](pattern/pattern-retargeting-references.md#data-mux-rows-with-identical-sources)
 
 For mixed-alias projections, run `benchmark_mixed_callback_aliases.py` with

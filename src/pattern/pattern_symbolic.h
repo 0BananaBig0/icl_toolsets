@@ -46,7 +46,8 @@ class SymbolicNetwork {
  private:
   bool IsDrivenPort(size_t id) const;
   void CheckAssignment(size_t node, const SymbolicValue& value) const;
-  SymbolicValue Compute(size_t node, bool scan, bool shared_mux_payload);
+  SymbolicValue Compute(size_t node, bool scan,
+                        const std::vector<BitReference>* shared_mux_payload);
   SymbolicValue Logic(const NetlistNode& node);
   const Netlist& netlist_;
   z3::context& context_;

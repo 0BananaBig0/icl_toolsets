@@ -57,6 +57,8 @@ struct MuxChoice {
   std::vector<BitReference> source;
 };
 
+struct SharedDataMuxProof;
+
 enum class OneHotSourceKind { kPort, kInstance, kRegister };
 
 struct OneHotSource {
@@ -138,6 +140,7 @@ struct NetlistNode {
   std::map<std::string, Constant> constants;
   std::optional<BitReference> reset;
   std::vector<MuxChoice> choices;
+  std::shared_ptr<const SharedDataMuxProof> shared_data_mux_proof;
   // Original contributor widths; narrower data sources are right-aligned with X
   // in the leading output positions. Keep raw widths for lossless ICL replay.
   std::vector<OneHotSource> one_hot_sources;
@@ -152,6 +155,8 @@ struct NetlistNode {
   }
   // position is an offset in group declaration order, not a numeric bit index.
   BitReference OneHotSourceBit(size_t source, size_t position) const;
+  // Reuse the elaboration proof when the current mux satisfies its premises.
+  const std::vector<BitReference>* SharedDataMuxPayload() const;
 };
 
 std::string PortFunctionName(const NetlistNode& node);

@@ -8,18 +8,29 @@
 #include <functional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 #include "pattern/pattern_flatten.h"
 #include "pattern/pattern_logic.h"
 
 namespace pattern {
+struct SharedDataMuxProof {
+  size_t choice;
+  std::string selector;
+  // Normalized, equal-width opcodes in declaration order.
+  std::string codes;
+};
+
 namespace {
 constexpr size_t kMaxObjects = 1000000;
 constexpr size_t kMaxWidth = 1024 * 1024;
 constexpr size_t kMaxDepth = 128;
 constexpr size_t kMaxMuxBits = 4 * 1024 * 1024;
 constexpr size_t kMaxPortGroupBits = 4 * 1024 * 1024;
+
+std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
+    const NetlistNode& node, size_t& remaining);
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
@@ -2470,6 +2481,10 @@ class Elaborator {
       choice.source = netlist_.Resolve(source, node->Width());
       node->choices.push_back(std::move(choice));
     });
+    if (node->kind == "DataMux") {
+      node->shared_data_mux_proof =
+          ProveSharedDataMux(*node, mux_proof_bits_remaining_);
+    }
   }
 
   bool ActiveLow(const NetlistNode& node) const {
@@ -2616,6 +2631,7 @@ class Elaborator {
   size_t one_hot_bits_remaining_ = 4 * 1024 * 1024;
   size_t port_group_bits_remaining_ = kMaxPortGroupBits;
   size_t mux_bits_remaining_ = kMaxMuxBits;
+  size_t mux_proof_bits_remaining_ = kMaxMuxBits;
   size_t inferred_control_bits_remaining_ = 4 * 1024 * 1024;
   std::map<std::string, Template> templates_;
   std::map<std::string, size_t> scope_ids_;
@@ -2682,9 +2698,9 @@ std::vector<ScanInterfaceBinding> EffectiveScanInterfaces(
 namespace {
 
 std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
-    std::string selector, const MuxChoice* choices, size_t choice_count) {
+    std::string selector, const MuxChoice* choices, size_t choice_count,
+    size_t& remaining) {
   const size_t width = selector.size();
-  size_t remaining = 4 * 1024 * 1024;
   const auto spend = [&]() {
     if (width > remaining) return false;
     remaining -= width;
@@ -2727,12 +2743,98 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
   return uncovered;
 }
 
+char LiteralMuxSelectorBit(const BitReference& bit) {
+  if (bit.node != std::numeric_limits<size_t>::max() ||
+      bit.virtual_signal != VirtualSignal::kNone ||
+      (bit.constant != '0' && bit.constant != '1')) {
+    return 'x';
+  }
+  return (bit.constant == '1') != bit.inverted ? '1' : '0';
+}
+
+bool CompatibleMuxCode(std::string_view code, std::string_view selector) {
+  return std::equal(code.begin(), code.end(), selector.begin(), selector.end(),
+                    [](char pattern, char bit) {
+                      return pattern == 'x' || bit == 'x' || pattern == bit;
+                    });
+}
+
+std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
+    const NetlistNode& node, size_t& remaining) {
+  const auto& bits = node.inputs.at("SelectedBy");
+  if (bits.size() > remaining) return {};
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(),
+                 LiteralMuxSelectorBit);
+
+  std::optional<size_t> first;
+  size_t last = 0;
+  for (size_t i = 0; i < node.choices.size(); ++i) {
+    const auto& choice = node.choices[i];
+    const bool compatible = std::any_of(
+        choice.codes.begin(), choice.codes.end(), [&](const auto& code) {
+          return CompatibleMuxCode(code.data, selector);
+        });
+    if (!compatible) continue;
+    if (!first) {
+      first = i;
+    } else if (choice.source != node.choices[*first].source) {
+      return {};
+    }
+    last = i;
+  }
+  if (!first) return {};
+  const auto uncovered = BoundedUncoveredMuxCodes(
+      selector, node.choices.data() + *first, last - *first + 1, remaining);
+  if (!uncovered || !uncovered->empty()) return {};
+  std::string codes;
+  for (const auto& choice : node.choices) {
+    for (const auto& code : choice.codes) codes.append(code.data);
+  }
+  return std::make_shared<const SharedDataMuxProof>(
+      SharedDataMuxProof{*first, std::move(selector), std::move(codes)});
+}
+
 }  // namespace
 
+const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
+  const auto& proof = shared_data_mux_proof;
+  if (!proof || proof->choice >= choices.size()) return nullptr;
+  const auto selected = inputs.find("SelectedBy");
+  if (selected == inputs.end() ||
+      !std::equal(selected->second.begin(), selected->second.end(),
+                  proof->selector.begin(), proof->selector.end(),
+                  [](const BitReference& bit, char digit) {
+                    return LiteralMuxSelectorBit(bit) == digit;
+                  })) {
+    return nullptr;
+  }
+  const auto& source = choices[proof->choice].source;
+  if (source.size() != Width()) return nullptr;
+
+  // Codes keep their coverage when grouped differently. Check their exact
+  // values and the current source of each compatible row.
+  const size_t width = proof->selector.size();
+  std::string_view codes = proof->codes;
+  for (const auto& choice : choices) {
+    bool compatible = false;
+    for (const auto& code : choice.codes) {
+      if (code.data.size() != width || codes.substr(0, width) != code.data) {
+        return nullptr;
+      }
+      codes.remove_prefix(width);
+      compatible = compatible || CompatibleMuxCode(code.data, proof->selector);
+    }
+    if (compatible && choice.source != source) return nullptr;
+  }
+  return codes.empty() ? &source : nullptr;
+}
+
 std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
+  size_t remaining = kMaxMuxBits;
   auto uncovered = BoundedUncoveredMuxCodes(
       std::string(node.inputs.at("SelectedBy").size(), 'x'),
-      node.choices.data(), node.choices.size());
+      node.choices.data(), node.choices.size(), remaining);
   if (!uncovered) {
     throw std::runtime_error("mux coverage resource limit exceeded");
   }
@@ -2741,8 +2843,9 @@ std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
 
 bool MuxChoicesCoverSelector(const MuxChoice* choices, size_t choice_count,
                              std::string selector) {
-  const auto uncovered =
-      BoundedUncoveredMuxCodes(std::move(selector), choices, choice_count);
+  size_t remaining = kMaxMuxBits;
+  const auto uncovered = BoundedUncoveredMuxCodes(std::move(selector), choices,
+                                                  choice_count, remaining);
   return uncovered && uncovered->empty();
 }
 

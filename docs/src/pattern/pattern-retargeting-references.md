@@ -1338,16 +1338,59 @@ bits at `0b1001`. Both native builds replay both exports on source and flat
 ICL with endpoint `0b1001` and zero miscompares.
 [Setup and replay](#partially-decoded-data-mux-selector-comparison)
 
-For a scale comparison, use 2, 4, and 7 variable selector bits below the
-fixed leading one and 4, 32, and 128 data bits, respectively. Give each
-reachable selector value its own row driving `value` and include one
-unreachable zero-data row. Write the repeated binary word `1001` through
-`dest` and read the endpoint with `--model_readback`. Compare against the
-preceding build with the equivalent wildcard row. Generated PDL matches.
-For 128 rows and 128 data bits, three runs per build took 1.51–1.70 s at
-up to 169,588 KiB peak RSS. The wildcard control took 0.16–0.18 s at up to
-135,680 KiB. Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux
-with GCC 16.2.1 at `-O2`.
+For a scale comparison, set `SelectedBy` to `1'b1, choose` with 2, 4, or
+7 bits in `choose` and 4, 32, or 128 data bits, respectively. Give each
+reachable value a row driving `value` and include one unreachable
+zero-data row. For the wildcard control, replace the reachable rows with
+one row matching the leading one and any value of `choose`. Write the
+repeated binary word `1001` through `dest` and read the endpoint. Use this
+PDL for the four-bit model and widen both binary literals for the other
+models.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Chains
+set ::calls 0
+iProc store {data reg} {
+ incr ::calls; iNote "$reg=$data"; iWrite en 0; iWrite p $data
+}
+iReset
+iWrite dest 0b1001
+iApply
+if {$::calls != 1} {error callback_count}
+iRead endpoint 0b1001
+iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+```
+
+Run each tool in a separate directory with the same input files.
+
+```sh
+/usr/bin/time -f '%e %M' /path/to/icl-pattern-generation \
+  --icl source.icl --pdl source.pdl --top_module Chains \
+  --output result.pdl --model_readback --debug
+```
+
+Compare the resulting PDL byte for byte and check the callback argument,
+endpoint value, and miscompare count. Repeat with `debug/Chains.icl` as
+the ICL input and `result.pdl` as the PDL input, using a separate output
+file. For the instruction count, run the same tool command under
+`valgrind --tool=callgrind --separate-callers=2`.
+
+The dynamic builds used GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2. Wall times
+are medians of three alternating runs per build, and RSS is the maximum
+peak measured with `/usr/bin/time`. The PDL and endpoint checks matched
+at every size. At 16 rows and 32 bits, Callgrind counted 438,474,832
+instructions with `1a5b721` and 200,001,890 with the elaboration proof.
+
+| Reachable values × data bits | Decode | ICL bytes | Input PDL bytes | `1a5b721` wall time / RSS | Elaboration proof wall time / RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 × 4 | Wildcard | 340 | 309 | 0.068 s / 126,448 KiB | 0.067 s / 126,192 KiB |
+| 4 × 4 | Explicit | 391 | 309 | 0.071 s / 126,708 KiB | 0.067 s / 125,944 KiB |
+| 16 × 32 | Wildcard | 350 | 365 | 0.076 s / 127,332 KiB | 0.076 s / 126,968 KiB |
+| 16 × 32 | Explicit | 635 | 365 | 0.102 s / 128,820 KiB | 0.079 s / 127,076 KiB |
+| 128 × 128 | Wildcard | 362 | 557 | 0.140 s / 132,916 KiB | 0.136 s / 132,220 KiB |
+| 128 × 128 | Explicit | 3,156 | 557 | 1.037 s / 171,164 KiB | 0.144 s / 133,360 KiB |
 
 #### Complete binary rows
 
