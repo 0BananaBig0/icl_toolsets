@@ -1234,23 +1234,35 @@ literal control in 1.964 s at 82,144 KiB RSS.
 
 #### Shared multi-input logic
 
-Keep a shared decoder in both models. Tie its two inputs high and form the
-first gate with AND. Form the second gate by ORing the first gate with the
-second tied input. Each subsequent gate ANDs the two preceding gates.
-Use the last gate as the shared selector for all destination muxes. In the
-literal control, change their selectors to a literal one and keep the
-decoder declarations. Use the same workload and timing command above.
+Start with `fixture(destinations, "automatic")` from the downstream callback
+benchmark above. Add a shared child decoder and tie its two inputs high.
+Form the first gate with AND and the second by ORing the first gate with the
+second tied input. Each subsequent gate ANDs the two preceding gates. Connect
+the final gate to an ungated child data output. Route each destination's write
+data through a two-row mux that uses this output to select either zero or the
+original callback source. For the literal control, keep the decoder and use
+`SelectedBy 1'b1` on every destination mux. To exercise a deeper cone, start
+with `fixture(1, "automatic", width=256)` and use 256 gates.
 
-| Destinations × bits | Gates | Logic ICL bytes | Input PDL bytes | Literal wall time / RSS | Logic wall time / RSS |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 16 × 4 | 24 | 4,333 | 1,152 | 0.124 s / 76,076 KiB | 0.239 s / 76,004 KiB |
-| 128 × 4 | 24 | 26,985 | 7,092 | 1.907 s / 82,648 KiB | 9.094 s / 82,448 KiB |
-| 1 × 256 | 256 | 11,833 | 404 | 0.062 s / 76,200 KiB | 0.083 s / 76,848 KiB |
+For a live-input control, connect the second decoder input to a top-level
+`DataInPort` and route both mux rows to the original callback source. This
+keeps callback routing deterministic while the decoder remains symbolic.
+Run each workload with the timing command above and use `physical_counts`
+from the benchmark to verify callback arguments, order and physical frames.
+Compare emitted PDL byte for byte across both builds and all controls at each
+destination count.
 
-The logic and literal workloads produced byte-identical PDL at each size.
-These measurements use three runs per workload with GCC 16.2.1 at -O2 on
-x86-64 Linux/WSL2. At 128 destinations, the base executable at 07ff49b ran
-the equivalent literal control in 1.942 s at 82,348 KiB RSS.
+The 24-gate runs used GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2. Wall times
+are medians from three runs per build, and RSS is the highest peak across
+those runs. All PDL comparisons matched.
+
+| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `db569e3` wall time / RSS | Concrete gate caching wall time / RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 16 × 4 | Literal | 4,221 | 1,152 | 0.099 s / 76,004 KiB | 0.092 s / 78,060 KiB |
+| 16 × 4 | Tied logic | 4,333 | 1,152 | 0.217 s / 76,212 KiB | 0.147 s / 78,156 KiB |
+| 16 × 4 | Live logic | 4,285 | 1,152 | 0.462 s / 76,388 KiB | 0.515 s / 78,564 KiB |
+| 128 × 4 | Literal | 26,089 | 7,092 | 1.877 s / 82,636 KiB | 1.802 s / 84,652 KiB |
+| 128 × 4 | Tied logic | 26,985 | 7,092 | 8.952 s / 82,560 KiB | 4.546 s / 84,732 KiB |
 
 ### Multiple codes in a data mux row
 

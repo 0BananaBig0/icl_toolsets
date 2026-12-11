@@ -1704,7 +1704,9 @@ same callback row. Nested logic can share a tied dependency. For general
 expressions, every referenced signal bit must resolve to a binary value.
 The single-cared-bit comparison still checks only its cared input.
 Live inputs and gated output connections remain unresolved.
-[IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison)
+During scheduling, a shared decoder with concrete operands can reuse compact
+gate results for the destination muxes.
+[IEEE and literal-selector check](pattern-retargeting-references.md#fixed-logic-selector-comparison) · [Shared decoder benchmark](pattern-retargeting-references.md#shared-multi-input-logic)
 
 ### Route a write callback through a partially decoded mux
 
