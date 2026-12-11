@@ -688,12 +688,15 @@ from their repository definitions. The maintained
 reconstructs the groups offline and checks the full and TAI topologies at
 730 and 398 nodes.
 
-Each of the 11 remaining unbound standard links selects a child instance.
-IEEE 1687-2014 §6.4.17 requires that instance when binding the link. In the
-single-explicit fixture, removing the child makes binding with the supplied
-ProbeA BSDL fail on the missing instance. Substituting its encoded flat name
-also fails. Ten fixtures have BSDL for binding before flat export. The
-`chip2542` example still needs its BSDL and a definition of its generic link.
+Each of the 11 unbound standard links selects a child instance.
+IEEE 1687-2014 §6.4.17 requires the instance for binding. The flat exporter
+now directs callers to bind the matching BSDL on source ICL. Ten fixtures
+have companion BSDL. Nine verify source, flat and generated pattern replay.
+The tenth exports with both TAP models and needs explicit reset connectivity
+for PDL generation. The `chip2542` example needs its BSDL and a definition
+of the generic controller for physical replay. Tessent 2026.2 confirms the
+BSDL and instance requirements on the single-TAP control.
+[Comparison procedure](pattern-retargeting-references.md#compare-standard-accesslink-binding-in-tessent)
 
 The two imported chip programs now replay with their archived input order.
 The nested host in `tessent_multi_from_so` supplies the serial branch and

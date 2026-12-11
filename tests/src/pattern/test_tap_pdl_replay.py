@@ -92,6 +92,37 @@ class TapPdlReplay(unittest.TestCase):
                         self.assertEqual((output.parent / 'debug' / flat.name).read_bytes(),
                                          flat_bytes)
 
+    def test_configured_corpus_keeps_access_link_requirements(self):
+        fixtures = FIXTURE.parent / 'multiple_taps'
+        source = fixtures / 'single_explicit.icl'
+        bsdl = fixtures / 'models.bsdl'
+        missing_child = self.root / 'missing_child.icl'
+        missing_child.write_text(source.read_text().replace(
+            '  Instance a Of TapCell { InputPort reset = TRSTA; }\n', ''))
+        output = self.root / 'result.pdl'
+        flat = self.root / 'debug/MultiTapTop.icl'
+        flat.parent.mkdir()
+        output.write_bytes(b'previous PDL\n')
+        flat.write_bytes(b'previous ICL\n')
+        cases = (
+            (source, 'single_explicit.pdl', (),
+             'no BSDL model loaded for entity ProbeA'),
+            (missing_child, 'single_explicit.pdl', ('ProbeA',),
+             'unknown instance a'),
+            (fixtures / 'multiple_implicit.icl', 'multiple_implicit.pdl',
+             ('ProbeA', 'ProbeB'), 'multiple TAPs require explicit reset connectivity'),
+        )
+        for icl, pdl, entities, diagnostic in cases:
+            with self.subTest(icl=icl.name):
+                inputs = ['--icl', icl]
+                for entity in entities:
+                    inputs.extend(('--bsdl', entity, bsdl))
+                error = self.run_tool(fixtures / pdl, inputs=inputs, ok=False,
+                                      extra=('--top_module', 'MultiTapTop', '--debug'))
+                self.assertIn(diagnostic, error)
+                self.assertEqual(output.read_bytes(), b'previous PDL\n')
+                self.assertEqual(flat.read_bytes(), b'previous ICL\n')
+
     def test_explicit_ir_preserves_comparison_and_group(self):
         for value in ('0b0001', '0bxx01', '0b1011'):
             with self.subTest(value=value):

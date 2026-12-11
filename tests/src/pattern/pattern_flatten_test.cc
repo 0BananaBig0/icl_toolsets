@@ -95,8 +95,8 @@ void TestGenericAccessLinkRoundTrip() {
     } catch (const std::runtime_error& error) {
       rejected =
           std::string(error.what())
-              .find("flat serialization is not implemented for AccessLink") !=
-          std::string::npos;
+              .find("unbound IEEE 1149.1 AccessLink: bind the matching BSDL "
+                    "before flat export") != std::string::npos;
     }
     Require(rejected, "standard TAP source retains its serialization boundary");
   }

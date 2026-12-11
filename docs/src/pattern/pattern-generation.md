@@ -63,6 +63,34 @@ the current TAP state and scan fill and replays the scan before committing it.
 Writes with active reservations use ordinary scheduling.
 [Measured workload](remaining-work.md#repeated-closed-tap-routes)
 
+## Bind a standard AccessLink before flat export
+
+When a standard `AccessLink` selects a child `ScanInterface`, keep the
+source ICL and its child instances with the matching BSDL. The link
+selects the interface by instance, and the BSDL defines the instruction
+opcodes and TAP pins.
+Load each entity with `--bsdl ENTITY FILE`. With `--debug`, the
+generator writes the bound model to `debug/<top>.icl` beside the PDL.
+That flat model contains the bound TAP information for subsequent replay.
+
+For the `MultiTapTop` fixture, run from the repository root.
+
+```sh
+fixtures=tests/cases/ours/pattern_generation/multiple_taps
+build/icl-pattern-generation --top_module MultiTapTop \
+  --icl "$fixtures/single_explicit.icl" --bsdl ProbeA "$fixtures/models.bsdl" \
+  --pdl "$fixtures/single_explicit.pdl" --debug --output build/accesslink/result.pdl
+build/icl-pattern-generation --icl build/accesslink/debug/MultiTapTop.icl \
+  --pdl build/accesslink/result.pdl --output build/accesslink/replay.pdl
+cmp build/accesslink/result.pdl build/accesslink/replay.pdl
+```
+
+If generation reports a missing BSDL entity, supply the model for the
+entity named by `BSDLEntity`. If it reports an unknown instance, load
+the source hierarchy containing that instance. For multiple TAPs with
+implicit reset wiring, supply the actual reset connections in ICL before
+generating patterns. [Tessent comparison](pattern-retargeting-references.md#compare-standard-accesslink-binding-in-tessent)
+
 ## Select a TAP instruction and scan data in one apply
 
 For a single bound TAP, queue a complete binary instruction write, an

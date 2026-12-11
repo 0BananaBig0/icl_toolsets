@@ -50,7 +50,7 @@ class ModelAuditTest(unittest.TestCase):
             "unsupported": {
                 "d.icl::UnboundTap": {
                     "stage": "serialize",
-                    "diagnostic": "flat serialization is not implemented for AccessLink",
+                    "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export",
                 }
             },
         }
@@ -139,7 +139,7 @@ class ModelAuditTest(unittest.TestCase):
         self.registry.write_text(json.dumps(self.policy))
         self.assertFalse(self.audit()["ok"])
         self.policy["unsupported"]["d.icl::UnboundTap"]["diagnostic"] = (
-            "flat serialization is not implemented for AccessLink")
+            "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export")
         self.registry.write_text(json.dumps(self.policy))
         records = self.records()
         records[3]["modules"][0] = {
