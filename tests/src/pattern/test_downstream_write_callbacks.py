@@ -260,6 +260,55 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
                 self.rejected(rejected, "cannot justify primary-input write requirements",
                               source, modeled=True)
 
+    def test_data_mux_ignores_unresolved_bits_in_one_covering_row(self):
+        model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
+        mux = """ DataInPort choose;
+ DataMux selected[3:0] SelectedBy 1'b1,choose {
+  2'b0x: 4'b0000;
+  2'b1x: value;
+ }
+"""
+        model = model.replace(" DataRegister dest", mux + " DataRegister dest", 1)
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(model)
+        body = """iWrite dest 9; iApply
+if {$::calls != 1} {error {expected one callback}}
+iRead endpoint 9; iApply
+iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
+"""
+        for label, setup in (("unknown", ""),
+                             ("low", "iWrite choose 0; iApply\n"),
+                             ("high", "iWrite choose 1; iApply\n")):
+            with self.subTest(selector=label):
+                pdl.write_text(PROCS + "iReset\n" + setup + body)
+                observed = self.run_tool(icl, pdl, f"{label}/result.pdl")
+                self.assertEqual(self.notes(observed), [
+                    b"value=0b1001", b"{endpoint=0b1001 status=0}"])
+                base = self.root / label
+                flat, generated = base / "debug/Chains.icl", base / "result.pdl"
+                self.assertEqual(observed, self.run_tool(
+                    flat, pdl, f"{label}/flat/result.pdl"))
+                self.assertEqual(observed, self.run_tool(
+                    icl, generated, f"{label}/generated/result.pdl"))
+                self.assertEqual(observed, self.run_tool(
+                    flat, generated, f"{label}/flat-generated/result.pdl"))
+
+        flip = PROCS.replace("iWrite p $data", "iWrite p $data; iWrite choose 1")
+        pdl.write_text(flip + "iReset; iWrite choose 0; iApply\n" + body)
+        observed = self.run_tool(icl, pdl, "changed/result.pdl")
+        self.assertIn(b"iWrite choose 0b1", observed)
+        self.assertEqual(self.notes(observed), [
+            b"value=0b1001", b"{endpoint=0b1001 status=0}"])
+
+        rejected = """iProc store {data reg} {error {unexpected callback}}
+iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
+"""
+        for row in ("2'b10: value;", "2'b1x: value; 2'b11: 4'b1111;"):
+            with self.subTest(row=row):
+                message = self.rejected(rejected, "iWrite dest 0b1001",
+                                        model.replace("2'b1x: value;", row), modeled=True)
+                self.assertNotIn("unexpected callback", message)
+
     def test_data_mux_requires_one_fixed_matching_row_for_automatic_callback(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
         for prelude, selector, rows in (

@@ -1042,6 +1042,39 @@ peak RSS on x86-64 Linux with GCC 16.2.1 at `-O2`, measured with
 `/usr/bin/time -f '%e %M'`. Wired and literal generated PDL match.
 [Regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
+### Partially decoded DataMux selector comparison
+
+Use the top-level `DataMux` example with selector `1'b1,choose` and
+rows `0x` and `1x`. Add `DataOutPort endpoint[3:0] { Source p; }`
+to the source. In the native generator with `--model_readback`, apply
+`iWrite dest 9`, then apply `iRead endpoint 9` and print the actual
+endpoint and compare status with `iGetReadData endpoint -bin` and
+`iGetStatus`. Run with `choose` unset, set to zero, and set to one.
+Each run invokes the callback once and observes `0b1001` with zero
+miscompares. The regression also changes `choose` during the callback.
+[User-guide model](pattern-generation.md#route-a-write-callback-through-a-partially-decoded-mux)
+
+The Tessent 2026.2 callback run stops at `read_icl`. For its ordinary
+control, remove the `value` declaration and substitute `p` in row
+`1x`. For the literal control, also substitute `2'b10` for
+`1'b1,choose`. Reuse the wired comparison's `source.pdl` and Tessent
+setup and export commands. Change `iWrite child.dest 9` in `source.pdl`
+to `iWrite dest 9`. Both exports drive `en` and `p`, leave `choose`
+free and compare all four endpoint bits at `0b1001`. Their PDL is
+byte-identical. For native replay, add `iPDLLevel 1` before the exported procedure and
+`iCall verify` after it. Both native builds observe the same endpoint
+word and zero miscompares on the source and flat ordinary models.
+[Tessent setup and export](#wired-data-mux-selector-comparison)
+
+For the scale control, select with a leading literal one and seven
+variable bits. Give codes 0 through 127 constant-zero rows and give
+`1xxxxxxx` a 128-bit callback source. Write the repeated binary word
+`1001` through `dest`. With GCC 16.2.1 on x86-64 Linux, three runs
+per build took 0.09–0.10 s at up to 82,340 KiB RSS by
+`/usr/bin/time -f '%e %M'`. The generated PDL matched the preceding
+build on the same model with literal selector `8'b10000000`.
+[Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
+
 ### Shared tester TDI comparison
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure
