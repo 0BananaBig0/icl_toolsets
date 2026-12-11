@@ -8722,6 +8722,9 @@ build/modeled-raw-readback-20261122/merged/.
 
 ## Task153: explicit DataRegister callback execution
 
+The [callback benchmark](../../../tests/src/pattern/benchmark_callback_execution.py)
+runs the explicit callback and comparison workloads described below.
+
 Explicit direct or aliased DataRegister accesses with a matching ReadCallBack or
 WriteCallBack now invoke their prewritten PDL procedure at iApply. The procedure
 queues and applies real endpoint operations through the existing runtime. It may
@@ -10071,8 +10074,10 @@ identifies one row, so the generator invokes `store` once with
 `value` and `0b1001` before it enables the destination write. A selected
 constant row needs no callback. The generator accepts binary literals
 and selectors wired to them through child `DataInPort` connections and
-aliases, including bit slices and inversion. Exactly one row must match.
-Its code can contain wildcard bits.
+aliases, including bit slices and inversion. Exactly one row must be
+compatible with the selector. For an unresolved selector bit, one code
+in that row must cover every possible setting of that bit and any other
+unresolved selector bits.
 
 To move this mux into a child, add the following module.
 
@@ -10112,6 +10117,27 @@ private state. [Comparison and regression](pattern-retargeting-references.md#fix
 Task163 passes63 final qualification gates:15 native and15 leak-enabled sanitizer suites,73 suites/1189 methods in each generator variant,15 C++ quality checks, source packaging and4039 input/38 product hashes. The72 regular downstream processes peak at4.2884s/373760KiB; six512/1024-bit runs peak at1.1308s/121236KiB. All324 new/preserved matrix and guide processes plus4 dynamic allocation probes pass. Independent review found0Critical/5Important/1Minor; one test-first pass fixes all five Important findings. The benchmark checks postcondition counts, widths and allowed names; exact ordered register/value pairs remain a deferred Minor. Functional regressions check identities and payloads. All26 merged-result checks pass on identical4039 inputs and20 copied qualified executables, with117 stashes preserved. Broader inventory and excluded coverage item1 remain open.
 [Callback benchmark script](../../../tests/src/pattern/benchmark_downstream_write_callbacks.py)
 
+
+### Route a write callback through a partially decoded mux
+
+Starting with the `Chains` model from
+[Transparent downstream write callbacks](#transparent-downstream-write-callbacks),
+add the port and mux below. Set `dest`'s `WriteDataSource` to `selected`.
+
+```icl
+DataInPort choose;
+DataMux selected[3:0] SelectedBy 1'b1,choose {
+  2'b0x: 4'b0000;
+  2'b1x: value;
+}
+```
+
+Run `iWrite dest 9; iApply`. The fixed high bit excludes row `0x`.
+Row `1x` covers both settings of `choose`, so the generator invokes
+`store` once with `0b1001`. The setting of `choose` can change during
+the callback and the route still holds. Automatic discovery requires a
+single compatible row and a single covering code within that row.
+[Partially decoded selector comparison](pattern-retargeting-references.md#partially-decoded-data-mux-selector-comparison)
 
 ## Callbacks within merge calls
 

@@ -827,27 +827,37 @@ class Runtime::Impl {
     std::string selector;
     selector.reserve(select.size());
     for (const auto& bit : select) {
-      const char value = FixedCallbackSelectorBit(bit);
-      if (value == 'x') return nullptr;
-      selector += value;
+      selector += FixedCallbackSelectorBit(bit);
     }
-    // Overlapping rows can drive different data even with a known selector.
-    const std::vector<BitReference>* matched = nullptr;
+    // A compatible row can drive data for at least one selector setting.
+    const MuxChoice* matched = nullptr;
     for (const auto& choice : mux.choices) {
-      const bool matches = std::any_of(
+      const bool compatible = std::any_of(
           choice.codes.begin(), choice.codes.end(), [&](const auto& code) {
-            return std::equal(code.data.begin(), code.data.end(),
-                              selector.begin(), selector.end(),
-                              [](char pattern, char actual) {
-                                return pattern == 'x' || pattern == actual;
-                              });
+            return std::equal(
+                code.data.begin(), code.data.end(), selector.begin(),
+                selector.end(), [](char pattern, char actual) {
+                  return pattern == 'x' || actual == 'x' || pattern == actual;
+                });
           });
-      if (!matches) continue;
+      if (!compatible) continue;
       if (matched) return nullptr;
-      matched = &choice.source;
+      matched = &choice;
     }
-    entry->second = matched;
-    return matched;
+    if (!matched) return nullptr;
+    // A covering code accepts every setting of the unresolved selector bits.
+    const bool covered =
+        selector.find('x') == std::string::npos ||
+        std::any_of(matched->codes.begin(), matched->codes.end(),
+                    [&](const auto& code) {
+                      return std::equal(
+                          code.data.begin(), code.data.end(), selector.begin(),
+                          selector.end(), [](char pattern, char actual) {
+                            return pattern == 'x' || pattern == actual;
+                          });
+                    });
+    if (covered) entry->second = &matched->source;
+    return entry->second;
   }
   std::vector<Operation> CallbackOrdinaryAccesses(const Operation& operation,
                                                   const PdlTarget& target,
