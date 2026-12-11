@@ -590,6 +590,67 @@ void TestBooleanMuxIdentity() {
     }
   }
 }
+void TestIdenticalBinaryMuxRows() {
+  pattern::Design design;
+  design.AddIcl("shared_mux_rows.icl", R"(
+Module Shared {
+  DataInPort select;
+  DataInPort data[0:1];
+  DataMux shared[1:0] SelectedBy select { 1'b0: ~data; 1'b1: ~data; }
+  DataMux reversed[1:0] SelectedBy select { 1'b1: ~data; 1'b0: ~data; }
+  DataMux hole[1:0] SelectedBy select { 1'b1: ~data; }
+  DataMux polarity[1:0] SelectedBy select { 1'b0: data; 1'b1: ~data; }
+  DataMux reordered[1:0] SelectedBy select {
+    1'b0: ~data;
+    1'b1: ~data[1], ~data[0];
+  }
+  DataOutPort gated[1:0] { Source shared; Enable select; }
+})");
+  const auto netlist = pattern::Elaborate(design, "Shared");
+  const auto selector = netlist.node_ids.at("select");
+  const auto payload = netlist.node_ids.at("data");
+  z3::context context;
+  pattern::SymbolicNetwork symbolic(
+      netlist, context,
+      {{selector,
+        {context.bv_const("sel", 1), context.bv_const("sel_known", 1)}},
+       {payload,
+        {context.bv_const("data", 2), context.bv_const("data_known", 2)}}});
+  for (const auto* name : {"shared", "reversed"}) {
+    const auto id = netlist.node_ids.at(name);
+    const auto expected = symbolic.Bits(netlist.nodes.at(id).choices[0].source);
+    const auto result = symbolic.Value(id);
+    Require(z3::eq(result.bits, expected.bits) &&
+                z3::eq(result.known, expected.known),
+            "complete identical mux rows must reuse the symbolic payload");
+  }
+
+  for (const auto* word : {"01", "x1"}) {
+    for (char selected : std::string("01x")) {
+      const std::string selection(1, selected);
+      pattern::NetworkState concrete(netlist);
+      concrete.Drive(selector, selection);
+      concrete.Drive(payload, word);
+      symbolic.Assign(
+          {{selector, pattern::SymbolicValue::Literal(context, selection)},
+           {payload, pattern::SymbolicValue::Literal(context, word)}});
+      for (const auto* name :
+           {"shared", "reversed", "hole", "polarity", "reordered", "gated"}) {
+        const auto id = netlist.node_ids.at(name);
+        const auto expected =
+            pattern::SymbolicValue::Literal(context, concrete.Value(id));
+        const auto result = symbolic.Value(id);
+        const auto message =
+            std::string("symbolic mux result must match concrete replay for ") +
+            name;
+        Require(z3::eq(result.bits.simplify(), expected.bits) &&
+                    z3::eq(result.known.simplify(), expected.known),
+                message.c_str());
+      }
+    }
+  }
+}
+
 void TestMalformedMuxWidth() {
   pattern::Design design;
   design.AddIcl("mux-width.icl", R"(Module Width {
@@ -1448,6 +1509,7 @@ int main(int argc, char* argv[]) {
     TestImpliedToTckValues();
     TestRepeatedSignalRuns();
     TestBooleanMuxIdentity();
+    TestIdenticalBinaryMuxRows();
     TestMalformedMuxWidth();
     TestMuxChainScale();
     TestMuxConsensus();

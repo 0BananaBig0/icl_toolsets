@@ -447,21 +447,27 @@ SymbolicValue SymbolicNetwork::Compute(size_t id, bool scan) {
       has_shift_state_ &&
       (scan || node.kind == "ScanMux" || node.kind == "ScanInPort" ||
        node.kind == "ScanOutPort" || node.kind == "OneHotScanGroup");
+  const bool binary_mux =
+      node.model == ModelKind::kMux &&
+      node.inputs.at("SelectedBy").size() == 1 && node.choices.size() == 2 &&
+      node.choices[0].codes.size() == 1 && node.choices[1].codes.size() == 1 &&
+      node.choices[0].source.size() == node.Width() &&
+      node.choices[1].source.size() == node.Width() &&
+      ((node.choices[0].codes[0].data == "0" &&
+        node.choices[1].codes[0].data == "1") ||
+       (node.choices[0].codes[0].data == "1" &&
+        node.choices[1].codes[0].data == "0"));
   auto result = unknown;
-  if (node.model == ModelKind::kMux) {
+  if (binary_mux && node.kind == "DataMux" &&
+      node.choices[0].source == node.choices[1].source) {
+    // Both selector values drive the same payload, including its known mask.
+    result = Bits(node.choices[0].source, serial);
+  } else if (node.model == ModelKind::kMux) {
     const auto selector = Bits(node.inputs.at("SelectedBy"));
     const auto zero = context_.bv_val(0, selector.bits.get_sort().bv_size());
     const auto defined = selector.known == ~zero;
     const bool fully_known = defined.simplify().is_true();
-    if (selector.bits.get_sort().bv_size() == 1 && fully_known &&
-        node.choices.size() == 2 && node.choices[0].codes.size() == 1 &&
-        node.choices[1].codes.size() == 1 &&
-        node.choices[0].source.size() == node.Width() &&
-        node.choices[1].source.size() == node.Width() &&
-        ((node.choices[0].codes[0].data == "0" &&
-          node.choices[1].codes[0].data == "1") ||
-         (node.choices[0].codes[0].data == "1" &&
-          node.choices[1].codes[0].data == "0"))) {
+    if (binary_mux && fully_known) {
       const size_t first = node.choices[0].codes[0].data == "0" ? 0 : 1;
       const auto when_zero = Bits(node.choices[first].source, serial);
       const auto when_one = Bits(node.choices[1 - first].source, serial);

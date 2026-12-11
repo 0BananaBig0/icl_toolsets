@@ -1268,7 +1268,7 @@ Measurements use GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2. Wall times
 are medians of three runs per build and RSS is the highest peak across
 those runs.
 
-| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `1bd93fa` wall time / RSS | Current wall time / RSS |
+| Destinations × bits | Selector | ICL bytes | Input PDL bytes | `1bd93fa` wall time / RSS | `a9040e4` wall time / RSS |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 16 × 4 | Literal | 4,282 | 1,152 | 0.112 s / 78,320 KiB | 0.126 s / 78,772 KiB |
 | 16 × 4 | Partially known | 4,394 | 1,152 | 0.223 s / 78,240 KiB | 0.164 s / 78,620 KiB |
@@ -1348,6 +1348,30 @@ For 128 rows and 128 data bits, three runs per build took 1.51–1.70 s at
 up to 169,588 KiB peak RSS. The wildcard control took 0.16–0.18 s at up to
 135,680 KiB. Measurements used `/usr/bin/time -f '%e %M'` on x86-64 Linux
 with GCC 16.2.1 at `-O2`.
+
+#### Complete binary rows
+
+Use the 24-gate live control from [Shared multi-input logic](#shared-multi-input-logic),
+with both binary rows routing the original callback source. For the matching
+literal control, keep the decoder and both rows and change only `SelectedBy`
+to `1'b1`. Use the partially known OR decoder with a zero row and a callback
+row as the different-source control. Compare PDL bytes and use
+`physical_counts` to verify callback counts, arguments and physical frames.
+
+The dynamic builds used GCC 16.2.1 at `-O2` on x86-64 Linux/WSL2.
+Wall times are medians of three runs per build and RSS is the maximum
+peak. All PDL and physical-frame comparisons matched. At 16 destinations,
+Callgrind counted 4,699,943,288 instructions in the base live run
+and 1,715,490,540 with shared payload evaluation.
+
+| Destinations × bits | Control | ICL bytes | Input PDL bytes | `a9040e4` wall time / RSS | Shared payload wall time / RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 16 × 4 | Literal selector | 4,208 | 1,152 | 0.133 s / 78,644 KiB | 0.137 s / 78,772 KiB |
+| 16 × 4 | Live selector | 4,320 | 1,152 | 0.525 s / 78,884 KiB | 0.211 s / 78,612 KiB |
+| 16 × 4 | Different sources | 4,394 | 1,152 | 0.189 s / 78,708 KiB | 0.168 s / 78,516 KiB |
+| 128 × 4 | Literal selector | 25,880 | 7,092 | 2.082 s / 85,540 KiB | 1.806 s / 85,484 KiB |
+| 128 × 4 | Live selector | 26,776 | 7,092 | 22.664 s / 85,848 KiB | 6.604 s / 85,652 KiB |
+| 128 × 4 | Different sources | 27,270 | 7,092 | 4.722 s / 85,624 KiB | 4.676 s / 85,476 KiB |
 
 ### Data mux slices with shared callback bits
 
