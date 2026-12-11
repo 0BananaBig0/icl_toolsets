@@ -903,13 +903,6 @@ class Runtime::Impl {
     std::vector<bool> stable;
     size_t remaining = 0;
     bool covered = selector.find('x') == std::string::npos;
-    const auto same_bit = [](const BitReference& left,
-                             const BitReference& right) {
-      return std::tie(left.node, left.index, left.constant, left.inverted,
-                      left.virtual_signal) ==
-             std::tie(right.node, right.index, right.constant, right.inverted,
-                      right.virtual_signal);
-    };
     for (const auto& choice : mux.choices) {
       // A compatible row can drive data for at least one selector setting.
       const bool compatible = std::any_of(
@@ -928,7 +921,7 @@ class Runtime::Impl {
         if (stable.empty()) stable.assign(first->source.size(), true);
         for (size_t offset = 0; offset < stable.size(); ++offset) {
           if (stable[offset] &&
-              !same_bit(first->source[offset], choice.source.at(offset))) {
+              !(first->source[offset] == choice.source.at(offset))) {
             stable[offset] = false;
             --remaining;
           }

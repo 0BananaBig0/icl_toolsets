@@ -44,6 +44,12 @@ struct BitReference {
   char constant = 'x';
   bool inverted = false;
   VirtualSignal virtual_signal = VirtualSignal::kNone;
+
+  bool operator==(const BitReference& other) const {
+    return node == other.node && index == other.index &&
+           constant == other.constant && inverted == other.inverted &&
+           virtual_signal == other.virtual_signal;
+  }
 };
 
 struct MuxChoice {
