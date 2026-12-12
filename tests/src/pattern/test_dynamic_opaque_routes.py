@@ -20,11 +20,107 @@ def mixed():
     return visible+model(2,8).replace('Instance child1 Of Leaf','Instance child1 Of Visible')
 
 
+def one_hot(name, visible=False):
+    source = (CASES/'gated_sib_raw'/name).read_text().replace('Module Top', 'Module Chains')
+    source = source.replace("Port reset; }", "Port reset; DefaultLoadValue 8'b0; }", 1)
+    if visible:
+        return source.replace("CaptureSource value; ResetValue 8'b0;",
+                              "CaptureSource 8'bx; ResetValue 8'bx;")
+    source = source.replace(" ScanRegister value[7:0] { ScanInSource si; CaptureSource value; ResetValue 8'b0; }\n", '')
+    return source.replace('Source value[0]; Enable sel;', 'Enable sel;')
+
+
 class DynamicOpaqueRoutes(unittest.TestCase):
     setUp = helpers.ModeledChildPrefix.setUp
     run_tool = helpers.ModeledChildPrefix.run_tool
     notes = helpers.ModeledChildPrefix.notes
     continued = helpers.ModeledChildPrefix.continued
+
+    def test_one_hot_child_preparation_and_stable_fill(self):
+        generated, reference = self.continued(one_hot('one_hot.icl'), '''iReset
+iScan child.local 8 -si 0xa6 -so 0bx -stable; iApply
+''', '''iRead open 1; iApply
+iNote [iGetReadData open -bin]; iNote [iGetReadData child.local -bin]
+iNote [iGetMiscompares child.local -bin]; iNote [iGetStatus]
+if {![catch {iGetReadData client}]} {error {implicit root history invented}}
+''', [b'0b1', b'0bxxxxxxxx', b'0b00000000', b'0'])
+        self.assertEqual(generated.count(b'iWrite open 0b1\n'), 1)
+        self.assertIn(b'iScan client 9 -si 0b101001101', generated)
+        self.assertNotIn(b'__opaque_scan_state', reference)
+        self.assertNotIn(b'__opaque_scan_state', (self.root/'debug/Chains.icl').read_bytes())
+
+    def test_one_hot_siblings_switch_preserving_unknown_child_histories(self):
+        for name in ('three_way.icl', 'nested_one_hot.icl'):
+            with self.subTest(name=name):
+                generated, reference = self.continued(one_hot(name), '''iReset
+iScan client 3 -si 2 -so 1; iApply
+iScan a.local 8 -si 0xa6 -so 0bx -stable; iApply
+iScan client 11 -si 0b10100110100 -so 0bxxxxxxxx010; iApply
+iScan b.local 8 -si 0x5b -so 0b0xxxxxxx -stable; iApply
+iScan client 11 -si 0b01011011010 -so 0bxxxxxxxx100; iApply
+''', '''iNote [iGetReadData client -bin]
+iNote [iGetReadData a.local -bin]; iNote [iGetReadData b.local -bin]
+iNote [iGetMiscompares a.local -bin]; iNote [iGetMiscompares b.local -bin]
+if {![catch {iGetStatus -clear}]} {error {unknown status returned}}
+if {![catch {iGetStatus}]} {error {unknown status cleared}}
+''', [b'0bxxxxxxxx100', b'0bxxxxxxxx', b'0bxxxxxxxx', b'0b00000000', b'0bx0000000'])
+                scans = [line for line in generated.splitlines() if line.startswith(b'iScan ')]
+                self.assertEqual([line.split()[2] for line in scans], [b'3'] + [b'11'] * 4)
+                twin = self.root/'visible.icl'
+                twin.write_text(one_hot(name, visible=True))
+                control = self.run_tool(twin, self.root/'full.pdl', 'visible.pdl')
+                self.assertEqual(self.notes(reference), self.notes(control))
+                self.assertEqual(scans, [line for line in control.splitlines() if line.startswith(b'iScan ')])
+
+    def test_mux_bypass_can_share_the_opaque_scan_input(self):
+        source = single().replace(' ScanOutPort so;', ' ScanOutPort so; ScanOutPort bypass { Source si; }')
+        source = source.replace("1'b0: si;", "1'b0: child.bypass;")
+        self.continued(source, '''iReset
+iScan client 1 -si 1; iApply
+iScan client 9 -si 5; iApply
+''', 'iNote [iGetReadData client -bin]\n', [b'0bxxxxxxxx1'])
+
+    def test_inverted_one_hot_return_keeps_local_care_mask(self):
+        source = one_hot('one_hot.icl').replace('Port child.so;', 'Port ~child.so;')
+        generated, _ = self.continued(source, '''iReset
+iScan child.local 8 -si 0xa6 -so 0b01x0x1x0 -stable; iApply
+''', 'iNote [iGetMiscompares child.local -bin]\n', [b'0bxx0x0x0x'])
+        self.assertIn(b'\niScan client 9 -si 0b101001100 -so 0b10x1x0x1x -stable\n', generated)
+
+    def test_one_hot_serial_merge_uses_each_pre_update_width(self):
+        leaf, top = one_hot('three_way.icl').split('Module Chains {')
+        source = (leaf.replace("8'b0", "4'b0") +
+                  leaf.replace("8'b0", "7'b0").replace('ThreeWayLeaf', 'WideLeaf') +
+                  'Module Chains {' + top.replace('Instance b Of ThreeWayLeaf', 'Instance b Of WideLeaf'))
+        generated, _ = self.continued(source, '''iProc first {} {iScan client 3 -si 2 -so 1; iApply}
+iProc second {} {iScan client 7 -si 0b1010100 -so 0bxxxx010; iApply}
+iProc third {} {iScan client 10 -si 0b1010010001 -so 0bxxxxxxx100; iApply}
+iReset; iMerge -begin; iCall first; iCall second; iCall third; iMerge -end
+''', '''iNote [iGetReadData client -bin]; iNote [iGetStatus]
+iScan client 3 -si 1 -so 1; iApply; iNote [iGetReadData client -bin]
+''', [b'0bxxxxxxx100', b'0', b'0b001'])
+        scans = [line.split()[2] for line in generated.splitlines() if line.startswith(b'iScan ')]
+        self.assertEqual(scans, [b'3', b'7', b'10'])
+
+    def test_one_hot_rejects_unproven_routes_without_publishing(self):
+        direct, nested = one_hot('one_hot.icl'), one_hot('nested_one_hot.icl')
+        opened = 'iScan client 1 -si 1; iApply; '
+        icl, pdl, out = (self.root/name for name in ('source.icl', 'bad.pdl', 'out.pdl'))
+        out.write_bytes(b'prior output')
+        for source, program, diagnostic in (
+            (direct.replace('Enable sel;', 'Enable ~sel;', 1), opened, 'complete static root'),
+            (direct.replace('Enable sel;', "Enable 1'b1;", 1), opened, 'complete static root'),
+            (direct, opened+'iScan client 8 -si 0; iApply', 'length differs'),
+            (direct, opened+'iScan child.local 8 -si 0; iApply; iRead open 1; iApply', 'length is unknown'),
+            (direct, 'iTake open; iState open 0; iScan child.local 8 -si 1; iApply', 'unreserved parent'),
+            (nested, 'iState mode 0bx10; iScan client 11 -si 1; iApply', 'known complete root route'),
+            (nested, 'iScan client 3 -si 6; iApply; iScan client 11 -si 1; iApply', 'known complete root route'),
+        ):
+            with self.subTest(program=program, diagnostic=diagnostic):
+                icl.write_text(source)
+                pdl.write_text('iPDLLevel 1\niReset; '+program+'\n')
+                self.assertIn(diagnostic, self.run_tool(icl, pdl, out.name, ok=False))
+                self.assertEqual(out.read_bytes(), b'prior output')
 
     def test_opaque_selector_crosses_a_modeled_output_port(self):
         selector = """Module RouteSelectorCell {

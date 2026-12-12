@@ -596,6 +596,32 @@ void TestOpaqueExpansionRequiresActiveStaticRoute() {
       !pattern::ExpandOpaqueChild(unsupported),
       "conditionally selected opaque route is outside the static expansion");
 }
+void TestOpaqueOneHotReturnUses() {
+  auto source = kOpaqueChild;
+  source.replace(source.find("ScanOutPort so;"),
+                 std::string("ScanOutPort so;").size(),
+                 "ScanOutPort so { Enable sel; } "
+                 "ScanOutPort bypass { Source si; Enable ~sel; }");
+  source.replace(source.find("InputPort sel = sel"),
+                 std::string("InputPort sel = sel").size(),
+                 "InputPort sel = head[0]");
+  source.replace(source.find("ScanInSource child.so"),
+                 std::string("ScanInSource child.so").size(),
+                 "ScanInSource route");
+  source.insert(
+      source.find(" ScanRegister tail"),
+      " OneHotScanGroup route { Port child.so; Port child.bypass; }\n");
+  pattern::Design design;
+  design.AddIcl("one_hot.icl", source);
+  auto netlist = pattern::Elaborate(design, "Top");
+  Require(pattern::ExpandOpaqueChild(netlist) != nullptr,
+          "the opaque leaf and its bypass can share one scan input");
+  const auto route = netlist.node_ids.at("route");
+  auto& tail = netlist.nodes.at(netlist.node_ids.at("tail"));
+  tail.inputs.at("CaptureSource").front() = {route, netlist.nodes[route].left};
+  Require(!pattern::ExpandOpaqueChild(netlist),
+          "a one-hot return cannot feed private shift data into capture");
+}
 void TestDynamicOpaqueQueueCopies() {
   auto source = kOpaqueChild;
   const auto select = source.find("InputPort sel = sel");
@@ -1061,7 +1087,8 @@ int main() {
         TestRawHistoryScopeUsesWinningRequest,
         TestUnusedOpaqueChildDoesNotChangePrimaryPaths,
         TestOpaqueExpansionRequiresActiveStaticRoute,
-        TestDynamicOpaqueQueueCopies, TestCallbackCallerFrameProof,
+        TestOpaqueOneHotReturnUses, TestDynamicOpaqueQueueCopies,
+        TestCallbackCallerFrameProof,
         TestOpaqueChildNativeStateAndPrivacy,
         TestOpaqueChildLengthCopiesAndSubscriberCommit,
         TestOpaqueChildVisibleReferenceAndFlatOrigins,

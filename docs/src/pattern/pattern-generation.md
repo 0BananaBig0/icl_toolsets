@@ -769,7 +769,8 @@ stable scan or reset can establish the missing fill.
 
 ### Fixed opaque leaves on bypass routes
 
-Qualified scalar mux/bypass routes can include fixed opaque leaves. Begin
+Scalar bypass routes using a binary `ScanMux` or a direct or nested
+`OneHotScanGroup` can include fixed-width opaque leaves. Begin
 with `iReset`. Open the modeled bypass explicitly using a parent scan, or
 request the child and let the generator open it when the selector can be
 justified on an allowed modeled path. The selector must be writable through
@@ -781,6 +782,38 @@ General opaque controller state, dynamic widths, clock events and TAP-backed
 opaque storage are outside these routes.
 [Preparation regression](../../../tests/src/pattern/test_opaque_child_preparation.py) ·
 [Active-leaf regression](../../../tests/src/pattern/test_opaque_crossing_preparation.py)
+
+### Select an opaque leaf through a one-hot return
+
+Start with [one_hot.icl](../../../tests/cases/ours/pattern_generation/gated_sib_raw/one_hot.icl).
+In `RawSibLeaf`, remove the `ScanRegister value` declaration, replace
+the output with `ScanOutPort so { Enable sel; }` and add `DefaultLoadValue 8'b0;` to
+`ScanInterface local`. The load declares the eight-bit interval and its
+default fill. Leave the parent and bypass unchanged. Run this PDL with
+`--model_readback` on the resulting ICL.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan child.local 8 -si 0xa6 -so 0bx -stable
+iApply
+iRead open 1
+iApply
+iNote [iGetReadData open -bin]
+iNote [iGetReadData child.local -bin]
+```
+
+The generator first writes `open` to 1, then shifts `0b101001101` through
+the nine-bit root path. The notes report `0b1` and `0bxxxxxxxx`. The stable
+payload supplies the next scan's fill. Comparing a cared unknown bit makes
+the modeled status unknown.
+
+For explicit root scans, count the path selected **before** each apply.
+A three-bit selector with bypass, four-bit and seven-bit leaves takes
+3, 7 and 10 bits as it switches between them, including in serial
+`iMerge` calls. Each active group must have one known enabled return.
+[Comparison and replay](pattern-retargeting-references.md#opaque-one-hot-comparison)
 
 ### Forward an opaque child selector through a modeled output
 
@@ -1454,7 +1487,9 @@ binary scan of a named interface per `iApply`.
 The selected controller samples TMS on its TCK rising edges. Its peer remains
 idle with its clock low. STIL declares the common TMS once and uses the selected
 clock's timeplate. This supports per-clock overrides, such as 100 ns on CKA and
-200 ns on CKB.
+200 ns on CKB. When re-exporting PDL, verify that the other clock stays
+low during each scan. On the shared-TMS fixture, Tessent 2026.2 pulsed
+both clocks and changed the other TAP's instruction.
 [Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tms-comparison)
 
 ### Export a serial TAP cascade

@@ -334,6 +334,15 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
         current.kind == "ScanRegister") {
       continue;
     }
+    if (current.kind == "OneHotScanGroup") {
+      if (current.Width() != 1 || current.one_hot_sources.size() < 2) return {};
+      for (const auto& arm : current.one_hot_sources) {
+        if (arm.kind != OneHotSourceKind::kPort || arm.bits.size() != 1) {
+          return {};
+        }
+      }
+      continue;
+    }
     if (current.kind == "ScanMux") {
       if (current.Width() != 1 || current.reset || current.inputs.size() != 1 ||
           !current.inputs.count("SelectedBy") ||
@@ -520,6 +529,8 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
       for (const auto& choice : current.choices) {
         queue(choice.source[0]);
       }
+    } else if (current.kind == "OneHotScanGroup") {
+      for (const auto& arm : current.one_hot_sources) queue(arm.bits.front());
     } else if (current.kind == "ScanRegister") {
       if (serial.index != current.right ||
           !current.inputs.count("ScanInSource") ||
@@ -649,6 +660,11 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
       if (node.kind == "ScanMux") {
         selected = terminal(node.inputs.at("SelectedBy")[0]);
         if (!selected) return {};
+      } else if (node.kind == "ScanOutPort" && node.inputs.count("Enable")) {
+        // A route through this output requires its Enable even through
+        // forwarding ports and nested groups. RawRoute checks uniqueness.
+        selected = terminal(node.inputs.at("Enable").at(0));
+        if (!selected) return {};
       }
       const auto& next = successors.at(postorder[i]);
       for (size_t arm = 0; arm < next.size(); ++arm) {
@@ -656,7 +672,8 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
         size_t gate = gates.size();
         bool value = false;
         if (selected) {
-          const bool code = node.choices[arm].codes[0].data[0] == '1';
+          const bool code = node.kind == "ScanOutPort" ||
+                            node.choices[arm].codes[0].data[0] == '1';
           if (selected->node >= netlist.nodes.size() &&
               selected->virtual_signal == VirtualSignal::kNone &&
               (selected->constant == '0' || selected->constant == '1') &&
@@ -675,18 +692,22 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
     const auto output = root_pins.at("ScanOutPort");
     // Prove 64 held selectors together; joins retain only necessary conditions.
     for (size_t first = 0; first < gates.size(); first += 64) {
+      const auto traverse = [&](Conditions path, const Edge& edge) {
+        if (edge.gate < gates.size() && edge.gate >= first &&
+            edge.gate - first < 64) {
+          const uint64_t mask = uint64_t{1} << (edge.gate - first);
+          if ((edge.value ? path.zero : path.one) & mask) return Conditions{};
+          (edge.value ? path.one : path.zero) |= mask;
+        }
+        return path;
+      };
       std::vector<Conditions> conditions(postorder.size());
       conditions[indices.at({output.node, output.index})].reached = true;
       for (size_t i = postorder.size(); i-- > 0;) {
         if (!conditions[i].reached) continue;
         for (const auto& edge : graph[i]) {
-          auto path = conditions[i];
-          if (edge.gate < gates.size() && edge.gate >= first &&
-              edge.gate - first < 64) {
-            const uint64_t mask = uint64_t{1} << (edge.gate - first);
-            if ((edge.value ? path.zero : path.one) & mask) continue;
-            (edge.value ? path.one : path.zero) |= mask;
-          }
+          const auto path = traverse(conditions[i], edge);
+          if (!path.reached) continue;
           auto& target = conditions[edge.node];
           if (!target.reached) {
             target = path;
@@ -698,9 +719,11 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
       }
       for (const auto& required : requirements) {
         if (required.gate < first || required.gate - first >= 64) continue;
+        // Include the output Enable before a bypass can join at the input.
         const auto pin = children[required.child].pins.at("ScanOutPort");
-        const auto& result =
-            conditions[indices.at({pin, netlist.nodes[pin].left})];
+        const auto i = indices.at({pin, netlist.nodes[pin].left});
+        if (graph[i].size() != 1) return {};
+        const auto result = traverse(conditions[i], graph[i].front());
         const uint64_t mask = uint64_t{1} << (required.gate - first);
         if (!result.reached ||
             !((required.active ? result.one : result.zero) & mask)) {
@@ -731,14 +754,16 @@ std::shared_ptr<const OpaqueChildModel> ExpandOpaqueChild(
              role == "ScanInSource" && current.kind == "ScanRegister"});
       }
     }
-    if (current.kind == "ScanMux") {
-      for (const auto& choice : current.choices) {
-        const auto& bit = choice.source[0];
-        if (bit.node < netlist.nodes.size()) {
-          uses[{bit.node, bit.index}].push_back(
-              {{id, current.left}, true, false});
-        }
+    const auto forward = [&](const BitReference& bit) {
+      if (bit.node < netlist.nodes.size()) {
+        uses[{bit.node, bit.index}].push_back(
+            {{id, current.left}, true, false});
       }
+    };
+    if (current.kind == "ScanMux") {
+      for (const auto& choice : current.choices) forward(choice.source[0]);
+    } else if (current.kind == "OneHotScanGroup") {
+      for (const auto& arm : current.one_hot_sources) forward(arm.bits.front());
     }
     if (current.reset && current.reset->node < netlist.nodes.size()) {
       uses[{current.reset->node, current.reset->index}].push_back(

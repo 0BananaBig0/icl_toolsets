@@ -13,9 +13,10 @@ extending a behavior.
   counts on shared storage. Preserve the unique active-source requirement
   of IEEE 1687-2014 §6.4.14 at each active one-hot group.
   [Shared midpoint comparison](pattern-retargeting-references.md#shared-midpoint-comparison) · [Board STIL comparison](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
-- Extend beyond the qualified scalar opaque intervals, disjoint named chains,
-  and ordered TAP applies. Cover parallel or dynamic-width opaque intervals,
-  shared/gated routes and interleaved raw merges whose length, return and
+- Extend beyond [fixed-width leaves on scalar one-hot routes](pattern-generation.md#select-an-opaque-leaf-through-a-one-hot-return),
+  disjoint named chains and ordered TAP applies. Cover parallel opaque
+  intervals, leaves whose own width changes, shared or independently gated
+  routes and interleaved raw merges whose length, return and
   reservations vary by phase. Check exact shifted lengths, preserved known
   fills and unknown captures through source, flat and generated replay.
   Compare the visible modeled control separately from the opaque interval.

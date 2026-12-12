@@ -646,10 +646,13 @@ extending a vendor result to another topology or command variant.
 ### Opaque child with a modeled selector output
 
 IEEE 1687-2014 §6.4.8 specifies held update behavior when scan registers
-drive data outputs or mux selects. The Tessent 2026.2 opaque-root probe
-accepted the visible-register control and rejected the unsourced scan
-return. The exact hierarchical selector fixture remains unverified in
-Tessent IJTAG.
+drive data outputs or mux selects. On the hierarchical selector model,
+Tessent 2026.2 IJTAG exported the visible-register root sequence.
+It accepted the opaque bypass scan and rejected the first nine-bit scan
+through the unsourced child. With either model it rejected `child.local`
+as an internal interface in this context and warned that it ignored
+`-stable`. Use the [root comparison](#opaque-one-hot-comparison) below
+to separate physical scan lengths and loads from native child readback.
 [IEEE 1687, p. 116](https://studylib.net/doc/27293768/1687-2014-1-) · [Tessent opaque-root comparison](pattern-generation.md#opaque-root-scans)
 
 Use the `RouteSelectorCell` variant in the maintained regression. Its
@@ -671,6 +674,68 @@ Repeat `iReset` and the eight-bit request 64 or 256 times for a scale check.
 At 256 requests, the hierarchical dynamic and flat static runs wrote the
 same 71,001-byte PDL in 1.17–1.41 s with 120,496–121,012 KiB peak RSS.
 [Reproducible test and companion model](../../../tests/src/pattern/test_dynamic_opaque_routes.py)
+
+### Opaque one-hot comparison
+
+Use [the opaque leaf instructions](pattern-generation.md#select-an-opaque-leaf-through-a-one-hot-return)
+with `one_hot.icl` and with the shared leaf definition in
+[`nested_one_hot.icl`](../../../tests/cases/ours/pattern_generation/gated_sib_raw/nested_one_hot.icl).
+Keep the original top name `Top`. For a visible comparison, restore
+`Source value[0];` in the leaf's scan output and add
+`ScanRegister value[7:0] { ScanInSource si; CaptureSource 8'bx; ResetValue 8'bx; }`.
+Keep the same load and enable. For the `RouteSelectorCell` case use its
+own opaque and visible models with the test top `Chains` renamed to `Top`.
+
+Save the following as `source.pdl` for both the selector and direct one-hot cases.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan client 1 -si 1 -so 0; iApply
+iScan client 9 -si 0b101001101 -so 0bxxxxxxxx1; iApply
+iScan client 9 -si 0 -so 0bxxxxxxxx1; iApply
+```
+
+For the nested model replace the three scans after `iReset` with these four.
+
+```tcl
+iScan client 3 -si 2 -so 1; iApply
+iScan client 11 -si 0b10100110100 -so 0bxxxxxxxx010; iApply
+iScan client 11 -si 0b01011011010 -so 0bxxxxxxxx100; iApply
+iScan client 11 -si 1 -so 0bxxxxxxxx010; iApply
+```
+
+Run the [Tessent Shell procedure](#raw-scans-through-a-one-hot-return)
+in separate directories with each ICL saved as `model.icl`. Substitute
+`model.icl` for `one_hot.icl` and `opaque_route` for `raw_1hot`, including
+the final `iCall` in the replay wrapper. Tessent 2026.2 exported all
+three visible controls. Each opaque model reached analysis and passed the
+bypass scan. Its first active interval failed at `iApply` with a scan path
+configuration error.
+
+For each pair run the native generator on the authored sequence and on
+the wrapped visible export with each ICL. Use `--debug` for the original
+input, then repeat with `debug/Top.icl` and replay native output on both.
+Both builds produced identical PDL within each pair, 185 bytes for the
+selector and direct cases and 258 bytes for the nested case. The SO masks
+leave all child captures unchecked. The [native tests](../../../tests/src/pattern/test_dynamic_opaque_routes.py)
+check unknown data, care masks, stable fill and unique selection under
+IEEE 1687-2014 §6.4.14 separately.
+
+For a scale check, keep the PDL header and repeat the nested sequence
+from `iReset` onward 256 times.
+
+```sh
+/usr/bin/time -f '%e %M' build/icl-pattern-generation \
+  --icl model.icl --pdl scale.pdl --output out.pdl
+```
+
+Repeat with the static build and `debug/Top.icl`. On x86-64 Linux
+with GCC 16.2.1 `-O2`, two runs per configuration produced identical
+57,888-byte PDL for 1,024 scans. The visible models took 1.16–1.31 s
+and 93,604–94,260 KiB peak RSS. The opaque models took 1.21–1.46 s
+and 93,480–94,448 KiB.
 
 ### Raw scans through a one-hot return
 
@@ -1540,15 +1605,13 @@ primary-input write.
 
 IEEE 1149.1-2001 §4.7 permits board-level TAP interconnections. Figure
 4-2 illustrates shared TDI with coordinated TMS. The qualified
-fixture here uses separate TCK, TMS and TDO. The existing Tessent
-comparisons exercise separate tester inputs. The shared-input result
-below is qualified by native state and pin replay against that topology.
+fixture here uses separate TCK, TMS and TDO. Tessent 2026.2 IJTAG
+exported both the shared-input board and the separate-input control.
 [IEEE 1149.1, pp. 13–14](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=22) · [Tessent board comparisons](#tessent-hierarchical-tap-and-board-replay)
 
 The Tessent Scan and ATPG manual describes separate scan groups for
 independently loaded chains that share a scan-input pin. That comparison
-concerns ATPG scan groups. Tessent IJTAG support for the exact board wiring
-and raw PDL below remains unverified.
+concerns ATPG scan groups. Use the IJTAG procedure below for this board.
 [Tessent Scan and ATPG User’s Manual, v2014.2, pp. 74–75](https://picture.iczhiku.com/resource/eetop/WhIDETqzGQSEJbVV.pdf#page=74)
 
 Copy `board_distinct/board.icl` from the
@@ -1569,6 +1632,14 @@ iScan IFA 1 -si 1 -so 0; iApply
 iScan IFB 4 -si 10 -so 10; iApply
 ```
 
+Save this PDL as `source.pdl`. Follow the [serial TAP export procedure](#serial-tap-cascade-stil-comparison)
+with the edited `board.icl` in place of `board_midpoint/board.icl` in
+both commands. Keep the order of the two chip files. Use the native
+timing override below. Wrap the exported `test` procedure with
+`iPDLLevel 1` and `iCall test`, then repeat the native generation with
+both builds and both hierarchical and flat ICL. To test the other
+direction, use the native PDL as `source.pdl` in a fresh Tessent run.
+
 Generate with `--physical_pdl --debug --stil pattern.stil` and
 `--stil_timing 100 25 75 20 --stil_clock_timing CKB 200 50 150 40`.
 Replay with the debug-flat ICL and the generated PDL. In the separate-input
@@ -1578,8 +1649,16 @@ Compare the ordered TDI, return pin and cared bit with the selected TCK
 and timeplate. The final four-bit compare checks that TAP B retains
 `0b1010` throughout the intervening TAP A scans.
 
-The two wiring variants matched all 17 cared cycles. A separate replay
-using the 1149.1 TAP transition table checked the 46 vectors. At each
+The native runs reproduced their PDL and STIL byte for byte. Re-export
+in Tessent preserved its signal groups, timing, vectors and procedure.
+Decode `_pi_` and `_po_` in pin order, carrying omitted groups forward.
+Tessent used 44 vectors with both clocks pulsed at 100 ns and a 24 ns
+strobe. Native STIL used 46 vectors and clocked only the targeted TAP
+during each scan. With separate TMS pins, replay of both schedules
+preserved B's instruction and passed all 17 comparisons for either TDI
+wiring.
+
+Use the 1149.1 TAP transition table to check the native vectors. At each
 strobe, read the selected shift register's least significant bit before
 its TCK rising edge. Both TAPs finished idle and TAP B retained `0xA`.
 Changing a cared bit or pulsing the peer clock failed the replay. The
@@ -1598,9 +1677,8 @@ cross-controller reset and retain any prior PDL and STIL files.
 
 IEEE 1149.1-2001 §4.3.1 defines TMS sampling on the rising edge of each TAP's
 TCK. The Tessent Shell manual documents common TMS and TCK on a serial chain.
-The exact shared-TMS board with separate clocks and returns remains unverified
-in Tessent IJTAG. Use pin replay to compare that layout with the separate-mode
-board.
+For this board with separate clocks and returns, verify the held instruction
+of each TAP in addition to comparing the exported scan commands.
 [IEEE 1149.1, p. 11](https://ftp.libre-soc.org/JTAG_IEEE-Std-1149.1-2001.pdf#page=19) · [Tessent Shell User's Manual, v2021.3, p. 511](https://www.lirmm.fr/~virazel/COURS/M2%20-%20HAE926E/Labs/tshell_user.pdf#page=511)
 
 Use the five-scan PDL and 100 ns/200 ns timing from the shared-TDI comparison.
@@ -1612,8 +1690,20 @@ during CKB pulses. In the common-mode board, use `MSA` for both. Check both
 mode and data against the selected clock edge, then sample the cared return
 before the shift. Repeat with debug-flat ICL and the generated PDL.
 
-Both common-TMS layouts matched all 46 rising edges and all 17 cared TDO
-samples. The separate TAP model finished idle on both controllers with `0xA`
+Use the [shared TDI procedure](#shared-tester-tdi-comparison) in both
+directions. On both shared-TMS layouts Tessent 2026.2 preserved the five
+PDL scans, and its STIL agreed on the targeted TDI, TMS and expected
+TDO bits at all 17 cared cycles. **The final read addresses the wrong
+register in the vendor STIL.** Its 44 vectors pulse both clocks. Follow
+both TAP state machines on every rising edge, including the pulses during
+TAP A's instruction scan. At zero-based vector 28, B also enters Update-IR.
+With separate TDI pins B loads `0000` (EXTEST). With shared TDI it loads
+`1111` (BYPASS). Both select a one-bit path in `ProbeB.bsdl`. Neither
+preserves the `0011` instruction required by the final four-bit read.
+Re-exporting the native PDL in Tessent produced the same clocking.
+
+Native pin replay on both common-TMS layouts matched all 46 vectors
+and all 17 cared TDO samples. Both controllers finished idle with `0xA`
 still in TAP B. Source, flat and generated replay produced identical PDL and
 STIL for each wiring. With both pins shared, 2,560 scans produced 1,426,358
 STIL bytes in 4.40–5.13 s with 100,488–100,840 KiB peak RSS across the dynamic
@@ -1841,10 +1931,11 @@ STIL bytes respectively.
 ### Elapsed waits on two independent TCKs
 
 Tessent Shell v2022.4 documents multiple pulse-always clocks in one
-`add_clocks` command. The exact dual-TAP elapsed fixture below remains
-unverified in Tessent. Use the single-TAP elapsed export as the reference
-for the wait timing and the equal-rate board export as the reference for
-pulsing both clocks together.
+`add_clocks` command. Run the [independent group procedure](#elapsed-waits-on-an-independent-tck-group)
+on `board_distinct/board.icl` in place of `independent.icl` and use
+`add_clocks 0 CKA CKB -pulse_always`. Keep the 100 ns period.
+For independent controls, use the [single-TAP wait](#active-tck-during-an-elapsed-wait)
+to check elapsed time and the equal-rate board export to check simultaneous pulses.
 [Tessent Shell Reference Manual, v2022.4](https://iccircle.com/static/upload/img20241019140041.pdf#page=142) · [Equal-rate board evidence](#consecutive-and-concurrent-tck-rates)
 
 Load `board_distinct/board.icl`, the two `complete.icl` files and their
@@ -1854,8 +1945,16 @@ followed by `iRunLoop 3 -tck` with `--physical_pdl --debug --stil pattern.stil`
 and `--stil_timing 100 25 75 20`. Add `--active_tck_period 100` for the
 elapsed input. Compare the STIL after removing the reset-only vectors.
 Each clock rises at 25, 125 and 225 ns and falls at 75, 175 and 275 ns
-relative to the wait. TMS and TDI stay low, TRST stays inactive and TDO is
-masked. Repeat the counted PDL on the hierarchical and debug-flat models.
+relative to the wait. TMS stays low and TRST stays inactive. Native STIL
+holds TDI low and masks TDO. Tessent omits these unused pins.
+
+Tessent 2026.2 and native STIL each add a three-cycle loop to the two
+reset vectors for both waits. Compare the wait separately because Tessent
+pulses both clocks during asserted reset and native STIL keeps them low.
+Wrap the exported procedures as in the independent group procedure.
+Both native builds reproduced the same counted PDL and STIL on hierarchical
+and flat ICL. Running the native counted PDL in a fresh Tessent pattern
+set reproduced the vendor timing and vectors.
 
 The rotation test seeds 4-bit registers at 8 and 2. After the wait the
 saved read results and comparison count still report 8, 2 and 2. The next
