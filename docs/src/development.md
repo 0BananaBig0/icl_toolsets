@@ -369,6 +369,18 @@ The [opaque unit test](../../tests/src/pattern/pattern_opaque_test.cc)
 also connects a one-hot return directly to a capture input in the
 elaborated netlist to check that private shift data cannot leak.
 
+Counted `iRunLoop` commands use `TckIdleCount` in generation and modeled
+readback. For an opaque child, `ScanScheduler::Idle` requires a logical
+client clock, validates public reservations and checks `CheckRawResets`
+and `RawChain` before replay. `RawTemplate` traces the clock and scan
+enables to their root pins. With capture, shift and update low, no
+interval consumes a fill. Keep the opaque queues untouched while
+`ClientIdleCycle` checks the held resources on both edges. The existing
+fixed-point check stops replay once the network state repeats.
+Exercise [stable and unknown lengths](../../tests/src/pattern/test_multiple_opaque_children.py),
+[serial waits](../../tests/src/pattern/test_opaque_serial_merges.py) and
+[readback across long waits](../../tests/src/pattern/test_opaque_child_raw.py).
+
 The modeled root raw path qualifies scalar `OneHotScanGroup` returns with
 two or more distinct scan output ports with explicit Enables. `RawTemplate`
 traces the Enables to held terminals. `RawRoute` checks the contributors for

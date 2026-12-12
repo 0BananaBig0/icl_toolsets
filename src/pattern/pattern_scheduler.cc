@@ -3183,13 +3183,7 @@ class ScanScheduler::Impl {
     }
     return true;
   }
-  Operation ReplayScan(
-      const Operation& normalized, const std::set<size_t>& stable_clients,
-      const std::map<size_t, std::string>& preserved,
-      const std::set<size_t>& explicit_registers, bool root_request,
-      const std::map<size_t, std::string>* exact_desired = nullptr,
-      std::map<size_t, std::string>* captured = nullptr) {
-    const auto& profile = RawChain();
+  void CheckRawResets() const {
     if (global_resets_ != "00") {
       throw std::runtime_error(
           "modeled raw scan requires an explicit iReset first");
@@ -3200,6 +3194,15 @@ class ScanScheduler::Impl {
         throw std::runtime_error("raw scan requires inactive direct resets");
       }
     }
+  }
+  Operation ReplayScan(
+      const Operation& normalized, const std::set<size_t>& stable_clients,
+      const std::map<size_t, std::string>& preserved,
+      const std::set<size_t>& explicit_registers, bool root_request,
+      const std::map<size_t, std::string>* exact_desired = nullptr,
+      std::map<size_t, std::string>* captured = nullptr) {
+    const auto& profile = RawChain();
+    CheckRawResets();
     const auto input = normalized.arguments[3].substr(2);
     std::map<size_t, std::string> loads;
     std::set<size_t> active;
@@ -3922,7 +3925,15 @@ class ScanScheduler::Impl {
   void Idle(uint64_t cycles, const std::map<size_t, std::string>& preserved,
             bool physical, TapVector* vector) {
     if (opaque_model_) {
-      throw std::runtime_error("timed opaque child execution is unsupported");
+      if (physical || vector || client_clocks_.empty()) {
+        throw std::runtime_error(
+            "opaque child waits require logical replay with a bound TCK");
+      }
+      ValidateOpaquePreserved(preserved);
+      // RawTemplate admits only forwarded TCK and CSU controls. With resets
+      // inactive, idle pins cannot shift or refill even a bypassed leaf.
+      CheckRawResets();
+      RawChain();
     }
     if (vector && !stil_) throw std::logic_error("STIL recorder is missing");
     bool independent_idle = false;

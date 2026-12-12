@@ -895,7 +895,15 @@ void TestOpaqueChildNativeStateAndPrivacy() {
     Require(value == scheduler.Value(name),
             "parent observations use actual native capture");
   }
-  Rejects([&] { scheduler.Idle(1); }, "opaque");
+  Rejects([&] { scheduler.Idle(1, {}, true); }, "opaque");
+  Rejects(
+      [&] { scheduler.Idle(1, {{expanded->intervals.front().storage, "0"}}); },
+      "reserved resource");
+  Rejects([&] { scheduler.Idle(1, {{head, "000"}}); }, "reserved resource");
+  scheduler.Idle(3, {{head, "101"}});
+  Require(
+      scheduler.Value("head") == "101" && scheduler.Value("child.so") == "x",
+      "idle holds modeled state and leaves the opaque return unknown");
   Rejects([&] { scheduler.Apply(ParentWrite("3"), false, {}, true, true); },
           "opaque");
   Rejects([&] { scheduler.Apply(ParentWrite("3"), false, {}, false); },

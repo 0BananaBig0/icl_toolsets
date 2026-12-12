@@ -585,7 +585,8 @@ std::string Generate(
       if (physical || operation.command == "iClock" ||
           operation.command == "iClockOverride" ||
           operation.command == "iOverrideScanInterface" ||
-          operation.command == "iRunLoop") {
+          (operation.command == "iRunLoop" &&
+           !pattern::TckIdleCount(operation.arguments))) {
         throw std::runtime_error(operation.origin +
                                  ": unsupported opaque child execution mode");
       }
@@ -1418,8 +1419,10 @@ int main(int argc, char** argv) {
            "iApply -together requires a shared update cycle for queued "
            "writes.\n"
            "Nonzero TAP waits and TAP scans require explicit iReset.\n"
-           "Standalone iRunLoop TCK waits need no reset. iClock and -sck "
-           "support\n"
+           "Standalone TCK waits with opaque children require iReset and a "
+           "bound TCK.\n"
+           "Fully modeled standalone TCK waits need no reset.\n"
+           "iClock and -sck support\n"
            "relative clock-only routes, differential partners, Period "
            "oscillators and versioned iClockOverride, including -period.\n"
            "Period-connected paths retain logical clock statements; mixed\n"

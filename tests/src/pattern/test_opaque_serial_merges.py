@@ -170,11 +170,21 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
             self.assertIn('iMerge -begin',reset.read_text())
             self.assertEqual(self.run_tool(source_icl,reset,'reset/replayed.pdl'),reference)
 
+    def test_wait_between_serial_calls_keeps_both_histories(self):
+        generated,_ = self.continued(model(2,8),DEFINITIONS+'''iProc idle {} {iRunLoop 3 -tck}
+iReset; iMerge -begin; iCall first; iCall idle; iCall second; iMerge -end
+''','''iNote [iGetReadData child0.local -bin]; iNote [iGetReadData child1.local -bin]
+iNote [iGetStatus]
+''',[b'0bxxxxxxxx', b'0bxxxxxxxx', b'0'])
+        before,after = generated.split(b'iRunLoop 3 -tck\n')
+        self.assertIn(b'\niScan client ',before)
+        self.assertIn(b'\niScan client ',after)
+
     def test_physical_and_event_boundaries_remain_rejected(self):
         icl,pdl,out = (self.root/n for n in ('source.icl','source.pdl','protected.pdl'))
         cases = [
             (model(2,8),DEFINITIONS,('--physical_pdl',),'physical'),
-            (model(2,8),'iProc first {} {iRunLoop 1 -tck}',(),'opaque'),
+            (model(2,8),'iProc first {} {iRunLoop -time 1ns}',(),'opaque'),
         ]
         for source,definitions,extra,diagnostic in cases:
             with self.subTest(extra=extra,definitions=definitions):

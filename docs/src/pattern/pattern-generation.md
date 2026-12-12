@@ -639,6 +639,7 @@ client can replay idle edges through the same modeled clock and controls.
 A bound TAP needs initial reset and Run-Test/Idle. A subsequent raw scan
 observes the resulting actual state. Previous raw history stays available
 until the next applied request to that logical target.
+[Fixed opaque children require reset and a bound TCK.](#wait-between-scans-of-fixed-opaque-children)
 [Raw TCK fixture](../../../tests/cases/ours/pattern_generation/raw_scan_tck_idle/README.md)
 
 ## Modeled parallel raw scans
@@ -795,8 +796,8 @@ an accessible route. In the supported active-leaf case, preparation may
 cross opaque intervals with a known stable/default payload. A new raw request
 cannot supply a fill for an earlier preparation scan. Model and hardware
 replay track the input fill separately from the unknown opaque output.
-General opaque controller state, dynamic widths, clock events and TAP-backed
-opaque storage are outside these routes.
+General opaque controller state, dynamic widths, independently clocked
+leaves and TAP-backed opaque storage are outside these routes.
 [Preparation regression](../../../tests/src/pattern/test_opaque_child_preparation.py) ·
 [Active-leaf regression](../../../tests/src/pattern/test_opaque_crossing_preparation.py)
 
@@ -831,6 +832,26 @@ A three-bit selector with bypass, four-bit and seven-bit leaves takes
 3, 7 and 10 bits as it switches between them, including in serial
 `iMerge` calls. Each active group must have one known enabled return.
 [Comparison and replay](pattern-retargeting-references.md#opaque-one-hot-comparison)
+
+### Wait between scans of fixed opaque children
+
+On the scalar routes above, use `iRunLoop N` or `iRunLoop N -tck` after
+`iReset`. Apply pending scans and writes first. The root needs a bound
+TCK, inactive resets and a known route. For example, insert these lines
+after the first `iApply` in the one-hot example.
+
+```tcl
+iRunLoop 3
+iRunLoop 5 -tck
+```
+
+The generated PDL keeps both waits, for eight idle cycles in total.
+The selector stays open. The same stable fill remains available, and
+the two notes still report `0b1` and `0bxxxxxxxx`. A wait creates no
+read, clears no status and cannot restore a lost fill. These rules also
+apply between serial `iMerge` calls. Use logical PDL only. Elapsed time,
+system clocks, physical output and standalone opaque roots are outside
+this case. [Tessent control and native tests](pattern-retargeting-references.md#idle-tck-on-an-opaque-child-route)
 
 ### Forward an opaque child selector through a modeled output
 
