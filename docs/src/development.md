@@ -338,7 +338,21 @@ child's `SelectPort` path. It traces the `Source` connections to the held
 selector and checks the matching bypass conditions. Unrelated data outputs
 continue through the ordinary PIO path. The return-use check keeps the opaque
 serial bits on the scan route and private storage out of exported ICL.
-[Opaque route regressions](../../tests/src/pattern/test_dynamic_opaque_routes.py)
+
+For scalar one-hot returns, `ExpandOpaqueChild` follows each port arm in
+both the reverse scan walk and the forward check for uses of private data.
+It treats a traversed scan output's `Enable` as a required high value,
+resolving inversion and forwarding to the held selector. Check selection
+on the edge from the opaque output to its input. This includes the leaf's
+own enable before a bypass that shares the input can join the path.
+The proof handles 64 selectors per pass and keeps only conditions
+common to all paths at a join. `RawRoute` still checks the actual enables
+on each apply. Exercise direct, nested and inverted outputs, unequal
+widths in serial calls, reservations and ambiguous selections with the
+[opaque route regressions](../../tests/src/pattern/test_dynamic_opaque_routes.py).
+The [opaque unit test](../../tests/src/pattern/pattern_opaque_test.cc)
+also connects a one-hot return directly to a capture input in the
+elaborated netlist to check that private shift data cannot leak.
 
 The modeled root raw path qualifies scalar `OneHotScanGroup` returns with
 two or more distinct scan output ports with explicit Enables. `RawTemplate`
