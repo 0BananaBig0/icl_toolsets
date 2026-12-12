@@ -27,6 +27,26 @@ class OpaqueParallelScan(unittest.TestCase):
     def replay(self, commands, model=MODEL):
         return helpers.OpaqueRootScan.replay(self, commands, model)
 
+    def test_idle_keeps_default_and_variable_width_stable_fill(self):
+        result = self.replay("""iReset; iRunLoop 2
+iScan client -chain first 3 -si 5 -stable; iApply
+iRunLoop 3 -tck
+iScan client -chain second 7 -si 65; iApply
+""")
+        scans = [line for line in result.splitlines() if line.startswith('iScan ')]
+        self.assertEqual(scans[0], 'iScan client -chain first 3 -si 0b101 -so 0bxxx -stable')
+        self.assertEqual(scans[1], 'iScan client -chain second 7 -si 0b0000000 -so 0bxxxxxxx -stable')
+        self.assertEqual(scans[2], scans[0])
+        self.assertEqual(len(scans), 4)
+        self.assertIn('\niApply\niRunLoop 3 -tck\n', result)
+        self.assertEqual(result.count('\niApply\n'), 2)
+
+    def test_wait_cannot_supply_a_missing_length(self):
+        for prefix in ('', 'iReset; iScan client -chain first 3 -si 5; iApply; '):
+            with self.subTest(prefix=prefix):
+                self.rejected(prefix+'iRunLoop 1; iScan client -chain second 7; iApply\n',
+                              'length is unknown', MODEL)
+
     def test_unequal_named_payloads_and_one_apply(self):
         output = self.replay("""iScan client -chain second 7 -si 66 -so 3
 iScan client -chain first 4 -si 10 -so 5

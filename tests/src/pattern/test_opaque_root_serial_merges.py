@@ -17,6 +17,29 @@ class OpaqueRootSerialMerges(unittest.TestCase):
     notes = helpers.ModeledChildPrefix.notes
     continued = helpers.ModeledChildPrefix.continued
 
+    def test_scalar_idle_preserves_latest_capture_and_status(self):
+        generated,_ = self.continued(SCALAR,'''iScan client 5 -si 9 -so 0b0xx1x; iApply
+iRunLoop 3
+''','''iNote [iGetReadData client -bin]; iNote [iGetMiscompares client -bin]
+if {![catch {iGetStatus -clear}]} {error {unknown status returned}}
+if {![catch {iGetStatus}]} {error {unknown status cleared}}
+''',[b'0bxxxxx', b'0bx00x0'])
+        self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
+
+    def test_wait_in_serial_calls_preserves_requested_history_only(self):
+        generated,_ = self.continued(PARALLEL,'''iProc first {} {
+ iScan client -chain first 4 -si 9 -so 0bx -stable; iApply
+}
+iProc idle {} {iRunLoop 3 -tck}
+iReset; iMerge -begin; iCall first; iCall idle; iMerge -end
+''','''iNote [iGetReadData client -chain first -bin]; iNote [iGetStatus -clear]
+if {![catch {iGetReadData client -chain second}]} {error {implicit read invented}}
+iScan client -chain second 7 -si 65 -so 0bx -stable; iApply
+iNote [iGetMiscompares client -chain first -bin]; iNote [iGetStatus]
+''',[b'0bxxxx', b'0', b'0b0000', b'0'])
+        self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
+        self.assertEqual(generated.count(b'\niApply\n'), 1)
+
     def test_scalar_calls_match_sequential_unknown_frames(self):
         generated,_ = self.continued(SCALAR,'''iProc first {} {
  iScan client 8 -si 150 -so 0bx -stable; iApply
@@ -313,7 +336,7 @@ iReset
 
     def test_invalid_calls_modes_and_unknown_lengths_preserve_existing_output(self):
         cases = [
-            (SCALAR,'iRunLoop 1; iScan client 8 -si 150; iApply','opaque',()),
+            (SCALAR,'iRunLoop -time 1ns; iScan client 8 -si 150; iApply','opaque',()),
             (SCALAR,'iScan client 8 -si 150; iApply','physical',('--physical_pdl',)),
             (PARALLEL,'iScan client -chain missing 4 -si 9; iApply','chain',()),
             (PARALLEL,'iScan client -chain first 4 -si 16; iApply','scan',()),

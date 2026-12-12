@@ -842,7 +842,6 @@ iScan client 11 -si 4 -stable; iApply
                                     ('iRunLoop -time 1ns', 'absolute')]:
             with self.subTest(command=command):
                 self.rejected('iReset; iScan client 8; iApply; ' + command + '\n', diagnostic, HIER)
-        self.rejected('iReset; iScan client 8; iApply; iRunLoop 1\n', 'opaque', opaque.MODEL)
 
     def test_default_chain_root_and_child_replay(self):
         result = self.replay('iReset; iScan client -chain default 8 -si 0xa5; iApply\n'

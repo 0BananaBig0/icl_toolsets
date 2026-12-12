@@ -837,6 +837,68 @@ with GCC 16.2.1 `-O2`, two runs per configuration produced identical
 and 93,604–94,260 KiB peak RSS. The opaque models took 1.21–1.46 s
 and 93,480–94,448 KiB.
 
+### Counted waits on opaque roots
+
+Use `model.icl` and `visible_model.icl` from the
+[opaque root fixture](../../../tests/cases/ours/pattern_generation/opaque_root_scan/README.md)
+in separate directories. In each directory name the file `model.icl`
+and rename the module to `Top`. Use the following `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan client 8 -si 150 -so 0bx
+iApply
+iRunLoop 3 -tck
+iScan client 8 -si 105 -so 0bx
+iApply
+```
+
+For named chains, use `MODEL` from the
+[parallel root tests](../../../tests/src/pattern/test_opaque_parallel_scan.py).
+Make the visible control by replacing `ScanOutPort so[5:4];` with these
+declarations.
+
+```icl
+ScanRegister a[3:0] { ScanInSource si[3]; ResetValue 4'b0; }
+ScanRegister b[6:0] { ScanInSource si[2]; ResetValue 7'b0; }
+ScanOutPort so[5:4] { Source a[0], b[0]; }
+```
+
+Replace the first scalar scan with these two requests. Replace the second
+with the same pair using `-si 6` and `-si 62`. Keep one apply per pair.
+
+```tcl
+iScan client -chain first 4 -si 9 -so 0bx
+iScan client -chain second 7 -si 65 -so 0bx
+```
+
+Follow the [Tessent Shell and replay procedure](#raw-scans-through-a-one-hot-return)
+with `model.icl` and pattern set `root_idle`. Tessent 2026.2 exported both
+visible controls with a single three-cycle wait between applies. Both opaque
+models failed at the first apply with unconfigured scan paths.
+
+Run each source, wrapped visible export and generated PDL on the original
+and debug-flat ICL with each build. The scalar outputs matched at 159 bytes
+and the named outputs at 283 bytes. The comparisons mask all return bits.
+For the default TCK rule in IEEE 1687-2014 §7.9.17 and observations across
+waits, run the [scalar](../../../tests/src/pattern/test_opaque_root_scan.py),
+parallel and [serial merge](../../../tests/src/pattern/test_opaque_root_serial_merges.py)
+tests against each binary.
+
+To check scale, replace the single wait with 4,096 copies, first with
+count 3 and then with 18446744073709551615. Time the opaque programs with
+
+```sh
+/usr/bin/time -f '%e %M' build/icl-pattern-generation \
+  --icl model.icl --top_module Top --pdl scale.pdl --output out.pdl
+```
+
+Repeat with `debug/Top.icl` and the static build. On x86-64 Linux with
+GCC 16.2.1 `-O2`, two runs of each configuration took 0.05–0.08 s each
+and 55,608–57,036 KiB peak RSS. Outputs matched within each model and count.
+
 ### Idle TCK on an opaque child route
 
 Use the direct [opaque one-hot comparison](#opaque-one-hot-comparison)

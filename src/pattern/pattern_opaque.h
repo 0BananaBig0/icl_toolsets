@@ -5,6 +5,7 @@
 
 #include <z3++.h>
 
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <optional>
@@ -57,6 +58,7 @@ ScanFields ReadScanFields(const Operation& normalized);
 struct OpaqueScanModel {
   std::string client;
   std::map<std::string, std::string> defaults;
+  bool has_tck = false;
 };
 OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist);
 Operation NormalizeOpaqueScan(z3::context& context,
@@ -80,6 +82,7 @@ class OpaqueScanQueue {
   explicit OpaqueScanQueue(OpaqueScanModel model) : model_(std::move(model)) {}
   void Add(z3::context& context, const Operation& operation);
   void Reset(const Operation& operation);
+  uint64_t IdleCycles(z3::context& context, const Operation& operation) const;
   std::vector<Operation> Apply(const Operation& operation);
   // One required CSU, including implicit default/stable scan data.
   std::vector<Operation> Complete(const Operation& operation);

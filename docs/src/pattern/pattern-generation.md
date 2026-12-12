@@ -708,11 +708,38 @@ An unsourced scalar or qualified disjoint named root return can represent
 a black-box shift path. Declare a numeric, explicitly sized
 `DefaultLoadValue` for the interface or chain. The maximum aggregate scan
 payload is 1,048,576 bits. Stable fills and defaults drive the input. Modeled
-output remains X. An expected comparison chooses care bits. Pure opaque-root
-scans use the declared interface limits and
-remain separate from the native modeled TAP and clock event paths.
-The fixture includes normal scans and an opaque-root vendor qualification
-probe. [Opaque root fixture](../../../tests/cases/ours/pattern_generation/opaque_root_scan/README.md)
+output remains X. An expected comparison chooses care bits.
+
+### Wait between opaque root scans
+
+For programs containing opaque root `iScan` commands, bind a scalar
+`TCKPort` on the common client interface. Finish pending scans with
+`iApply` before `iRunLoop N` or `iRunLoop N -tck`. For the
+[opaque root fixture](../../../tests/cases/ours/pattern_generation/opaque_root_scan/README.md),
+run this logical PDL with `--model_readback`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule Opaque
+iScan client 8 -si 150 -so 0bx -stable
+iApply
+iRunLoop 3
+iNote [iGetReadData client -bin]
+iNote [iGetStatus]
+```
+
+The generated wait is `iRunLoop 3 -tck`. The notes report `0bxxxxxxxx`
+and `0` because the scan ignored every comparison bit. Waiting adds no
+capture and preserves any earlier miscompare mask and status.
+
+On named chains the wait applies to the shared clock once. It preserves
+each chain's stable payload and length, including a length different
+from its default. Supply all chains explicitly if they have no known
+fill. A wait does not establish reset defaults or recover an unknown
+length after a non-stable scan. These rules also apply in serial `iMerge`
+calls. Elapsed time, system clocks and physical output remain unsupported
+for opaque root scans.
+[Tessent comparison](pattern-retargeting-references.md#counted-waits-on-opaque-roots)
 
 ## One fixed-width opaque child on a scalar scan route
 
@@ -850,8 +877,9 @@ The selector stays open. The same stable fill remains available, and
 the two notes still report `0b1` and `0bxxxxxxxx`. A wait creates no
 read, clears no status and cannot restore a lost fill. These rules also
 apply between serial `iMerge` calls. Use logical PDL only. Elapsed time,
-system clocks, physical output and standalone opaque roots are outside
-this case. [Tessent control and native tests](pattern-retargeting-references.md#idle-tck-on-an-opaque-child-route)
+system clocks and physical output are outside this case. Standalone
+[opaque roots](#wait-between-opaque-root-scans) have separate fill rules.
+[Tessent control and native tests](pattern-retargeting-references.md#idle-tck-on-an-opaque-child-route)
 
 ### Forward an opaque child selector through a modeled output
 

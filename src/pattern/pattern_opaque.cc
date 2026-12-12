@@ -298,6 +298,7 @@ OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist) {
       throw std::runtime_error(
           "opaque scan interface requires scan input and output");
     }
+    return kinds.count("TCKPort") != 0;
   };
   OpaqueScanModel model{client->name, {}};
   const auto add_load = [&](const std::string& name, const auto& load) {
@@ -309,7 +310,7 @@ OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist) {
     }
     model.defaults.emplace(name, load->data);
   };
-  validate_ports(interface.ports, !parallel);
+  model.has_tck = validate_ports(interface.ports, !parallel);
   if (parallel) {
     for (const auto& chain : interface.chains) {
       validate_ports(chain.ports, true);
@@ -867,6 +868,19 @@ void OpaqueScanQueue::Reset(const Operation& operation) {
   defaults_available_ = true;
   unknown_lengths_.clear();
 }
+uint64_t OpaqueScanQueue::IdleCycles(z3::context& context,
+                                     const Operation& operation) const {
+  if (!pending_.empty()) {
+    throw std::runtime_error("iRunLoop has unapplied opaque scans");
+  }
+  const auto* count = TckIdleCount(operation.arguments);
+  if (!model_.has_tck || !count) {
+    throw std::runtime_error(
+        "opaque root waits require a cycle count and a bound TCK");
+  }
+  // Idle has no CSU. Neither the stable fills nor the known lengths change.
+  return PdlCycleCount(context, *count);
+}
 std::vector<Operation> OpaqueScanQueue::Apply(const Operation& operation) {
   ValidatePdlApplyOptions(operation.arguments);
   if (pending_.empty()) return {};
@@ -968,6 +982,10 @@ std::optional<std::vector<Operation>> LowerOpaqueScans(
       } else if (operation.command == "iReset") {
         queue.Reset(operation);
         result.push_back(operation);
+      } else if (operation.command == "iRunLoop") {
+        const auto cycles = queue.IdleCycles(context, operation);
+        result.push_back(operation);
+        result.back().arguments = {std::to_string(cycles), "-tck"};
       } else if (operation.command == "iNote" ||
                  (operation.command == "iGetStatus" &&
                   operation.arguments.size() == 2 &&

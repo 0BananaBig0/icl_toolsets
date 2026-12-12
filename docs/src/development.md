@@ -369,6 +369,19 @@ The [opaque unit test](../../tests/src/pattern/pattern_opaque_test.cc)
 also connects a one-hot return directly to a capture input in the
 elaborated netlist to check that private shift data cannot leak.
 
+`LowerOpaqueScans` handles standalone opaque root programs containing
+`iScan`. Programs without a scan use the general wait path.
+`DescribeOpaqueScans` records whether the common client interface
+has a direct TCK. `LowerOpaqueScans` and modeled
+readback both use `OpaqueScanQueue::IdleCycles` to reject pending scans
+and validate the count with `PdlCycleCount`. Emit one logical wait
+per command. The queue has no modeled clock-driven storage, so the wait
+cost is independent of the cycle count. It leaves every chain's fill,
+length and requested history unchanged. The readback path returns before
+accessing the native scheduler, which is absent for these roots.
+Check [per-chain fills](../../tests/src/pattern/test_opaque_parallel_scan.py)
+and [serial call histories](../../tests/src/pattern/test_opaque_root_serial_merges.py).
+
 Counted `iRunLoop` commands use `TckIdleCount` in generation and modeled
 readback. For an opaque child, `ScanScheduler::Idle` requires a logical
 client clock, validates public reservations and checks `CheckRawResets`
