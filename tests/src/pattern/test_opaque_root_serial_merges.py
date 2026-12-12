@@ -27,7 +27,7 @@ if {![catch {iGetStatus}]} {error {unknown status cleared}}
         self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
 
     def test_wait_in_serial_calls_preserves_requested_history_only(self):
-        generated,_ = self.continued(PARALLEL,'''iProc first {} {
+        generated,reference = self.continued(PARALLEL,'''iProc first {} {
  iScan client -chain first 4 -si 9 -so 0bx -stable; iApply
 }
 iProc idle {} {iRunLoop 3 -tck}
@@ -39,6 +39,10 @@ iNote [iGetMiscompares client -chain first -bin]; iNote [iGetStatus]
 ''',[b'0bxxxx', b'0', b'0b0000', b'0'])
         self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
         self.assertEqual(generated.count(b'\niApply\n'), 1)
+        elapsed = self.root/'elapsed.pdl'
+        elapsed.write_text((self.root/'full.pdl').read_text().replace('3 -tck', '-time 250ns'))
+        self.assertEqual(reference, self.run_tool(self.root/'source.icl', elapsed,
+                         'elapsed-result.pdl', extra=('--active_tck_period', '100')))
 
     def test_scalar_calls_match_sequential_unknown_frames(self):
         generated,_ = self.continued(SCALAR,'''iProc first {} {

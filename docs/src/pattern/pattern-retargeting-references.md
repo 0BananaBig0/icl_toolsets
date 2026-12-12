@@ -2088,6 +2088,70 @@ The run and exported PDL and STIL are under
 host. The earlier `AccessLink_single_bit` probe stopped at ICL parsing
 with `ICL1-1` on the indexed `ActiveSignals` declaration.
 
+### Standalone client elapsed waits
+
+IEEE 1687-2014 §7.9.17 sets a minimum elapsed duration. At a 100 ns TCK
+period, compare `iRunLoop -time 250ns` with `iRunLoop 3 -tck`. Run each
+program in its own directory with `model.icl` and `source.pdl`.
+
+- For the direct client, copy `network.icl` and `idle_access.pdl` from
+  [client_controls](../../../tests/cases/ours/pattern_generation/client_controls).
+  Remove the five-cycle wait and replace `iRunLoop 3` with the wait under test.
+- For a changing register, use `ClientScanControls.idle_network()` from
+  [the client tests](../../../tests/src/pattern/test_client_scan_controls.py).
+  Change `ResetValue 4'b0` to `ResetValue 4'b1000`. Use the following
+  elapsed program and its three-cycle counterpart.
+
+```tcl
+iPDLLevel 1
+iProcsForModule ClientTop
+iReset
+iRunLoop -time 250ns
+iRead observed 4
+iApply
+```
+
+In Tessent Shell 2026.2 run the following commands.
+
+```tcl
+set_context patterns -ijtag
+read_icl model.icl -force
+set_current_design ClientTop
+add_clocks 0 ck -pulse_always
+set_ijtag_retargeting_options -tck_period 100ns
+set_system_mode analysis
+open_pattern_set client_period -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets client_period
+write_patterns tessent.stil -stil -pattern_sets client_period
+```
+
+For each model the two STIL files match after excluding the header date.
+Check the three-cycle loop and the clock waveform rising at 25 ns and
+falling at 75 ns of each period. Tessent retains the authored wait form
+in PDL. Its `LHLL` comparison specifies the expected value 4. Check the
+modeled result independently. With capture and update enabled, the child
+rotates left from 8 to 1, 2 and 4 over the three cycles.
+
+Prepend `iPDLLevel 1` and append `iCall client_period` to each exported
+PDL file. Run the [native command](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
+with the corresponding model and `--debug`, omitting `--model_readback`
+for byte comparisons. Use `--active_tck_period 100` for the elapsed
+inputs only. Both builds reproduced identical PDL per model on original
+and flat ICL for both sources, both wrapped exports and generated replay.
+The direct program produced 199 bytes and the rotating one produced 90.
+
+For a scale check, replace the rotating program's wait with 256 copies
+of `iRunLoop -time 100000000250ns`, read `observed 8` instead of 4 and
+append `iNote [iGetReadData observed -dec]` and `iNote [iGetStatus]`.
+Time the command with `/usr/bin/time -f '%e %M'` and `--model_readback`
+without `--debug`. Compare against 256 waits of 1,000,000,003 cycles.
+Two runs per build and original or flat model on x86-64 Linux with
+GCC 16.2.1 `-O2` took 0.08–0.10 s for elapsed input and 0.08–0.09 s
+for counted input, with 111,988–113,756 KiB peak RSS across the runs.
+All outputs matched at 6,544 bytes with notes 8 and 0.
+
 ### Active TCK during an elapsed wait
 
 In Tessent Shell 2026.2, load the same SliceTop ICL and BSDL in

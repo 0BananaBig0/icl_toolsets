@@ -308,7 +308,19 @@ before execution continues. The modeled readback path retains prior
 observations and counts through the same check.
 [Physical readback regression](../../tests/src/pattern/test_modeled_raw_readback.py)
 
-With `--active_tck_period`, `SystemClocks::WaitActiveTck` checks the
+On a standalone client, `Runtime` checks the supplied period's clock
+topology once with `SystemClocks::CheckStandaloneTck`. The check reuses
+the clock fanout analysis and direct TCK source test. After Tcl argument
+expansion and pending-access validation, `ElapsedWaitCycles` rounds each
+duration up using decimal arithmetic. Record the counted operation before
+merged scheduling, modeled readback and generation consume it. This also
+lets opaque queues apply the same length and fill checks as for a counted
+wait. Source positions still identify the original command. Pass the same
+period into the verification runtime when rewriting local reset sources.
+[Standalone client regression](../../tests/src/pattern/test_client_scan_controls.py) ·
+[Comparison and scale test](pattern/pattern-retargeting-references.md#standalone-client-elapsed-waits)
+
+On a bound TAP with `--active_tck_period`, `SystemClocks::WaitActiveTck` checks the
 initialized root route and clock fanout, rounds the duration up to an
 exact count, and replays it through `ScanScheduler::Idle`. Pattern
 generation and modeled readback share this method. Physical mode commits

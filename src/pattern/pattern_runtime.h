@@ -87,7 +87,8 @@ class Runtime {
   Runtime(const Design& design, const Netlist& netlist,
           bool trace_source = false, Readback readback = {},
           StatusReadback status_readback = {},
-          HistoryReadback history_readback = {});
+          HistoryReadback history_readback = {},
+          uint64_t active_tck_period = 0);
   ~Runtime();
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;

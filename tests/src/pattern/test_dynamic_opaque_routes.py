@@ -50,7 +50,7 @@ if {![catch {iGetReadData client}]} {error {implicit root history invented}}
         self.assertNotIn(b'__opaque_scan_state', (self.root/'debug/Chains.icl').read_bytes())
 
     def test_one_hot_idle_holds_route_fill_and_unknown_status(self):
-        generated, _ = self.continued(one_hot('one_hot.icl'), '''iReset; iRunLoop 2
+        generated, reference = self.continued(one_hot('one_hot.icl'), '''iReset; iRunLoop 2
 iScan child.local 8 -si 0xa6 -so 0b0xxxxxxx -stable; iApply
 iRunLoop 3 -tck
 ''', '''iRead open 1; iApply
@@ -60,6 +60,10 @@ if {![catch {iGetReadData client}]} {error {wait invented a root read}}
 ''', [b'0b1', b'0bx0000000'])
         self.assertEqual(generated.count(b'\niScan client 9 -si 0b101001101'), 1)
         self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
+        elapsed = self.root/'elapsed.pdl'
+        elapsed.write_text((self.root/'full.pdl').read_text().replace('3 -tck', '-time 250ns'))
+        self.assertEqual(reference, self.run_tool(self.root/'source.icl', elapsed,
+                         'elapsed-result.pdl', extra=('--active_tck_period', '100')))
 
     def test_one_hot_siblings_switch_preserving_unknown_child_histories(self):
         for name in ('three_way.icl', 'nested_one_hot.icl'):
