@@ -178,7 +178,7 @@ class ModelReadback {
             op.command == "iMerge" && op.arguments.size() == 1 &&
             (op.arguments[0] == "-begin" || op.arguments[0] == "-end") &&
             !physical_;
-        if ((!physical_ || !netlist_.taps.empty()) &&
+        if (!opaque_ && (!physical_ || !netlist_.taps.empty()) &&
             op.command == "iRunLoop" && op.arguments.size() == 2 &&
             op.arguments[0] == "-time") {
           if (!pdl::IsTimeValue(op.arguments[1])) {
@@ -186,8 +186,8 @@ class ModelReadback {
           }
           continue;
         }
-        if (supports_tck_history_ && op.command == "iRunLoop" &&
-            TckIdleCount(op.arguments)) {
+        if ((supports_tck_history_ || (opaque_ && !physical_)) &&
+            op.command == "iRunLoop" && TckIdleCount(op.arguments)) {
           continue;
         }
         const bool system_clock =
@@ -339,6 +339,10 @@ class ModelReadback {
       return;
     }
     if (op.command == "iRunLoop") {
+      if (opaque_) {
+        opaque_->IdleCycles(context_, op);
+        return;
+      }
       pending_.DiscardRedundantCallbackFills();
       if (!pending_.Empty() || !raw_pending_.empty()) {
         throw std::runtime_error("iRunLoop has unapplied operations");

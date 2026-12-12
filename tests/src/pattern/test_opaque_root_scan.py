@@ -130,13 +130,33 @@ iScan client 12 -so 0xXXX -si { 0xA
                 self.rejected(scan + '; iReset\n', 'scan')
         self.rejected('iScan client 8 -si 256; iScan client 8 -si 0; iApply\n', 'scan')
 
+    def test_counted_root_idle_preserves_scan_order_without_reset(self):
+        result = self.replay("""iRunLoop 0
+iScan client 8 -si 150 -stable; iApply
+iRunLoop 0x3; iRunLoop 18446744073709551615 -tck
+iScan client 4 -si 9; iApply
+""")
+        self.assertEqual(result.splitlines()[2:], [
+            'iRunLoop 0 -tck',
+            'iScan client 8 -si 0b10010110 -so 0bxxxxxxxx -stable', 'iApply',
+            'iRunLoop 3 -tck', 'iRunLoop 18446744073709551615 -tck',
+            'iScan client 4 -si 0b1001 -so 0bxxxx', 'iApply'])
+
+    def test_invalid_root_wait_preserves_artifacts(self):
+        self.rejected('iScan client 8; iRunLoop 1; iApply\n', 'unapplied')
+        prefix = 'iReset; iScan client 8; iApply; iRunLoop '
+        self.rejected(prefix+'1\n', 'TCK', MODEL.replace('TCKPort tck;', '').replace('Port tck;', ''))
+        self.rejected(prefix+'0bx\n', 'known')
+        self.rejected(prefix+'18446744073709551616\n', 'truncates')
+
     def test_target_and_unsupported_interactions(self):
         for command in ['iScan missing 8', 'iScan si 8', 'iScan -ir client 8',
                         'iScan client -chain other 8', 'iScan client 8 -skip_model_state_simulation']:
             with self.subTest(command=command):
                 self.rejected(command + '; iApply\n', 'scan')
         for command in ['iTake client', 'iState sel 1', 'iClock tck',
-                        'iOverrideScanInterface client -capture off', 'iRunLoop 2']:
+                        'iOverrideScanInterface client -capture off',
+                        'iRunLoop 2 -sck tck', 'iRunLoop -time 1ns']:
             with self.subTest(command=command):
                 self.rejected(command + '; iScan client 8; iApply\n', 'opaque')
 

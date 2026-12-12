@@ -61,9 +61,11 @@ extending a behavior.
   modeled endpoint observations. Include vendor-matching direct controls
   when the release rejects the callback itself.
   [IEEE callback fixture](pattern-retargeting-references.md#ieee-callback-register-comparison) · [Masked callback comparison](pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
-- Extend modeled history beyond [counted waits on fixed opaque children](pattern-generation.md#wait-between-scans-of-fixed-opaque-children)
-  to independently timed child routes. Cover the remaining callback, raw
-  interface, named-chain and shared-path cases. Check requested logical versus incidental
+- Extend modeled history to independently timed routes beyond counted TCK
+  waits on [opaque roots and named chains](pattern-generation.md#wait-between-opaque-root-scans)
+  and [fixed opaque children](pattern-generation.md#wait-between-scans-of-fixed-opaque-children).
+  Cover the remaining callback, raw interface, named-chain and shared-path
+  cases. Check requested logical versus incidental
   routed bits, overlapping partial requests, never-read unknown data,
   comparison masks and once-only status clearing across waits, resets,
   callbacks and generated PDL replay. Use explicit capture sources to

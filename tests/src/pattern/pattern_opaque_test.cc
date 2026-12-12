@@ -133,7 +133,7 @@ void TestCompletionFailureAndCopies() {
 void TestNamedRequiredCompletionAndBudget() {
   z3::context context;
   pattern::OpaqueScanQueue queue(
-      {"client", {{"first", "0000"}, {"second", "00"}}});
+      {"client", {{"first", "0000"}, {"second", "00"}}, true});
   Rejects([&] { queue.Complete(kApply); }, "length");
   queue.Reset(kReset);
   const auto initial = queue.Complete(kApply);
@@ -147,7 +147,11 @@ void TestNamedRequiredCompletionAndBudget() {
                        "-stable"},
                       "named",
                       {}});
+  const pattern::Operation wait{"iRunLoop", {"3", "-tck"}, "wait", {}};
+  Rejects([&] { queue.IdleCycles(context, wait); }, "unapplied");
   const auto explicit_scan = queue.Apply(kApply);
+  Require(queue.IdleCycles(context, wait) == 3,
+          "counted idle is valid after the pending scan commits");
   CheckScan(explicit_scan, "1001", "0011", true);
   CheckScan(explicit_scan, "00", "xx", true, 1);
   Require(!explicit_scan[0].raw_history_omitted &&

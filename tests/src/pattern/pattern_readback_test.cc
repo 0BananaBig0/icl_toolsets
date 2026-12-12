@@ -466,6 +466,11 @@ Module Top {
       update = readback(operations, true);
       Require(update && update->scans.empty() && update->failures == 0,
               "opaque root merge end adds no observation or recount");
+      operations.push_back({"iRunLoop", {"3", "-tck"}, "test", {}});
+      update = readback(operations, false);
+      Require(update && update->bits.empty() && update->scans.empty() &&
+                  update->failures == 0,
+              "opaque root wait emits no readback delta");
       continue;
     }
     bool rejected = false;
