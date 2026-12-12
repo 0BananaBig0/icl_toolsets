@@ -2273,10 +2273,14 @@ This driver exercises 64, 256 and 1024 four-bit callback targets across four
 apply groups, with plain and unused-declaration controls. It checks exact
 output, flat/generated replay, elapsed time and peak RSS. Its 1024-target
 acceptance limits are 10 s, 256 MiB and at least twice the matched source
-reference speed. The optimized path measured a median 2.61 s and
-106,920 KiB peak RSS at that size on x86-64 Linux/WSL2 with GCC 16.2.1
-`-O2` and Z3 4.13.3. Use the benchmark's own captured environment and
-artifact hashes when comparing another build.
+reference speed.
+
+The recorded 1,024-target comparison (commit `b7ea3dc`) produced identical
+patterns. Median source execution took 26.21 s for the reference and
+2.61 s for the optimized solver. Peak RSS for the optimized run was
+106,920 KiB on x86-64 Linux/WSL2 with GCC 16.2.1 `-O2` and Z3 4.13.3.
+Use the benchmark's captured environment and artifact hashes when comparing
+another build.
 
 #### Callback and scan workload checks
 

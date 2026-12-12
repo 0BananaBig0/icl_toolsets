@@ -45,14 +45,23 @@ cases distinguishable. Use production binaries for end-to-end checks.
 |---|---|
 | Does the construct parse? | Pair a positive case with one invalid variation in the same block. Check complete input consumption and the first diagnostic. Use [named corpus cases](https://tree-sitter.github.io/tree-sitter/creating-parsers/5-writing-tests.html) and [Clang-style diagnostic expectations](https://clang.llvm.org/docs/InternalsManual.html#verifying-diagnostics). |
 | Does the formatter preserve the input? | Compare tokens, comments, strings, whitespace variations and the [reviewed golden output](../../golden/formatter-self-tests.md). Check stability on a second pass. A stable output can still be wrong. |
-| Does the editor recover? | Send a bad edit and a correction through [real stdio requests](../../../../tests/src/icl/test_icl_protocol.py). Check the version, UTF-16 range and removal of stale diagnostics. See [live diagnostics](icl-syntax-properties.md#live-syntax-checking) and [clangd protocol tests](https://raw.githubusercontent.com/llvm/llvm-project/main/clang-tools-extra/clangd/test/protocol.test). |
+| Does the editor recover? | Send a bad edit and a correction through the [live diagnostics runner](../../../../tests/src/icl/test_icl_diagnostics.py). Check the version, UTF-16 range and removal of stale diagnostics. See [live diagnostics](icl-syntax-properties.md#live-syntax-checking) and [clangd protocol tests](https://raw.githubusercontent.com/llvm/llvm-project/main/clang-tools-extra/clangd/test/protocol.test). |
 | Which paths executed? | [Flex traces](https://westes.github.io/flex/manual/Debugging-Options.html) identify matched scanner rules. [Bison traces](https://www.gnu.org/software/bison/manual/html_node/Tracing.html) identify reduced productions, including alternatives on the same line. Measure [action and branch coverage](#coverage) separately. |
+
+Choose the test that exercises the changed layer. The
+[LLVM testing guide](https://llvm.org/docs/TestingGuide.html) describes the roles
+of unit tests and end-to-end regressions. For a change to a shared parser,
+also exercise unsaved edits and range mapping, as illustrated in the
+[clangd testing walkthrough](https://clangd.llvm.org/design/code).
 
 The [syntax transformations](icl-syntax-properties.md) check legal variations.
 The [mutation runner](../../../../tests/fuzz.py) uses deterministic mutations.
-Neither result establishes exhaustive coverage or hardware connectivity. When
-an independent parser disagrees, check the clause and record the decision
-in the [comparison record](honza-icl-comparison.md).
+[Clang's fuzzers](https://raw.githubusercontent.com/llvm/llvm-project/main/clang/tools/clang-fuzzer/README.txt)
+use coverage feedback to explore inputs. Keep the status of each feature
+separate from test counts, as in [Clang's support tables](https://clang.llvm.org/cxx_status.html).
+Passing cases cannot establish exhaustive coverage or hardware connectivity.
+When an independent parser disagrees, check the clause and record the
+decision in the [comparison record](honza-icl-comparison.md).
 
 ## Check a grammar block
 

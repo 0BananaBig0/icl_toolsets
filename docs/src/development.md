@@ -202,6 +202,19 @@ when updating canonical paths or source manifests.
 
 ## Editor and protocol development
 
+After `make icl-dynamic`, choose the check that matches the symptom.
+These tests start the server directly, so you can reproduce failures
+without installing an editor plugin.
+
+```sh
+# Navigation, completion, workspace updates and UTF-16 positions
+python3 tests/src/icl/test_icl_lsp.py --binary build/icl-lsp
+# Command-line exits, message framing and malformed JSON
+python3 tests/src/icl/test_icl_protocol.py --binary build/icl-lsp
+# Diagnostic ranges, document versions and recovery after a correction
+python3 tests/src/icl/test_icl_diagnostics.py --binary build/icl-lsp
+```
+
 The real editor check is separate because Vim/Neovim and coc.nvim are not build
 dependencies. `tests/setup_coc.sh` can prepare a test environment; inspect its
 downloads and installation steps before running it. For an existing installation:

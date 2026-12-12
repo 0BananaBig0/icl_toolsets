@@ -50,8 +50,11 @@ and `Reindex` in the affected language.
 
 A source location passes through three coordinate systems. The parser records
 a `SourceSpan`, `ParsedDocument::Range` converts it to byte offsets, and the
-server converts bytes to UTF-16 positions. Keep the original source alive
-while using token indexes, node pointers or symbol references.
+server converts bytes to UTF-16 positions.
+
+Keep the owning `ParsedDocument` alive while using token indexes or node
+pointers. Its `IclDriver` stores the tokens and nodes in its `AstUnit`.
+Keeping a copy of the source text alone cannot preserve those nodes.
 
 | Source | Responsibility |
 |---|---|
@@ -80,6 +83,11 @@ recognition, parser limits and Tcl dependencies.
 | [pdl_document.h](../../src/pdl/pdl_document.h) | `Document` owns the source and tree. `Command` and `Word` retain spans and nested structure. `ParseContext` carries level and binding information. `Workspace` indexes declarations across documents. |
 | [pdl_document.cc](../../src/pdl/pdl_document.cc) | `Document::Parse` recognizes commands and bodies. `Analyze` and `AnalyzeWords` check known arguments, declarations and uses. `Specs` stores command rules. `FindCommandSpec` looks them up. `Keywords` supplies completion candidates. |
 | [Formatting and lookup](../../src/pdl/pdl_document.cc) | `FormatDocument` and `FormatParsedDocument` reach `Document::Format` and `Render`. `Workspace::Reindex`, `Resolve` and `Complete` use scoped identities. Dynamic names can remain unresolved. |
+
+In both languages, a `SymbolRef` borrows the document containing the
+declaration. It stores a pointer and an index. When a workspace replaces
+or removes a document, rebuild the indexes with `Reindex` and resolve symbols
+again before using the results.
 
 The PDL server accepts `.pdl`, `.tcl` and `.icl`. For an ICL file the adapter
 selects the ICL import path, so an instrument declaration can participate
@@ -111,7 +119,7 @@ explain the conditions under which each model can be replayed.
 | Source | Responsibility |
 |---|---|
 | [pattern_bsdl.h](../../src/pattern/pattern_bsdl.h) · [implementation](../../src/pattern/pattern_bsdl.cc) | `ReadBsdlTap` uses `Reader` to extract a named entity into `BsdlTap`. `Context` maps byte offsets to diagnostic locations. `CanonicalBsdlName` normalizes identifiers. `StandardTapRegisters` supplies standard register associations. |
-| [pattern_access_link.h](../../src/pattern/pattern_access_link.h) · [implementation](../../src/pattern/pattern_access_link.cc) | `BindAccessLinks` delegates resolution of instructions, interfaces and active signals to `Binder`. The links borrow declarations from `Design`, which must remain alive and unchanged during binding and TAP construction. |
+| [pattern_access_link.h](../../src/pattern/pattern_access_link.h) · [implementation](../../src/pattern/pattern_access_link.cc) | `BindAccessLinks` delegates resolution of instructions, interfaces and active signals to `Binder`. The links borrow declarations. The owning `Design` must outlive every returned `AccessLink` and remain unchanged. |
 | [pattern_tap.h](../../src/pattern/pattern_tap.h) · [implementation](../../src/pattern/pattern_tap.cc) | `TapController` tracks controller states and edge actions. `TapInstructionRegister` models instruction capture, shift and selection. `BuildTapDatapathModel` uses `Builder` to construct the instruction and data paths. Client wiring comes later. |
 | [pattern_tap_network.cc](../../src/pattern/pattern_tap_network.cc) | `ElaborateTapNetwork` assembles the design, access links and controller models into a `TapNetwork`. `SerialAssembler` adds scan controls and connections. `TapLanes` indexes interface membership. `BindTessentTapClients` connects instruction hosts to receivers. |
 | [pattern_tessent_tap.cc](../../src/pattern/pattern_tessent_tap.cc) · [pattern_tessent_icl_tap.cc](../../src/pattern/pattern_tessent_icl_tap.cc) | `BindTessentTaps` uses supplied BSDL. `BoundaryPins` traces wrapper pins to board connections. `FindTessentIclTapInputs` identifies typed ICL candidates. `BindTessentIclTaps` binds qualifying controllers from the exported ICL structure. |
