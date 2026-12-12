@@ -6,6 +6,14 @@ ICL, source-preserving reset releases, modeled readback and STIL. Use the
 [model coverage guide](pattern-model-coverage.md) to check whether a topology is
 supported and the [open requirements](remaining-work.md) for unresolved cases.
 
+| Task | Jump to |
+|---|---|
+| Try a complete flow | [Build](#build-and-run) · [Serial example](#complete-serial-example) · [Commands](#command-support) |
+| Select an access path | [DataRegisters](#dataregister-access) · [Standalone scans](#standalone-scan-topology) · [Opaque roots](#opaque-root-scans) · [TAPs](#tessent-generated-tap-controllers) |
+| Control a sequence | [Merges](#merge-scheduling) · [Reservations](#resource-reservations) · [Reset](#reset-and-initial-state) · [Clocks](#clocks-and-waits) |
+| Check results | [STIL](#exporting-tap-vectors-as-stil) · [Callbacks](#explicit-dataregister-callback-execution) · [Observations](#modeled-observations) · [Verification](#current-verification) |
+| Change the generator | [Source map](../architecture.md#pattern-generator) · [Implementation details](architecture.md) · [Model tests](../../tests/src/pattern/model-verification.md) |
+
 ## Build and run
 
 Install the repository's build prerequisites and Z3

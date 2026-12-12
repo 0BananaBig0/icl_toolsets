@@ -144,7 +144,7 @@ bodies created at runtime remain conservative.
   checks diagnostic messages and ranges. Our functional/corpus suites check
   correction, expected messages/lines and actual stdio diagnostics, in addition
   to positive/negative block acceptance.
-- Existing [parser testing practices](../../icl-testing-practices.md) describe GNU
+- Existing [parser testing practices](../icl/icl-verification.md#test-design) describe GNU
   Bison harnesses, authored action coverage and the separate ICL rule-reach gate.
 
 ## Verification entry points

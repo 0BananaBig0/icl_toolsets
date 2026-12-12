@@ -3,7 +3,7 @@
 The grammar and checks follow normative IEEE 1687-2014 Clause 6. The
 [Honza comparison](../../tests/src/icl/honza-icl-comparison.md) maps the pinned
 ANTLR grammar to the local grammar. Tessent-specific forms are identified by
-their vendor references. See [block verification](../../tests/block-coverage-audit.md)
+their vendor references. See [block verification](../../tests/src/icl/icl-verification.md#check-a-grammar-block)
 for case selection and [ICL verification](../../tests/src/icl/icl-verification.md)
 for reference comparison, coverage and performance commands.
 
