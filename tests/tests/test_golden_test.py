@@ -46,6 +46,7 @@ class GoldenRunner(unittest.TestCase):
 
     def lsp_client(self):
         client = Mock()
+        client.proc.returncode = 0
         client.wait.return_value = {'params': {'diagnostics': []}}
         client.request.side_effect = [
             {'result': {}},
@@ -119,6 +120,17 @@ class GoldenRunner(unittest.TestCase):
                     self.assertNotEqual(self.run_main('--server', 'server', '--update'), 0)
                 self.assertEqual(expected.read_bytes(), self.expected)
                 client.stop.assert_called_once()
+
+    def test_lsp_exit_failure_prevents_baseline_updates(self):
+        expected = self.fixture(language='icl')
+        expected.write_bytes(b'previous baseline')
+        client = self.lsp_client()
+        client.proc.returncode = 23
+        with patch.object(golden_test, 'Client', return_value=client), \
+                patch.object(golden_test.subprocess, 'run', return_value=self.result()):
+            self.assertEqual(self.run_main('--server', 'server', '--update'), 1)
+        self.assertIn('exit 23', self.output.getvalue())
+        self.assertEqual(expected.read_bytes(), b'previous baseline')
 
     def test_missing_lsp_executable_is_an_error(self):
         expected = self.fixture(language='icl')

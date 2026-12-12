@@ -11,7 +11,8 @@ namespace toolsets {
 
 // Iterator-based reads can throw on I/O failures before stream.bad() is
 // checked.
-inline bool ReadTextStream(std::istream& stream, std::string* text) {
+[[nodiscard]] inline bool ReadTextStream(std::istream& stream,
+                                         std::string* text) {
   text->clear();
   char buffer[16384];
   while (stream.read(buffer, sizeof(buffer)) || stream.gcount() > 0) {

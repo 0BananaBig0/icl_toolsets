@@ -91,6 +91,21 @@ the intended target host.
 Use `make uninstall` with the same `prefix` to remove installed tools. Retain
 `build/install_manifest.txt` so uninstall can identify installed files.
 
+### C++ safety checks
+
+Normal builds reject selected compiler diagnostics, including missing return
+values, returning a local address and ignoring a checked file operation.
+For deeper checks, run the following from the repository root.
+
+```sh
+make -j4 safetycheck
+```
+
+This runs static memory analysis, sanitizer tests and Valgrind. It requires
+Clang with compiler-rt, clang-tidy, Cppcheck, Valgrind and Python 3 in addition
+to the dynamic build prerequisites. See the [developer guide](docs/src/development.md#c-safety-checks)
+for individual targets, examples and limits.
+
 ### Source archives
 
 Archives created by `make dist` include generated parser/scanner sources and can

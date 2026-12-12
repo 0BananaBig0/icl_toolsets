@@ -125,7 +125,8 @@ std::map<size_t, std::string> ResourceReservations::Targets(
   std::map<size_t, std::string> result;
   const auto scope = scopes_.find(name);
   if (scope == scopes_.end()) {
-    for (const auto& bit : ResolvePdlTarget(netlist_, name).bits) {
+    const auto resolved = ResolvePdlTarget(netlist_, name);
+    for (const auto& bit : resolved.bits) {
       if (bit.node >= netlist_.nodes.size() ||
           !IsReservableResource(netlist_.nodes[bit.node])) {
         throw std::runtime_error(
@@ -196,8 +197,8 @@ void ResourceReservations::Assigned(const std::vector<Operation>& operations,
     if (operation.command != "iWrite" && operation.command != "iState") {
       continue;
     }
-    for (const auto& bit :
-         ResolvePdlTarget(netlist_, operation.arguments.at(0)).bits) {
+    const auto resolved = ResolvePdlTarget(netlist_, operation.arguments.at(0));
+    for (const auto& bit : resolved.bits) {
       const auto found = counts_.find(bit.node);
       if (found == counts_.end()) continue;
       const auto& node = netlist_.nodes[bit.node];
@@ -255,8 +256,8 @@ void ResourceReservations::CheckAutomaticWrites(
   if (counts_.empty()) return;
   for (const auto& operation : operations) {
     if (operation.command != "iWrite") continue;
-    for (const auto& bit :
-         ResolvePdlTarget(netlist_, operation.arguments.at(0)).bits) {
+    const auto resolved = ResolvePdlTarget(netlist_, operation.arguments.at(0));
+    for (const auto& bit : resolved.bits) {
       const auto found = counts_.find(bit.node);
       if (found == counts_.end()) continue;
       const auto& node = netlist_.nodes[bit.node];

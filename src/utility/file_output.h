@@ -21,8 +21,8 @@ class StagedTextFile {
   ~StagedTextFile() {
     if (!temporary_.empty()) ::unlink(temporary_.c_str());
   }
-  bool Prepare(const std::string& path, const std::string& data,
-               std::string* message) {
+  [[nodiscard]] bool Prepare(const std::string& path, const std::string& data,
+                             std::string* message) {
     if (!temporary_.empty()) {
       *message = "output is already staged";
       return false;
@@ -109,7 +109,7 @@ class StagedTextFile {
     destination_ = destination.string();
     return true;
   }
-  bool Publish(std::string* message) {
+  [[nodiscard]] bool Publish(std::string* message) {
     if (temporary_.empty()) {
       *message = "output was not staged";
       return false;
@@ -126,8 +126,9 @@ class StagedTextFile {
  private:
   std::string temporary_, destination_;
 };
-inline bool WriteTextFile(const std::string& path, const std::string& data,
-                          std::string* message) {
+[[nodiscard]] inline bool WriteTextFile(const std::string& path,
+                                        const std::string& data,
+                                        std::string* message) {
   StagedTextFile output;
   return output.Prepare(path, data, message) && output.Publish(message);
 }

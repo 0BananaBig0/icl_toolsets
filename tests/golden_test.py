@@ -124,19 +124,37 @@ def main():
     client = None
     try:
         if args.server:
-            client = Client(os.path.abspath(args.server))
+            # Let the server report sanitizer errors without filling an unread pipe.
+            client = Client(os.path.abspath(args.server), stderr=None)
             reply = client.request('initialize', {})
             if not reply or 'error' in reply or not isinstance(reply.get('result'), dict):
                 print('error: LSP initialization failed', file=sys.stderr)
                 return 2
             client.notify('initialized')
-        return run_cases(args, root, selected, client)
+        passed, failed, updates = run_cases(args, root, selected, client)
     except OSError as error:
         print('error: ' + str(error), file=sys.stderr)
         return 2
     finally:
         if client is not None:
             client.stop()
+
+    if client is not None and client.proc.returncode:
+        failed.append('LSP server exit %d' % client.proc.returncode)
+    if not failed:
+        for path, output in updates.items():
+            try:
+                with open(path, 'wb') as handle:
+                    handle.write(output)
+            except OSError as error:
+                failed.append(path + ': ' + str(error))
+    print('%s golden: PASS=%d  FAIL=%d' % (args.language, passed, len(failed)))
+    for line in failed:
+        print('  [FAIL] ' + line)
+    if failed:
+        return 1
+    print('Golden files updated.' if args.update else 'All golden files match.')
+    return 0
 
 
 def run_cases(args, root, selected, client):
@@ -198,20 +216,7 @@ def run_cases(args, root, selected, client):
             fromfile=exp, tofile=name + '.actual'))
         failed.append(name + ': output differs\n' + difference)
 
-    if not failed:
-        for path, output in updates.items():
-            try:
-                with open(path, 'wb') as handle:
-                    handle.write(output)
-            except OSError as error:
-                failed.append(path + ': ' + str(error))
-    print('%s golden: PASS=%d  FAIL=%d' % (args.language, passed, len(failed)))
-    for line in failed:
-        print('  [FAIL] ' + line)
-    if failed:
-        return 1
-    print('Golden files updated.' if args.update else 'All golden files match.')
-    return 0
+    return passed, failed, updates
 
 
 if __name__ == '__main__':

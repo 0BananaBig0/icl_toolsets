@@ -2431,7 +2431,8 @@ class Runtime::Impl {
             "ownership of logical callback storage is unsupported");
       }
       if (!instance_scopes_.count(target)) {
-        for (const auto& bit : ResolvePdlTarget(*netlist_, target).bits) {
+        const auto resolved = ResolvePdlTarget(*netlist_, target);
+        for (const auto& bit : resolved.bits) {
           const auto& node = netlist_->nodes.at(bit.node);
           if (node.read_callback || node.write_callback) {
             throw std::runtime_error(

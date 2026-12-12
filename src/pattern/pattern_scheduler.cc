@@ -4364,8 +4364,9 @@ class ScanScheduler::Impl {
     std::set<Key> requested, observed_bits;
     for (const auto& operation : operations) {
       if (operation.command != "iRead") continue;
-      for (const auto& bit :
-           ResolvePdlTarget(netlist_, operation.arguments.at(0)).bits) {
+      const auto resolved =
+          ResolvePdlTarget(netlist_, operation.arguments.at(0));
+      for (const auto& bit : resolved.bits) {
         if (bit.node != kMissing) requested.emplace(bit.node, bit.index);
       }
     }
@@ -5041,7 +5042,7 @@ class ScanScheduler::Impl {
                                      permitted_tap_data, observe);
       if (result && !permitted_tap_data) {
         for (auto& step : *result) {
-          const auto physical = std::move(step.expected);
+          const auto physical = std::exchange(step.expected, {});
           for (const auto& [name, bits] : physical) {
             AppendReadScope(netlist_.nodes[netlist_.node_ids.at(name)], bits,
                             read_scope, &step.expected);
@@ -9304,8 +9305,9 @@ class ScanScheduler::Impl {
     if (scoped_reads) {
       for (const auto& operation : operations) {
         if (operation.command != "iRead") continue;
-        for (const auto& bit :
-             ResolvePdlTarget(netlist_, operation.arguments[0]).bits) {
+        const auto resolved =
+            ResolvePdlTarget(netlist_, operation.arguments[0]);
+        for (const auto& bit : resolved.bits) {
           read_scope.emplace(bit.node, bit.index);
         }
       }
@@ -10425,7 +10427,7 @@ class ScanScheduler::Impl {
             steps.back().defer_apply = true;
           } else if (!intervening_drives.empty() && !parallel &&
                      !step.together) {
-            steps.back().writes = std::move(intervening_drives);
+            steps.back().writes = std::exchange(intervening_drives, {});
             steps.back().defer_apply = true;
             steps[steps.size() - 2].defer_apply = true;
           }
@@ -10697,6 +10699,9 @@ class ScanScheduler::Impl {
       retiming = std::make_unique<TapExecution>(*tap_replay);
     std::optional<TapStil::CascadeCycle> skew;
     if (timed_check) {
+      if (!stil_ || !lane) {
+        throw std::logic_error("timed TAP replay requires STIL and a lane");
+      }
       skew = stil_->CascadeTiming(TapPrefix(*lane), clock, *tap_replay);
       if (skew) {
         const size_t cycles = clocks + (step.instruction ? 6 : 5);
@@ -10987,7 +10992,7 @@ class ScanScheduler::Impl {
         }
         const auto values = current.ReadBits(outputs, true);
         for (size_t i = 0; i < intervals.size(); ++i) {
-          auto& interval = *intervals[i];
+          const auto& interval = *intervals.at(i);
           char value = values[i];
           if (interval.inverted && value != 'x') {
             value = value == '1' ? '0' : '1';

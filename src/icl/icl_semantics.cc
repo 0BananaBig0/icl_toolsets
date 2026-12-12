@@ -205,7 +205,7 @@ void ParsedDocument::Build() {
       walk;
   walk = [&](const AstNode* node, int module, int parent, std::string& use_ns,
              const std::string& context) {
-    if (dynamic_cast<const AstComment*>(node)) return;
+    if (!node || dynamic_cast<const AstComment*>(node)) return;
     const auto range = Range(node->span());
     const size_t first = token_index(range.begin),
                  last = token_index(range.end);
