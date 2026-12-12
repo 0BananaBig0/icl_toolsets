@@ -579,6 +579,7 @@ opposite phases of the same root clock. See the
 | `--active_tck_period NS` | Set the whole-nanosecond period for elapsed waits on [one standalone client TCK](docs/src/pattern/pattern-generation.md#elapsed-waits-on-a-standalone-scan-client) or [bound TAPs](docs/src/pattern/pattern-generation.md#pulse-tck-during-an-elapsed-wait). Use per-pin timeplates for unequal TAP rates. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
+| `--local_reset_structure PATH` | Write a [JSON map of instances to local reset controls](docs/src/pattern/pattern-generation.md#local-reset-structure). Each value names an `iWrite` pin or register bit. Works with ICL alone or alongside PDL generation. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |
 
 To skip child blocks in three selected files, list all five ICL files in their

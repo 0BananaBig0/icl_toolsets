@@ -6,11 +6,15 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <vector>
 
 #include "pattern/pattern_address.h"
 
 namespace pattern {
+// Top-relative instance paths and their nearest local reset write targets.
+std::map<std::string, std::string> LocalResetStructure(const Netlist& netlist);
+
 inline constexpr size_t kDataRegisterDeltaLimit = 32;
 inline constexpr size_t kDataRegisterFeedbackBits = 4 * 1024 * 1024;
 struct DataRegisterGroup {
