@@ -144,6 +144,25 @@ iScan client 11 -si 4 -stable; iApply
         result = self.replay('iReset; iScan client 3 -si 1 -so 1; iApply\n', model)
         self.assertIn('iScan client 3 -si 0b001 -so 0b001\n', result)
 
+    def test_one_hot_midpoint_requires_each_traversed_enable(self):
+        model = (opaque.ROOT / 'tests/cases/ours/pattern_generation/gated_sib_raw/midpoint.icl').read_text()
+        blocked = model.replace('Enable sel;', "Enable 1'b0;", 1)
+        unknown = model.replace('Enable sel;', 'Enable value[0];', 1)
+        for mode, width in ((2, 8), (4, 12)):
+            with self.subTest(mode=mode):
+                self.rejected(f'iReset; iScan client 5 -si {mode}; iApply; '
+                              f'iScan client {width} -si 1; iApply\n',
+                              'known complete root route', blocked)
+                self.rejected(f'iReset; iState mode {mode}; iState a.value 0b00x; '
+                              f'iScan client {width} -si 1; iApply\n',
+                              'known complete root route', unknown)
+        for mode in ('000', '011', '110', 'x10'):
+            with self.subTest(mode=mode):
+                self.rejected(f'iReset; iState mode 0b{mode}; iScan client 8 -si 1; iApply\n',
+                              'known complete root route', model)
+        self.rejected('iReset; iScan client 5 -si 2; iApply; '
+                      'iScan client 8 -si 4 -stable; iApply\n', 'stable', model)
+
     def test_inverted_one_hot_contributor_replays_physical_bits(self):
         model = THREE_WAY.replace('Port a.so;', 'Port ~a.so;')
         result = self.replay('''iReset

@@ -77,6 +77,46 @@ iNote [iGetReadData client -bin]; iNote [iGetStatus]
             with self.subTest(model=name):
                 self.continued(fixture('gated_sib_raw/' + name), prefix, tail, expected)
 
+    def test_one_hot_midpoint_and_final_return_share_storage(self):
+        model = fixture('gated_sib_raw/midpoint.icl')
+        program = (CASES/'gated_sib_raw/midpoint.pdl').read_text()
+        prefix = program.split('iProcsForModule Top\n')[1]
+        # The second midpoint access changes A and preserves B through bypass.
+        # Sample every return before the next apply replaces its history.
+        prefix = prefix.replace('iApply', 'iApply; iNote [iGetReadData client -bin]')
+        generated, _ = self.continued(model, prefix, """
+iRead head 2; iRead a.value 3; iRead b.value 5; iRead mode 4; iApply
+iNote [iGetReadData head -bin]; iNote [iGetReadData a.value -bin]
+iNote [iGetReadData b.value -bin]; iNote [iGetReadData mode -bin]
+iNote [iGetStatus]
+iWrite head 1; iWrite a.value 6; iWrite b.value 10; iWrite mode 2; iApply -together
+iScan client 8 -si 0b00101100 -so 0b0xxx0000; iApply
+iNote [iGetReadData client -bin]; iNote [iGetMiscompares client -bin]
+iNote [iGetStatus -clear]; iNote [iGetStatus]
+iScan client 12 -si 4 -so 0b001011010100; iApply
+iNote [iGetReadData client -bin]; iNote [iGetStatus]
+""", [b'0b00001', b'0b10000010', b'0b011010000100', b'0b110101001100',
+      b'0b00111010', b'0b11001', b'0b011000110100',
+      b'0b10', b'0b011', b'0b0101', b'0b100', b'0',
+      b'0b01110010', b'0b00000010', b'1', b'0', b'0b001011010100', b'0'])
+        self.assertEqual(generated.count(b'iScan client '), 7)
+
+    def test_one_hot_midpoint_child_history_survives_route_changes(self):
+        # A is the midpoint on the short route and feeds B on the long one.
+        # The second local A scan captures 101 against 000 (two failures).
+        self.continued(fixture('gated_sib_raw/midpoint.icl'), '''
+iReset
+iScan client 5 -si 0b10010 -so 1; iApply
+iScan a.local 3 -si 5 -so 0 -stable; iApply
+iScan client 8 -si 0b01101100 -so 0b10101010; iApply
+iScan b.local 4 -si 9 -so 0 -stable; iApply
+iScan a.local 3 -si 2 -so 0 -stable; iApply
+iScan client 12 -si 0b001110110010 -so 0b010101001100; iApply
+iScan a.local 3 -si 4 -so 7 -stable; iApply
+''', '''iNote [iGetReadData a.local -bin]; iNote [iGetReadData b.local -bin]
+iNote [iGetReadData client -bin]; iNote [iGetStatus -clear]; iNote [iGetStatus]
+''', [b'0b111', b'0b0000', b'0b010101001100', b'2', b'0'])
+
     def test_inverted_one_hot_contributor_keeps_local_capture_polarity(self):
         model = fixture('gated_sib_raw/three_way.icl').replace('Port a.so;', 'Port ~a.so;')
         generated, _ = self.continued(model, '''iReset

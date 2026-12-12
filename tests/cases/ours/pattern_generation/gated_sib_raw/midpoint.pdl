@@ -1,0 +1,10 @@
+iPDLLevel 1
+iProcsForModule Top
+iReset
+iScan client 5 -si 0b10010 -so 0b00001; iApply
+iScan client 8 -si 0b01101100 -so 0b10000010; iApply
+iScan client 12 -si 0b110101001100 -so 0b011010000100; iApply
+iScan client 12 -si 0b001110110010 -so 0b110101001100; iApply
+iScan client 8 -si 0b11100001 -so 0b00111010; iApply
+iScan client 5 -si 0b01100 -so 0b11001; iApply
+iScan client 12 -si 0b100110101100 -so 0b011000110100; iApply

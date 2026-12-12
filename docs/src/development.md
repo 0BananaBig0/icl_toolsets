@@ -709,6 +709,23 @@ error by comparing the exact source with a single change to the supplied
 register and rerunning the inventory.
 [Cascaded one-hot model comparison](pattern/pattern-retargeting-references.md#ieee-cascaded-one-hot-model)
 
+For [shared serial returns](pattern/pattern-generation.md#shared-midpoint-and-final-returns),
+`RawTemplate` follows each enabled contributor upstream through scalar
+forwarding ports and aliases. Stop at storage or another group. Record each
+enabled output once, reusing the cached terminal for shared wiring.
+Only the outer Enable participates in contributor selection. `RawRoute`
+checks all traversed Enables against the held state and records the actual
+outputs for child access. A disabled intermediate output invalidates a
+selected path but can remain disabled during bypass.
+
+Run [the midpoint history test](../../tests/src/pattern/test_dynamic_child_prefix.py)
+to compare seven physical returns with the final ordinary register reads,
+then switch back to the midpoint with an ordinary grouped write. The masked
+comparison counts one mismatch and clears status once. The
+[root scan tests](../../tests/src/pattern/test_modeled_root_scan.py)
+check disabled and unknown intermediate outputs, invalid selections and
+`-stable` across a length change. Both suites run with each generator build.
+
 When qualifying a callback declaration, run the model audit and the
 `test_ieee_callback_example_replays_connected_endpoint` method in
 `tests/src/pattern/test_modeled_data_readback.py` with each generator
