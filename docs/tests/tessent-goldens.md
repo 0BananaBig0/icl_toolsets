@@ -116,11 +116,11 @@ groups. The other three comparisons remain failures, with no standard recorded:
   generator appends the final restoration required by IEEE 1687-2014 6.5.2(h6).
   The staged oracle procedure export therefore is not a fixed point locally.
 
-An earlier port probe attached the directive to a DataOutPort and Tessent rejected
-it with ICL62-1. The maintained vendor probe attaches it to the ultimate
-DataInPort, while writing through an inverted DataOutPort. Independent local tests
-retain direct-path/inverted-source validation against IEEE 6.5.2(h5).
-No extra applies or initialization operations were removed from the comparator.
+Attach the directive to the ultimate DataInPort and write through the inverted
+DataOutPort in the vendor probe. Tessent rejects the directive on the
+DataOutPort with ICL62-1. Local tests check direct paths and inverted sources
+against IEEE 6.5.2(h5). Keep extra applies and initialization operations in
+the comparison.
 
 Remote evidence is under
 `/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_apply_end_state/`,
@@ -152,6 +152,37 @@ the held data and enable writes in the comparison apply. The source export
 also runs in the local generator via `iCall oracle` and schedules a
 separate restoration. The ordered-apply comparison reports a mismatch
 in each direction.
+
+### Scan-driven end-state comparison
+
+Repeat the [end-state procedure](#end-state-qualification) with the
+[scan-driven model](../src/pattern/pattern-generation.md#scan-driven-dataregister-restoration).
+Use `scan-end.icl` for both trace commands and `out/scan-end.pdl` for the
+generated input. Include the complete `client` interface. Tessent Shell
+2026.2 reports ICL71-1 when the model has only scan input and output
+ports with no scan controls.
+
+Tessent produces byte-identical `oracle` procedures for the two inputs.
+Both exports compare one, restore zero once and then compare zero.
+For the forward check, compare the local trace below with the trace from
+`vendor-generated`. For the reverse check, compare the trace from
+`vendor-source` with the result of invoking its procedure locally.
+
+```sh
+build/pdl_pattern_trace out/scan-end.pdl '' --apply-groups EndState --icl scan-end.icl
+printf 'iCall oracle\n' > out/invoke.pdl
+build/icl-pattern-generation --icl scan-end.icl \
+  --pdl vendor-source/result.pdl out/invoke.pdl --output out/reverse.pdl
+build/pdl_pattern_trace out/reverse.pdl '' --apply-groups EndState --icl scan-end.icl
+```
+
+| Direction | Ordered apply result |
+| --- | --- |
+| Local PDL to Tessent | The local pattern has three applies. Tessent emits four, holding `idle_value=1` during the first comparison and restoring `bus=0b10` separately. |
+| Tessent export to local | Invoking `iCall oracle` retains four applies. The local generator also emits `bus=0b11` for the explicit held-value write in the comparison group. |
+
+Both directional checks report a mismatch. Keep the explicit override and
+controller writes when comparing apply groups.
 
 ## DataRegister qualification
 

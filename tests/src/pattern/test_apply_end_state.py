@@ -215,19 +215,75 @@ class ApplyEndState(unittest.TestCase):
                 self.replay(text, extra=('--model_readback',))
 
     def test_scan_driven_end_state_reads_leave_scan_update_to_restoration(self):
-        (self.root / 'source.icl').write_text("""Module EndState {
+        model = """Module EndState {
   ScanInPort si;
   ScanRegister bus[1:0] { ScanInSource si; ResetValue 2'b00; }
   DataRegister value { WriteDataSource bus[0]; WriteEnSource bus[1]; ResetValue 1'b0; }
   ScanOutPort so { Source bus[0]; }
   DataOutPort observed { Source value; }
   Alias idle_value = value { iApplyEndState 1'b0; }
-}""")
-        text = self.run_tool('iReset; iWrite value 1; iApply\n'
-                             'iRead observed 1; iApply\niRead observed 0; iApply\n')
-        self.assertIn('iRead observed 0b1\niApply\niWrite bus 0b10\niApply\n', text)
-        replay = self.run_tool(source='result.pdl', output='replay.pdl')
-        self.assertEqual(replay.count('iWrite bus 0b11\n'), 1)
+}"""
+        interface = """  SelectPort select; CaptureEnPort capture; ShiftEnPort shift;
+  UpdateEnPort update; TCKPort clock;
+  ScanInterface client {
+    Port si; Port so; Port select; Port capture; Port shift; Port update; Port clock;
+  }
+"""
+        (self.root / 'source.icl').write_text(model.replace(
+            '  ScanRegister bus', interface + '  ScanRegister bus'))
+        text = self.run_tool('iReset; iWrite value 1; iApply; iRead observed 1; iApply; '
+                             'iRead observed 0; iApply\n', extra=('--debug',))
+        self.replay(text)
+        self.assertEqual(text.count('iApply\n'), 3)
+
+        (self.root / 'source.icl').write_text(model.replace(
+            'ScanInSource si;', 'ScanInSource si; CaptureSource bus;'))
+        for target, expected, access, held, repeat in [
+                ('observed', 1, '', 0, ''),
+                ('value', 0, '', 0, 'iWrite value 0; iApply; '),
+                ('observed', 1, 'iRead bus 3;', 0, ''),
+                ('observed', 1, 'iWrite value 0;', 0, ''),
+                ('observed', 1, 'iWrite value 1;', 1, '')]:
+            with self.subTest(target=target, access=access):
+                text = self.run_tool(
+                    'iPDLLevel 1\niReset; iWrite value 1; iApply\n'
+                    f'iRead {target} {expected}; {access} iApply; iNote [iGetReadData {target} -bin]\n'
+                    f'{repeat}iRead {target} {held}; iApply; '
+                    f'iNote [iGetReadData {target} -bin]\n'
+                    'iNote [iGetStatus]\n', extra=('--debug', '--model_readback'))
+                self.replay(text, extra=('--model_readback',))
+                self.assertEqual(text.count('iWrite bus 0b11\n'), 1 + held)
+                self.assertEqual(text.count('iWrite bus 0b10\n'), 2 if repeat else 1)
+                self.assertIn(f'iRead {target} 0b{expected}\niWrite bus 0b1{held}\n', text)
+                self.assertIn('iApply\niNote 0b1\n', text)
+                self.assertTrue(text.endswith(f'iNote 0b{held}\niNote {1 - expected}\n'))
+
+        for ports, access in [
+                ('', 'iWrite value 0; iApply -together'),
+                ('DataInPort marker;', 'iWrite marker 1; iApply'),
+                ('DataInPort pin;', 'iApply'),
+                ('DataInPort pin;', 'iWrite value 0; iApply'),
+                ('DataInPort pin;', 'iWrite value 0; iApply -together'),
+                ('DataInPort pin;', 'iRead bus 2; iApply')]:
+            with self.subTest(access=access):
+                source = model.replace('ScanInPort si;', 'ScanInPort si; ' + ports)
+                if ports == 'DataInPort pin;':
+                    source = source.replace('WriteDataSource bus[0]', 'WriteDataSource pin')
+                    source = source.replace('ScanInSource si;', 'ScanInSource si; CaptureSource bus;')
+                (self.root / 'source.icl').write_text(source)
+                text = self.run_tool('iReset; iWrite value 1; iApply; '
+                                     f'iRead observed 1; {access}; iRead observed 0; iApply\n',
+                                     extra=('--debug',))
+                self.replay(text)
+                if not ports:
+                    self.assertIn('iRead observed 0b1\niWrite bus 0b10\niApply -together\n', text)
+                elif 'marker' in access:
+                    self.assertIn('iRead observed 0b1\niWrite marker 0b1\niWrite bus 0b10\niApply\n', text)
+                else:
+                    apply = 'iApply -together' if '-together' in access else 'iApply'
+                    self.assertIn(f'iRead observed 0b1\niWrite pin 0b0\n{apply}\n', text)
+                    self.assertEqual(text.count('iWrite pin 0b0\n'), 1)
+                    self.assertEqual(text.count('iWrite bus 0b10\n'), 1 if access == 'iApply' else 2)
 
     def test_end_state_read_under_local_reset_preserves_reset_release_replay(self):
         (self.root / 'source.icl').write_text("""Module Cell {

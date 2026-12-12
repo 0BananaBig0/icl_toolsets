@@ -6606,12 +6606,14 @@ class ScanScheduler::Impl {
       step->writes.emplace(netlist_.nodes[id].name, goal);
     }
   }
-  void AppendDataEndOverrides(const NetworkState& replay, bool parallel,
+  // Return whether a parallel comparison holds a scan-driven override.
+  bool AppendDataEndOverrides(const NetworkState& replay, bool parallel,
                               ScanStep* step) const {
     const bool read_only = step->writes.empty();
     if (read_only && (!parallel || step->expected.empty() || step->together)) {
-      return;
+      return false;
     }
+    bool scan_override = false;
     const auto& data_plan = replay.DataRegisters();
     for (const auto& [id, defaults] : end_states_) {
       const auto& node = netlist_.nodes[id];
@@ -6619,23 +6621,28 @@ class ScanScheduler::Impl {
         continue;
       }
       const auto bits = replay.Value(id);
-      if (read_only) {
-        const auto controllers = data_plan.scan_inputs.find(id);
-        // Replaying a comparison must avoid scan updates and reset releases.
-        if ((controllers != data_plan.scan_inputs.end() &&
-             !controllers->second.empty()) ||
-            (node.reset && replay.Read(*node.reset) != '0') ||
-            bits.find('x') != std::string::npos) {
-          continue;
-        }
-      }
       bool overridden = false;
       for (size_t bit = 0; bit < bits.size(); ++bit) {
         overridden = overridden || (defaults[bit] != 'x' && bits[bit] != 'x' &&
                                     defaults[bit] != bits[bit]);
       }
-      if (overridden) step->writes.emplace(node.name, bits);
+      if (!overridden) continue;
+      if (read_only) {
+        const auto controllers = data_plan.scan_inputs.find(id);
+        // An explicit DataRegister write would require another scan update.
+        if (controllers != data_plan.scan_inputs.end() &&
+            !controllers->second.empty()) {
+          scan_override = true;
+          continue;
+        }
+        if ((node.reset && replay.Read(*node.reset) != '0') ||
+            bits.find('x') != std::string::npos) {
+          continue;
+        }
+      }
+      step->writes.emplace(node.name, bits);
     }
+    return scan_override;
   }
   z3::expr DataReadGuardActive(SymbolicNetwork& values,
                                const DataReadGuard& guard) {
@@ -10191,7 +10198,10 @@ class ScanScheduler::Impl {
       std::vector<ScanStep> steps;
       auto replayed_preserved = preserved;
       std::vector<bool> simultaneous_replayed(groups.size());
-      for (const auto& frame : frames) {
+      bool comparison_needs_restore = false;
+      std::map<std::string, std::string> intervening_drives;
+      for (size_t index = 0; index < frames.size(); ++index) {
+        const auto& frame = frames[index];
         replay.TakeControlEvents();
         replay.TakeResetEvents();
         if (tap_replay) {
@@ -10353,8 +10363,43 @@ class ScanScheduler::Impl {
             }
           }
         }
-        AppendDataEndOverrides(replay, parallel, &step);
+        // Joining a -together group must not add any writes to it.
+        const bool can_join = comparison_needs_restore &&
+                              (!step.together || steps.back().writes.empty());
+        const bool pin_drive = can_join && parallel && step.expected.empty() &&
+                               !step.writes.empty() && index + 2 == frames.size();
+        if (pin_drive) intervening_drives = step.writes;
+        const bool scan_override =
+            AppendDataEndOverrides(replay, parallel, &step);
         FilterTapData(&step, parallel, permitted_tap_data);
+        // An intervening iApply would restore the default before the
+        // serialized update, duplicating it on replay.
+        if (pin_drive) {
+          const bool restored = step.writes == intervening_drives;
+          if (restored || step.together) {
+            // If the drive restored the default, keep the scan separate.
+            steps.back().defer_apply = restored;
+            intervening_drives.clear();
+          } else {
+            // Only independent pins may move into the final scan group.
+            for (const auto& [id, pins] : data_plan.primary_inputs) {
+              for (size_t pin : pins) {
+                if (intervening_drives.count(netlist_.nodes[pin].name))
+                  intervening_drives.clear();
+              }
+            }
+          }
+        } else if (index + 1 == frames.size() && !step.writes.empty()) {
+          if (can_join) {
+            steps.back().defer_apply = true;
+          } else if (!intervening_drives.empty() && !parallel &&
+                     !step.together) {
+            steps.back().writes = std::move(intervening_drives);
+            steps.back().defer_apply = true;
+            steps[steps.size() - 2].defer_apply = true;
+          }
+        }
+        comparison_needs_restore = scan_override && !step.expected.empty();
         if (!step.writes.empty() || !step.expected.empty()) {
           steps.push_back(std::move(step));
         }

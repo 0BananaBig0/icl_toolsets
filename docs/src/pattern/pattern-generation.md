@@ -246,6 +246,40 @@ following restore frame. The second comparison sees the default. Use
 `out/end-state.pdl` with either the source ICL or `out/debug/EndState.icl`
 to regenerate the same sequence.
 
+### Scan-driven DataRegister restoration
+
+Use the same `end-state.pdl` with this model saved as `scan-end.icl`.
+The high bit of `bus` enables writes and the low bit supplies the data.
+
+```icl
+Module EndState {
+  ScanInPort si;
+  SelectPort select; CaptureEnPort capture; ShiftEnPort shift;
+  UpdateEnPort update; TCKPort clock;
+  ScanInterface client {
+    Port si; Port so; Port select; Port capture; Port shift; Port update; Port clock;
+  }
+  ScanRegister bus[1:0] { ScanInSource si; ResetValue 2'b00; }
+  DataRegister value { WriteDataSource bus[0]; WriteEnSource bus[1]; ResetValue 1'b0; }
+  ScanOutPort so { Source bus[0]; }
+  DataOutPort observed { Source value; }
+  Alias idle_value = value { iApplyEndState 1'b0; }
+}
+```
+
+```sh
+build/icl-pattern-generation --icl scan-end.icl --pdl end-state.pdl \
+  --output out/scan-end.pdl --debug
+build/icl-pattern-generation --icl out/debug/EndState.icl --pdl out/scan-end.pdl \
+  --output out/replay.pdl
+cmp out/scan-end.pdl out/replay.pdl
+```
+
+The first scan loads `bus=0b11`. The next apply groups `iRead observed 0b1`
+with `iWrite bus 0b10`. The parallel comparison samples the held one before
+the scan restores zero. The final comparison sees zero. The replay produces
+the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan-driven-end-state-comparison)
+
 ## Combinational primary-input writes
 
 A supported write to a computed DataOutPort or alias asks the solver to drive its
