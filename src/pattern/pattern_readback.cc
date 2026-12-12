@@ -79,7 +79,7 @@ class ModelReadback {
       scheduler_ = std::make_unique<ScanScheduler>(netlist_);
     }
     supports_tck_history_ =
-        scheduler_ && !scheduler_->HasOpaqueChild() && !observation_netlist_ &&
+        scheduler_ && !observation_netlist_ &&
         (physical_ || !netlist_.taps.empty() ||
          std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
                      [](const auto& node) {

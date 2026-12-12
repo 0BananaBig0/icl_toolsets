@@ -49,6 +49,18 @@ if {![catch {iGetReadData client}]} {error {implicit root history invented}}
         self.assertNotIn(b'__opaque_scan_state', reference)
         self.assertNotIn(b'__opaque_scan_state', (self.root/'debug/Chains.icl').read_bytes())
 
+    def test_one_hot_idle_holds_route_fill_and_unknown_status(self):
+        generated, _ = self.continued(one_hot('one_hot.icl'), '''iReset; iRunLoop 2
+iScan child.local 8 -si 0xa6 -so 0b0xxxxxxx -stable; iApply
+iRunLoop 3 -tck
+''', '''iRead open 1; iApply
+iNote [iGetReadData open -bin]; iNote [iGetMiscompares child.local -bin]
+if {![catch {iGetStatus -clear}]} {error {unknown status returned}}
+if {![catch {iGetReadData client}]} {error {wait invented a root read}}
+''', [b'0b1', b'0bx0000000'])
+        self.assertEqual(generated.count(b'\niScan client 9 -si 0b101001101'), 1)
+        self.assertTrue(generated.endswith(b'iRunLoop 3 -tck\n'))
+
     def test_one_hot_siblings_switch_preserving_unknown_child_histories(self):
         for name in ('three_way.icl', 'nested_one_hot.icl'):
             with self.subTest(name=name):
@@ -114,6 +126,7 @@ iScan client 3 -si 1 -so 1; iApply; iNote [iGetReadData client -bin]
             (direct, opened+'iScan child.local 8 -si 0; iApply; iRead open 1; iApply', 'length is unknown'),
             (direct, 'iTake open; iState open 0; iScan child.local 8 -si 1; iApply', 'unreserved parent'),
             (nested, 'iState mode 0bx10; iScan client 11 -si 1; iApply', 'known complete root route'),
+            (nested, 'iState mode 0bx10; iRunLoop 1', 'known complete root route'),
             (nested, 'iScan client 3 -si 6; iApply; iScan client 11 -si 1; iApply', 'known complete root route'),
         ):
             with self.subTest(program=program, diagnostic=diagnostic):

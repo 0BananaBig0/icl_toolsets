@@ -129,8 +129,29 @@ if {![catch {iGetStatus -clear}]} {error {unknown opaque status accepted}}
         self.rejected("iReset; iTake sel; iState sel 0; "
                       "iScan child.local 8 -si 1; iApply\n", "reserved", MODEL)
 
+    def test_counted_idle_preserves_parent_and_child_history(self):
+        result = self.replay("""iReset; iRunLoop 0
+iTake tail; iWrite head 5; iWrite tail 19; iApply
+iRead tail 0; iApply
+iScan child.local 8 -si 0xa5 -so 0bx -stable; iApply
+iRunLoop 3; iRunLoop 18446744073709551615 -tck
+iNote [iGetReadData tail -dec]; iNote [iGetReadData child.local -bin]
+iNote [iGetStatus -clear]; iNote [iGetStatus]
+iRead head 5; iRead tail 19; iApply; iRelease tail
+iNote [iGetStatus]
+""", MODEL)
+        self.assertEqual(self.notes(result), ["19", "0bxxxxxxxx", "3", "0", "0"])
+        self.assertIn("iRunLoop 0 -tck\n", result)
+        self.assertIn("iRunLoop 3 -tck\niRunLoop 18446744073709551615 -tck\n", result)
+
+    def test_idle_needs_reset_clock_and_applied_scans(self):
+        self.rejected("iRunLoop 1\n", "iReset", MODEL)
+        self.rejected("iReset; iScan child.local 8; iRunLoop 1; iApply\n", "unapplied", MODEL)
+        clockless = MODEL.replace("TCKPort tck;", "").replace("Port tck;", "").replace("InputPort tck = tck;", "")
+        self.rejected("iReset; iRunLoop 1\n", "TCK", clockless)
+
     def test_clocks_overrides_and_time_rejected_atomically(self):
-        for command in ("iRunLoop 1", "iRunLoop -time 1ns", "iClock tck",
+        for command in ("iRunLoop 1 -sck tck", "iRunLoop -time 1ns", "iClock tck",
                         "iClockOverride tck -freqDivider 2",
                         "iOverrideScanInterface client -capture off"):
             self.rejected("iReset; " + command + "; iScan child.local 8 -si 0; iApply\n",

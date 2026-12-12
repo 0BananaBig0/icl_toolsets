@@ -405,6 +405,14 @@ iWrite head 3; iApply
 iScan child1.local 8 -si 2 -stable; iApply
 """, 'length', MODEL)
 
+    def test_idle_keeps_stable_fill_and_does_not_repair_unknown_length(self):
+        result = self.replay("""iReset; iScan child0.local 8 -si 0xa5 -stable; iApply
+iRunLoop 1; iScan child1.local 8 -si 0x3c -stable; iApply
+""", MODEL)
+        self.assertIn('\niScan client 24 -si 0b000101001010011110000000', result)
+        self.rejected('iReset; iScan child0.local 8 -si 1; iApply; iRunLoop 1; '
+                      'iScan child1.local 8 -si 2 -stable; iApply\n', 'length', MODEL)
+
     def test_sparse_child_payloads_and_unknown_mismatch_status(self):
         output = self.replay("""iReset; iWrite head 5; iWrite tail 19; iApply
 iScan child0.local 8 -si 0b1xx0x0xx -so 0 -stable
@@ -539,7 +547,7 @@ iNote [iGetReadData local -bin]; iPrefix -
     def test_private_side_channels_and_unsupported_modes_reject_atomically(self):
         leaking = MODEL.replace('CaptureSource tail;', 'CaptureSource child0.so, tail[3:0];')
         self.rejected('iReset; iScan child1.local 8; iApply\n', 'CaptureSource', leaking)
-        for command in ('iRunLoop 1', 'iClock tck', 'iClockOverride tck -freqDivider 2',
+        for command in ('iClock tck', 'iClockOverride tck -freqDivider 2',
                         'iOverrideScanInterface client -capture off'):
             with self.subTest(command=command):
                 self.rejected('iReset; '+command+'; iScan child0.local 8; iApply\n', 'opaque', MODEL)

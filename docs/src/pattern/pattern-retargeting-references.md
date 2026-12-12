@@ -837,6 +837,49 @@ with GCC 16.2.1 `-O2`, two runs per configuration produced identical
 and 93,604–94,260 KiB peak RSS. The opaque models took 1.21–1.46 s
 and 93,480–94,448 KiB.
 
+### Idle TCK on an opaque child route
+
+Use the direct [opaque one-hot comparison](#opaque-one-hot-comparison)
+and its visible control. Insert `iRunLoop 3 -tck` between the two nine-bit
+scans. Use `opaque_wait` as the pattern set name in the Shell procedure
+and in the wrapper's `iCall`. Tessent 2026.2 exported the visible
+sequence with the three-cycle wait in place. The opaque input failed
+at the first nine-bit apply, before the wait.
+
+Run the authored PDL, wrapped visible export and generated PDL against
+both original and flat models. The dynamic and static builds produced
+the same 201 bytes for all combinations. Check the 1, 9 and 9 bit widths,
+the `101001101` load, and the final `xxxxxxxx1` comparison. For the
+default TCK and additive cycle rules in IEEE 1687-2014 §7.9.17, run
+[the counted wait tests](../../../tests/src/pattern/test_opaque_child_raw.py).
+The [one-hot tests](../../../tests/src/pattern/test_dynamic_opaque_routes.py)
+also check that an unknown selection fails and a cared unknown stays unknown.
+
+For a direct vendor comparison with the opaque child bypassed, use
+`bypass_wait` as the pattern set and procedure name. Replace everything
+after `iReset` with the following sequence.
+
+```tcl
+iScan client 1 -si 0 -so 0
+iApply
+iRunLoop 3 -tck
+iScan client 1 -si 1 -so 0
+iApply
+```
+
+Tessent 2026.2 exported identical procedures for the visible and opaque
+inputs. The second scan observes the held zero before opening the route.
+Both builds reproduced the same 131-byte PDL on the original and flat
+models from the authored sequence, wrapped export and generated PDL.
+
+For a scale check, replace the single wait with 256 copies, first with
+count 3 and then with 18446744073709551615, in the `opaque_wait` program.
+Use the timing command above
+with `--top_module Top`. On x86-64 Linux with GCC 16.2.1 `-O2`, two runs
+per build, count and original or flat model took 0.06–0.07 s each with
+83,328–83,932 KiB peak RSS. All outputs kept 256 waits and matched
+byte for byte within each count.
+
 ### Raw scans through a one-hot return
 
 Use `one_hot.icl` from the [gated SIB fixture](../../../tests/cases/ours/pattern_generation/gated_sib_raw).
