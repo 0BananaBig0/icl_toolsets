@@ -620,7 +620,9 @@ std::string Generate(
       for (const auto& [name, bits] : step.expected) {
         result += Command({"iRead", name, "0b" + bits});
       }
-      result += step.together ? "iApply -together\n" : "iApply\n";
+      if (!step.defer_apply) {
+        result += step.together ? "iApply -together\n" : "iApply\n";
+      }
     }
   };
   std::map<size_t, const pattern::SourceAction*> starts;

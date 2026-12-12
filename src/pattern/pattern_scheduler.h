@@ -26,6 +26,8 @@ struct PrimaryRead {
 };
 struct ScanStep {
   bool instruction = false, together = false;
+  // Continue the current PDL apply through the following physical step.
+  bool defer_apply = false;
   std::string input, output, serial, serial_expected;
   // Simultaneous chains use lanes; scalar fields remain empty for those steps.
   std::vector<ScanLane> lanes;

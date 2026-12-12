@@ -219,10 +219,23 @@ The primary and mixed scan/parallel schedulers serialize `iApplyEndState`
 overrides from concrete replay state. A parallel comparison-only frame in a plain
 `iApply` carries the logical write for a known held DataRegister value when
 its controllers require no scan update and any local reset is inactive.
-This preserves the boundary before
-restoration on replay. The end-state tests compare source, flat and generated
-replay, check modeled observations around restoration and guard against a
-spurious scan-controller update or reset release. [End-state tests](../../tests/src/pattern/test_apply_end_state.py)
+This preserves the boundary before restoration on replay.
+
+For a scan-driven DataRegister, an explicit held-value write requires a
+controller update under IEEE 1687-2014 §7.9.14(a). When a parallel comparison
+holds an override immediately before the final update of the same apply,
+the scheduler marks the comparison with `ScanStep::defer_apply`. The PDL
+writer emits the apply after the update. An existing `-together` group can
+include the comparison when it adds no writes. If a pin restores the default
+before a separate scan, group the pin drive with the comparison and keep
+the scan separate. A single intervening drive
+of pins independent of the DataRegister network can share the group with
+a final plain scan. Preserve the pin values and omit intermediate override
+writes in that case. Concrete replay still samples the comparison before
+the update and retains each step's TAP vectors.
+Check byte-identical source, flat and generated replay, modeled comparison
+status, explicit repeated writes and reset releases with the
+[end-state tests](../../tests/src/pattern/test_apply_end_state.py).
 
 Registers model ports, state, behavior and connections to other components;
 they are not expanded into internal flip-flop/gate netlists. The scheduler uses
