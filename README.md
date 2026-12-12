@@ -473,24 +473,23 @@ value before the same scan's Update; a read and write can share that scan.
 Shared-address write banks use address groups to avoid searching write-order
 permutations; already-satisfied values share the required controller update.
 
-Explicit DataRegister ReadCallBack/WriteCallBack requests now execute their
-PDL procedures at iApply, using real endpoint operations. Reset cancels queued
-requests. Groups support separate ordinary requests alongside explicit
-callbacks, with known caller write goals protected across procedure frames,
-including indirect native effects. Aliases can combine ordinary bits with
-explicit callbacks; inversion, sparse ranges, segmented ports and source-preserving
-local-reset releases retain their bit and procedure identities.
---model_readback observes actual ordinary endpoints; abstract callback storage
-stays unknown. Invoked read-callback histories, automatic downstream callbacks
-and physical callback output remain open.
-See [mixed alias bits](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-alias-bits).
-See [mixed caller groups](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
-See
-[write-callback observations](docs/src/pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks).
-See the [callback example and limits](docs/src/pattern/pattern-generation.md#explicit-dataregister-callback-execution).
-For callback-heavy models with unused storage, the measured1,024-target
-primary-scheduling case improves from26.21s to2.61s with matching output;
-see the [workload and limits](docs/src/pattern/pattern-generation.md#primary-solver-state-in-callback-heavy-models).
+Explicit DataRegister `ReadCallBack` and `WriteCallBack` requests execute
+their PDL procedures at `iApply`. Reset cancels queued requests.
+[Mixed caller groups](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-caller-groups)
+protect known caller write goals across procedure frames, including indirect
+effects. [Mixed aliases](docs/src/pattern/pattern-generation.md#mixed-ordinary-and-callback-alias-bits)
+preserve inversion, sparse ranges, segmented ports and procedure identity
+during local-reset rewriting.
+
+With `--model_readback`, an invoked callback can expose
+[ordinary endpoint observations](docs/src/pattern/pattern-generation.md#actual-endpoint-observations-in-write-callbacks).
+Abstract callback storage stays unknown. See the
+[callback example and limits](docs/src/pattern/pattern-generation.md#explicit-dataregister-callback-execution),
+[transparent downstream write prerequisites](docs/src/pattern/pattern-generation.md#transparent-downstream-write-callbacks)
+and [serial fallback inside merges](docs/src/pattern/pattern-generation.md#callbacks-within-merge-calls).
+Physical callback output remains unsupported. The
+[callback benchmark](docs/src/pattern/pattern-generation.md#primary-solver-state-in-callback-heavy-models)
+covers models with unused storage.
 
 Scalar `OneHotScanGroup` returns also work on standalone and single-TAP scan
 networks, including nested groups and inverted returns. Scheduling requires one
@@ -664,26 +663,16 @@ Fixed disjoint modeled root parallel raw chains now retain actual per-chain
 readback under one common capture/shift/update group. See the
 [parallel raw example and limits](docs/src/pattern/pattern-generation.md#modeled-parallel-raw-scans).
 
-Use make model-corpus-check to audit per-file default models against an explicit
+Use `make model-corpus-check` to audit per-file default models against an explicit
 canonical/unsupported registry, with current source and tool evidence. See the
 [model audit commands and limits](docs/src/pattern/pattern-generation.md#current-verification).
 
 ## Documentation and license
 
-The [documentation index](docs/README.md) links user guides, architecture,
-requirements, compatibility decisions, and verification procedures. The
-[developer guide](docs/src/development.md) covers tests and the optional local
-`.worktrees/` layout; no worktree directory is required to use the tools.
+The [developer handbook](docs/README.md) links features to their implementation
+and tests. Start with the [first build](docs/src/development.md#first-build)
+or use the [source map](docs/src/architecture.md) to find a class or function.
 
 The project uses the [MIT License](LICENSE). Third-party components and fixtures
 retain their notices; see [third-party notices](docs/third-party-notices.md) and
 [test sources](tests/cases/SOURCES.md).
-
-Transparent downstream WriteCallBack prerequisites are supported for
-Source/Alias/selectable WriteDataSource paths. See the complete
-[model and replay commands](docs/src/pattern/pattern-generation.md#transparent-downstream-write-callbacks)
-and [remaining inventory](docs/src/pattern/remaining-work.md) for current boundaries.
-
-
-Callback-containing iCall procedures can execute within iMerge using complete
-serial fallback. See [the complete model and replay example](docs/src/pattern/pattern-generation.md#callbacks-within-merge-calls).

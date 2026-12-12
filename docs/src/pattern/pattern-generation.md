@@ -6,6 +6,14 @@ ICL, source-preserving reset releases, modeled readback and STIL. Use the
 [model coverage guide](pattern-model-coverage.md) to check whether a topology is
 supported and the [open requirements](remaining-work.md) for unresolved cases.
 
+| Task | Jump to |
+|---|---|
+| Try a complete flow | [Build](#build-and-run) · [Serial example](#complete-serial-example) · [Commands](#command-support) |
+| Select an access path | [DataRegisters](#dataregister-access) · [Standalone scans](#standalone-scan-topology) · [Opaque roots](#opaque-root-scans) · [TAPs](#tessent-generated-tap-controllers) |
+| Control a sequence | [Merges](#merge-scheduling) · [Reservations](#resource-reservations) · [Reset](#reset-and-initial-state) · [Clocks](#clocks-and-waits) |
+| Check results | [STIL](#exporting-tap-vectors-as-stil) · [Callbacks](#explicit-dataregister-callback-execution) · [Observations](#modeled-observations) · [Verification](#current-verification) |
+| Change the generator | [Source map](../architecture.md#pattern-generator) · [Implementation details](architecture.md) · [Model tests](../../tests/src/pattern/model-verification.md) |
+
 ## Build and run
 
 Install the repository's build prerequisites and Z3
@@ -2265,10 +2273,14 @@ This driver exercises 64, 256 and 1024 four-bit callback targets across four
 apply groups, with plain and unused-declaration controls. It checks exact
 output, flat/generated replay, elapsed time and peak RSS. Its 1024-target
 acceptance limits are 10 s, 256 MiB and at least twice the matched source
-reference speed. The optimized path measured a median 2.61 s and
-106,920 KiB peak RSS at that size on x86-64 Linux/WSL2 with GCC 16.2.1
-`-O2` and Z3 4.13.3. Use the benchmark's own captured environment and
-artifact hashes when comparing another build.
+reference speed.
+
+The recorded 1,024-target comparison (commit `b7ea3dc`) produced identical
+patterns. Median source execution took 26.21 s for the reference and
+2.61 s for the optimized solver. Peak RSS for the optimized run was
+106,920 KiB on x86-64 Linux/WSL2 with GCC 16.2.1 `-O2` and Z3 4.13.3.
+Use the benchmark's captured environment and artifact hashes when comparing
+another build.
 
 #### Callback and scan workload checks
 

@@ -166,7 +166,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   idempotence, CLI errors and file safety. Test LSP framing, malformed messages,
   UTF-16, document lifecycle, workspace resolution and editor integration.
   Borrow applicable public Flex/Bison/parser/formatter/LSP practices, documented
-  in [testing practices](tests/icl-testing-practices.md).
+  in [testing practices](tests/src/icl/icl-verification.md#test-design).
   For maintained golden cases, require `F(input) == expected` and
   `F(F(input)) == F(input)` through CLI and LSP formatting. Ordinary regression
   must not rewrite expected files; explicit updates require successful checks

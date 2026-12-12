@@ -1,5 +1,14 @@
 # Pattern generation reference review
 
+Use the [model verification procedure](../../tests/src/pattern/model-verification.md)
+to prepare a comparison. Find the relevant evidence by topic.
+
+- [Clock sources](#source-terminals-and-oscillator-comparisons), [elapsed waits](#standalone-client-elapsed-waits) and [derived TCK](#derived-tck-with-a-root-reset)
+- [DataMux width](#ieee-datamux-with-omitted-width), [AccessLink and BSDL](#accesslink-and-external-bsdl-dependency) and [configured corpus replay](#configured-standard-tap-corpus-replay)
+- [Scheduling](#scheduling-solver-and-pdl-operand-interpretation), [wide networks](#sparse-writes-to-a-wide-scan-network) and [opaque routes](#opaque-one-hot-comparison)
+- [Callback registers](#ieee-callback-register-comparison), [masked writes](#masked-downstream-writes-with-a-callback) and [capture comparisons](#capture-source-and-cared-comparisons)
+- [Board replay](#tessent-hierarchical-tap-and-board-replay), [pin replay](#independent-pin-replay) and [STIL lifecycle](#pattern-lifecycle-in-stil)
+
 ## Authority
 
 Follow [L3 in requirements](../../requirements.md#language-conformance-and-references):
@@ -2127,7 +2136,7 @@ native builds. Decoding the post-reset wait gives 300 ns and three matching
 TCK, TMS, and TRST pin states. The raw-scan test additionally checks the
 cared TDO sequence after an elapsed wait and replays generated PDL on flat
 ICL. A per-TCK period override leaves the elapsed-time tester period
-unchanged. [Comparison procedure](../development.md#compare-with-tessent-or-an-independent-model)
+unchanged. [Comparison procedure](../../tests/src/pattern/model-verification.md#compare-with-tessent-or-an-independent-model)
 
 On the same x86-64 build, three runs per variant with a 100 ns tester period
 and elapsed waits of 250 ns, 100 ms, and 1,844,674,407,370,955,161,500 ns each
@@ -2813,7 +2822,7 @@ model has not been bound. Read the totals in
 `build/model_source_audit.json` for the revision under test. The recorded full
 audit covers 1,351 files and 1,797 effective modules, with 1,095 canonical
 round trips, 11 unbound standard TAP cases and 691 elaboration failures.
-[Developer audit procedure](../development.md#audit-the-default-model-corpus)
+[Developer audit procedure](../../tests/src/pattern/model-verification.md#audit-the-default-model-corpus)
 
 The configured test runs nine maintained BSDL-backed PDL programs, including the
 primary and serial variants of one mixed-I/O fixture. For each program it
@@ -3053,7 +3062,7 @@ model outputs and keep an open-route control that carries state. Count
 loops and verify the restored instruction. Use an intervening different
 payload and a reservation to check invalidation. The pinned regression
 checks individual payloads, expected STIL loops and artifact retention.
-[Runnable workload and timing command](../development.md#compare-with-tessent-or-an-independent-model) · [Native regression](../../../tests/src/pattern/test_pattern_sets.py)
+[Runnable workload and timing command](../../tests/src/pattern/model-verification.md#compare-with-tessent-or-an-independent-model) · [Native regression](../../../tests/src/pattern/test_pattern_sets.py)
 
 The recorded GCC 16.2.1 `-O2` x86-64 Linux run used an 890-byte ICL and
 49-byte PDL. The 128-set closed-route dynamic runs took 4.80–5.03 s

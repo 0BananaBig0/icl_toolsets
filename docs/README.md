@@ -1,49 +1,60 @@
-# icl_toolsets manuals
+# Developing icl_toolsets
 
-Start with the [user guide](../README.md) for installation, formatting,
-editor setup and pattern generation. The documentation follows the repository
-layout. [Source manuals](src/) describe behavior and implementation,
-[test procedures](tests/) explain how to verify it, and
-[Vim plugin documentation](vim-icl-pdl-modern/) covers editor integration.
+This repository builds two formatters, two language servers and an experimental
+pattern generator for IEEE 1687 ICL and PDL. It also ships a standalone Vim
+and Neovim plugin. For installation and command-line usage, start with
+the [user guide](../README.md).
 
-## Use the tools
+## Start here
 
-| Document | Purpose |
+1. [Build and run a first example](src/development.md#first-build) from a checkout.
+2. [Trace a request](src/architecture.md) from its executable to the classes,
+   functions and data structures involved.
+3. [Find where to make a change](src/development.md#where-to-make-a-change)
+   and run the smallest relevant test. Use the [debugging guide](src/development.md#reproduce-and-debug)
+   to narrow down a failure.
+4. Check [coding style](src/coding-style.md), [C++ safety](src/development.md#c-safety-checks)
+   and the [acceptance criteria](requirements.md#acceptance-evidence-map)
+   before submitting a change.
+
+## Features and limits
+
+| Feature | Behavior and limits | Implementation | Verification |
+|---|---|---|---|
+| ICL parsing and formatting | [Language rules](src/icl/icl-conformance-review.md), [parameter widths](src/icl/parameter-width-validation.md) | [Scanner, parser, AST and layout](src/architecture.md#icl-frontend) | [Grammar blocks and identifiers](tests/src/icl/icl-verification.md#check-a-grammar-block), [syntax properties](tests/src/icl/icl-syntax-properties.md) |
+| PDL and Tcl formatting | [Recognized syntax and static analysis](src/pdl/pdl-tools.md) | [Command and word trees](src/architecture.md#pdl-frontend) | [Block review](tests/src/pdl/pdl-block-review.md), [syntax checks](tests/src/pdl/pdl-syntax-oracles.md) |
+| Editor diagnostics, completion and navigation | [Buffer handling and protocol limits](src/development.md#editor-and-protocol-development) | [Shared server and adapters](src/architecture.md#shared-cli-and-language-server) | [CLI and LSP agreement](tests/golden/formatter-self-tests.md), [live diagnostics](tests/src/icl/icl-syntax-properties.md#live-syntax-checking) |
+| PDL execution and pattern generation | [Worked example](src/pattern/pattern-generation.md#complete-serial-example), [command support](src/pattern/pattern-generation.md#command-support), [supported models](src/pattern/pattern-model-coverage.md) | [Source map](src/architecture.md#pattern-generator), [scheduling and replay](src/pattern/architecture.md) | [Model verification](tests/src/pattern/model-verification.md), [remaining requirements](src/pattern/remaining-work.md) |
+| Vim and Neovim highlighting | [Plugin setup](vim-icl-pdl-modern/vim-icl-pdl-modern.md) | [Runtime scripts](src/architecture.md#vim-runtime) | [Plugin and packaging tests](tests/vim-icl-pdl-modern/test-plugin.md) |
+
+The editor tools parse PDL without executing it. The generator executes
+supported procedures against an elaborated model. A syntax check alone
+cannot tell you whether a particular access is schedulable.
+
+## Tests and release checks
+
+- [Choose a Make target](src/development.md#build-and-test), [add a regression](src/development.md#coverage-and-test-placement)
+  or [review a formatting baseline](tests/golden/formatter-self-tests.md#updating-the-baseline).
+- [Measure rule and code coverage](tests/src/icl/icl-verification.md#coverage)
+  and [benchmark the frontends](tests/src/icl/icl-verification.md#performance).
+- [Audit the model corpus](tests/src/pattern/model-verification.md#audit-the-default-model-corpus)
+  and [compare replay results](tests/src/pattern/model-verification.md#compare-with-tessent-or-an-independent-model).
+- [Build a source archive](src/development.md#source-archives-and-installation)
+  and review the [delivery requirements](requirements.md#build-delivery-and-documentation).
+
+## Reference material
+
+| Need | Reference |
 |---|---|
-| [Pattern generator](src/pattern/pattern-generation.md) | Generate patterns, model reads, rewrite reset prerequisites and export STIL. |
-| [Supported pattern models](src/pattern/pattern-model-coverage.md) | Check supported model and scheduler behavior, including qualified boundaries. |
-| [PDL tools](src/pdl/pdl-tools.md) | Format and analyze PDL, build the language tools and run their checks. |
-| [ICL language rules](src/icl/icl-conformance-review.md) | Check local syntax and semantic rules and their IEEE and vendor references. |
-| [Literal parameter widths](src/icl/parameter-width-validation.md) | Understand shared diagnostics, bounds and test inputs. |
-| [Vim plugin](vim-icl-pdl-modern/vim-icl-pdl-modern.md) | Configure ICL and PDL file detection, highlighting and indentation. |
+| Product and engineering contracts | [Project requirements](requirements.md) |
+| Independent syntax comparison | [Honza ANTLR parser](tests/src/icl/honza-icl-comparison.md) |
+| Pattern timing, scheduling and vendor behavior | [IEEE and Tessent comparisons](src/pattern/pattern-retargeting-references.md), [archived clock reproduction](tests/src/pattern/clock-evidence-reproduction.md) |
+| Vendor fixtures and new experiments | [Offline goldens](tests/tessent-goldens.md), [Tessent comparison harness](tests/tessent-oracle.md) |
+| Test data ownership | [Fixture sources](../tests/cases/SOURCES.md), [EDA corpus](../tests/cases/EDA_CORPUS.md), [duplicate policy](../tests/cases/CORPUS_DEDUPLICATION.md) |
+| Editor configuration | [coc.nvim language servers](vim-icl-pdl-modern/doc/coc-lsp.json), [optional CLI adapter](vim-icl-pdl-modern/doc/coc-cli.json) |
+| Redistribution | [MIT license](../LICENSE), [third-party notices](third-party-notices.md), [Z3 license](licenses/Z3.txt) |
 
-## Develop and verify
-
-| Document | Purpose |
-|---|---|
-| [Project requirements](requirements.md) | Product, architecture, quality, testing and delivery requirements. |
-| [Developer guide](src/development.md) | Source layout, shared pipeline, build, test and packaging. |
-| [Coding style](src/coding-style.md) | C++ naming, layout and Makefile conventions. |
-| [Open pattern requirements](src/pattern/remaining-work.md) | State the remaining support boundaries and acceptance conditions. |
-| [Retargeting comparisons](src/pattern/pattern-retargeting-references.md) | Reproduce IEEE-based and Tessent comparisons on named fixtures. |
-| [Tessent goldens](tests/tessent-goldens.md) | Directional acceptance, reviewed fixtures, formatter testbenches and offline checks. |
-| [Tessent differential harness](tests/tessent-oracle.md) | Prepare reference experiments and compare retargeted PDL. |
-| [ICL verification](tests/src/icl/icl-verification.md) | Run syntax, diagnostics, coverage, editor and performance checks. |
-| [Honza parser comparison](tests/src/icl/honza-icl-comparison.md) | Compare keyword, grammar, matching and corpus behavior. |
-| [Independent syntax checks](tests/src/icl/icl-syntax-properties.md) | Exercise IEEE-derived syntax properties and live diagnostics. |
-| [PDL block checks](tests/src/pdl/pdl-block-review.md) | Verify IEEE clauses 7–8 and compare the upstream PDL grammar. |
-| [PDL syntax oracles](tests/src/pdl/pdl-syntax-oracles.md) | Exercise independent acceptance, formatting and live diagnostics. |
-| [Formatter self-tests](tests/golden/formatter-self-tests.md) | Verify exact output, two-pass stability and CLI/LSP agreement. |
-| [Vim and Neovim verification](tests/vim-icl-pdl-modern/test-plugin.md) | Verify filetype detection, syntax, loading, and plugin packaging. |
-| [Clock replay evidence](tests/src/pattern/clock-evidence-reproduction.md) | Reproduce timed replay and clock evidence. |
-
-## Fixtures and configuration
-
-- [Test sources](../tests/cases/SOURCES.md) and the [EDA corpus](../tests/cases/EDA_CORPUS.md) identify fixture provenance and source categories.
-- The [corpus deduplication policy](../tests/cases/CORPUS_DEDUPLICATION.md) explains canonical references and reviewed variants.
-- [coc.nvim LSP settings](vim-icl-pdl-modern/doc/coc-lsp.json) and [CLI adapter settings](vim-icl-pdl-modern/doc/coc-cli.json) are ready-to-copy configuration examples.
-
-Keep source manuals under `docs/src/`, verification procedures under
-`docs/tests/`, and editor documentation under `docs/vim-icl-pdl-modern/`.
-Record supported behavior and its limits in the manuals. Record unfinished
-capabilities as requirements with acceptance checks.
+When changing a feature, update its behavior and ownership under `docs/src/`
+and its verification procedure under `docs/tests/`. Keep plugin instructions
+under `docs/vim-icl-pdl-modern/` and provenance beside the fixtures. Link to
+the maintained procedure wherever another page needs it.
