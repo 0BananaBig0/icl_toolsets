@@ -2342,8 +2342,9 @@ class Elaborator {
               netlist_, source, [&](const SignalOperand& operand) {
                 if (operand.name.empty()) {
                   const auto value = netlist_.Value(operand.expression);
-                  if (value.is_string)
+                  if (value.is_string) {
                     throw std::runtime_error("string used as signal");
+                  }
                   if (value.sized) {
                     fixed(value.data.size());
                   } else {
@@ -3210,12 +3211,14 @@ std::vector<BitReference> Netlist::ResolveSignal(
 bool Netlist::IsTapFsmOutput(size_t id) const {
   const auto& node = nodes.at(id);
   if (node.kind != "ToIRSelectPort" && node.kind != "ToResetPort" &&
-      node.kind != "DataOutPort")
+      node.kind != "DataOutPort") {
     return false;
+  }
   for (const auto& [name, tap] : taps) {
     if (tap.ir_select == id || tap.test_logic_reset == id ||
-        tap.state_output == id || tap.tdo_enable == id)
+        tap.state_output == id || tap.tdo_enable == id) {
       return true;
+    }
   }
   return false;
 }

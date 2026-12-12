@@ -30,6 +30,7 @@ struct TapVector {
 class TapStil {
  public:
   using Timing = std::array<uint64_t, 4>;
+  static void ValidateTiming(const Timing& timing);
   TapStil(const Netlist& netlist, const Timing& timing,
           const std::map<std::string, Timing>& overrides);
   TapVector Capture(const NetworkState& state,
@@ -71,6 +72,7 @@ class TapStil {
     std::string tap;
     size_t index;
   };
+  void CheckVector(const TapVector& vector) const;
   void CheckIsolation(const TapExecution& run) const;
   enum class ClockWaveform { kPulse, kLevel, kPerClockPulse };
   size_t AddTable(const Timing& timing, ClockWaveform waveform);

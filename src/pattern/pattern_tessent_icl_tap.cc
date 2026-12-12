@@ -10,14 +10,16 @@
 namespace pattern {
 namespace {
 void Require(bool value, const NetlistNode& node, const std::string& reason) {
-  if (!value)
+  if (!value) {
     throw std::runtime_error(node.origin + ": " + node.name + ": " + reason);
+  }
 }
 
 std::string Attribute(const InstanceScope& scope, const char* key) {
   const auto i = scope.attributes.find(key);
-  if (i == scope.attributes.end() || !i->second || !i->second->is_string)
+  if (i == scope.attributes.end() || !i->second || !i->second->is_string) {
     return {};
+  }
   return i->second->data;
 }
 
@@ -106,8 +108,9 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
           ir, "invalid inserted TAP IR, reset, bypass or DR selector");
   auto& model = tap.bsdl;
   model.origin = ir.origin;
-  for (const auto& [role, id] : tap.pins)
+  for (const auto& [role, id] : tap.pins) {
     model.ports.emplace(role, netlist->nodes[id].name);
+  }
   model.instruction_width = ir.Width();
   model.capture = Capture(ir);
   const auto& enumeration = netlist->nodes.at(*ir.enumeration);
@@ -156,8 +159,9 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
       dr, "incomplete default BYPASS path");
   if (!uncovered.empty()) {
     MuxChoice other{{}, {{bypass_id, bypass.right}}};
-    for (const auto& code : uncovered)
+    for (const auto& code : uncovered) {
       other.codes.push_back({false, true, code});
+    }
     dr.choices.push_back(std::move(other));
   }
   Require(
@@ -176,7 +180,7 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
   }
   std::map<size_t, size_t> decoders;
   std::map<std::string, size_t> actions;
-  static const std::map<std::string, std::string> roles = {
+  static const std::map<std::string, std::string> kRoles = {
       {"ToCaptureEnPort", "capture"},
       {"ToShiftEnPort", "shift"},
       {"ToUpdateEnPort", "update"}};
@@ -187,14 +191,15 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
       Require(!tlr && port.Width() == 1, port, "ambiguous reset output");
       tlr = id;
     }
-    const auto role = roles.find(port.kind);
-    if (role != roles.end()) {
+    const auto role = kRoles.find(port.kind);
+    if (role != kRoles.end()) {
       Require(port.Width() == 1 && actions.emplace(role->second, id).second,
               port, "ambiguous TAP control");
     }
     if (!port.scan_interface ||
-        port.scan_interface->kind != ScanInterfaceKind::kHost)
+        port.scan_interface->kind != ScanInterfaceKind::kHost) {
       continue;
+    }
     std::optional<size_t> input, select;
     for (const auto& ref : port.scan_interface->ports) {
       const auto& pin = netlist->nodes.at(ref.node);
@@ -261,8 +266,9 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
       tap.scan_returns.emplace(name, id);
     }
   }
-  if (!netlist->taps.emplace(scope.path, std::move(tap)).second)
+  if (!netlist->taps.emplace(scope.path, std::move(tap)).second) {
     throw std::runtime_error("duplicate inserted TAP at " + scope.path);
+  }
 }
 }  // namespace
 

@@ -826,8 +826,9 @@ class Runtime::Impl {
       Frame frame{key, std::nullopt};
       if (node.model == ModelKind::kLogic) {
         frame.source = LogicCallbackInput(node);
-        if (!frame.source)
+        if (!frame.source) {
           frame.operands = &node.inputs.at("LogicDependencies");
+        }
       } else {
         const auto input = node.inputs.find("Source");
         const bool forwarded = node.model == ModelKind::kAlias ||
@@ -1159,8 +1160,9 @@ class Runtime::Impl {
         queue.Assume(target, PdlNumber(*history_context_, op.arguments.at(1),
                                        target.bits.size()));
         if (!callback_fills.empty()) {
-          for (const auto& bit : target.bits)
+          for (const auto& bit : target.bits) {
             assumed_fill_registers.insert(bit.node);
+          }
         }
       }
     }
@@ -1355,15 +1357,17 @@ class Runtime::Impl {
                      [](const auto& op) { return op.command == "iRead"; })) {
       std::set<size_t> fill_registers;
       for (const auto& fill : callback_fills) {
-        if (!assumed_fill_registers.count(fill->node))
+        if (!assumed_fill_registers.count(fill->node)) {
           fill_registers.insert(fill->node);
+        }
       }
       std::set<size_t> active_registers;
       for (size_t i = 0; i < writes.first.size(); ++i) {
         const auto& bit = writes.first[i];
         if (writes.second[i] == 'x' || !fill_registers.count(bit.node) ||
-            !loading.count(bit.node))
+            !loading.count(bit.node)) {
           continue;
+        }
         const auto source = WriteCallbackSource(bit);
         if (source && prerequisite_callbacks.count(source->node)) {
           active_registers.insert(bit.node);
@@ -2527,8 +2531,9 @@ class Runtime::Impl {
     if (client_period_ && name == "iRunLoop" &&
         operation.arguments.size() == 2 && operation.arguments[0] == "-time") {
       const auto& duration = operation.arguments[1];
-      if (!pdl::IsTimeValue(duration))
+      if (!pdl::IsTimeValue(duration)) {
         throw std::runtime_error("invalid PDL time value");
+      }
       const auto cycles =
           ElapsedWaitCycles(duration, client_period_, "active TCK");
       operation.arguments = {std::to_string(cycles), "-tck"};

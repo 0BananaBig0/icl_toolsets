@@ -558,7 +558,7 @@ TAPs. The wait rounds up to a shared cycle boundary. With explicit per-pin
 timeplates, scan-register capture data may cross between TAPs when the
 declared edges have a unique modeled result. Replay the elapsed PDL with
 the same active timing options.
-For [one directly wired standalone client TCK](docs/src/pattern/pattern-generation.md#elapsed-waits-on-a-standalone-scan-client),
+For [one standalone client TCK with gated or inverted child clocks](docs/src/pattern/pattern-generation.md#elapsed-waits-on-a-standalone-scan-client),
 `--active_tck_period 100` converts a 250 ns wait to `iRunLoop 3 -tck` in
 logical PDL. Replay the counted output without the period option.
 Counted standalone TCK waits can advance independently gated registers on

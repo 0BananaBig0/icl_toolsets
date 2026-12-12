@@ -31,8 +31,9 @@ extending a behavior.
 
 ## Clocks, elapsed time and physical output
 
-- Extend `iRunLoop -time` beyond [direct standalone client TCKs](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
-  to derived clocks, mixed storage and external waveforms.
+- Extend `iRunLoop -time` beyond [one root client TCK with gated or inverted children](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
+  to frequency-changing paths, independent clocks and external waveforms.
+  Check mixed storage with feedback and asynchronous resets.
   IEEE 1687-2014 §7.9.17 sets a minimum elapsed
   interval with clocks running. Establish which clocks advance, their phase
   and actual sampling edges, including coincident edges that currently depend
@@ -65,8 +66,9 @@ extending a behavior.
 - Extend modeled history to independently timed routes beyond counted TCK
   and single-period waits on [opaque roots and named chains](pattern-generation.md#wait-between-opaque-root-scans)
   and [fixed opaque children](pattern-generation.md#wait-between-scans-of-fixed-opaque-children).
-  Cover the remaining callback, raw interface, named-chain and shared-path
-  cases. Check requested logical versus incidental
+  Extend [standalone read-callback waits](pattern-generation.md#read-a-modeled-callback-endpoint)
+  to write callbacks and TAPs. Cover the remaining raw interface,
+  named-chain and shared-path cases. Check requested logical versus incidental
   routed bits, overlapping partial requests, never-read unknown data,
   comparison masks and once-only status clearing across waits, resets,
   callbacks and generated PDL replay. Use explicit capture sources to
@@ -85,8 +87,11 @@ extending a behavior.
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
 - Extend the [sparse write measurements](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
-  to larger schedules and merges subject to resource and timing barriers.
-  Keep concrete replay of apply groups and
+  beyond the [reserved two-call merge](pattern-retargeting-references.md#sparse-writes-with-a-reservation-and-a-wait).
+  Source, flat and generated replay agreed through 512 branches. At 640
+  branches one flat replay hit the solver limit and the retry succeeded.
+  Resolve that variability and check larger schedules with resource and
+  timing barriers. Keep concrete replay of apply groups and
   intermediate ownership. Compare measured wall time, peak memory, shifted
   bits, and controller transitions on equivalent inputs, plus a finite-state
   oracle on small graphs. Include both reachable and limit-exhausting cases
@@ -113,6 +118,8 @@ extending a behavior.
   independent model where available. [Certification procedures](../../tests/tessent-goldens.md#commands)
 
 The project-wide authored-code coverage gate requires 100% lines and 90% raw
-branches. The instrumented GCC run measured 96.21% lines (27,805 of 28,901)
-and 62.79% raw branches (46,815 of 74,563).
+branches. On 2026-12-13 the instrumented GCC run measured 96.41% lines
+(28,145 of 29,193) and 63.02% raw branches (47,395 of 75,205). Of the
+27,810 branches missed, gcov marked 18,436 as `(throw)`. These exception
+paths count toward the gate. Both thresholds remain unmet.
 [Coverage requirement](../../requirements.md#tests-provenance-and-coverage)

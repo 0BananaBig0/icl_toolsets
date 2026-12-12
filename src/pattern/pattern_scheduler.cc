@@ -165,13 +165,15 @@ class ScanScheduler::Impl {
       tap_ = &netlist.taps.begin()->second;
       for (const auto& [name, tap] : netlist.taps) {
         instruction_registers_.emplace(tap.instruction_register, &tap);
-        if (tap.inserted_controller)
+        if (tap.inserted_controller) {
           inserted_bypass_registers_.insert(tap.data_registers.at("BYPASS"));
+        }
         if (!netlist.serial_taps.empty()) {
           for (const auto* transit : {"BOUNDARY", "BYPASS"}) {
             const auto reg = tap.data_registers.find(transit);
-            if (reg != tap.data_registers.end())
+            if (reg != tap.data_registers.end()) {
               cascade_transit_registers_.insert(reg->second);
+            }
           }
         }
         for (const auto& [role, id] : tap.pins) tap_pins_.insert(id);
@@ -706,8 +708,9 @@ class ScanScheduler::Impl {
       Ports ports;
       for (const auto& bit : binding.interface.ports) {
         const auto& kind = netlist_.nodes.at(bit.node).kind;
-        if (!ports.emplace(kind, Key{bit.node, bit.index}).second)
+        if (!ports.emplace(kind, Key{bit.node, bit.index}).second) {
           return Ports{};
+        }
       }
       return ports;
     };
@@ -731,8 +734,9 @@ class ScanScheduler::Impl {
       if (binding.interface.kind != ScanInterfaceKind::kClient) continue;
       const auto ports = lane(binding);
       if (!ports.count("ScanInPort") || !ports.count("ScanOutPort") ||
-          !ports.count("SelectPort"))
+          !ports.count("SelectPort")) {
         continue;
+      }
       const auto select = ports.at("SelectPort"),
                  input = ports.at("ScanInPort");
       Receiver receiver{binding.scope, input, select};
@@ -777,8 +781,9 @@ class ScanScheduler::Impl {
       if (binding.scope == 0 || root_clients != 1 || roots_.size() != 1 ||
           opaque_model_ || broadcast || binding.interface.default_load ||
           !ports.count("ScanInPort") || !ports.count("ToSelectPort") ||
-          clients[binding.scope].size() != 1)
+          clients[binding.scope].size() != 1) {
         fail();
+      }
       const auto gate = ports.at("ToSelectPort");
       const auto* driver = source(gate);
       const bool implicit = !driver;
@@ -787,16 +792,18 @@ class ScanScheduler::Impl {
         const auto& owner = clients[binding.scope].front();
         if (!netlist_.broadcast_declarations_known || ports.size() != 2 ||
             select_uses[gate] != 1 || clients[0].size() != 1 ||
-            !select_wire(owner.select, clients[0].front().select))
+            !select_wire(owner.select, clients[0].front().select)) {
           fail();
+        }
         const auto* ingress = source(owner.input);
         if (!ingress || ingress->inverted || ingress->node == kMissing) fail();
         send = {ingress->node, ingress->index};
       } else {
         if (ports.size() != 3 || !ports.count("ScanOutPort") ||
             (driver->node == kMissing && driver->constant != '0' &&
-             driver->constant != '1'))
+             driver->constant != '1')) {
           fail();
+        }
         send = ports.at("ScanOutPort");
         const auto* ingress = source(send);
         if (!ingress || ingress->node == kMissing) fail();
@@ -813,8 +820,9 @@ class ScanScheduler::Impl {
           pending.pop_back();
           if (!visited.insert(id).second || id == input) continue;
           if (graph_[id].edges.empty()) return std::set<size_t>{};
-          for (const auto& edge : graph_[id].edges)
+          for (const auto& edge : graph_[id].edges) {
             pending.push_back(edge.next);
+          }
         }
         return visited;
       };
@@ -828,11 +836,14 @@ class ScanScheduler::Impl {
           debit();
           const auto input = ids_.find(receiver.input);
           if (receiver.scope == binding.scope || input == ids_.end() ||
-              !branch.count(input->second))
+              !branch.count(input->second)) {
             continue;
+          }
           const auto* driver = source(receiver.select);
-          if (implicit && (!driver || Key{driver->node, driver->index} != gate))
+          if (implicit &&
+              (!driver || Key{driver->node, driver->index} != gate)) {
             continue;
+          }
           if (select_wire(receiver.select, gate) &&
               !segment(id, input->second).empty()) {
             connected = true;
@@ -944,8 +955,10 @@ class ScanScheduler::Impl {
         // TAP mux alternatives can end at the same interned literal (or
         // disconnected terminal). Such a leaf has no lane-owned storage.
         // Concrete scan replay still requires a route to the selected TDI.
-        if (netlist_.taps.size() > 1 && graph_[edge.next].bit.node == kMissing)
+        if (netlist_.taps.size() > 1 &&
+            graph_[edge.next].bit.node == kMissing) {
           continue;
+        }
         if (shared_tap_input_ && graph_[edge.next].input) {
           check_input(graph_[edge.next].bit, owner[id]);
           continue;
@@ -1674,9 +1687,10 @@ class ScanScheduler::Impl {
       }
       return end;
     };
-    for (size_t id : enabled_outputs)
+    for (size_t id : enabled_outputs) {
       raw_one_hot_enables_.emplace(
           id, held(netlist_.nodes[id].inputs.at("Enable").front()));
+    }
     const auto endpoint = [&](BitReference bit, const std::string& role,
                               bool positive) {
       const auto end = terminal(bit);
@@ -1982,8 +1996,9 @@ class ScanScheduler::Impl {
     };
     const auto [input, output] = RawClientPorts(id);
     if (netlist_.nodes[output].inputs.count("Enable") &&
-        !root.enabled_outputs.count(output))
+        !root.enabled_outputs.count(output)) {
       fail();
+    }
     auto bit = netlist_.nodes[output].inputs.at("Source")[0];
     std::set<Key> visited;
     size_t next = kMissing;
@@ -2009,8 +2024,9 @@ class ScanScheduler::Impl {
            (node.kind == "ScanInPort" || node.kind == "ScanOutPort"))) {
         if (!node.inputs.count("Source") ||
             (node.inputs.count("Enable") &&
-             !root.enabled_outputs.count(bit.node)))
+             !root.enabled_outputs.count(bit.node))) {
           fail();
+        }
         bit = node.inputs.at("Source").at(Offset(node, bit.index));
         continue;
       }
@@ -2080,8 +2096,9 @@ class ScanScheduler::Impl {
       const auto& node = netlist_.nodes.at(pin.node);
       const auto role = roles.find(node.kind);
       if (node.scope != 0 || node.Width() != 1 || pin.index != node.left ||
-          role == roles.end() || !pins.emplace(role->second, pin.node).second)
+          role == roles.end() || !pins.emplace(role->second, pin.node).second) {
         fail();
+      }
     }
     for (const auto* role :
          {"tap_scan_in", "tap_scan_out", "tap_scan_mode", "tap_scan_clock"}) {
@@ -2478,17 +2495,19 @@ class ScanScheduler::Impl {
         netlist_.taps.size() == 1 ? tap.pins.at("tap_scan_in") : tap.scan_input;
     auto path =
         TraceSerialPath(snapshot, port(tap.scan_output), true, port(input));
-    if (path.input.node != input || path.registers.empty())
+    if (path.input.node != input || path.registers.empty()) {
       throw std::runtime_error("incomplete serial path through cascaded TAP");
+    }
     std::set<size_t> seen;
     for (const auto& [id, inverted] : path.registers) {
       const auto owner = register_taps_.find(id);
       if (owner == register_taps_.end() ||
           owner->second != tap.instruction_register ||
           !seen.insert(id).second ||
-          instruction != (id == tap.instruction_register))
+          instruction != (id == tap.instruction_register)) {
         throw std::runtime_error(
             "ambiguous register ownership in cascaded TAP path");
+      }
     }
     return path;
   }
@@ -2496,25 +2515,29 @@ class ScanScheduler::Impl {
   std::vector<std::string> TapPrefix(const std::string& name) const {
     std::vector<std::string> members{name};
     while (const auto& parent =
-               netlist_.taps.at(members.back()).serial_predecessor)
+               netlist_.taps.at(members.back()).serial_predecessor) {
       members.push_back(*parent);
+    }
     std::reverse(members.begin(), members.end());
     return members;
   }
   ConcretePath CascadePath(const std::string& name, bool instruction) {
     const auto& tap = netlist_.taps.at(name);
     auto path = DeviceScanPath(state_, tap, instruction);
-    if (path.width > 1024 * 1024)
+    if (path.width > 1024 * 1024) {
       throw std::runtime_error("cascaded TAP scan length exceeds bit limit");
+    }
     auto parent = tap.serial_predecessor;
     while (parent) {
       const auto& upstream = netlist_.taps.at(*parent);
       parent = upstream.serial_predecessor;
       const auto prefix = DeviceScanPath(state_, upstream, instruction);
-      if (prefix.width > 1024 * 1024 - path.width)
+      if (prefix.width > 1024 * 1024 - path.width) {
         throw std::runtime_error("cascaded TAP scan length exceeds bit limit");
-      for (const auto& [id, inverted] : prefix.registers)
+      }
+      for (const auto& [id, inverted] : prefix.registers) {
         path.registers.emplace_back(id, inverted != path.inverted);
+      }
       path.width += prefix.width;
       path.inverted = path.inverted != prefix.inverted;
     }
@@ -2709,8 +2732,9 @@ class ScanScheduler::Impl {
     const size_t offset = request.instruction ? 1 : 0;
     if (request.operation.arguments[3 + offset].find('x') !=
         std::string::npos) {
-      if (physical || netlist_.taps.size() > 1)
+      if (physical || netlist_.taps.size() > 1) {
         throw std::runtime_error("physical raw TAP scan input must be binary");
+      }
       return ApplyLiteralTapScan(request, preserved, observe);
     }
     std::map<size_t, std::string> captured;
@@ -2740,12 +2764,14 @@ class ScanScheduler::Impl {
         (request.instruction ||
          execution_->SelectedBuiltinBypass(request.lane) != std::nullopt);
     if (netlist_.taps.size() > 1 || internal) {
-      if (!internal && !state_.DataRegisters().order.empty())
+      if (!internal && !state_.DataRegisters().order.empty()) {
         throw std::runtime_error(
             "targeted raw TAP scan requires scan-only storage");
-      if (!end_states_.empty())
+      }
+      if (!end_states_.empty()) {
         throw std::runtime_error(
             "targeted raw TAP scan cannot use iApplyEndState");
+      }
       std::map<size_t, std::string> goals, expected;
       for (const auto id : request.assigned) {
         const auto& name = netlist_.nodes[id].name;
@@ -2758,9 +2784,10 @@ class ScanScheduler::Impl {
           goals, expected, request.assigned, together, preserved, desired, true,
           request.permitted, sample, &request.lane,
           internal ? InsertedScan::kInternal : InsertedScan::kNone, true);
-      if (!native)
+      if (!native) {
         throw std::runtime_error(
             "targeted raw TAP scan requires one exact CSU");
+      }
       steps = std::move(*native);
     } else {
       steps = Apply(request.accesses, false, preserved, true, request.permitted,
@@ -2906,8 +2933,9 @@ class ScanScheduler::Impl {
       return;
     }
     try {
-      if (RawTapPath(false, false, &request.lane).width == request.width)
+      if (RawTapPath(false, false, &request.lane).width == request.width) {
         return;
+      }
     } catch (const std::runtime_error&) {
       // Unsupported/unknown post-route cannot establish the stable contract.
     }
@@ -3539,8 +3567,9 @@ class ScanScheduler::Impl {
           const auto bit = EndStateSource({node, index}, kMissing);
           if (bit.node != kMissing ||
               bit.virtual_signal != VirtualSignal::kNone ||
-              state_.Read(bit) != wanted)
+              state_.Read(bit) != wanted) {
             return false;
+          }
         }
       }
       const auto& inputs = netlist_.nodes[id].inputs;
@@ -3549,8 +3578,9 @@ class ScanScheduler::Impl {
       for (auto bit : capture->second) {
         bit = EndStateSource(bit);
         if (bit.virtual_signal != VirtualSignal::kNone) return false;
-        if (bit.node == kMissing || PrimaryInput(netlist_.nodes[bit.node]))
+        if (bit.node == kMissing || PrimaryInput(netlist_.nodes[bit.node])) {
           continue;
+        }
         // Only parallel update storage reached through data forwarding is
         // eligible. A disabled update leaves it held across either edge.
         auto [held, inserted] = held_scan_updates.try_emplace(bit.node, false);
@@ -3572,14 +3602,17 @@ class ScanScheduler::Impl {
     while (bit.node != kMissing && visited.insert(bit.node).second) {
       const auto& node = netlist_.nodes[bit.node];
       if (node.Width() != 1 ||
-          (node.kind != "ResetPort" && node.kind != "ToResetPort"))
+          (node.kind != "ResetPort" && node.kind != "ToResetPort")) {
         break;
-      if (node.scope == 0 && node.kind == "ResetPort" && node.inputs.empty())
+      }
+      if (node.scope == 0 && node.kind == "ResetPort" && node.inputs.empty()) {
         return bit;
+      }
       const auto source = node.inputs.find("Source");
       if (source == node.inputs.end() || node.inputs.size() != 1 ||
-          source->second.size() != 1)
+          source->second.size() != 1) {
         break;
+      }
       auto upstream = source->second.front();
       upstream.inverted = upstream.inverted != bit.inverted;
       bit = upstream;
@@ -3594,8 +3627,9 @@ class ScanScheduler::Impl {
       if (!node.reset || node.reset->node == kMissing) continue;
       const auto reset = IdleRootReset(*node.reset);
       if (!reset) return {};
-      if (reset_sources.emplace(reset->node, reset->inverted).second)
+      if (reset_sources.emplace(reset->node, reset->inverted).second) {
         plan.resets.push_back(*reset);
+      }
     }
     auto& result = plan.receivers;
     for (const auto& pin : client_clocks_) {
@@ -3799,8 +3833,9 @@ class ScanScheduler::Impl {
             "concurrent TCK waits require inactive TRST on " + name);
       }
     }
-    if (timed ? timed_capture_groups_.has_value() : concurrent_idle_checked_)
+    if (timed ? timed_capture_groups_.has_value() : concurrent_idle_checked_) {
       return;
+    }
     if (!end_states_.empty()) {
       throw std::runtime_error(
           "concurrent TCK waits cannot use iApplyEndState");
@@ -3864,8 +3899,9 @@ class ScanScheduler::Impl {
     };
     // Isolated domains can be checked together regardless of edge order.
     for (bool rising : {true, false}) {
-      for (size_t clock : tap_clocks_)
+      for (size_t clock : tap_clocks_) {
         expected.Drive(clock, rising ? "1" : "0");
+      }
       if (rising) {
         trial.RisingEdge(tap_clocks_, check);
       } else {
@@ -3899,8 +3935,9 @@ class ScanScheduler::Impl {
     }
   }
   TapVector CaptureIdleTap() const {
-    if (!stil_ || !execution_)
+    if (!stil_ || !execution_) {
       throw std::logic_error("STIL TAP state is missing");
+    }
     return stil_->Capture(execution_->State(), {});
   }
   size_t IdleStepLimit() const {
@@ -3997,8 +4034,9 @@ class ScanScheduler::Impl {
       // Only root TCK drivers change during a standalone wait.
       if (std::all_of(plan.resets.begin(), plan.resets.end(), [&](auto reset) {
             return standalone->Read(reset) == '0';
-          }))
+          })) {
         generated = &plan.receivers;
+      }
     }
     const size_t limit = IdleStepLimit();
     // In definite Run-Test/Idle, low TMS keeps TAP phase and IR data fixed.
@@ -4087,9 +4125,10 @@ class ScanScheduler::Impl {
     };
     for (const auto& [clock, profile] : timing) {
       const auto period = profile[0];
-      if (ns % period)
+      if (ns % period) {
         throw std::runtime_error(
             "elapsed wait requires whole cycles on every active TCK");
+      }
       spend(ns / period);
     }
     struct Event {
@@ -4117,8 +4156,10 @@ class ScanScheduler::Impl {
     if (vectors) recorded.reserve(events.size());
     const auto started = std::chrono::steady_clock::now();
     const auto deadline = [&] {
-      if (std::chrono::steady_clock::now() - started > std::chrono::seconds(15))
+      if (std::chrono::steady_clock::now() - started >
+          std::chrono::seconds(15)) {
         throw limit_error();
+      }
     };
     const auto apply_edge = [](TapExecution& target,
                                const std::set<size_t>& clocks, bool rising,
@@ -4143,8 +4184,9 @@ class ScanScheduler::Impl {
       }
       spend(cost);
       Event group;
-      for (const auto& [clock, rising] : order)
+      for (const auto& [clock, rising] : order) {
         (rising ? group.rising : group.falling).insert(clock);
+      }
       // Earlier events must not hide differences in the two event journals.
       TapExecution before(*run);
       before.TakeResetEvents();
@@ -4162,12 +4204,14 @@ class ScanScheduler::Impl {
         deadline();
         TapExecution trial(before);
         proof_held = held;
-        for (const auto& [clock, rising] : order)
+        for (const auto& [clock, rising] : order) {
           apply_edge(trial, {clock}, rising, proof_check);
-        if (proof_held != expected_held || !trial.SameState(expected))
+        }
+        if (proof_held != expected_held || !trial.SameState(expected)) {
           throw std::runtime_error("timed TCK wait has coincident edges at " +
                                    std::to_string(time) +
                                    " ns with order-dependent capture state");
+        }
       } while (std::next_permutation(order.begin(), order.end()));
     };
     const auto& coupled = *timed_capture_groups_;
@@ -4179,8 +4223,9 @@ class ScanScheduler::Impl {
         const auto collect = [&](const std::set<size_t>& clocks, bool rising) {
           for (size_t clock : clocks) {
             const auto group = coupled.find(clock);
-            if (group != coupled.end())
+            if (group != coupled.end()) {
               orders[group->second].emplace_back(clock, rising);
+            }
           }
         };
         collect(event.falling, false);
@@ -4641,8 +4686,9 @@ class ScanScheduler::Impl {
                         std::move(initial_tap), *execution_, previous_fill,
                         fill_, std::move(controls), steps});
             constexpr size_t kPlanLimit = 4;
-            if (tap_plans_.size() == kPlanLimit)
+            if (tap_plans_.size() == kPlanLimit) {
               tap_plans_.erase(tap_plans_.begin());
+            }
             tap_plans_.push_back(std::move(plan));
           } catch (const std::bad_alloc&) {
             // The successful apply already committed before memoization.
@@ -5182,16 +5228,19 @@ class ScanScheduler::Impl {
       return found == ports.end() || check(found->second);
     };
     if (selected) {
-      for (const auto& [id, suffix] : path.registers)
+      for (const auto& [id, suffix] : path.registers) {
         if (!check_register(id)) return false;
+      }
     } else if (target) {
       if (!check_register(tap.instruction_register)) return false;
       for (const auto id :
-           execution_->RegisterOwners().at(tap.instruction_register))
+           execution_->RegisterOwners().at(tap.instruction_register)) {
         if (!check_register(id)) return false;
+      }
     } else {
-      for (const auto& [id, interfaces] : execution_->RegisterInterfaces())
+      for (const auto& [id, interfaces] : execution_->RegisterInterfaces()) {
         if (!check(interfaces)) return false;
+      }
     }
     return true;
   }
@@ -5244,8 +5293,9 @@ class ScanScheduler::Impl {
                                     6}
             : std::nullopt;
     if (required.empty() ||
-        (!inserted_access && !NativeTapShape(exact, lane != nullptr, cycles)))
+        (!inserted_access && !NativeTapShape(exact, lane != nullptr, cycles))) {
       return std::nullopt;
+    }
     const auto& name = lane ? *lane : netlist_.taps.begin()->first;
     const auto& tap = netlist_.taps.at(name);
     std::vector<ScanStep> result;
@@ -5254,8 +5304,9 @@ class ScanScheduler::Impl {
     try {
       std::set<size_t> instructions;
       const auto members = TapPrefix(name);
-      for (const auto& member : members)
+      for (const auto& member : members) {
         instructions.insert(netlist_.taps.at(member).instruction_register);
+      }
       const auto ir = [&](size_t id) { return instructions.count(id); };
       const auto only_ir = [&](const auto& entry) { return ir(entry.first); };
       const bool instruction =
@@ -5264,16 +5315,18 @@ class ScanScheduler::Impl {
           std::all_of(expected.begin(), expected.end(), only_ir);
       const auto path = RawTapPath(instruction, physical, lane);
       // A selected instrument path is bounded by its actual shifted length.
-      if (inserted_access && !NativeTapShape(true, true, path.width + 6))
+      if (inserted_access && !NativeTapShape(true, true, path.width + 6)) {
         return std::nullopt;
+      }
       if (tap.serial_predecessor) {
         for (const auto& member : members) {
           const auto& device = netlist_.taps.at(member);
           const auto local = DeviceScanPath(state_, device, instruction);
           if (!NativeTapControls({}, false, &device) ||
-              (!instruction && !NativeTapControls(local, true, &device)))
+              (!instruction && !NativeTapControls(local, true, &device))) {
             throw std::runtime_error(
                 "cascaded TAP controls do not match the selected path");
+          }
         }
       } else if (!internal && !NativeTapControls(path, !instruction,
                                                  lane ? &tap : nullptr)) {
@@ -5318,8 +5371,9 @@ class ScanScheduler::Impl {
           if ((bypass != owner.data_registers.end() && bypass->second == id) ||
               (codes != owner.bsdl.opcodes.end() &&
                std::find(codes->second.begin(), codes->second.end(), code) !=
-                   codes->second.end()))
+                   codes->second.end())) {
             std::replace(bits.begin(), bits.end(), 'x', '0');
+          }
         }
         if (bits.find_first_not_of("01") != std::string::npos) {
           if (physical) {
@@ -5353,26 +5407,31 @@ class ScanScheduler::Impl {
       }
       auto run = std::make_unique<TapExecution>(*execution_);
       std::set<size_t> instrument;
-      if (inserted_access && !instruction)
+      if (inserted_access && !instruction) {
         for (const auto& [id, suffix] : path.registers) instrument.insert(id);
+      }
       if (internal) run->PrepareInternalScan(instrument);
       run->TakeControlEvents();
       run->TakeResetEvents();
       auto held = preserved;
       std::map<size_t, std::string> external_reset_storage;
       if (internal) {
-        for (size_t id = 0; id < netlist_.nodes.size(); ++id)
+        for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
           if (netlist_.nodes[id].reset && id != tap.instruction_register &&
-              id != tap.data_registers.at("BYPASS") && !instrument.count(id))
+              id != tap.data_registers.at("BYPASS") && !instrument.count(id)) {
             external_reset_storage.emplace(id, state_.Value(id));
+          }
+        }
       }
       const auto check_state = [&](const NetworkState& state, auto& held) {
         CheckPreserved(state, held, desired_preserved);
-        for (const auto& [id, original] : external_reset_storage)
-          if (state.Value(id) != original)
+        for (const auto& [id, original] : external_reset_storage) {
+          if (state.Value(id) != original) {
             throw std::runtime_error(
                 "internal TAP scan changed external reset storage " +
                 netlist_.nodes[id].name);
+          }
+        }
       };
       const auto check = [&](const NetworkState& state) {
         check_state(state, held);
@@ -5391,8 +5450,9 @@ class ScanScheduler::Impl {
       const auto sample = [&](size_t tick, const NetworkState&) {
         const char expected_bit = step.serial_expected[tick];
         if (!observe && (expected_bit == 'x' ||
-                         ((cascade || inserted_access) && !physical)))
+                         ((cascade || inserted_access) && !physical))) {
           return;
+        }
         const char observed = run->ReadTdo(name);
         if (observe) {
           returned += observed;
@@ -5434,9 +5494,10 @@ class ScanScheduler::Impl {
             (!writable.count(id) ||
              run->State().Value(id) != step.loads.at(name) ||
              (!instruction && (event == history.end() || !event->second ||
-                               *event->second != step.loads.at(name)))))
+                               *event->second != step.loads.at(name))))) {
           throw std::runtime_error("inserted TAP scan update differs for " +
                                    name);
+        }
         step.writes.emplace(name, step.loads.at(name));
         fill[id] = exact ? run->State().Value(id) : step.loads.at(name);
       }
@@ -7427,6 +7488,17 @@ class ScanScheduler::Impl {
     execution_ = std::move(trial.execution_);
     return steps;
   }
+  void KeepVisibleSelectors(const std::set<size_t>& active,
+                            std::map<size_t, std::string>* fixed) const {
+    for (const auto& [id, mask] : control_masks_) {
+      if (!active.count(id) || fixed->count(id)) continue;
+      const auto& fill = fill_.at(id);
+      if (fill.find('x') == std::string::npos && state_.Value(id) == fill) {
+        fixed->emplace(id, fill);
+      }
+    }
+  }
+
   std::optional<std::vector<ScanStep>> TryGreedy(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& goals,
@@ -7449,6 +7521,34 @@ class ScanScheduler::Impl {
         })) {
       // Already expanded patterns need no prerequisite configuration solve.
       if (prepare_only) return std::vector<ScanStep>{};
+      // With a single scan path and independent register holds, changing
+      // another selector can only increase the cost of this final update.
+      // A held output or a derived reset could couple multiple selectors.
+      if (!events && !tap_ && !client_controls_ &&
+          shared_input_paths_.empty() &&
+          std::all_of(preserved.begin(), preserved.end(),
+                      [&](const auto& hold) {
+                        return netlist_.nodes.at(hold.first).kind ==
+                               "ScanRegister";
+                      }) &&
+          std::all_of(reset_order_.begin(), reset_order_.end(), [&](size_t id) {
+            const auto& node = netlist_.nodes[id];
+            return node.kind == "ScanRegister" &&
+                   (!node.reset || (node.reset->node == kMissing &&
+                                    current.Read(*node.reset) == '0'));
+          })) {
+        std::map<size_t, std::string> fixed;
+        KeepVisibleSelectors(*visible, &fixed);
+        for (const auto& [id, goal] : goals) fixed.erase(id);
+        if (!fixed.empty()) {
+          try {
+            return Solve(operations, together, 1, fixed, false, preserved,
+                         explicit_writes, events);
+          } catch (const ScheduleLimit&) {
+            // Retry without assumptions about the controls.
+          }
+        }
+      }
       try {
         return Solve(operations, together, 1, {}, false, preserved,
                      explicit_writes, events);
@@ -7588,14 +7688,7 @@ class ScanScheduler::Impl {
       // The prerequisite solve already chose the controls that must move.
       // Keep the other visible selectors at their known fill during replay.
       if (!events && !tap_ && !prepare_only) {
-        for (const auto& [id, mask] : control_masks_) {
-          if (!active->count(id) || fixed.count(id)) continue;
-          const auto& fill = trial.fill_.at(id);
-          if (fill.find('x') == std::string::npos &&
-              trial.state_.Value(id) == fill) {
-            fixed.emplace(id, fill);
-          }
-        }
+        trial.KeepVisibleSelectors(*active, &fixed);
       }
       std::vector<Operation> next;
       size_t pending = 0;
@@ -7767,8 +7860,9 @@ class ScanScheduler::Impl {
                                                 {"UpdateEnPort", "update"}}) {
           // Tessent's inserted BYPASS has capture and shift storage only.
           if (role == "update" && inserted_bypass_registers_.count(id)) {
-            if (phase == role)
+            if (phase == role) {
               result[role].emplace(id, context_.bool_val(false));
+            }
             continue;
           }
           auto effective = SymbolicValue::Literal(context_, "0");
@@ -8450,8 +8544,9 @@ class ScanScheduler::Impl {
       size_t target, const std::map<size_t, std::string>& preserved,
       const std::map<size_t, std::string>& desired) const {
     if (netlist_.taps.size() != 1 || roots_.size() != 1 || opaque_model_ ||
-        graph_[roots_.front()].bit.node != tap_->pins.at("tap_scan_out"))
+        graph_[roots_.front()].bit.node != tap_->pins.at("tap_scan_out")) {
       return;
+    }
     const size_t ir = tap_->instruction_register;
     const auto held = preserved.find(ir);
     const auto owner = register_taps_.find(target);
@@ -8459,8 +8554,9 @@ class ScanScheduler::Impl {
         held->second.find_first_of("01") == std::string::npos ||
         Masked(state_.Value(ir), held->second) != held->second ||
         target == ir || tap_data_registers_.count(target) ||
-        owner == register_taps_.end() || owner->second != ir)
+        owner == register_taps_.end() || owner->second != ir) {
       return;
+    }
 
     // Compare only literal opcode bits selected directly by the held IR.
     // Leave every other select (including SIBs) unconstrained. An absent
@@ -8500,10 +8596,11 @@ class ScanScheduler::Impl {
       }
     }
     const auto root = roots_.front();
-    if (unrestricted[root] && !permitted[root])
+    if (unrestricted[root] && !permitted[root]) {
       throw std::runtime_error(
           "reserved " + netlist_.nodes[ir].name + " = " + held->second +
           " excludes every serial route to " + netlist_.nodes[target].name);
+    }
   }
 
   void UpdatePortFill(const NetworkState& replay,
@@ -8557,12 +8654,14 @@ class ScanScheduler::Impl {
     const size_t ir = tap.instruction_register;
     std::vector<std::string> candidates;
     const auto sample = tap.bsdl.opcodes.find("SAMPLE");
-    if (needed.empty() && sample != tap.bsdl.opcodes.end())
+    if (needed.empty() && sample != tap.bsdl.opcodes.end()) {
       candidates = sample->second;
+    }
     const auto bypass = tap.bsdl.opcodes.find("BYPASS");
-    if (needed.empty() && shared_pins && bypass != tap.bsdl.opcodes.end())
+    if (needed.empty() && shared_pins && bypass != tap.bsdl.opcodes.end()) {
       candidates.insert(candidates.begin(), bypass->second.begin(),
                         bypass->second.end());
+    }
     candidates.push_back(state_.Value(ir));
     for (const auto& [name, output] : tap.scan_returns) {
       const auto& codes = tap.bsdl.opcodes.at(name);
@@ -8570,36 +8669,44 @@ class ScanScheduler::Impl {
     }
     // Direct register PDL from Tessent can explicitly request the boundary
     // cell.
-    if (sample != tap.bsdl.opcodes.end())
+    if (sample != tap.bsdl.opcodes.end()) {
       candidates.insert(candidates.end(), sample->second.begin(),
                         sample->second.end());
-    if (!netlist_.serial_taps.empty() && bypass != tap.bsdl.opcodes.end())
+    }
+    if (!netlist_.serial_taps.empty() && bypass != tap.bsdl.opcodes.end()) {
       candidates.insert(candidates.end(), bypass->second.begin(),
                         bypass->second.end());
+    }
     std::set<std::string> tried;
     for (const auto& code : candidates) {
       if (code.find_first_not_of("01") != std::string::npos ||
-          !tried.insert(code).second)
+          !tried.insert(code).second) {
         continue;
-      if (tried.size() > 1048576 / netlist_.nodes.size())
+      }
+      if (tried.size() > 1048576 / netlist_.nodes.size()) {
         throw std::runtime_error("TAP instruction search exceeds work limit");
+      }
       const auto lock = preserved.find(ir);
-      if (lock != preserved.end() && Masked(code, lock->second) != lock->second)
+      if (lock != preserved.end() &&
+          Masked(code, lock->second) != lock->second) {
         continue;
+      }
       NetworkState preview(state_);
       preview.SetRegister(ir, preview.Value(ir, true), code);
       try {
         const auto route = DeviceScanPath(preview, tap, false);
         std::set<size_t> active;
         for (const auto& [id, inverted] : route.registers) {
-          if (tap_data_registers_.count(id) && !CascadeTransitRegister(id))
+          if (tap_data_registers_.count(id) && !CascadeTransitRegister(id)) {
             break;
+          }
           active.insert(id);
         }
         if (active.size() == route.registers.size() &&
             std::includes(active.begin(), active.end(), needed.begin(),
-                          needed.end()))
+                          needed.end())) {
           return code;
+        }
       } catch (const std::runtime_error&) {
         // Other declared instructions may select a complete path.
       }
@@ -8627,9 +8734,10 @@ class ScanScheduler::Impl {
       auto frame = trial.TryNativeTapScan(
           loads, reads, wanted, grouped, preserved, desired, strict, {}, sample,
           &lane, InsertedScan::kInstrument);
-      if (!frame)
+      if (!frame) {
         throw std::runtime_error(
             "inserted TAP requires an exact instrument scan");
+      }
       steps.push_back(std::move(frame->front()));
     };
     if (!physical && !required.count(ir)) {
@@ -8643,11 +8751,12 @@ class ScanScheduler::Impl {
     std::vector<BitReference> captured;
     std::string values;
     Observation sample;
-    if (observe)
+    if (observe) {
       sample = [&](const auto& bits, const auto& data) {
         captured = bits;
         values = data;
       };
+    }
     scan(goals, expected, required, together, physical, sample);
     state_.Restore(trial.state_);
     execution_ = std::move(trial.execution_);
@@ -8667,8 +8776,9 @@ class ScanScheduler::Impl {
           (tap.serial_predecessor ? hits.at(*tap.serial_predecessor) : 0);
       hits.emplace(name, covered);
       if (covered != owners.size() ||
-          netlist_.nodes[tap.pins.at("tap_scan_out")].scope)
+          netlist_.nodes[tap.pins.at("tap_scan_out")].scope) {
         continue;
+      }
       std::set<size_t> clocks, modes, members;
       for (const auto& member : TapPrefix(name)) {
         const auto& active = netlist_.taps.at(member);
@@ -8682,8 +8792,9 @@ class ScanScheduler::Impl {
                          return !members.count(peer.instruction_register) &&
                                 clocks.count(peer.pins.at("tap_scan_clock")) &&
                                 modes.count(peer.pins.at("tap_scan_mode"));
-                       }))
+                       })) {
         return &name;
+      }
     }
     return nullptr;
   }
@@ -8698,9 +8809,10 @@ class ScanScheduler::Impl {
     std::map<size_t, std::set<size_t>> by_owner;
     for (size_t id : required) {
       const auto owner = register_taps_.find(id);
-      if (owner == register_taps_.end())
+      if (owner == register_taps_.end()) {
         throw std::runtime_error("register has no cascaded TAP owner: " +
                                  netlist_.nodes[id].name);
+      }
       by_owner[owner->second].insert(id);
     }
     std::set<size_t> owners;
@@ -8715,26 +8827,31 @@ class ScanScheduler::Impl {
       // Cared reads can span several loads. An explicit write group must
       // still share one load, even when other branches also need a read.
       std::set<size_t> joint;
-      if (together)
-        for (const auto& [id, bits] : goals)
+      if (together) {
+        for (const auto& [id, bits] : goals) {
           joint.insert(register_taps_.at(id));
+        }
+      }
       if (!joint.empty() && !CascadeEndpoint(joint)) fail();
       Impl trial(*this);
       std::vector<ScanStep> steps;
       std::vector<std::pair<std::vector<BitReference>, std::string>> captured;
       Observation sample;
-      if (observe)
+      if (observe) {
         sample = [&](const auto& bits, const auto& values) {
           captured.emplace_back(bits, values);
         };
+      }
       const auto access = [&](const std::set<size_t>& subset, bool grouped,
                               std::optional<bool> instruction) {
         std::map<size_t, std::string> loads, reads;
         std::set<size_t> needed;
         for (size_t ir : subset) {
           for (size_t id : by_owner.at(ir)) {
-            if (instruction && *instruction != instruction_registers_.count(id))
+            if (instruction &&
+                *instruction != instruction_registers_.count(id)) {
               continue;
+            }
             needed.insert(id);
             if (goals.count(id)) loads.emplace(id, goals.at(id));
             if (expected.count(id)) reads.emplace(id, expected.at(id));
@@ -8751,15 +8868,18 @@ class ScanScheduler::Impl {
       for (bool instruction : {false, true}) {
         for (const auto& name : netlist_.serial_taps) {
           const auto ir = netlist_.taps.at(name).instruction_register;
-          if (owners.count(ir) && !joint.count(ir))
+          if (owners.count(ir) && !joint.count(ir)) {
             access({ir}, false, instruction);
+          }
         }
       }
       if (!joint.empty()) access(joint, true, std::nullopt);
-      for (const auto& [id, bits] : goals)
-        if (Masked(trial.state_.Value(id), bits) != bits)
+      for (const auto& [id, bits] : goals) {
+        if (Masked(trial.state_.Value(id), bits) != bits) {
           throw std::runtime_error("cascaded TAP update differs for " +
                                    netlist_.nodes[id].name);
+        }
+      }
       state_.Restore(trial.state_);
       execution_ = std::move(trial.execution_);
       fill_ = std::move(trial.fill_);
@@ -8780,13 +8900,15 @@ class ScanScheduler::Impl {
       auto result =
           trial.TryNativeTapScan(loads, reads, wanted, grouped, preserved,
                                  desired, strict, {}, observation, &endpoint);
-      if (!result)
+      if (!result) {
         throw std::runtime_error(
             "cascaded TAP access requires an exact serial route");
+      }
       for (const auto& [name, bits] : result->front().writes) {
         const size_t id = netlist_.node_ids.at(name);
-        if (trial.state_.Value(id) != bits)
+        if (trial.state_.Value(id) != bits) {
           throw std::runtime_error("cascaded TAP update differs for " + name);
+        }
       }
       steps.push_back(std::move(result->front()));
     };
@@ -8816,8 +8938,9 @@ class ScanScheduler::Impl {
         // downstream return, along with the instructions of all transit chips.
         const auto* prep = CascadeEndpoint(changed);
         if (!prep ||
-            std::find(members.begin(), members.end(), *prep) == members.end())
+            std::find(members.begin(), members.end(), *prep) == members.end()) {
           prep = &lane;
+        }
         const auto prefix = TapPrefix(*prep);
         for (size_t i = prefix.size(); i < members.size(); ++i) {
           const auto ir = netlist_.taps.at(members[i]).instruction_register;
@@ -8830,10 +8953,12 @@ class ScanScheduler::Impl {
     // Raw iScan handles arbitrary built-in DRs separately. Every register
     // emitted as an iWrite here must be addressable on the next PDL replay.
     for (const auto& [id, inverted] :
-         trial.CascadePath(lane, instruction).registers)
-      if (tap_data_registers_.count(id) && !CascadeTransitRegister(id))
+         trial.CascadePath(lane, instruction).registers) {
+      if (tap_data_registers_.count(id) && !CascadeTransitRegister(id)) {
         throw std::runtime_error(
             "cascaded register access selects synthetic TAP data storage");
+      }
+    }
     std::vector<BitReference> captured;
     std::string values;
     const Observation sample =
@@ -8846,8 +8971,9 @@ class ScanScheduler::Impl {
     if (read_scope) {
       auto& reads = steps.back().expected;
       reads.clear();
-      for (const auto& [id, comparison] : expected)
+      for (const auto& [id, comparison] : expected) {
         AppendReadScope(netlist_.nodes[id], comparison, *read_scope, &reads);
+      }
     }
     for (const auto& member : members) {
       if (member == lane) break;
@@ -8856,10 +8982,11 @@ class ScanScheduler::Impl {
            execution_->RegisterOwners().at(head.instruction_register)) {
         if (!goals.count(id) && !tap_data_registers_.count(id) &&
             id != head.instruction_register &&
-            state_.Value(id) != trial.state_.Value(id))
+            state_.Value(id) != trial.state_.Value(id)) {
           throw std::runtime_error(
               "cascaded TAP access changed upstream register " +
               netlist_.nodes[id].name);
+        }
       }
     }
     state_.Restore(trial.state_);
@@ -8868,6 +8995,786 @@ class ScanScheduler::Impl {
     if (!captured.empty()) observe(captured, values);
     return steps;
   }
+  struct ScanTargets {
+    std::map<size_t, std::string> goals, expected;
+    std::map<size_t, std::map<int64_t, char>> data_reads;
+    std::set<size_t> required, group_pins, port_goals;
+    std::map<std::pair<size_t, bool>, AccessGroup> groups;
+    std::set<size_t> explicit_goals;
+    std::vector<size_t> data_write_goals;
+    std::map<size_t, std::set<size_t>> pending_reads, port_drivers;
+    const DataReadRoutes* routes = nullptr;
+  };
+
+  ScanTargets ResolveScanTargets(const std::vector<Operation>& operations,
+                                 bool physical,
+                                 std::optional<size_t> permitted_tap_data,
+                                 bool mixed) {
+    ScanTargets targets;
+    const auto& data_plan = state_.DataRegisters();
+    std::unique_ptr<AddressResolver> controls;
+    for (const auto& operation : operations) {
+      const bool read = operation.command == "iRead";
+      if ((!read && operation.command != "iWrite") ||
+          operation.arguments.empty() || operation.arguments.size() > 2 ||
+          (!read && operation.arguments.size() != 2)) {
+        throw std::runtime_error(
+            "serial apply requires literal iWrite/iRead target/value "
+            "operations");
+      }
+      const auto target = ResolvePdlTarget(netlist_, operation.arguments[0]);
+      for (size_t alias : target.access_together) {
+        auto& group = targets.groups[{alias, read}];
+        group.read = read;
+        if (group.members.empty()) {
+          std::set<size_t> pending{alias}, expanded;
+          while (!pending.empty()) {
+            const size_t current = *pending.begin();
+            pending.erase(pending.begin());
+            if (!expanded.insert(current).second) continue;
+            const auto full =
+                ResolvePdlTarget(netlist_, netlist_.nodes[current].name);
+            pending.insert(full.access_together.begin(),
+                           full.access_together.end());
+            for (auto bit : full.bits) {
+              if (!read) bit = WriteReference(bit, &controls);
+              if (bit.node == kMissing ||
+                  (netlist_.nodes.at(bit.node).kind != "ScanRegister" &&
+                   !data_plan.writes.count(bit.node) &&
+                   !(read ? netlist_.nodes.at(bit.node).kind == "DataOutPort"
+                          : DataPort(netlist_.nodes.at(bit.node))))) {
+                throw std::runtime_error(
+                    "AccessTogether " + netlist_.nodes[alias].name +
+                    " requires accessible registers or primary ports");
+              }
+              group.members.insert(bit.node);
+              if (read && (data_plan.writes.count(bit.node) ||
+                           netlist_.nodes[bit.node].kind == "DataOutPort")) {
+                targets.data_reads[bit.node].emplace(bit.index, 'x');
+              } else if (PrimaryInput(netlist_.nodes[bit.node])) {
+                targets.group_pins.insert(bit.node);
+              } else if (DataPort(netlist_.nodes[bit.node])) {
+                targets.port_goals.insert(bit.node);
+              } else if (data_plan.writes.count(bit.node)) {
+                // DataRegister update qualification is modeled in each frame.
+              } else {
+                targets.required.insert(bit.node);
+              }
+            }
+          }
+        }
+        for (const auto& bit : target.bits) {
+          if (group.members.count(bit.node)) group.requested.insert(bit.node);
+        }
+      }
+      const auto bits = operation.arguments.size() == 1
+                            ? std::string(target.bits.size(), 'x')
+                            : PdlDataValue(context_, netlist_, target,
+                                           operation.arguments[1]);
+      if (physical && !read && bits.find('x') != std::string::npos) {
+        throw std::runtime_error("physical PDL requires binary scan loads");
+      }
+      for (size_t i = 0; i < bits.size(); ++i) {
+        auto ref = target.bits[i];
+        if (!read) ref = WriteReference(ref, &controls);
+        if (read && ref.node != kMissing &&
+            (netlist_.nodes[ref.node].kind == "DataRegister" ||
+             netlist_.nodes[ref.node].kind == "DataOutPort")) {
+          const char value = ref.inverted && bits[i] != 'x'
+                                 ? (bits[i] == '1' ? '0' : '1')
+                                 : bits[i];
+          targets.data_reads[ref.node][ref.index] = value;
+          continue;
+        }
+        if (ref.node == kMissing ||
+            (netlist_.nodes.at(ref.node).kind != "ScanRegister" &&
+             (read || (!data_plan.writes.count(ref.node) &&
+                       !DataPort(netlist_.nodes[ref.node]))))) {
+          throw std::runtime_error(
+              "write target requires a register or data port; reads require "
+              "observable storage or outputs");
+        }
+        if (tap_data_registers_.count(ref.node) &&
+            !CascadeTransitRegister(ref.node) &&
+            permitted_tap_data != std::optional<size_t>{ref.node}) {
+          throw std::runtime_error(
+              "synthetic TAP data registers are not PDL targets");
+        }
+        if (netlist_.nodes[ref.node].kind == "ScanRegister") {
+          targets.required.insert(ref.node);
+        } else if (!read && DataPort(netlist_.nodes[ref.node]) &&
+                   !PrimaryInput(netlist_.nodes[ref.node])) {
+          targets.port_goals.insert(ref.node);
+        }
+        auto& values = read ? targets.expected : targets.goals;
+        auto entry = values.find(ref.node);
+        if (entry == values.end()) {
+          entry = values
+                      .emplace(ref.node,
+                               read ? std::string(
+                                          netlist_.nodes[ref.node].Width(), 'x')
+                                    : WriteFill(ref.node))
+                      .first;
+        }
+        if (read || bits[i] != 'x') {
+          entry->second.at(Offset(netlist_.nodes[ref.node], ref.index)) =
+              ref.inverted && bits[i] != 'x' ? (bits[i] == '1' ? '0' : '1')
+                                             : bits[i];
+        }
+      }
+    }
+    if (!targets.data_reads.empty()) {
+      auto& cache = mixed ? mixed_read_routes_ : scan_read_routes_;
+      if (!cache) {
+        cache = std::make_unique<DataReadRoutes>(
+            netlist_, mixed ? DataReadMode::kBoth : DataReadMode::kScan);
+      }
+      targets.routes = cache.get();
+      OneHotReadResolver resolver(netlist_);
+      for (const auto& [id, bits] : targets.data_reads) {
+        for (const auto& [index, expected] : bits) {
+          const auto found = targets.routes->routes.find({id, index});
+          if (found == targets.routes->routes.end()) {
+            throw std::runtime_error("unobservable data read target " +
+                                     netlist_.nodes[id].name);
+          }
+          for (const auto& route : found->second) {
+            const auto stored = targets.routes->storage.find(
+                {route.output.node, route.output.index});
+            if (stored != targets.routes->storage.end()) {
+              for (size_t reg : stored->second) {
+                targets.pending_reads[reg].insert(id);
+              }
+            }
+            for (const auto& guard : route.guards) {
+              const auto& node = netlist_.nodes[guard.node];
+              if (node.kind != "OneHotDataGroup" || guard.choice == kMissing) {
+                continue;
+              }
+              for (const auto& access :
+                   resolver.Resolve(node.one_hot_sources.at(guard.choice))) {
+                AddControl(access.enable);
+                if (access.signals) {
+                  for (const auto& bit : *access.signals) AddControl(bit);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    targets.port_drivers = PortDrivers(targets.port_goals);
+    return targets;
+  }
+
+  void AddScanGoals(ScanTargets& targets, bool together,
+                    const std::map<size_t, std::string>& end_goals) {
+    const auto& data_plan = state_.DataRegisters();
+    for (const auto& [id, tap] : instruction_registers_) {
+      if (!targets.required.count(id)) continue;
+      const auto& instruction =
+          targets.goals.count(id) ? targets.goals.at(id) : fill_.at(id);
+      if (instruction.find('x') != std::string::npos) {
+        throw std::runtime_error(
+            "ambiguous instruction after reset; explicitly write its unknown "
+            "bits before reading or partially updating the IR");
+      }
+    }
+    if (together && !targets.goals.empty()) {
+      if (netlist_.taps.size() > 1 && netlist_.serial_taps.empty()) {
+        std::optional<size_t> first;
+        for (const auto& [id, bits] : targets.goals) {
+          const auto owner = register_taps_.find(id);
+          if (owner == register_taps_.end() ||
+              !instruction_registers_.at(owner->second)
+                   ->exported_boundary_scan) {
+            continue;
+          }
+          if (first && *first != owner->second) {
+            throw std::runtime_error(
+                "writes on separate Tessent TAP interfaces cannot share one "
+                "scan load");
+          }
+          first = owner->second;
+        }
+      }
+
+      auto& group = targets.groups[{kMissing, false}];
+      for (const auto& [id, goal] : targets.goals) group.members.insert(id);
+    }
+    for (const auto& [id, goal] : targets.goals) {
+      targets.explicit_goals.insert(id);
+    }
+    for (const auto& [id, bits] : end_goals) {
+      if (netlist_.nodes[id].kind != "ScanRegister" &&
+          !data_plan.writes.count(id) && !PrimaryInput(netlist_.nodes[id])) {
+        throw std::runtime_error(
+            "mixed primary/scan iApplyEndState scheduling is not implemented");
+      }
+      if (NeedsEndState({{id, bits}})) {
+        targets.goals.emplace(id, fill_.at(id));
+        if (netlist_.nodes[id].kind == "ScanRegister") {
+          targets.required.insert(id);
+        }
+      }
+    }
+
+    for (const auto& group : data_plan.groups) {
+      for (size_t id : group.nodes) {
+        if (targets.explicit_goals.count(id)) {
+          targets.data_write_goals.push_back(id);
+        }
+      }
+    }
+  }
+
+  void SharedInputControls(const ScanTargets& targets,
+                           const std::map<size_t, std::string>& end_goals,
+                           std::set<size_t>& shared_registers,
+                           std::map<size_t, std::string>& requested_controls) {
+    const auto& data_plan = state_.DataRegisters();
+    if (!shared_input_paths_.empty()) {
+      for (const auto& paths : shared_input_paths_) {
+        for (const auto& path : paths) {
+          for (const auto& [id, suffix] : path.registers) {
+            shared_registers.insert(id);
+          }
+        }
+      }
+      // Unrelated consumers cannot make an omitted shared load writable.
+      std::vector<BitReference> roots;
+      const auto append = [&](const auto& refs) {
+        roots.insert(roots.end(), refs.begin(), refs.end());
+      };
+      std::set<size_t> nodes;
+      for (const auto& vertex : graph_) {
+        if (vertex.bit.node != kMissing) nodes.insert(vertex.bit.node);
+      }
+      if (targets.routes) {
+        for (const auto& [id, bits] : targets.data_reads) {
+          for (const auto& [index, value] : bits) {
+            for (const auto& route : targets.routes->routes.at({id, index})) {
+              for (const auto& guard : route.guards) nodes.insert(guard.node);
+            }
+          }
+        }
+      }
+      for (size_t id : nodes) {
+        const auto& node = netlist_.nodes[id];
+        for (const auto* property : {"SelectedBy", "Enable"}) {
+          const auto found = node.inputs.find(property);
+          if (found != node.inputs.end()) append(found->second);
+        }
+        for (const auto& source : node.one_hot_sources) {
+          for (const auto& access : one_hot_.Resolve(source)) {
+            roots.push_back(access.enable);
+            if (access.signals) append(*access.signals);
+          }
+        }
+      }
+      for (size_t id : targets.required) {
+        if (netlist_.nodes[id].reset) {
+          roots.push_back(*netlist_.nodes[id].reset);
+        }
+      }
+      for (const auto& [id, bits] : targets.goals) {
+        if (netlist_.nodes[id].reset) {
+          roots.push_back(*netlist_.nodes[id].reset);
+        }
+      }
+      for (size_t id : targets.data_write_goals) {
+        append(netlist_.nodes[id].inputs.at("WriteDataSource"));
+        const auto& access = data_plan.writes.at(id);
+        roots.push_back(access.enable);
+        if (access.signals) append(*access.signals);
+      }
+      for (size_t id : targets.port_goals) {
+        const auto& node = netlist_.nodes[id];
+        for (size_t offset = 0; offset < node.Width(); ++offset) {
+          roots.push_back(
+              {id, node.left + (node.left <= node.right
+                                    ? static_cast<int64_t>(offset)
+                                    : -static_cast<int64_t>(offset))});
+        }
+      }
+      for (const auto& [id, bits] : end_goals) {
+        const auto& node = netlist_.nodes[id];
+        for (size_t offset = 0; offset < bits.size(); ++offset) {
+          if (bits[offset] == 'x') continue;
+          roots.push_back(
+              {id, node.left + (node.left <= node.right
+                                    ? static_cast<int64_t>(offset)
+                                    : -static_cast<int64_t>(offset))});
+        }
+      }
+      std::set<Key> seen;
+      CollectControls(std::move(roots), requested_controls, nullptr, seen);
+    }
+  }
+
+  std::vector<Operation> PrepareInstructions(
+      const std::set<size_t>& required,
+      const std::vector<Operation>& operations) {
+    std::vector<Operation> preparation;
+    size_t work = 0;
+    for (const auto& [name, tap] : netlist_.taps) {
+      std::set<size_t> needed;
+      for (size_t id : required) {
+        const auto owner = register_taps_.find(id);
+        if (id != tap.instruction_register && owner != register_taps_.end() &&
+            owner->second == tap.instruction_register) {
+          needed.insert(id);
+        }
+      }
+      const auto ready = [&](const NetworkState& snapshot) {
+        std::set<size_t> active;
+        for (size_t root : roots_) {
+          try {
+            for (const auto& [id, inverted] :
+                 TraceSerialPath(snapshot, root, false).registers) {
+              active.insert(id);
+            }
+          } catch (const std::runtime_error&) {
+            // Other lanes can still need joint preparation.
+          }
+        }
+        return std::all_of(needed.begin(), needed.end(),
+                           [&](size_t id) { return active.count(id); });
+      };
+      const auto active = execution_->ActiveDataRegisters(name);
+      if (std::all_of(needed.begin(), needed.end(), [&](size_t id) {
+            const auto found = active.find(id);
+            return found != active.end() && found->second == '1';
+          })) {
+        continue;
+      }
+      bool found = false;
+      for (const auto& [instruction, output] : tap.scan_returns) {
+        for (const auto& code : tap.bsdl.opcodes.at(instruction)) {
+          work += netlist_.nodes.size();
+          if (work > 1048576) break;
+          if (code.find_first_not_of("01") != std::string::npos) continue;
+          NetworkState preview(state_);
+          for (const auto& [ir, owner] : instruction_registers_) {
+            preview.SetTapOutput(owner->ir_select, '0');
+          }
+          preview.SetRegister(tap.instruction_register,
+                              preview.Value(tap.instruction_register, true),
+                              code);
+          if (!ready(preview)) continue;
+          preparation.push_back(
+              {"iWrite",
+               {netlist_.nodes[tap.instruction_register].name, "0b" + code},
+               operations.front().origin,
+               {}});
+          found = true;
+          break;
+        }
+        if (found || work > 1048576) break;
+      }
+      if (!found) {
+        preparation.clear();
+        break;
+      }
+    }
+
+    return preparation;
+  }
+
+  void ConstrainDataUpdates(
+      z3::optimize& solver, const ScanTargets& targets, Frame& frame,
+      const Values& state, Values& next, Values& fills, const z3::expr& event,
+      const z3::expr& data_event,
+      const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired_preserved,
+      std::map<size_t, z3::expr>& reserved_changed,
+      const std::map<size_t, z3::expr>& data_read_done,
+      std::map<size_t, z3::expr>& touched, size_t& feedback_remaining) {
+    const auto& data_plan = state_.DataRegisters();
+    // Data storage settles after Update, in dependency order. Capture
+    // uses the pre-update state and cannot be satisfied by these writes.
+    SymbolicNetwork data(netlist_, context_, next, global_resets_);
+    for (const auto& data_group : data_plan.groups) {
+      if (data_group.feedback) {
+        const auto id = data_group.nodes.front();
+        const auto scans = data_plan.scan_inputs.find(id);
+        const bool explicit_scan =
+            scans != data_plan.scan_inputs.end() &&
+            std::any_of(scans->second.begin(), scans->second.end(),
+                        [&](size_t scan) {
+                          return targets.explicit_goals.count(scan);
+                        });
+        const auto pins = data_plan.primary_inputs.find(id);
+        const bool explicit_pin =
+            pins != data_plan.primary_inputs.end() &&
+            std::any_of(
+                pins->second.begin(), pins->second.end(),
+                [&](size_t pin) { return targets.explicit_goals.count(pin); });
+        const auto write_check = [&](const FeedbackWrite& write) {
+          const auto& node = netlist_.nodes[write.id];
+          if (!targets.goals.count(write.id) && !explicit_scan &&
+              !explicit_pin) {
+            const auto care = SymbolicValue::Literal(
+                context_, data_control_masks_.count(write.id)
+                              ? data_control_masks_.at(write.id)
+                              : std::string(node.Width(), '0'));
+            solver.add(z3::implies(
+                write.enabled,
+                (write.load.bits & write.load.known & ~care.bits) ==
+                    (write.old_fill.bits & write.load.known & ~care.bits)));
+          }
+          const auto waiting = targets.pending_reads.find(write.id);
+          if (waiting != targets.pending_reads.end()) {
+            for (size_t read : waiting->second) {
+              solver.add(z3::implies(
+                  !data_read_done.at(read),
+                  write.value.bits == state.at(write.id).bits &&
+                      write.value.known == state.at(write.id).known));
+            }
+          }
+          const auto active =
+              frame.active.emplace(write.id, context_.bool_val(false)).first;
+          active->second = active->second || write.enabled;
+          const auto known = frame.known_data_writes
+                                 .emplace(write.id, context_.bool_val(false))
+                                 .first;
+          known->second =
+              known->second ||
+              (write.enabled &&
+               write.load.known == ~context_.bv_val(0, node.Width()));
+          if (touched.count(write.id)) {
+            touched.at(write.id) = touched.at(write.id) || write.enabled;
+          }
+        };
+        const auto state_check = [&](SymbolicNetwork& current) {
+          ConstrainPreserved(solver, current, preserved, desired_preserved,
+                             reserved_changed);
+          for (size_t target : data_group.reset_targets) {
+            const auto waiting = targets.pending_reads.find(target);
+            if (waiting == targets.pending_reads.end()) continue;
+            const auto value = current.Value(target);
+            for (size_t read : waiting->second) {
+              solver.add(
+                  z3::implies(!data_read_done.at(read),
+                              value.bits == state.at(target).bits &&
+                                  value.known == state.at(target).known));
+            }
+          }
+        };
+        const auto settled = SettleDataFeedback(
+            data_group, &data, data_event, event, fills, &solver,
+            &feedback_remaining, write_check, state_check);
+        for (const auto& [member, value] : settled.state) {
+          next.insert_or_assign(member, value);
+          fills.at(member) = settled.fill.at(member);
+        }
+        continue;
+      }
+      const size_t id = data_group.nodes.front();
+      const auto& node = netlist_.nodes[id];
+      const auto active =
+          Choose(data_event, data.Active(data_plan.writes.at(id)),
+                 SymbolicValue::Literal(context_, "0"));
+      const auto load = data.Bits(node.inputs.at("WriteDataSource"));
+      auto enabled = Known(active, true);
+      auto definite = enabled || Known(active, false);
+      auto updated = ResetValue(active, load, next.at(id));
+      auto fill = Choose(enabled, load, fills.at(id));
+      if (node.reset) {
+        const auto reset = data.Read(*node.reset);
+        updated =
+            ResetValue(reset,
+                       SymbolicValue::Literal(
+                           context_, node.constants.at("ResetValue").data),
+                       updated);
+        enabled = enabled && Known(reset, false);
+        definite = definite || Known(reset, true);
+        fill = Choose(Known(reset, true),
+                      SymbolicValue::Literal(context_, initial_fill_.at(id)),
+                      Choose(enabled, load, fills.at(id)));
+      }
+      updated = Choose(event, updated, next.at(id));
+      fill = Choose(event, fill, fills.at(id));
+      solver.add(definite);
+      solver.add(z3::implies(enabled,
+                             load.known == ~context_.bv_val(0, node.Width())));
+      const auto source_scans = data_plan.scan_inputs.find(id);
+      const bool explicit_scan =
+          source_scans != data_plan.scan_inputs.end() &&
+          std::any_of(
+              source_scans->second.begin(), source_scans->second.end(),
+              [&](size_t scan) { return targets.explicit_goals.count(scan); });
+      const auto primary_inputs = data_plan.primary_inputs.find(id);
+      const bool explicit_pin =
+          primary_inputs != data_plan.primary_inputs.end() &&
+          std::any_of(
+              primary_inputs->second.begin(), primary_inputs->second.end(),
+              [&](size_t pin) { return targets.explicit_goals.count(pin); });
+      if (!targets.goals.count(id) && !explicit_scan && !explicit_pin) {
+        const auto care = SymbolicValue::Literal(
+            context_, data_control_masks_.count(id)
+                          ? data_control_masks_.at(id)
+                          : std::string(node.Width(), '0'));
+        solver.add(z3::implies(enabled, (load.bits & ~care.bits) ==
+                                            (fills.at(id).bits & ~care.bits)));
+      }
+
+      const auto waiting = targets.pending_reads.find(id);
+      if (waiting != targets.pending_reads.end()) {
+        for (size_t read : waiting->second) {
+          solver.add(z3::implies(!data_read_done.at(read),
+                                 updated.bits == state.at(id).bits &&
+                                     updated.known == state.at(id).known));
+        }
+      }
+      next.insert_or_assign(id, updated);
+      data.Assign({{id, updated}});
+      fills.at(id) = fill;
+      frame.active.insert_or_assign(id, enabled);
+      if (touched.count(id)) touched.at(id) = touched.at(id) || enabled;
+    }
+  }
+
+  std::vector<ScanStep> ReplaySolution(
+      const std::vector<Frame>& frames, const z3::model& model,
+      const ScanTargets& targets, bool events,
+      const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired_preserved,
+      const PioObservation& observe, std::optional<size_t> permitted_tap_data,
+      bool scoped_reads, const std::set<Key>& read_scope,
+      bool independent_instructions, const std::set<size_t>& client_group,
+      const std::string& access_context) {
+    const auto& data_plan = state_.DataRegisters();
+    const auto& expected = targets.expected;
+    // Replay into a copy: a failed model must not partially change state.
+    NetworkState replay(state_);
+    auto tap_replay =
+        execution_ ? std::make_unique<TapExecution>(*execution_) : nullptr;
+    auto fill = fill_;
+    std::vector<ScanStep> steps;
+    auto replayed_preserved = preserved;
+    std::vector<bool> simultaneous_replayed(targets.groups.size());
+    bool comparison_needs_restore = false;
+    std::map<std::string, std::string> intervening_drives;
+    for (size_t index = 0; index < frames.size(); ++index) {
+      const auto& frame = frames[index];
+      replay.TakeControlEvents();
+      replay.TakeResetEvents();
+      if (tap_replay) {
+        tap_replay->TakeControlEvents();
+        tap_replay->TakeResetEvents();
+      }
+      std::set<size_t> reset;
+      for (size_t id : registers_) {
+        if (netlist_.nodes[id].reset &&
+            replay.Read(*netlist_.nodes[id].reset) == '1') {
+          reset.insert(id);
+        }
+      }
+      const bool parallel =
+          frame.parallel && model.eval(*frame.parallel, true).is_true();
+      const bool event =
+          !parallel ||
+          std::any_of(frame.drives.begin(), frame.drives.end(),
+                      [&](const auto& drive) {
+                        return model.eval(drive.second, true).is_true();
+                      });
+      auto step = parallel
+                      ? ReplayParallel(frame, model, &replay, tap_replay.get(),
+                                       replayed_preserved, desired_preserved)
+                      : Replay(frame, model, expected, targets.required, events,
+                               &replay, tap_replay.get(), replayed_preserved,
+                               desired_preserved, observe);
+      for (size_t id : replay.TakeResetEvents()) reset.insert(id);
+      const auto control_events = replay.TakeControlEvents();
+      for (const auto& [id, drive] : frame.drives) {
+        if (model.eval(drive, true).is_true()) fill[id] = replay.Value(id);
+        if (replay.Value(id) != Decode(model, frame.state.at(id))) {
+          throw std::runtime_error(
+              "symbolic/concrete mixed-input replay mismatch");
+        }
+      }
+      if (observe && parallel) {
+        for (const auto& comparison : frame.comparisons) {
+          if (model.eval(comparison.selected, true).is_true()) {
+            step.primary_reads.push_back(
+                {{comparison.target.first, comparison.target.second},
+                 comparison.route});
+          }
+        }
+        std::vector<BitReference> bits;
+        for (const auto& [id, requested] : targets.data_reads) {
+          if (!model.eval(frame.read.at(id), true).is_true()) continue;
+          for (const auto& [index, expected] : requested) {
+            bits.push_back({id, index});
+          }
+        }
+        if (!bits.empty()) observe(bits, replay.ReadBits(bits));
+      }
+      step.together =
+          step.together ||
+          std::count_if(frame.clients.begin(), frame.clients.end(),
+                        [&](const auto& selected) {
+                          return model.eval(selected, true).is_true();
+                        }) > 1;
+      if (scoped_reads) {
+        // Physical capture routes are not logical observation requests.
+        std::map<std::string, std::string> logical_reads;
+        for (const auto& [name, bits] : step.expected) {
+          const auto id = netlist_.node_ids.at(name);
+          const auto requested = expected.find(id);
+          if (requested != expected.end() &&
+              model.eval(frame.read.at(id), true).is_true()) {
+            AppendReadScope(netlist_.nodes[id], requested->second, read_scope,
+                            &logical_reads);
+          } else if ((read_scope.empty() ||
+                      (!independent_instructions && client_group.empty())) &&
+                     instruction_registers_.count(id) &&
+                     requested == expected.end()) {
+            // Write-only scans retain every implicit IR check. Mixed reads
+            // keep their existing logical scope.
+            logical_reads.emplace(name, bits);
+          }
+        }
+        step.expected = std::move(logical_reads);
+        for (const auto& [id, requested] : targets.data_reads) {
+          if (!model.eval(frame.read.at(id), true).is_true()) continue;
+          const auto& node = netlist_.nodes[id];
+          std::string comparison(node.Width(), 'x');
+          for (const auto& [index, bit] : requested) {
+            comparison.at(Offset(node, index)) = bit;
+          }
+          AppendReadScope(node, comparison, read_scope, &step.expected);
+        }
+      }
+      size_t group_index = 0;
+      for (const auto& [key, group] : targets.groups) {
+        bool complete = true;
+        for (size_t id : group.members) {
+          const auto& name = netlist_.nodes[id].name;
+          if (group.read) {
+            if (targets.data_reads.count(id)) {
+              complete =
+                  complete && model.eval(frame.read.at(id), true).is_true();
+            } else {
+              complete = complete && step.loads.count(name) &&
+                         (!group.requested.count(id) ||
+                          model.eval(frame.read.at(id), true).is_true());
+            }
+          } else {
+            if (data_plan.writes.count(id) || targets.port_drivers.count(id)) {
+              complete = complete &&
+                         model.eval(frame.active.at(id), true).is_true() &&
+                         (!targets.goals.count(id) ||
+                          replay.Value(id) == targets.goals.at(id));
+            } else {
+              const auto found = step.writes.find(name);
+              complete = complete && found != step.writes.end() &&
+                         (!targets.goals.count(id) ||
+                          found->second == targets.goals.at(id));
+            }
+          }
+        }
+        if (complete && !simultaneous_replayed[group_index]) {
+          // Preserve the verified update grouping after alias names are
+          // inlined.
+          step.together = step.together || !group.read;
+          if (group.read && scoped_reads) {
+            const auto& alias = netlist_.nodes[key.first];
+            const auto target = ResolvePdlTarget(netlist_, alias.name);
+            std::string comparison;
+            for (const auto& bit : target.bits) {
+              const auto& node = netlist_.nodes[bit.node];
+              const auto found = expected.find(bit.node);
+              char value = found == expected.end()
+                               ? 'x'
+                               : found->second.at(Offset(node, bit.index));
+              const auto data = targets.data_reads.find(bit.node);
+              if (data != targets.data_reads.end() &&
+                  data->second.count(bit.index)) {
+                value = data->second.at(bit.index);
+              }
+              if (bit.inverted && value != 'x') {
+                value = value == '0' ? '1' : '0';
+              }
+              comparison += value;
+            }
+            // Retain capture grouping without exposing unrequested history.
+            AppendReadScope(alias, comparison, read_scope, &step.expected);
+          }
+          simultaneous_replayed[group_index] = true;
+        }
+        ++group_index;
+      }
+      for (const auto& [name, bits] : step.loads) {
+        const size_t id = netlist_.node_ids.at(name);
+        if (!inserted_bypass_registers_.count(id)) fill[id] = bits;
+      }
+      UpdateStorageFill(frame, model, replay, reset, control_events, step,
+                        event, fill);
+      if (!step.writes.empty()) {
+        // Retain data-goal intent unless emitted controller writes carry it.
+        for (size_t id : targets.data_write_goals) {
+          if (model.eval(frame.active.at(id), true).is_true() &&
+              replay.Value(id) == targets.goals.at(id)) {
+            AppendDataGoalIntent(id, targets.goals.at(id), &step);
+          }
+        }
+      }
+      // Joining a -together group must not add any writes to it.
+      const bool can_join = comparison_needs_restore &&
+                            (!step.together || steps.back().writes.empty());
+      const bool pin_drive = can_join && parallel && step.expected.empty() &&
+                             !step.writes.empty() && index + 2 == frames.size();
+      if (pin_drive) intervening_drives = step.writes;
+      const bool scan_override =
+          AppendDataEndOverrides(replay, parallel, &step);
+      FilterTapData(&step, parallel, permitted_tap_data);
+      // An intervening iApply would restore the default before the
+      // serialized update, duplicating it on replay.
+      if (pin_drive) {
+        const bool restored = step.writes == intervening_drives;
+        if (restored || step.together) {
+          // If the drive restored the default, keep the scan separate.
+          steps.back().defer_apply = restored;
+          intervening_drives.clear();
+        } else {
+          // Only independent pins may move into the final scan group.
+          for (const auto& [id, pins] : data_plan.primary_inputs) {
+            for (size_t pin : pins) {
+              if (intervening_drives.count(netlist_.nodes[pin].name)) {
+                intervening_drives.clear();
+              }
+            }
+          }
+        }
+      } else if (index + 1 == frames.size() && !step.writes.empty()) {
+        if (can_join) {
+          steps.back().defer_apply = true;
+        } else if (!intervening_drives.empty() && !parallel && !step.together) {
+          steps.back().writes = std::exchange(intervening_drives, {});
+          steps.back().defer_apply = true;
+          steps[steps.size() - 2].defer_apply = true;
+        }
+      }
+      comparison_needs_restore = scan_override && !step.expected.empty();
+      if (!step.writes.empty() || !step.expected.empty()) {
+        steps.push_back(std::move(step));
+      }
+    }
+    if (std::find(simultaneous_replayed.begin(), simultaneous_replayed.end(),
+                  false) != simultaneous_replayed.end()) {
+      throw std::runtime_error(
+          "concrete replay has no simultaneous access cycle" + access_context);
+    }
+    UpdatePortFill(replay, targets.goals, targets.port_goals, &fill);
+    state_.Restore(replay);
+    execution_ = std::move(tap_replay);
+    fill_ = std::move(fill);
+    return steps;
+  }
+
   std::vector<ScanStep> Solve(
       const std::vector<Operation>& operations, bool together,
       size_t max_steps = kMaxSteps,
@@ -8959,164 +9866,20 @@ class ScanScheduler::Impl {
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       if (netlist_.nodes[id].kind == "DataRegister") storage.push_back(id);
     }
-    std::map<size_t, std::string> goals, expected;
-    std::map<size_t, std::map<int64_t, char>> data_reads;
-    std::set<size_t> required, group_pins, port_goals;
-    std::unique_ptr<AddressResolver> controls;
-    std::map<std::pair<size_t, bool>, AccessGroup> groups;
-    for (const auto& operation : operations) {
-      const bool read = operation.command == "iRead";
-      if ((!read && operation.command != "iWrite") ||
-          operation.arguments.empty() || operation.arguments.size() > 2 ||
-          (!read && operation.arguments.size() != 2)) {
-        throw std::runtime_error(
-            "serial apply requires literal iWrite/iRead target/value "
-            "operations");
-      }
-      const auto target = ResolvePdlTarget(netlist_, operation.arguments[0]);
-      for (size_t alias : target.access_together) {
-        auto& group = groups[{alias, read}];
-        group.read = read;
-        if (group.members.empty()) {
-          std::set<size_t> pending{alias}, expanded;
-          while (!pending.empty()) {
-            const size_t current = *pending.begin();
-            pending.erase(pending.begin());
-            if (!expanded.insert(current).second) continue;
-            const auto full =
-                ResolvePdlTarget(netlist_, netlist_.nodes[current].name);
-            pending.insert(full.access_together.begin(),
-                           full.access_together.end());
-            for (auto bit : full.bits) {
-              if (!read) bit = WriteReference(bit, &controls);
-              if (bit.node == kMissing ||
-                  (netlist_.nodes.at(bit.node).kind != "ScanRegister" &&
-                   !data_plan.writes.count(bit.node) &&
-                   !(read ? netlist_.nodes.at(bit.node).kind == "DataOutPort"
-                          : DataPort(netlist_.nodes.at(bit.node))))) {
-                throw std::runtime_error(
-                    "AccessTogether " + netlist_.nodes[alias].name +
-                    " requires accessible registers or primary ports");
-              }
-              group.members.insert(bit.node);
-              if (read && (data_plan.writes.count(bit.node) ||
-                           netlist_.nodes[bit.node].kind == "DataOutPort")) {
-                data_reads[bit.node].emplace(bit.index, 'x');
-              } else if (PrimaryInput(netlist_.nodes[bit.node])) {
-                group_pins.insert(bit.node);
-              } else if (DataPort(netlist_.nodes[bit.node])) {
-                port_goals.insert(bit.node);
-              } else if (data_plan.writes.count(bit.node)) {
-                // DataRegister update qualification is modeled in each frame.
-              } else {
-                required.insert(bit.node);
-              }
-            }
-          }
-        }
-        for (const auto& bit : target.bits) {
-          if (group.members.count(bit.node)) group.requested.insert(bit.node);
-        }
-      }
-      const auto bits = operation.arguments.size() == 1
-                            ? std::string(target.bits.size(), 'x')
-                            : PdlDataValue(context_, netlist_, target,
-                                           operation.arguments[1]);
-      if (physical && !read && bits.find('x') != std::string::npos) {
-        throw std::runtime_error("physical PDL requires binary scan loads");
-      }
-      for (size_t i = 0; i < bits.size(); ++i) {
-        auto ref = target.bits[i];
-        if (!read) ref = WriteReference(ref, &controls);
-        if (read && ref.node != kMissing &&
-            (netlist_.nodes[ref.node].kind == "DataRegister" ||
-             netlist_.nodes[ref.node].kind == "DataOutPort")) {
-          const char value = ref.inverted && bits[i] != 'x'
-                                 ? (bits[i] == '1' ? '0' : '1')
-                                 : bits[i];
-          data_reads[ref.node][ref.index] = value;
-          continue;
-        }
-        if (ref.node == kMissing ||
-            (netlist_.nodes.at(ref.node).kind != "ScanRegister" &&
-             (read || (!data_plan.writes.count(ref.node) &&
-                       !DataPort(netlist_.nodes[ref.node]))))) {
-          throw std::runtime_error(
-              "write target requires a register or data port; reads require "
-              "observable storage or outputs");
-        }
-        if (tap_data_registers_.count(ref.node) &&
-            !CascadeTransitRegister(ref.node) &&
-            permitted_tap_data != std::optional<size_t>{ref.node}) {
-          throw std::runtime_error(
-              "synthetic TAP data registers are not PDL targets");
-        }
-        if (netlist_.nodes[ref.node].kind == "ScanRegister") {
-          required.insert(ref.node);
-        } else if (!read && DataPort(netlist_.nodes[ref.node]) &&
-                   !PrimaryInput(netlist_.nodes[ref.node])) {
-          port_goals.insert(ref.node);
-        }
-        auto& values = read ? expected : goals;
-        auto entry = values.find(ref.node);
-        if (entry == values.end()) {
-          entry = values
-                      .emplace(ref.node,
-                               read ? std::string(
-                                          netlist_.nodes[ref.node].Width(), 'x')
-                                    : WriteFill(ref.node))
-                      .first;
-        }
-        if (read || bits[i] != 'x') {
-          entry->second.at(Offset(netlist_.nodes[ref.node], ref.index)) =
-              ref.inverted && bits[i] != 'x' ? (bits[i] == '1' ? '0' : '1')
-                                             : bits[i];
-        }
-      }
-    }
-    const DataReadRoutes* routes = nullptr;
-    std::map<size_t, std::set<size_t>> pending_reads;
-    if (!data_reads.empty()) {
-      auto& cache = mixed ? mixed_read_routes_ : scan_read_routes_;
-      if (!cache) {
-        cache = std::make_unique<DataReadRoutes>(
-            netlist_, mixed ? DataReadMode::kBoth : DataReadMode::kScan);
-      }
-      routes = cache.get();
-      OneHotReadResolver resolver(netlist_);
-      for (const auto& [id, bits] : data_reads) {
-        for (const auto& [index, expected] : bits) {
-          const auto found = routes->routes.find({id, index});
-          if (found == routes->routes.end()) {
-            throw std::runtime_error("unobservable data read target " +
-                                     netlist_.nodes[id].name);
-          }
-          for (const auto& route : found->second) {
-            const auto stored =
-                routes->storage.find({route.output.node, route.output.index});
-            if (stored != routes->storage.end()) {
-              for (size_t reg : stored->second) pending_reads[reg].insert(id);
-            }
-            for (const auto& guard : route.guards) {
-              const auto& node = netlist_.nodes[guard.node];
-              if (node.kind != "OneHotDataGroup" || guard.choice == kMissing) {
-                continue;
-              }
-              for (const auto& access :
-                   resolver.Resolve(node.one_hot_sources.at(guard.choice))) {
-                AddControl(access.enable);
-                if (access.signals) {
-                  for (const auto& bit : *access.signals) AddControl(bit);
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-    const auto port_drivers = PortDrivers(port_goals);
+
+    auto targets =
+        ResolveScanTargets(operations, physical, permitted_tap_data, mixed);
+    const auto& goals = targets.goals;
+    const auto& expected = targets.expected;
+    const auto& data_reads = targets.data_reads;
+    const auto& required = targets.required;
+    const auto& groups = targets.groups;
+    const auto& port_goals = targets.port_goals;
+    const auto& port_drivers = targets.port_drivers;
+
+    const auto* routes = targets.routes;
     const auto [pins, pin_bits] =
-        MixedPrimaryInputs(goals, end_goals, group_pins);
+        MixedPrimaryInputs(goals, end_goals, targets.group_pins);
     mixed = !pins.empty() || !port_drivers.empty();
     if (routes) {
       for (const auto& [id, bits] : data_reads) {
@@ -9131,47 +9894,9 @@ class ScanScheduler::Impl {
         }
       }
     }
-    for (const auto& [id, tap] : instruction_registers_) {
-      if (!required.count(id)) continue;
-      const auto& instruction = goals.count(id) ? goals.at(id) : fill_.at(id);
-      if (instruction.find('x') != std::string::npos) {
-        throw std::runtime_error(
-            "ambiguous instruction after reset; explicitly write its unknown "
-            "bits before reading or partially updating the IR");
-      }
-    }
-    if (together && !goals.empty()) {
-      if (netlist_.taps.size() > 1 && netlist_.serial_taps.empty()) {
-        std::optional<size_t> first;
-        for (const auto& [id, bits] : goals) {
-          const auto owner = register_taps_.find(id);
-          if (owner == register_taps_.end() ||
-              !instruction_registers_.at(owner->second)->exported_boundary_scan)
-            continue;
-          if (first && *first != owner->second)
-            throw std::runtime_error(
-                "writes on separate Tessent TAP interfaces cannot share one "
-                "scan load");
-          first = owner->second;
-        }
-      }
 
-      auto& group = groups[{kMissing, false}];
-      for (const auto& [id, goal] : goals) group.members.insert(id);
-    }
-    std::set<size_t> explicit_goals;
-    for (const auto& [id, goal] : goals) explicit_goals.insert(id);
-    for (const auto& [id, bits] : end_goals) {
-      if (netlist_.nodes[id].kind != "ScanRegister" &&
-          !data_plan.writes.count(id) && !PrimaryInput(netlist_.nodes[id])) {
-        throw std::runtime_error(
-            "mixed primary/scan iApplyEndState scheduling is not implemented");
-      }
-      if (NeedsEndState({{id, bits}})) {
-        goals.emplace(id, fill_.at(id));
-        if (netlist_.nodes[id].kind == "ScanRegister") required.insert(id);
-      }
-    }
+    AddScanGoals(targets, together, end_goals);
+    const auto& explicit_goals = targets.explicit_goals;
     // IEEE 7.9.14(a): matching stored data does not waive UpdateEn on
     // the scan registers controlling an explicit DataRegister write.
     std::set<size_t> data_controllers;
@@ -9193,92 +9918,12 @@ class ScanScheduler::Impl {
         }
       }
     }
-    required.insert(data_controllers.begin(), data_controllers.end());
-    std::vector<size_t> data_write_goals;
-    for (const auto& group : data_plan.groups) {
-      for (size_t id : group.nodes) {
-        if (explicit_goals.count(id)) data_write_goals.push_back(id);
-      }
-    }
+    targets.required.insert(data_controllers.begin(), data_controllers.end());
     std::set<size_t> shared_registers;
     std::map<size_t, std::string> requested_controls;
-    if (!shared_input_paths_.empty()) {
-      for (const auto& paths : shared_input_paths_) {
-        for (const auto& path : paths) {
-          for (const auto& [id, suffix] : path.registers) {
-            shared_registers.insert(id);
-          }
-        }
-      }
-      // Unrelated consumers cannot make an omitted shared load writable.
-      std::vector<BitReference> roots;
-      const auto append = [&](const auto& refs) {
-        roots.insert(roots.end(), refs.begin(), refs.end());
-      };
-      std::set<size_t> nodes;
-      for (const auto& vertex : graph_) {
-        if (vertex.bit.node != kMissing) nodes.insert(vertex.bit.node);
-      }
-      if (routes) {
-        for (const auto& [id, bits] : data_reads) {
-          for (const auto& [index, value] : bits) {
-            for (const auto& route : routes->routes.at({id, index})) {
-              for (const auto& guard : route.guards) nodes.insert(guard.node);
-            }
-          }
-        }
-      }
-      for (size_t id : nodes) {
-        const auto& node = netlist_.nodes[id];
-        for (const auto* property : {"SelectedBy", "Enable"}) {
-          const auto found = node.inputs.find(property);
-          if (found != node.inputs.end()) append(found->second);
-        }
-        for (const auto& source : node.one_hot_sources) {
-          for (const auto& access : one_hot_.Resolve(source)) {
-            roots.push_back(access.enable);
-            if (access.signals) append(*access.signals);
-          }
-        }
-      }
-      for (size_t id : required) {
-        if (netlist_.nodes[id].reset) {
-          roots.push_back(*netlist_.nodes[id].reset);
-        }
-      }
-      for (const auto& [id, bits] : goals) {
-        if (netlist_.nodes[id].reset) {
-          roots.push_back(*netlist_.nodes[id].reset);
-        }
-      }
-      for (size_t id : data_write_goals) {
-        append(netlist_.nodes[id].inputs.at("WriteDataSource"));
-        const auto& access = data_plan.writes.at(id);
-        roots.push_back(access.enable);
-        if (access.signals) append(*access.signals);
-      }
-      for (size_t id : port_goals) {
-        const auto& node = netlist_.nodes[id];
-        for (size_t offset = 0; offset < node.Width(); ++offset) {
-          roots.push_back(
-              {id, node.left + (node.left <= node.right
-                                    ? static_cast<int64_t>(offset)
-                                    : -static_cast<int64_t>(offset))});
-        }
-      }
-      for (const auto& [id, bits] : end_goals) {
-        const auto& node = netlist_.nodes[id];
-        for (size_t offset = 0; offset < bits.size(); ++offset) {
-          if (bits[offset] == 'x') continue;
-          roots.push_back(
-              {id, node.left + (node.left <= node.right
-                                    ? static_cast<int64_t>(offset)
-                                    : -static_cast<int64_t>(offset))});
-        }
-      }
-      std::set<Key> seen;
-      CollectControls(std::move(roots), requested_controls, nullptr, seen);
-    }
+
+    SharedInputControls(targets, end_goals, shared_registers,
+                        requested_controls);
     const auto [access_context, grouped_reads, read_order,
                 independent_instructions] = CheckAccessGroups(groups);
     std::set<size_t> client_group;
@@ -9318,8 +9963,9 @@ class ScanScheduler::Impl {
     if (tap_ && preserved.count(tap_->instruction_register) && !mixed &&
         required.size() == 1 && !goals.count(tap_->instruction_register)) {
       const size_t target = *required.begin();
-      if (explicit_goals.count(target) || expected.count(target))
+      if (explicit_goals.count(target) || expected.count(target)) {
         CheckHeldTapInstruction(target, preserved, desired_preserved);
+      }
     }
     if (tap_ && tap_->inserted_controller && netlist_.taps.size() == 1 &&
         !required.empty() && !data_plan.order.empty() && data_reads.empty() &&
@@ -9338,8 +9984,9 @@ class ScanScheduler::Impl {
         if (scoped_reads) {
           auto& reads = steps.back().expected;
           reads.clear();
-          for (const auto& [id, comparison] : expected)
+          for (const auto& [id, comparison] : expected) {
             AppendReadScope(netlist_.nodes[id], comparison, read_scope, &reads);
+          }
         }
         return steps;
       } catch (const std::runtime_error&) {
@@ -9349,9 +9996,10 @@ class ScanScheduler::Impl {
     }
     if (!netlist_.serial_taps.empty()) {
       if (required.empty() || mixed || !data_plan.order.empty() ||
-          !data_reads.empty() || !end_states_.empty() || !fixed_loads.empty())
+          !data_reads.empty() || !end_states_.empty() || !fixed_loads.empty()) {
         throw std::runtime_error(
             "cascaded TAP access requires scan-only register operations");
+      }
       const bool split = std::all_of(
           groups.begin(), groups.end(),
           [](const auto& group) { return group.first.first == kMissing; });
@@ -9361,68 +10009,7 @@ class ScanScheduler::Impl {
     }
     if (independent_instructions && !physical && !event_mode && allow_greedy &&
         max_steps > 1) {
-      std::vector<Operation> preparation;
-      size_t work = 0;
-      for (const auto& [name, tap] : netlist_.taps) {
-        std::set<size_t> needed;
-        for (size_t id : required) {
-          const auto owner = register_taps_.find(id);
-          if (id != tap.instruction_register && owner != register_taps_.end() &&
-              owner->second == tap.instruction_register) {
-            needed.insert(id);
-          }
-        }
-        const auto ready = [&](const NetworkState& snapshot) {
-          std::set<size_t> active;
-          for (size_t root : roots_) {
-            try {
-              for (const auto& [id, inverted] :
-                   TraceSerialPath(snapshot, root, false).registers) {
-                active.insert(id);
-              }
-            } catch (const std::runtime_error&) {
-              // Other lanes can still need joint preparation.
-            }
-          }
-          return std::all_of(needed.begin(), needed.end(),
-                             [&](size_t id) { return active.count(id); });
-        };
-        const auto active = execution_->ActiveDataRegisters(name);
-        if (std::all_of(needed.begin(), needed.end(), [&](size_t id) {
-              const auto found = active.find(id);
-              return found != active.end() && found->second == '1';
-            })) {
-          continue;
-        }
-        bool found = false;
-        for (const auto& [instruction, output] : tap.scan_returns) {
-          for (const auto& code : tap.bsdl.opcodes.at(instruction)) {
-            work += netlist_.nodes.size();
-            if (work > 1048576) break;
-            if (code.find_first_not_of("01") != std::string::npos) continue;
-            NetworkState preview(state_);
-            for (const auto& [ir, owner] : instruction_registers_) {
-              preview.SetTapOutput(owner->ir_select, '0');
-            }
-            preview.SetRegister(tap.instruction_register,
-                                preview.Value(tap.instruction_register, true),
-                                code);
-            if (!ready(preview)) continue;
-            preparation.push_back(
-                {"iWrite",
-                 {netlist_.nodes[tap.instruction_register].name, "0b" + code},
-                 operations.front().origin,
-                 {}});
-            found = true;
-            break;
-          }
-          if (found || work > 1048576) break;
-        }
-        if (!found) {
-          preparation.clear();
-          break;
-        }
-      }
+      auto preparation = PrepareInstructions(required, operations);
       if (!preparation.empty()) {
         Impl trial(*this);
         std::vector<std::pair<std::vector<BitReference>, std::string>>
@@ -9480,9 +10067,11 @@ class ScanScheduler::Impl {
                    other->second == owner->second;
           };
           if (owner == register_taps_.end() ||
-              !std::all_of(required.begin(), required.end(), belongs_to_owner))
+              !std::all_of(required.begin(), required.end(),
+                           belongs_to_owner)) {
             throw std::runtime_error(
                 "physical PDL requires one exact physical TAP CSU");
+          }
           const auto target =
               std::find_if(netlist_.taps.begin(), netlist_.taps.end(),
                            [&](const auto& entry) {
@@ -9918,7 +10507,7 @@ class ScanScheduler::Impl {
         }
         // A primary output can expose scan storage directly. Keep its old
         // held value until the selected observation, just as for data storage.
-        for (const auto& [id, readers] : pending_reads) {
+        for (const auto& [id, readers] : targets.pending_reads) {
           if (netlist_.nodes[id].kind != "ScanRegister") continue;
           for (size_t reader : readers) {
             solver.add(
@@ -9927,150 +10516,11 @@ class ScanScheduler::Impl {
                                 next.at(id).known == state.at(id).known));
           }
         }
-        // Data storage settles after Update, in dependency order. Capture
-        // uses the pre-update state and cannot be satisfied by these writes.
-        SymbolicNetwork data(netlist_, context_, next, global_resets_);
-        for (const auto& data_group : data_plan.groups) {
-          if (data_group.feedback) {
-            const auto id = data_group.nodes.front();
-            const auto scans = data_plan.scan_inputs.find(id);
-            const bool explicit_scan =
-                scans != data_plan.scan_inputs.end() &&
-                std::any_of(
-                    scans->second.begin(), scans->second.end(),
-                    [&](size_t scan) { return explicit_goals.count(scan); });
-            const auto pins = data_plan.primary_inputs.find(id);
-            const bool explicit_pin =
-                pins != data_plan.primary_inputs.end() &&
-                std::any_of(
-                    pins->second.begin(), pins->second.end(),
-                    [&](size_t pin) { return explicit_goals.count(pin); });
-            const auto write_check = [&](const FeedbackWrite& write) {
-              const auto& node = netlist_.nodes[write.id];
-              if (!goals.count(write.id) && !explicit_scan && !explicit_pin) {
-                const auto care = SymbolicValue::Literal(
-                    context_, data_control_masks_.count(write.id)
-                                  ? data_control_masks_.at(write.id)
-                                  : std::string(node.Width(), '0'));
-                solver.add(z3::implies(
-                    write.enabled,
-                    (write.load.bits & write.load.known & ~care.bits) ==
-                        (write.old_fill.bits & write.load.known & ~care.bits)));
-              }
-              const auto waiting = pending_reads.find(write.id);
-              if (waiting != pending_reads.end()) {
-                for (size_t read : waiting->second) {
-                  solver.add(z3::implies(
-                      !data_read_done.at(read),
-                      write.value.bits == state.at(write.id).bits &&
-                          write.value.known == state.at(write.id).known));
-                }
-              }
-              const auto active =
-                  frame.active.emplace(write.id, context_.bool_val(false))
-                      .first;
-              active->second = active->second || write.enabled;
-              const auto known =
-                  frame.known_data_writes
-                      .emplace(write.id, context_.bool_val(false))
-                      .first;
-              known->second =
-                  known->second ||
-                  (write.enabled &&
-                   write.load.known == ~context_.bv_val(0, node.Width()));
-              if (touched.count(write.id)) {
-                touched.at(write.id) = touched.at(write.id) || write.enabled;
-              }
-            };
-            const auto state_check = [&](SymbolicNetwork& current) {
-              ConstrainPreserved(solver, current, preserved, desired_preserved,
-                                 reserved_changed);
-              for (size_t target : data_group.reset_targets) {
-                const auto waiting = pending_reads.find(target);
-                if (waiting == pending_reads.end()) continue;
-                const auto value = current.Value(target);
-                for (size_t read : waiting->second) {
-                  solver.add(
-                      z3::implies(!data_read_done.at(read),
-                                  value.bits == state.at(target).bits &&
-                                      value.known == state.at(target).known));
-                }
-              }
-            };
-            const auto settled = SettleDataFeedback(
-                data_group, &data, data_event, event, fills, &solver,
-                &feedback_remaining, write_check, state_check);
-            for (const auto& [member, value] : settled.state) {
-              next.insert_or_assign(member, value);
-              fills.at(member) = settled.fill.at(member);
-            }
-            continue;
-          }
-          const size_t id = data_group.nodes.front();
-          const auto& node = netlist_.nodes[id];
-          const auto active =
-              Choose(data_event, data.Active(data_plan.writes.at(id)),
-                     SymbolicValue::Literal(context_, "0"));
-          const auto load = data.Bits(node.inputs.at("WriteDataSource"));
-          auto enabled = Known(active, true);
-          auto definite = enabled || Known(active, false);
-          auto updated = ResetValue(active, load, next.at(id));
-          auto fill = Choose(enabled, load, fills.at(id));
-          if (node.reset) {
-            const auto reset = data.Read(*node.reset);
-            updated =
-                ResetValue(reset,
-                           SymbolicValue::Literal(
-                               context_, node.constants.at("ResetValue").data),
-                           updated);
-            enabled = enabled && Known(reset, false);
-            definite = definite || Known(reset, true);
-            fill =
-                Choose(Known(reset, true),
-                       SymbolicValue::Literal(context_, initial_fill_.at(id)),
-                       Choose(enabled, load, fills.at(id)));
-          }
-          updated = Choose(event, updated, next.at(id));
-          fill = Choose(event, fill, fills.at(id));
-          solver.add(definite);
-          solver.add(z3::implies(
-              enabled, load.known == ~context_.bv_val(0, node.Width())));
-          const auto source_scans = data_plan.scan_inputs.find(id);
-          const bool explicit_scan =
-              source_scans != data_plan.scan_inputs.end() &&
-              std::any_of(
-                  source_scans->second.begin(), source_scans->second.end(),
-                  [&](size_t scan) { return explicit_goals.count(scan); });
-          const auto primary_inputs = data_plan.primary_inputs.find(id);
-          const bool explicit_pin =
-              primary_inputs != data_plan.primary_inputs.end() &&
-              std::any_of(
-                  primary_inputs->second.begin(), primary_inputs->second.end(),
-                  [&](size_t pin) { return explicit_goals.count(pin); });
-          if (!goals.count(id) && !explicit_scan && !explicit_pin) {
-            const auto care = SymbolicValue::Literal(
-                context_, data_control_masks_.count(id)
-                              ? data_control_masks_.at(id)
-                              : std::string(node.Width(), '0'));
-            solver.add(z3::implies(
-                enabled,
-                (load.bits & ~care.bits) == (fills.at(id).bits & ~care.bits)));
-          }
 
-          const auto waiting = pending_reads.find(id);
-          if (waiting != pending_reads.end()) {
-            for (size_t read : waiting->second) {
-              solver.add(z3::implies(!data_read_done.at(read),
-                                     updated.bits == state.at(id).bits &&
-                                         updated.known == state.at(id).known));
-            }
-          }
-          next.insert_or_assign(id, updated);
-          data.Assign({{id, updated}});
-          fills.at(id) = fill;
-          frame.active.insert_or_assign(id, enabled);
-          if (touched.count(id)) touched.at(id) = touched.at(id) || enabled;
-        }
+        ConstrainDataUpdates(solver, targets, frame, state, next, fills, event,
+                             data_event, preserved, desired_preserved,
+                             reserved_changed, data_read_done, touched,
+                             feedback_remaining);
         if (data_reset_dependencies_) {
           SettleResets(&next, &fills, &event, &solver);
         }
@@ -10221,233 +10671,11 @@ class ScanScheduler::Impl {
             "scan solver resource limit; reachability not proved");
       }
       if (result == z3::unsat) continue;
-      const auto model = solver.get_model();
-      // Replay into a copy: a failed model must not partially change state.
-      NetworkState replay(state_);
-      auto tap_replay =
-          execution_ ? std::make_unique<TapExecution>(*execution_) : nullptr;
-      auto fill = fill_;
-      std::vector<ScanStep> steps;
-      auto replayed_preserved = preserved;
-      std::vector<bool> simultaneous_replayed(groups.size());
-      bool comparison_needs_restore = false;
-      std::map<std::string, std::string> intervening_drives;
-      for (size_t index = 0; index < frames.size(); ++index) {
-        const auto& frame = frames[index];
-        replay.TakeControlEvents();
-        replay.TakeResetEvents();
-        if (tap_replay) {
-          tap_replay->TakeControlEvents();
-          tap_replay->TakeResetEvents();
-        }
-        std::set<size_t> reset;
-        for (size_t id : registers_) {
-          if (netlist_.nodes[id].reset &&
-              replay.Read(*netlist_.nodes[id].reset) == '1') {
-            reset.insert(id);
-          }
-        }
-        const bool parallel =
-            frame.parallel && model.eval(*frame.parallel, true).is_true();
-        const bool event =
-            !parallel ||
-            std::any_of(frame.drives.begin(), frame.drives.end(),
-                        [&](const auto& drive) {
-                          return model.eval(drive.second, true).is_true();
-                        });
-        auto step =
-            parallel ? ReplayParallel(frame, model, &replay, tap_replay.get(),
-                                      replayed_preserved, desired_preserved)
-                     : Replay(frame, model, expected, required, events, &replay,
-                              tap_replay.get(), replayed_preserved,
-                              desired_preserved, observe);
-        for (size_t id : replay.TakeResetEvents()) reset.insert(id);
-        const auto control_events = replay.TakeControlEvents();
-        for (const auto& [id, drive] : frame.drives) {
-          if (model.eval(drive, true).is_true()) fill[id] = replay.Value(id);
-          if (replay.Value(id) != Decode(model, frame.state.at(id))) {
-            throw std::runtime_error(
-                "symbolic/concrete mixed-input replay mismatch");
-          }
-        }
-        if (observe && parallel) {
-          for (const auto& comparison : frame.comparisons) {
-            if (model.eval(comparison.selected, true).is_true()) {
-              step.primary_reads.push_back(
-                  {{comparison.target.first, comparison.target.second},
-                   comparison.route});
-            }
-          }
-          std::vector<BitReference> bits;
-          for (const auto& [id, requested] : data_reads) {
-            if (!model.eval(frame.read.at(id), true).is_true()) continue;
-            for (const auto& [index, expected] : requested) {
-              bits.push_back({id, index});
-            }
-          }
-          if (!bits.empty()) observe(bits, replay.ReadBits(bits));
-        }
-        step.together =
-            step.together ||
-            std::count_if(frame.clients.begin(), frame.clients.end(),
-                          [&](const auto& selected) {
-                            return model.eval(selected, true).is_true();
-                          }) > 1;
-        if (scoped_reads) {
-          // Physical capture routes are not logical observation requests.
-          std::map<std::string, std::string> logical_reads;
-          for (const auto& [name, bits] : step.expected) {
-            const auto id = netlist_.node_ids.at(name);
-            const auto requested = expected.find(id);
-            if (requested != expected.end() &&
-                model.eval(frame.read.at(id), true).is_true()) {
-              AppendReadScope(netlist_.nodes[id], requested->second, read_scope,
-                              &logical_reads);
-            } else if ((read_scope.empty() ||
-                        (!independent_instructions && client_group.empty())) &&
-                       instruction_registers_.count(id) &&
-                       requested == expected.end()) {
-              // Write-only scans retain every implicit IR check. Mixed reads
-              // keep their existing logical scope.
-              logical_reads.emplace(name, bits);
-            }
-          }
-          step.expected = std::move(logical_reads);
-          for (const auto& [id, requested] : data_reads) {
-            if (!model.eval(frame.read.at(id), true).is_true()) continue;
-            const auto& node = netlist_.nodes[id];
-            std::string comparison(node.Width(), 'x');
-            for (const auto& [index, bit] : requested) {
-              comparison.at(Offset(node, index)) = bit;
-            }
-            AppendReadScope(node, comparison, read_scope, &step.expected);
-          }
-        }
-        size_t group_index = 0;
-        for (const auto& [key, group] : groups) {
-          bool complete = true;
-          for (size_t id : group.members) {
-            const auto& name = netlist_.nodes[id].name;
-            if (group.read) {
-              if (data_reads.count(id)) {
-                complete =
-                    complete && model.eval(frame.read.at(id), true).is_true();
-              } else {
-                complete = complete && step.loads.count(name) &&
-                           (!group.requested.count(id) ||
-                            model.eval(frame.read.at(id), true).is_true());
-              }
-            } else {
-              if (data_plan.writes.count(id) || port_drivers.count(id)) {
-                complete =
-                    complete &&
-                    model.eval(frame.active.at(id), true).is_true() &&
-                    (!goals.count(id) || replay.Value(id) == goals.at(id));
-              } else {
-                const auto found = step.writes.find(name);
-                complete = complete && found != step.writes.end() &&
-                           (!goals.count(id) || found->second == goals.at(id));
-              }
-            }
-          }
-          if (complete && !simultaneous_replayed[group_index]) {
-            // Preserve the verified update grouping after alias names are
-            // inlined.
-            step.together = step.together || !group.read;
-            if (group.read && scoped_reads) {
-              const auto& alias = netlist_.nodes[key.first];
-              const auto target = ResolvePdlTarget(netlist_, alias.name);
-              std::string comparison;
-              for (const auto& bit : target.bits) {
-                const auto& node = netlist_.nodes[bit.node];
-                const auto found = expected.find(bit.node);
-                char value = found == expected.end()
-                                 ? 'x'
-                                 : found->second.at(Offset(node, bit.index));
-                const auto data = data_reads.find(bit.node);
-                if (data != data_reads.end() && data->second.count(bit.index)) {
-                  value = data->second.at(bit.index);
-                }
-                if (bit.inverted && value != 'x') {
-                  value = value == '0' ? '1' : '0';
-                }
-                comparison += value;
-              }
-              // Retain capture grouping without exposing unrequested history.
-              AppendReadScope(alias, comparison, read_scope, &step.expected);
-            }
-            simultaneous_replayed[group_index] = true;
-          }
-          ++group_index;
-        }
-        for (const auto& [name, bits] : step.loads) {
-          const size_t id = netlist_.node_ids.at(name);
-          if (!inserted_bypass_registers_.count(id)) fill[id] = bits;
-        }
-        UpdateStorageFill(frame, model, replay, reset, control_events, step,
-                          event, fill);
-        if (!step.writes.empty()) {
-          // Retain data-goal intent unless emitted controller writes carry it.
-          for (size_t id : data_write_goals) {
-            if (model.eval(frame.active.at(id), true).is_true() &&
-                replay.Value(id) == goals.at(id)) {
-              AppendDataGoalIntent(id, goals.at(id), &step);
-            }
-          }
-        }
-        // Joining a -together group must not add any writes to it.
-        const bool can_join = comparison_needs_restore &&
-                              (!step.together || steps.back().writes.empty());
-        const bool pin_drive = can_join && parallel && step.expected.empty() &&
-                               !step.writes.empty() &&
-                               index + 2 == frames.size();
-        if (pin_drive) intervening_drives = step.writes;
-        const bool scan_override =
-            AppendDataEndOverrides(replay, parallel, &step);
-        FilterTapData(&step, parallel, permitted_tap_data);
-        // An intervening iApply would restore the default before the
-        // serialized update, duplicating it on replay.
-        if (pin_drive) {
-          const bool restored = step.writes == intervening_drives;
-          if (restored || step.together) {
-            // If the drive restored the default, keep the scan separate.
-            steps.back().defer_apply = restored;
-            intervening_drives.clear();
-          } else {
-            // Only independent pins may move into the final scan group.
-            for (const auto& [id, pins] : data_plan.primary_inputs) {
-              for (size_t pin : pins) {
-                if (intervening_drives.count(netlist_.nodes[pin].name))
-                  intervening_drives.clear();
-              }
-            }
-          }
-        } else if (index + 1 == frames.size() && !step.writes.empty()) {
-          if (can_join) {
-            steps.back().defer_apply = true;
-          } else if (!intervening_drives.empty() && !parallel &&
-                     !step.together) {
-            steps.back().writes = std::exchange(intervening_drives, {});
-            steps.back().defer_apply = true;
-            steps[steps.size() - 2].defer_apply = true;
-          }
-        }
-        comparison_needs_restore = scan_override && !step.expected.empty();
-        if (!step.writes.empty() || !step.expected.empty()) {
-          steps.push_back(std::move(step));
-        }
-      }
-      if (std::find(simultaneous_replayed.begin(), simultaneous_replayed.end(),
-                    false) != simultaneous_replayed.end()) {
-        throw std::runtime_error(
-            "concrete replay has no simultaneous access cycle" +
-            access_context);
-      }
-      UpdatePortFill(replay, goals, port_goals, &fill);
-      state_.Restore(replay);
-      execution_ = std::move(tap_replay);
-      fill_ = std::move(fill);
-      return steps;
+
+      return ReplaySolution(
+          frames, solver.get_model(), targets, events, preserved,
+          desired_preserved, observe, permitted_tap_data, scoped_reads,
+          read_scope, independent_instructions, client_group, access_context);
     }
     throw ScheduleLimit("no schedule within " + std::to_string(max_steps) +
                         " scans; reachability not proved (unknown "
@@ -10663,9 +10891,10 @@ class ScanScheduler::Impl {
       }
     }
     if (lane) {
-      if (!tap_replay->InRunTestIdle())
+      if (!tap_replay->InRunTestIdle()) {
         throw std::runtime_error(
             "targeted raw TAP scan requires idle controllers");
+      }
       std::set<size_t> active;
       for (const auto& member : TapPrefix(*lane)) {
         const auto& tap = netlist_.taps.at(member);
@@ -10678,8 +10907,9 @@ class ScanScheduler::Impl {
         // An unclocked peer is independent only if its registers use its own
         // controller's clock and phase controls.
         try {
-          if (!NativeTapControls({}, false, &other))
+          if (!NativeTapControls({}, false, &other)) {
             throw std::runtime_error("clock or CSU has a different driver");
+          }
         } catch (const std::runtime_error& error) {
           throw std::runtime_error(
               "targeted raw TAP scan cannot isolate peer controls of " + name +
@@ -10687,16 +10917,18 @@ class ScanScheduler::Impl {
         }
         if (!clock.count(other.pins.at("tap_scan_clock"))) continue;
         const auto mode = other.pins.at("tap_scan_mode");
-        if (modes.count(mode))
+        if (modes.count(mode)) {
           throw std::runtime_error(
               "targeted raw TAP scan cannot isolate shared TCK and TMS");
+        }
         // A clocked peer stays in Run-Test/Idle while its TMS is held low.
         parked.emplace(mode, "0");
       }
     }
     std::unique_ptr<TapExecution> retiming;
-    if (stil_ && !lane && stil_->HasDifferentTimeplates())
+    if (stil_ && !lane && stil_->HasDifferentTimeplates()) {
       retiming = std::make_unique<TapExecution>(*tap_replay);
+    }
     std::optional<TapStil::CascadeCycle> skew;
     if (timed_check) {
       if (!stil_ || !lane) {
@@ -10728,10 +10960,11 @@ class ScanScheduler::Impl {
                                  lane.serial_expected[*shift], &vector);
                 }
               }
-              if (skew)
+              if (skew) {
                 nominal = std::move(vector);
-              else
+              } else {
                 step.tap_vectors.push_back(std::move(vector));
+              }
             };
           }
           const auto& before_edge = stil_ ? record : sample;
@@ -10746,9 +10979,10 @@ class ScanScheduler::Impl {
           if (skew) {
             stil_->ReplayCascadeCycle(*skew, pins, nominal, *retiming,
                                       timed_check, &step.tap_vectors);
-            if (!retiming->SameState(*tap_replay))
+            if (!retiming->SameState(*tap_replay)) {
               throw std::runtime_error(
                   "serial TAP STIL timing changed cycle state");
+            }
           }
         };
     const auto prefix = std::string(step.instruction ? "1100" : "100");
@@ -10796,8 +11030,9 @@ class ScanScheduler::Impl {
     }
     cycle('1');
     cycle('0');
-    if (retiming && !skew)
+    if (retiming && !skew) {
       stil_->Retime(&step.tap_vectors, *retiming, *tap_replay, check);
+    }
     return {std::move(writable), std::move(reset_held)};
   }
   ScanStep Replay(const Frame& frame, const z3::model& model,
@@ -11349,8 +11584,9 @@ Operation ScanScheduler::ApplyScansWithMode(
   const auto execute = [&]() -> Operation {
     const auto tap = impl_->TapScans(operations);
     if (!tap) {
-      if (vectors)
+      if (vectors) {
         throw std::runtime_error("STIL raw scan requires a bound TAP route");
+      }
       if (!preparations) {
         opaque = impl_->OpaqueRawState(operations, preserved, completions);
         return impl_->ApplyScans(operations, preserved, assigned, sample,

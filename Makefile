@@ -198,7 +198,7 @@ namingcheck: $(GEN_SOURCES)
 
 # Static memory analysis is separate from the Google naming checks.
 CPPCHECK ?= cppcheck
-SAFETY_CHECKS := -*,bugprone-use-after-move,bugprone-dangling-handle,\
+SAFETY_CHECKS := -*,clang-diagnostic-c++20-extensions,bugprone-use-after-move,bugprone-dangling-handle,\
 clang-analyzer-core.*,clang-analyzer-cplusplus.*,clang-analyzer-unix.Malloc,\
 clang-analyzer-unix.MismatchedDeallocator
 SAFETY_UNITS := $(addprefix analyze/,$(SOURCES))
@@ -1295,6 +1295,8 @@ sanitizercheck:
 	$(MAKE) -B --no-print-directory BUILD_DIR="$(BUILD_DIR)/sanitize" Z3_PREFIX="$(Z3_PREFIX)" \
 	  CXX="$(SANITIZER_CXX)" CXXFLAGS="$(SANITIZER_FLAGS)" \
 	  unitcheck goldencheck pattern-runtime-check pattern-readback-check dynamic
+	python3 tests/src/pattern/test_icl_pattern_generation_main.py \
+	  $(BUILD_DIR)/sanitize/icl-pattern-generation -k test_argument_errors_preserve_outputs
 	$(BUILD_DIR)/sanitize/icl-pattern-generation --icl $(CLIENT_FIXTURE)/network.icl --top_module ClientTop \
 	  --pdl $(CLIENT_FIXTURE)/idle_access.pdl --model_readback --output $(BUILD_DIR)/sanitize/client.pdl
 

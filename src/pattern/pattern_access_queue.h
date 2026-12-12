@@ -44,8 +44,8 @@ class QueuedAccesses {
         std::none_of(operations_.begin(), operations_.end(), RedundantFill)) {
       return;
     }
-    constexpr auto removed = std::numeric_limits<size_t>::max();
-    std::vector<size_t> remap(operations_.size(), removed);
+    constexpr auto kRemoved = std::numeric_limits<size_t>::max();
+    std::vector<size_t> remap(operations_.size(), kRemoved);
     size_t retained = 0;
     has_callback_fills_ = false;
     for (size_t i = 0; i < operations_.size(); ++i) {
@@ -64,7 +64,7 @@ class QueuedAccesses {
       auto& refs = it->second;
       refs.erase(std::remove_if(refs.begin(), refs.end(),
                                 [&](const auto& ref) {
-                                  return remap[ref.operation] == removed;
+                                  return remap[ref.operation] == kRemoved;
                                 }),
                  refs.end());
       for (auto& ref : refs) ref.operation = remap[ref.operation];

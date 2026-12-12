@@ -14,6 +14,8 @@
 #include "pattern/pattern_flatten.h"
 #include "pattern/pattern_logic.h"
 #include "pattern/pattern_state.h"
+#include "pattern/pattern_stil.h"
+#include "pattern/pattern_tap_execution.h"
 #include "utility/text_input.h"
 
 namespace {
@@ -1502,6 +1504,133 @@ void TestTessentHostControls() {
             "malformed host, shifted lane or receiving clock rejected");
   }
 }
+template <typename Action>
+void RejectStil(const std::string& message, const Action& action) {
+  try {
+    action();
+  } catch (const std::runtime_error& error) {
+    Require(std::string(error.what()).find(message) != std::string::npos,
+            message + " expected, got " + error.what());
+    return;
+  }
+  throw std::runtime_error("expected rejection for " + message);
+}
+void TestStilPinAndVectorChecks() {
+  pattern::Design design;
+  design.AddIcl("network.icl", Read(kDirectory + "simple.icl"));
+  design.AddBsdl("simple.bsdl", Read(kDirectory + "simple.bsdl"),
+                 "AccessProbe");
+  const auto network = pattern::ElaborateTapNetwork(design, "AccessTop");
+  const auto& netlist = network.netlist;
+  const pattern::TapStil::Timing timing{100, 25, 75, 20};
+  const auto invalid_pin = [&](const std::string& message, const auto& change) {
+    auto copy = netlist;
+    change(copy, copy.taps.at("tap").pins);
+    RejectStil(message, [&] { pattern::TapStil invalid(copy, timing, {}); });
+  };
+  invalid_pin("scalar root TAP pins", [](auto& model, auto& pins) {
+    model.nodes.at(pins.at("tap_scan_clock")).indexed = true;
+  });
+  invalid_pin("scalar root pin identifiers", [](auto& model, auto& pins) {
+    model.nodes.at(pins.at("tap_scan_in")).name = "root.tdi";
+  });
+  invalid_pin("separate TAP reset", [](auto&, auto& pins) {
+    pins.at("tap_scan_reset") = pins.at("tap_scan_clock");
+  });
+  invalid_pin("independent TMS", [](auto&, auto& pins) {
+    pins.at("tap_scan_in") = pins.at("tap_scan_mode");
+  });
+  invalid_pin("independent TDO", [](auto& model, auto&) {
+    model.taps.emplace("other", model.taps.at("tap"));
+  });
+  invalid_pin("no additional root inputs", [](auto& model, auto& pins) {
+    pins.erase("tap_scan_reset");
+    model.nodes.at(model.node_ids.at("TRST")).kind = "DataInPort";
+  });
+  pattern::TapStil stil(netlist, timing, {});
+  pattern::TapExecution run(netlist);
+  const auto& pins = netlist.taps.at("tap").pins;
+  const std::set<size_t> clocks{pins.at("tap_scan_clock")};
+  for (const auto& invalid :
+       std::vector<pattern::TapStil::Timing>{{0, 25, 75, 20},
+                                             {100, 25, 75, 0},
+                                             {100, 25, 75, 25},
+                                             {100, 75, 75, 20},
+                                             {100, 25, 100, 20}}) {
+    RejectStil("STIL timing requires",
+               [&] { pattern::TapStil bad(netlist, invalid, {}); });
+    RejectStil("STIL timing requires", [&] {
+      pattern::TapStil bad(netlist, timing, {{"TCK", invalid}});
+    });
+  }
+  RejectStil("bound TAP path",
+             [&] { pattern::TapStil bad(pattern::Netlist{}, timing, {}); });
+  RejectStil("STIL drive is unknown",
+             [&] { stil.Capture(run.State(), clocks); });
+  RejectStil("active TCK period", [&] { stil.CheckActiveTckPeriod(101); });
+  RejectStil("active TCK", [&] { stil.CascadeTiming({"tap"}, {}, run); });
+  RejectStil("TAP prefix", [&] { stil.CascadeTiming({}, clocks, run); });
+  RejectStil("unregistered TCK",
+             [&] { stil.CascadeTiming({"tap"}, {netlist.nodes.size()}, run); });
+  Require(!stil.CascadeTiming({"tap"}, clocks, run),
+          "a single clock needs no cascade retiming");
+  RejectStil("concrete TAP vector", [&] { stil.Append({}); });
+  RejectStil("requires a TAP pattern", [&] { stil.Finish(); });
+  RejectStil("outside the registered TAP returns", [&] {
+    pattern::TapVector sample;
+    stil.Compare(run, "unknown_pin", '1', &sample);
+  });
+  RejectStil("independent TDO", [&] {
+    auto copy = netlist;
+    auto& pins = copy.taps.at("tap").pins;
+    pins.at("tap_scan_out") = pins.at("tap_scan_in");
+    pattern::TapStil invalid(copy, timing, {});
+  });
+  for (const auto& bad :
+       std::vector<pattern::TapVector>{{"", "000", "X"},
+                                       {"P", "00", "X"},
+                                       {"P", "000", ""},
+                                       {"P", "00x", "X"},
+                                       {"P", "000", "0"},
+                                       {"P", "000", "X", 10},
+                                       {"1", "000", "X"},
+                                       {"P", "000", "X", 0, 0}}) {
+    RejectStil("invalid STIL vector", [&] { stil.Append({bad}); });
+  }
+  RejectStil("requires a TAP pattern", [&] { stil.Finish(); });
+  run.Drive({{pins.at("tap_scan_reset"), "0"}});
+  run.Drive({{pins.at("tap_scan_reset"), "1"},
+             {pins.at("tap_scan_in"), "0"},
+             {pins.at("tap_scan_mode"), "0"}});
+  run.RisingEdge(clocks);
+  run.FallingEdge(clocks);
+  auto idle = stil.Capture(run.State(), clocks);
+  std::vector<pattern::TapVector> repeated{idle, idle};
+  repeated.front().repetitions = 2;
+  auto reference = run;
+  RejectStil("one pulse per row",
+             [&] { stil.Retime(&repeated, run, reference, {}); });
+  repeated.resize(1);
+  RejectStil("idle-to-idle scan",
+             [&] { stil.Retime(&repeated, run, reference, {}); });
+  repeated = {idle, idle};
+  repeated.back().drives[0] = '0';
+  RejectStil("stable TRST",
+             [&] { stil.Retime(&repeated, run, reference, {}); });
+  repeated = {idle, idle};
+  repeated.back().clocks[0] = '0';
+  RejectStil("complete pulse stream",
+             [&] { stil.Retime(&repeated, run, reference, {}); });
+  pattern::TapStil slow(netlist, {UINT64_MAX, 25, 75, 20}, {});
+  RejectStil("duration exceeds",
+             [&] { slow.Retime(&repeated, run, reference, {}); });
+  stil.Append({{"P", "010", "X"}, {"1", "000", "L", 10}});
+  const auto text = stil.Finish();
+  Require(text.find("Drives = 010") != std::string::npos &&
+              text.find("Returns = L") != std::string::npos,
+          "STIL encodes valid drives and strobes after rejection");
+}
+
 void TestSerialNetwork() {
   pattern::Design design;
   design.AddIcl("network.icl", Read(kDirectory + "simple.icl"));
@@ -1817,6 +1946,19 @@ void TestIndependentTaps() {
               network.netlist.NodeAt("PDO").inputs.at("Source")[0].node ==
                   network.taps.at("second").scan_output,
           "independent TAPs retain separate models and physical pins");
+  const auto& netlist = network.netlist;
+  pattern::TapStil stil(netlist, {100, 25, 75, 20},
+                        {{"PCK", {200, 50, 150, 40}}});
+  RejectStil("matching STIL TCK periods", [&] { stil.CommonWaitPeriod(); });
+  RejectStil("matching STIL TCK periods", [&] {
+    stil.Append({{"PP", "000000", "XX", 0, 1, true}});
+  });
+  RejectStil("matching timing", [&] {
+    stil.Append({{"P0", "111111", "XX"}, {"PP", "000000", "XX"}});
+  });
+  stil.Append({{"0P", "000000", "XX"}});
+  Require(stil.Finish().find("Drives = 111111") == std::string::npos,
+          "rejected STIL batch cannot leak partial vectors");
   std::set<size_t> exposed;
   for (const std::string client : {"core", "peer"}) {
     for (const std::string role : {"select", "capture", "shift", "update"}) {
@@ -2111,6 +2253,7 @@ int main(int argc, char* argv[]) {
     Require(argc == 1, "expected --capture-scale or no arguments");
     TestTessentHostControls();
     TestMaterializedTapBinding();
+    TestStilPinAndVectorChecks();
     TestSerialNetwork();
     TestRuntimeMetadataValidation();
     TestSerialOrderAndPins();

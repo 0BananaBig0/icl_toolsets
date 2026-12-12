@@ -1480,11 +1480,13 @@ earlier observations. A subsequent read can see changes from capture and
 update edges inside the wait.
 
 Declare one scalar root `TCKPort` on an explicit client `ScanInterface`.
-Child TCK ports must forward it directly without inversion. This mode
-supports ScanRegister storage and qualified opaque scan intervals. It
-excludes system clocks, derived or additional TCKs, clock values used as
-data, DataRegister storage, physical PDL and STIL output. The usual reset,
-reservation and scan-length rules for counted waits apply.
+Scalar child clocks can forward, gate or invert that TCK. A disabled gate
+contributes no pulses to its child. An inverted child can update from the
+previous shift value before its first capture. The count always refers to the
+root clock. ScanRegister and DataRegister storage and qualified opaque scan
+intervals follow the reset, reservation and scan-length rules for counted
+waits. Independent clocks, frequency conversion, clock values used as data,
+physical PDL and STIL output remain unsupported in this mode.
 [Tessent and register-state checks](pattern-retargeting-references.md#standalone-client-elapsed-waits)
 
 ## Exporting TAP vectors as STIL
@@ -1504,6 +1506,12 @@ come from the top-level ICL model. The output drives reset, TMS and TDI at
 period start and distinguishes held-low clocks from pulses. A failed cared
 comparison prevents publication. Confirm the pin map and DUT timing limits
 for the target tester.
+
+The C++ exporter validates each row against the active pin map before
+appending a batch. A rejected row leaves earlier batches intact. Concurrent
+retiming takes one pulse per row. Use repetitions for idle output only after
+retiming. Independent idle clocks may have different edges within the same
+period.
 
 Add `--stil_clock_timing CKB 200 50 150 40` for a 200 ns timeplate on root pin
 `CKB`. The default timeplate remains in use for reset. With independent TAPs,
@@ -1710,6 +1718,14 @@ read. In the callback, `<D>` provides the expected read data, including
 any don't-care bits, or the write payload. `<R>` provides the register
 name relative to the callback's module. Query `observed` for modeled
 history. The abstract callback register's history is unavailable.
+
+On a standalone client with read callbacks only, an expanded callback can
+wait for counted TCK cycles before reading an endpoint. The same rule applies
+to [elapsed waits](#elapsed-waits-on-a-standalone-scan-client) lowered to
+cycles. At a 100 ns period, a 101 ns wait advances two root cycles. A reset
+before the apply cancels the pending callback. A read through the abstract
+storage still produces unknown bits. Modeled TCK histories for callback
+designs with a write callback or a TAP remain unsupported.
 [Tessent comparison](pattern-retargeting-references.md#ieee-callback-register-comparison)
 
 

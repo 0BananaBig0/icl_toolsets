@@ -49,7 +49,7 @@ class Generator(unittest.TestCase):
         self.assertIn("source overrides expand native ICL defaults", help_text)
         self.assertIn("Independent clock paths may use root-relative lowering.", help_text)
         self.assertIn("TCK waits with opaque children require iReset", help_text)
-        self.assertIn("Active standalone waits require a single directly wired client TCK", help_text)
+        self.assertIn("Active standalone waits require one root client TCK", help_text)
         self.assertIn("share one TCK and preserve all scan state in Run-Test/Idle", help_text)
         self.assertNotIn("source overrides require source and both frequency factors", help_text)
         self.assertIn("icl-pattern-generation", self.run_tool("--version").stdout)
@@ -128,6 +128,39 @@ class Generator(unittest.TestCase):
         self.assertRegex(overrides[0], r"yyy[.]icl:1:.* overrides aaa[.]icl:1:")
         self.assertRegex(overrides[1], r"xxx[.]icl:1:.* overrides yyy[.]icl:1:")
         self.assertIn("iNote retained", (self.root / "result.pdl").read_text())
+
+    def test_invalid_timing_and_lifecycle_options_preserve_artifacts(self):
+        timing = ("100", "25", "75", "20")
+        default = ("--stil_timing", *timing)
+        override = ("--stil_clock_timing", "ck", *timing)
+        active = ("--active_tck_period", "100")
+        output = self.root / "result.pdl"
+        output.write_text("previous artifact")
+        for options, message in (
+            (("--pattern_set",), "missing value for --pattern_set"),
+            (("--network_end_state", "keep"), "requires --pattern_set"),
+            (("--pattern_set", "one", "--network_end_state", "invalid"), "invalid pattern-set"),
+            (("--test_setup_network_end_state", "initial"), "invalid scan procedure"),
+            (("--test_end_network_end_state", "reset"), "requires its registered iCall"),
+            (("--test_setup_icall", "setup", "--pattern_set", "one"), "separate contexts"),
+            ((*active, *active), "repeated option --active_tck_period"),
+            (("--stil_timing", "100ns"), "STIL timing requires unsigned whole ns"),
+            ((*default, *default), "repeated option --stil_timing"),
+            ((*override, *override), "duplicate STIL timing for TCK pin ck"),
+            ((*active, *override), "per-clock active TCK timing requires --stil_timing"),
+            (default, "--stil_timing requires --stil"),
+            (override, "--stil_clock_timing requires --stil"),
+            ((*default, "--stil", "out.stil", "--model_readback"), "--stil cannot use"),
+            ((*default, "--stil", "out.stil", "--local_reset", "reset.pdl"), "--stil cannot use"),
+        ):
+            with self.subTest(options=options):
+                result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
+                                       "--output", output, *options, ok=False)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(message, result.stdout + result.stderr)
+                self.assertEqual(output.read_text(), "previous artifact")
+                self.assertFalse((self.root / "out.stil").exists())
+                self.assertFalse((self.root / "reset.pdl").exists())
 
     def test_skip_child_blocks_usage_errors(self):
         for option in ("--skip_child_blocks", "--skip_child_block", "--skip"):

@@ -20,6 +20,10 @@ namespace {
 bool ClockPort(const NetlistNode& node) {
   return node.kind == "ClockPort" || node.kind == "ToClockPort";
 }
+bool ClientClock(const NetlistNode& node) {
+  return node.kind == "TCKPort" || node.kind == "ToTCKPort" ||
+         node.kind == "ClockMux" || ClockPort(node);
+}
 bool DirectTckSource(const Netlist& netlist, const NetlistNode& node) {
   const auto source = node.inputs.find("Source");
   if (source == node.inputs.end() || source->second.size() != 1) return false;
@@ -599,7 +603,13 @@ void SystemClocks::BuildSafety() {
       for (size_t i = 0; i < bits.size(); ++i) {
         const auto& source = bits[i];
         if (source.node >= netlist_.nodes.size()) continue;
-        if (!tck_port && netlist_.nodes[source.node].kind == "TCKPort") {
+        // Standalone clients replay forwarded edges, including inverted clocks
+        // and mux gates. A clock used as data or as a selector is still unsafe.
+        const auto& driver = netlist_.nodes[source.node];
+        if (!tck_port &&
+            (netlist_.taps.empty()
+                 ? ClientClock(driver) && !(routing && ClientClock(node))
+                 : driver.kind == "TCKPort")) {
           tck_data_fanout_ = true;
         }
         if (routing) {
@@ -614,7 +624,9 @@ void SystemClocks::BuildSafety() {
       edges(bits,
             (role == "Source" || role == "DifferentialInvOf") &&
                 (ClockPort(node) || node.model == ModelKind::kAlias),
-            role == "Source" && node.kind == "TCKPort");
+            role == "Source" &&
+                (node.kind == "TCKPort" ||
+                 (netlist_.taps.empty() && node.kind == "ToTCKPort")));
     }
     for (const auto& choice : node.choices) {
       edges(choice.source, node.kind == "ClockMux");
@@ -692,15 +704,17 @@ static uint64_t RoundTimedTckWait(uint64_t minimum_ns,
   uint64_t shared_period = 1;
   for (const auto& [clock, profile] : timing) {
     const auto factor = profile[0] / std::gcd(shared_period, profile[0]);
-    if (factor > limit / shared_period)
+    if (factor > limit / shared_period) {
       throw std::runtime_error(
           "active TCK shared cycle period exceeds 64 bits");
+    }
     shared_period *= factor;
   }
   const auto frames =
       minimum_ns / shared_period + (minimum_ns % shared_period != 0);
-  if (frames > limit / shared_period)
+  if (frames > limit / shared_period) {
     throw std::runtime_error("active TCK rounded elapsed wait exceeds 64 bits");
+  }
   return frames * shared_period;
 }
 void SystemClocks::CheckElapsedSafety(
@@ -747,8 +761,10 @@ void SystemClocks::CheckElapsedSafety(
       }
     }
     for (const auto& node : netlist_.nodes) {
-      if (tap_wait && node.kind == "TCKPort" && DirectTckSource(netlist_, node))
+      if (tap_wait && node.kind == "TCKPort" &&
+          DirectTckSource(netlist_, node)) {
         continue;
+      }
       if (node.kind == "ToTCKPort" ||
           (node.kind == "TCKPort" && node.inputs.count("Source"))) {
         throw std::runtime_error(
@@ -773,20 +789,41 @@ void SystemClocks::CheckStandaloneTck() {
   size_t clocks = 0;
   bool bound = false;
   for (const auto& node : netlist_.nodes) {
-    if (ClockPort(node) || node.kind == "ClockMux" ||
-        node.kind == "ToTCKPort" || node.model == ModelKind::kAccessLink ||
-        (node.model == ModelKind::kRegister && node.kind != "ScanRegister")) {
-      throw std::runtime_error(
-          "standalone active TCK requires scan-only storage and no other "
-          "clocks");
+    if (node.model == ModelKind::kAccessLink ||
+        (node.model == ModelKind::kRegister && node.kind != "ScanRegister" &&
+         node.kind != "DataRegister")) {
+      throw std::runtime_error("unsupported standalone active TCK storage");
     }
-    if (node.kind == "TCKPort") {
-      if (node.scope == 0) ++clocks;
-      const bool direct = node.scope == 0 ? !node.inputs.count("Source")
-                                          : DirectTckSource(netlist_, node);
-      if (node.Width() != 1 || !direct) {
+    if (ClientClock(node)) {
+      // Count only root pulses. Every other clock must be a scalar
+      // combinational function of that pulse or a fixed level.
+      const auto forwarded = [&](const std::vector<BitReference>& bits) {
+        if (bits.size() != 1) return false;
+        const auto& bit = bits.front();
+        return bit.node < netlist_.nodes.size()
+                   ? ClientClock(netlist_.nodes[bit.node])
+                   : bit.virtual_signal == VirtualSignal::kNone &&
+                         (bit.constant == '0' || bit.constant == '1');
+      };
+      bool valid = node.Width() == 1 && !node.clock_period &&
+                   Factor(node, "FreqMultiplier") == 1 &&
+                   Factor(node, "FreqDivider") == 1;
+      if (node.kind == "TCKPort" && node.scope == 0) {
+        ++clocks;
+        valid = valid && node.inputs.empty();
+      } else if (node.kind == "ClockMux") {
+        for (const auto& choice : node.choices) {
+          valid = valid && forwarded(choice.source);
+        }
+      } else {
+        const auto source = node.inputs.find("Source");
+        valid = valid && node.inputs.size() == 1 &&
+                source != node.inputs.end() && forwarded(source->second);
+      }
+      if (!valid) {
         throw std::runtime_error(
-            "standalone active TCK requires direct scalar clock forwarding");
+            "standalone active TCK requires scalar client clock forwarding "
+            "without extra clock sources or frequency changes");
       }
     }
     if (node.scope == 0 && node.scan_interface &&
@@ -794,17 +831,20 @@ void SystemClocks::CheckStandaloneTck() {
       for (const auto& pin : node.scan_interface->ports) {
         if (!pin.inverted && pin.node < netlist_.nodes.size() &&
             netlist_.nodes[pin.node].scope == 0 &&
-            netlist_.nodes[pin.node].kind == "TCKPort")
+            netlist_.nodes[pin.node].kind == "TCKPort") {
           bound = true;
+        }
       }
     }
   }
-  if (clocks != 1 || !bound)
+  if (clocks != 1 || !bound) {
     throw std::runtime_error(
         "standalone active TCK requires one bound root client TCK");
+  }
   BuildSafety();
-  if (tck_data_fanout_)
+  if (tck_data_fanout_) {
     throw std::runtime_error("absolute-time wait observes the free TCK level");
+  }
 }
 void SystemClocks::CheckTimeWait(const std::map<size_t, std::string>& preserved,
                                  const ScanScheduler* scheduler) {

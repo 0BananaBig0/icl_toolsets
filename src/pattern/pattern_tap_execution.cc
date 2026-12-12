@@ -43,8 +43,9 @@ TapExecution::TapExecution(const Netlist& netlist)
     controllers_.emplace(name, TapInstructionRegister(tap.bsdl));
     // The inserted IR latch samples Test-Logic-Reset on falling TCK. TRST
     // still resets it asynchronously through the controller's own state.
-    if (tap.inserted_controller)
+    if (tap.inserted_controller) {
       state_.controller_reset_registers_.insert(tap.instruction_register);
+    }
     if (netlist.nodes.at(tap.ir_select).kind == "ToIRSelectPort") {
       const auto root = tap.pins.at("tap_scan_out");
       tdo_latches_.emplace(root, TdoLatch{name});
@@ -141,8 +142,9 @@ std::map<size_t, size_t> TapExecution::CheckClockIsolation(
     const auto reset = tap.pins.find("tap_scan_reset");
     if (reset == tap.pins.end()) continue;
     const auto& port = netlist_.nodes[reset->second];
-    if (port.scope != 0 || port.inputs.count("Source"))
+    if (port.scope != 0 || port.inputs.count("Source")) {
       throw std::runtime_error(operation + " requires root TRST inputs");
+    }
     stable_resets.insert(reset->second);
   }
   // Clock domains may share literals and stable asynchronous reset inputs.
@@ -156,8 +158,10 @@ std::map<size_t, size_t> TapExecution::CheckClockIsolation(
     return id;
   };
   const auto join = [&](size_t a, size_t b) {
-    if (b < parent.size() && !stable_resets.count(a) && !stable_resets.count(b))
+    if (b < parent.size() && !stable_resets.count(a) &&
+        !stable_resets.count(b)) {
       parent[root(a)] = root(b);
+    }
   };
   std::vector<size_t> capture_registers;
   for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
@@ -181,34 +185,41 @@ std::map<size_t, size_t> TapExecution::CheckClockIsolation(
   for (const auto& [name, tap] : netlist_.taps) {
     const size_t ir = tap.instruction_register;
     for (const auto* ports : {&tap.pins, &tap.controls,
-                              &tap.instruction_selects, &tap.scan_returns})
+                              &tap.instruction_selects, &tap.scan_returns}) {
       for (const auto& [role, pin] : *ports) join(ir, pin);
-    for (size_t id : {tap.scan_input, tap.scan_output, tap.ir_select})
+    }
+    for (size_t id : {tap.scan_input, tap.scan_output, tap.ir_select}) {
       join(ir, id);
+    }
     for (const auto& pin :
-         {tap.state_output, tap.test_logic_reset, tap.tdo_enable})
+         {tap.state_output, tap.test_logic_reset, tap.tdo_enable}) {
       if (pin) join(ir, *pin);
+    }
   }
   for (const auto& [ir, registers] : owned_registers_) {
     for (size_t id : registers) join(ir, id);
   }
   for (const auto& [id, interfaces] : register_ports_) {
-    for (const auto& interface : interfaces)
-      for (const auto& [kind, ports] : interface)
+    for (const auto& interface : interfaces) {
+      for (const auto& [kind, ports] : interface) {
         for (const auto& [pin, bit] : ports) join(id, pin);
+      }
+    }
   }
   std::map<size_t, size_t> domains;
   for (size_t id : clocks) {
     const auto [other, inserted] = domains.emplace(root(id), id);
-    if (!inserted)
+    if (!inserted) {
       throw std::runtime_error(operation + " requires isolated TCK domains: " +
                                netlist_.nodes[other->second].name + " and " +
                                netlist_.nodes[id].name);
+    }
   }
   if (capture_registers.empty()) return {};
   for (size_t id : capture_registers) {
-    for (const auto& bit : netlist_.nodes[id].inputs.at("CaptureSource"))
+    for (const auto& bit : netlist_.nodes[id].inputs.at("CaptureSource")) {
       join(id, bit.node);
+    }
   }
   domains.clear();
   std::map<size_t, size_t> coupled;
@@ -233,17 +244,21 @@ void TapExecution::CheckCascadeIsolation() const {
     while (seen.insert(port).second) {
       const auto& node = netlist_.nodes.at(port);
       if (node.Width() != 1 ||
-          (node.model != ModelKind::kPort && node.model != ModelKind::kAlias))
+          (node.model != ModelKind::kPort && node.model != ModelKind::kAlias)) {
         break;
-      if (node.scope == 0 && node.kind == "TCKPort" && node.inputs.empty())
+      }
+      if (node.scope == 0 && node.kind == "TCKPort" && node.inputs.empty()) {
         return std::none_of(
             netlist_.taps.begin(), netlist_.taps.end(), [&](const auto& tap) {
               return tap.second.pins.at("tap_scan_clock") == port;
             });
+      }
       const auto source = node.inputs.find("Source");
       if (node.inputs.size() != 1 || source == node.inputs.end() ||
-          source->second.size() != 1 || source->second.front().node == kMissing)
+          source->second.size() != 1 ||
+          source->second.front().node == kMissing) {
         break;
+      }
       port = source->second.front().node;
     }
     return false;
@@ -252,8 +267,9 @@ void TapExecution::CheckCascadeIsolation() const {
     const auto& node = netlist_.nodes[id];
     if (node.kind != "ScanRegister" || owned_registers_.count(id) ||
         std::any_of(owned_registers_.begin(), owned_registers_.end(),
-                    [&](const auto& tap) { return tap.second.count(id); }))
+                    [&](const auto& tap) { return tap.second.count(id); })) {
       continue;
+    }
     const auto ports = register_ports_.find(id);
     if (ports != register_ports_.end()) {
       if (!unknown) unknown.emplace(netlist_);
@@ -261,18 +277,20 @@ void TapExecution::CheckCascadeIsolation() const {
         const auto tck = interface.find("TCKPort");
         if (tck == interface.end()) continue;
         for (const auto& pin : tck->second) {
-          if (!clocks.count(pin))
+          if (!clocks.count(pin)) {
             clocks[pin] = unknown->Read({pin.first, pin.second}) != 'x' ||
                                   independent_clock(pin.first)
                               ? '0'
                               : 'x';
+          }
         }
       }
       const auto possible = EffectiveScanControl(
           netlist_, *unknown, ports->second, {'x', 'x', 'x', 'x'}, clocks);
       if (possible.capture == '0' && possible.shift == '0' &&
-          possible.update == '0')
+          possible.update == '0') {
         continue;
+      }
     }
     throw std::runtime_error(
         "cascaded TAP scan cannot isolate unowned scan register " + node.name);
@@ -313,8 +331,9 @@ void TapExecution::Synchronize(const std::string& name, char reset_ir,
     }
   }
   state_.SetRegister(tap.instruction_register, controller.ShiftBits(), code);
-  if (tap.inserted_controller && reset_ir == '1')
+  if (tap.inserted_controller && reset_ir == '1') {
     state_.RecordReset(tap.instruction_register);
+  }
   const auto& fsm = controller.Controller();
   state_.SetTapOutput(tap.ir_select,
                       netlist_.nodes[tap.ir_select].kind == "ToIRSelectPort"
@@ -333,10 +352,11 @@ void TapExecution::Synchronize(const std::string& name, char reset_ir,
     state_.Drive(tap.controls.at("update"),
                  std::string(1, fsm.InState(TapState::kUpdateDr)));
   }
-  if (tap.tdo_enable)
+  if (tap.tdo_enable) {
     state_.SetTapOutput(*tap.tdo_enable, tap.inserted_controller
                                              ? fsm.RegisteredTdoEnable()
                                              : fsm.TdoEnabled());
+  }
   if (tap.state_output) {
     std::string bits;
     for (size_t index = 0; index < tap.state_codes.size(); ++index) {
@@ -352,8 +372,9 @@ void TapExecution::Synchronize(const std::string& name, char reset_ir,
   if (tap.test_logic_reset) {
     const auto id = *tap.test_logic_reset;
     char level = fsm.InState(TapState::kTestLogicReset);
-    if (netlist_.nodes[id].active_low && level != 'x')
+    if (netlist_.nodes[id].active_low && level != 'x') {
       level = level == '0' ? '1' : '0';
+    }
     state_.SetTapOutput(id, level);
   }
 }
@@ -393,9 +414,10 @@ char TapExecution::SerialTdo(const std::string& name,
 std::map<size_t, char> TapExecution::SampleSerialWire() const {
   std::map<size_t, char> sampled;
   // The latch of each predecessor is sampled before any device advances.
-  for (const auto& name : netlist_.serial_taps)
+  for (const auto& name : netlist_.serial_taps) {
     sampled.emplace(netlist_.taps.at(name).scan_output,
                     LatchedTdo(name, sampled));
+  }
   return sampled;
 }
 std::vector<std::pair<size_t, char>> TapExecution::ClosingTdo(
@@ -407,8 +429,9 @@ std::vector<std::pair<size_t, char>> TapExecution::ClosingTdo(
     const auto input = inputs.find(clock);
     if (input != inputs.end() && input->second != "0" &&
         state_.Value(clock) != "1") {
-      if (sampled.empty() && !netlist_.serial_taps.empty())
+      if (sampled.empty() && !netlist_.serial_taps.empty()) {
         sampled = SampleSerialWire();
+      }
       samples.emplace_back(
           id, sampled.empty()
                   ? LatchedTdo(latch.tap, sampled)
@@ -484,8 +507,9 @@ std::string TapExecution::Value(const std::string& path, bool scan) const {
   const auto output = tdo_ports_.find(id);
   if (output == tdo_ports_.end()) {
     if (netlist_.serial_taps.empty() ||
-        netlist_.nodes[id].model == ModelKind::kRegister)
+        netlist_.nodes[id].model == ModelKind::kRegister) {
       return state_.Value(id, scan);
+    }
     return state_.Value(id, scan, SampleSerialWire());
   }
   return std::string(1, ReadTdo(tdo_latches_.at(output->second).tap));
@@ -499,9 +523,10 @@ void TapExecution::Trace(
   std::map<std::pair<size_t, int64_t>, char> visited;
   while (!pending.empty()) {
     if (work) {
-      if (!*work)
+      if (!*work) {
         throw std::runtime_error(
             "internal TAP scan branch-work limit exceeded");
+      }
       --*work;
     }
     auto [bit, gate] = pending.back();
@@ -582,7 +607,7 @@ std::map<size_t, char> TapExecution::Active(
           false, stops, nullptr, nullptr, active_pins);
   }
   const auto codes = state_.Value(tap.instruction_register);
-  const auto& kStandard = StandardTapRegisters();
+  const auto& standard_registers = StandardTapRegisters();
   char matched = '0';
   for (const auto& [instruction, alternatives] : tap.bsdl.opcodes) {
     char select = '0';
@@ -594,9 +619,9 @@ std::map<size_t, char> TapExecution::Active(
       continue;
     }
     const auto association = tap.bsdl.registers.find(instruction);
-    const auto standard = kStandard.find(instruction);
+    const auto standard = standard_registers.find(instruction);
     if (association == tap.bsdl.registers.end() &&
-        standard == kStandard.end()) {
+        standard == standard_registers.end()) {
       if (tap.bsdl.private_instructions.count(instruction)) continue;
       throw std::runtime_error("missing TAP register association");
     }
@@ -689,8 +714,9 @@ std::map<size_t, ScanControl> TapExecution::Controls(
         });
     // The inserted BYPASS is one capture/shift flip-flop in Tessent RTL.
     // Its Update-DR transition never clocks an instrument DataRegister.
-    if (tap.inserted_controller && id == tap.data_registers.at("BYPASS"))
+    if (tap.inserted_controller && id == tap.data_registers.at("BYPASS")) {
       control.update = '0';
+    }
     result.emplace(id, control);
   };
   for (size_t id : owned_registers_.at(tap.instruction_register)) {
@@ -703,9 +729,11 @@ std::map<size_t, ScanControl> TapExecution::Controls(
   if (internal) {
     // A disconnected serial receiver can still have explicit clock and CSU
     // connections to this TAP.
-    for (const auto& [id, ports] : register_ports_)
-      if (id != tap.instruction_register && !result.count(id))
+    for (const auto& [id, ports] : register_ports_) {
+      if (id != tap.instruction_register && !result.count(id)) {
         add(id, ports, '0');
+      }
+    }
   }
   return result;
 }
@@ -713,18 +741,22 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   instrument_route_ = instruments;
   if (!instruments.empty()) {
     std::set<size_t> clocked;
-    for (const auto& node : netlist_.nodes)
+    for (const auto& node : netlist_.nodes) {
       if (node.kind == "ClockPort") clocked.insert(node.scope);
-    for (const auto& node : netlist_.nodes)
+    }
+    for (const auto& node : netlist_.nodes) {
       if (node.kind == "DataRegister" && node.inputs.count("WriteDataSource") &&
-          !clocked.count(node.scope))
+          !clocked.count(node.scope)) {
         throw std::runtime_error("inserted TAP cannot isolate data clock of " +
                                  node.name);
+      }
+    }
   }
   if (internal_prepared_) return;
   if (netlist_.taps.size() != 1 ||
-      !netlist_.taps.begin()->second.inserted_controller)
+      !netlist_.taps.begin()->second.inserted_controller) {
     throw std::runtime_error("internal raw scan requires one inserted TAP");
+  }
   const auto& tap = netlist_.taps.begin()->second;
   // Physical raw scans drive TDI/TMS as well as TCK. An event on an
   // instrument data clock is outside the internal IR/BYPASS contract.
@@ -735,8 +767,9 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
       const auto& node = netlist_.nodes[id];
       if (id == tap.pins.at("tap_scan_clock") && !data) return;
       if (node.Width() != 1 ||
-          (node.model != ModelKind::kPort && node.model != ModelKind::kAlias))
+          (node.model != ModelKind::kPort && node.model != ModelKind::kAlias)) {
         break;
+      }
       const auto source = node.inputs.find("Source");
       if (source == node.inputs.end()) {
         if (node.scope == 0 && IsInputPort(node.kind) && node.inputs.empty() &&
@@ -744,15 +777,17 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
             id != tap.pins.at("tap_scan_in") &&
             id != tap.pins.at("tap_scan_mode") &&
             std::none_of(tap.controls.begin(), tap.controls.end(),
-                         [&](const auto& role) { return role.second == id; }))
+                         [&](const auto& role) { return role.second == id; })) {
           return;
+        }
         break;
       }
       if (node.inputs.size() != 1 || source->second.size() != 1) break;
       const auto& bit = source->second.front();
       if (bit.node == kMissing && bit.virtual_signal == VirtualSignal::kNone &&
-          (bit.constant == '0' || bit.constant == '1'))
+          (bit.constant == '0' || bit.constant == '1')) {
         return;
+      }
       id = bit.node;
     }
     throw std::runtime_error("internal TAP scan cannot isolate " +
@@ -760,12 +795,14 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
                              netlist_.nodes[port].name);
   };
   std::set<size_t> data_scopes;
-  for (const auto& node : netlist_.nodes)
+  for (const auto& node : netlist_.nodes) {
     if (node.kind == "DataRegister") data_scopes.insert(node.scope);
+  }
   for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
     const auto& node = netlist_.nodes[id];
-    if (node.kind == "ClockPort" && data_scopes.count(node.scope))
+    if (node.kind == "ClockPort" && data_scopes.count(node.scope)) {
       check(id, true);
+    }
     if (node.kind == "TCKPort") check(id, false);
   }
   // IEEE 1687-2014 6.4.6.11(c): an undefined select on an inactive
@@ -783,9 +820,10 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   size_t work = 1048576;
   std::set<Pin> external;
   std::map<size_t, char> members;
-  for (const auto& [name, id] : tap.scan_returns)
+  for (const auto& [name, id] : tap.scan_returns) {
     Trace({id, netlist_.nodes[id].left}, '1', &members, true, {}, &external,
           &work);
+  }
   const auto interfaces = EffectiveScanInterfaces(netlist_);
   std::map<size_t, std::vector<BitReference>> client_inputs;
   std::map<size_t, size_t> select_uses;
@@ -794,8 +832,9 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
       const auto& kind = netlist_.nodes[bit.node].kind;
       if (kind == "SelectPort") ++select_uses[bit.node];
       if (kind == "ScanInPort" &&
-          binding.interface.kind == ScanInterfaceKind::kClient)
+          binding.interface.kind == ScanInterfaceKind::kClient) {
         client_inputs[binding.scope].push_back(bit);
+      }
     }
   }
   std::map<size_t, std::set<Pin>> branches;
@@ -803,8 +842,9 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   for (const auto& binding : interfaces) {
     if (binding.interface.kind != ScanInterfaceKind::kHost ||
         !binding.interface.chains.empty() ||
-        client_inputs[binding.scope].size() != 1)
+        client_inputs[binding.scope].size() != 1) {
       continue;
+    }
     std::optional<BitReference> returned, gate, output;
     std::set<std::string> roles;
     bool unique = true;
@@ -814,12 +854,14 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
       if (node.kind == "ScanOutPort") output = bit;
       if (node.kind == "ScanInPort") returned = bit;
       if (node.kind == "ToSelectPort" && node.Width() == 1 &&
-          node.inputs.empty())
+          node.inputs.empty()) {
         gate = bit;
+      }
     }
     if (!unique || !gate || !returned ||
-        !external.count({returned->node, returned->index}))
+        !external.count({returned->node, returned->index})) {
       continue;
+    }
     const auto ingress = client_inputs.at(binding.scope).front();
     const auto& input = netlist_.nodes[ingress.node];
     const auto wire = input.inputs.find("Source");
@@ -831,12 +873,14 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
       const auto driver = out.inputs.find("Source");
       if (driver == out.inputs.end() || driver->second.size() != 1 ||
           driver->second.front().node != ingress.node ||
-          driver->second.front().inverted)
+          driver->second.front().inverted) {
         continue;
+      }
       stop = {output->node, output->index};
     }
-    if (send.inverted || send.node == kMissing || !external.count(stop))
+    if (send.inverted || send.node == kMissing || !external.count(stop)) {
       continue;
+    }
     std::set<Pin> branch;
     Trace(*returned, '1', &members, true, {stop}, &branch, &work);
     if (branch.count(stop)) {
@@ -847,16 +891,18 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   for (const auto& binding : interfaces) {
     if (binding.interface.kind != ScanInterfaceKind::kClient ||
         binding.scope == netlist_.nodes[tap.instruction_register].scope ||
-        !binding.interface.chains.empty())
+        !binding.interface.chains.empty()) {
       continue;
+    }
     std::map<std::string, Pin> serial;
     std::optional<size_t> select;
     bool valid = true;
     for (const auto& bit : binding.interface.ports) {
       const auto& node = netlist_.nodes[bit.node];
       if (node.kind == "SelectPort") {
-        if (select || select_uses[bit.node] != 1 || node.Width() != 1)
+        if (select || select_uses[bit.node] != 1 || node.Width() != 1) {
           valid = false;
+        }
         select = bit.node;
       }
       if (node.kind == "ScanInPort" || node.kind == "ScanOutPort") {
@@ -870,16 +916,19 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
     while (seen.insert(id).second) {
       if (auto branch = branches.find(id); branch != branches.end()) {
         if (branch->second.count(serial.at("ScanInPort")) &&
-            branch->second.count(serial.at("ScanOutPort")))
+            branch->second.count(serial.at("ScanOutPort"))) {
           host_select_returns_.emplace(*select, returns.at(id));
+        }
         break;
       }
       const auto& node = netlist_.nodes[id];
       const auto src = node.inputs.find("Source");
       if ((node.kind != "SelectPort" && node.kind != "ToSelectPort") ||
           src == node.inputs.end() || src->second.size() != 1 ||
-          src->second.front().node == kMissing || src->second.front().inverted)
+          src->second.front().node == kMissing ||
+          src->second.front().inverted) {
         break;
+      }
       id = src->second.front().node;
     }
   }
@@ -887,8 +936,9 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
 }
 void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
                         const NetworkState::Check& check, bool internal) {
-  if (internal && !internal_prepared_)
+  if (internal && !internal_prepared_) {
     throw std::runtime_error("unprepared internal TAP scan");
+  }
   for (size_t id : clock_ids) {
     const auto& node = netlist_.nodes.at(id);
     if (node.kind != "TCKPort") {
@@ -902,9 +952,10 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
         std::none_of(netlist_.taps.begin(), netlist_.taps.end(),
                      [&](const auto& tap) {
                        return tap.second.pins.at("tap_scan_clock") == id;
-                     }))
+                     })) {
       throw std::runtime_error(
           "cascaded TAP edge includes an independent clock");
+    }
   }
   if (std::none_of(
           netlist_.taps.begin(), netlist_.taps.end(), [&](const auto& entry) {
@@ -994,9 +1045,10 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
       const bool on_path = instrument_route_.count(id);
       if (rising ? event.capture != (on_path ? actions.capture_dr : '0') ||
                        event.shift != (on_path ? actions.shift_dr : '0')
-                 : event.update != (on_path ? actions.update_dr : '0'))
+                 : event.update != (on_path ? actions.update_dr : '0')) {
         throw std::runtime_error("inserted TAP scan event differs at " +
                                  netlist_.nodes[id].name);
+      }
     }
   } else if (internal) {
     const auto& tap = netlist_.taps.begin()->second;
@@ -1004,11 +1056,12 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
     for (const auto& [id, event] : controls) {
       if (id == bypass) continue;
       if (rising ? event.capture != '0' || event.shift != '0'
-                 : event.update != '0')
+                 : event.update != '0') {
         throw std::runtime_error(
             "internal TAP scan has an active or unknown external scan event "
             "at " +
             netlist_.nodes[id].name);
+      }
     }
     const auto bypass_event = controls.at(bypass);
     controls.clear();

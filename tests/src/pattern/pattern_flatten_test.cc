@@ -7,6 +7,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pattern/pattern_access_link.h"
@@ -450,7 +451,7 @@ void TestLegacyLaunchEdge() {
       Require(
           pattern::SerializeIcl(restored) == text,
           "legacy launch edge remains canonical across repeated flattening");
-      for (const std::string name :
+      for (const std::string& name :
            child ? std::vector<std::string>{"left.so", "right.so"}
                  : std::vector<std::string>{"so"}) {
         const auto& before = original.NodeAt(name);
@@ -634,6 +635,11 @@ Module Top {
 }
 
 void TestFlatClockInputKinds() {
+  const std::pair<std::string, std::string> legacy_kinds[] = {
+      {"n6368696c642e70", "DataOutPort"},
+      {"n6368696c642e6e", "ClockPort"},
+      {"n6368696c642e6c6561662e70", "DataOutPort"},
+      {"n6368696c642e6c6561662e6e", "ClockPort"}};
   for (const std::string binding :
        {"", "InputPort p = root; InputPort n = root_n;",
         "InputPort p = root; InputPort n[1] = root_n[1];"}) {
@@ -655,12 +661,7 @@ void TestFlatClockInputKinds() {
             text.find("\n  ClockPort n726f6f745f6e[1:0]") != std::string::npos,
         "root clock inputs retain their input declarations");
     auto legacy = text;
-    for (const auto& [name, kind] :
-         std::vector<std::pair<std::string, std::string>>{
-             {"n6368696c642e70", "DataOutPort"},
-             {"n6368696c642e6e", "ClockPort"},
-             {"n6368696c642e6c6561662e70", "DataOutPort"},
-             {"n6368696c642e6c6561662e6e", "ClockPort"}}) {
+    for (const auto& [name, kind] : legacy_kinds) {
       const auto marker = "ToClockPort " + name;
       Require(text.find(marker + "[1:0]") != std::string::npos,
               "internal clock inputs need typed output declarations: " + name);
