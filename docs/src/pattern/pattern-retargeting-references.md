@@ -882,7 +882,7 @@ The printed example references `R1[0]` in `M3` and leaves `R1` undeclared.
 The [repository fixture](../../../tests/cases/standard/one_hot_scan_group/cascaded.icl)
 supplies the one-bit vector `R1[0:0]`. Run the native model inventory
 on the fixture to check that `M1`, `M2`, and `M3` all round-trip to
-canonical flat ICL. To reproduce the former failure, change the declaration
+canonical flat ICL. To check the scalar/vector diagnostic, change the declaration
 to `ScanRegister R1` in a copy and keep `Source R1[0]`.
 [IEEE 1687-2014 §6.4.14](https://studylib.net/doc/27293768/1687-2014-1-)
 
@@ -910,6 +910,54 @@ To complete that control, add `SelectPort SEL` and
 isolated vector form enters analysis. The scalar form still fails to load.
 Use the complete [nested return fixtures](#nested-one-hot-returns)
 for Tessent pattern export and native scan replay.
+
+#### Shared midpoint comparison
+
+The [executable cascade](../../../tests/cases/ours/pattern_generation/gated_sib_raw/midpoint.icl)
+adds reset, capture and selection to a two-level one-hot return. A's
+enabled output feeds both the midpoint and B's serial input. The
+[seven root scans](../../../tests/cases/ours/pattern_generation/gated_sib_raw/midpoint.pdl)
+use lengths `5, 8, 12, 12, 8, 5, 12`. Generate `out/midpoint.pdl` and
+`out/debug/Top.icl` with the [user guide commands](pattern-generation.md#shared-midpoint-and-final-returns).
+
+Use the [one-hot export procedure](#raw-scans-through-a-one-hot-return)
+with `midpoint.icl`, the pattern set name `midpoint` and the authored
+`midpoint.pdl` as `source.pdl`. In a separate directory, repeat with
+`out/midpoint.pdl` as `source.pdl`. Compare the two `tessent.pdl` files.
+To isolate the shared Enable, repeat both runs after removing only
+`Enable sel;` from `MidLeaf.so`, keeping the midpoint and final return
+Enables intact.
+
+For reverse replay, copy the first export to `out/tessent.pdl` and run
+the following commands from the repository root.
+
+```sh
+{
+  printf 'iPDLLevel 1\n'
+  cat out/tessent.pdl
+  printf '\niCall midpoint\n'
+} > out/invoke.pdl
+build/icl-pattern-generation --icl out/debug/Top.icl --top_module Top \
+  --pdl out/invoke.pdl --output out/reverse.pdl
+cmp out/midpoint.pdl out/reverse.pdl
+```
+
+Tessent Shell 2026.2 produced four byte-identical exports. All seven
+lengths, loads and cared comparisons matched. Both native builds reproduced
+the same 418-byte PDL from the original, generated and exported programs
+on source and flat ICL. The export preserves the requested comparisons.
+The [modeled readback test](../../../tests/src/pattern/test_dynamic_child_prefix.py)
+checks the actual captured words and retained updates independently.
+
+To test child access, use the scan sequence from
+`test_one_hot_midpoint_child_history_survives_route_changes` with
+`iPDLLevel 1` and `iProcsForModule Top` before `iReset`. Both variants
+reach analysis. In this pattern context Tessent 2026.2 ignores `-stable`
+and rejects `a.local` as an internal ScanInterface. Native replay checks
+the three-bit A capture on both routes. The second local scan of A compares
+`101` against `000`. After returning to the midpoint, the latest local A
+and B observations are `111` and `0000`, the last explicit root capture is
+`010101001100`, and the first status clear reports two mismatched bits.
 
 ### Qualified root module selection
 

@@ -499,6 +499,39 @@ in its parent group. If the output is selected, native also checks the
 subgroup behind it before replaying the scan.
 [Nested return comparison](pattern-retargeting-references.md#nested-one-hot-returns)
 
+### Shared midpoint and final returns
+
+An enabled output can feed both a midpoint return and the next scan
+register. The outer return's Enable selects the one-hot contributor.
+Every enabled output on the selected path must also be known active.
+Use the mode held **before** the scan to choose the length.
+
+| Held mode | Storage from scan input to output | Length |
+| --- | --- | --- |
+| `001` | `head`, `mode` | 5 |
+| `010` | `head`, `a.value`, `mode` | 8 |
+| `100` | `head`, `a.value`, `b.value`, `mode` | 12 |
+
+Run the seven-scan example from the repository root.
+
+```sh
+fixture=tests/cases/ours/pattern_generation/gated_sib_raw
+build/icl-pattern-generation --icl "$fixture/midpoint.icl" --top_module Top \
+  --pdl "$fixture/midpoint.pdl" --debug --output out/midpoint.pdl
+build/icl-pattern-generation --icl out/debug/Top.icl --top_module Top \
+  --pdl out/midpoint.pdl --output out/replay.pdl
+cmp out/midpoint.pdl out/replay.pdl
+```
+
+The fourth scan writes `0110` into B and selects the midpoint. The next
+scan changes A to `100` while B holds its value. After bypass, the final
+12-bit capture is `01 100 0110 100`. Use `--model_readback` and
+`iNote [iGetReadData client -bin]` after each apply to inspect the returns.
+On either path through A, `iScan a.local 3 -si 5 -so 0 -stable` changes
+only A's load. Query `iGetReadData a.local -bin` for its local capture.
+The root getter retains the last explicit root scan.
+[Tessent comparison](pattern-retargeting-references.md#shared-midpoint-comparison)
+
 ## Standalone scan topology
 
 A serial path may use indexed or inverted inputs, mux-selected routes, nested

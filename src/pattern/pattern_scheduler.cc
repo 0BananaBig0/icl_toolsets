@@ -1610,7 +1610,14 @@ class ScanScheduler::Impl {
     for (size_t id : one_hot_outputs) {
       const auto end = terminal({id, netlist_.nodes[id].left}, true);
       if (enabled_outputs.count(end.node)) {
-        grouped_enables.insert(end.node);
+        // The outer Enable selects the contributor. A shared midpoint may
+        // also have an Enable upstream. RawRoute checks each one it crosses.
+        size_t output = end.node;
+        while (enabled_outputs.count(output) &&
+               grouped_enables.insert(output).second) {
+          const auto& source = netlist_.nodes[output].inputs.at("Source");
+          output = terminal(source.front(), true).node;
+        }
       } else if (end.node == kMissing ||
                  netlist_.nodes.at(end.node).kind != "OneHotScanGroup") {
         fail();

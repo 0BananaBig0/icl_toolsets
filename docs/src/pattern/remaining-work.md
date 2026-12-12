@@ -7,14 +7,12 @@ extending a behavior.
 
 ## Scan topology and controller events
 
-- Extend ordinary and raw access to the remaining overlapping and independently
-  controlled scan paths, including intermediate taps and shared serial
-  storage. Exercise held and changing selectors, unequal lengths, and known,
-  unknown, all-disabled and conflicting one-hot enables. IEEE 1687-2014
-  §6.4.14 defines the unique active-source requirement and undefined overlap.
-  Start with the maintained IEEE cascade, then add an executable test that
-  observes the final update of each shared register and distinguishes midpoint
-  and final return. [IEEE cascaded one-hot test](pattern-retargeting-references.md#ieee-cascaded-one-hot-model) · [Board STIL comparison](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
+- Extend ordinary and raw access beyond a single selected return to
+  independently controlled, overlapping scan paths. Check simultaneous
+  requests, shared update ownership and the effects of different shift
+  counts on shared storage. Preserve the unique active-source requirement
+  of IEEE 1687-2014 §6.4.14 at each active one-hot group.
+  [Shared midpoint comparison](pattern-retargeting-references.md#shared-midpoint-comparison) · [Board STIL comparison](pattern-retargeting-references.md#serial-tap-cascade-stil-comparison)
 - Extend beyond the qualified scalar opaque intervals, disjoint named chains,
   and ordered TAP applies. Cover parallel or dynamic-width opaque intervals,
   shared/gated routes and interleaved raw merges whose length, return and
