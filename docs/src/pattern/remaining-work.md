@@ -31,8 +31,9 @@ extending a behavior.
 
 ## Clocks, elapsed time and physical output
 
-- Extend `iRunLoop -time` to the remaining stateful, phase-dependent and
-  external-waveform cases. IEEE 1687-2014 §7.9.17 sets a minimum elapsed
+- Extend `iRunLoop -time` beyond [direct standalone client TCKs](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
+  to derived clocks, mixed storage and external waveforms.
+  IEEE 1687-2014 §7.9.17 sets a minimum elapsed
   interval with clocks running. Establish which clocks advance, their phase
   and actual sampling edges, including coincident edges that currently depend
   on ordering. Check elapsed duration, edge count, sampled values, final
@@ -62,7 +63,7 @@ extending a behavior.
   when the release rejects the callback itself.
   [IEEE callback fixture](pattern-retargeting-references.md#ieee-callback-register-comparison) · [Masked callback comparison](pattern-retargeting-references.md#masked-downstream-writes-with-a-callback)
 - Extend modeled history to independently timed routes beyond counted TCK
-  waits on [opaque roots and named chains](pattern-generation.md#wait-between-opaque-root-scans)
+  and single-period waits on [opaque roots and named chains](pattern-generation.md#wait-between-opaque-root-scans)
   and [fixed opaque children](pattern-generation.md#wait-between-scans-of-fixed-opaque-children).
   Cover the remaining callback, raw interface, named-chain and shared-path
   cases. Check requested logical versus incidental

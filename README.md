@@ -543,6 +543,9 @@ TAPs. The wait rounds up to a shared cycle boundary. With explicit per-pin
 timeplates, scan-register capture data may cross between TAPs when the
 declared edges have a unique modeled result. Replay the elapsed PDL with
 the same active timing options.
+For [one directly wired standalone client TCK](docs/src/pattern/pattern-generation.md#elapsed-waits-on-a-standalone-scan-client),
+`--active_tck_period 100` converts a 250 ns wait to `iRunLoop 3 -tck` in
+logical PDL. Replay the counted output without the period option.
 Counted standalone TCK waits can advance independently gated registers on
 opposite phases of the same root clock. See the
 [clock and time limits](docs/src/pattern/pattern-generation.md#absolute-time-waits-without-clock-driven-state).
@@ -559,7 +562,7 @@ opposite phases of the same root clock. See the
 | `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw scans on supported independent TAPs and serial TAP cascades. Targeted raw scans can use [shared TMS](docs/src/pattern/pattern-generation.md#share-one-tms-across-independent-taps) with separate clocks. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
 | `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--stil_clock_timing TCK PERIOD RISE FALL STROBE` | Override the timeplate for a named root TCK pin. Repeat for additional pins. |
-| `--active_tck_period NS` | Pulse bound TAPs during elapsed waits. Set the default whole-nanosecond period and use per-pin timeplates for unequal rates. See [active TCK waits](docs/src/pattern/pattern-generation.md#pulse-tck-during-an-elapsed-wait). |
+| `--active_tck_period NS` | Set the whole-nanosecond period for elapsed waits on [one standalone client TCK](docs/src/pattern/pattern-generation.md#elapsed-waits-on-a-standalone-scan-client) or [bound TAPs](docs/src/pattern/pattern-generation.md#pulse-tck-during-an-elapsed-wait). Use per-pin timeplates for unequal TAP rates. |
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |

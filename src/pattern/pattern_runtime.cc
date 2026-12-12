@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "pattern/pattern_access_queue.h"
+#include "pattern/pattern_clock.h"
 #include "pattern/pattern_logic.h"
 #include "pattern/pattern_netlist.h"
 #include "pattern/pattern_opaque.h"
@@ -82,8 +83,10 @@ class Runtime::Impl {
   Impl(const Design& design, const std::string& top,
        const Netlist* netlist = nullptr, bool trace_source = false,
        Readback readback = {}, StatusReadback status_readback = {},
-       HistoryReadback history_readback = {})
+       HistoryReadback history_readback = {}, uint64_t active_tck_period = 0)
       : trace_source_(trace_source),
+        client_period_(netlist && netlist->taps.empty() ? active_tck_period
+                                                        : 0),
         readback_(std::move(readback)),
         status_readback_(std::move(status_readback)),
         history_readback_(std::move(history_readback)),
@@ -99,6 +102,7 @@ class Runtime::Impl {
     if (!interpreter_) {
       throw std::runtime_error("cannot create safe PDL interpreter");
     }
+    if (client_period_) SystemClocks(*netlist_).CheckStandaloneTck();
     // Tcl deadlines cannot interrupt native waits or instrument child
     // interpreters.
     for (const char* command : {"after", "vwait", "update", "interp"}) {
@@ -2517,6 +2521,17 @@ class Runtime::Impl {
     if (name == "iRunLoop" && pending_) {
       throw std::runtime_error("iRunLoop has unapplied operations");
     }
+    // Lower once before readback, merging or generation consumes the stream.
+    // Source tracing still points at the original elapsed-time command.
+    if (client_period_ && name == "iRunLoop" &&
+        operation.arguments.size() == 2 && operation.arguments[0] == "-time") {
+      const auto& duration = operation.arguments[1];
+      if (!pdl::IsTimeValue(duration))
+        throw std::runtime_error("invalid PDL time value");
+      const auto cycles =
+          ElapsedWaitCycles(duration, client_period_, "active TCK");
+      operation.arguments = {std::to_string(cycles), "-tck"};
+    }
     if (name == "iMerge") {
       if (pending_) throw std::runtime_error("iMerge has unapplied operations");
       if (words[1] == "-begin") {
@@ -2558,6 +2573,7 @@ class Runtime::Impl {
   std::set<std::string> callback_scopes_;
   std::map<size_t, size_t> callback_action_ends_;
   bool trace_source_ = false;
+  uint64_t client_period_ = 0;
   Readback readback_;
   StatusReadback status_readback_;
   HistoryReadback history_readback_;
@@ -2610,11 +2626,11 @@ Runtime::Runtime(const Design& design, const std::string& top)
 Runtime::Runtime(const Design& design, const Netlist& netlist,
                  bool trace_source, Readback readback,
                  StatusReadback status_readback,
-                 HistoryReadback history_readback)
-    : impl_(std::make_unique<Impl>(design, netlist.top_module, &netlist,
-                                   trace_source, std::move(readback),
-                                   std::move(status_readback),
-                                   std::move(history_readback))) {}
+                 HistoryReadback history_readback, uint64_t active_tck_period)
+    : impl_(std::make_unique<Impl>(
+          design, netlist.top_module, &netlist, trace_source,
+          std::move(readback), std::move(status_readback),
+          std::move(history_readback), active_tck_period)) {}
 Runtime::~Runtime() = default;
 void Runtime::Execute(const std::string& path, const std::string& text) {
   impl_->Execute(path, text);

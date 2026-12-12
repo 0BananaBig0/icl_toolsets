@@ -41,6 +41,8 @@ class SystemClocks {
       const std::map<size_t, std::string>& preserved = {});
   void CheckTimeWait(const std::map<size_t, std::string>& preserved = {},
                      const ScanScheduler* scheduler = nullptr);
+  // Prove that one client TCK accounts for every free-running clock.
+  void CheckStandaloneTck();
   // Returns a count only when the elapsed command can be lowered to -tck.
   std::optional<uint64_t> WaitActiveTck(
       const std::string& duration, const ActiveTckTiming& timing,

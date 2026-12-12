@@ -246,8 +246,12 @@ Options Parse(int argc, char** argv) {
 void BindActiveTckTiming(Options& options, const pattern::Netlist& netlist) {
   auto& active = options.active_tck;
   if (!active.period) return;
-  if (netlist.taps.empty())
-    throw std::runtime_error("active TCK waits require a bound TAP route");
+  if (netlist.taps.empty()) {
+    if (options.physical || options.stil_timing)
+      throw std::runtime_error(
+          "physical and STIL active TCK waits require a bound TAP route");
+    return;
+  }
   if (options.stil_clock_timing.empty()) return;
   auto timings = pattern::ResolveTapTimings(netlist, *options.stil_timing,
                                             options.stil_clock_timing);
@@ -1400,8 +1404,9 @@ int main(int argc, char** argv) {
            "  --stil_clock_timing TCK PERIOD RISE FALL STROBE\n"
            "                       Set a STIL timeplate for one root TCK\n"
            "  --active_tck_period NS\n"
-           "                       Pulse bound TAP clocks at this period "
-           "during elapsed waits\n"
+           "                       Pulse bound TAP clocks or one standalone "
+           "client TCK\n"
+           "                       at this period during elapsed waits\n"
            "                       Per-clock timeplates also apply to active "
            "waits during PDL replay\n"
            "  --log PATH           Copy diagnostics to a file\n"
@@ -1428,8 +1433,10 @@ int main(int argc, char** argv) {
            "Period-connected paths retain logical clock statements; mixed\n"
            "source overrides expand native ICL defaults when representable.\n"
            "Independent clock paths may use root-relative lowering.\n"
-           "Absolute-time waits support clock-independent data and TAPs that\n"
+           "Clock-low waits support clock-independent data and TAPs that\n"
            "share one TCK and preserve all scan state in Run-Test/Idle.\n"
+           "Active standalone waits require a single directly wired client "
+           "TCK.\n"
            "Standalone TCK waits replay independently gated local edges.\n"
            "Independent register and data/control-port iMerge calls can "
            "combine\n"
@@ -1499,9 +1506,9 @@ int main(int argc, char** argv) {
         return provider(operations, clear_status);
       };
     }
-    pattern::Runtime runtime(design, network.netlist,
-                             !options.local_reset.empty(), readback,
-                             status_readback, history_readback);
+    pattern::Runtime runtime(
+        design, network.netlist, !options.local_reset.empty(), readback,
+        status_readback, history_readback, options.active_tck.period);
     std::vector<std::string> sources;
     std::string local_reset;
     ExecuteInput(options, network.netlist, runtime, sources,
@@ -1592,9 +1599,9 @@ int main(int argc, char** argv) {
                           network.netlist, options.physical, &verified_status,
                           &verified_history, options.active_tck)
                     : pattern::Runtime::Readback{};
-            pattern::Runtime verified(design, network.netlist, false,
-                                      verified_readback, verified_status,
-                                      verified_history);
+            pattern::Runtime verified(
+                design, network.netlist, false, verified_readback,
+                verified_status, verified_history, options.active_tck.period);
             verified.Execute(options.local_reset, source);
             if (verified.Level() != runtime.Level()) {
               throw std::runtime_error(

@@ -204,6 +204,81 @@ class ClientScanControls(unittest.TestCase):
                 self.assertNotIn(b'iReset', output)
                 self.assertNotIn(b'iApply', output)
 
+    def test_elapsed_client_wait_counts_real_child_edges_and_keeps_history(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(self.idle_network().replace("ResetValue 4'b0", "ResetValue 4'b1000"))
+        pdl.write_text("""iPDLLevel 1
+iReset
+iRead observed 0; iApply
+iRunLoop -time 250ns
+iNote [iGetReadData observed -dec]; iNote [iGetStatus -clear]
+iRead observed 4; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetStatus]
+iRunLoop -time 0ns
+iRunLoop -time 0.2us
+iRead observed 1; iApply
+iNote [iGetReadData observed -dec]
+iRunLoop -time 200.000000001ns
+iRead observed 8; iApply
+iNote [iGetReadData observed -dec]; iNote [iGetStatus]
+""")
+        active = ('--model_readback', '--active_tck_period', '100')
+        reset = self.root/'reset.pdl'
+        output = self.run_tool(icl, pdl, extra=(*active, '--local_reset', reset))
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b'iRunLoop')],
+                         [b'iRunLoop %d -tck' % n for n in (3, 0, 2, 3)])
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b'iNote ')
+                          and line[6:7].isdigit()],
+                         [b'iNote %d' % n for n in (8, 1, 4, 0, 1, 8, 0)])
+        self.assertEqual(reset.read_bytes(), pdl.read_bytes())
+        for source in (icl, self.root/'debug/ClientTop.icl'):
+            self.assertEqual(output, self.run_tool(source, reset, 'flat/result.pdl', extra=active))
+            self.assertEqual(output, self.run_tool(source, self.root/'result.pdl', 'replay/result.pdl',
+                                                   extra=('--model_readback',)))
+
+    def test_elapsed_client_wait_rounds_once_and_handles_long_periodic_runs(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(self.idle_network())
+        pdl.write_text("""iPDLLevel 1
+iReset; iState child.value 8
+iRunLoop -time 1844674407370955161500ns
+iRead observed 4; iApply; iNote [iGetReadData observed -dec]
+""")
+        result = self.run_tool(icl, pdl, extra=('--model_readback', '--active_tck_period', '100'))
+        self.assertIn(b'iRunLoop 18446744073709551615 -tck\n', result)
+        self.assertIn(b'iNote 4\n', result)
+
+    def test_elapsed_client_wait_rejects_ambiguous_timing_and_held_state(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        out, debug = self.root/'result.pdl', self.root/'debug/ClientTop.icl'
+        debug.parent.mkdir()
+        out.write_bytes(b'prior output')
+        debug.write_bytes(b'prior debug')
+        active = ('--active_tck_period', '100')
+        for source, body, flags, message in (
+            (NETWORK.replace('TCKPort ck;', '').replace('Port ck;', ''),
+             'iRunLoop -time 1ns', active, 'TCK'),
+            (NETWORK.replace('TCKPort ck;', 'TCKPort ck; TCKPort other;'),
+             'iRunLoop -time 1ns', active, 'TCK'),
+            (NETWORK.replace('TCKPort ck;', 'TCKPort ck; ClockPort other;'),
+             'iRunLoop -time 1ns', active, 'clock'),
+            (NETWORK.replace('TCKPort ck;', 'TCKPort ck; Alias tick = ck;'),
+             'iRunLoop -time 1ns', active, 'free TCK level'),
+            (NETWORK.replace(INTERFACE, ''), 'iRunLoop -time 1ns', active, 'bound root'),
+            (NETWORK, 'iRunLoop -time 1ns', (), 'absolute period'),
+            (NETWORK, 'iRunLoop -time 1ns', (*active, '--physical_pdl'), 'TAP'),
+            (NETWORK, 'iRunLoop -time 1844674407370955161501ns', active, 'exceeds 64 bits'),
+            (NETWORK, 'iWrite value 3; iRunLoop -time 1ns', active, 'unapplied'),
+            (self.idle_network(), 'iTake child.value; iState child.value 8; iRunLoop -time 400ns',
+             active, 'reserved'),
+        ):
+            with self.subTest(body=body, flags=flags, message=message):
+                icl.write_text(source)
+                pdl.write_text('iReset; '+body+'\n')
+                self.assertIn(message, self.run_tool(icl, pdl, extra=flags, ok=False))
+                self.assertEqual(out.read_bytes(), b'prior output')
+                self.assertEqual(debug.read_bytes(), b'prior debug')
+
     def test_idle_actual_child_capture_and_update(self):
         body = ('iReset; iState child.value 8; iRunLoop 1; '
                 'iRead observed 1; iApply; iRunLoop 2; iRead observed 4; iApply;\n')

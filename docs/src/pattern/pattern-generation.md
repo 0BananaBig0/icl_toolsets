@@ -737,8 +737,9 @@ each chain's stable payload and length, including a length different
 from its default. Supply all chains explicitly if they have no known
 fill. A wait does not establish reset defaults or recover an unknown
 length after a non-stable scan. These rules also apply in serial `iMerge`
-calls. Elapsed time, system clocks and physical output remain unsupported
-for opaque root scans.
+calls. An [explicit client period](#elapsed-waits-on-a-standalone-scan-client)
+can convert elapsed time to counted TCK cycles. System-clock waits and
+physical output remain unsupported for opaque root scans.
 [Tessent comparison](pattern-retargeting-references.md#counted-waits-on-opaque-roots)
 
 ## One fixed-width opaque child on a scalar scan route
@@ -876,8 +877,9 @@ The generated PDL keeps both waits, for eight idle cycles in total.
 The selector stays open. The same stable fill remains available, and
 the two notes still report `0b1` and `0bxxxxxxxx`. A wait creates no
 read, clears no status and cannot restore a lost fill. These rules also
-apply between serial `iMerge` calls. Use logical PDL only. Elapsed time,
-system clocks and physical output are outside this case. Standalone
+apply between serial `iMerge` calls. Use logical PDL only. For elapsed
+time, supply an [explicit client period](#elapsed-waits-on-a-standalone-scan-client).
+System-clock waits and physical output are outside this case. Standalone
 [opaque roots](#wait-between-opaque-root-scans) have separate fill rules.
 [Tessent control and native tests](pattern-retargeting-references.md#idle-tck-on-an-opaque-child-route)
 
@@ -1445,6 +1447,45 @@ the same idle requirements on its qualified routes. Pending accesses must be
 applied before waiting. Clock-driven data or control routes need an applicable
 event model. Invariant waits preserve applied histories and comparison counts.
 [Clock-only wait comparison](pattern-retargeting-references.md#clock-only-elapsed-wait)
+
+### Elapsed waits on a standalone scan client
+
+Use `--active_tck_period NS` with a positive whole number of nanoseconds.
+The logical generator rounds each `iRunLoop -time` up to complete TCK
+cycles. For example, save this as `elapsed.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule ClientTop
+iReset
+iWrite value 9
+iApply
+iRunLoop -time 250ns
+iRead value 9
+iApply
+iNote [iGetReadData value -dec]
+```
+
+```sh
+build/icl-pattern-generation \
+  --icl tests/cases/ours/pattern_generation/client_controls/network.icl \
+  --pdl elapsed.pdl --active_tck_period 100 --model_readback --output result.pdl
+```
+
+The result contains `iRunLoop 3 -tck`, which takes 300 ns at the specified
+period. The note reports 9. Replay generated counted PDL without the
+period option. Replay the original or `--local_reset` source with the
+same period. Finish pending requests before waiting. Each wait preserves
+earlier observations. A subsequent read can see changes from capture and
+update edges inside the wait.
+
+Declare one scalar root `TCKPort` on an explicit client `ScanInterface`.
+Child TCK ports must forward it directly without inversion. This mode
+supports ScanRegister storage and qualified opaque scan intervals. It
+excludes system clocks, derived or additional TCKs, clock values used as
+data, DataRegister storage, physical PDL and STIL output. The usual reset,
+reservation and scan-length rules for counted waits apply.
+[Tessent and register-state checks](pattern-retargeting-references.md#standalone-client-elapsed-waits)
 
 ## Exporting TAP vectors as STIL
 

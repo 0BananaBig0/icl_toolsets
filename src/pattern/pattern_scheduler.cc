@@ -10397,7 +10397,8 @@ class ScanScheduler::Impl {
         const bool can_join = comparison_needs_restore &&
                               (!step.together || steps.back().writes.empty());
         const bool pin_drive = can_join && parallel && step.expected.empty() &&
-                               !step.writes.empty() && index + 2 == frames.size();
+                               !step.writes.empty() &&
+                               index + 2 == frames.size();
         if (pin_drive) intervening_drives = step.writes;
         const bool scan_override =
             AppendDataEndOverrides(replay, parallel, &step);
