@@ -155,7 +155,8 @@ ScanOutPort so { Source route; }
     def test_wide_tree(self):
         self.check_case('wide', 'WideDependencies')
 
-    def test_wider_tree(self):
+    @staticmethod
+    def wider_tree():
         source = (FIXTURE / 'wide.icl').read_text().replace(
             '  ScanOutPort so { Source path63; }\n}', '')
         for i in range(64, 256):
@@ -163,7 +164,10 @@ ScanOutPort so { Source route; }
  ScanRegister target{i}[7:0] {{ ScanInSource gate{i}; ResetValue 8'b0; }}
  ScanMux path{i} SelectedBy gate{i} {{ 1'b0: gate{i}; 1'b1: target{i}[0]; }}
 '''
-        source += ' ScanOutPort so { Source path255; }\n}\n'
+        return source + ' ScanOutPort so { Source path255; }\n}\n'
+
+    def test_wider_tree(self):
+        source = self.wider_tree()
         (self.directory / 'source.icl').write_text(source)
         (self.directory / 'source.pdl').write_text('iReset\n' + ''.join(
             f'iWrite target{i} 0xa5\n' for i in range(256)) + 'iApply\n')
@@ -273,17 +277,44 @@ ScanOutPort so { Source route; }
         self.assertEqual(text, (self.directory / 'again.pdl').read_text())
 
     def test_access_together_alias(self):
-        source = (FIXTURE / 'wide.icl').read_text().rsplit('}', 1)[0]
-        source += ' Alias pair[15:0] = target0, target1 { AccessTogether; }\n}\n'
-        (self.directory / 'source.icl').write_text(source)
         (self.directory / 'source.pdl').write_text('iReset\niWrite pair[15:8] 0xa5\niApply\n')
-        self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
-        text = (self.directory / 'result.pdl').read_text()
-        final = text.split('iApply')[1]
-        self.assertIn('iWrite target0 0b10100101\n', final)
-        self.assertIn('iWrite target1 0b00000000\n', final)
-        self.assertIn('iApply -together', text)
-        self.assertEqual(text.count('iApply'), 2)
+        for count, model in ((64, (FIXTURE / 'wide.icl').read_text()), (256, self.wider_tree())):
+            with self.subTest(count=count):
+                source = model.rsplit('}', 1)[0]
+                source += ' Alias pair[15:0] = target0, target1 { AccessTogether; }\n}\n'
+                (self.directory / 'source.icl').write_text(source)
+                self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
+                              '--debug', '--output', 'result.pdl')
+                result = (self.directory / 'result.pdl').read_text()
+                # The old path has only gates. The next one includes both alias members.
+                gates = [f'iWrite gate{i} 0b{int(i < 2)}' for i in range(count)]
+                before, after = result.split('iApply\n')
+                self.assertCountEqual([line for line in before.splitlines() if line.startswith('iWrite ')],
+                                      gates)
+                self.assertEqual(after.splitlines()[-1], 'iApply -together')
+                self.assertCountEqual(after.splitlines()[:-1],
+                                      gates + ['iWrite target0 0b10100101', 'iWrite target1 0b00000000'])
+                for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'),
+                                 ('source.icl', 'result.pdl')):
+                    self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
+                    self.assertEqual(result, (self.directory / 'again.pdl').read_text())
+
+    def test_selector_tie_uses_unsigned_difference_across_bit_32(self):
+        (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
+        for reset, expected in (('000000000', 1), ('100000001', 1 << 32)):
+            with self.subTest(reset=reset):
+                (self.directory / 'source.icl').write_text(padded(f'''
+ScanRegister sel[32:0] {{ ScanInSource si; ResetValue 33'h{reset}; }}
+ScanRegister target[7:0] {{ ScanInSource sel[0]; ResetValue 8'b0; }}
+ScanMux route SelectedBy sel[32:0] {{
+  33'h000000001: target[0]; 33'h100000000: target[0]; 33'h{reset}: sel[0];
+}}
+ScanOutPort so {{ Source route; }}
+'''))
+                self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
+                text = (self.directory / 'result.pdl').read_text()
+                self.assertEqual(text.count(f'iWrite sel 0b{expected:033b}\n'), 2)
+                self.assertIn('iWrite target 0b10100101\n', text)
 
     def test_tap_select_dependencies(self):
         source = '''Module SelectedLeaf {

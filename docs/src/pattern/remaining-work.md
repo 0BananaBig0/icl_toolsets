@@ -80,8 +80,9 @@ extending a behavior.
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Improve scheduling and merging on representative larger networks subject
-  to resource and timing barriers. Keep concrete replay of apply groups and
+- Extend the [sparse write measurements](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
+  to larger schedules and merges subject to resource and timing barriers.
+  Keep concrete replay of apply groups and
   intermediate ownership. Compare measured wall time, peak memory, shifted
   bits, and controller transitions on equivalent inputs, plus a finite-state
   oracle on small graphs. Include both reachable and limit-exhausting cases

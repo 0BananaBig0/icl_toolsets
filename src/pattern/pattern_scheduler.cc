@@ -7490,7 +7490,7 @@ class ScanScheduler::Impl {
       choices.emplace(id, value);
       drives.emplace(id, drive);
       count = count + z3::ite(drive, context_.int_val(1), context_.int_val(0));
-      ties.push_back(z3::bv2int(load ^ fill.bits, false));
+      ties.push_back(load ^ fill.bits);
     }
     if (tap_) {
       assignments.insert_or_assign(tap_->ir_select,
@@ -7518,7 +7518,7 @@ class ScanScheduler::Impl {
       }
     }
     solver.minimize(count);
-    for (const auto& tie : ties) solver.minimize(tie);
+    MinimizeBits(&solver, ties);
     if (solver.check() != z3::sat) return std::nullopt;
     const auto model = solver.get_model();
     std::map<size_t, std::string> configuration;
@@ -7573,6 +7573,18 @@ class ScanScheduler::Impl {
         return steps;
       }
       auto fixed = configuration;
+      // The prerequisite solve already chose the controls that must move.
+      // Keep the other visible selectors at their known fill during replay.
+      if (!events && !tap_ && !prepare_only) {
+        for (const auto& [id, mask] : control_masks_) {
+          if (!active->count(id) || fixed.count(id)) continue;
+          const auto& fill = trial.fill_.at(id);
+          if (fill.find('x') == std::string::npos &&
+              trial.state_.Value(id) == fill) {
+            fixed.emplace(id, fill);
+          }
+        }
+      }
       std::vector<Operation> next;
       size_t pending = 0;
       if (ready) {
