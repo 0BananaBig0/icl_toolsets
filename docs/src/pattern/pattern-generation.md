@@ -54,6 +54,7 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
 | --- | --- |
 | Default PDL | Schedule logical requests. Generated PDL expands procedure access and includes prerequisite writes and applies. |
 | `--debug` | Preserve the elaborated topology, hierarchy associations and bound TAP metadata for flat-model replay. |
+| `--local_reset_structure PATH` | Write [local reset controls](#local-reset-structure) as JSON. With ICL alone this produces no PDL. |
 | `--local_reset PATH` | Also write the input program with required reset releases inserted at caller sites. |
 | `--physical_pdl` | Interpret each qualified nonempty register apply as one exact TAP capture, shift and update. Supply the flag on replay. |
 | `--model_readback` | Enable getters backed by modeled storage and captures on qualified routes. |
@@ -1298,6 +1299,45 @@ if the caller already knows their state. Its default and
 operands on supported routes. Its `-LastReadValue` and
 `-LastMiscompareValue` forms supply history only. Assumptions do not issue
 clock, reset or callback events.
+
+### Local reset structure
+
+Run this command to find the `iWrite` target that controls each instance's
+local reset in the [nested example](../../../tests/cases/ours/pattern_generation/local_reset/nested.icl).
+
+```sh
+build/icl-pattern-generation \
+  --icl tests/cases/ours/pattern_generation/local_reset/nested.icl \
+  --local_reset_structure reset.json
+```
+
+```json
+{"a":"branch.release","b":"branch.release","branch":"root"}
+```
+
+Both `a` and `b` receive reset from `branch.reset_out`. That port forwards
+the output of a mux. Its selector is the writable TDR `branch.release`.
+The instance `branch` itself depends on `root`. For this model, after
+`iReset`, issue `iWrite root 1` and `iApply`, then `iWrite branch.release 1`
+and `iApply`.
+
+Keys and targets use dotted paths relative to the selected top. A top-level
+target has no prefix. A vector bit retains its index, such as `ctrl.q[2]`.
+The report follows reset forwarding and aliases to the nearest reset mux.
+It identifies a writable selector pin when available, or the controlling
+register bit. It skips wildcard selector positions and follows any mux bit
+that always forwards the same source. A register whose write enable is tied
+low cannot control reset. Instances with only global reset or no writable
+control are omitted. An empty report is `{}`. If an instance has distinct
+writable controls, generation fails with the instance and conflicting targets.
+
+Use `--top_module`, `--bsdl` and the usual ICL input options as needed.
+Without `--pdl`, the command writes only the JSON and an optional `--log`.
+With `--pdl`, the report covers the whole elaborated design, including
+instances the program never accesses. The map describes wiring. Release
+values, ordering and whether a write is schedulable depend on the model and
+current state. Use [`--local_reset`](#local-reset-output) to insert and
+verify the release sequence for a specific program.
 
 ### Local-reset output
 

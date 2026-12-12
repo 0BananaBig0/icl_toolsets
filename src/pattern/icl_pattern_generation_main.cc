@@ -20,6 +20,7 @@
 
 #include "pattern/pattern_access_queue.h"
 #include "pattern/pattern_clock.h"
+#include "pattern/pattern_data.h"
 #include "pattern/pattern_flatten.h"
 #include "pattern/pattern_merge.h"
 #include "pattern/pattern_opaque.h"
@@ -33,6 +34,7 @@
 #include "pattern/pattern_values.h"
 #include "pdl/pdl_document.h"
 #include "utility/file_output.h"
+#include "utility/json.h"
 #include "utility/text_input.h"
 
 namespace {
@@ -45,7 +47,7 @@ struct Options {
   std::vector<std::string> icl, pdl;
   std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
-  std::string top, output, log, local_reset, stil;
+  std::string top, output, log, local_reset, local_reset_structure, stil;
   std::optional<pattern::TapStil::Timing> stil_timing;
   std::map<std::string, pattern::TapStil::Timing> stil_clock_timing;
   pattern::ActiveTckTiming active_tck;
@@ -199,6 +201,8 @@ Options Parse(int argc, char** argv) {
       value = &result.log;
     } else if (option == "--local_reset") {
       value = &result.local_reset;
+    } else if (option == "--local_reset_structure") {
+      value = &result.local_reset_structure;
     } else if (option == "--stil") {
       value = &result.stil;
     } else {
@@ -220,8 +224,17 @@ Options Parse(int argc, char** argv) {
     throw std::runtime_error(
         "named IJTAG sets and scan setup/end procedures use separate contexts");
   }
-  if (result.icl.empty() || result.pdl.empty()) {
+  if (result.icl.empty() ||
+      (result.pdl.empty() && result.local_reset_structure.empty())) {
     throw std::runtime_error("--icl and --pdl inputs are required");
+  }
+  if (result.pdl.empty() &&
+      (!result.output.empty() || !result.local_reset.empty() || result.debug ||
+       result.physical || result.model_readback || !result.sets.empty() ||
+       !result.setup.empty() || !result.end.empty() || !result.stil.empty() ||
+       result.active_tck.period || result.stil_timing ||
+       !result.stil_clock_timing.empty())) {
+    throw std::runtime_error("pattern generation options require --pdl");
   }
   if (!result.skip_child_blocks.empty()) {
     const std::set<std::string> inputs(result.icl.begin(), result.icl.end());
@@ -1364,31 +1377,68 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
             options.end_state.empty() ? "reset_all" : options.end_state, true);
 }
 
-void CheckPaths(const std::vector<std::string>& inputs,
-                const std::vector<std::string>& outputs) {
+struct ArtifactPaths {
+  std::vector<std::string> inputs, outputs;
+  void Check() const;
+};
+void ArtifactPaths::Check() const {
+  const auto destination = [](const std::filesystem::path& path) {
+    return std::filesystem::weakly_canonical(std::filesystem::absolute(path));
+  };
   std::vector<std::filesystem::path> previous;
-  for (const auto& input : inputs) previous.push_back(input);
+  for (const auto& input : inputs) previous.push_back(destination(input));
   for (const auto& output : outputs) {
     if (output.empty()) continue;
-    const auto canonical = std::filesystem::weakly_canonical(output);
+    const auto canonical = destination(output);
     for (const auto& path : previous) {
       std::error_code error;
-      if (canonical == std::filesystem::weakly_canonical(path) ||
-          std::filesystem::equivalent(output, path, error)) {
+      if (canonical == path ||
+          std::filesystem::equivalent(canonical, path, error)) {
         throw std::runtime_error("output aliases another input/output: " +
                                  output);
       }
     }
-    previous.push_back(output);
+    previous.push_back(canonical);
   }
 }
-void Write(const std::string& path, const std::string& text) {
+void WriteLog(const ArtifactPaths& paths, const std::string& path,
+              const std::string& text) {
   const auto parent = std::filesystem::path(path).parent_path();
   if (!parent.empty()) std::filesystem::create_directories(parent);
+  paths.Check();
   std::string error;
   if (!toolsets::WriteTextFile(path, text, &error)) {
     throw std::runtime_error(error);
   }
+}
+using Artifacts = std::vector<std::pair<std::string, std::string>>;
+int Publish(const ArtifactPaths& paths, Artifacts& artifacts,
+            const std::string& output, const std::string& log_path,
+            const std::string& messages) {
+  const auto success_messages = messages + "info: generated " + output + "\n";
+  if (!log_path.empty()) artifacts.emplace_back(log_path, success_messages);
+  for (const auto& [path, data] : artifacts) {
+    const auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent);
+  }
+  // Creating a parent can make a dangling symlink point to an input.
+  paths.Check();
+  std::vector<std::unique_ptr<toolsets::StagedTextFile>> staged;
+  for (const auto& [path, data] : artifacts) {
+    auto file = std::make_unique<toolsets::StagedTextFile>();
+    std::string error;
+    if (!file->Prepare(path, data, &error)) throw std::runtime_error(error);
+    staged.push_back(std::move(file));
+  }
+  for (const auto& file : staged) {
+    std::string error;
+    if (!file->Publish(&error)) {
+      throw std::runtime_error(error +
+                               "; earlier artifact renames may have completed");
+    }
+  }
+  std::cout << success_messages;
+  return std::cout ? 0 : 2;
 }
 }  // namespace
 int main(int argc, char** argv) {
@@ -1399,6 +1449,8 @@ int main(int argc, char** argv) {
         << "\n"
            "Usage: icl-pattern-generation --icl FILE... --pdl FILE... "
            "[options]\n"
+           "       icl-pattern-generation --icl FILE... "
+           "--local_reset_structure PATH [options]\n"
            "  --pattern_set NAME [--no_initial_ireset] [--network_end_state "
            "keep|initial|reset]\n"
            "                       Group following --pdl files until the next "
@@ -1441,6 +1493,10 @@ int main(int argc, char** argv) {
            "                       Per-clock timeplates also apply to active "
            "waits during PDL replay\n"
            "  --log PATH           Copy diagnostics to a file\n"
+           "  --local_reset_structure PATH\n"
+           "                       Write JSON mapping instances to local reset "
+           "iWrite targets\n"
+           "                       (can run without --pdl)\n"
            "  --local_reset PATH   Insert reset releases into the main "
            "sequence;\n"
            "                       preserve procedure definitions\n"
@@ -1479,13 +1535,16 @@ int main(int argc, char** argv) {
     return 0;
   }
   std::string log_path, messages;
+  ArtifactPaths paths;
   try {
     auto options = Parse(argc, argv);
-    std::vector<std::string> inputs = options.icl;
+    auto& inputs = paths.inputs;
+    inputs = options.icl;
     inputs.insert(inputs.end(), options.pdl.begin(), options.pdl.end());
     for (const auto& [entity, path] : options.bsdl) inputs.push_back(path);
-    CheckPaths(inputs, {options.output, options.log, options.local_reset,
-                        options.stil});
+    paths.outputs = {options.output, options.log, options.local_reset,
+                     options.local_reset_structure, options.stil};
+    paths.Check();
     // Log output becomes writable only after alias validation.
     log_path = options.log;
     pattern::Design design;
@@ -1497,18 +1556,45 @@ int main(int argc, char** argv) {
       design.AddBsdl(path, Read(path), entity);
     }
     const std::string top = design.SelectTop(options.top).name();
-    const auto output =
-        options.output.empty() ? "out/" + top + ".pdl" : options.output;
+    const auto output = options.output.empty() && !options.pdl.empty()
+                            ? "out/" + top + ".pdl"
+                            : options.output;
     const auto debug = options.debug
                            ? (std::filesystem::path(output).parent_path() /
                               "debug" / (top + ".icl"))
                                  .string()
                            : "";
     log_path.clear();
-    CheckPaths(inputs,
-               {output, debug, options.log, options.local_reset, options.stil});
+    paths.outputs = {output,
+                     debug,
+                     options.log,
+                     options.local_reset,
+                     options.local_reset_structure,
+                     options.stil};
+    paths.Check();
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
+    Artifacts artifacts;
+    if (!options.local_reset_structure.empty()) {
+      icl::Json::Members entries;
+      for (const auto& [instance, target] :
+           pattern::LocalResetStructure(network.netlist)) {
+        pattern::ValidatePdlAccessTarget(
+            network.netlist, pattern::ResolvePdlTarget(network.netlist, target),
+            false);
+        entries.emplace_back(instance, icl::Json::String(target));
+      }
+      artifacts.emplace_back(
+          options.local_reset_structure,
+          icl::Json::Object(std::move(entries)).Serialize() + "\n");
+      if (options.pdl.empty()) {
+        for (const auto& warning : design.warnings()) {
+          messages += warning + "\n";
+        }
+        return Publish(paths, artifacts, options.local_reset_structure,
+                       log_path, messages);
+      }
+    }
     BindActiveTckTiming(options, network.netlist);
     std::optional<pattern::TapStil> stil;
     if (!options.stil.empty()) {
@@ -1792,8 +1878,6 @@ int main(int argc, char** argv) {
     for (const auto& warning : design.warnings()) messages += warning + "\n";
     for (const auto& warning : runtime.warnings()) messages += warning + "\n";
     // All parsing, execution, scheduling and replay finish before publication.
-    const auto success_messages = messages + "info: generated " + output + "\n";
-    std::vector<std::pair<std::string, std::string>> artifacts;
     if (!debug.empty()) {
       artifacts.emplace_back(debug, pattern::SerializeIcl(network.netlist));
     }
@@ -1802,32 +1886,16 @@ int main(int argc, char** argv) {
     }
     if (stil) artifacts.emplace_back(options.stil, stil->Finish());
     artifacts.emplace_back(output, pdl);
-    if (!log_path.empty()) artifacts.emplace_back(log_path, success_messages);
-    std::vector<std::unique_ptr<toolsets::StagedTextFile>> staged;
-    for (const auto& [path, data] : artifacts) {
-      const auto parent = std::filesystem::path(path).parent_path();
-      if (!parent.empty()) std::filesystem::create_directories(parent);
-      auto file = std::make_unique<toolsets::StagedTextFile>();
-      std::string error;
-      if (!file->Prepare(path, data, &error)) throw std::runtime_error(error);
-      staged.push_back(std::move(file));
-    }
-    for (const auto& file : staged) {
-      std::string error;
-      if (!file->Publish(&error)) {
-        throw std::runtime_error(
-            error + "; earlier artifact renames may have completed");
-      }
-    }
-    std::cout << success_messages;
-    return std::cout ? 0 : 2;
+    return Publish(paths, artifacts, output, log_path, messages);
   } catch (const std::exception& error) {
     messages += std::string("error: ") + error.what() + "\n";
     if (!log_path.empty()) {
       try {
-        Write(log_path, messages);
+        WriteLog(paths, log_path, messages);
       } catch (const std::exception& log_error) {
-        messages += std::string("error: ") + log_error.what() + "\n";
+        if (std::string(log_error.what()) != error.what()) {
+          messages += std::string("error: ") + log_error.what() + "\n";
+        }
       }
     }
     std::cout << messages;

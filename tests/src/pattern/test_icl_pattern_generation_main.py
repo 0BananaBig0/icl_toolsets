@@ -1484,6 +1484,253 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
         self.run_tool("--icl", "source.icl", "--pdl", "out/Network.pdl", "--output", "again.pdl")
         self.assertEqual(original, (self.root / "again.pdl").read_text())
 
+    def test_local_reset_structure_writable_targets(self):
+        fixtures = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        args = ("--icl", fixtures / "nested.icl", "--local_reset_structure", "reports/reset.json")
+        report = self.root / "reports/reset.json"
+        self.run_tool(*args, "--log", "report.log")
+        targets = json.loads(report.read_text())
+        self.assertEqual(targets, {"branch": "root", "a": "branch.release", "b": "branch.release"})
+        self.assertFalse((self.root / "out").exists())
+        self.assertIn("reports/reset.json", (self.root / "report.log").read_text())
+        self.assertIn("--local_reset_structure", self.run_tool("--help").stdout)
+
+        # Use the returned targets in dependency order, then replay on flat ICL.
+        (self.root / "write.pdl").write_text(
+            "iPDLLevel 0\niProcsForModule Network\niReset\n"
+            f"iWrite {targets['branch']} 1\niApply\niWrite {targets['a']} 1\niApply\n"
+            "iWrite a.value 5\niApply\n")
+        report.unlink()
+        self.run_tool(*args, "--pdl", "write.pdl", "--debug", "--local_reset", "released.pdl")
+        self.assertEqual(json.loads(report.read_text()), targets)
+        self.assertEqual((self.root / "released.pdl").read_bytes(), (self.root / "write.pdl").read_bytes())
+        self.run_tool("--icl", "out/debug/Network.icl", "--local_reset_structure", "flat.json")
+        self.assertEqual(json.loads((self.root / "flat.json").read_text()), targets)
+
+    def test_local_reset_structure_indexed_and_forwarded(self):
+        source = """Module Leaf { ResetPort rst; }
+Module Driver {
+  ScanInPort si;
+  ResetPort global;
+  ScanRegister controls[3:0] { ScanInSource si; ResetValue 0; }
+  Alias release = controls[2];
+  DataMux gate SelectedBy release { 1'b0 : 1'b1; 1'b1 : global; }
+  ToResetPort reset_out { Source gate; }
+  ScanOutPort so { Source controls[0]; }
+}
+Module Sub {
+  ResetPort rst;
+  Instance leaf Of Leaf;
+}
+Module Network {
+  ScanInPort si;
+  ResetPort global;
+  Instance driver Of Driver { InputPort si = si; InputPort global = global; }
+  Instance sub Of Sub { InputPort rst = driver.reset_out; }
+  Instance plain Of Leaf { InputPort rst = global; }
+  ScanOutPort so { Source driver.so; }
+}
+"""
+        (self.root / "source.icl").write_text(source)
+        self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+        targets = json.loads((self.root / "reset.json").read_text())
+        self.assertEqual(targets, {"sub": "driver.controls[2]", "sub.leaf": "driver.controls[2]"})
+        (self.root / "write.pdl").write_text("iPDLLevel 0\niProcsForModule Network\niReset\n"
+                                             f"iWrite {targets['sub']} 1\niApply\n")
+        self.run_tool("--icl", "source.icl", "--pdl", "write.pdl")
+
+    def test_local_reset_structure_mux_bits(self):
+        (self.root / "source.icl").write_text("""Module Leaf { ResetPort rst; }
+Module Network {
+  ScanInPort si;
+  ResetPort global;
+  ScanRegister ctrl[2:1] { ScanInSource si; ResetValue 0; }
+  DataMux gate[1:0] SelectedBy ctrl[2:1] {
+    2'b0x : global,1'b1;
+    2'b1x : global,global;
+  }
+  Instance plain Of Leaf { InputPort rst = gate[1]; }
+  Instance gated Of Leaf { InputPort rst = gate[0]; }
+  ScanOutPort so { Source ctrl[1]; }
+}
+""")
+        self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+        targets = json.loads((self.root / "reset.json").read_text())
+        self.assertEqual(targets, {"gated": "ctrl[2]"})
+        (self.root / "write.pdl").write_text(f"iReset\niWrite {targets['gated']} 1\niApply\n")
+        self.run_tool("--icl", "source.icl", "--pdl", "write.pdl")
+
+    def test_local_reset_structure_pin_and_global(self):
+        source = """Module Leaf { ResetPort rst; }
+Module Network {
+  ResetPort global;
+  DataInPort enable;
+  DataMux gate SelectedBy enable { 1'b0 : 1'b1; 1'b1 : global; }
+  Instance child Of Leaf { InputPort rst = gate; }
+}
+"""
+        for driver, expected in (("gate", {"child": "enable"}), ("global", {})):
+            (self.root / "source.icl").write_text(source.replace("rst = gate", "rst = " + driver))
+            self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+            self.assertEqual(json.loads((self.root / "reset.json").read_text()), expected)
+        # An unconditional forwarding mux cannot change the child's reset.
+        (self.root / "source.icl").write_text(source.replace("0 : 1'b1;", "0 : global;"))
+        self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+        self.assertEqual(json.loads((self.root / "reset.json").read_text()), {})
+
+    def test_local_reset_structure_independent_mux_outputs(self):
+        (self.root / "source.icl").write_text("""Module Leaf { ResetPort rst; }
+Module Network {
+  ScanInPort si;
+  ResetPort global;
+  ScanRegister ctrl[2:1] { ScanInSource si; ResetValue 0; }
+  DataMux gate[1:0] SelectedBy ctrl[2:1] {
+    2'b00 : 1'b1,1'b1;
+    2'b01 : 1'b1,global;
+    2'b10 : global,1'b1;
+    2'b11 : global,global;
+  }
+  Instance a Of Leaf { InputPort rst = gate[1]; }
+  Instance b Of Leaf { InputPort rst = gate[0]; }
+  ScanOutPort so { Source ctrl[1]; }
+}
+""")
+        self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+        self.assertEqual(json.loads((self.root / "reset.json").read_text()),
+                         {"a": "ctrl[2]", "b": "ctrl[1]"})
+
+    def test_local_reset_structure_instance_pin(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/data_reset_release_replay.icl"
+        args = ("--icl", fixture, "--top_module", "DataResetReleaseMixed")
+        self.run_tool(*args, "--local_reset_structure", "reset.json")
+        targets = json.loads((self.root / "reset.json").read_text())
+        self.assertEqual(targets, {"d": "gate", "c": "d.q"})
+        (self.root / "write.pdl").write_text(
+            f"iReset\niWrite {targets['d']} 1\niApply\niWrite {targets['c']} 1\niApply\n")
+        self.run_tool(*args, "--pdl", "write.pdl")
+
+    def test_local_reset_structure_computed_pin(self):
+        (self.root / "source.icl").write_text("""Module Leaf { ResetPort rst; }
+Module Driver {
+  DataInPort a;
+  DataInPort b;
+  LogicSignal combined { a | b; }
+  DataOutPort q { Source combined; }
+}
+Module Network {
+  DataInPort a;
+  DataInPort b;
+  ResetPort global;
+  Instance ctrl Of Driver { InputPort a = a; InputPort b = b; }
+  DataMux gate SelectedBy ctrl.q { 1'b0 : 1'b1; 1'b1 : global; }
+  Instance child Of Leaf { InputPort rst = gate; }
+}
+""")
+        (self.root / "write.pdl").write_text("iReset\niWrite ctrl.q 1\niApply\niWrite ctrl.q 0\niApply\n")
+        self.run_tool("--icl", "source.icl", "--pdl", "write.pdl",
+                      "--local_reset_structure", "reset.json")
+        self.assertEqual(json.loads((self.root / "reset.json").read_text()), {"child": "ctrl.q"})
+
+    def test_local_reset_structure_data_write_enable(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/data_reset_probe.icl"
+        for enable, expected in (("enable", {"c": "release"}), ("1'b0", {})):
+            with self.subTest(enable=enable):
+                source = fixture.read_text().replace("WriteEnSource enable", "WriteEnSource " + enable)
+                (self.root / "source.icl").write_text(source)
+                self.run_tool("--icl", "source.icl", "--local_reset_structure", "reset.json")
+                self.assertEqual(json.loads((self.root / "reset.json").read_text()), expected)
+
+    def test_local_reset_structure_fixed_sources(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/data_reset_release_replay.icl"
+        for source in ("1'b0", "release"):
+            with self.subTest(source=source):
+                # No writable storage behind the selector pin.
+                text = fixture.read_text().replace("Source release;", "Source " + source + ";")
+                text = text.replace("WriteDataSource data; WriteEnSource enable; ", "")
+                (self.root / "fixed.icl").write_text(text)
+                self.run_tool("--icl", "fixed.icl", "--top_module", "DataResetReleaseMixed",
+                              "--local_reset_structure", "reset.json")
+                self.assertEqual(json.loads((self.root / "reset.json").read_text()), {"d": "gate"})
+
+    def test_local_reset_structure_fixed_register_inputs(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/data_reset_release_replay.icl"
+        for old, new, writable in (
+                ("InputPort enable=enable", "InputPort enable=1'b0", False),
+                ("InputPort enable=enable", "InputPort enable=1'b1", True),
+                ("InputPort data=data", "InputPort data=1'b0", False),
+                ("WriteDataSource data", "WriteDataSource 1'b0", False),
+                ("WriteDataSource data", "WriteDataSource 1'b1", True)):
+            with self.subTest(new=new):
+                (self.root / "source.icl").write_text(fixture.read_text().replace(old, new))
+                self.run_tool("--icl", "source.icl", "--top_module", "DataResetReleaseMixed",
+                              "--local_reset_structure", "reset.json")
+                expected = {"c": "d.q", "d": "gate"} if writable else {"d": "gate"}
+                self.assertEqual(json.loads((self.root / "reset.json").read_text()), expected)
+
+    def test_local_reset_structure_ambiguous(self):
+        fixtures = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        report = self.root / "reset.json"
+        report.write_text("keep\n")
+        result = self.run_tool("--icl", fixtures / "nested.icl", fixtures / "alternatives.icl",
+                               "--top_module", "ResetChoice", "--local_reset_structure", "reset.json",
+                               ok=False)
+        self.assertIn("ambiguous", result.stdout)
+        self.assertIn("child", result.stdout)
+        self.assertRegex(result.stdout, r"\ba\b.*\bb\b")
+        self.assertEqual(report.read_text(), "keep\n")
+
+    def test_local_reset_structure_output_safety(self):
+        option = "--local_reset_structure"
+        args = ("--icl", "source.icl", option)
+        report = self.root / "reset.json"
+        report.write_text("prior\n")
+        (self.root / "linked.json").hardlink_to(self.root / "source.icl")
+        for extra, message in (
+                ((), "missing value"),
+                (("reset.json", option, "second.json"), "repeated option"),
+                (("reset.json", "--output", "result.pdl"), "--pdl"),
+                (("linked.json",), "aliases"),
+                (("reset.json", "--log", "reset.json"), "aliases"),
+                (("reset.json", "--pdl", "source.pdl", "--output", "reset.json"), "aliases"),
+                (("new.json", "--pdl", "source.pdl", "--output", "./new.json"), "aliases"),
+                (("missing/../linked.json",), "aliases"),
+                (("absent/../source.icl",), "aliases"),
+                (("out/Network.pdl", "--pdl", "source.pdl"), "aliases"),
+                (("out/debug/Network.icl", "--pdl", "source.pdl", "--debug"), "aliases")):
+            with self.subTest(extra=extra):
+                self.assertIn(message, self.run_tool(*args, *extra, ok=False).stdout)
+        self.assertEqual((self.root / "source.icl").read_text(), ICL)
+        self.assertFalse((self.root / "new.json").exists())
+        self.assertEqual(report.read_text(), "prior\n")
+        (self.root / "source.pdl").write_text("iWrite unknown 1\niApply\n")
+        self.run_tool(*args, "reset.json", "--pdl", "source.pdl", ok=False)
+        self.assertEqual(report.read_text(), "prior\n")
+
+    def test_local_reset_structure_new_parent_before_symlink(self):
+        design = self.root / "design"
+        (design / "sub").mkdir(parents=True)
+        (self.root / "link").symlink_to(design / "sub")
+        source = design / "network.icl"
+        source.write_text(ICL)
+        result = self.run_tool("--icl", source, "--local_reset_structure",
+                               "missing/../link/../network.icl", ok=False)
+        self.assertIn("aliases", result.stdout)
+        self.assertEqual(source.read_text(), ICL)
+
+    def test_local_reset_structure_parent_activates_link(self):
+        for name in ("report", "log"):
+            with self.subTest(name=name):
+                source = self.root / (name + ".icl")
+                source.write_text(ICL)
+                path = name + "-dir/../"
+                (self.root / name).symlink_to(path + source.name)
+                args = [path + name, "--log", "diagnostics.log"]
+                if name == "log":
+                    args = ["reset.json", "--log", path + name, "--top_module", "Unknown"]
+                result = self.run_tool("--icl", source, "--local_reset_structure", *args, ok=False)
+                self.assertEqual(result.stdout.count("output aliases"), 1)
+                self.assertEqual(source.read_text(), ICL)
+
     def test_local_reset_passthrough_preserves_procedures(self):
         source = (self.root / "source.pdl").read_bytes()
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",

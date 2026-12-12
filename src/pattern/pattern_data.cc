@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 #include "pattern/pattern_data.h"
 
+#include <algorithm>
 #include <deque>
+#include <limits>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -35,7 +38,299 @@ void AppendDependencySources(const NetlistNode& node, int64_t index,
     }
   }
 }
+
+size_t BitOffset(const NetlistNode& node, int64_t index) {
+  return node.left >= node.right ? node.left - index : index - node.left;
+}
+
+// A reset may use just one bit of a vector mux. Other bits can change
+// even when the reset bit always forwards the same upstream signal.
+struct ResetMux {
+  std::vector<BitReference> selectors;
+  std::vector<const MuxChoice*> rows;
+  std::map<std::string, BitReference> partitions;
+  bool covered = false;
+
+  bool Forwards(size_t offset) const {
+    return covered && std::all_of(rows.begin(), rows.end(), [&](auto row) {
+             return row->source.at(offset) == rows.front()->source.at(offset);
+           });
+  }
+
+  // Match the two distinct sources of this output to a selector column.
+  // A vector mux can implement independent reset gates in the same table.
+  std::vector<BitReference> Selectors(size_t offset) const {
+    if (!covered || selectors.size() < 2) return selectors;
+    const auto& first = rows.front()->source.at(offset);
+    const BitReference* second = nullptr;
+    std::string pattern;
+    for (const auto* row : rows) {
+      const auto& bit = row->source.at(offset);
+      if (bit == first) {
+        pattern += '0';
+      } else {
+        if (second && !(bit == *second)) return selectors;
+        second = &bit;
+        pattern += '1';
+      }
+    }
+    const auto found = partitions.find(pattern);
+    if (found != partitions.end()) return {found->second};
+    return selectors;
+  }
+};
+
+class ResetWiring {
+ public:
+  explicit ResetWiring(const Netlist& netlist) : netlist_(netlist) {}
+
+  void Spend() {
+    if (!remaining_) {
+      throw std::runtime_error(
+          "local-reset structure traversal limit exceeded");
+    }
+    --remaining_;
+  }
+
+  bool Writable(const NetlistNode& node, size_t offset) {
+    const auto enable = node.inputs.find("WriteEnSource");
+    if (enable != node.inputs.end()) {
+      const char value = Literal(enable->second.at(0));
+      if (value && value != '1') return false;
+    }
+    if (node.write_callback) return true;
+    const auto data = node.inputs.find("WriteDataSource");
+    if (data == node.inputs.end()) return false;
+    const char value = Literal(data->second.at(offset));
+    const auto reset = node.constants.find("ResetValue");
+    // A fixed write can still change a bit that resets to the opposite value.
+    return !value || (value != 'x' && reset != node.constants.end() &&
+                      reset->second.data.at(offset) != value);
+  }
+
+  const ResetMux& Mux(size_t id) {
+    const auto [it, inserted] = muxes_.try_emplace(id);
+    auto& mux = it->second;
+    if (!inserted) return mux;
+    const auto& node = netlist_.nodes.at(id);
+    const auto& bits = node.inputs.at("SelectedBy");
+    std::string selector;
+    for (const auto& bit : bits) {
+      const auto value = Literal(bit);
+      selector += value ? value : 'x';
+    }
+    std::vector<bool> used(bits.size());
+    std::vector<std::string> columns(bits.size());
+    for (const auto& row : node.choices) {
+      bool match = false;
+      for (const auto& code : row.codes) {
+        if (!std::equal(code.data.begin(), code.data.end(), selector.begin(),
+                        selector.end(), [](char pattern, char value) {
+                          return pattern == 'x' || value == 'x' ||
+                                 pattern == value;
+                        })) {
+          continue;
+        }
+        for (size_t i = 0; i < bits.size(); ++i) {
+          const char digit = code.data.at(i);
+          if (digit != 'x') used[i] = true;
+          if (!match) {
+            columns[i] += digit;
+          } else if (columns[i].back() != digit) {
+            columns[i].back() = 'x';
+          }
+        }
+        match = true;
+      }
+      if (match) mux.rows.push_back(&row);
+    }
+    for (size_t i = 0; i < bits.size(); ++i) {
+      if (!used[i] || selector[i] != 'x') continue;
+      mux.selectors.push_back(bits[i]);
+      // Normalize polarity so the first row always belongs to group zero.
+      auto& column = columns[i];
+      if (column.find('x') != std::string::npos) continue;
+      if (column.front() == '1') {
+        for (char& digit : column) digit = digit == '1' ? '0' : '1';
+      }
+      mux.partitions.emplace(std::move(column), bits[i]);
+    }
+    mux.covered = !mux.rows.empty() &&
+                  MuxChoicesCoverSelector(node.choices.data(),
+                                          node.choices.size(), selector);
+    return mux;
+  }
+
+ private:
+  using Key = std::tuple<size_t, int64_t, bool>;
+  // Zero means no known literal. Follow forwarded constants, preserving
+  // inversion on each edge, and cache shared paths without recursion.
+  char Literal(BitReference bit) {
+    std::vector<Key> path;
+    char value = 0;
+    while (bit.node != std::numeric_limits<size_t>::max()) {
+      const Key key{bit.node, bit.index, bit.inverted};
+      const auto [it, inserted] = literals_.try_emplace(key, 0);
+      if (!inserted) {
+        value = it->second;
+        break;
+      }
+      Spend();
+      const auto& node = netlist_.nodes.at(bit.node);
+      const auto input = node.inputs.find("Source");
+      if (input == node.inputs.end() || node.inputs.size() != 1) break;
+      path.push_back(key);
+      const auto& source = input->second.at(BitOffset(node, bit.index));
+      const bool inverted = bit.inverted != source.inverted;
+      bit = source;
+      bit.inverted = inverted;
+    }
+    if (bit.node == std::numeric_limits<size_t>::max() &&
+        bit.virtual_signal == VirtualSignal::kNone) {
+      value = bit.constant;
+      if (bit.inverted && value != 'x') value = value == '1' ? '0' : '1';
+    }
+    for (const auto& key : path) literals_.at(key) = value;
+    return value;
+  }
+
+  const Netlist& netlist_;
+  size_t remaining_ = 4 * 1024 * 1024;
+  std::map<Key, char> literals_;
+  std::map<size_t, ResetMux> muxes_;
+};
 }  // namespace
+
+std::map<std::string, std::string> LocalResetStructure(const Netlist& netlist) {
+  constexpr auto kMissing = std::numeric_limits<size_t>::max();
+  std::set<size_t> instructions;
+  ResetWiring wiring(netlist);
+  for (const auto& [name, tap] : netlist.taps) {
+    instructions.insert(tap.instruction_register);
+  }
+  const auto target_name = [&](BitReference bit) {
+    const auto& node = netlist.nodes.at(bit.node);
+    return node.indexed
+               ? node.BaseName() + "[" + std::to_string(bit.index) + "]"
+               : node.name;
+  };
+  // Cache shared forwarding paths by bit. An empty optional marks a visit
+  // in progress, while a missing node denotes a completed global-only path.
+  enum class Trace { kReset, kSelector, kPinSource };
+  using Key = std::tuple<size_t, int64_t, Trace>;
+  struct Visit {
+    Key key;
+    std::vector<BitReference> inputs;
+    Trace trace;
+    BitReference target;
+    BitReference pin;
+  };
+  const auto expand = [&](const Key& key, BitReference bit, Trace trace) {
+    const auto& node = netlist.nodes.at(bit.node);
+    const size_t offset = BitOffset(node, bit.index);
+    Visit next{key, {}, trace, {}, {}};
+    if (node.kind == "DataMux") {
+      const auto& mux = wiring.Mux(bit.node);
+      if (mux.Forwards(offset)) {
+        next.inputs.push_back(mux.rows.front()->source.at(offset));
+      } else {
+        next.inputs = mux.Selectors(offset);
+        if (trace == Trace::kReset) {
+          // The mux data carries upstream reset. Only trace this selector.
+          next.trace = Trace::kSelector;
+        } else {
+          for (const auto* row : mux.rows) {
+            next.inputs.push_back(row->source.at(offset));
+          }
+        }
+      }
+    } else if (node.kind == "ScanRegister") {
+      if (!instructions.count(bit.node)) next.target = bit;
+    } else if (node.kind == "DataRegister") {
+      if (wiring.Writable(node, offset)) next.target = bit;
+    } else if (node.kind == "DataInPort" || node.kind == "DataOutPort" ||
+               node.kind == "AddressPort" || node.kind == "WriteEnPort" ||
+               node.kind == "ReadEnPort") {
+      // A connected pin needs a writable source behind it.
+      const auto driver = node.inputs.find("Source");
+      if (driver != node.inputs.end()) {
+        next.trace = Trace::kPinSource;
+        next.pin = bit;
+        next.inputs.push_back(driver->second.at(offset));
+      } else if (!node.scope && node.kind != "DataOutPort") {
+        next.target = bit;
+      }
+    } else {
+      AppendDependencySources(node, bit.index, true, &next.inputs);
+    }
+    return next;
+  };
+  std::map<Key, std::optional<BitReference>> cache;
+  std::vector<Visit> stack;
+  std::map<std::string, std::string> result;
+  for (const auto& port : netlist.nodes) {
+    if (port.kind != "ResetPort" || !port.scope) continue;
+    const auto& path = netlist.scopes.at(port.scope).path;
+    const auto ambiguous = [&](const std::string& a, const std::string& b) {
+      throw std::runtime_error("ambiguous local-reset controls for " + path +
+                               ": " + std::min(a, b) + " and " +
+                               std::max(a, b));
+    };
+    const auto sources = port.inputs.find("Source");
+    if (sources == port.inputs.end()) continue;
+    stack.push_back({{}, sources->second, Trace::kReset, {}, {}});
+    while (!stack.empty()) {
+      auto& visit = stack.back();
+      if (visit.inputs.empty()) {
+        if (stack.size() == 1) {
+          if (visit.target.node != kMissing) {
+            auto name = target_name(visit.target);
+            auto [it, added] = result.emplace(path, name);
+            if (!added && it->second != name) ambiguous(it->second, name);
+          }
+        } else {
+          cache.at(visit.key) = visit.target;
+        }
+        stack.pop_back();
+        continue;
+      }
+      wiring.Spend();
+      const auto bit = visit.inputs.back();
+      if (bit.node == kMissing) {
+        visit.inputs.pop_back();
+        continue;
+      }
+      const Key key{bit.node, bit.index, visit.trace};
+      const auto [it, fresh] = cache.try_emplace(key);
+      if (fresh) {
+        stack.push_back(expand(key, bit, visit.trace));
+        continue;
+      }
+      const auto& target = it->second;
+      if (!target) {
+        throw std::runtime_error("cyclic local-reset path at " +
+                                 netlist.nodes.at(bit.node).name);
+      }
+      if (target->node != kMissing && visit.trace == Trace::kPinSource) {
+        // Multiple inputs to one writable pin still yield a single target.
+        visit.target = visit.pin.node == kMissing ? *target : visit.pin;
+        visit.inputs.clear();
+        continue;
+      }
+      if (target->node != kMissing) {
+        if (visit.target.node != kMissing &&
+            (visit.target.node != target->node ||
+             visit.target.index != target->index)) {
+          ambiguous(target_name(visit.target), target_name(*target));
+        }
+        visit.target = *target;
+      }
+      visit.inputs.pop_back();
+    }
+  }
+  return result;
+}
+
 DataReadRoutes::DataReadRoutes(const Netlist& netlist, DataReadMode mode) {
   constexpr size_t kMissing = std::numeric_limits<size_t>::max();
   struct Pending {

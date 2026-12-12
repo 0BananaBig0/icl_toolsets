@@ -97,7 +97,9 @@ file. Preserve this guard when changing [cross-language navigation](../../tests/
 ## Pattern generator
 
 Follow [main](../../src/pattern/icl_pattern_generation_main.cc) from `Parse`
-and `CheckPaths` to `ExecuteInput`. For ordinary logical output,
+and `ArtifactPaths::Check` to `ExecuteInput`. The standalone reset report
+stops after elaboration and calls `Publish` directly. Both `Publish` and
+`WriteLog` recheck aliases after creating output directories. For ordinary logical output,
 `GenerateMerged` chooses a merge strategy and `Generate` lowers operations.
 Physical and STIL modes have separate dispatch paths. The [pattern internals](pattern/architecture.md)
 explain the conditions under which each model can be replayed.
@@ -111,7 +113,7 @@ explain the conditions under which each model can be replayed.
 | [pattern_netlist.h](../../src/pattern/pattern_netlist.h) · [implementation](../../src/pattern/pattern_netlist.cc) | `Elaborate` calls `Elaborator::Run` to build a `Netlist` of scopes and typed `NetlistNode` objects. `AliasResolver` follows alias chains and accumulates inversion. `ResolveSignal` and `Resolve` return ordered `BitReference` values. `CheckCombinationalConnections` checks the graph. Keep node identity, index and inversion together. |
 | [pattern_logic.h](../../src/pattern/pattern_logic.h) · [implementation](../../src/pattern/pattern_logic.cc) | `CompileLogic` invokes the local `Compiler` to turn resolved logic into instructions. `EvaluateLogic` computes three-valued results, including cases in which a known input determines the result despite another unknown input. |
 | [pattern_address.h](../../src/pattern/pattern_address.h) · [implementation](../../src/pattern/pattern_address.cc) | `AddressResolver::Resolve` maps a target and access kind to address bits, value and enable. `ResolveEnable` follows inherited control bindings. The resolver borrows an immutable netlist. |
-| [pattern_data.h](../../src/pattern/pattern_data.h) · [implementation](../../src/pattern/pattern_data.cc) | `DataRegisterPlan` orders writes and groups feedback dependencies. `DataReadRoutes` traces output and scan-capture paths and their guards. `OneHotReadResolver` determines which contributor is selected before reading it. |
+| [pattern_data.h](../../src/pattern/pattern_data.h) · [implementation](../../src/pattern/pattern_data.cc) | `DataRegisterPlan` orders writes and groups feedback dependencies. `DataReadRoutes` traces output and scan-capture paths and their guards. `OneHotReadResolver` determines which contributor is selected before reading it. `LocalResetStructure` traces instance resets to [writable selector pins and register bits](pattern/pattern-generation.md#local-reset-structure). `ResetWiring` caches forwarded constants and compatible mux rows. `ResetMux::Forwards` checks whether one output bit always carries the same source. |
 | [pattern_flatten.h](../../src/pattern/pattern_flatten.h) · [implementation](../../src/pattern/pattern_flatten.cc) | `SerializeIcl` emits canonical flat ICL and origin metadata. `RestoreFlatOrigins` validates and restores identities on reload. Verify a second serialization and replay the same PDL. |
 
 ### Bind TAPs and scan interfaces
