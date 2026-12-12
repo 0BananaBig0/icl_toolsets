@@ -34,12 +34,12 @@ def check(name, ok, detail=''):
 class Client:
     """Speaks the LSP base protocol over a subprocess's stdin/stdout."""
 
-    def __init__(self, binary):
+    def __init__(self, binary, *, stderr=subprocess.PIPE):
         self.proc = subprocess.Popen(
             [binary],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE)
+            stderr=stderr)
         self._queue = queue.Queue()
         self._reader = threading.Thread(target=self._read_loop, daemon=True)
         self._reader.start()
@@ -155,7 +155,8 @@ class Client:
             self.proc.wait(timeout=5)
         self._reader.join(timeout=1)
         self.proc.stdout.close()
-        self.proc.stderr.close()
+        if self.proc.stderr is not None:
+            self.proc.stderr.close()
 
 
 def coc_initialize(client, root):

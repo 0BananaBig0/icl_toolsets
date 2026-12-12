@@ -473,6 +473,49 @@ checks may need additional tools described by their scripts.
 | `make nvimcheck` | Neovim built-in LSP integration. |
 | `make coccheck` | Real Vim -> coc.nvim -> icl-lsp integration. |
 
+### C++ safety checks
+
+The normal C++17 build treats selected warnings as errors for handwritten
+sources. These cover uninitialized values, missing returns, returning local
+addresses, ignored results marked `[[nodiscard]]`, array bounds, deletion
+through a nonvirtual destructor, invalid shifts, overflow, null arguments
+and unsafe format strings. Diagnostics depend on the compiler and optimizer.
+Check the result of file staging, publishing, writing and stream reads before
+using the output. Generated Flex/Bison sources keep their own compile rules.
+
+Use the following checks alongside `make check`. None installs tools.
+Start with `make -j4 staticcheck` to inspect code without running it.
+
+| Command | Scope and failure conditions |
+|---|---|
+| `make staticcheck` | Cppcheck and clang-tidy over the handwritten translation units. Clang Static Analyzer checks memory allocation and release, leaks, null dereferences, stack escapes and uninitialized data. Additional checks flag dangling handles and use after move. Findings fail the target. Style checks remain in `make namingcheck`. |
+| `make sanitizercheck` | Builds the five dynamic tools in `build/sanitize/` with Clang, AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++ assertions. Runs unit tests, formatter and language server golden cases, pattern runtime and readback tests, and a client scan. Undefined behavior stops the process. |
+| `make memcheck` | Valgrind checks the normal unit binary and a modeled client scan. Memory errors and definite or indirect leaks fail the target. Inspect possible leaks separately, including interior pointers held by Tcl and Z3. |
+| `make -j4 safetycheck` | Runs all three targets and [negative tests](../../tests/test_safety.py) that require diagnostic failures on deliberately unsafe examples. |
+
+Use the normal Tcl and Z3 development files. The checked Linux toolchain
+uses GCC 16, Clang and clang-tidy 22, compiler-rt, Cppcheck 2.22, Valgrind
+3.27 and Python 3.14. Set `CLANG_TIDY`, `CPPCHECK`, `VALGRIND` or
+`SANITIZER_CXX` to select other executables. For example, use
+`make sanitizercheck SANITIZER_CXX=g++` with GCC sanitizer libraries.
+The sanitizer target rebuilds from source on every run so a previous
+compiler or uninstrumented object cannot bypass checks. The normal static
+binaries do not link sanitizer runtimes. Valgrind uses local debug symbols
+and skips network lookups.
+
+On Linux, run `ASAN_OPTIONS=detect_leaks=1 make sanitizercheck` in an
+environment where LeakSanitizer can inspect threads. Debuggers and some
+sandboxes prevent this. A failed leak scan leaves verification incomplete.
+For diagnostics, `ASAN_OPTIONS=detect_leaks=0 make sanitizercheck` still
+checks address errors and undefined behavior. Run the leak-enabled check
+again outside that restriction. The combined target includes a deliberate
+leak and will fail if leak detection is disabled.
+
+These checks cover specific diagnostics and executed paths. They cannot
+prove Rust-style borrowing, lifetime or thread safety. Keep using RAII,
+prefer values and unique ownership, and check that a view or reference cannot
+outlive its owner.
+
 ### Compare with Tessent or an independent model
 
 Use the same ordered ICL inputs, top, BSDL and PDL for both tools. Use the

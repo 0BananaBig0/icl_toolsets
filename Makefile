@@ -90,7 +90,13 @@ TCL_STATIC_LIBS ?= $(TCL_STATIC_LIB) -ldl -lpthread -lm
 
 CXXFLAGS ?= -O2
 CXXSTD := -std=c++17
-WARNINGS := -Wall -Wextra -Wno-unused-parameter
+# Apply to handwritten code only. Keep generated Flex/Bison code and third-party
+# headers out of the project's warnings-as-errors policy.
+WARNINGS := -Wall -Wextra -Wno-unused-parameter \
+    -Werror=return-type -Werror=return-local-addr -Werror=uninitialized \
+    -Werror=unused-result -Werror=array-bounds -Werror=delete-non-virtual-dtor \
+    -Werror=shift-count-negative -Werror=shift-count-overflow -Werror=overflow \
+    -Werror=nonnull -Werror=format-security
 CPPFLAGS += -I$(SRC_DIR) -I$(GEN_DIR) \
     -D$(shell echo $(PACKAGE) | tr a-z- A-Z_)_VERSION='"$(VERSION)"'
 
@@ -189,6 +195,22 @@ formatcheck:
 
 namingcheck: $(GEN_SOURCES)
 	$(CLANG_TIDY) $(SOURCES) -- $(CXXSTD) $(CPPFLAGS) $(TCL_CFLAGS) $(Z3_CFLAGS)
+
+# Static memory analysis is separate from the Google naming checks.
+CPPCHECK ?= cppcheck
+SAFETY_CHECKS := -*,bugprone-use-after-move,bugprone-dangling-handle,\
+clang-analyzer-core.*,clang-analyzer-cplusplus.*,clang-analyzer-unix.Malloc,\
+clang-analyzer-unix.MismatchedDeallocator
+SAFETY_UNITS := $(addprefix analyze/,$(SOURCES))
+.PHONY: staticcheck $(SAFETY_UNITS) cppcheck
+staticcheck: $(SAFETY_UNITS) cppcheck
+
+$(SAFETY_UNITS): analyze/%: % $(GEN_SOURCES) | check-z3 check-tcl
+	$(CLANG_TIDY) --config='{}' --checks='$(SAFETY_CHECKS)' --warnings-as-errors='*' \
+	  --header-filter='(^|.*/)src/.*' $< -- $(CXXSTD) $(CPPFLAGS) $(TCL_CFLAGS) $(Z3_CFLAGS)
+
+cppcheck: $(GEN_SOURCES)
+	$(CPPCHECK) --std=c++17 --error-exitcode=1 --quiet $(CPPFLAGS) $(SOURCES)
 
 # ---- toolchain requirements ----
 #
@@ -314,7 +336,7 @@ $(LSP_STATIC_BIN): $(SHARED_OBJECTS) $(LSP_OBJECTS)
 # leaves stale objects in place — which is not a subtle bug: changing a
 # private member of Json and running `make` produced a binary that segfaulted
 # on its first message, because icl_lsp_main.o still used the old layout.
-$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cc $(PARSER_HH) | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: $(SRC_DIR)/%.cc $(PARSER_HH) Makefile | $(BUILD_DIR)
 	@mkdir -p $(@D)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -MMD -MP -c $< -o $@
 
@@ -897,7 +919,7 @@ $(BUILD_DIR)/pattern_runtime_test-static: tests/src/pattern/pattern_runtime_test
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
 
-$(UNIT_BIN): tests/unit_tests.cc $(SRC_DIR)/icl/format_tree.cc \
+$(UNIT_BIN): Makefile tests/unit_tests.cc $(SRC_DIR)/icl/format_tree.cc \
     $(SRC_DIR)/utility/json.cc $(SRC_DIR)/icl/icl_ast.h $(SRC_DIR)/icl/format_tree.h \
     $(SRC_DIR)/utility/json.h $(SRC_DIR)/utility/utf8.h $(SRC_DIR)/utility/text_position.h \
     $(SRC_DIR)/utility/file_output.h
@@ -1255,3 +1277,31 @@ static: $(PATTERN_GENERATOR_STATIC)
 
 install-dynamic: $(PATTERN_GENERATOR)
 install-static: $(PATTERN_GENERATOR_STATIC)
+
+# Instrument dynamic binaries in a separate tree. Keep the parent's Z3 prefix
+# because the default archive lives under the normal build directory.
+SANITIZER_CXX ?= clang++
+SANITIZER_FLAGS := -O1 -g1 -fno-omit-frame-pointer -D_GLIBCXX_ASSERTIONS \
+    -fsanitize=address,undefined -fno-sanitize-recover=all
+VALGRIND ?= valgrind
+MEMCHECK := $(VALGRIND) --enable-debuginfod=no --leak-check=full --show-leak-kinds=definite,indirect \
+    --errors-for-leak-kinds=definite,indirect --error-exitcode=99
+CLIENT_FIXTURE := tests/cases/ours/pattern_generation/client_controls
+
+.PHONY: sanitizercheck memcheck safetycheck
+# Make does not track compiler or flag changes, so cached objects cannot
+# certify that the selected instrumentation was used.
+sanitizercheck:
+	$(MAKE) -B --no-print-directory BUILD_DIR="$(BUILD_DIR)/sanitize" Z3_PREFIX="$(Z3_PREFIX)" \
+	  CXX="$(SANITIZER_CXX)" CXXFLAGS="$(SANITIZER_FLAGS)" \
+	  unitcheck goldencheck pattern-runtime-check pattern-readback-check dynamic
+	$(BUILD_DIR)/sanitize/icl-pattern-generation --icl $(CLIENT_FIXTURE)/network.icl --top_module ClientTop \
+	  --pdl $(CLIENT_FIXTURE)/idle_access.pdl --model_readback --output $(BUILD_DIR)/sanitize/client.pdl
+
+memcheck: $(UNIT_BIN) $(PATTERN_GENERATOR)
+	$(MEMCHECK) $(UNIT_BIN)
+	$(MEMCHECK) $(PATTERN_GENERATOR) --icl $(CLIENT_FIXTURE)/network.icl --top_module ClientTop \
+	  --pdl $(CLIENT_FIXTURE)/idle_access.pdl --model_readback --output $(BUILD_DIR)/valgrind-client.pdl
+
+safetycheck: staticcheck sanitizercheck memcheck
+	python3 tests/test_safety.py
