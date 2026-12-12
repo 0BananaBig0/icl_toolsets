@@ -299,6 +299,57 @@ ScanOutPort so { Source route; }
                     self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
                     self.assertEqual(result, (self.directory / 'again.pdl').read_text())
 
+    def test_reserved_output_keeps_minimum_selector_changes(self):
+        (self.directory / 'source.icl').write_text(padded("""
+ScanRegister a { ScanInSource si; ResetValue 1'b0; }
+ScanRegister b { ScanInSource a; ResetValue 1'b0; }
+ScanRegister c { ScanInSource b; ResetValue 1'b0; }
+ScanRegister t { ScanInSource c; ResetValue 1'b0; }
+LogicSignal guarded { t & ~(a | (b & c)); }
+DataOutPort observed { Source guarded; }
+ScanMux route SelectedBy guarded { 1'b0: t; 1'b1: si; }
+ScanOutPort so { Source route; }
+"""))
+        (self.directory / 'source.pdl').write_text("""iPDLLevel 1
+iReset; iTake observed; iWrite observed 0; iApply
+iState b 0bx; iState c 0bx; iWrite t 1; iApply
+""")
+        self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
+        result = (self.directory / 'result.pdl').read_text()
+        # Holding the output low needs a=1 or both b=c=1. Only a=1
+        # minimizes changes from the stored fills while updating t.
+        self.assertCountEqual([line for line in result.split('iState c')[-1].splitlines()
+                               if line.startswith('iWrite ')],
+                              ['iWrite a 0b1', 'iWrite b 0b0', 'iWrite c 0b0', 'iWrite t 0b1'])
+
+    def test_sparse_merge_preserves_closed_gate_and_wait_boundary(self):
+        model = (FIXTURE / 'wide.icl').read_text().rsplit('}', 1)[0]
+        (self.directory / 'source.icl').write_text(
+            model + ' Alias pair[15:0] = target0, target1 { AccessTogether; }\n}\n')
+        (self.directory / 'source.pdl').write_text("""iPDLLevel 1
+iProcsForModule WideDependencies
+iProc high {} { iWrite pair[15:8] 0xa5; iApply }
+iProc low {} { iRunLoop 2 -tck; iWrite pair[7:0] 0x5a; iApply }
+iReset
+iTake gate63; iState gate63 0
+iMerge -begin; iCall high; iCall low; iMerge -end
+iRelease gate63
+""")
+        self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
+        result = (self.directory / 'result.pdl').read_text()
+        # Only gates 0 and 1 open. Their first loads become the second scan's fill.
+        gates = [f'iWrite gate{i} 0b{int(i < 2)}' for i in range(64)]
+        first, tail = result.split('iApply\n')
+        self.assertCountEqual([line for line in first.splitlines() if line.startswith('iWrite ')], gates)
+        high, low = tail.split('iRunLoop 2 -tck\n')
+        for frame, word in ((high, '00000000'), (low, '01011010')):
+            lines = frame.splitlines()
+            self.assertEqual(lines[-1], 'iApply -together')
+            self.assertCountEqual(lines[:-1], gates + ['iWrite target0 0b10100101', 'iWrite target1 0b' + word])
+        for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
+            self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
+            self.assertEqual(result, (self.directory / 'again.pdl').read_text())
+
     def test_selector_tie_uses_unsigned_difference_across_bit_32(self):
         (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
         for reset, expected in (('000000000', 1), ('100000001', 1 << 32)):

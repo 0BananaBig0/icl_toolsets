@@ -617,6 +617,58 @@ runs took 8.42–8.43 s and peaked at 176,464 KiB. Solver and scheduling
 limits still apply. The regression also checks a smaller nested network
 by enumerating the reachable gate states and minimum shift counts.
 
+#### Sparse writes with a reservation and a wait
+
+On 2026-12-13 the [merged sparse case](../../../tests/src/pattern/test_dependency_scheduling.py)
+held the last gate closed through two calls. The first writes the high half
+of `pair`. The second waits two root cycles and writes the low half. Repeat
+`test_sparse_merge_preserves_closed_gate_and_wait_boundary` with the same
+N-branch extension above and substitute N−1 for 63 in the reservation,
+assumption and release. Run the timed generator command above with the new
+PDL and `--debug`. Compare source, canonical flat and generated-PDL results.
+
+These x86-64 Linux measurements used WSL2, GCC 16.2.1 `-O2` and Z3 4.13.3
+while the regression suite ran on the same host. The times are for one
+source run per binary. Peak RSS is the maximum across the two source runs,
+flat ICL and generated-PDL replay.
+
+| Branches | Shifted bits by apply | Dynamic (s) | Static (s) | Peak RSS (KiB) |
+| ---: | --- | ---: | ---: | ---: |
+| 64 | 64, 80, 80 | 0.16 | 0.17 | 80,260 |
+| 256 | 256, 272, 272 | 2.16 | 2.18 | 108,972 |
+| 384 | 384, 400, 400 | 5.98 | 6.08 | 122,708 |
+| 512 | 512, 528, 528 | 12.25 | 11.97 | 173,500 |
+
+All four outputs agreed byte for byte at each size. The three scan groups
+preserved all gates except the two requested openings. The first payload
+was `0xa500` and the last was `0xa55a`. This client has no TAP controller.
+The 64- and 256-branch outputs also matched `a47ad75`. Before the scheduler
+kept known selector fills on an already open path, the 384- and 512-branch
+cases reached the solver limit on the second call.
+
+At 640 branches, five of six attempts produced identical PDL with 640,
+656 and 656 shifts. Two dynamic source runs took 49.02 and 51.98 s, the
+static source took 51.78 s and generated-PDL replay took 19.62 s. Peak
+RSS reached 1,305,504 KiB. Flat ICL replay reached the solver limit on
+the first call after 59.33 s and preserved the existing output. Repeating
+the same command succeeded in 50.24 s. The limit leaves reachability
+unproved, so use 512 branches as the largest repeatable case measured here.
+
+The raw-call benchmark also checks every input, return and apply group.
+With the following arguments, all 40 runs matched the serial reference
+and stayed within the benchmark limits. At 512 calls the merged source
+runs produced 1,024 capture/shift/update groups and 4,096 shifted bits in
+5.01–5.06 s with peak RSS of 87,116 KiB. The same workload took 1.16–1.23 s
+as a serial program on this build.
+
+```sh
+python3 tests/src/pattern/benchmark_raw_merge_calls.py \
+  --parent "$parent_binary" --binary build/icl-pattern-generation \
+  --output "$report_dir" --sizes 64 512 --wide-widths 1024 2048 --repeats 2
+```
+
+#### Vendor control for the wide network
+
 Tessent Shell 2026.2 reported `ICL1-1` at `AccessTogether` during
 `read_icl`. Removing that property alone left the original network
 without a complete scan interface. Use this explicit control to compare
@@ -2759,7 +2811,7 @@ canonical round trips, elaboration errors, and serialization boundaries. A
 hierarchical standard AccessLink reaches the serialization boundary if its TAP
 model has not been bound. Read the totals in
 `build/model_source_audit.json` for the revision under test. The recorded full
-audit covers 1,350 files and 1,793 effective modules, with 1,091 canonical
+audit covers 1,351 files and 1,797 effective modules, with 1,095 canonical
 round trips, 11 unbound standard TAP cases and 691 elaboration failures.
 [Developer audit procedure](../development.md#audit-the-default-model-corpus)
 

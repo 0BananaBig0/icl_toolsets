@@ -16,8 +16,9 @@ void Require(bool condition, const std::string& message) {
 std::string Attribute(const InstanceScope& scope, const std::string& name) {
   const auto found = scope.attributes.find(name);
   if (found == scope.attributes.end() || !found->second ||
-      !found->second->is_string)
+      !found->second->is_string) {
     return {};
+  }
   return found->second->data;
 }
 
@@ -105,8 +106,9 @@ Pins ClientPins(const Netlist& netlist, const InstanceScope& scope) {
   for (const auto& member : scope.members) {
     const auto& node = netlist.nodes[member.second];
     if (!node.scan_interface ||
-        node.scan_interface->kind != ScanInterfaceKind::kClientTap)
+        node.scan_interface->kind != ScanInterfaceKind::kClientTap) {
       continue;
+    }
     Require(!found && node.scan_interface->chains.empty(),
             "requires one scalar client-TAP ScanInterface");
     found = true;
@@ -130,12 +132,14 @@ class BoundaryPins {
     for (size_t id = 0; id < netlist.nodes.size(); ++id) {
       const auto& node = netlist.nodes[id];
       if (node.kind != "ScanOutPort" || node.Width() != 1 ||
-          node.inputs.count("Enable"))
+          node.inputs.count("Enable")) {
         continue;
+      }
       const auto source = node.inputs.find("Source");
       if (source == node.inputs.end() || source->second.size() != 1 ||
-          !Direct(source->second[0]))
+          !Direct(source->second[0])) {
         continue;
+      }
       const auto driver = source->second[0].node;
       const auto& child = netlist.nodes.at(driver);
       if (child.kind == node.kind && child.Width() == 1 &&
@@ -164,8 +168,9 @@ class BoundaryPins {
           // complete board binding below proves that each reaches a named
           // return.
           if (serial_return && next == outputs_.end() &&
-              scope == wrapper.parent && netlist_.scopes[scope].parent == 0)
+              scope == wrapper.parent && netlist_.scopes[scope].parent == 0) {
             break;
+          }
           Require(next != outputs_.end() && next->second.size() == 1,
                   pin.name + " has no unique board scan output");
           at = next->second.front();
@@ -271,8 +276,9 @@ void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
   for (const auto& member : wrapper.members) {
     const auto& node = netlist.nodes[member.second];
     if (!node.scan_interface ||
-        node.scan_interface->kind != ScanInterfaceKind::kHost)
+        node.scan_interface->kind != ScanInterfaceKind::kHost) {
       continue;
+    }
     std::optional<size_t> input, select;
     for (const auto& ref : node.scan_interface->ports) {
       const auto& port = netlist.nodes.at(ref.node);
@@ -321,7 +327,7 @@ void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
       tap->scan_returns.emplace(instruction, id);
       selected_hosts.insert(id);
     } else {
-      static const std::map<std::string, std::string> attributes = {
+      static const std::map<std::string, std::string> kAttributes = {
           {"BYPASS", "tessent_bypass_reg"},
           {"BOUNDARY", "tessent_boundary_scan_reg"},
           {"DEVICE_ID", "tessent_device_id_reg"}};
@@ -333,8 +339,8 @@ void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
       Require(
           !mandated || reg.name == standard->second,
           "invalid BSDL association for standard instruction " + instruction);
-      const auto attr = attributes.find(reg.name);
-      Require(attr != attributes.end() &&
+      const auto attr = kAttributes.find(reg.name);
+      Require(attr != kAttributes.end() &&
                   wrapper.members.at(Attribute(wrapper, attr->second)) == id &&
                   source.kind == "ScanRegister" &&
                   Driver(netlist, source, "ScanInSource") == tap->scan_input,
@@ -346,19 +352,23 @@ void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
       Require(width && *width == source.Width() &&
                   (!reg.width || reg.width == width),
               "data register width conflicts with BSDL");
-      if (reg.name == "BYPASS")
+      if (reg.name == "BYPASS") {
         Require(Literal(source, "CaptureSource") == "0",
                 "invalid BYPASS capture");
-      if (instruction == "IDCODE")
+      }
+      if (instruction == "IDCODE") {
         Require(bsdl.idcode && Literal(source, "CaptureSource") == *bsdl.idcode,
                 "invalid IDCODE capture");
-      if (instruction == "USERCODE")
+      }
+      if (instruction == "USERCODE") {
         Require(
             bsdl.usercode && Literal(source, "CaptureSource") == *bsdl.usercode,
             "invalid USERCODE capture");
-      if (reg.capture)
+      }
+      if (reg.capture) {
         Require(Literal(source, "CaptureSource") == *reg.capture,
                 "invalid BSDL register capture");
+      }
       tap->data_registers.emplace(reg.name, id);
     }
     routes.erase(route);
@@ -408,8 +418,9 @@ std::vector<TessentIclTapInput> FindTessentIclTapInputs(
   for (size_t id = 0; id < netlist.scopes.size(); ++id) {
     const auto& scope = netlist.scopes[id];
     if (Attribute(scope, "tessent_instrument_type") != "mentor::ijtag_node" ||
-        Attribute(scope, "tessent_instrument_subtype") != "tap_controller")
+        Attribute(scope, "tessent_instrument_subtype") != "tap_controller") {
       continue;
+    }
     try {
       TapRuntimeModel tap;
       const auto local = ClientPins(netlist, scope);
@@ -442,8 +453,9 @@ void BindTessentTaps(Netlist* netlist,
   // Use each restored BSDL if the caller did not supply it. A different
   // relocation of identical bytes preserves the original flat provenance.
   std::map<std::string, const BsdlTap*> models;
-  for (const auto& [key, saved] : netlist->generated_tap_bsdls)
+  for (const auto& [key, saved] : netlist->generated_tap_bsdls) {
     models.emplace(CanonicalBsdlName(saved.entity), &saved);
+  }
   for (const auto& [key, given] : bsdls) {
     const auto inserted =
         models.emplace(CanonicalBsdlName(given.entity), &given);
@@ -460,8 +472,9 @@ void BindTessentTaps(Netlist* netlist,
   for (const auto& wrapper : netlist->scopes) {
     if (models.empty() || wrapper.path.empty() ||
         Attribute(wrapper, "tessent_instrument_type") != "mentor::jtag_bscan" ||
-        Attribute(wrapper, "tessent_instrument_subtype") != "tap")
+        Attribute(wrapper, "tessent_instrument_subtype") != "tap") {
       continue;
+    }
     const auto& chip = netlist->scopes.at(wrapper.parent);
     const auto filename = Attribute(chip, "bsdl_file");
     if (filename.empty()) continue;
@@ -517,9 +530,10 @@ void BindTessentTaps(Netlist* netlist,
     }
   }
   if (serial_returns.empty()) {
-    for (const auto& [name, tap] : netlist->taps)
+    for (const auto& [name, tap] : netlist->taps) {
       Require(!netlist->nodes[tap.pins.at("tap_scan_out")].scope,
               name + " has no board scan output");
+    }
     return;
   }
   std::map<size_t, std::string> outputs;
@@ -544,10 +558,11 @@ void BindTessentTaps(Netlist* netlist,
     const auto& name = netlist->serial_taps[i];
     netlist->taps.at(name).pins.at("tap_scan_in") = input;
     const auto children = successors.find(name);
-    if (children != successors.end())
+    if (children != successors.end()) {
       netlist->serial_taps.insert(netlist->serial_taps.end(),
                                   children->second.begin(),
                                   children->second.end());
+    }
   }
   Require(netlist->serial_taps.size() == netlist->taps.size(),
           "cyclic or disconnected serial board TAP wiring");
@@ -556,16 +571,19 @@ void BindTessentTaps(Netlist* netlist,
   for (const auto& [member, id] : netlist->scopes.front().members) {
     const auto& interface = netlist->nodes[id].scan_interface;
     if (!interface || interface->kind != ScanInterfaceKind::kClientTap ||
-        !interface->chains.empty())
+        !interface->chains.empty()) {
       continue;
+    }
     Pins pins;
     for (const auto& bit : interface->ports) {
       if (!Direct(bit)) break;
       const auto& node = netlist->nodes.at(bit.node);
       const auto role = kRoles.find(node.kind);
       if (node.scope || node.Width() != 1 || bit.index != node.right ||
-          role == kRoles.end() || !pins.emplace(role->second, bit.node).second)
+          role == kRoles.end() ||
+          !pins.emplace(role->second, bit.node).second) {
         break;
+      }
     }
     if (pins.size() == interface->ports.size()) ++interfaces[pins];
   }

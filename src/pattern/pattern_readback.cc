@@ -78,15 +78,6 @@ class ModelReadback {
     } else {
       scheduler_ = std::make_unique<ScanScheduler>(netlist_);
     }
-    supports_tck_history_ =
-        scheduler_ && !observation_netlist_ &&
-        (physical_ || !netlist_.taps.empty() ||
-         std::any_of(netlist_.nodes.begin(), netlist_.nodes.end(),
-                     [](const auto& node) {
-                       return node.scope == 0 && node.scan_interface &&
-                              node.scan_interface->kind ==
-                                  ScanInterfaceKind::kClient;
-                     }));
     if (!physical && CanUsePrimaryCallbackReadback(netlist)) {
       planning_ = std::make_unique<ScanScheduler>(netlist);
     }
@@ -97,6 +88,7 @@ class ModelReadback {
             })) {
       throw std::runtime_error("modeled readback excludes unsupported storage");
     }
+    bool client = false, write_callback = false;
     callback_storage_.resize(netlist.nodes.size(), false);
     modeled_children_ =
         !opaque_ &&
@@ -107,10 +99,21 @@ class ModelReadback {
             });
     for (size_t id = 0; id < netlist.nodes.size(); ++id) {
       const auto& node = netlist.nodes[id];
+      if (node.scope == 0 && node.scan_interface &&
+          node.scan_interface->kind == ScanInterfaceKind::kClient) {
+        client = true;
+      }
       if (!node.read_callback && !node.write_callback) continue;
+      if (node.write_callback) write_callback = true;
       callback_storage_[id] = true;
       callback_unknown_.emplace_back(node.name, std::string(node.Width(), 'x'));
     }
+    // A standalone read callback expands to real endpoint accesses. Idle
+    // cycles advance those endpoints while the abstract register stays masked.
+    const bool standalone = !physical_ && netlist_.taps.empty();
+    supports_tck_history_ =
+        scheduler_ && (!standalone || client) &&
+        (!observation_netlist_ || (standalone && !write_callback));
     MaskCallbackStorage();
   }
 
@@ -199,7 +202,10 @@ class ModelReadback {
           // Qualified scan models use route-level SCK fanout validation in
           // SystemClocks, with TCK edges replayed by separate TCK waits.
           try {
-            if (!supports_tck_history_ && !planning_) clocks_.CheckTimeWait();
+            if ((!supports_tck_history_ || observation_netlist_) &&
+                !planning_) {
+              clocks_.CheckTimeWait();
+            }
           } catch (const std::runtime_error& error) {
             throw std::runtime_error(
                 op.origin + ": modeled readback does not support " +
@@ -357,9 +363,10 @@ class ModelReadback {
                      preserved);
       } else {
         if (active_tck_.period) {
-          if (!scheduler_)
+          if (!scheduler_) {
             throw std::runtime_error(
                 "active TCK waits require one bound TAP route");
+          }
           clocks_.WaitActiveTck(args.at(1), active_tck_, *scheduler_, preserved,
                                 physical_);
         } else {
@@ -632,8 +639,9 @@ Runtime::Readback MakeModeledReadback(
   const auto read = [&netlist, physical, active_tck, model](
                         const auto& operations, bool clear_status,
                         bool publish) {
-    if (!*model)
+    if (!*model) {
       *model = std::make_unique<ModelReadback>(netlist, physical, active_tck);
+    }
     return (*model)->Read(operations, clear_status, publish);
   };
   if (status_readback) {

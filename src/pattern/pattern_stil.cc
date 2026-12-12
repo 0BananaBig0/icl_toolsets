@@ -15,14 +15,15 @@
 namespace pattern {
 namespace {
 std::string Signal(const std::string& name) {
-  constexpr auto letters =
+  constexpr auto kLetters =
       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-  constexpr auto identifier =
+  constexpr auto kIdentifier =
       "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_";
   if (name.empty() ||
-      (name.front() != '_' && name.find_first_of(letters) != 0) ||
-      name.find_first_not_of(identifier) != std::string::npos)
+      (name.front() != '_' && name.find_first_of(kLetters) != 0) ||
+      name.find_first_not_of(kIdentifier) != std::string::npos) {
     throw std::runtime_error("STIL requires scalar root pin identifiers");
+  }
   return "\"" + name + "\"";
 }
 
@@ -50,16 +51,28 @@ void AppendRepeatedVector(std::string* pattern, const std::string& row,
 }
 }  // namespace
 
+void TapStil::ValidateTiming(const Timing& timing) {
+  const auto [period, rise, fall, strobe] = timing;
+  if (!strobe || strobe >= rise || rise >= fall || fall >= period) {
+    throw std::runtime_error(
+        "STIL timing requires 0 < strobe < rise < fall < period");
+  }
+}
+
 TapClockTimings ResolveTapTimings(
     const Netlist& netlist, const TapStil::Timing& timing,
     const std::map<std::string, TapStil::Timing>& overrides) {
+  TapStil::ValidateTiming(timing);
   TapClockTimings clocks;
-  for (const auto& [name, tap] : netlist.taps)
+  for (const auto& [name, tap] : netlist.taps) {
     clocks.emplace(tap.pins.at("tap_scan_clock"), timing);
+  }
   for (const auto& [name, profile] : overrides) {
+    TapStil::ValidateTiming(profile);
     const auto pin = netlist.node_ids.find(name);
-    if (pin == netlist.node_ids.end() || !clocks.count(pin->second))
+    if (pin == netlist.node_ids.end() || !clocks.count(pin->second)) {
       throw std::runtime_error("unknown STIL TCK pin " + name);
+    }
     clocks.at(pin->second) = profile;
   }
   return clocks;
@@ -68,13 +81,15 @@ TapClockTimings ResolveTapTimings(
 TapStil::TapStil(const Netlist& netlist, const Timing& timing,
                  const std::map<std::string, Timing>& overrides)
     : netlist_(netlist) {
-  if (netlist.taps.empty())
+  if (netlist.taps.empty()) {
     throw std::runtime_error("STIL requires a bound TAP path");
+  }
   const bool cascade = !netlist.serial_taps.empty();
   const auto check_pin = [&](size_t id) {
     const auto& pin = netlist.nodes.at(id);
-    if (pin.scope != 0 || pin.Width() != 1 || pin.indexed)
+    if (pin.scope != 0 || pin.Width() != 1 || pin.indexed) {
       throw std::runtime_error("STIL requires scalar root TAP pins");
+    }
   };
   const auto clock_timing = ResolveTapTimings(netlist, timing, overrides);
   for (const auto& [clock, profile] : clock_timing) {
@@ -91,15 +106,17 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
     if (reset != tap.pins.end()) {
       check_pin(reset->second);
       if (resets.insert(reset->second).second) {
-        if (!inputs.insert(reset->second).second)
+        if (!inputs.insert(reset->second).second) {
           throw std::runtime_error(
               "STIL requires separate TAP reset and data pins");
+        }
         drives_.push_back(reset->second);
         drive_domains_.push_back(clocks_.size());
       }
     }
-    const auto add_drive = [&](const char* role, std::set<size_t>& pins) {
-      const auto id = tap.pins.at(role);
+    const auto add_drive = [&, &tap_pins = tap.pins](const char* role,
+                                                     std::set<size_t>& pins) {
+      const auto id = tap_pins.at(role);
       check_pin(id);
       if (!inputs.insert(id).second) {
         if (pins.count(id)) return;
@@ -114,18 +131,25 @@ TapStil::TapStil(const Netlist& netlist, const Timing& timing,
     const auto id = tap.pins.at("tap_scan_out");
     if (cascade && netlist.nodes.at(id).scope != 0) continue;
     check_pin(id);
-    if (!outputs.insert(id).second)
+    if (!outputs.insert(id).second) {
       throw std::runtime_error("STIL requires independent TDO pins");
+    }
     return_pins_.emplace(netlist.nodes[id].name, Return{name, returns_.size()});
     returns_.push_back(id);
     return_domains_.push_back(domain);
   }
+  for (size_t id : outputs) {
+    if (inputs.count(id)) {
+      throw std::runtime_error("STIL requires independent TDO pins");
+    }
+  }
   for (size_t id = 0; id < netlist.nodes.size(); ++id) {
     const auto& pin = netlist.nodes[id];
     if (pin.kind == "DataRegister" ||
-        (pin.scope == 0 && IsInputPort(pin.kind) && !inputs.count(id)))
+        (pin.scope == 0 && IsInputPort(pin.kind) && !inputs.count(id))) {
       throw std::runtime_error(
           "STIL requires scan-only storage and no additional root inputs");
+    }
   }
 
   std::set<std::string> names;
@@ -200,9 +224,10 @@ TapVector TapStil::Capture(const NetworkState& state,
   vector.drives.reserve(drives_.size());
   for (size_t id : drives_) {
     const auto bits = state.Value(id);
-    if (bits != "0" && bits != "1")
+    if (bits != "0" && bits != "1") {
       throw std::runtime_error("STIL drive is unknown at " +
                                netlist_.nodes[id].name);
+    }
     vector.drives += bits;
   }
   return vector;
@@ -211,8 +236,9 @@ TapVector TapStil::Capture(const NetworkState& state,
 TapVector TapStil::CaptureLevels(const NetworkState& state,
                                  uint64_t duration) const {
   auto vector = Capture(state, {});
-  for (size_t i = 0; i < clocks_.size(); ++i)
+  for (size_t i = 0; i < clocks_.size(); ++i) {
     vector.clocks[i] = state.Value(clocks_[i]).front();
+  }
   vector.duration = duration;
   return vector;
 }
@@ -221,16 +247,18 @@ void TapStil::Compare(const TapExecution& run, const std::string& pin,
                       char value, TapVector* vector) const {
   if (value == 'x') return;
   const auto found = return_pins_.find(pin);
-  if (found == return_pins_.end())
+  if (found == return_pins_.end()) {
     throw std::runtime_error(
         "STIL compare is outside the registered TAP returns");
+  }
   const auto& [name, index] = found->second;
   const auto enable = netlist_.taps.at(name).tdo_enable;
   const auto actual = run.ReadTdo(name);
-  if (actual != value || (enable && run.State().Value(*enable) != "1"))
+  if (actual != value || (enable && run.State().Value(*enable) != "1")) {
     throw std::runtime_error("STIL TDO mismatch at " + pin + ": expected " +
                              value + ", observed " + actual);
-  vector->compares[index] = value == '1' ? 'H' : 'L';
+  }
+  vector->compares.at(index) = value == '1' ? 'H' : 'L';
 }
 
 bool TapStil::HasDifferentTimeplates() const {
@@ -241,32 +269,45 @@ bool TapStil::HasDifferentTimeplates() const {
 std::optional<TapStil::CascadeCycle> TapStil::CascadeTiming(
     const std::vector<std::string>& prefix, const std::set<size_t>& active,
     const TapExecution& start) const {
+  if (prefix.empty()) {
+    throw std::runtime_error("serial TAP STIL requires a TAP prefix");
+  }
+  if (active.empty()) {
+    throw std::runtime_error("serial TAP STIL requires an active TCK");
+  }
   const auto table = [&](size_t pin) {
-    return clock_tables_[std::lower_bound(clocks_.begin(), clocks_.end(), pin) -
-                         clocks_.begin()];
+    const auto it = std::lower_bound(clocks_.begin(), clocks_.end(), pin);
+    if (it == clocks_.end() || *it != pin) {
+      throw std::runtime_error("serial TAP STIL has an unregistered TCK");
+    }
+    return clock_tables_[it - clocks_.begin()];
   };
   const auto first = table(*active.begin());
   if (std::all_of(active.begin(), active.end(),
-                  [&](size_t pin) { return table(pin) == first; }))
+                  [&](size_t pin) { return table(pin) == first; })) {
     return std::nullopt;
+  }
   const auto& pins = netlist_.taps.at(prefix.back()).pins;
   const uint64_t period = timings_[first][0];
   const uint64_t strobe = timings_[table(pins.at("tap_scan_clock"))][3];
   const auto& output = netlist_.nodes[pins.at("tap_scan_out")].name;
   const auto found = return_pins_.find(output);
-  if (found == return_pins_.end())
+  if (found == return_pins_.end()) {
     throw std::runtime_error("serial TAP STIL requires an exposed return");
+  }
   CascadeCycle cycle{output, found->second.index, {}};
   std::map<uint64_t, CascadeCycle::Event> events;
   events.try_emplace(0);
   events.try_emplace(strobe);
   for (size_t pin : active) {
     const auto& timing = timings_[table(pin)];
-    if (timing[0] != period)
+    if (timing[0] != period) {
       throw std::runtime_error("serial TAP STIL requires a common period");
-    if (strobe >= timing[1])
+    }
+    if (strobe >= timing[1]) {
       throw std::runtime_error(
           "serial TAP STIL requires its strobe before every active TCK rise");
+    }
     events[timing[1]].rising.insert(pin);
     events[timing[2]].falling.insert(pin);
   }
@@ -275,21 +316,24 @@ std::optional<TapStil::CascadeCycle> TapStil::CascadeTiming(
       return netlist_.taps.at(prefix[device]).pins.at("tap_scan_clock");
     };
     // TDO retains the old shifted bit only up to the upstream falling edge.
-    if (timings_[table(clock(i))][1] >= timings_[table(clock(i - 1))][2])
+    if (timings_[table(clock(i))][1] >= timings_[table(clock(i - 1))][2]) {
       throw std::runtime_error(
           "serial TAP STIL downstream rise reaches the upstream falling edge "
           "or later at " +
           prefix[i]);
+    }
   }
   for (size_t pin : clocks_) {
-    if (start.State().Value(pin) != "0")
+    if (start.State().Value(pin) != "0") {
       throw std::runtime_error("serial TAP STIL requires low starting TCKs");
+    }
   }
   std::string levels(clocks_.size(), '0');
   for (auto it = events.begin(); it != events.end(); ++it) {
     auto& event = it->second;
-    if (!event.rising.empty() && !event.falling.empty())
+    if (!event.rising.empty() && !event.falling.empty()) {
       throw std::runtime_error("serial TAP STIL has coincident opposite edges");
+    }
     for (size_t i = 0; i < clocks_.size(); ++i) {
       if (event.falling.count(clocks_[i])) levels[i] = '0';
       if (event.rising.count(clocks_[i])) levels[i] = '1';
@@ -308,7 +352,7 @@ void TapStil::ReplayCascadeCycle(
     const TapVector& nominal, TapExecution& run,
     const std::function<void(const NetworkState&)>& check,
     std::vector<TapVector>* vectors) const {
-  const char care = nominal.compares[cycle.return_index];
+  const char care = nominal.compares.at(cycle.return_index);
   run.Drive(pins);
   check(run.State());
   for (const auto& event : cycle.events) {
@@ -326,8 +370,9 @@ void TapStil::ReplayCascadeCycle(
       run.FallingEdge(event.falling, check);
       check(run.State());
     }
-    if (event.strobe)
+    if (event.strobe) {
       Compare(run, cycle.output, care == 'H' ? '1' : '0', &vector);
+    }
     vectors->push_back(std::move(vector));
   }
 }
@@ -360,9 +405,16 @@ void TapStil::Retime(
     const std::function<void(const NetworkState&)>& check) const {
   CheckIsolation(start);
   if (vectors->size() < 2 || !start.InRunTestIdle() ||
-      !reference.InRunTestIdle())
+      !reference.InRunTestIdle()) {
     throw std::runtime_error(
         "concurrent STIL requires a complete idle-to-idle scan");
+  }
+  for (const auto& vector : *vectors) {
+    CheckVector(vector);
+    if (vector.repetitions != 1) {
+      throw std::runtime_error("concurrent STIL requires one pulse per row");
+    }
+  }
   const auto count = vectors->size();
   const auto limit = std::numeric_limits<uint64_t>::max();
   // The scan ends with Update followed by one pulse into Run-Test/Idle.
@@ -370,9 +422,10 @@ void TapStil::Retime(
   uint64_t update = 0;
   for (size_t table : clock_tables_) {
     const auto [period, rise, fall, strobe] = timings_[table];
-    if (count > limit / period)
+    if (count > limit / period) {
       throw std::runtime_error(
           "concurrent STIL duration exceeds whole ns range");
+    }
     offsets.push_back((count - 2) * period + fall);
     update = std::max(update, offsets.back());
   }
@@ -395,39 +448,45 @@ void TapStil::Retime(
       throw std::runtime_error("concurrent STIL requires stable TRST");
     }
   }
-  for (size_t pin = 0; pin < returns_.size(); ++pin)
+  for (size_t pin = 0; pin < returns_.size(); ++pin) {
     domain_returns[return_domains_[pin]].push_back(pin);
+  }
   std::map<uint64_t, Event> events;
   events.try_emplace(0);
   for (size_t i = 0; i < clocks_.size(); ++i) {
-    if (start.State().Value(clocks_[i]) != "0")
+    if (start.State().Value(clocks_[i]) != "0") {
       throw std::runtime_error(
           "concurrent STIL requires low clocks at scan start");
+    }
     const auto [period, rise, fall, strobe] = timings_[clock_tables_[i]];
     offsets[i] = update - offsets[i];
     const uint64_t duration = count * period;
-    if (offsets[i] > limit - duration)
+    if (offsets[i] > limit - duration) {
       throw std::runtime_error(
           "concurrent STIL duration exceeds whole ns range");
+    }
     end = std::max(end, offsets[i] + duration);
     for (size_t cycle = 0; cycle < count; ++cycle) {
       const auto& vector = (*vectors)[cycle];
-      if (vector.clocks[i] != 'P')
+      if (vector.clocks[i] != 'P') {
         throw std::runtime_error(
             "concurrent STIL requires a complete pulse stream");
+      }
       const uint64_t base = offsets[i] + cycle * period;
       events[base + rise].rising.insert(clocks_[i]);
       events[base + fall].falling.insert(clocks_[i]);
       for (size_t pin : domain_drives[i]) {
         const char previous =
             cycle ? (*vectors)[cycle - 1].drives[pin] : held.drives[pin];
-        if (vector.drives[pin] != previous)
+        if (vector.drives[pin] != previous) {
           events[base].drives.emplace_back(pin, vector.drives[pin]);
+        }
       }
       for (size_t pin : domain_returns[i]) {
-        if (vector.compares[pin] != 'X')
+        if (vector.compares[pin] != 'X') {
           events[base + strobe].compares.emplace_back(pin,
                                                       vector.compares[pin]);
+        }
       }
     }
   }
@@ -445,9 +504,10 @@ void TapStil::Retime(
       if (check) check(start.State());
     }
     auto vector = held;
-    for (const auto& [pin, value] : event.compares)
+    for (const auto& [pin, value] : event.compares) {
       Compare(start, netlist_.nodes[returns_[pin]].name,
               value == 'H' ? '1' : '0', &vector);
+    }
     if (!event.falling.empty()) {
       start.FallingEdge(event.falling, check);
       if (check) check(start.State());
@@ -465,14 +525,46 @@ void TapStil::Retime(
     vector.duration = (next == events.end() ? end : next->first) - it->first;
     retimed.push_back(std::move(vector));
   }
-  if (!start.InRunTestIdle() || !start.State().SameState(reference.State()))
+  if (!start.InRunTestIdle() || !start.State().SameState(reference.State())) {
     throw std::runtime_error("concurrent STIL replay changed the scan result");
+  }
   *vectors = std::move(retimed);
 }
 
+void TapStil::CheckVector(const TapVector& vector) const {
+  // Level and pulse tables have different clock alphabets.
+  if (vector.clocks.size() != clocks_.size() ||
+      vector.drives.size() != drives_.size() ||
+      vector.compares.size() != returns_.size() || !vector.repetitions ||
+      vector.clocks.find_first_not_of(vector.duration ? "01" : "0P") !=
+          std::string::npos ||
+      vector.drives.find_first_not_of("01") != std::string::npos ||
+      vector.compares.find_first_not_of("LHX") != std::string::npos) {
+    throw std::runtime_error("invalid STIL vector for the active pin map");
+  }
+}
+
 void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
-  if (vectors.empty())
+  if (vectors.empty()) {
     throw std::runtime_error("STIL requires a concrete TAP vector sequence");
+  }
+  // Reject the entire batch before changing tables or emitting any rows.
+  for (const auto& vector : vectors) {
+    CheckVector(vector);
+    if (vector.independent_idle) {
+      CommonWaitPeriod();
+      continue;
+    }
+    if (reset || vector.duration) continue;
+    const auto first = vector.clocks.find('P');
+    if (first == std::string::npos) continue;
+    for (size_t i = first + 1; i < clock_tables_.size(); ++i) {
+      if (vector.clocks[i] == 'P' && clock_tables_[i] != clock_tables_[first]) {
+        throw std::runtime_error(
+            "simultaneous STIL TCK pulses require matching timing");
+      }
+    }
+  }
   for (const auto& vector : vectors) {
     size_t table = 0;
     if (vector.duration) {
@@ -481,18 +573,15 @@ void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
       table = entry->second;
       if (inserted) AddTable({vector.duration, 0, 0, 0}, ClockWaveform::kLevel);
     } else if (vector.independent_idle) {
-      if (!independent_idle_table_)
+      if (!independent_idle_table_) {
         independent_idle_table_ = AddTable(timings_[clock_tables_.front()],
                                            ClockWaveform::kPerClockPulse);
+      }
       table = *independent_idle_table_;
     } else if (!reset) {
       const auto first = vector.clocks.find('P');
       if (first != std::string::npos) {
         table = clock_tables_[first];
-        for (size_t i = first + 1; i < clock_tables_.size(); ++i)
-          if (vector.clocks[i] == 'P' && clock_tables_[i] != table)
-            throw std::runtime_error(
-                "simultaneous STIL TCK pulses require matching timing");
       }
     }
     if (table != current_table_) {

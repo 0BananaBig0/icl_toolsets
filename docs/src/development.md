@@ -221,12 +221,16 @@ load XOR fill to `MinimizeBits` in name order. Packing these unsigned
 values most significant bit first into 32-bit objectives preserves the
 lexicographic order, including when a selector spans two objectives.
 
-During a trial scan without TAP or event scheduling, the planner fixes
-other visible controls only when the current value equals a fully known
-fill. Explicit final writes can still override selectors. Raw preparation
-keeps its own route checks. A failed trial leaves live state untouched
-and a missing schedule can fall back to joint solving. Keep the resource
-limits and concrete replay checks when changing this path.
+During a trial scan without TAP or event scheduling, the planner can keep
+a visible selector at its fill when every bit is known and the current
+value matches. If the targets are already on the active path, it tries
+this shortcut only for a single path with independent ScanRegister holds,
+inactive constant or absent resets, and no client controls or shared input
+paths. A held output or a derived reset can couple selector choices.
+Explicit final writes remain free to change selectors. If the trial hits a
+schedule limit, the planner retries without fixing the selectors. Raw
+preparation keeps its own route checks. A failed trial leaves live state
+untouched and a missing schedule can fall back to joint solving.
 [Dependency tests](../../tests/src/pattern/test_dependency_scheduling.py) ·
 [Measurement procedure](pattern/pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
 
@@ -310,7 +314,9 @@ observations and counts through the same check.
 
 On a standalone client, `Runtime` checks the supplied period's clock
 topology once with `SystemClocks::CheckStandaloneTck`. The check reuses
-the clock fanout analysis and direct TCK source test. After Tcl argument
+the clock fanout analysis and checks every scalar forwarding path. A mux
+may gate or invert a child clock. The counted idle replay samples each
+child clock before and after both root edges. After Tcl argument
 expansion and pending-access validation, `ElapsedWaitCycles` rounds each
 duration up using decimal arithmetic. Record the counted operation before
 merged scheduling, modeled readback and generation consume it. This also
@@ -488,8 +494,8 @@ Start with `make -j4 staticcheck` to inspect code without running it.
 
 | Command | Scope and failure conditions |
 |---|---|
-| `make staticcheck` | Cppcheck and clang-tidy over the handwritten translation units. Clang Static Analyzer checks memory allocation and release, leaks, null dereferences, stack escapes and uninitialized data. Additional checks flag dangling handles and use after move. Findings fail the target. Style checks remain in `make namingcheck`. |
-| `make sanitizercheck` | Builds the five dynamic tools in `build/sanitize/` with Clang, AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++ assertions. Runs unit tests, formatter and language server golden cases, pattern runtime and readback tests, and a client scan. Undefined behavior stops the process. |
+| `make staticcheck` | Cppcheck and clang-tidy over the handwritten translation units. Clang Static Analyzer checks memory allocation and release, leaks, null dereferences, stack escapes and uninitialized data. Additional checks flag dangling handles, use after move and C++20 extensions in C++17 code. Findings fail the target. Style checks remain in `make namingcheck`. |
+| `make sanitizercheck` | Builds the five dynamic tools in `build/sanitize/` with Clang, AddressSanitizer, UndefinedBehaviorSanitizer and libstdc++ assertions. Runs unit tests, formatter and language server golden cases, pattern runtime and readback tests, invalid argument shutdown and a client scan. Undefined behavior stops the process. |
 | `make memcheck` | Valgrind checks the normal unit binary and a modeled client scan. Memory errors and definite or indirect leaks fail the target. Inspect possible leaks separately, including interior pointers held by Tcl and Z3. |
 | `make -j4 safetycheck` | Runs all three targets and [negative tests](../../tests/test_safety.py) that require diagnostic failures on deliberately unsafe examples. |
 
@@ -510,6 +516,37 @@ For diagnostics, `ASAN_OPTIONS=detect_leaks=0 make sanitizercheck` still
 checks address errors and undefined behavior. Run the leak-enabled check
 again outside that restriction. The combined target includes a deliberate
 leak and will fail if leak detection is disabled.
+
+#### Inspect possible Tcl allocator losses
+
+On the client fixture, Fedora's Tcl 9 allocator kept pooled blocks at exit.
+Valgrind classified about 1.5–1.7 MB as possibly lost across runs. To check individual
+allocations, use the [Tcl source tree](pdl/pdl-tools.md) for the same ABI
+and build a private shared library with Tcl's `PURIFY` option. The following
+commands run from the project root and require the normal dynamic build.
+
+```sh
+work=$(mktemp -d)
+src="$PWD/build/deps/tcl-core-9-0-2"
+(
+  cd "$work" &&
+  CFLAGS='-O2 -g -DPURIFY' "$src/unix/configure" --enable-shared --without-system-libtommath &&
+  make -j3 libtcl9.0.so
+)
+make memcheck
+fixture=tests/cases/ours/pattern_generation/client_controls
+LD_LIBRARY_PATH="$work" valgrind --enable-debuginfod=no --leak-check=full \
+  --show-leak-kinds=all --errors-for-leak-kinds=definite,indirect,possible \
+  --error-exitcode=99 build/icl-pattern-generation \
+  --icl "$fixture/network.icl" --top_module ClientTop \
+  --pdl "$fixture/idle_access.pdl" --model_readback --output "$work/client.pdl"
+cmp "$work/client.pdl" build/valgrind-client.pdl
+```
+
+The allocation-by-allocation run produced identical PDL with zero errors
+and zero definite, indirect or possible losses. The library override applies
+only to this diagnostic process. Keep the normal allocator for production.
+The CLI releases Tcl and Z3 at exit after the thread-local parser has closed.
 
 These checks cover specific diagnostics and executed paths. They cannot
 prove Rust-style borrowing, lifetime or thread safety. Keep using RAII,

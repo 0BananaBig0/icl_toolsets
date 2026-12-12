@@ -437,26 +437,26 @@ class Builder {
     std::map<std::string, size_t> widths;
     std::map<std::string, std::string> routes;
     size_t remaining_bits = kMaxActiveBits;
-    const auto& kStandardRegisters = StandardTapRegisters();
+    const auto& standard_registers = StandardTapRegisters();
     std::map<std::string, std::vector<std::string>> register_instructions;
     std::set<std::string> explicit_captures;
     for (const auto& [instruction, codes] : link_.bsdl->opcodes) {
       if (returns->count(instruction)) continue;
       const auto association = link_.bsdl->registers.find(instruction);
-      const auto standard = kStandardRegisters.find(instruction);
+      const auto standard = standard_registers.find(instruction);
       if (association != link_.bsdl->registers.end()) {
         register_instructions[association->second.name].push_back(instruction);
         if (association->second.capture) {
           explicit_captures.insert(association->second.name);
         }
-      } else if (standard != kStandardRegisters.end()) {
+      } else if (standard != standard_registers.end()) {
         register_instructions[standard->second].push_back(instruction);
       }
     }
     for (const auto& opcode : link_.bsdl->opcodes) {
-      const auto standard = kStandardRegisters.find(opcode.first);
+      const auto standard = standard_registers.find(opcode.first);
       const auto association = link_.bsdl->registers.find(opcode.first);
-      if (standard != kStandardRegisters.end() &&
+      if (standard != standard_registers.end() &&
           association != link_.bsdl->registers.end()) {
         if (association->second.name != standard->second) {
           throw std::runtime_error(
@@ -480,7 +480,7 @@ class Builder {
         continue;
       }
       if (association == link_.bsdl->registers.end() &&
-          standard == kStandardRegisters.end()) {
+          standard == standard_registers.end()) {
         if (link_.bsdl->private_instructions.count(opcode.first)) {
           routes.emplace(opcode.first, "1'bx");
           continue;

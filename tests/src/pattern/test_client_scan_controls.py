@@ -248,6 +248,138 @@ iRead observed 4; iApply; iNote [iGetReadData observed -dec]
         self.assertIn(b'iRunLoop 18446744073709551615 -tck\n', result)
         self.assertIn(b'iNote 4\n', result)
 
+    def gated_idle_network(self, invert=''):
+        source = self.idle_network().replace('DataInPort enable;', """DataInPort enable;
+  ClockMux gated SelectedBy enable { 1'b0: 1'b0; 1'b1: ck; }
+  Instance gate Of Gate { InputPort incoming = gated; }""")
+        source = source.replace('InputPort ck = ck;', 'InputPort ck = gate.out;')
+        return ('Module Gate { ClockPort incoming; ToTCKPort out { Source '
+                + invert + 'incoming; } } ' + source)
+
+    def replay_elapsed(self, icl, pdl):
+        mode = ('--model_readback', '--active_tck_period', '100')
+        output = self.run_tool(icl, pdl, extra=mode)
+        self.assertEqual(output, self.run_tool(self.root/'debug/ClientTop.icl', pdl, 'flat/result.pdl', extra=mode))
+        self.assertEqual(output, self.run_tool(icl, self.root/'result.pdl', 'replay/result.pdl',
+                                               extra=('--model_readback',)))
+        return output
+
+    def test_elapsed_client_wait_observes_callback_endpoint_once(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(self.idle_network().replace('DataInPort enable;', """DataInPort enable;
+  DataRegister sample[3:0] {
+    ReadCallBack ClientTop collect <D> <R>; ReadDataSource child.q; ResetValue 0;
+  }
+  DataOutPort shadow[3:0] { Source sample; }"""))
+        pdl.write_text("""iPDLLevel 1
+iProcsForModule ClientTop
+iProc collect {expected reg} {
+  if {$reg ne "sample"} {error callback_register}
+  iRunLoop -time 101ns
+  iRead observed $expected; iApply
+  iNote actual=[iGetReadData observed -bin]
+}
+iProc sample_once {} {iRead sample[1] 0; iApply}
+iReset; iRead sample 0; iReset
+iState child.value 8
+iMerge -begin; iCall sample_once; iMerge -end
+iNote errors=[iGetStatus -clear]; iNote remaining=[iGetStatus]
+iRead shadow 0bx; iApply; iNote shadow=[iGetReadData shadow -bin]
+""")
+        output = self.replay_elapsed(icl, pdl)
+        self.assertEqual(output.count(b'iRunLoop 2 -tck'), 1)
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b'iNote ') and b'=' in line],
+                         [b'iNote actual=0b0010', b'iNote errors=1', b'iNote remaining=0',
+                          b'iNote shadow=0bxxxx'])
+
+        # A write callback could also have prerequisites on the idle path.
+        icl.write_text(icl.read_text().replace('DataInPort enable;', '''DataInPort enable;
+  DataRegister drive { WriteCallBack ClientTop store <D>; }'''))
+        before = (self.root/'debug/ClientTop.icl').read_bytes()
+        message = self.run_tool(icl, pdl, extra=('--model_readback', '--active_tck_period', '100'), ok=False)
+        self.assertIn('iRunLoop histories', message)
+        self.assertEqual(output, (self.root/'result.pdl').read_bytes())
+        self.assertEqual(before, (self.root/'debug/ClientTop.icl').read_bytes())
+
+    def test_elapsed_client_wait_retains_partial_reads_across_release(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(self.gated_idle_network())
+        pdl.write_text("""iPDLLevel 1
+iReset; iState enable 0; iTake child.value; iState child.value 8
+iRead observed[3] 0; iApply
+iRunLoop -time 250ns
+iNote previous=[iGetReadData observed -bin]
+iRelease child.value; iState enable 1
+iRunLoop -time 1ns
+iRead observed[1:0] 0; iRead observed[0] 0bx; iApply
+iNote history=[iGetReadData observed -bin]
+iNote mismatch=[iGetMiscompares observed -bin]
+iNote count=[iGetStatus -clear]; iNote remaining=[iGetStatus]
+""")
+        output = self.replay_elapsed(icl, pdl)
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b'iNote ') and b'=' in line],
+                         [b'iNote previous=0b1xxx', b'iNote history=0b1x01', b'iNote mismatch=0b1x00',
+                          b'iNote count=1', b'iNote remaining=0'])
+
+    def test_elapsed_client_wait_replays_gated_and_inverted_clock_edges(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        # The inverted child updates from its unknown shift shadow before
+        # the first capture. Subsequent rotations keep that value unknown.
+        for invert, expected in (('', b'0b0010'), ('~', b'0bxxxx')):
+            with self.subTest(invert=invert):
+                icl.write_text(self.gated_idle_network(invert))
+                pdl.write_text("""iPDLLevel 1
+iReset; iState enable 0; iState child.value 8
+iRunLoop -time 250ns
+iRead observed; iApply; iNote [iGetReadData observed -bin]
+iState enable 1; iRunLoop -time 101ns
+iNote [iGetReadData observed -bin]
+iRead observed; iApply; iNote [iGetReadData observed -bin]
+""")
+                output = self.replay_elapsed(icl, pdl)
+                notes = [line.split()[1] for line in output.splitlines() if line.startswith(b'iNote 0b')]
+                self.assertEqual(notes, [b'0b1000', b'0b1000', expected])
+                self.assertIn(b'iRunLoop 3 -tck', output)
+                self.assertIn(b'iRunLoop 2 -tck', output)
+
+    def test_elapsed_client_wait_preserves_unwritten_data_register(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(NETWORK.replace('ScanInPort si;', """ScanInPort si;
+  DataInPort data; DataInPort enable;
+  DataRegister stored { WriteDataSource data; WriteEnSource enable; ResetValue 1'b0; }
+  DataOutPort observed { Source stored; }"""))
+        pdl.write_text("""iPDLLevel 1
+iReset; iWrite stored 1; iApply
+iRead observed 1; iApply; iRunLoop -time 101ns
+iNote [iGetReadData observed -dec]
+iRead observed 1; iApply; iNote [iGetStatus]
+""")
+        output = self.replay_elapsed(icl, pdl)
+        self.assertIn(b'iRunLoop 2 -tck', output)
+        self.assertIn(b'iNote 1', output)
+        self.assertIn(b'iNote 0', output)
+
+    def test_elapsed_client_wait_latches_updated_child_data(self):
+        icl, pdl = self.root/'source.icl', self.root/'source.pdl'
+        icl.write_text(self.idle_network().replace('DataInPort enable;', """DataInPort enable;
+  DataRegister stored { WriteDataSource child.q[0]; WriteEnSource enable; ResetValue 1'b0; }
+  DataOutPort saved { Source stored; }"""))
+        pdl.write_text("""iPDLLevel 1
+iReset; iState child.value 8; iState enable 1
+iRead saved 0; iApply
+iRunLoop -time 100ns
+iNote [iGetReadData saved -dec]
+iRead observed 1; iRead saved 1; iApply
+iNote [iGetReadData saved -dec]; iNote [iGetStatus]
+iState enable 0; iRunLoop -time 100ns
+iRead observed 2; iRead saved 1; iApply; iNote [iGetStatus]
+""")
+        output = self.replay_elapsed(icl, pdl)
+        self.assertEqual([line for line in output.splitlines() if line.startswith(b'iNote ')
+                          and line[6:7].isdigit()],
+                         [b'iNote 0', b'iNote 1', b'iNote 0', b'iNote 0'])
+        self.assertEqual(output.count(b'iRunLoop 1 -tck'), 2)
+
     def test_elapsed_client_wait_rejects_ambiguous_timing_and_held_state(self):
         icl, pdl = self.root/'source.icl', self.root/'source.pdl'
         out, debug = self.root/'result.pdl', self.root/'debug/ClientTop.icl'
@@ -263,6 +395,10 @@ iRead observed 4; iApply; iNote [iGetReadData observed -dec]
             (NETWORK.replace('TCKPort ck;', 'TCKPort ck; ClockPort other;'),
              'iRunLoop -time 1ns', active, 'clock'),
             (NETWORK.replace('TCKPort ck;', 'TCKPort ck; Alias tick = ck;'),
+             'iRunLoop -time 1ns', active, 'free TCK level'),
+            (NETWORK.replace('TCKPort ck;', 'TCKPort ck; ToClockPort slow { Source ck; FreqDivider 2; }'),
+             'iRunLoop -time 1ns', active, 'frequency changes'),
+            (NETWORK.replace('TCKPort ck;', 'TCKPort ck; ToTCKPort out { Source ck; } Alias tick = out;'),
              'iRunLoop -time 1ns', active, 'free TCK level'),
             (NETWORK.replace(INTERFACE, ''), 'iRunLoop -time 1ns', active, 'bound root'),
             (NETWORK, 'iRunLoop -time 1ns', (), 'absolute period'),
@@ -289,12 +425,7 @@ iRead observed 4; iApply; iNote [iGetReadData observed -dec]
 
     def test_idle_known_and_unknown_clock_gates(self):
         # Explicit ToTCKPort Source is the existing lowered-model gate extension.
-        source = self.idle_network().replace('DataInPort enable;', '''DataInPort enable;
-  ClockMux gated SelectedBy enable { 1'b0: 1'b0; 1'b1: ck; }
-  Instance clock_forward Of ClockForward { InputPort incoming = gated; }''')
-        source = ('Module ClockForward { ClockPort incoming; ToTCKPort out { Source incoming; } } '
-                  + source)
-        source = source.replace('InputPort ck = ck;', 'InputPort ck = clock_forward.out;')
+        source = self.gated_idle_network()
         body = ('iReset; iState enable 0; iState child.value 8; iRunLoop 2; '
                 'iRead observed 8; iApply; iState enable 1; iRunLoop 1; '
                 'iRead observed 1; iApply;\n')

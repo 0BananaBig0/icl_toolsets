@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -59,38 +60,43 @@ Options Parse(int argc, char** argv) {
     const std::string option = argv[i];
     const auto value_arg = [&]() -> std::string {
       if (i + 1 == argc || std::string(argv[i + 1]).empty() ||
-          std::string(argv[i + 1]).rfind("--", 0) == 0)
+          std::string(argv[i + 1]).rfind("--", 0) == 0) {
         throw std::runtime_error("missing value for " + option);
+      }
       return argv[++i];
     };
     if (option == "--pattern_set") {
       const auto name = value_arg();
       if (std::any_of(result.sets.begin(), result.sets.end(),
-                      [&](const auto& set) { return set.name == name; }))
+                      [&](const auto& set) { return set.name == name; })) {
         throw std::runtime_error("duplicate pattern set " + name);
+      }
       result.sets.push_back({name, "", result.pdl.size()});
       continue;
     }
     if (option == "--no_initial_ireset" || option == "--network_end_state") {
-      if (result.sets.empty())
+      if (result.sets.empty()) {
         throw std::runtime_error(option + " requires --pattern_set");
+      }
       auto& set = result.sets.back();
-      if (option == "--no_initial_ireset")
+      if (option == "--no_initial_ireset") {
         set.reset = false;
-      else {
+      } else {
         set.end_state = value_arg();
         if (set.end_state != "keep" && set.end_state != "reset" &&
-            set.end_state != "initial")
+            set.end_state != "initial") {
           throw std::runtime_error("invalid pattern-set network end state " +
                                    set.end_state);
+        }
       }
       continue;
     }
     if (option == "--test_setup_icall" || option == "--test_end_icall") {
       auto& call = option == "--test_setup_icall" ? result.setup : result.end;
       call = {"iCall", value_arg()};
-      while (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0)
+      while (i + 1 < argc && std::string(argv[i + 1]).rfind("--", 0) != 0) {
         call.emplace_back(argv[++i]);
+      }
       continue;
     }
     if (option == "--test_setup_network_end_state" ||
@@ -99,9 +105,10 @@ Options Parse(int argc, char** argv) {
                        ? result.setup_state
                        : result.end_state;
       mode = value_arg();
-      if (mode != "keep" && mode != "reset" && mode != "reset_all")
+      if (mode != "keep" && mode != "reset" && mode != "reset_all") {
         throw std::runtime_error("invalid scan procedure network end state " +
                                  mode);
+      }
       continue;
     }
     if (option == "--model_readback") {
@@ -113,8 +120,9 @@ Options Parse(int argc, char** argv) {
       continue;
     }
     if (option == "--active_tck_period") {
-      if (result.active_tck.period)
+      if (result.active_tck.period) {
         throw std::runtime_error("repeated option " + option);
+      }
       const auto arg = value_arg();
       const auto end = arg.data() + arg.size();
       const auto parsed =
@@ -133,16 +141,15 @@ Options Parse(int argc, char** argv) {
         const auto arg = value_arg();
         const auto end = arg.data() + arg.size();
         const auto parsed = std::from_chars(arg.data(), end, value);
-        if (parsed.ec != std::errc{} || parsed.ptr != end)
+        if (parsed.ec != std::errc{} || parsed.ptr != end) {
           throw std::runtime_error("STIL timing requires unsigned whole ns");
+        }
       }
-      const auto [period, rise, fall, strobe] = timing;
-      if (!strobe || strobe >= rise || rise >= fall || fall >= period)
-        throw std::runtime_error(
-            "STIL timing requires 0 < strobe < rise < fall < period");
+      pattern::TapStil::ValidateTiming(timing);
       if (pin.empty()) {
-        if (result.stil_timing)
+        if (result.stil_timing) {
           throw std::runtime_error("repeated option " + option);
+        }
         result.stil_timing = timing;
       } else if (!result.stil_clock_timing.emplace(pin, timing).second) {
         throw std::runtime_error("duplicate STIL timing for TCK pin " + pin);
@@ -205,12 +212,14 @@ Options Parse(int argc, char** argv) {
     if (value->empty()) throw std::runtime_error("empty value for " + option);
   }
   if ((!result.setup_state.empty() && result.setup.empty()) ||
-      (!result.end_state.empty() && result.end.empty()))
+      (!result.end_state.empty() && result.end.empty())) {
     throw std::runtime_error(
         "scan procedure end state requires its registered iCall");
-  if (!result.sets.empty() && (!result.setup.empty() || !result.end.empty()))
+  }
+  if (!result.sets.empty() && (!result.setup.empty() || !result.end.empty())) {
     throw std::runtime_error(
         "named IJTAG sets and scan setup/end procedures use separate contexts");
+  }
   if (result.icl.empty() || result.pdl.empty()) {
     throw std::runtime_error("--icl and --pdl inputs are required");
   }
@@ -225,31 +234,37 @@ Options Parse(int argc, char** argv) {
   if (result.physical && !result.local_reset.empty()) {
     throw std::runtime_error("--physical_pdl cannot use --local_reset");
   }
-  if (!result.stil.empty() && !result.stil_timing)
+  if (!result.stil.empty() && !result.stil_timing) {
     throw std::runtime_error("--stil requires --stil_timing");
+  }
   const bool replay_timing =
       result.active_tck.period && !result.stil_clock_timing.empty();
-  if (replay_timing && !result.stil_timing)
+  if (replay_timing && !result.stil_timing) {
     throw std::runtime_error(
         "per-clock active TCK timing requires --stil_timing");
-  if (result.stil_timing && result.stil.empty() && !replay_timing)
+  }
+  if (result.stil_timing && result.stil.empty() && !replay_timing) {
     throw std::runtime_error("--stil_timing requires --stil");
+  }
   if (!result.stil_clock_timing.empty() && result.stil.empty() &&
-      !replay_timing)
+      !replay_timing) {
     throw std::runtime_error("--stil_clock_timing requires --stil");
+  }
   if (!result.stil.empty() &&
-      (result.model_readback || !result.local_reset.empty()))
+      (result.model_readback || !result.local_reset.empty())) {
     throw std::runtime_error(
         "--stil cannot use modeled readback or local-reset generation");
+  }
   return result;
 }
 void BindActiveTckTiming(Options& options, const pattern::Netlist& netlist) {
   auto& active = options.active_tck;
   if (!active.period) return;
   if (netlist.taps.empty()) {
-    if (options.physical || options.stil_timing)
+    if (options.physical || options.stil_timing) {
       throw std::runtime_error(
           "physical and STIL active TCK waits require a bound TAP route");
+    }
     return;
   }
   if (options.stil_clock_timing.empty()) return;
@@ -260,15 +275,17 @@ void BindActiveTckTiming(Options& options, const pattern::Netlist& netlist) {
       timings.begin(), timings.end(),
       [&](const auto& entry) { return entry.second[0] != first_period; });
   if (!active.unequal_periods) {
-    if (options.stil.empty() && first_period != active.period)
+    if (options.stil.empty() && first_period != active.period) {
       throw std::runtime_error(
           "active TCK period differs from STIL TCK period");
+    }
   } else {
     for (const auto& [id, timing] : timings) {
       if (!options.stil_clock_timing.count(netlist.nodes[id].name) &&
-          timing[0] != active.period)
+          timing[0] != active.period) {
         throw std::runtime_error(
             "active TCK period differs from the default STIL period");
+      }
     }
   }
   active.timeplates = std::move(timings);
@@ -546,8 +563,9 @@ std::string Generate(
                                            "iReset",   "iNote",      "iTake",
                                            "iRelease", "iGetStatus", "iClock"};
     for (const auto& op : operations) {
-      if (op.callback || (op.command == "iScan" && !netlist.taps.empty()))
+      if (op.callback || (op.command == "iScan" && !netlist.taps.empty())) {
         continue;
+      }
       if (!allowed.count(op.command) &&
           !(op.command == "iRunLoop" &&
             (pattern::TckIdleCount(op.arguments) ||
@@ -568,9 +586,10 @@ std::string Generate(
           (pattern::TckIdleCount(op.arguments) || IsElapsedWait(op))) {
         continue;
       }
-      if (op.callback || !allowed.count(op.command))
+      if (op.callback || !allowed.count(op.command)) {
         throw std::runtime_error(op.origin + ": unsupported STIL operation " +
                                  op.command);
+      }
     }
   }
   if (!physical && !phase && !stil) {
@@ -583,8 +602,9 @@ std::string Generate(
       initial ? pattern::ScanScheduler(*initial)
               : pattern::ScanScheduler(netlist, stil);
   if (scheduler.HasOpaqueChild()) {
-    if (stil)
+    if (stil) {
       throw std::runtime_error("STIL requires fully modeled scan paths");
+    }
     for (const auto& operation : operations) {
       if (physical || operation.command == "iClock" ||
           operation.command == "iClockOverride" ||
@@ -811,9 +831,11 @@ std::string Generate(
         }
         if (phase) {
           const auto [bits, values] = pending.WriteModel();
-          for (size_t i = 0; i < bits.size(); ++i)
-            if (values[i] != 'x')
+          for (size_t i = 0; i < bits.size(); ++i) {
+            if (values[i] != 'x') {
               phase->written.emplace(bits[i].node, bits[i].index);
+            }
+          }
         }
         const bool together =
             pattern::ValidatePdlApplyOptions(operation.arguments);
@@ -856,7 +878,7 @@ std::string Generate(
                   : pattern::ScanScheduler::RawObservation{},
               physical, stil ? &vectors : nullptr, together);
           if (output_stil) output_stil->Append(vectors);
-          if (phase)
+          if (phase) {
             for (size_t id : assigned) {
               const auto& n = netlist.nodes[id];
               for (size_t bit = 0; bit < n.Width(); ++bit) {
@@ -865,6 +887,7 @@ std::string Generate(
                     id, n.left + (n.left <= n.right ? delta : -delta));
               }
             }
+          }
           reservations.AssignedScans(assigned, scheduler);
           append_steps(preparations);
           for (const auto& scan : applied) {
@@ -959,11 +982,13 @@ std::string Generate(
           if (!pending_scans.empty()) {
             throw std::runtime_error("iRunLoop has unapplied operations");
           }
-          if (!pdl::IsTimeValue(args[1]))
+          if (!pdl::IsTimeValue(args[1])) {
             throw std::runtime_error("invalid PDL time value");
+          }
           if (active_tck.period) {
-            if (stil && !active_tck.unequal_periods)
+            if (stil && !active_tck.unequal_periods) {
               stil->CheckActiveTckPeriod(active_tck.period);
+            }
             std::vector<pattern::TapVector> vectors;
             const auto cycles = clocks.WaitActiveTck(
                 args[1], active_tck, scheduler, preserved, physical,
@@ -1164,8 +1189,9 @@ void AdvancePhase(const pattern::Netlist& netlist,
   if (phase.scheduler && phase.cursor == all.size()) return;
   std::vector<pattern::Operation> next(all.begin() + phase.cursor, all.end());
   if (std::any_of(next.begin(), next.end(),
-                  [](const auto& op) { return op.command == "iMerge"; }))
+                  [](const auto& op) { return op.command == "iMerge"; })) {
     next = pattern::MergeOperations(netlist, next, false);
+  }
   Generate(netlist, next, nullptr, nullptr, nullptr, phase.scheduler.get(),
            phase.reservations.get(), false, phase.clocks.get(), nullptr,
            physical, nullptr, modeled, false, &phase, stil, active_tck);
@@ -1179,8 +1205,9 @@ RoutingValues TakeRoutingSnapshot(const pattern::Netlist& netlist,
   auto values = state.RoutingBits(interfaces);
   for (auto& [id, mask] : values) {
     const auto value = state.Value(netlist.nodes.at(id).name);
-    for (size_t i = 0; i < mask.size(); ++i)
+    for (size_t i = 0; i < mask.size(); ++i) {
       mask[i] = mask[i] == '1' ? value[i] : 'x';
+    }
   }
   return values;
 }
@@ -1192,8 +1219,9 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
   const auto& held = phase.reservations->Values();
   const auto unwritten = phase.reservations->UnwrittenBits();
   std::set<size_t> instructions;
-  for (const auto& [name, tap] : netlist.taps)
+  for (const auto& [name, tap] : netlist.taps) {
     instructions.insert(tap.instruction_register);
+  }
   std::map<std::optional<size_t>, std::string> data, ir;
   for (const auto& [id, wanted] : targets) {
     const auto& node = netlist.nodes.at(id);
@@ -1240,8 +1268,9 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
     }
   }
   std::string cleanup;
-  for (const auto* groups : {&data, &ir})
+  for (const auto* groups : {&data, &ir}) {
     for (const auto& group : *groups) cleanup += group.second + "iApply\n";
+  }
   return cleanup;
 }
 
@@ -1254,8 +1283,9 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   };
   const auto at_root = [&](const std::string& origin, std::string text) {
     const auto prefix = runtime.TopPrefix();
-    if (!prefix.empty())
+    if (!prefix.empty()) {
       text = Command({"iPrefix", "-"}) + text + Command({"iPrefix", prefix});
+    }
     execute(origin, text);
   };
   size_t file = 0;
@@ -1275,9 +1305,9 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
     if (mode.empty() || mode == "keep") return;
     advance();
     phase.written.clear();
-    if (mode == "initial")
+    if (mode == "initial") {
       initial = TakeRoutingSnapshot(netlist, *phase.scheduler, false);
-    else if (!reset) {
+    } else if (!reset) {
       // Capture the bound IR reset code through the existing controller.
       pattern::ScanScheduler defaults(netlist);
       defaults.Reset(false);
@@ -1287,8 +1317,9 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
         const auto& node = netlist.nodes.at(id);
         const auto declared = node.constants.find("ResetValue");
         if (declared == node.constants.end()) continue;
-        for (size_t i = 0; i < bits.size(); ++i)
+        for (size_t i = 0; i < bits.size(); ++i) {
           if (masks.at(id)[i] == '1') bits[i] = declared->second.data[i];
+        }
       }
     }
   };
@@ -1435,7 +1466,7 @@ int main(int argc, char** argv) {
            "Independent clock paths may use root-relative lowering.\n"
            "Clock-low waits support clock-independent data and TAPs that\n"
            "share one TCK and preserve all scan state in Run-Test/Idle.\n"
-           "Active standalone waits require a single directly wired client "
+           "Active standalone waits require one root client "
            "TCK.\n"
            "Standalone TCK waits replay independently gated local edges.\n"
            "Independent register and data/control-port iMerge calls can "
@@ -1480,9 +1511,10 @@ int main(int argc, char** argv) {
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
     BindActiveTckTiming(options, network.netlist);
     std::optional<pattern::TapStil> stil;
-    if (!options.stil.empty())
+    if (!options.stil.empty()) {
       stil.emplace(network.netlist, *options.stil_timing,
                    options.stil_clock_timing);
+    }
     if (options.model_readback) {
       messages += std::string(pattern::kModeledReadbackNote) + "\n";
     }
@@ -1509,6 +1541,12 @@ int main(int argc, char** argv) {
     pattern::Runtime runtime(
         design, network.netlist, !options.local_reset.empty(), readback,
         status_readback, history_readback, options.active_tck.period);
+    // Only finalize Tcl after Runtime has initialized it. At exit, the
+    // thread-local parser and automatic solver contexts have been destroyed.
+    std::atexit([] {
+      Tcl_Finalize();
+      Z3_finalize_memory();
+    });
     std::vector<std::string> sources;
     std::string local_reset;
     ExecuteInput(options, network.netlist, runtime, sources,

@@ -1976,7 +1976,7 @@ void TestDataSignalSources() {
            {"", "1'b0"},
            {"", "1'b1"},
            {"", "1'bX"}}) {
-    for (const std::string consumer :
+    for (const std::string& consumer :
          {"DataOutPort result { Source " + entry.second + "; }",
           "DataMux result SelectedBy 1'b0 { 1'b0 : " + entry.second + "; }"}) {
       pattern::Design design;
@@ -2105,7 +2105,7 @@ void TestDirectControlDataDrivers() {
         const std::string reference =
             declaration.find("src[1:0]") == std::string::npos ? "src"
                                                               : "src[1]";
-        for (const std::string source : {reference, std::string("wrapped")}) {
+        for (const std::string& source : {reference, std::string("wrapped")}) {
           pattern::Design design;
           design.AddIcl("direct_driver.icl",
                         child + "Module M { " + declaration +
@@ -2136,7 +2136,7 @@ void TestDirectControlDataDrivers() {
         Require(pattern::SerializeIcl(pattern::Elaborate(replay, "M")) == flat,
                 "direct mux through aliases survives flat replay");
       }
-      for (const std::string source :
+      for (const std::string& source :
            {std::string("typed"), std::string(force)}) {
         pattern::Design valid;
         valid.AddIcl("typed_driver.icl", child + "Module M { " + family +
@@ -2186,14 +2186,14 @@ void TestTypedControlSourceInversion() {
             "Port ctl; Instance driver Of Driver { InputPort ctl = ctl; } "
             "Alias odd = ~" +
             producer + "; Alias even = ~odd; ";
-        for (const std::string source : {"~" + producer, std::string("odd")}) {
+        for (const std::string& source : {"~" + producer, std::string("odd")}) {
           pattern::Design invalid;
           invalid.AddIcl("inverted_control.icl",
                          prefix + consumer(source) + " }");
           Fails([&] { pattern::Elaborate(invalid, "M"); },
                 "requires a non-inverted typed control source");
         }
-        for (const std::string source :
+        for (const std::string& source :
              {producer, std::string("even"), std::string("~odd")}) {
           pattern::Design valid;
           valid.AddIcl("control_cancellation.icl",

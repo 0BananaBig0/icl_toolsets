@@ -645,26 +645,30 @@ void BindStateOutputs(const Netlist& netlist, TapRuntimeModel* tap) {
     const auto& port = netlist.nodes[id];
     const auto modifier = port.attributes.find("function_modifier");
     if (modifier == port.attributes.end() || !modifier->second ||
-        !modifier->second->is_string || port.inputs.count("Source"))
+        !modifier->second->is_string || port.inputs.count("Source")) {
       continue;
+    }
     const auto& role = modifier->second->data;
     if (role != "tdo_enable_active_high" && role != "tap_fsm_state") continue;
-    if (port.kind != "DataOutPort" || port.inputs.count("Enable"))
+    if (port.kind != "DataOutPort" || port.inputs.count("Enable")) {
       throw std::runtime_error(port.origin + ": invalid TAP status output");
+    }
     if (role == "tdo_enable_active_high") {
       const auto target = port.attributes.find("associated_scan_port_list");
       if (tap->tdo_enable || port.Width() != 1 ||
           target == port.attributes.end() || !target->second ||
           !target->second->is_string ||
           !scope.members.count(target->second->data) ||
-          scope.members.at(target->second->data) != tap->scan_output)
+          scope.members.at(target->second->data) != tap->scan_output) {
         throw std::runtime_error(port.origin +
                                  ": invalid TAP TDO enable association");
+      }
       tap->tdo_enable = id;
       continue;
     }
-    if (tap->state_output || !port.enumeration || port.Width() != 4)
+    if (tap->state_output || !port.enumeration || port.Width() != 4) {
       throw std::runtime_error(port.origin + ": invalid TAP state output");
+    }
     const auto& encoding = netlist.nodes.at(*port.enumeration).constants;
     std::set<std::string> used;
     // Same order as TapState and the controller transition table.
@@ -674,14 +678,16 @@ void BindStateOutputs(const Netlist& netlist, TapRuntimeModel* tap) {
           "select_ir", "capture_ir", "shift_ir", "exit1_ir", "pause_ir",
           "exit2_ir", "update_ir"}) {
       const auto code = encoding.find(state);
-      if (code == encoding.end() || code->second.is_string)
+      if (code == encoding.end() || code->second.is_string) {
         throw std::runtime_error(port.origin + ": missing TAP state encoding " +
                                  state);
+      }
       auto bits = code->second.Sized(port.Width()).data;
       if (bits.find_first_not_of("01") != std::string::npos ||
-          !used.insert(bits).second)
+          !used.insert(bits).second) {
         throw std::runtime_error(port.origin +
                                  ": ambiguous TAP state encoding");
+      }
       tap->state_codes.emplace_back(std::move(bits));
     }
     tap->state_output = id;
@@ -727,7 +733,7 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
   }
   TapNetwork result;
   result.netlist = Elaborate(design, "::" + module.name(), definitions, ports);
-  BindTessentTaps(&result.netlist, design.bsdl_taps());
+  BindTessentTaps(&result.netlist, design.BsdlTaps());
   BindTessentIclTaps(&result.netlist);
   if (!result.netlist.serial_taps.empty() &&
       result.netlist.taps.size() + links.size() !=
@@ -737,9 +743,10 @@ TapNetwork ElaborateTapNetwork(Design& design, const std::string& top) {
   }
   for (const auto& [path, controls] : result.netlist.generated_tap_controls) {
     const auto tap = result.netlist.taps.find(path);
-    if (tap == result.netlist.taps.end() || tap->second.controls != controls)
+    if (tap == result.netlist.taps.end() || tap->second.controls != controls) {
       throw std::runtime_error(
           "flat controller metadata does not match a bound Tessent TAP");
+    }
   }
   for (auto& [name, model] : result.netlist.taps) {
     BindStateOutputs(result.netlist, &model);

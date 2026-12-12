@@ -58,6 +58,8 @@ class Safety(unittest.TestCase):
     def test_static_diagnostics(self):
         for source, diagnostic in (
             ('int f() { int *p = new int(1); delete p; return *p; }', 'NewDelete'),
+            ('struct Point { int x, y; }; int f(Point p) { auto [x, y] = p; '
+             'return [&] { return x + y; }(); }', 'c++20-extensions'),
             ('#include <string>\n#include <utility>\n'
              'int f(std::string s) { auto t = std::move(s); return s.size(); }',
              'use-after-move'),

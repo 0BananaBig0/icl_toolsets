@@ -315,8 +315,9 @@ Json Metadata(const Netlist& netlist) {
            mapping(tap.instruction_selects), mapping(tap.data_registers),
            mapping(tap.scan_returns), mapping(tap.controls)}));
     }
-    if (!taps.empty())
+    if (!taps.empty()) {
       fields.emplace_back("taps", Json::Array(std::move(taps)));
+    }
     if (!controls.empty()) {
       for (const auto& [entity, bsdl] : bsdls) {
         models.push_back(Json::Array({Json::String(bsdl->source_path),
@@ -684,8 +685,10 @@ void RestoreTaps(Netlist* netlist, const Json& json) {
       auto bsdl =
           ReadBsdlTap(String(fields[0]), String(fields[2]), String(fields[1]));
       const auto entity = CanonicalBsdlName(bsdl.entity);
-      if (!netlist->generated_tap_bsdls.emplace(entity, std::move(bsdl)).second)
+      if (!netlist->generated_tap_bsdls.emplace(entity, std::move(bsdl))
+               .second) {
         throw std::runtime_error("duplicate flat Tessent TAP BSDL");
+      }
     }
     std::set<size_t> used;
     for (const auto& item : Array(data[1])) {
@@ -706,11 +709,13 @@ void RestoreTaps(Netlist* netlist, const Json& json) {
         }
       }
       if (!netlist->generated_tap_controls.emplace(path, std::move(controls))
-               .second)
+               .second) {
         throw std::runtime_error("duplicate flat Tessent TAP controller");
+      }
     }
-    if (netlist->generated_tap_controls.empty())
+    if (netlist->generated_tap_controls.empty()) {
       throw std::runtime_error("empty flat Tessent TAP binding");
+    }
   }
   const auto* entries = json.Find("taps");
   if (!entries) {
@@ -1067,8 +1072,9 @@ bool RestoreFlatOrigins(Netlist* netlist) {
       }
       if (fields.size() == 7) {
         const auto& interfaces = Array(fields[6]);
-        if (interfaces.empty())
+        if (interfaces.empty()) {
           throw std::runtime_error("empty flat broadcast interface list");
+        }
         for (const auto& entry : interfaces) {
           const auto name = String(entry);
           if (!Identifier(name) ||
