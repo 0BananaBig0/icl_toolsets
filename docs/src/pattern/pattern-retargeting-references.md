@@ -574,17 +574,117 @@ queued writes and does not group reads.
 
 The scheduler enforces this for qualified scan, DataRegister and primary-port
 targets when resolving a PDL alias. A partial
-reference retains the full alias group; nested marked aliases expand that
+reference retains the full alias group and nested marked aliases expand that
 group transitively. This is the implementation's conservative application of
-“all elements”; no Tessent slice/nesting equivalence result is claimed. Read
+“all elements”. Read
 comparisons may wait past incidental prerequisite captures, and overlapping
 read groups share a legal comparison frame. The solver and concrete replay
 both check completion. Each unique referenced read/write group is expanded once per
-apply; constraints scale with the scan horizon and expanded group membership.
-Only grouped read targets add observation-frame decisions. Existing solver
-bounds still apply; no large-network throughput claim is made.
+apply. Constraints scale with the scan horizon and expanded group membership.
+Only grouped read targets add observation-frame decisions.
 
 The simultaneous-access check runs when PDL uses an alias group.
+
+### Sparse writes to a wide scan network
+
+Use the [partial alias write](pattern-generation.md#dependency-guided-scheduling)
+on `wide.icl`. For N branches, repeat the gate, target and mux declarations
+up to index N−1. Each new gate takes its input from the preceding mux.
+Connect `so` to the last mux. The [regression](../../../tests/src/pattern/test_dependency_scheduling.py)
+checks the complete writes on both scans, then repeats the operation on
+flat ICL and replays generated PDL. With all branches initially closed,
+opening both targets costs N shifts. The simultaneous update requires
+N + 16 shifts. No other target needs to be on the active path.
+
+```sh
+/usr/bin/time -f '%e %M' build/icl-pattern-generation \
+  --icl source.icl --pdl alias.pdl --output native.pdl
+```
+
+Two runs per build on x86-64 Linux with GCC 16.2.1 `-O2` and Z3 4.13.3
+produced identical dynamic and static PDL at each size. The regression
+suite was running on the same host.
+
+| Branches | Scan registers | Shifts in two scans | Wall time (s) | Peak RSS (KiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 128 | 144 | 0.11–0.12 | 80,496–83,412 |
+| 128 | 256 | 272 | 0.30–0.31 | 84,956–87,916 |
+| 256 | 512 | 528 | 1.34–1.50 | 108,536–111,460 |
+
+At 512 branches the two source runs, static flat run and dynamic
+generated-PDL replay produced identical 19,364-byte output. The source
+runs took 8.42–8.43 s and peaked at 176,464 KiB. Solver and scheduling
+limits still apply. The regression also checks a smaller nested network
+by enumerating the reachable gate states and minimum shift counts.
+
+Tessent Shell 2026.2 reported `ICL1-1` at `AccessTogether` during
+`read_icl`. Removing that property alone left the original network
+without a complete scan interface. Use this explicit control to compare
+the scan operations independently of the alias directive.
+
+1. Copy `ActiveRawLeaf` from [the child fixture](../../../tests/cases/ours/pattern_generation/active_child_raw/model.icl).
+   Give `WideDependencies` the same root control ports and `client`
+   interface as the fixture's `Top`, omitting the root `DefaultLoadValue`.
+2. Add `CaptureSource gate0;` to gate 0 and repeat for each gate using
+   its own name. Replace each target register with an instance of
+   `ActiveRawLeaf`. For branch 0 use the following connections and repeat
+   with the corresponding index. Use the unmarked alias
+   `Alias pair[15:0] = target0.value, target1.value;`.
+
+```text
+Instance target0 Of ActiveRawLeaf {
+  InputPort si = gate0; InputPort sel = gate0;
+  InputPort ce = ce; InputPort se = se; InputPort ue = ue;
+  InputPort tck = tck; InputPort reset = reset;
+}
+ScanMux path0 SelectedBy gate0 { 1'b0: gate0; 1'b1: target0.so; }
+```
+
+Keep the individual select connections. Giving all 256 target registers
+the same root controls without gating their events reaches the native
+scan-event resource limit on this example.
+
+Save the model as `model.icl` and the following as `source.pdl`.
+
+```tcl
+iPDLLevel 1
+iProcsForModule WideDependencies
+iReset
+iWrite target0.value 0xa5
+iWrite target1.value 0
+iApply -together
+```
+
+```tcl
+set_context patterns -ijtag
+read_icl model.icl -force
+set_current_design WideDependencies
+set_system_mode analysis
+open_pattern_set sparse_access -no_initial_ireset
+dofile source.pdl
+close_pattern_set
+write_patterns tessent.pdl -pdl -pattern_sets sparse_access
+write_patterns tessent.stil -stil -pattern_sets sparse_access
+```
+
+Repeat in a fresh directory with native PDL as `source.pdl`. For the
+reverse direction prepend `iPDLLevel 1` to each vendor PDL file and append
+`iCall sparse_access`. Run on the original and debug-flat ICL with both
+builds. Keep the vendor's additional `iRead` operations in that replay.
+Compare the ordered loads and captures with the STIL groups by pin name.
+On this timeplate `se` and `sel` change at 99 ns, so use their previous
+vector values at the 25 ns TCK edge. Sample `so` at 24 ns, take `si`
+from the current vector and reverse the shifted bits for register order.
+
+At 256 branches the two Tessent exports agreed on all 528 input and
+compare bits in 539 tester cycles. Both matched the native loads and
+the captures from wrapped PDL. The native partial alias write with
+`AccessTogether` restored on the gated model produced the same loads as
+the explicit pair. At four branches the direct Tessent schedule left both
+selectors open. Native scheduling closed both at the final update, which
+Tessent preserved when re-exporting native PDL. Both schedules shifted
+4 then 20 bits and wrote the same target values. Compare the final
+selectors separately when a subsequent operation depends on them.
 
 ### Alias end-state obligations
 

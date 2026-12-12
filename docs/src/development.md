@@ -215,6 +215,21 @@ the TAP executor delegates to the same state method. Port assumptions use no
 clock/reset processing. The scheduler reads each affected object's previous
 vector once, then edits its selected bits, avoiding repeated whole-vector copies.
 
+For wide write-only networks, `ScanScheduler::Impl::TryGreedy` first
+minimizes the number of controls to drive. It passes each control's
+load XOR fill to `MinimizeBits` in name order. Packing these unsigned
+values most significant bit first into 32-bit objectives preserves the
+lexicographic order, including when a selector spans two objectives.
+
+During a trial scan without TAP or event scheduling, the planner fixes
+other visible controls only when the current value equals a fully known
+fill. Explicit final writes can still override selectors. Raw preparation
+keeps its own route checks. A failed trial leaves live state untouched
+and a missing schedule can fall back to joint solving. Keep the resource
+limits and concrete replay checks when changing this path.
+[Dependency tests](../../tests/src/pattern/test_dependency_scheduling.py) ·
+[Measurement procedure](pattern/pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
+
 The primary and mixed scan/parallel schedulers serialize `iApplyEndState`
 overrides from concrete replay state. A parallel comparison-only frame in a plain
 `iApply` carries the logical write for a known held DataRegister value when

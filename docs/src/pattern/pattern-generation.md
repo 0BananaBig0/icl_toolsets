@@ -573,9 +573,26 @@ dependency-guided planner. It tries a direct scan first, then opens reachable
 SIBs and releases resets in verified batches. Requested partial or X writes
 keep their original controlling fill. The planner respects reservations, and
 retains the bounded solver as a fallback for incompatible prerequisites.
-The maintained fixtures cover 40 nested SIBs and 256 parallel SIB/TDR pairs.
+The maintained fixtures cover 40 nested SIBs and 256 independently gated
+SIB/TDR pairs on one serial path.
 Normal scheduling minimizes the horizon within its modeled alternatives.
 [Dependency fixtures](../../../tests/cases/ours/pattern_generation/dependency_scheduling/README.md)
+
+For a sparse write, copy [wide.icl](../../../tests/cases/ours/pattern_generation/dependency_scheduling/wide.icl)
+and add `Alias pair[15:0] = target0, target1 { AccessTogether; }` inside
+`WideDependencies`. Run the following PDL with `--debug`.
+
+```tcl
+iReset
+iWrite pair[15:8] 0xa5
+iApply
+```
+
+The first 64-bit scan opens only `gate0` and `gate1`. The next 80-bit
+scan writes `0xa5` to `target0` and reloads `target1` with its reset fill
+of zero in the same update. Look for `iApply -together` in the generated
+PDL. Each additional closed branch adds one gate bit to each scan.
+[Scale measurements and Tessent comparison](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
 
 ## Raw interface and chain readback
 
