@@ -1841,8 +1841,9 @@ struct CallWidths {
       // A single index fixes the width even if its value is unknown.
       // Never resolve a default's symbolic range in the caller's scope.
       if (value.find('$') != std::string::npos && !SliceWidth(value) &&
-          slots.at(target) + 2 >= call.size())
+          slots.at(target) + 2 >= call.size()) {
         return {};
+      }
       return value;
     }
     auto start = target.find_first_of("([");
@@ -1990,8 +1991,9 @@ void Document::ValidateLevelZero() {
                               ByteRange at) {
       if (value.empty()) return;
       if (value.front() == '$') {
-        if (effect.widths.slots.count(value))
+        if (effect.widths.slots.count(value)) {
           effect.checks[value].insert(check);
+        }
       } else if (!check(value)) {
         Error(at, "invalid iCall argument for level-0 operand");
       }
@@ -2022,8 +2024,9 @@ void Document::ValidateLevelZero() {
         if (!minimum) {
           if (!IsNumber(data)) return;
           if (data.front() == '$') {
-            if (effect.widths.slots.count(data))
+            if (effect.widths.slots.count(data)) {
               effect.widths.pending[{name, target, data}] = 0;
+            }
             return;
           }
           minimum = SignificantBits(data);
