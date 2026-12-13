@@ -1407,12 +1407,15 @@ void Validator::Run() {
   for (const auto& entry : modules_) Primitives(entry.second);
   for (const auto& entry : modules_) Groups(entry.second);
   for (const auto& entry : modules_) Aliases(entry.second);
+  std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;
     if (!params_.count(m) || decl_[i].kind == "AccessLink") continue;
     for (auto s : items_[i].properties) {
       if (T(s.begin) == "Attribute" && s.Size() > 3 && T(s.begin + 2) == "=") {
-        Constant({s.begin + 3, s.end}, params_[m]);
+        Slice value{s.begin + 3, s.end};
+        Constant(value, params_[m]);
+        attributes[m].push_back(value);
       }
       for (size_t j = s.begin; j < s.end; ++j) {
         if (T(j) == "[") {
@@ -1421,6 +1424,10 @@ void Validator::Run() {
         }
       }
     }
+  }
+  for (const auto& [id, binding] : bindings_) {
+    if (binding.env.empty()) continue;
+    for (Slice value : attributes[binding.module]) Constant(value, binding.env);
   }
 }
 }  // namespace

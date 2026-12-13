@@ -21,7 +21,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Requires value or network model,
 6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Requires value or network model,
 6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Requires value or network model,
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Limited static check,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Strict literals including direct child attributes,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
 6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,Requires value or network model,
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91

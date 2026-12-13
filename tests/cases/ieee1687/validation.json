@@ -386,5 +386,7 @@
   "P-clock-join": {"group":"effects","clause":"7.9.17(g)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iClock clk; }\niProc q {} { iRunLoop 1 -sck clk; }\niProc root {} { iCall p; iCall q; }\n","compat":null,"strict":null},
   "D01": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail","compat":null,"strict":"line comment"},
   "D01-control": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail\n","compat":null,"strict":null},
-  "D01-crlf": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail\r\n","compat":null,"strict":null}
+  "D01-crlf": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail\r\n","compat":null,"strict":null},
+  "D02": {"group":"D02","clause":"6.3.8(j)","language":"icl","origin":"control","source":"Module M { DataInPort d; Instance c Of C { Parameter W = 1; } } Module C { Parameter W = 2; DataOutPort q; Attribute a = $W'b11; }\n","compat":null,"strict":"truncates"},
+  "D02-control": {"group":"D02","clause":"6.3.8(j)","language":"icl","origin":"control","source":"Module M { DataInPort d; Instance c Of C { Parameter W = 2; } } Module C { Parameter W = 2; DataOutPort q; Attribute a = $W'b11; }\n","compat":null,"strict":null}
 }
