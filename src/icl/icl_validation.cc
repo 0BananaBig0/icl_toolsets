@@ -33,7 +33,18 @@ struct Value {
   Width integer;
   bool string = false;
   bool unknown = false;
+  uint64_t bits = 0, mask = 0;
 };
+uint64_t Mask(size_t width) {
+  return width >= 64 || !width ? UINT64_MAX : (uint64_t{1} << width) - 1;
+}
+bool Conflict(const Value& a, const Value& b) {
+  auto known = [](const Value& v) {
+    return v.integer ? Mask(v.width) : v.mask;
+  };
+  return ((a.integer.value_or(a.bits) ^ b.integer.value_or(b.bits)) & known(a) &
+          known(b)) != 0;
+}
 using Parameters = std::map<std::string, Value>;
 
 struct Item {
@@ -131,6 +142,10 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  void Primitives(Id m);
+  void Logic(Id m, Id id);
+  void Mux(Id m, Id id);
+  std::map<Id, Value> resets;
   struct Reference;
   void Source(const Reference& ref, size_t at, const std::string& role);
   void Ports(Id m);
@@ -243,6 +258,20 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     Fail(s.begin, "number truncates significant bits");
   result.integer = LiteralInteger(digits, base);
   result.unknown = digits.find_first_of("xX") != std::string::npos;
+  if (result.unknown) {
+    size_t step = base == 'b' ? 1 : 4;
+    result.mask = digits[0] == 'x' || digits[0] == 'X' ? 0 : UINT64_MAX;
+    for (char digit : digits) {
+      if (digit == '_') continue;
+      result.bits <<= step;
+      result.mask <<= step;
+      if (digit != 'x' && digit != 'X') {
+        result.mask |= Mask(step);
+        result.bits |= *LiteralInteger(std::string(1, digit), base);
+      }
+    }
+    result.mask &= Mask(result.width);
+  }
   return result;
 }
 
@@ -255,6 +284,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     Value part = Atom({i + invert, end}, env);
     if (invert) {
       if (!part.width) Fail(i, "cannot invert unsized value");
+      part.bits ^= part.mask;
       if (part.integer && part.width <= 64)
         *part.integer = ~*part.integer & (UINT64_MAX >> (64 - part.width));
       else
@@ -707,6 +737,148 @@ void Validator::Ports(Id m) {
   }
 }
 
+void Validator::Logic(Id m, Id id) {
+  if (ranges[id].width() != 1)
+    Fail(items[id].head.begin, "LogicSignal width must be one");
+  using Expr = const LogicExpression*;
+  struct Type {
+    Width width;
+    bool unsized = false;
+    bool unknown = false;
+  };
+  std::map<Expr, Type> types;
+  std::vector<std::pair<Expr, bool>> stack{{items[id].logic, false}};
+  while (!stack.empty()) {
+    auto [expr, done] = stack.back();
+    stack.pop_back();
+    if (!expr) continue;
+    const auto& op = expr->operation;
+    bool comparison = op == "==" || op == "!=";
+    bool choice = comparison && expr->right->operation == "reference";
+    if (!done) {
+      stack.emplace_back(expr, true);
+      if (!choice) stack.emplace_back(expr->right, false);
+      stack.emplace_back(expr->left, false);
+      continue;
+    }
+    Slice s = Tokens(expr->span);
+    auto& result = types[expr];
+    if (!expr->left) {
+      if (op == "reference") {
+        auto ref = ResolveSignal(m, s);
+        if (ref) {
+          Source(*ref, s.begin, "LogicSignal");
+          result.width = ref->range.width();
+        }
+      } else {
+        auto v = Atom(s, params[m]);
+        if (v.string) Fail(s.begin, "numeric logic operand required");
+        result = {v.width, !v.width, v.unknown};
+      }
+      continue;
+    }
+    Type left = types[expr->left], right = types[expr->right];
+    if (choice) {
+      auto owner = Tokens(expr->left->span);
+      if (expr->left->operation != "reference" || Find(owner, "[") != owner.end)
+        Fail(s.begin, "RefEnum requires a single unranged signal");
+      auto ref = ResolveSignal(m, owner);
+      if (ref) Choice(ref->id, Tokens(expr->right->span));
+      result.width = 1;
+    } else if (op == ",") {
+      if (left.unsized && right.unsized)
+        Fail(s.begin, "multiple unsized logic operands");
+      if (left.width && right.width) {
+        if (*right.width > SIZE_MAX - *left.width)
+          Fail(s.begin, "logic width overflow");
+        result.width = *left.width + *right.width;
+      }
+      result.unsized = left.unsized || right.unsized;
+    } else if (op == "&&" || op == "||" || op == "!") {
+      if ((left.width && *left.width > 1) || (right.width && *right.width > 1))
+        Fail(s.begin, "Boolean operand width must be one");
+      result.width = 1;
+    } else if (!expr->right) {
+      if (op == "~") {
+        if (left.unsized) Fail(s.begin, "unsized logic inversion");
+        result = left;
+      } else
+        result.width = 1;
+    } else {
+      if (left.width && right.width) {
+        if (left.unsized && right.unsized)
+          Fail(s.begin, "cannot infer unsized operand widths");
+        if (left.unsized    ? *left.width >= *right.width
+            : right.unsized ? *right.width >= *left.width
+                            : *left.width != *right.width)
+          Fail(s.begin, "logic operand width mismatch");
+      }
+      result.width =
+          comparison ? Width(1) : (left.unsized ? right.width : left.width);
+    }
+    result.unknown = left.unknown || (!comparison && right.unknown);
+  }
+  if (items[id].logic && types[items[id].logic].unknown)
+    Fail(items[id].head.begin, "unknown logic digits outside comparison");
+}
+
+void Validator::Mux(Id m, Id id) {
+  Slice h = items[id].head;
+  auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
+  auto width = Signals(m, {selector + 1, h.end}, {}, "selector");
+  for (auto s : items[id].properties) {
+    size_t colon = Find(s, ":");
+    for (size_t start = s.begin; start < colon;) {
+      size_t last = Find({start, colon}, "|");
+      try {
+        Constant({start, last}, params[m], width);
+      } catch (const std::runtime_error& error) {
+        Fail(start, "mux code " + std::string(error.what()));
+      }
+      start = last + 1;
+    }
+    Signals(m, {colon + 1, s.end}, ranges[id].width(), decl[id].kind);
+  }
+}
+void Validator::Primitives(Id m) {
+  for (Id id : scopes[m].objects) {
+    auto& k = decl[id].kind;
+    if (k == "LogicSignal") Logic(m, id);
+    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
+    if (k != "ScanRegister" && k != "DataRegister") continue;
+    auto at = items[id].head.begin;
+    if (k == "ScanRegister" && !Property(id, "ScanInSource").size())
+      Fail(at, "ScanRegister requires ScanInSource");
+    if (k == "DataRegister" && decl[id].parent != static_cast<int>(m) &&
+        !Property(id, "AddressValue").size())
+      Fail(at, "nested DataRegister requires AddressValue");
+    std::optional<Value> load;
+    for (auto s : items[id].properties) {
+      const auto& name = T(s.begin);
+      Slice rhs{s.begin + 1, s.end};
+      if (name == "ResetValue") {
+        if (scopes[m].ports["ResetPort"].size() > 1)
+          Fail(s.begin, "ambiguous ResetPort for " + k);
+        resets[id] = Choice(id, rhs);
+      } else if (name == "DefaultLoadValue")
+        load = Choice(id, rhs);
+      else if (name == "WriteEnSource")
+        Signals(m, rhs, 1, name);
+      else if (name == "WriteDataSource" || name == "CaptureSource" ||
+               name == "ReadDataSource") {
+        if (name == "CaptureSource" && rhs.size() == 1 &&
+            !decl[id].ref_enum.empty() &&
+            members[Enum(id, s.begin)].count(T(rhs.begin)))
+          continue;
+        Signals(m, rhs, ranges[id].width(), name);
+      }
+    }
+    if (load && resets.count(id) && Conflict(*load, resets[id]))
+      Fail(Property(id, "DefaultLoadValue").begin,
+           "DefaultLoadValue conflicts with ResetValue");
+  }
+}
+
 void Validator::Run() {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl.size(); ++i) {
@@ -733,6 +905,7 @@ void Validator::Run() {
   for (const auto& entry : modules) Module(entry.second);
   Hierarchy();
   for (const auto& entry : modules) Ports(entry.second);
+  for (const auto& entry : modules) Primitives(entry.second);
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
