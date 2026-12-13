@@ -142,6 +142,9 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  void Aliases(Id m);
+  std::set<Id> restricted;
+  std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses;
   void Interface(Id m, Id id);
   void Groups(Id m);
   void Link(Id m, Id id);
@@ -669,7 +672,10 @@ void Validator::Source(const Reference& ref, size_t at,
   const auto& kind = decl[ref.id].kind;
   bool child = ref.hierarchical;
   if (role == "Alias" || role == "InputPort") return;
-  if (kind == "Alias" && !child) return;
+  if (kind == "Alias" && !child) {
+    alias_uses[decl[ref.id].module].emplace_back(ref.id, at);
+    return;
+  }
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
                        kind == "OneHotScanGroup" || kind == "ScanRegister");
@@ -1035,6 +1041,89 @@ void Validator::Groups(Id m) {
   }
 }
 
+void Validator::Aliases(Id m) {
+  Graph graph;
+  std::map<std::pair<std::string, Id>, std::map<size_t, bool>> assigned;
+  for (Id id : scopes[m].objects) {
+    if (decl[id].kind != "Alias") continue;
+    graph.Add(id);
+    Slice h = items[id].head;
+    Slice rhs{Find(h, "=") + 1, h.end};
+    auto width = ranges[id].width();
+    Signals(m, rhs, width, "Alias");
+    std::optional<Value> end_state;
+    for (auto s : items[id].properties)
+      if (T(s.begin) == "iApplyEndState") {
+        auto value = Constant({s.begin + 1, s.end}, params[m], width);
+        if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
+        if (end_state && Conflict(value, *end_state))
+          Fail(s.begin, "conflicting iApplyEndState values");
+        end_state = value;
+      }
+    size_t remaining = width;
+    for (size_t i = rhs.begin; i < rhs.end;) {
+      size_t end = Find({i, rhs.end}, ",");
+      bool invert = T(i) == "~";
+      size_t start = i + invert;
+      i = end + 1;
+      size_t leaf = start;
+      std::string path;
+      while (leaf + 1 < end && T(leaf + 1) == ".") {
+        path += T(leaf) + ".";
+        leaf += 2;
+      }
+      if (leaf > start) restricted.insert(id);
+      auto ref = ResolveSignal(m, {start, end}, true);
+      if (!ref) {
+        end_state.reset();
+        continue;
+      }
+      Id target = ref->id;
+      const auto& k = decl[target].kind;
+      if (k == "Alias" && !ref->hierarchical)
+        graph.Link(target, id);
+      else if (k != "DataInPort" && k != "DataOutPort" && k != "ScanRegister" &&
+               k != "DataRegister" && k != "Alias")
+        Fail(start, "invalid alias target " + k);
+      auto r = ref->range;
+      remaining -= r.width();
+      if (!end_state) continue;
+      if ((k == "ScanRegister" || k == "DataRegister") && !resets.count(target))
+        Fail(start, "alias end state requires register reset");
+      if (k == "DataOutPort" && Property(target, "Enable").size())
+        Fail(start, "enabled DataOutPort cannot have an alias end state");
+      if (!end_state->integer || remaining >= 64) continue;
+      auto& bits = assigned[{path, target}];
+      for (size_t j = 0; j < r.width() && j < 64 - remaining; ++j) {
+        bool bit = ((*end_state->integer >> (remaining + j)) & 1) != invert;
+        size_t index = r.left < r.right ? r.right - j : r.right + j;
+        auto [it, inserted] = bits.emplace(index, bit);
+        if (!inserted && it->second != bit)
+          Fail(start, "conflicting alias end states");
+        if (resets.count(target)) {
+          auto full = ranges[target];
+          auto pos =
+              full.left < full.right ? full.right - index : index - full.right;
+          const auto& reset = resets.at(target);
+          if (pos < 64 && (reset.integer || ((reset.mask >> pos) & 1)) &&
+              ((reset.integer.value_or(reset.bits) >> pos) & 1) != bit)
+            Fail(start, "alias end state conflicts with register reset");
+        }
+      }
+    }
+  }
+  for (auto& component : graph.Components()) {
+    auto id = component.front();
+    if (component.size() > 1 || graph.parents[id].count(id))
+      Fail(items[id].head.begin, "alias cycle");
+    for (Id parent : graph.parents[id])
+      if (restricted.count(parent)) restricted.insert(id);
+  }
+  for (auto [id, at] : alias_uses[m])
+    if (restricted.count(id))
+      Fail(at, "hierarchical alias may only be referenced by another alias");
+}
+
 void Validator::Run() {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl.size(); ++i) {
@@ -1063,6 +1152,7 @@ void Validator::Run() {
   for (const auto& entry : modules) Ports(entry.second);
   for (const auto& entry : modules) Primitives(entry.second);
   for (const auto& entry : modules) Groups(entry.second);
+  for (const auto& entry : modules) Aliases(entry.second);
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
