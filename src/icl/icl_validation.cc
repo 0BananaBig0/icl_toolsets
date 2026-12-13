@@ -309,7 +309,8 @@ class Validator {
   size_t Integer(Slice s, const Parameters& env);
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
-  Value Constant(Slice s, const Parameters& env, Width target = {});
+  Value Constant(Slice s, const Parameters& env, Width target = {},
+                 bool defer_unsized = false);
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   struct Binding;
@@ -361,7 +362,9 @@ class Validator {
   void SourcePart(Id id, bool child, size_t at, const std::string& role,
                   Id receiver);
   void Ports(Id m, const Binding* local = nullptr);
+  void CheckEnums(Id m, const Binding* local);
   Id Enum(Id id, size_t at);
+  const Member& EnumMember(Id id, Slice s);
   Value Choice(Id id, Slice s, const Binding* local = nullptr);
   struct SplitPort {
     Range range;
@@ -508,7 +511,8 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   return result;
 }
 
-Value Validator::Constant(Slice s, const Parameters& env, Width target) {
+Value Validator::Constant(Slice s, const Parameters& env, Width target,
+                          bool defer_unsized) {
   // Resolve the remainder before shifting any part. An unsized term can
   // occur at either end or between two explicitly sized operands.
   std::vector<Value> parts;
@@ -541,6 +545,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     i = end + 1;
   }
   if (parts.empty()) Fail(s.begin, "empty constant");
+  if (defer_unsized && unsized) return {};
   if (target) {
     if (parts.front().string) Fail(s.begin, "numeric value required");
     if (unsized) {
@@ -624,22 +629,8 @@ void Validator::Values(Id m) {
   auto& env = params_[m];
   env = Resolve(m, {});
   for (Id id : items_[m].children) {
-    const auto& d = decl_[id];
     Slice h = items_[id].head;
     ranges_[id] = Bounds({h.begin + 2, h.end}, env);
-    if (d.kind == "Enum") {
-      Width width;
-      for (Id member : items_[id].children) {
-        Slice s = items_[member].head;
-        auto v = Constant({s.begin + 2, s.end}, env);
-        if (v.string) Fail(s.begin, "numeric Enum value required");
-        if (v.width && width && v.width != *width) {
-          Fail(s.begin, "Enum member widths must match");
-        }
-        if (v.width) width = v.width;
-        members_[id][decl_[member].name] = {v, {s.begin + 2, s.end}};
-      }
-    }
   }
 }
 
@@ -1102,17 +1093,62 @@ Id Validator::Enum(Id id, size_t at) {
   }
   return it->second;
 }
-Value Validator::Choice(Id id, Slice s, const Binding* local) {
-  if (!Name(T(s.begin))) {
-    return Constant(s, local ? local->env : params_[decl_[id].module],
-                    BoundRange(id, local).Width());
+void Validator::CheckEnums(Id m, const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  std::map<Id, Width> widths;
+  std::vector<std::pair<Id, Slice>> unsized;
+  for (const auto& [name, id] : enums_[m]) {
+    auto& width = widths[id];
+    for (Id member : items_[id].children) {
+      auto head = items_[member].head;
+      Slice literal{head.begin + 2, head.end};
+      auto v = Constant(literal, env, {}, true);
+      if (v.string) Fail(head.begin, "numeric Enum value required");
+      if (!v.width) {
+        unsized.emplace_back(id, literal);
+      } else if (width && v.width != *width) {
+        Fail(head.begin, "Enum member widths must match");
+      } else {
+        width = v.width;
+      }
+      if (!local) members_[id][decl_[member].name] = {v, literal};
+    }
   }
-  auto& values = members_[Enum(id, s.begin)];
+  // A fully unsized table may serve several widths. Fitting the narrowest
+  // user proves that no wider user would discard a significant bit.
+  std::map<Id, size_t> narrowest;
+  for (Id id : scopes_[m].objects) {
+    if (decl_[id].ref_enum.empty()) continue;
+    auto at = Property(id, "RefEnum").begin;
+    Id table = Enum(id, at);
+    auto width = BoundRange(id, local).Width();
+    if (widths[table] && *widths[table] != width) {
+      Fail(at, "RefEnum width does not match " + decl_[id].kind);
+    }
+    auto& min = narrowest[table];
+    if (!min || width < min) min = width;
+  }
+  for (auto [id, literal] : unsized) {
+    auto width = widths[id];
+    if (!width && narrowest.count(id)) width = narrowest.at(id);
+    Constant(literal, env, width);
+  }
+}
+
+const Validator::Member& Validator::EnumMember(Id id, Slice s) {
+  const auto& values = members_[Enum(id, s.begin)];
   auto it = values.find(T(s.begin));
   if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
-  if (!local && it->second.value.width) return it->second.value;
-  return Constant(it->second.literal,
-                  local ? local->env : params_[decl_[id].module],
+  return it->second;
+}
+
+Value Validator::Choice(Id id, Slice s, const Binding* local) {
+  if (Name(T(s.begin))) {
+    const auto& member = EnumMember(id, s);
+    if (!local && member.value.width) return member.value;
+    s = member.literal;
+  }
+  return Constant(s, local ? local->env : params_[decl_[id].module],
                   BoundRange(id, local).Width());
 }
 
@@ -1188,20 +1224,11 @@ void Validator::SourcePart(Id id, bool child, size_t at,
   Fail(at, "invalid " + kind + " source for " + role);
 }
 void Validator::Ports(Id m, const Binding* local) {
+  CheckEnums(m, local);
   const auto& env = local ? local->env : params_[m];
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
-    if (!decl_[id].ref_enum.empty()) {
-      auto at = Property(id, "RefEnum").begin;
-      for (auto& member : members_[Enum(id, at)]) {
-        auto w = local ? Constant(member.second.literal, env).width
-                       : member.second.value.width;
-        if (w && w != width) {
-          Fail(at, "RefEnum width does not match " + k);
-        }
-      }
-    }
     if (!Port(k) && k != "ScanRegister") continue;
     for (Slice s : items_[id].properties) {
       const auto& key = T(s.begin);
@@ -1290,8 +1317,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         if (!ref->additional.empty()) {
           Fail(s.begin, "RefEnum requires a single unranged signal");
         }
-        Choice(ref->id, Tokens(expr->right->span),
-               ref->hierarchical ? nullptr : local);
+        EnumMember(ref->id, Tokens(expr->right->span));
       }
       result.width = 1;
     } else if (op == ",") {
