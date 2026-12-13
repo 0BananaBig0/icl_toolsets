@@ -258,6 +258,10 @@ class FormatCli {
         had_error = true;
         continue;
       }
+      if (!outcome.warning.empty()) {
+        std::cerr << Language::Name() << ": " << job.name << ": "
+                  << outcome.warning << "\n";
+      }
       if (options.dump_ast) {
         std::cout << outcome.ast_dump;
         continue;

@@ -483,6 +483,85 @@ iPDLLevel 1 -version STD_1687_2014
 iGetMiscompares r(0) -chain c
 ```
 
+## Conditional expressions
+
+**J01, J04 and J05 · §6.4.10(f, g, j), pp. 122–124.** Rule (f) calls for a one-bit
+condition. Rule (j) requires evaluation of both alternatives and equal
+widths. The operator list and grammar omit the conditional. Consequently
+`--strict-ieee` diagnoses `?` and the IEEE interpretation remains open.
+The Tessent Shell Reference Manual v2023.4 topic `LogicSignal` did not
+supply this missing production either.
+
+### Choosing the compatibility behavior
+
+Tessent Shell 2026.2 ran each constructed input separately in
+`patterns -ijtag` setup mode with `read_icl`, `set_current_design` and
+`write_icl`. The counts below use the completed export and its output
+file. They include repeated controls. Ports `a`, `b` and `c` are scalar,
+and `ab` and `bc` each have two bits.
+
+| Run | ICL exports | Distinguishing observations |
+|---|---:|---|
+| `syntax` | 8/9 | Both `a ? b : c` and `(a ? b : c)` passed. A two-bit literal in the false alternative failed. |
+| `widths` | 7/15 | A two-bit selector, two two-bit alternatives, two unsized alternatives, bare X and a missing colon failed. A comparison can provide the selector. |
+| `operands` | 9/9 | Compact spelling, explicit nesting, one unsized alternative and an unsized condition passed. |
+| `literals` | 6/8 | A concatenation and an inverted two-bit literal failed. `a ? 2 : c` imported successfully. |
+| `ranges` | 5/9 | Both `ab[1:0]` and `ab[0:1]` failed as alternatives. `ab[1:1]` passed as a selector. `a ? (1 \| 0) : 1` failed because neither alternative supplies a width. |
+| `unary` | 4/8 | `a ? ~(1 \| 0) : b` passed. Replacing `b` with `1` failed. Logical negation provided a one-bit result. Tessent rejected the prefix reduction example during parsing. |
+
+The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L330-L343)
+has no conditional production. The [ANTLR comparison driver](../../../tests/antlr_diff.py)
+at this revision counted lexical errors, parse errors and trailing input.
+The reference rejected all 51 inputs containing `?` and accepted the seven
+controls. These observations establish a vendor dialect. They leave the
+IEEE production unspecified.
+
+Tessent exported `a ? b : b ? a : c` as `(a ? b : b) ? a : c` and
+`a ? b ? a : c : b` as `a ? (b ? a : c) : b`. Compatibility mode follows
+this grouping. Boolean operators bind more tightly. Write `a ? b : (b ? a : c)`
+to put the second choice in the false alternative. The formatter retains
+the original parentheses and comments. A literal X remains illegal outside
+the comparison value under (g).
+
+### Generation and warnings
+
+A separate experiment drove the write enable of a data register `r` from
+the expression. A child output `mask.out` forwarded an input tied to
+`1'bx`. In `patterns -ijtag` analysis mode each case opened a pattern set
+without an initial reset and attempted `iWrite r 1`, `iApply`, close and PDL
+export. The `apply_patterns` and `apply_controls` runs exported 2/6 and
+3/6 PDL files respectively. A direct input, a constant one and a controllable
+selector with both alternatives high worked. With `mask.out` as selector,
+neither two ones nor two copies of the same controllable input yielded a
+solution. The all-zero case was permanently disabled. These outcomes
+measure write feasibility. They do not define a general three-valued truth
+table.
+
+The generator conservatively returns X for an unknown selector, even for
+identical alternatives. Both the [concrete evaluator](../../../src/pattern/pattern_logic.cc)
+and [symbolic model](../../../src/pattern/pattern_symbolic.cc) apply that
+choice. Elaboration checks one-bit operands after binding and rejects
+significant truncation, including the unsized 2 above. Compatibility
+formatting checks directly visible widths and leaves binding to elaboration.
+
+Successful compatibility inputs produce one warning at the first `?` per
+ICL document. The CLI sends it to stderr, both language servers publish
+severity 2 for ICL buffers, and the generator includes it in its messages.
+Errors take precedence. Formatting, `--check` exit status and native PDL
+syntax are unchanged by the warning.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group conditional`
+for the 30 paired cases. The [logic](../../../tests/src/pattern/pattern_logic_test.cc),
+[symbolic](../../../tests/src/pattern/pattern_symbolic_test.cc) and
+[flat replay](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+tests check evaluation and generation independently. The EDA workspace
+retains the eight runs under
+`test_icl_toolsets/test_logic_signal_ambiguities/run_20261213_<run>`.
+Each has a `run.tcl` and `test_<case>/probe.icl`, with logs in
+`logs/tessent/` and exports in `out/tessent/` under that case. Two setup
+attempts (`apply` and `apply_tied`) are excluded from the results because
+of a circular control and an unsaved-pattern exit prompt respectively.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -491,6 +570,7 @@ check. The modes have distinct acceptance sets.
 
 | Example | Default | Strict | Evidence |
 |---|---|---|---|
+| `LogicSignal gate { a ? b : c; }` | Accept and warn | Reject | [Tessent 2026.2 experiments](#conditional-expressions), J01 |
 | `ToTCKPort` with `Source`, parameterized clock divider | Accept | Reject | Tessent Shell Reference 2023.4, [ICL topics](../../src/icl/icl-conformance-review.md), I97 and I-factor |
 | `iApply -end_in_pause`, `iTake r -persistent` | Accept | Reject | Tessent Shell Reference 2023.4, [PDL topics](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P17 and P27 |
 | `iRunLoop -tck 10` | Accept | Reject | [Observed Synopsys SLM input](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P19. The count-first form is portable |
@@ -501,8 +581,8 @@ check. The modes have distinct acceptance sets.
 The [ICL corpus](../../../tests/cases/EDA_CORPUS.md) and
 [PDL corpus](../../../tests/cases/pdl_eda/README.md) identify input
 provenance. A vendor file can contain an extension or a genuine error.
-These results establish offline parser behavior only. No live vendor
-runtime or hardware was exercised.
+The J01 experiments exercised Tessent import and retargeting. The other
+rows report offline parser behavior. No hardware was exercised.
 
 ## Verification
 
@@ -520,18 +600,19 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07 or H09–H17. The 2026-12-13 checks
+H01–H07, H09–H17 or `conditional`. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 717 ICL and 316 PDL sources × two modes = 2,066 checks, each comparing CLI and LSP |
-| ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 747 ICL and 316 PDL sources × two modes = 2,126 checks, each comparing CLI and LSP |
+| ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 197 for H01–H07 and H09–H17. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17 and 30 for J01, J04 and J05. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-276 of 509 rows, covering all 109 Local and 167 Partial provisions.
+277 of 509 rows, covering all 109 Local and 167 Partial provisions and
+the open conditional rule.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).

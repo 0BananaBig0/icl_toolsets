@@ -58,8 +58,8 @@ singleton restriction.
 For §6.3.9, strict accepts escaped quotes and backslashes per the string
 production on printed page 140. For §6.5.4(d), a sized parameter with a known
 unsigned integer value is usable in an index. The ternary reference in
-§6.4.10(j) has no corresponding grammar on printed page 123. No ternary
-syntax was added. The [PDL review](../../tests/src/pdl/pdl-block-review.md)
+§6.4.10(j) has no corresponding grammar on printed page 123. Strict mode
+rejects the Tessent spelling at `?`. The [PDL review](../../tests/src/pdl/pdl-block-review.md)
 covers all 24 command forms and level-0 call analysis.
 
 The [B01–B03, B06, B09 and B10 cases](../../tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments)
@@ -292,18 +292,23 @@ indices or string ResetValue are now corrected or classified as negatives.
 
 Reviewed IEEE §6.4.10–13, printed 122–127/PDF 136–141, and Tessent Shell
 Reference v2023.4 LogicSignal/ScanMux/DataMux/ClockMux topics. Honza's four
-corresponding productions have matching operator/selection syntax; its grammar
-also omits the Tessent mux Attribute extension.
+corresponding productions omit Tessent conditional expressions and mux
+Attributes.
 
 LogicSignal now has one expression, layered Boolean/bitwise/reduction/comparison/
 concatenation/unary/unsigned arithmetic productions, recursive parentheses,
 keyword references and comments. Comparisons require a numeric concatenation or
 scalar enum symbol on the right. Unknown digits are allowed only in that right
 operand. Strings, arbitrary properties, signal arithmetic and unsupported
-operators are rejected. Although two semantic rules mention a ternary operator,
-neither the normative operator inventory nor the normative grammar defines it;
-no ternary syntax is invented. Prose and BNF precedence differ; the formatter
-preserves token order and explicit parentheses without evaluation or regrouping.
+operators are rejected. Compatibility mode accepts the
+[Tessent 2026.2 conditional](../../tests/src/ieee1687-review.md#conditional-expressions)
+with a warning at the first `?`. It checks explicit multibit operands,
+including slices with unequal literal endpoints, and rejects pairs of
+unsized alternatives, including bitwise chains with no sized operand.
+Inverting such a chain with `~` leaves its width unresolved, while logical
+negation with `!` produces one bit.
+Whole signal and parameter-dependent widths need elaboration.
+The formatter preserves token order and explicit parentheses.
 Strict mode checks known operand widths and local enum references.
 External bindings still require elaboration.
 

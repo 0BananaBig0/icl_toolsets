@@ -147,6 +147,12 @@ Both parsers accept documented Tessent and Synopsys inputs and source fragments
 by default. For a portability check, pass `--strict-ieee` to a formatter or add
 it to the language server's launch arguments.
 
+For example, the default ICL tools accept the Tessent expression
+`LogicSignal gate { a ? b : c; }`. The formatter, language servers and
+pattern generator warn once per ICL file. Strict mode rejects `?` because
+the printed IEEE grammar omits this operator. Use parentheses for nested
+[conditional expressions](docs/tests/src/ieee1687-review.md#conditional-expressions).
+
 ```sh
 icl-format --strict-ieee --check top.icl
 pdl-format --strict-ieee --check procedures.pdl

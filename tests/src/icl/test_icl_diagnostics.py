@@ -115,7 +115,13 @@ class Diagnostics(unittest.TestCase):
             with self.subTest(path=case['path']):
                 text = (TESTS / case['path']).read_text()
                 result = self.change(text, version)
-                self.assertEqual(not result['diagnostics'], case['accept'])
+                if case.get('warning'):
+                    warning, = result['diagnostics']
+                    self.assertTrue(case['accept'])
+                    self.assertEqual(warning['severity'], 2)
+                    self.assertIn(case['warning'], warning['message'])
+                else:
+                    self.assertEqual(not result['diagnostics'], case['accept'])
                 self.assertEqual(result.get('version'), version)
 
     def test_parameter_width_overflow_diagnostic_response(self):

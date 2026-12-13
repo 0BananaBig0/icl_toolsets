@@ -46,6 +46,22 @@ class IclDriver {
       SetParseDiagnostic(span, name + " is not IEEE 1687-2014 syntax");
     }
   }
+  void Conditional(SourceSpan span) {
+    if (strict_ieee_) {
+      SetParseDiagnostic(span,
+                         "Tessent conditional ?: is absent from the IEEE "
+                         "1687-2014 6.4.10 grammar");
+    } else if (warning_message_.empty()) {
+      warning_span_ = span;
+      warning_message_ =
+          "IEEE 1687-2014 6.4.10 mentions conditional expressions but omits "
+          "their grammar. Using Tessent one-bit ?: with left grouping. "
+          "An unknown selector yields X.";
+    }
+  }
+  const SourceSpan& warning_span() const { return warning_span_; }
+  const std::string& warning_message() const { return warning_message_; }
+
   void CheckBody(const std::string& kind, const std::vector<AstNode*>& nodes,
                  SourceSpan span);
   IclDriver(const IclDriver&) = delete;
@@ -265,6 +281,8 @@ class IclDriver {
   const bool strict_ieee_;
   const toolsets::WidthChecks widths_;
   bool has_error_ = false;
+  SourceSpan warning_span_;
+  std::string warning_message_;
   SourceSpan error_span_;
   std::string error_message_;
 };

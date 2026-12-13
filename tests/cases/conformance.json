@@ -5588,8 +5588,9 @@
   {
     "path": "cases/ours/logic_signal/ternary.icl",
     "block": "logic_signal",
-    "accept": false,
-    "source": "IEEE 1687-2014 \u00a76.4.10 printed 122\u2013123/PDF 136\u2013137; constructed"
+    "accept": true,
+    "warning": "6.4.10",
+    "source": "Tessent 2026.2 conditional expression, constructed for IEEE 1687-2014 clause 6.4.10(f,j)"
   },
   {
     "path": "cases/ours/logic_signal/nand.icl",

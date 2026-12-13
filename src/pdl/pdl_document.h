@@ -85,6 +85,8 @@ class Document {
   bool CanFormat() const { return !is_icl_; }
   const std::string& error_message() const { return error_message_; }
   ByteRange ErrorRange() const { return error_range_; }
+  const std::string& warning_message() const { return warning_message_; }
+  ByteRange WarningRange() const { return warning_range_; }
   int error_line() const;
   const std::vector<size_t>& line_starts() const { return line_starts_; }
   size_t Utf16Length(size_t begin, size_t end) const {
@@ -138,6 +140,8 @@ class Document {
   std::map<VariableKey, VariableKey> variable_bindings_;
   std::vector<ContextSpan> contexts_;
   std::vector<NameUse> uses_;
+  ByteRange warning_range_;
+  std::string warning_message_;
   ByteRange error_range_;
   std::string error_message_;
 };
@@ -186,7 +190,7 @@ struct FormatRequest {
 };
 struct FormatOutcome {
   bool ok = false;
-  std::string text, ast_dump, error_message;
+  std::string text, ast_dump, error_message, warning;
   int error_line = 0;
   bool ChangedFrom(const std::string& original) const {
     return ok && text != original;

@@ -286,11 +286,11 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
 | 6.4.10(d) | 123 | LogicSignal | Partial | Substitute the complete ancestor override chain into every index, bound and numeric operand. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Resolve external Boolean operands and clarify the conditional-expression production referenced by (j). |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Resolve external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Recheck unknown digits introduced by further parameter specialization and their positions in comparisons. |
 | 6.4.10(h) | 123 | LogicSignal | Partial | Propagate widths from unresolved sources and the final enclosing expression to each reduction. |
 | 6.4.10(i) | 123 | LogicSignal | Model | Evaluate the expression with final operand widths and check zero or unknown-bit extension. |
-| 6.4.10(j) | 124 | LogicSignal | Open | The rule refers to a ternary operator absent from the printed production on page 123. An authoritative interpretation is needed before adding syntax. |
+| 6.4.10(j) | 124 | LogicSignal | Open | The printed production on page 123 lacks a conditional. [Tessent 2026.2](ieee1687-review.md#conditional-expressions) supplies vendor syntax, but its scalar behavior cannot settle the IEEE spelling, grouping or permitted arm widths. Strict mode still rejects it. |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Determine the enum owner for indirect and externally declared operands after resolving their full port declarations. |
 
 ### 6.4.11 ScanMux

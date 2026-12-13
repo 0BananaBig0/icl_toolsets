@@ -43,6 +43,12 @@ void Design::AddIcl(const std::string& path, const std::string& text,
         std::to_string(std::max(1, driver.error_span().first_column)) + ": " +
         driver.error_message());
   }
+  if (!document->warning_message().empty()) {
+    const auto& span = document->driver().warning_span();
+    warnings_.push_back(path + ":" + std::to_string(span.first_line) + ":" +
+                        std::to_string(span.first_column) +
+                        ": warning: " + document->warning_message());
+  }
   std::map<size_t, const icl::AstBlock*> blocks;
   for (const auto* node : document->driver().unit().top_level()) {
     if (const auto* block = dynamic_cast<const icl::AstBlock*>(node)) {

@@ -384,6 +384,7 @@ LocalParameter { return icl::IclParser::make_LOCALPARAMETER(g_location); }
 
 ";" { return icl::IclParser::make_SEMICOLON(g_location); }
 ":" { return icl::IclParser::make_COLON(g_location); }
+"?" { return icl::IclParser::make_QUESTION(g_location); }
 "," { return icl::IclParser::make_COMMA(g_location); }
 "." { return icl::IclParser::make_DOT(g_location); }
 "=" { return icl::IclParser::make_EQUALS(g_location); }

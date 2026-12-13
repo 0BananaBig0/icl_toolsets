@@ -81,7 +81,8 @@ enum class LogicOperation {
   kReduceOr,
   kReduceXor,
   kEqual,
-  kNotEqual
+  kNotEqual,
+  kSelect
 };
 
 struct LogicInstruction {
@@ -89,6 +90,7 @@ struct LogicInstruction {
   size_t left = 0, right = 0, width = 0;
   Constant literal;
   std::vector<BitReference> signals;
+  size_t condition = 0;
 };
 
 using Attributes = std::map<std::string, std::optional<Constant>>;

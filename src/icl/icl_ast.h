@@ -87,9 +87,15 @@ struct ParsedValue {
   }
 };
 
+struct ParsedRange {
+  std::string text;
+  bool multibit = false;
+};
+
 struct ParsedReference {
   std::string text;
   bool is_scalar = true;
+  bool multibit = false;
   size_t depth = 0;
   int end_line = 1;
   int end_column = 1;
@@ -128,6 +134,8 @@ struct LogicExpression {
   std::string operation;
   const LogicExpression* left = nullptr;
   const LogicExpression* right = nullptr;
+  // For ?:, left and right hold the true and false alternatives.
+  const LogicExpression* condition = nullptr;
 };
 
 // Syntactic categories needed by LogicSignal, without evaluating expressions.
@@ -136,7 +144,12 @@ struct LogicValue {
   bool is_integer = false;
   bool is_number = false;
   bool is_numeric_concat = false;
+  bool multibit = false;
   bool unsized = false;
+  // A bitwise chain of unsized numbers also needs a width from the other
+  // alternative. Keep this separate from the literal concatenation rules.
+  bool unsized_bitwise = false;
+  bool NeedsWidth() const { return unsized || unsized_bitwise; }
   bool is_enum = false;
   bool has_unknown = false;
   std::optional<SourceSpan> reference;
@@ -322,9 +335,10 @@ class AstUnit {
   const LogicExpression* MakeLogicExpression(
       SourceSpan span, std::string operation,
       const LogicExpression* left = nullptr,
-      const LogicExpression* right = nullptr) {
+      const LogicExpression* right = nullptr,
+      const LogicExpression* condition = nullptr) {
     auto expression = std::make_unique<LogicExpression>(
-        LogicExpression{span, std::move(operation), left, right});
+        LogicExpression{span, std::move(operation), left, right, condition});
     const auto* raw = expression.get();
     logic_expressions_.push_back(std::move(expression));
     return raw;

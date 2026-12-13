@@ -179,6 +179,18 @@ class Compiler {
         }
         term.width = term.literal.sized ? term.literal.data.size() : 0;
       }
+    } else if (expression.condition) {
+      term.operation = LogicOperation::kSelect;
+      term.condition = Build(*expression.condition, depth + 1);
+      term.left = Build(*expression.left, depth + 1);
+      term.right = Build(*expression.right, depth + 1);
+      if (!node_.logic[term.left].width && !node_.logic[term.right].width) {
+        throw std::runtime_error("both conditional alternatives are unsized");
+      }
+      term.width = 1;
+      Size(term.condition, 1);
+      Size(term.left, 1);
+      Size(term.right, 1);
     } else {
       term.left = Build(*expression.left, depth + 1, comparison_value);
       if (expression.right) {
@@ -289,6 +301,13 @@ char EvaluateLogic(const NetlistNode& node,
           result += bit.inverted ? Invert(v) : v;
         }
         break;
+      case LogicOperation::kSelect: {
+        const char condition = results.at(term.condition)[0];
+        const char yes = results.at(term.left)[0];
+        const char no = results.at(term.right)[0];
+        result += condition == '1' ? yes : condition == '0' ? no : 'x';
+        break;
+      }
       case LogicOperation::kConcat:
         result = results.at(term.left) + results.at(term.right);
         break;

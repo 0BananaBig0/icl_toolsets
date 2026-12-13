@@ -434,6 +434,12 @@ SymbolicValue SymbolicNetwork::Logic(const NetlistNode& node) {
     const auto b = values.at(term.right);
     if (term.operation == LogicOperation::kConcat) {
       values.push_back(Concat(a, b));
+    } else if (term.operation == LogicOperation::kSelect) {
+      const auto& condition = values.at(term.condition);
+      const auto yes = condition.bits == ones;
+      // As in concrete evaluation, an unknown selector cannot prove an enable.
+      const auto known = condition.known & z3::ite(yes, a.known, b.known);
+      values.push_back({z3::ite(yes, a.bits, b.bits) & known, known});
     } else if (term.operation == LogicOperation::kEqual ||
                term.operation == LogicOperation::kNotEqual) {
       const auto different = ((a.bits ^ b.bits) & a.known & b.known) != zero;

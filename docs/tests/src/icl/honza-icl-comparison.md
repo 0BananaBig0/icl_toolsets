@@ -288,6 +288,7 @@ The table inventories all 268 named productions/fragments, including the two unu
 
 - IEEE normative clauses govern over this ANTLR rendition: keywords are valid scalar names; comments and strings follow §§6.3.4–9, including arbitrary escaped characters under the string prose.
 - Integer/LogicSignal operator spellings and parentheses are preserved without evaluation; differences in parse associativity do not alter formatting or assert evaluated values.
+- The [pinned ANTLR grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L330-L343) omits `?:`. The [58-case comparison](../ieee1687-review.md#conditional-expressions) found all 51 conditional inputs rejected and all seven controls accepted. The project supports the Tessent spelling in compatibility mode.
 - Generic AccessLink requires its balanced raw body in IEEE; Honza leaves its block fragment unused and its generic lexer rule overlaps the standard form. The local scanner preserves raw payload and parses the standard form separately.
 - Module redefinition is legal (§6.4.5(a)); empty Module bodies appear in normative examples (§6.4.4). Empty documents are formatter/editor compatibility.
 - Instance broadcast lists follow normative examples despite single-name BNF. Tessent address concatenation, mux Attributes, parameter clock factors and ToTCKPort Source are separately documented extensions.
