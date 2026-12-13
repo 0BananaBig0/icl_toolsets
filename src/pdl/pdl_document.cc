@@ -1835,12 +1835,13 @@ struct CallWidths {
   }
 
   std::string Target(const std::string& target, const std::vector<Word>& call,
-                     const std::string& source) const {
+                     const std::string& source, bool need_index = false) const {
     if (target.front() == '$') {
       auto value = Bind(target, call, source);
       // A single index fixes the width even if its value is unknown.
       // Never resolve a default's symbolic range in the caller's scope.
-      if (value.find('$') != std::string::npos && !SliceWidth(value) &&
+      if (value.find('$') != std::string::npos &&
+          (need_index || !SliceWidth(value)) &&
           slots.at(target) + 2 >= call.size()) {
         return {};
       }
@@ -1850,8 +1851,12 @@ struct CallWidths {
     if (start == std::string::npos) return {};
     auto indices = target.substr(start + 1, target.size() - start - 2);
     auto colon = indices.find(':');
-    if (colon == std::string::npos) return target;
     auto a = Bind(indices.substr(0, colon), call, source);
+    if (colon == std::string::npos) {
+      if (!need_index) return target;
+      if (!IsNumber(a)) return {};
+      return target.substr(0, start + 1) + a + target.back();
+    }
     auto b = Bind(indices.substr(colon + 1), call, source);
     if (!IsNumber(a) || !IsNumber(b)) return {};
     return target.substr(0, start + 1) + a + ":" + b + target.back();
@@ -1862,12 +1867,14 @@ struct CallWidths {
 // and a first use that requires a declaration on entry. Store them in a
 // sparse binary tree keyed by interned path. Appending a call reuses its
 // unchanged subtrees instead of copying all transitive clocks. Depth is
-// bounded by the number of bits in a source offset.
+// bounded by the number of bits in a path ID. Substitution may produce
+// more paths than source bytes, so leaves retain the entire ID.
 struct ClockEffects {
   using Tree = std::shared_ptr<const ClockEffects>;
   Tree left, right;
   std::optional<ByteRange> need;
   bool supplied = false;
+  size_t id = SIZE_MAX;
 
   static Tree Branch(Tree left, Tree right) {
     auto need = left ? left->need : std::nullopt;
@@ -1877,25 +1884,26 @@ struct ClockEffects {
     return std::make_shared<ClockEffects>(ClockEffects{left, right, need});
   }
 
-  static Tree Single(size_t key, size_t limit, std::optional<ByteRange> use) {
-    if (!limit) {
-      return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use});
-    }
-    auto child = Single(key >> 1, limit >> 1, use);
-    return key & 1 ? Branch({}, child) : Branch(child, {});
+  static Tree Single(size_t key, std::optional<ByteRange> use) {
+    return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use, key});
   }
 
-  static Tree Append(const Tree& first, const Tree& second) {
+  static Tree Append(const Tree& first, const Tree& second, size_t depth = 0) {
     if (!first) return second;
-    if (!second || first == second || first->supplied) return first;
-    if (!first->left && !first->right) {
+    if (!second || first == second) return first;
+    if (first->id != SIZE_MAX && first->id == second->id) {
       // A later declaration cannot satisfy an earlier read.
-      if (!second->supplied) return first;
+      if (first->supplied || !second->supplied) return first;
       return std::make_shared<ClockEffects>(
-          ClockEffects{{}, {}, first->need, true});
+          ClockEffects{{}, {}, first->need, true, first->id});
     }
-    auto left = Append(first->left, second->left);
-    auto right = Append(first->right, second->right);
+    // Split a leaf only when another ID shares its path.
+    auto child = [depth](const Tree& node, bool right) -> Tree {
+      if (node->id == SIZE_MAX) return right ? node->right : node->left;
+      return ((node->id >> depth) & 1) == right ? node : nullptr;
+    };
+    auto left = Append(child(first, false), child(second, false), depth + 1);
+    auto right = Append(child(first, true), child(second, true), depth + 1);
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
@@ -1908,6 +1916,13 @@ struct ClockEffects {
 // Compose once per static call site, without flattening the call tree.
 void Document::ValidateLevelZero() {
   using Key = std::tuple<std::string, std::string, std::string>;
+  // A formal clock can alias a literal or another formal in the caller.
+  // Keep the intervening static blocks in order until arguments are known.
+  struct ClockArgument {
+    std::string prefix, term;
+    std::optional<ByteRange> use;
+    ClockEffects::Tree following;
+  };
   struct Effects {
     size_t required = 0, total = 0;
     bool called = false, clears = false, data = false, scan = false,
@@ -1915,6 +1930,7 @@ void Document::ValidateLevelZero() {
     bool unknown_clocks = false;
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
+    std::vector<ClockArgument> clock_args;
     CallWidths widths;
     std::map<std::string, std::set<ArgumentCheck>> checks;
   };
@@ -1981,11 +1997,33 @@ void Document::ValidateLevelZero() {
         if (!need) need = at;
       }
     };
-    auto clock = [&](const std::string& path, std::optional<ByteRange> use) {
+    auto append_clocks = [&](const ClockEffects::Tree& block) {
+      if (effect.unknown_clocks || !block) return;
+      auto& tail = effect.clock_args.empty()
+                       ? effect.clocks
+                       : effect.clock_args.back().following;
+      tail = ClockEffects::Append(tail, block);
+    };
+    std::set<std::tuple<std::string, std::string, bool>> seen_clocks;
+    auto clock = [&](const std::string& prefix, const std::string& term,
+                     std::optional<ByteRange> use) {
       if (effect.unknown_clocks) return;
-      auto id = clock_ids.emplace(path, clock_ids.size()).first->second;
-      effect.clocks = ClockEffects::Append(
-          effect.clocks, ClockEffects::Single(id, source_.size(), use));
+      if (term.find('$') != std::string::npos) {
+        // Each path needs only its first use and first declaration, even
+        // when a helper appears many times in a branching call graph.
+        if (seen_clocks.emplace(prefix, term, use.has_value()).second) {
+          effect.clock_args.push_back({prefix, term, use, {}});
+        }
+        return;
+      }
+      auto key = ClockKey(term);
+      if (term.empty() || !key) {
+        if (!use) effect.unknown_clocks = true;
+        return;
+      }
+      auto id =
+          clock_ids.emplace(prefix + *key, clock_ids.size()).first->second;
+      append_clocks(ClockEffects::Single(id, use));
     };
     auto check_argument = [&](const std::string& value, ArgumentCheck check,
                               ByteRange at) {
@@ -2090,17 +2128,14 @@ void Document::ValidateLevelZero() {
           clear();
           effect.reset |= name == "iReset";
         } else if (name == "iClock") {
-          if (auto key = ClockKey(w[1].value); w[1].literal && key) {
-            clock(prefix + *key, {});
-          } else {
-            effect.unknown_clocks = true;
-          }
+          clock(prefix, w[1].literal ? w[1].value : Text(source_, w[1].content),
+                {});
         } else if (name == "iRunLoop") {
           require(at, false);
-          if (w.size() == 4 && w[2].value == "-sck" && w[3].literal) {
-            if (auto key = ClockKey(w[3].value)) {
-              clock(prefix + *key, w[3].range);
-            }
+          if (w.size() == 4 && w[2].value == "-sck") {
+            clock(prefix,
+                  w[3].literal ? w[3].value : Text(source_, w[3].content),
+                  w[3].range);
           }
         } else if (name == "iMerge") {
           merging = w[1].value == "-begin";
@@ -2145,7 +2180,17 @@ void Document::ValidateLevelZero() {
                          next.widths.Bind(data, w, source_), w[1].range,
                          minimum);
           }
+          append_clocks(next.clocks);
+          for (const auto& arg : next.clock_args) {
+            if (effect.unknown_clocks) break;
+            clock(arg.prefix, next.widths.Target(arg.term, w, source_, true),
+                  arg.use);
+            append_clocks(arg.following);
+          }
+          effect.unknown_clocks |= next.unknown_clocks;
           if (last_call.at(callee.second) == at.begin) {
+            next.clock_args = {};
+            next.clocks.reset();
             next.widths = {};
             next.checks.clear();
           }
@@ -2157,10 +2202,6 @@ void Document::ValidateLevelZero() {
           if (merging && (next.data || next.scan)) {
             Error(at, "iMerge call returns with unapplied operations");
           }
-          if (!effect.unknown_clocks) {
-            effect.clocks = ClockEffects::Append(effect.clocks, next.clocks);
-          }
-          effect.unknown_clocks |= next.unknown_clocks;
           effect.reset |= next.reset;
           if (next.clears) clear();
           effect.data |= next.data;
@@ -2172,7 +2213,14 @@ void Document::ValidateLevelZero() {
   }
   std::optional<ByteRange> earliest;
   for (auto& [key, effect] : definitions) {
-    if (!effect.called && effect.clocks && effect.clocks->need) {
+    if (effect.called) continue;
+    // At a root, unresolved uses supply nothing. A declaration with
+    // unknown identity can satisfy a later use, never an earlier one.
+    for (const auto& arg : effect.clock_args) {
+      if (!arg.use) break;
+      effect.clocks = ClockEffects::Append(effect.clocks, arg.following);
+    }
+    if (effect.clocks && effect.clocks->need) {
       auto at = *effect.clocks->need;
       if (!earliest || at.begin < earliest->begin) earliest = at;
     }

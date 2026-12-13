@@ -15,6 +15,10 @@ at `cb2c1fa` found errors that appeared only after substituting values, as
 well as missed and incorrectly rejected logic expressions. B01–B10 add 103
 fixtures and update the evidence for 23 lettered provisions.
 
+The [groups and clocks review](#groups-and-clocks) adds 140 fixtures for
+29 provisions. Four ICL provisions move from Binding to Partial now that
+strict mode can check their locally resolved connections.
+
 The original review on 2026-12-13 at `85bf0f7` found eight missed ICL
 errors, two rejected ICL permissions and five missed PDL errors. The
 findings tables below preserve those observations for comparison.
@@ -41,10 +45,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 119 | 0 | 35 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 123 | 0 | 31 | 33 | 35 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **147** | **0** | **66** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **151** | **0** | **62** | **35** | **128** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -110,6 +114,36 @@ alongside Tcl tokens for level-0 separators, procedure formals and scan
 data. Both level-1 readback commands now require a scan-interface path
 when a literal target is used with `-chain`. An indexed register remains
 valid without that option. Dynamic Tcl values still require execution.
+
+## Groups and clocks
+
+Compared with `3c492e3`, strict mode diagnoses 38 additional ICL and 17
+additional PDL errors in the [new cases](../../../tests/cases/ieee1687/validation.json).
+It also accepts 10 legal ICL inputs that previously failed. All 140 inputs
+remain accepted in the default profile. Use the group IDs below with the
+[IEEE runner](#verification) to repeat each comparison between profiles.
+
+| Group | IEEE 1687-2014 | What the tests establish |
+|---|---|---|
+| G01 | 6.4.5(g,h), 6.4.6.11(a), 6.4.6.12(a), 6.4.8(p), 6.4.16(d–h,o,q) | An interface reference can span multiple port functions. Check each function once per reference. Only bits used for selection need a known selector reset. |
+| G02 | 6.4.7(e) | On a known child, resolve each `AllowBroadcastOnScanInterface` name. Connections must cover all selected input bits, including slices under a parameter override. |
+| G03 | 6.4.6.12(c), 6.4.7(g,i) | Match source slices to the destination bits they drive. A `ToSelectPort` driving a broadcast select requires `Source`. An adjacent clock function can drive a clock input. |
+| G04 | 6.4.14(a), 6.4.15(a–c) | Recompute group and member widths under direct overrides. Scan port lists must match exactly. Data port lists, member registers and logical child outputs may be narrower. |
+| G05 | 6.4.14(b), 6.4.15(d) | Check each selected output part for an enable. Follow simple child output forwarding. Recognize addressed data instances and a scan group feeding a scan output. |
+| G06 | 7.6(b), 7.9.7(b), 7.9.8(h), 7.9.17(g) | Match each resolved `iRunLoop -sck` operand to an earlier `iClock` across local level-0 calls. Arguments, trailing defaults, prefixes, indices and declaration order affect the result. |
+| G07 | 6.4.17(e) | When `u` has a sole named interface `f`, both `u` and `u.f` in an IEEE 1149.1 AccessLink require a single chain. |
+| G08 | 7.9.17(g) | Twelve declarations expand to 1,200 distinct clocks. A missing clock remains distinguishable even when there are more paths than source bytes. |
+| G09 | 6.4.6.12(c), 6.4.7(g), 6.4.8(p) | An external term of unknown width leaves the positions of a known prefix and suffix intact. For an uncertain interior position, require a `ToSelectPort` source if the entire possible span drives broadcast selects. Defer ambiguous split input types. |
+| G10 | 6.4.14(b) | A transparent wrapper can receive an enabled scan signal from its parent. Reaching its input leaves the enable unresolved, regardless of split declaration order. A disconnected output without an enable fails. |
+| G11 | 6.4.8(p) | Take the union of selected bit ranges across interfaces. A nested range cannot hide an unknown reset in the wider selection. |
+| G12 | 6.4.16(d–f,i,j) | Explicit host controls or a single scan endpoint can identify a host even when the module provides both shift directions. Mixed controls remain invalid. |
+
+The four newly partial checks cover select association and direct broadcast
+wiring in §§6.4.6.11(a), 6.4.6.12(a,c) and 6.4.7(e). Full hierarchy
+elaboration, transitive selection, complex enable paths and simultaneous
+activation require a network model. For PDL, an unresolved declaration
+may supply a later clock. It cannot repair a missing earlier declaration.
+The parser does not execute Tcl or infer physical clock connections.
 
 ## Parameter overrides and procedure arguments
 
@@ -442,18 +476,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 ```
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
-or replace `D05` with any group in D01–D15, W01–W06 or B01–B10. The 2026-12-13 checks
+or replace `D05` with any group in D01–D15, W01–W06, B01–B10 or G01–G12. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 447 ICL and 249 PDL sources × two modes = 1,392 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 548 ICL and 288 PDL sources × two modes = 1,672 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06 and 103 for B01–B10. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10 and 140 for G01–G12. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-180 of 509 rows. Its 91 historical gaps each have at least one strict
+191 of 509 rows. Its 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise

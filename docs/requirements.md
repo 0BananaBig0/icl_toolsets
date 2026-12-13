@@ -88,7 +88,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 ## Language conformance and references
 
 The [parser review](tests/src/ieee1687-review.md) records the original
-IEEE 1687-2014 differences and the regression checks for D01–D15, W01–W06 and B01–B10.
+IEEE 1687-2014 differences and the regression checks for D01–D15, W01–W06, B01–B10 and G01–G12.
 Use the [individual assessments](tests/src/ieee1687-rules.md)
 to look up a provision by clause and letter. The requirements below are the
 acceptance targets. The review records which ones still need work.
@@ -150,7 +150,13 @@ acceptance targets. The review records which ones still need work.
   split ports and known instances in the document. Check each instance using its
   parameter overrides, including affected attributes, register properties,
   logic expressions and unused enums. Check each selected part of a split
-  signal. Infer widths only when the expression or its user supplies enough
+  signal against the bits it drives. For known broadcast interfaces, check
+  select input coverage and require a source on directly connected
+  `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check
+  enables through simple output forwarding and require one scan chain on
+  known IEEE 1149.1 AccessLink interface references. See the
+  [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
+  Infer widths only when the expression or its user supplies enough
   information. Apply right grouping to strict bitwise expressions. Enforce local
   source, selector, reset, address, interface and alias constraints. Compare
   all resolved bits, including those above bit 63. Apply sizing before testing
@@ -167,7 +173,10 @@ acceptance targets. The review records which ones still need work.
   indices exceed 64 bits. Match static clock indices by value in strict mode.
   For known level-0 calls, check operand types and explicit slice and scan
   widths using positional arguments and omitted defaults. Preserve scope when
-  forwarding arguments. Combine repeated requirements without expanding the
+  forwarding arguments. Resolve clock names and indices in call order, with
+  the applicable prefix. A clock declaration must precede the use it
+  satisfies. Keep distinct paths separate even when substitution produces
+  more paths than source bytes. Combine repeated requirements without expanding the
   call tree. Check level-1 command forms without running Tcl. See the
   [PDL findings](tests/src/ieee1687-review.md#pdl-findings).
 - **L8 — Evidence for each rule.** Record the clause, printed page, provision

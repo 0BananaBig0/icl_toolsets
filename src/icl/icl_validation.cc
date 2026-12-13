@@ -331,8 +331,12 @@ class Validator {
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
-  void Interface(Id m, Id id, const Binding* local = nullptr);
-  void Groups(Id m);
+  using SelectInputs = std::vector<std::pair<Id, Range>>;
+  std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
+  const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
+  std::set<Id> checked_outputs_;
+  void CheckEnable(Id port, size_t at, bool scan);
+  void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
@@ -382,7 +386,19 @@ class Validator {
     Id id;
     Range range;
     bool hierarchical;
-    std::vector<Id> additional;
+    // Each additional declaration starts at the next higher index.
+    std::vector<std::pair<Id, size_t>> additional;
+    template <typename Visit>
+    void Parts(Visit visit) const {
+      auto current = id;
+      auto low = range.Low();
+      for (auto [part, start] : additional) {
+        visit(current, Range{low, start - 1, true});
+        current = part;
+        low = start;
+      }
+      visit(current, Range{low, range.High(), range.indexed});
+    }
   };
   void Hierarchy();
   void Connect(Id m, Id id, const Binding* local = nullptr);
@@ -395,7 +411,8 @@ class Validator {
   Width Signals(Id m, Slice s, Width target, const std::string& role,
                 const Binding* local = nullptr, Id receiver = SIZE_MAX,
                 Range destination = {}, const SplitPort* split = nullptr,
-                const Binding* destination_binding = nullptr);
+                const Binding* destination_binding = nullptr,
+                const std::vector<Range>* broadcast = nullptr);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -823,7 +840,10 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     const auto& parts = split.at(T(i)).by_high;
     auto part = parts.lower_bound(r.Low());
     ref.id = part->second;
-    while (part->first < r.High()) ref.additional.push_back((++part)->second);
+    while (part->first < r.High()) {
+      auto next = part->first + 1;
+      ref.additional.emplace_back((++part)->second, next);
+    }
   }
   return ref;
 }
@@ -834,7 +854,8 @@ bool Name(const std::string& s) {
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
                          const SplitPort* split,
-                         const Binding* destination_binding) {
+                         const Binding* destination_binding,
+                         const std::vector<Range>* broadcast) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -844,6 +865,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   const size_t first_selection = selections_.size();
   size_t total = 0;
   std::optional<Slice> unsized;
+  size_t first_gap = s.end, last_gap = 0;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -875,7 +897,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
               {ref->id, receiver, ref->range, destination, start, total, local,
                role == "ToSelectPort" ? local : destination_binding});
         }
-        if (split) {
+        if (split || broadcast) {
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, receiver);
@@ -892,42 +914,78 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         unsized = Slice{start, end};
       }
     }
+    if (!width) {
+      first_gap = std::min(first_gap, start);
+      last_gap = start;
+    }
     if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
     total += width;
     i = end + 1;
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
-  if (deferred) {
-    // Unknown widths prevent mapping concatenations to interface slices.
-    if (role != "selector") selections_.resize(first_selection);
-    for (const auto& c : connections) Source(c.ref, c.at, "InputPort");
-    return {};
-  }
-  if (unsized) {
+  if (!deferred && unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     Constant(*unsized, env, *target - total);
-    for (size_t j = first_selection; j < selections_.size(); ++j) {
-      if (selections_[j].at > unsized->begin) {
-        selections_[j].offset += *target - total;
-      }
-    }
-  } else if (target && total != *target) {
+  } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
+  }
+  // Unknown terms cannot move a known prefix or suffix. Only the bits
+  // between gaps may shift as the available width is distributed.
+  auto locate = [&](size_t at, size_t& offset) {
+    if (at < first_gap) return true;
+    if (at < last_gap || !target) return false;
+    offset += *target - total;
+    return true;
+  };
+  if (first_gap != s.end && role != "selector") {
+    auto keep = first_selection;
+    for (auto j = first_selection; j < selections_.size(); ++j) {
+      auto& sel = selections_[j];
+      if (locate(sel.at, sel.offset)) selections_[keep++] = sel;
+    }
+    selections_.resize(keep);
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset] : connections) {
-    if (unsized && at > unsized->begin) offset += *target - total;
-    Range driven{destination.At(offset),
-                 destination.At(offset + ref.range.Width() - 1), true};
-    for (auto it = split->by_high.lower_bound(driven.Low());
-         it != split->by_high.end(); ++it) {
-      std::string input = "InputPort " + decl_[it->second].kind;
-      Source(ref, at, input, it->second);
-      if (it->first >= driven.High()) break;
-    }
+    const bool exact = locate(at, offset);
+    ref.Parts([&, at = at, offset = offset, &ref = ref](Id part, Range bits) {
+      auto begin = offset + (ref.range.left < ref.range.right
+                                 ? bits.Low() - ref.range.left
+                                 : ref.range.left - bits.High());
+      Range driven{destination.At(begin),
+                   destination.At(begin + bits.Width() - 1 +
+                                  (exact ? 0 : *target - total)),
+                   true};
+      if (broadcast && decl_[part].kind == "ToSelectPort" &&
+          !Property(part, "Source").Size()) {
+        auto hit = std::lower_bound(
+            broadcast->begin(), broadcast->end(), driven.Low(),
+            [](Range r, size_t low) { return r.High() < low; });
+        if (hit != broadcast->end() && hit->Low() <= driven.High() &&
+            (exact ||
+             (hit->Low() <= driven.Low() && hit->High() >= driven.High()))) {
+          Fail(at, "broadcast select requires ToSelectPort Source");
+        }
+      }
+      if (!split) {
+        SourcePart(part, ref.hierarchical, at, role, receiver);
+        return;
+      }
+      if (!exact) {
+        SourcePart(part, ref.hierarchical, at, "InputPort", receiver);
+        return;
+      }
+      for (auto it = split->by_high.lower_bound(driven.Low());
+           it != split->by_high.end(); ++it) {
+        std::string input = "InputPort " + decl_[it->second].kind;
+        SourcePart(part, ref.hierarchical, at, input, it->second);
+        if (it->first >= driven.High()) break;
+      }
+    });
   }
+  if (deferred) return {};
   return target.value_or(total);
 }
 
@@ -944,7 +1002,43 @@ const Validator::Binding* Validator::ChildBinding(Id id,
 
 void Validator::Connect(Id m, Id id, const Binding* local) {
   const auto* binding = ChildBinding(id, local);
-  std::map<std::string, std::vector<Range>> connected;
+  const auto* bound = binding && !binding->env.empty() ? binding : nullptr;
+  std::map<std::string, std::vector<Range>> connected, broadcast;
+  if (binding) {
+    const auto& table = scopes_.at(binding->module).interfaces;
+    std::set<Id> seen;
+    for (auto s : items_[id].properties) {
+      if (T(s.begin) != "AllowBroadcastOnScanInterface") continue;
+      auto it = table.find(T(s.begin + 1));
+      if (it == table.end()) Fail(s.begin + 1, "unknown broadcast interface");
+      if (!seen.insert(it->second).second) continue;
+      for (const auto& [port, bits] :
+           Interface(binding->module, it->second, bound)) {
+        broadcast[decl_[port].name].push_back(bits);
+      }
+    }
+  }
+  auto coalesce = [&](auto& list, const std::string& name) {
+    std::sort(list.begin(), list.end(),
+              [](Range a, Range b) { return a.Low() < b.Low(); });
+    size_t count = 0;
+    for (auto r : list) {
+      if (count) {
+        auto& prev = list[count - 1];
+        if (!name.empty() &&
+            (!r.indexed || !prev.indexed || r.Low() <= prev.High())) {
+          Fail(items_[id].head.begin, "overlapping InputPort " + name);
+        }
+        if (r.Low() <= prev.High() + 1) {
+          prev = Range{prev.Low(), std::max(prev.High(), r.High()), true};
+          continue;
+        }
+      }
+      list[count++] = r;
+    }
+    list.resize(count);
+  };
+  for (auto& entry : broadcast) coalesce(entry.second, {});
   for (auto s : items_[id].properties) {
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
@@ -961,7 +1055,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       if (it == child.signals.end() || !Input(decl_[it->second.front()].kind)) {
         Fail(s.begin + 1, "unknown InputPort " + name);
       }
-      auto whole = Extent(b.module, name, b.env.empty() ? nullptr : &b);
+      auto whole = Extent(b.module, name, bound);
       if (!r.indexed) {
         r = whole;
       } else if (!whole.indexed || r.Low() < whole.Low() ||
@@ -980,45 +1074,31 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       width = r.Width();
     }
     connected[name].push_back(r);
+    auto active = broadcast.find(name);
     Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            binding && !binding->env.empty() ? binding : nullptr);
+            bound, active == broadcast.end() ? nullptr : &active->second);
   }
-  for (auto& [name, list] : connected) {
-    std::sort(list.begin(), list.end(),
-              [](Range a, Range b) { return a.Low() < b.Low(); });
-    size_t count = 0;
-    for (auto r : list) {
-      if (count) {
-        auto& prev = list[count - 1];
-        if (!r.indexed || !prev.indexed || r.Low() <= prev.High()) {
-          Fail(items_[id].head.begin, "overlapping InputPort " + name);
-        }
-        if (r.Low() == prev.High() + 1) {
-          prev = Range{prev.Low(), r.High(), true};
-          continue;
-        }
-      }
-      list[count++] = r;
-    }
-    list.resize(count);
-  }
+  for (auto& [name, list] : connected) coalesce(list, name);
   if (!binding) return;
-  const auto& b = *binding;
-  auto& child = scopes_[b.module];
+  auto require = [&](const std::string& name, Range required) {
+    const auto& intervals = connected[name];
+    auto hit =
+        std::lower_bound(intervals.begin(), intervals.end(), required.Low(),
+                         [](Range r, size_t low) { return r.High() < low; });
+    if (hit == intervals.end() || hit->Low() > required.Low() ||
+        hit->High() < required.High()) {
+      Fail(items_[id].head.begin, "missing InputPort connection for " + name);
+    }
+  };
+  auto& child = scopes_[binding->module];
   for (std::string kind : {"DataInPort", "ScanInPort"}) {
     if (kind == "DataInPort" && Property(id, "AddressValue").Size()) continue;
     for (Id port : child.ports[kind]) {
-      const auto& name = decl_[port].name;
-      const auto& intervals = connected[name];
-      auto required = BoundRange(port, b.env.empty() ? nullptr : &b);
-      auto hit =
-          std::lower_bound(intervals.begin(), intervals.end(), required.Low(),
-                           [](Range r, size_t low) { return r.High() < low; });
-      if (hit == intervals.end() || hit->Low() > required.Low() ||
-          hit->High() < required.High()) {
-        Fail(items_[id].head.begin, "missing InputPort connection for " + name);
-      }
+      require(decl_[port].name, BoundRange(port, bound));
     }
+  }
+  for (const auto& [name, selects] : broadcast) {
+    for (auto bits : selects) require(name, bits);
   }
 }
 
@@ -1156,10 +1236,9 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
 // whereas ScanInSource uses the narrower scan_signal production.
 void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        Id receiver) {
-  SourcePart(ref.id, ref.hierarchical, at, role, receiver);
-  for (Id part : ref.additional) {
+  ref.Parts([&](Id part, Range) {
     SourcePart(part, ref.hierarchical, at, role, receiver);
-  }
+  });
 }
 
 void Validator::SourcePart(Id id, bool child, size_t at,
@@ -1492,7 +1571,11 @@ void Validator::CheckSelections() {
   }
 }
 
-void Validator::Interface(Id m, Id id, const Binding* local) {
+const Validator::SelectInputs& Validator::Interface(Id m, Id id,
+                                                    const Binding* local) {
+  auto [entry, fresh] = interface_inputs_.try_emplace({local, id});
+  auto& inputs = entry->second;
+  if (!fresh) return inputs;
   auto& scope = scopes_[m];
   std::map<std::string, size_t> count;
   std::map<std::string, std::map<size_t, size_t>> used;
@@ -1504,28 +1587,45 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
       if (T(s.begin) != "Port") continue;
       auto ref = ResolveSignal(m, {s.begin + 1, s.end}, false, local);
       if (!ref) continue;
-      auto k = decl_[ref->id].kind;
-      if (k == "SelectPort" || k == "ToSelectPort") {
-        auto& intervals = interface_selects_[{local, SignalGroup(ref->id)}];
-        auto [it, added] =
-            intervals.emplace(ref->range.High(), ref->range.Low());
-        if (!added) it->second = std::min(it->second, ref->range.Low());
-      }
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
       if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
         Fail(s.begin, "duplicate chain or interface port");
       }
       bits[ref->range.Low()] = ref->range.High();
-      bool scan = k == "ScanInPort" || k == "ScanOutPort";
-      if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
-      if (chains && group == id && scan) {
-        Fail(s.begin, "scan port outside chain");
-      }
-      if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
-      if (k == "ScanInPort") ++in;
-      if (k == "ScanOutPort") ++out;
-      ++count[k];
+      // A single Port statement may span several functions (§6.4.5).
+      // Only the selected pieces of a control bus drive selection checks.
+      std::set<std::string> functions;
+      ref->Parts([&](Id part, Range range) {
+        const auto& k = decl_[part].kind;
+        if (k == "SelectPort" || k == "ToSelectPort") {
+          auto low = range.Low();
+          auto high = range.High();
+          if (k == "SelectPort") {
+            inputs.emplace_back(part, Range{low, high, true});
+          }
+          auto& intervals = interface_selects_[{local, SignalGroup(part)}];
+          // Different interfaces may select overlapping pieces of one
+          // bus. Keep disjoint intervals for the reset lookup by high bit.
+          auto it = intervals.lower_bound(low);
+          while (it != intervals.end() && it->second <= high) {
+            low = std::min(low, it->second);
+            high = std::max(high, it->first);
+            it = intervals.erase(it);
+          }
+          intervals.emplace_hint(it, high, low);
+        }
+        if (!functions.insert(k).second) return;
+        bool scan = k == "ScanInPort" || k == "ScanOutPort";
+        if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
+        if (chains && group == id && scan) {
+          Fail(s.begin, "scan port outside chain");
+        }
+        if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
+        if (k == "ScanInPort") ++in;
+        if (k == "ScanOutPort") ++out;
+        ++count[k];
+      });
     }
     if (group != id && (in != 1 || out != 1)) {
       Fail(items_[group].head.begin,
@@ -1535,12 +1635,18 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
   collect(id);
   for (Id chain : items_[id].children) collect(chain);
   auto in = count["ScanInPort"], out = count["ScanOutPort"];
-  bool host =
-      count["ToTMSPort"] || count["ToSelectPort"] || count["ToShiftEnPort"];
   bool tap = count["ToTMSPort"] || count["TMSPort"];
-  if (!tap && !host && !count["SelectPort"] && !count["ShiftEnPort"] &&
-      scope.ports["ShiftEnPort"].size() != 1 &&
-      scope.ports["ToShiftEnPort"].size() == 1) {
+  auto controls = [&](const std::string& prefix) {
+    return count[prefix + "TMSPort"] || count[prefix + "SelectPort"] ||
+           count[prefix + "ShiftEnPort"] || count[prefix + "CaptureEnPort"] ||
+           count[prefix + "UpdateEnPort"] || count[prefix + "ResetPort"] ||
+           count[prefix + "TCKPort"];
+  };
+  // Explicit control direction determines which implicit shift port can
+  // apply. Without controls, only a host can have a single scan endpoint.
+  bool host = controls("To");
+  if (!host && !controls("") && scope.ports["ToShiftEnPort"].size() == 1 &&
+      (!in || !out || scope.ports["ShiftEnPort"].size() != 1)) {
     host = true;
   }
   std::string prefix = host ? "To" : "";
@@ -1565,6 +1671,7 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
     }
     Fail(at, "invalid ScanInterface control " + k);
   }
+  return inputs;
 }
 
 void Validator::Link(Id m, Id id) {
@@ -1585,13 +1692,15 @@ void Validator::Link(Id m, Id id) {
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) continue;
     auto& table = scopes_[b->second.module].interfaces;
+    auto f = table.begin();
     if (s.Size() == 1) {
+      if (table.empty()) continue;
       if (table.size() > 1) Fail(s.begin, "ambiguous AccessLink interface");
     } else {
-      auto f = table.find(T(s.end - 1));
-      if (f == table.end() || items_[f->second].children.size() > 1) {
-        Fail(s.begin, "invalid AccessLink interface or chain count");
-      }
+      f = table.find(T(s.end - 1));
+    }
+    if (f == table.end() || items_[f->second].children.size() > 1) {
+      Fail(s.begin, "invalid AccessLink interface or chain count");
     }
   }
 }
@@ -1646,26 +1755,65 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
-void Validator::Groups(Id m) {
+// Follow direct port forwarding in the acyclic module hierarchy. Only
+// unsplit child outputs have the same declaration under every binding.
+// Leave complex fan-in and external modules for network elaboration.
+void Validator::CheckEnable(Id port, size_t at, bool scan) {
+  while (checked_outputs_.insert(port).second) {
+    if (Property(port, "Enable").Size()) return;
+    auto source = Property(port, "Source");
+    if (!source.Size()) Fail(at, "group port lacks Enable");
+    auto i = source.begin + 1;
+    if (T(i) == "~") ++i;
+    const auto& scope = scopes_.at(decl_[port].module);
+    if (Find(source, ",") != source.end) {
+      if (scan || Find(source, ".") != source.end) return;
+      Fail(at, "group port lacks Enable");
+    }
+    if (i + 1 == source.end || T(i + 1) != ".") {
+      auto it = scope.signals.find(T(i));
+      if (scan && it != scope.signals.end()) {
+        // The selected input function of a split bus can vary by binding.
+        if (it->second.size() != 1) return;
+        const auto& kind = decl_[it->second.front()].kind;
+        // The controlling enable can be upstream of the module input.
+        if (kind == "OneHotScanGroup" || kind == "ScanMux" ||
+            kind == "ScanInPort") {
+          return;
+        }
+      }
+      Fail(at, "group port lacks Enable");
+    }
+    auto instance = scope.instances.at(T(i));
+    if (!scan && Property(instance, "AddressValue").Size()) return;
+    auto child = bindings_.find(instance);
+    if (child == bindings_.end()) return;
+    const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
+    if (outputs.size() != 1) return;
+    port = outputs.front();
+    if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+      Fail(at, "group port lacks Enable");
+    }
+  }
+}
+
+void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (k == "ScanInterface") Interface(m, id);
-    if (k == "AccessLink") Link(m, id);
+    if (!local && k == "ScanInterface") Interface(m, id);
+    if (!local && k == "AccessLink") Link(m, id);
     bool scan = k == "OneHotScanGroup";
     if (!scan && k != "OneHotDataGroup") continue;
-    size_t width = ranges_[id].Width();
+    size_t width = BoundRange(id, local).Width();
     for (Id child : items_[id].children) {
       if (decl_[child].kind == "DataRegister" &&
-          ranges_[child].Width() > width) {
+          BoundRange(child, local).Width() > width) {
         Fail(items_[child].head.begin, "register exceeds group width");
       }
-      if (bindings_.count(child)) {
-        auto& b = bindings_.at(child);
+      if (const auto* b = ChildBinding(child, local)) {
         size_t remaining = width;
-        for (Id port : scopes_[b.module].ports["DataOutPort"]) {
-          auto h = items_[port].head;
-          auto w = b.env.empty() ? ranges_[port].Width()
-                                 : Bounds({h.begin + 2, h.end}, b.env).Width();
+        for (Id port : scopes_[b->module].ports["DataOutPort"]) {
+          auto w = BoundRange(port, b->env.empty() ? nullptr : b).Width();
           if (w > remaining) {
             Fail(items_[child].head.begin,
                  "logical output exceeds group width");
@@ -1678,11 +1826,12 @@ void Validator::Groups(Id m) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
       bool deferred = false;
+      std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        auto ref = ResolveSignal(m, {start, end});
+        auto ref = ResolveSignal(m, {start, end}, false, local);
         i = end + 1;
         if (!ref) {
           deferred = true;
@@ -1691,29 +1840,22 @@ void Validator::Groups(Id m) {
         size_t w = ref->range.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
+        ports.emplace_back(start, std::move(*ref));
       }
       if (scan && !deferred && total != width) {
         Fail(s.begin, "scan group width mismatch");
       }
-      for (size_t i = s.begin + 1; i < s.end;) {
-        auto end = Find({i, s.end}, ",");
-        auto start = i + (T(i) == "~");
-        auto ref = ResolveSignal(m, {start, end});
-        i = end + 1;
-        if (!ref || decl_[ref->id].kind == k) continue;
-        if (decl_[ref->id].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-          Fail(start, "group requires enabled output port");
-        }
-        if (Property(ref->id, "Enable").Size()) continue;
-        if (!scan && ref->hierarchical &&
-            Property(scopes_[m].instances.at(T(start)), "AddressValue")
-                .Size()) {
-          continue;
-        }
-        auto source = Property(ref->id, "Source");
-        if (!source.Size() || Find(source, ".") == source.end) {
-          Fail(start, "group port lacks Enable");
-        }
+      for (const auto& [start, ref] : ports) {
+        bool addressed =
+            !scan && ref.hierarchical &&
+            Property(scopes_[m].instances.at(T(start)), "AddressValue").Size();
+        ref.Parts([&, start = start](Id part, Range) {
+          if (decl_[part].kind == k) return;
+          if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+            Fail(start, "group requires enabled output port");
+          }
+          if (!addressed) CheckEnable(part, start, scan);
+        });
       }
     }
   }
@@ -2010,6 +2152,7 @@ void Validator::Run() {
       Connect(binding.module, instance.second, &binding);
     }
     Primitives(binding.module, &binding);
+    Groups(binding.module, &binding);
     Addressable(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);

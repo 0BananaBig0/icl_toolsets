@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-13 after the D01–D15, W01–W06 and B01–B10 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
+Updated 2026-12-13 after the D01–D15, W01–W06, B01–B10 and G01–G12 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
 Read each result as the scope established for **strict mode** at this revision.
 Local and Partial describe evidence for the stated behavior. Neither establishes
@@ -21,6 +21,7 @@ no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
+G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
 This dated assessment takes precedence over historical audit notes for the
 reviewed revision. Keep future regression expectations in the test fixtures.
 
@@ -117,8 +118,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.5(d) | 79 | Module | Local | Instance and interface names share one uniqueness check | I141 I-parent |
 | 6.4.5(e) | 79 | Module | Local | Classify input port functions | — |
 | 6.4.5(f) | 79 | Module | Local | Classify output port functions | — |
-| 6.4.5(g) | 80 | Module | Local | Contiguous input slices, consistent range direction | I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed |
-| 6.4.5(h) | 80 | Module | Local | Contiguous output slices, consistent range direction | I121 I-split I-split-gap |
+| 6.4.5(g) | 80 | Module | Local | Check contiguous input slices and range direction. Resolve each function in an interface or connection | I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed G01-client-controls G03-mixed-reverse |
+| 6.4.5(h) | 80 | Module | Local | Check contiguous output slices and range direction. Match selected functions to destination ranges | I121 I-split I-split-gap G01-host-ok G03-mixed |
 | 6.4.5(i) | 80 | Module | Binding | Need scan-path reachability and knowledge of PDL targets | — |
 | 6.4.5(j) | 80 | Module | Binding | Handoff scan input requires shift enable | — |
 | 6.4.5(k) | 80 | Module | Hardware | Handoff port inventory and simulation correspondence | — |
@@ -166,13 +167,13 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.10(b) | 92 | ToUpdateEnPort | Partial | Known update output source width | I64 I-controls |
 | 6.4.6.10(c) | 92 | ToUpdateEnPort | Binding | Update suppression mux topology | — |
 | 6.4.6.10(d) | 92 | ToUpdateEnPort | Runtime | Sensitize update path | — |
-| 6.4.6.11(a) | 93 | SelectPort | Binding | Associate SelectPort through Port list | — |
+| 6.4.6.11(a) | 93 | SelectPort | Partial | Identify the SelectPort bits named in each resolved interface. Network selection remains external | G01-client-controls G02-slice G02-split |
 | 6.4.6.11(b) | 93 | SelectPort | Runtime | Active interface select requirements | — |
 | 6.4.6.11(c) | 94 | SelectPort | Runtime | Inactive interface deselection requirements | — |
 | 6.4.6.11(d) | 94 | SelectPort | Local | ToSelectPort source cardinality as printed here | I106 |
-| 6.4.6.12(a) | 95 | ToSelectPort | Binding | Associate ToSelectPort through Port list | — |
+| 6.4.6.12(a) | 95 | ToSelectPort | Partial | Associate ToSelectPort ranges with the interfaces that list them. Defer external hierarchy | G01-host G01-host-ok G01-host-tap |
 | 6.4.6.12(b) | 95 | ToSelectPort | Partial | Known select output source width | I65 I-controls |
-| 6.4.6.12(c) | 95 | ToSelectPort | Binding | Broadcast fanout requires explicit source | — |
+| 6.4.6.12(c) | 95 | ToSelectPort | Partial | Require Source on ToSelectPort bits known to drive broadcast selects. Defer indirect fanout and ambiguous positions | G03-undriven G03-driven G03-normal G03-mixed-sourced G03-mixed-hit G03-split-hit G03-split-miss G03-reverse-hit G03-reverse-miss G03-tail G03-head G09-first G09-last G09-first-hit G09-last-miss G09-first-miss G09-last-hit G09-middle G09-partial G09-sourced |
 | 6.4.6.13(a) | 96 | ResetPort | Model | Inherit reset polarity from driver | — |
 | 6.4.6.13(b) | 96 | ResetPort | Model | Default active high | — |
 | 6.4.6.13(c) | 96 | ResetPort | Hardware | Response to driving ToTRST | — |
@@ -251,11 +252,11 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(b) | 111 | Instance | Local | Instance inside OneHotDataGroup requires AddressValue | I144 I-address |
 | 6.4.7(c) | 111 | Instance | Local | Reject AddressValue outside the group | I22 |
 | 6.4.7(d) | 111 | Instance | Partial | Connection coverage for known scan and data inputs, with address inference | I111 I-slices I-split-required I-split-required-gap |
-| 6.4.7(e) | 111 | Instance | Binding | Broadcast selection connection completeness | — |
+| 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected G02-unknown G02-external G02-not-listed G02-partial G02-parts G02-override G02-override-ok G02-split G02-split-ok G02-chain G02-chain-ok G02-two |
 | 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | — |
-| 6.4.7(g) | 111 | Instance | Partial | Known data, address, enable and select connection types and widths | I-child |
+| 6.4.7(g) | 111 | Instance | Partial | Check known data, address, enable and select widths and map split sources to the input bits they drive | I-child G03-mixed-sourced G03-mixed G09-type G09-split G09-split-ok |
 | 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | — |
-| 6.4.7(i) | 112 | Instance | Partial | Known child TCK connection type and width | — |
+| 6.4.7(i) | 112 | Instance | Partial | Check known child TCK types and widths, including split connections | G03-mixed G03-mixed-reverse |
 | 6.4.7(j) | 112 | Instance | Partial | Known child shift connection type and width | — |
 | 6.4.7(k) | 112 | Instance | Partial | Known child capture connection type and width | — |
 | 6.4.7(l) | 112 | Instance | Partial | Known child update connection type and width | — |
@@ -293,7 +294,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(m) | 115 | ScanRegister | Runtime | First activation fill order | — |
 | 6.4.8(n) | 115 | ScanRegister | Runtime | Post-reset fill order | — |
 | 6.4.8(o) | 115 | ScanRegister | Runtime | Previously loaded bit preservation | — |
-| 6.4.8(p) | 115 | ScanRegister | Partial | Check every directly selected bit of ScanMux and interface controls. Transitive fanout remains deferred | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index |
+| 6.4.8(p) | 115 | ScanRegister | Partial | Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known G09-reset-hit G09-reset-miss G11-nested G11-reverse G11-outside G11-known |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
 | 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits across the resolved scan register width | I32 I-mask W01-scan W01-scan-x |
@@ -360,37 +361,37 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Known scan group inputs must match group width | I132 I-sgroup |
-| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check direct enabled outputs and groups. Full fan-in unresolved | I-sgroup |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Require an exact scan group width for known port lists under defaults and direct overrides | I132 I-sgroup G04-scan-short G04-scan-exact |
+| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in | I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Exactly one active scan source | — |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Undefined on competing scan sources | — |
-| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Known port source width bounded by group width | I131 I-group |
-| 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum known child data outputs against group width | — |
-| 6.4.15(c) | 130 | OneHotDataGroup | Local | Bound declared member register width by group width | I126 I-addressable |
-| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Direct enable and address cases. Indirect enables need tracing | I-group |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bound the width of known port lists by group width after direct overrides and slice selection | I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice |
+| 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum known child data output widths under group and forwarded child overrides. Defer external modules | G04-output-wide G04-output-fit |
+| 6.4.15(c) | 130 | OneHotDataGroup | Local | Bound member register widths by the group width under defaults and direct overrides | I126 I-addressable G04-register-wide G04-register-fit |
+| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Check selected output parts, direct forwarding, group references and addressed instances. Defer complex fan-in | I-group G05-split-disabled G05-split-enabled G05-split-slice G05-split-kind G05-forward G05-forward-enabled G05-inverted G05-external G05-data-group G05-address G05-data-concat |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Unique contributor or unknown | — |
 | 6.4.16(a) | 132 | ScanInterface | Binding | Handoff multiple-interface requirements | — |
 | 6.4.16(b) | 132 | ScanInterface | Binding | Black-box interfaces and load values | — |
 | 6.4.16(c) | 132 | ScanInterface | Binding | Black-box path inversion | — |
-| 6.4.16(d) | 132 | ScanInterface | Partial | Infer one interface type from declared controls and scan pairs | I41 I-chain |
-| 6.4.16(e) | 132 | ScanInterface | Partial | Check local client membership and counts | — |
-| 6.4.16(f) | 132 | ScanInterface | Partial | Check local host membership and counts | — |
-| 6.4.16(g) | 132 | ScanInterface | Partial | Check local client TAP membership and counts | — |
-| 6.4.16(h) | 132 | ScanInterface | Partial | Check local host TAP membership and counts | — |
-| 6.4.16(i) | 133 | ScanInterface | Partial | Single shift input used in client inference. Other controls need binding | I-implicit |
-| 6.4.16(j) | 133 | ScanInterface | Partial | Single outgoing shift control used in host inference | — |
+| 6.4.16(d) | 132 | ScanInterface | Partial | Infer a type from the selected controls, scan pairs and available implicit shifts | I41 I-chain G01-client-controls G01-host G01-tap G01-host-tap G12-mixed |
+| 6.4.16(e) | 132 | ScanInterface | Partial | Check client membership and counts across split ports | G01-client G01-client-slice G01-client-controls G12-client-one-end |
+| 6.4.16(f) | 132 | ScanInterface | Partial | Check host membership and counts across split ports | G01-host G01-host-ok G12-host G12-host-clock |
+| 6.4.16(g) | 132 | ScanInterface | Partial | Check client TAP membership and counts across split ports | G01-tap G01-tap-ok |
+| 6.4.16(h) | 132 | ScanInterface | Partial | Check host TAP membership and counts across split ports | G01-host-tap G01-host-tap-ok |
+| 6.4.16(i) | 133 | ScanInterface | Partial | Use an implicit shift input with client controls. Other implicit associations need binding | I-implicit G12-client-pair |
+| 6.4.16(j) | 133 | ScanInterface | Partial | Infer an implicit outgoing shift control from host members or a single endpoint. Other implicit associations need binding | G12-host-pair G12-one-end |
 | 6.4.16(k) | 133 | ScanInterface | Local | Multiple scan pairs require chains | — |
 | 6.4.16(l) | 133 | ScanInterface | Local | Reject outer scan ports and outer default when chains exist | I82 I-default-chain |
 | 6.4.16(m) | 133 | ScanInterface | Binding | Unique selectability | — |
 | 6.4.16(n) | 133 | ScanInterface | Local | Unique chain names within interface | I83 |
-| 6.4.16(o) | 133 | ScanInterface | Local | Restrict chain members to scan ports | I84 I-chain |
+| 6.4.16(o) | 133 | ScanInterface | Local | Require every part named in a chain to have a scan function | I84 I-chain G01-chain-ok G01-chain |
 | 6.4.16(p) | 133 | ScanInterface | Partial | Reject chains on inferred host interfaces | — |
-| 6.4.16(q) | 133 | ScanInterface | Local | Require one input and output per chain and reject reused ports | I81 I-chain |
+| 6.4.16(q) | 133 | ScanInterface | Local | Require one scan pair per chain, account for split references and reject reuse | I81 I-chain G01-chain G01-chain-ok |
 | 6.4.17(a) | 135 | AccessLink | Partial | Standard AccessLink placement within the local instance graph | — |
 | 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | — |
 | 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | — |
 | 6.4.17(d) | 135 | AccessLink | Local | Unique link names | I85 |
-| 6.4.17(e) | 135 | AccessLink | Partial | Check explicit interface names and chain counts on known children | I-link I-link-missing |
+| 6.4.17(e) | 135 | AccessLink | Partial | Check explicit and unambiguous implicit interface references for a single chain. Defer external modules | I-link I-link-missing G07-implicit-many G07-explicit-many G07-implicit-one G07-explicit-one G07-external |
 | 6.4.17(f) | 135 | AccessLink | Runtime | Opcode-selected chain order | — |
 | 6.4.17(g) | 135 | AccessLink | Runtime | Active signal behavior by opcode | — |
 
@@ -444,7 +445,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.3.2(a) | 145 | Read-write with capture-shift-update sequence | Runtime | Earliest read observation | — |
 | 7.3.2(b) | 145 | Read-write with capture-shift-update sequence | Runtime | Writes valid by final update | — |
 | 7.6(a) | 152 | PDL general rules | Local | Reject non-level-0 commands in level 0 | P14 P15 |
-| 7.6(b) | 152 | PDL general rules | Partial | Check known argument types in level-0 number, enum, signal, scan interface and chain positions. Runtime substitution remains external | B07-length B07-scan B07-state B07-object B07-read B07-vector B07-interface B07-chain B07-loop B07-forward B07-enum B07-good B07-parameter B07-range-default B07-clock B07-index-pair B07-index-call B07-default-param |
+| 7.6(b) | 152 | PDL general rules | Partial | Check known level-0 numeric, enum, signal, scan interface and chain arguments. Resolve static clock arguments without evaluating Tcl | B07-length B07-scan B07-state B07-object B07-read B07-vector B07-interface B07-chain B07-loop B07-forward B07-enum B07-good B07-parameter B07-range-default B07-clock B07-index-pair B07-index-call B07-default-param G06-forward G06-forward-index G06-default |
 | 7.6(c) | 153 | PDL general rules | Runtime | Maintain control state for writable objects | — |
 | 7.6(d) | 153 | PDL general rules | Runtime | Model output and register expected state | — |
 | 7.6(e) | 153 | PDL general rules | Runtime | Binary initial control and fallback | — |
@@ -475,7 +476,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.5(d) | 161 | iProc | Partial | Use the latest preceding local definition for static calls, including its width checks | P-redefine B04-redefine |
 | 7.9.6(a) | 161 | iUseProcNameSpace | Binding | Resolve procedure namespace in callee | — |
 | 7.9.7(a) | 162 | iPrefix | Binding | Bind prefix to relative ICL instance | — |
-| 7.9.7(b) | 162 | iPrefix | Partial | Track literal prefix until replaced or procedure ends | P44 |
+| 7.9.7(b) | 162 | iPrefix | Partial | Apply a literal prefix to subsequent paths including clock arguments until replaced or the procedure ends | P44 G06-prefix G06-prefix-bad G06-prefix-use |
 | 7.9.7(c) | 162 | iPrefix | Partial | Dash clears local prefix. Caller path needs binding | P44 |
 | 7.9.8(a) | 163 | iCall | Partial | Local static namespace and module lookup | — |
 | 7.9.8(b) | 163 | iCall | Partial | Require preceding definitions for resolvable level-0 calls | P11 P70 |
@@ -484,7 +485,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.8(e) | 163 | iCall | Partial | Enforce maximum argument count on known calls | P13 P70 |
 | 7.9.8(f) | 163 | iCall | Partial | Use omitted trailing defaults in known level-0 width checks. Other bindings can remain unresolved | B04-default B04-override |
 | 7.9.8(g) | 163 | iCall | Partial | Map actuals to formal positions for static level-0 width checks through forwarded calls | B04-forward B04-forward-ok |
-| 7.9.8(h) | 163 | iCall | Partial | Substitute known level-0 arguments in width checks with separate caller and callee scopes. Execution and external calls remain unresolved | B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok |
+| 7.9.8(h) | 163 | iCall | Partial | Substitute known level-0 arguments in width and clock checks with caller and callee scopes kept separate. Defer external calls | B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok G06-forward-index G06-default-index G06-formal-pair G06-formal-mismatch |
 | 7.9.8(i) | 163 | iCall | Runtime | Flatten call with effective prefix | — |
 | 7.9.8(j) | 164 | iCall | Runtime | Initialize entry context | — |
 
@@ -567,7 +568,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Minimum elapsed time | — |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Check pending reads and writes through known level-0 calls | P97 P100 P65 P08 P64 |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Wait before continuing | — |
-| 7.9.17(g) | 176 | iRunLoop | Partial | Compare prior static clock paths across literal indices and known calls. Actual clock connectivity needs binding | P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join W05-missing W05-equivalent W05-distinct W05-alias-low W05-same-range W05-different-range W05-unknown |
+| 7.9.17(g) | 176 | iRunLoop | Partial | Require a matching prior clock after binding local level-0 calls, defaults, prefixes and indices. Defer unresolved declarations and physical connectivity | P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join W05-missing W05-equivalent W05-distinct W05-alias-low W05-same-range W05-different-range W05-unknown G06-need G06-prior G06-wrong G06-supplied G06-missing G06-local G06-local-ok G06-order G06-formal-pair G06-formal-mismatch G06-reused G06-index G06-index-use G06-index-use-bad G06-range G06-range-bad G06-prefix G06-prefix-bad G06-prefix-use G06-forward G06-forward-decl G06-forward-ok G06-default G06-default-ok G06-external G06-unbound G06-defer G06-unknown-late G06-root G06-root-decl G06-forward-index G06-forward-index-ok G06-default-index G06-static-around G06-unknown-index G06-repeated-ok G06-repeated-bad G08-absent G08-present |
 | 7.9.18(a) | 177 | iMerge | Partial | Restrict literal merge bodies to calls and notes | P32 P54 |
 | 7.9.18(b) | 177 | iMerge | Runtime | Notes before calls | — |
 | 7.9.18(c) | 177 | iMerge | Runtime | Independent call expansion | — |
