@@ -417,13 +417,15 @@ class Validator {
                 const Binding* local = nullptr, Id receiver = SIZE_MAX,
                 Range destination = {}, const SplitPort* split = nullptr,
                 const Binding* destination_binding = nullptr,
-                const std::vector<Range>* broadcast = nullptr);
+                const std::vector<Range>* broadcast = nullptr,
+                bool addressed = false);
+  void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
-    bool top_only = false;
+    bool top_only = false, addressed = false;
   };
   std::map<Id, Scope> scopes_;
   Slice Property(Id id, const std::string& name) const {
@@ -675,6 +677,10 @@ void Validator::Module(Id m) {
     const auto& d = decl_[i];
     const auto& k = d.kind;
     auto at = items_[i].head.begin;
+    if ((k == "DataRegister" || k == "Instance") &&
+        Property(i, "AddressValue").Size()) {
+      scope.addressed = true;
+    }
     if (k == "Instance" || k == "ScanInterface") {
       if (scope.instances.count(d.name) || scope.interfaces.count(d.name)) {
         Fail(at, "duplicate instance or interface " + d.name);
@@ -856,6 +862,15 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
 bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
+void Validator::CheckDataBus(Id m, const Reference& ref, size_t at) {
+  if (ref.hierarchical || !scopes_.at(m).addressed) return;
+  ref.Parts([&](Id part, Range) {
+    if (decl_[part].kind == "DataInPort") {
+      Fail(at, "addressable data input used outside addressable objects");
+    }
+  });
+}
+
 bool AddressInput(const std::string& role) {
   return role == "InputPort AddressPort" || role == "InputPort WriteEnPort" ||
          role == "InputPort ReadEnPort";
@@ -865,7 +880,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
                          const SplitPort* split,
                          const Binding* destination_binding,
-                         const std::vector<Range>* broadcast) {
+                         const std::vector<Range>* broadcast, bool addressed) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -897,6 +912,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (!ref) {
         deferred = true;
       } else {
+        if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
         if (decl_[ref->id].kind == "ScanRegister" &&
             (role == "ScanInSource" || role == "ScanOutPort")) {
           // §6.4.8(u) permits the scalar identifier only for ScanInSource.
@@ -918,8 +934,9 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
               Fail(start, kWriteError);
             }
             auto origin = kind == "DataInPort" ? m : part;
-            if (write_source && *write_source != origin)
+            if (write_source && *write_source != origin) {
               Fail(start, kWriteError);
+            }
             write_source = origin;
           });
         }
@@ -1059,6 +1076,7 @@ const Validator::Binding* Validator::ChildBinding(Id id,
 void Validator::Connect(Id m, Id id, const Binding* local) {
   const auto* binding = ChildBinding(id, local);
   const auto* bound = binding && !binding->env.empty() ? binding : nullptr;
+  const bool addressed = Property(id, "AddressValue").Size() != 0;
   std::map<std::string, std::vector<Range>> connected, broadcast;
   if (binding) {
     const auto& table = scopes_.at(binding->module).interfaces;
@@ -1132,7 +1150,8 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     connected[name].push_back(r);
     auto active = broadcast.find(name);
     Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            bound, active == broadcast.end() ? nullptr : &active->second);
+            bound, active == broadcast.end() ? nullptr : &active->second,
+            addressed);
   }
   for (auto& [name, list] : connected) coalesce(list, name);
   if (!binding) return;
@@ -1148,7 +1167,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
   };
   auto& child = scopes_[binding->module];
   for (std::string kind : {"DataInPort", "ScanInPort"}) {
-    if (kind == "DataInPort" && Property(id, "AddressValue").Size()) continue;
+    if (kind == "DataInPort" && addressed) continue;
     for (Id port : child.ports[kind]) {
       require(decl_[port].name, BoundRange(port, bound));
     }
@@ -1462,6 +1481,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       if (op == "reference") {
         auto ref = ResolveSignal(m, s, false, local);
         if (ref) {
+          CheckDataBus(m, *ref, s.begin);
           Source(*ref, s.begin, "LogicSignal");
           result.width = ref->range.Width();
         }
