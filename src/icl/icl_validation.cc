@@ -6,6 +6,7 @@
 #include <cctype>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <tuple>
@@ -140,9 +141,11 @@ class BitPatterns {
     while (!pending.empty()) {
       auto [left, right, count] = pending.back();
       pending.pop_back();
-      if (left.period == right.period || left.period == 1 ||
-          right.period == 1) {
-        count = std::min(count, std::max(left.period, right.period));
+      // Every pair of positions recurs after one common cycle, including
+      // X bits. Check the product before multiplying to avoid overflow.
+      if (count > left.period && count > right.period) {
+        const auto cycles = left.period / std::gcd(left.period, right.period);
+        if (cycles <= count / right.period) count = cycles * right.period;
       }
       if (left.node == BitView::kX || right.node == BitView::kX) {
         result = Comparison::kUnknown;
