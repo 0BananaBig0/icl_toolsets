@@ -1761,7 +1761,11 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
       auto it = scope.signals.find(T(i));
       if (scan && it != scope.signals.end()) {
         const auto& kind = decl_[it->second.front()].kind;
-        if (kind == "OneHotScanGroup" || kind == "ScanMux") return;
+        // The controlling enable can be upstream of the module input.
+        if (kind == "OneHotScanGroup" || kind == "ScanMux" ||
+            kind == "ScanInPort") {
+          return;
+        }
       }
       Fail(at, "group port lacks Enable");
     }
