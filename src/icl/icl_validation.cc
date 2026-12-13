@@ -131,6 +131,19 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  struct Scope {
+    std::map<std::string, std::vector<Id>> signals, ports;
+    std::map<std::string, Id> instances, interfaces;
+    std::vector<Id> objects;
+    bool link = false;
+  };
+  std::map<Id, Scope> scopes;
+  Slice Property(Id id, const std::string& name) const {
+    for (Slice s : items[id].properties)
+      if (T(s.begin) == name) return s;
+    return {};
+  }
+  void Module(Id m);
 };
 
 void Validator::Index(const AstNode* node, int owner,
@@ -320,6 +333,88 @@ void Validator::Values(Id m) {
   }
 }
 
+bool Input(const std::string& k) {
+  return Port(k) && k != "DataOutPort" && k != "ScanOutPort" &&
+         k.compare(0, 2, "To") != 0;
+}
+void Validator::Module(Id m) {
+  auto& scope = scopes[m];
+  auto& ports = scope.ports;
+  scope.objects = items[m].children;
+  for (Id i : items[m].children)
+    if (decl[i].kind == "OneHotDataGroup")
+      scope.objects.insert(scope.objects.end(), items[i].children.begin(),
+                           items[i].children.end());
+  for (Id i : scope.objects) {
+    const auto& d = decl[i];
+    const auto& k = d.kind;
+    auto at = items[i].head.begin;
+    if (k == "Instance" || k == "ScanInterface") {
+      if (scope.instances.count(d.name) || scope.interfaces.count(d.name))
+        Fail(at, "duplicate instance or interface " + d.name);
+      (k == "Instance" ? scope.instances : scope.interfaces)[d.name] = i;
+    } else if (k == "AccessLink")
+      scope.link = true;
+    else if (!Parameter(k) && k != "Enum") {
+      auto& group = scope.signals[d.name];
+      if (!group.empty()) {
+        auto first = group.front();
+        if (!Port(k) || !Port(decl[first].kind) ||
+            Input(k) != Input(decl[first].kind) || !ranges[first].indexed ||
+            !ranges[i].indexed)
+          Fail(at, "duplicate signal " + d.name);
+      }
+      group.push_back(i);
+      if (Port(k)) ports[k].push_back(i);
+    }
+  }
+  for (auto& [name, group] : scope.signals) {
+    if (group.size() < 2) continue;
+    std::sort(group.begin(), group.end(),
+              [&](Id a, Id b) { return ranges[a].low() < ranges[b].low(); });
+    int direction = 0;
+    size_t next = ranges[group.front()].low();
+    for (Id i : group) {
+      auto r = ranges[i];
+      if (next != r.low())
+        Fail(items[i].head.begin,
+             "split port indices must be contiguous and disjoint");
+      next = r.high() + 1;
+      if (r.width() == 1) continue;
+      int sign = r.left < r.right ? 1 : -1;
+      if (direction && direction != sign)
+        Fail(items[i].head.begin, "inconsistent port direction");
+      direction = sign;
+    }
+  }
+  if (ports.empty() && !scope.link)
+    Fail(items[m].head.begin, "Module requires a port or AccessLink");
+  auto require = [&](std::string kind, std::string mate) {
+    if (!ports[kind].empty() && ports[mate].empty())
+      Fail(items[ports[kind][0]].head.begin, kind + " requires " + mate);
+  };
+  require("ScanInPort", "ScanOutPort");
+  require("ScanOutPort", "ScanInPort");
+  require("ToTCKPort", "TCKPort");
+  require("ToTMSPort", "TMSPort");
+  if (!ports["ToIRSelectPort"].empty()) {
+    auto at = items[ports["ToIRSelectPort"][0]].head.begin;
+    if (ports["TMSPort"].size() != 1)
+      Fail(at, "ToIRSelectPort requires exactly one TMSPort");
+    if (ports["TRSTPort"].size() > 1)
+      Fail(at, "ToIRSelectPort permits at most one TRSTPort");
+  }
+  for (std::string k : {"WriteEnPort", "ReadEnPort"})
+    if (ports[k].size() > 1)
+      Fail(items[ports[k][1]].head.begin, "duplicate " + k);
+  for (std::string k : {"TMSPort", "ResetPort", "TRSTPort"})
+    if (ports[k].size() > 1)
+      for (Id id : ports["To" + k])
+        if (!Property(id, "Source").size())
+          Fail(items[id].head.begin,
+               "explicit Source required with multiple " + k + " declarations");
+}
+
 void Validator::Run() {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl.size(); ++i) {
@@ -343,6 +438,7 @@ void Validator::Run() {
         }
     }
   }
+  for (const auto& entry : modules) Module(entry.second);
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
