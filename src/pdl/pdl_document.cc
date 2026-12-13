@@ -334,12 +334,19 @@ std::vector<uint32_t> IndexWords(const std::string& text) {
 }
 
 bool IsHierSignal(const std::string& text);
-std::optional<size_t> SliceWidth(const std::string& name) {
+std::optional<size_t> SliceWidth(const std::string& name,
+                                 bool level_zero = false) {
   const auto start = name.find_first_of("([");
   if (start == std::string::npos || !IsHierSignal(name)) return {};
   auto indices = name.substr(start + 1, name.size() - start - 2);
   auto colon = indices.find(':');
   if (colon == std::string::npos) return 1;
+  // Substituting the same level-0 operand at both ends always selects
+  // one bit. Distinct unresolved endpoints may still denote a wider range.
+  if (level_zero && indices.front() == '$' &&
+      indices.compare(0, colon, indices, colon + 1) == 0) {
+    return 1;
+  }
   auto a = IndexWords(indices.substr(0, colon));
   auto b = IndexWords(indices.substr(colon + 1));
   if (a.empty() || b.empty()) return {};
@@ -1457,7 +1464,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       check_number(2, name != "iState", false);
       if (widths_ == toolsets::WidthChecks::kImmediate && words.size() >= 3 &&
           IsNumber(literal(2)) &&
-          !DataFits(literal(2), SliceWidth(literal(1)))) {
+          !DataFits(
+              literal(2),
+              SliceWidth(literal(1), strict_ieee_ && context.level == 0))) {
         Error(words[2].range, name + " value exceeds explicit range width");
       }
     }
@@ -1855,7 +1864,7 @@ struct CallWidths {
       // A single index fixes the width even if its value is unknown.
       // Never resolve a default's symbolic range in the caller's scope.
       if (value.find('$') != std::string::npos &&
-          (need_index || !SliceWidth(value)) &&
+          (need_index || !SliceWidth(value, true)) &&
           slots.at(target) + 2 >= call.size()) {
         return {};
       }
@@ -2069,7 +2078,7 @@ void Document::ValidateLevelZero() {
     auto check_target = [&](const std::string& name, const std::string& target,
                             const std::string& data, ByteRange at,
                             size_t minimum = 0) {
-      auto width = name == "iScan" ? Number(target) : SliceWidth(target);
+      auto width = name == "iScan" ? Number(target) : SliceWidth(target, true);
       if (width) {
         check_width(name, *width, data, at, minimum);
       } else if (target.find('$') != std::string::npos) {
