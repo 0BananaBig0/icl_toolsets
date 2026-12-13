@@ -70,6 +70,9 @@ class BitPatterns {
   struct Part {
     size_t end;
     BitView bits;
+    bool operator<(const Part& other) const {
+      return std::tie(end, bits) < std::tie(other.end, other.bits);
+    }
   };
   BitView Join(std::vector<Part> parts) {
     // Repeated references to whole cycles keep the same underlying view,
@@ -83,8 +86,11 @@ class BitPatterns {
       return first;
     }
     const size_t width = parts.back().end;
-    nodes_.push_back(std::move(parts));
-    return {nodes_.size() - 1, 0, false, false, width};
+    // Re-evaluating a local parameter in another instance must give
+    // identical concatenations the same identity in the binding cache.
+    auto [it, added] = patterns_.try_emplace(std::move(parts), nodes_.size());
+    if (added) nodes_.push_back(&it->first);
+    return {it->second, 0, false, false, width};
   }
 
   BitView Literal(size_t width, Width integer, const std::string& digits,
@@ -169,10 +175,12 @@ class BitPatterns {
   }
 
  private:
-  std::vector<std::vector<Part>> nodes_{2};  // Uniform zero and X.
+  // Map keys have stable addresses for the lifetime of the validator.
+  std::map<std::vector<Part>, Id> patterns_;
+  std::vector<const std::vector<Part>*> nodes_{nullptr, nullptr};
   BitView Child(BitView v, size_t& count) const {
     if (v.node <= BitView::kX) return v;
-    const auto& parts = nodes_[v.node];
+    const auto& parts = *nodes_[v.node];
     auto it =
         std::upper_bound(parts.begin(), parts.end(), v.pos,
                          [](size_t pos, const Part& p) { return pos < p.end; });
