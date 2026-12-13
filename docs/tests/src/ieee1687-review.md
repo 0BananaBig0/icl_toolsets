@@ -1,10 +1,14 @@
 # IEEE 1687-2014 parser review
 
-**Both parsers have conformance gaps in `--strict-ieee` mode.** On 2026-12-13
-at `85bf0f7`, the ICL tools rejected two permitted forms and accepted eight
-counterexamples. The PDL tools accepted five counterexamples. Each language
-server agreed with its formatter. The [15 reproductions](#reproducing-the-differences)
-show the observed behavior and a control for each input.
+**All 15 reproduced differences are fixed in `--strict-ieee` mode.** D06 and
+D09 are legal and now pass. The other 13 inputs now get a diagnostic. All
+15 controls pass. The default mode still accepts every original input.
+These results cover the [reproductions](#reproducing-the-differences) and
+their tested variants. The parsers alone cannot establish full compliance.
+
+The original review on 2026-12-13 at `85bf0f7` found eight missed ICL
+errors, two rejected ICL permissions and five missed PDL errors. The
+findings tables below preserve those observations for comparison.
 
 Start with [project requirements L5–L8](../../requirements.md#ieee-1687-2014-parser-requirements)
 for the intended behavior. Use the [rule-by-rule assessment](ieee1687-rules.md)
@@ -26,17 +30,17 @@ letter. **Eleven findings relate to lettered provisions**, including two
 permissions. **Four more concern grammar productions** (D12–D15). The
 production findings sit outside the row counts.
 
-| Clause | Local | Partial | Gap | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
+| Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 101 | 112 | 10 | 35 | 33 | 35 | 18 | 2 | 1 | 347 |
-| 7 · PDL | 5 | 23 | 1 | 27 | 2 | 75 | 0 | 3 | 0 | 136 |
+| 6 · ICL | 104 | 119 | 0 | 35 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 7 · PDL | 5 | 24 | 0 | 27 | 2 | 75 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **106** | **135** | **11** | **68** | **35** | **130** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **143** | **0** | **68** | **35** | **130** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
-  and a boundary such as unresolved values or calls. **Gap** means a specific
-  input demonstrates a difference. A gap takes precedence over partial support.
+  and a boundary such as unresolved values or calls. **Open reproductions** counts
+  outstanding differences among the eleven reviewed lettered provisions.
 - **Binding** requires resolved objects, roles or connections. **Model** needs
   inferred values or network behavior. **Runtime** needs execution, scheduling
   or readback. **Hardware** needs an implementation or a simulation model.
@@ -53,6 +57,8 @@ separate execution support.
 
 ## ICL findings
 
+The observations in this table describe `85bf0f7`, before the fixes.
+
 | ID | Clause and page | Expected behavior and observed difference |
 |---|---|---|
 | D01 | 6.3.7(a), p. 62 | A line comment ends with LF or CRLF. The scanner accepts EOF and the formatter adds a newline. |
@@ -66,16 +72,19 @@ separate execution support.
 | D09 | 6.4.11(d), p. 125 and 6.4.6.23(d), p. 107 | A two-input `ScanMux` can use `ToIRSelectPort` as selector. Strict mode rejects the selector class. |
 | D10 | 6.5.2(h)(4), p. 137 | An alias end state reaches a register without a reset via another alias. Strict mode catches the direct reference and misses the indirect one. |
 
-The [lexer](../../../src/icl/icl_lexer.l) matches a line comment up to
-the next newline or EOF. In the [ICL validator](../../../src/icl/icl_validation.cc),
-`Run` revisits ports with instance parameters. Register properties and
-attributes are checked in the module's original environment. `Source`
-checks immediate source kinds, `Mux` uses a generic selector role, and
-`Groups` compares member sizes against group width. `Aliases` tracks
-cycles but tests register resets on immediate targets. These boundaries
-explain why existing width and cycle tests can pass alongside D02–D10.
+The [lexer](../../../src/icl/icl_lexer.l) now checks line endings in strict mode.
+The [validator](../../../src/icl/icl_validation.cc) rechecks attributes and
+register properties for direct overrides, checks control mux destinations,
+and checks the reset bits used directly by scan selectors. It resolves
+implicit scan inputs, checks local group addresses and data input capacity,
+permits IR selection on two-input scan muxes and traces alias end states
+through slices and inversions. Transitive selection fanout, accumulated
+parent addresses and full instance elaboration still require a model.
+Reset and end-state comparisons use at most 64 known bits.
 
 ## PDL findings
+
+The observations in this table describe `85bf0f7`, before the fixes.
 
 | ID | Clause and page | Expected behavior and observed difference |
 |---|---|---|
@@ -85,12 +94,11 @@ explain why existing width and cycle tests can pass alongside D02–D10.
 | D14 | 8.4.1, p. 184 and 7.7, p. 155 | `iGetReadData` accepts an indexed object with `-chain`. The option belongs to the scan-interface alternative, which has no vector index. |
 | D15 | 8.4.2, p. 187 and 7.7, p. 155 | `iGetMiscompares` accepts the same invalid combination. A scalar interface name with a chain is syntactically valid. |
 
-In the [PDL frontend](../../../src/pdl/pdl_document.cc), Tcl parses the
-word boundaries and splits the argument list before the level-0 checks.
-`Analyze` permits quoting on scan data and validates the normalized number.
-For readback, it checks the target and chain option independently. D14 and
-D15 use literal object names, so the grammar choice is visible without
-executing Tcl or looking up an ICL module.
+The [PDL frontend](../../../src/pdl/pdl_document.cc) checks source spans
+alongside Tcl tokens for level-0 separators, procedure formals and scan
+data. Both level-1 readback commands now require a scan-interface path
+when a literal target is used with `-chain`. An indexed register remains
+valid without that option. Dynamic Tcl values still require execution.
 
 ## Reproducing the differences
 
@@ -101,7 +109,8 @@ Omit the flag to compare compatibility mode. An accepted input returns 0.
 A rejected input returns 2 with a diagnostic. Leave off `--check` here
 because it can return 1 for a valid file that needs formatting.
 
-The two strict rejections are D06 and D09. Both modes accept every control.
+Strict mode accepts D06 and D09 and rejects the other 13 original inputs.
+Both modes accept every control.
 Compatibility mode accepts all 15 original inputs. Each control changes
 only the indicated text and isolates a parsing decision. It need not
 describe a functionally equivalent device.
@@ -368,22 +377,20 @@ python3 tests/src/icl/test_icl_diagnostics.py --binary build/icl-lsp
 make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 ```
 
-The 2026-12-13 run used the dynamic binaries built with GCC 16.2.1 and
-Bison 3.8. All commands above passed.
+Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
+or replace `D05` with any ID from D01 through D15. The 2026-12-13 checks
+used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
-| Check | Evidence at the reviewed revision |
+| Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 248 ICL and 137 PDL sources × two modes = 770 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 292 ICL and 167 PDL sources × two modes = 918 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Additional review | D01–D15 plus a control each, in both modes. All 60 CLI/LSP comparisons agreed on the observed outcomes |
+| Included in the IEEE runner | 74 sources for D01–D15, including controls and edge cases. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-162 of 509 rows. Its 91 historical gaps each have at least one strict
+168 of 509 rows. Its 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise
-several rules. The additional D inputs were checked separately with the
-same CLI/LSP comparison helper. They are outside the 770 regression checks.
-For a future fix, add the input and control under their clause and verify
-both modes against the intended behavior.
+several rules. D12–D15 cover productions outside the lettered inventory.

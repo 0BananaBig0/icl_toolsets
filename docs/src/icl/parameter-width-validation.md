@@ -40,8 +40,9 @@ concatenations, unknown magnitudes and values beyond `size_t`.
 
 With `--strict-ieee`, the [document validator](../../../src/icl/icl_validation.cc)
 also evaluates local expressions using checked signed 64-bit arithmetic,
-compares known enum widths and rechecks child ports with instance overrides.
-It can still miss a width change in an attribute or register property.
+compares known enum widths and rechecks child ports, attributes and register
+properties using direct instance overrides. A sized reset must match the
+bound width even if it matches the module default.
 See [D02 and D04](../../tests/src/ieee1687-review.md#icl-findings) for examples.
 
 ## Verification
