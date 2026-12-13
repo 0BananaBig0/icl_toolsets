@@ -1,6 +1,8 @@
 """Exercise each IEEE fixture through both CLI and live buffer paths."""
 import argparse
+import csv
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -64,9 +66,60 @@ def profile(build, language, folder, cases):
     assert run(command + ['--check'], formatted.stdout).returncode == 0
     assert run(command + ['--ast'], source).returncode == 0
     bad = cases['I142' if language == 'icl' else 'P02']['source']
+    rejected = run(command + ['--ast'], bad)
+    assert rejected.returncode == 2 and not rejected.stdout, rejected
     path = folder / ('invalid.' + language)
     path.write_text(bad)
     assert run(command + ['-w', path], '').returncode == 2 and path.read_text() == bad
+
+
+def strict_buffers(client, language, folder, cases, build):
+    # A corrected buffer must clear the diagnostic, including UTF-16 offsets.
+    uri = (folder / ('corrected.' + language)).as_uri()
+    pair = ('I-utf', 'I-of') if language == 'icl' else ('P-utf16', 'P-header')
+    for version, key in enumerate(pair, 1):
+        check(cases[key], True, build, client, uri, version)
+
+    if language == 'pdl':
+        for ext, source in [('tcl', 'set n 3\n'), ('icl', cases['I-utf']['source'])]:
+            uri = (folder / ('related.' + ext)).as_uri()
+            client.notify('textDocument/didOpen', dict(textDocument=dict(
+                uri=uri, version=1, languageId=ext, text=source)))
+            diagnostics = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                                      and m['params']['uri'] == uri, uri)['params']['diagnostics']
+            if ext == 'icl':
+                assert len(diagnostics) == 1 and 'Of' in diagnostics[0]['message'], diagnostics
+            else:
+                assert not diagnostics, diagnostics
+
+
+def evidence(cases):
+    expected = {f'{lang}{i:02}' for lang, n in (('I', 150), ('P', 100)) for i in range(1, n+1)}
+    audit = {key for key, case in cases.items() if case['origin'] == 'audit'}
+    assert audit == expected, sorted(audit ^ expected)
+    with (FIXTURES / 'rules.csv').open(newline='') as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == len({r['clause'] for r in rows}) == 509
+    assert sum(r['audit'] == 'Gap' for r in rows) == 91
+    for row in rows:
+        assert row['disposition'], row
+        references = row['examples'].split()
+        assert all(key in cases for key in references), row
+        if row['audit'] == 'Gap':
+            assert any(cases[key]['strict'] for key in references), row
+            assert any(not cases[key]['strict'] for key in references), row
+    for kind in ("ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEnPort "
+                 "DataInPort DataOutPort ToShiftEnPort ToCaptureEnPort ToUpdateEnPort "
+                 "SelectPort ToSelectPort ResetPort ToResetPort TMSPort ToTMSPort "
+                 "TCKPort ToTCKPort ClockPort ToClockPort TRSTPort ToTRSTPort "
+                 "ToIRSelectPort AddressPort WriteEnPort ReadEnPort").split():
+        assert kind in cases['I-allports']['source'].split(), kind
+    for command in ("iPDLLevel iProcsForModule iProc iUseProcNameSpace iPrefix "
+                    "iCall iReset iRead iWrite iScan iOverrideScanInterface iApply "
+                    "iClock iClockOverride iRunLoop iMerge iTake "
+                    "iRelease iNote iState iGetReadData iGetMiscompares iGetStatus iSetFail").split():
+        assert any(not c['strict'] and command in re.findall(r'\w+', c['source'])
+                   for c in cases.values() if c['language'] == 'pdl'), command
 
 
 def main():
@@ -75,6 +128,8 @@ def main():
     parser.add_argument('--group')
     args = parser.parse_args()
     cases = json.loads((FIXTURES / 'validation.json').read_text())
+    if not args.group:
+        evidence(cases)
     failures = []
     count = 0
     with tempfile.TemporaryDirectory() as directory:
@@ -90,6 +145,8 @@ def main():
                 client = Client(args.build / (language + '-lsp'), args=['--strict-ieee'] if strict else [])
                 try:
                     client.request('initialize', {'rootUri': folder.as_uri()})
+                    if strict and args.group in (None, 'profile'):
+                        strict_buffers(client, language, folder, cases, args.build)
                     uri = (folder / ('live.' + language)).as_uri()
                     for version, (key, case) in enumerate(subset, 1):
                         count += 1

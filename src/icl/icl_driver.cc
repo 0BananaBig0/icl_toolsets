@@ -228,8 +228,9 @@ void IclDriver::CheckBody(const std::string& kind,
   if (strict_ieee_ &&
       std::all_of(nodes.begin(), nodes.end(), [](const AstNode* node) {
         return dynamic_cast<const AstComment*>(node);
-      }))
+      })) {
     SetParseDiagnostic(span, kind + " requires at least one item");
+  }
 }
 
 void IclDriver::CheckBlockItems(const std::string& kind,
@@ -311,10 +312,13 @@ void IclDriver::CheckBlockItems(const std::string& kind,
     if (keyword == "Attribute") continue;
     if (strict_ieee_ && ((kind == "ToTMSPort" && keyword == "Source") ||
                          ((kind == "ScanInterface" || kind == "Chain") &&
-                          keyword == "DefaultLoadValue")))
+                          keyword == "DefaultLoadValue"))) {
       continue;
-    if (keyword == "LaunchEdge" || (kind == "ToTCKPort" && keyword == "Source"))
+    }
+    if (keyword == "LaunchEdge" ||
+        (kind == "ToTCKPort" && keyword == "Source")) {
       Extension(node->span(), keyword);
+    }
     const auto property = properties.find(keyword);
     if (property == properties.end()) {
       SetParseDiagnostic(node->span().first_line,

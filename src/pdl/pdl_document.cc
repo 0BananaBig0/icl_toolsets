@@ -611,7 +611,8 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
     : source_(std::move(source)),
       utf16_index_(source_),
       is_icl_(is_icl),
-      strict_ieee_(initial.strict_ieee) {
+      strict_ieee_(initial.strict_ieee),
+      widths_(initial.widths) {
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);
   }
@@ -1054,20 +1055,25 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (strict_ieee_ && (context.level == 0 || name == "iPDLLevel")) {
       if (context.level == 0 && context.owner < 0 && name != "iPDLLevel" &&
           name != "iProc" && name != "iProcsForModule" &&
-          name != "iUseProcNameSpace")
+          name != "iUseProcNameSpace") {
         Error(words[0].range, "action outside a level-0 iProc: " + name);
-      if (name == "iPDLLevel" && words.size() != 4)
+      }
+      if (name == "iPDLLevel" && words.size() != 4) {
         Error(words[0].range, "iPDLLevel requires -version STD_1687_2014");
+      }
       auto end = command.range.end;
-      if (!end || (source_[end - 1] != ';' && source_[end - 1] != '\n'))
+      if (!end || (source_[end - 1] != ';' && source_[end - 1] != '\n')) {
         Error(words[0].range, "missing command terminator for " + name);
+      }
       for (size_t i = 0; i < words.size(); ++i) {
         if ((name == "iProc" && i >= 2) || (name == "iNote" && i > 0)) continue;
         if (name == "iScan" && i > 1 &&
-            (words[i - 1].value == "-si" || words[i - 1].value == "-so"))
+            (words[i - 1].value == "-si" || words[i - 1].value == "-so")) {
           continue;
-        if (words[i].range.begin != words[i].content.begin)
+        }
+        if (words[i].range.begin != words[i].content.begin) {
           Error(words[i].range, "unexpected quoting in " + name);
+        }
       }
     }
     if (context.level == 0) {
@@ -1136,9 +1142,10 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (name == "iProc" && context.level == 0 && words.size() == 4) {
       if (strict_ieee_ &&
           Text(source_, words[3].content).find_first_not_of(" \t\r") ==
-              std::string::npos)
+              std::string::npos) {
         Error(words[3].range,
               "level-0 iProc requires a command or empty terminator");
+      }
       for (size_t i : {2U, 3U}) {
         if (source_[words[i].range.begin] != '{') {
           Error(words[i].range,
@@ -1232,20 +1239,25 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     }
     if (strict_ieee_) {
       if (name == "iTake" &&
-          (words.size() != 2 ||
-           (words[1].literal && (literal(1).empty() || literal(1)[0] == '-'))))
+          (words.size() != 2 || (words[1].literal && (literal(1).empty() ||
+                                                      literal(1)[0] == '-')))) {
         Error(words[0].range, "iTake requires one resource");
-      if (name == "iWrite" && words.size() > 3)
+      }
+      if (name == "iWrite" && words.size() > 3) {
         Error(words[3].range, "unexpected iWrite option");
-      if (name == "iApply" && literal(1) == "-end_in_pause")
+      }
+      if (name == "iApply" && literal(1) == "-end_in_pause") {
         Error(words[1].range, "unexpected iApply option");
-      if (name == "iClockOverride" && literal(2) == "-period")
+      }
+      if (name == "iClockOverride" && literal(2) == "-period") {
         Error(words[2].range, "unexpected iClockOverride option");
+      }
       if (name == "iRunLoop" &&
           (literal(1) == "-tck" ||
            (literal(1) == "-time" && words.size() == 3 && words[2].literal &&
-            literal(2).find('.') == std::string::npos)))
+            literal(2).find('.') == std::string::npos))) {
         Error(words[1].range, "invalid iRunLoop cycle count or time");
+      }
     }
     if (name == "iTake") {
       size_t start = 1;
@@ -1262,12 +1274,10 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     }
     const auto check_options = [&](size_t start,
                                    const std::map<std::string, int>& allowed) {
-      static const std::map<std::string, std::vector<std::string>> order = {
+      static const std::map<std::string, std::vector<std::string>> kOrder = {
           {"iScan", {"-si", "-so", "-stable"}},
           {"iClockOverride", {"-source", "-freqMultiplier", "-freqDivider"}},
-          {"iOverrideScanInterface", {"-capture", "-update", "-broadcast"}},
-          {"iGetReadData", {"-chain", "-bin", "-dec", "-hex"}},
-          {"iGetMiscompares", {"-chain", "-bin", "-dec", "-hex"}}};
+          {"iOverrideScanInterface", {"-capture", "-update", "-broadcast"}}};
       std::set<std::string> seen;
       size_t next = 0;
       for (size_t i = start; i < words.size(); ++i) {
@@ -1278,8 +1288,8 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           Error(words[i].range, "invalid or incomplete option for " + name);
           return;
         }
-        if (strict_ieee_ && order.count(name)) {
-          const auto& options = order.at(name);
+        if (strict_ieee_ && kOrder.count(name)) {
+          const auto& options = kOrder.at(name);
           while (next < options.size() && options[next] != literal(i)) ++next;
           if (next == options.size()) {
             Error(words[i].range,
@@ -1307,15 +1317,18 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       }
       if (!IsNumber(value) && !(enumeration && IsScalar(value))) {
         Error(words[index].range, "invalid PDL value for " + name);
-      } else if (scan && !DataFits(value, Number(literal(length)))) {
+      } else if (scan && widths_ == toolsets::WidthChecks::kImmediate &&
+                 !DataFits(value, Number(literal(length)))) {
         Error(words[index].range, "iScan data exceeds scan length");
       }
     };
     if (name == "iWrite" || name == "iRead" || name == "iState") {
       check_number(2, name != "iState", false);
-      if (words.size() >= 3 && IsNumber(literal(2)) &&
-          !DataFits(literal(2), SliceWidth(literal(1))))
+      if (widths_ == toolsets::WidthChecks::kImmediate && words.size() >= 3 &&
+          IsNumber(literal(2)) &&
+          !DataFits(literal(2), SliceWidth(literal(1)))) {
         Error(words[2].range, name + " value exceeds explicit range width");
+      }
     }
     if (name == "iRunLoop" && words.size() > 1 &&
         (words[1].literal || context.level == 0) && literal(1) != "-time") {
@@ -1370,6 +1383,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       bool had_format = false;
       for (size_t i = 2; i < words.size() && words[i].literal; ++i) {
         if (literal(i) == "-chain") {
+          if (strict_ieee_ && had_format) {
+            Error(words[i].range, "chain must precede format for " + name);
+          }
           check_identifier(++i, IsScalar, true);
         } else if (literal(i) == "-hex" || literal(i) == "-bin" ||
                    literal(i) == "-dec") {
@@ -1683,8 +1699,9 @@ void Document::ValidateLevelZero() {
       continue;
     }
     if (command != "iProc" || words.size() != 4 || binding.empty() ||
-        !words[1].literal)
+        !words[1].literal) {
       continue;
+    }
     const Key key{binding, ns, words[1].value};
     Effects effect;
     bool valid = true;
@@ -1697,49 +1714,53 @@ void Document::ValidateLevelZero() {
       effect.scan = effect.data = false;
     };
     auto require = [&](ByteRange at, bool merge) {
-      if (effect.data || (merge && effect.scan))
+      if (effect.data || (merge && effect.scan)) {
         Error(at, merge ? "iMerge requires an empty iApply queue"
                         : "iRunLoop requires iApply after iRead or iWrite");
+      }
       if (!effect.clears) {
         auto& need = merge ? effect.needs_empty : effect.needs_applied;
         if (!need) need = at;
       }
     };
     auto clock = [&](const std::string& path, ByteRange at) {
-      if (!effect.unknown_clocks && !effect.clocks.count(path))
+      if (!effect.unknown_clocks && !effect.clocks.count(path)) {
         effect.needed.emplace(path, at);
+      }
     };
     bool merging = false;
     std::string prefix, call_ns = initial_namespace;
     if (!zero) {
       // Tcl control flow and substitutions are not evaluated.
       effect.unknown_clocks = effect.clears = true;
-    } else
+    } else {
       for (const auto& action : words[3].script) {
         const auto& w = action.words;
         if (w.empty()) continue;
         auto at = w[0].range;
         const auto& name = w[0].value;
-        if (name == "iPrefix")
+        if (name == "iPrefix") {
           prefix = w[1].value == "-" ? "" : w[1].value + ".";
-        else if (name == "iUseProcNameSpace")
+        } else if (name == "iUseProcNameSpace") {
           call_ns = w[1].value == "-" ? "" : w[1].value;
-        else if (name == "iWrite" || name == "iRead")
+        } else if (name == "iWrite" || name == "iRead") {
           effect.data = true;
-        else if (name == "iScan")
+        } else if (name == "iScan") {
           effect.scan = true;
-        else if (name == "iApply" || name == "iReset") {
+        } else if (name == "iApply" || name == "iReset") {
           clear();
           effect.reset |= name == "iReset";
         } else if (name == "iClock") {
-          if (w[1].literal)
+          if (w[1].literal) {
             effect.clocks.insert(prefix + w[1].value);
-          else
+          } else {
             effect.unknown_clocks = true;
+          }
         } else if (name == "iRunLoop") {
           require(at, false);
-          if (w.size() == 4 && w[2].value == "-sck" && w[3].literal)
+          if (w.size() == 4 && w[2].value == "-sck" && w[3].literal) {
             clock(prefix + w[3].value, w[3].range);
+          }
         } else if (name == "iMerge") {
           merging = w[1].value == "-begin";
           if (merging) require(at, true);
@@ -1759,9 +1780,10 @@ void Document::ValidateLevelZero() {
             return;
           }
           auto& next = target == key ? effect : found->second;
-          if (w.size() - 2 < next.required || w.size() - 2 > next.total)
+          if (w.size() - 2 < next.required || w.size() - 2 > next.total) {
             Error(w[1].range,
                   "wrong number of iCall arguments for " + w[1].value);
+          }
           if (target == key) {
             clear();
             effect.unknown_clocks = true;
@@ -1770,10 +1792,12 @@ void Document::ValidateLevelZero() {
           next.called = true;
           if (next.needs_applied) require(*next.needs_applied, false);
           if (next.needs_empty) require(*next.needs_empty, true);
-          if (merging && next.reset)
+          if (merging && next.reset) {
             Error(at, "iReset in procedure called from iMerge");
-          if (merging && (next.data || next.scan))
+          }
+          if (merging && (next.data || next.scan)) {
             Error(at, "iMerge call returns with unapplied operations");
+          }
           for (auto& [path, range] : next.needed) clock(path, range);
           effect.clocks.insert(next.clocks.begin(), next.clocks.end());
           effect.unknown_clocks |= next.unknown_clocks;
@@ -1783,14 +1807,17 @@ void Document::ValidateLevelZero() {
           effect.scan |= next.scan;
         }
       }
+    }
     definitions[key] = std::move(effect);
   }
   std::optional<ByteRange> earliest;
-  for (auto& [key, effect] : definitions)
+  for (auto& [key, effect] : definitions) {
     if (!effect.called) {
-      for (const auto& [name, at] : effect.needed)
+      for (const auto& [name, at] : effect.needed) {
         if (!earliest || at.begin < earliest->begin) earliest = at;
+      }
     }
+  }
   if (earliest) Error(*earliest, "iRunLoop -sck requires a prior iClock");
 }
 

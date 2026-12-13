@@ -175,7 +175,7 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
 "//"[^\n]* { return icl::IclParser::make_COMMENT(yytext, g_location); }
 
 \"(\\(.|\n)|[^"\\])*\" {
-  if (driver.strict_ieee()) {
+  if (driver.StrictIeee()) {
     for (int i = 1; i < yyleng - 1; ++i) {
       if (yytext[i] == '\\' && yytext[++i] != '\\' && yytext[i] != '"')
         driver.Extension(icl::SpanOf(g_location, g_location), "string escape");
