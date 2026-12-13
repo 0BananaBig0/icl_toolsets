@@ -1,10 +1,15 @@
 # IEEE 1687-2014 parser review
 
+**The parsers do not establish full compliance.** See the [remaining
+rules and reasons](ieee1687-remaining.md) for every partial or unresolved
+rule and the separate recommendations. The [direct source and PDL review](#direct-sources-and-pdl-syntax)
+adds 158 fixtures for 35 provisions.
+
 **All 15 reproduced differences are fixed in `--strict-ieee` mode.** D06 and
 D09 are legal and now pass. The other 13 inputs now get a diagnostic. All
 15 controls pass. The default mode still accepts every original input.
 These results cover the [reproductions](#reproducing-the-differences) and
-their tested variants. The parsers alone cannot establish full compliance.
+their tested variants.
 
 A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-values-and-indices).
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
@@ -45,10 +50,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 123 | 0 | 31 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 139 | 0 | 15 | 33 | 35 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **151** | **0** | **62** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **167** | **0** | **46** | **35** | **128** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -114,6 +119,38 @@ alongside Tcl tokens for level-0 separators, procedure formals and scan
 data. Both level-1 readback commands now require a scan-interface path
 when a literal target is used with `-chain`. An indexed register remains
 valid without that option. Dynamic Tcl values still require execution.
+
+## Direct sources and PDL syntax
+
+Compared with `c8a0535`, strict mode rejects 67 additional invalid ICL
+fixtures and 14 additional invalid PDL fixtures. Nine valid ICL fixtures
+now pass. The default profile keeps the same acceptance results for all
+158 new sources. In both profiles the formatter preserves the command
+after a continued comment, including one ending on an empty line.
+
+| Group | Clauses | Check |
+|---|---|---|
+| H01, H11 | 6.4.6.24(b), .25(c), .26(d), 6.4.7(g), 6.4.9(m) | Map address and enable inputs to matching parent ports or scan register bits. Follow direct local aliases, reversed slices and split destinations. |
+| H02, H13 | 6.4.6.8(d) | Reject known high bits on shift outputs, including unsized constants beside external references. |
+| H03, H12 | 6.3.12(b,d), 6.4.6.13(d), .14(g), .15(c), .16(d), .21(b), .22(h) | Check direct reset, TMS and TRST data paths for a two-input mux with the matching control on each selected bit. Resolve each parameter binding independently. |
+| H04, H12 | 6.4.6.4(a), .5(a), .9(c), .10(c) | Check the constant zero alternative of an identified capture or update suppression mux on each applicable interval. |
+| H05 | 6.4.9(k) | A selectable register takes direct local write data from inputs or from slices of one register. |
+| H06, H10, H15 | 7.6(k) | Require an unescaped LF or CRLF after a level-0 comment. Compare the command list after formatting continued comments. |
+| H07 | 7.6(b), 7.8(c), 7.9.8(f,h), .10(b), .11(b), .22(b) | Infer one bit for equal symbolic range endpoints in level 0 and check significant overflow, including arguments and defaults. |
+| H09 | 6.4.9(t) | Reject unrelated direct consumers of the logical data inputs in a module with addressable registers or children. |
+| H14 | 6.3.12(b,d–k) | Disallow inversion of plain control references. Preserve legal reset, clock and data inversion. |
+
+For example, `H12-swapped` changes which mux arm carries reset between
+the default and the overridden binding. Each binding is legal. In
+`H12-lost` the override removes the only reset input and must fail.
+`H10-crlf` checks that the AST still contains `iReset` after formatting.
+A second formatting pass alone would miss a command swallowed by a comment.
+
+H08 is the [remaining provisions](ieee1687-remaining.md) inventory check.
+It compares each nonlocal assessment with the report and verifies the
+page and example links of the complete matrix. The new checks update
+35 rows, 16 of which move from Binding to Partial. Indirect fanout,
+externally supplied widths and dynamic calls still limit the results.
 
 ## Groups and clocks
 
@@ -476,18 +513,19 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 ```
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
-or replace `D05` with any group in D01–D15, W01–W06, B01–B10 or G01–G12. The 2026-12-13 checks
+or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
+H01–H07 or H09–H15. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 548 ICL and 288 PDL sources × two modes = 1,672 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 678 ICL and 316 PDL sources × two modes = 1,988 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10 and 140 for G01–G12. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 158 for H01–H07 and H09–H15. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-191 of 509 rows. Its 91 historical gaps each have at least one strict
+215 of 509 rows. Its 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise

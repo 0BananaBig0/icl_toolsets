@@ -168,6 +168,10 @@ The [groups and clocks checks](docs/tests/src/ieee1687-review.md#groups-and-cloc
 cover broadcast select wiring, split interface ports, one-hot group widths
 and clock arguments. A level-0 call that declares clock `a` cannot satisfy
 a later `iRunLoop 1 -sck b` without a matching declaration for `b`.
+The [direct source and PDL checks](docs/tests/src/ieee1687-review.md#direct-sources-and-pdl-syntax)
+cover address and enable drivers, control muxes, continued comments and
+one-bit ranges such as `r[$i:$i]`. The [remaining rules](docs/tests/src/ieee1687-remaining.md)
+explain what still needs parser work, linked definitions, execution or design evidence.
 
 An invalid file gets a diagnostic and exit 2 and stays unchanged
 under `-w`. Valid input with `--check` returns 1 if it needs formatting and 0

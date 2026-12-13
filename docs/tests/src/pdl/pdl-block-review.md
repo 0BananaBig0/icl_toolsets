@@ -31,6 +31,16 @@ It rejects a value that drops a set bit after substitution. One index always
 selects one bit. Dynamic range widths and object widths requiring ICL binding
 remain unresolved.
 
+The [H06, H07, H10 and H15 cases](../ieee1687-review.md#direct-sources-and-pdl-syntax)
+cover level-0 comment line endings and equal index arguments. Strict
+mode requires an unescaped LF or CRLF even for the final comment in a
+procedure. A continued comment can end on the next empty line. Formatting
+must preserve the command after that line in both modes. An even number
+of backslashes leaves the line ending intact. The range `r[$i:$i]`
+selects one bit even when the value of the index is still unknown.
+See [remaining PDL checks](../ieee1687-remaining.md#pdl) for dynamic calls,
+object binding and runtime state.
+
 The [G06 and G08 cases](../ieee1687-review.md#groups-and-clocks) cover
 clock arguments in strict level 0. When a procedure declares `iClock $c`,
 a call with `clk[1]` can supply a later `iRunLoop 1 -sck clk(0x1)`. Reversing
