@@ -117,10 +117,14 @@ acceptance targets. The review records which ones still need work.
   sources or mirrors when necessary and record source/version information.
   When IEEE 1687 does not explicitly resolve a behavior, consult the Tessent
   IJTAG manual and applicable ATPG manual, user guide and command/reference
-  guide before choosing an implementation. Record the release and topic and
-  distinguish vendor behavior from normative IEEE behavior. If these references
-  still leave a material ambiguity, ask the user while continuing independent
-  work; do not invent a default.
+  guide. Where possible, run a small example and a control in Tessent.
+  Record the release, topic and stage reached. Successful import alone
+  cannot establish evaluation or retargeting behavior. If Tessent lacks
+  support or the result is inconclusive, compare an applicable open-source
+  tool at a recorded revision. If ambiguity remains, document the chosen
+  behavior, make the affected tools warn on its use and cover the choice
+  with tests. Keep strict portability checks and vendor behavior distinct.
+  See the [conditional expression experiments](tests/src/ieee1687-review.md#conditional-expressions).
 - **L4 — Independent comparison:** compare
   [Honza255/icl_parser](https://github.com/Honza255/icl_parser) in three ways:
   tests it has that we lack, keywords it defines that we lack, and grammar or

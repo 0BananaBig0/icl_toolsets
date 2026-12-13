@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-13 through the direct source and PDL syntax fixes.
+Updated 2026-12-13 through the Tessent conditional expression checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -342,11 +342,11 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.10(c) | 123 | LogicSignal | Partial | Check the member in the single resolved RefEnum table | I108 I-eq B02-ambiguous B02-single |
 | 6.4.10(d) | 123 | LogicSignal | Partial | Substitute direct instance values into numeric operands, signal bounds and indices | B01-inferred B01-index B01-indexed B01-widths |
 | 6.4.10(e) | 123 | LogicSignal | Partial | One-bit result type. Truth values need evaluation | I-logic I-reduce B10-result |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Check resolved Boolean operand widths after substitution. See the ternary issue in (j) | I-bit I-reduce B01-boolean B01-boolean-ok |
-| 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits including overridden values to the comparison argument | I59 I60 B01-unknown B01-compare-x |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Check Boolean widths after substitution. The Tessent selector requires one bit in compatibility mode | I-bit I-reduce B01-boolean B01-boolean-ok J01-condition J01-compare |
+| 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits including overridden values to the comparison argument | I59 I60 B01-unknown B01-compare-x J01-unknown J01-compare |
 | 6.4.10(h) | 123 | LogicSignal | Partial | Infer widths after direct overrides and right grouping. Reject reductions whose operand width is ambiguous | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over |
 | 6.4.10(i) | 123 | LogicSignal | Model | Zero or X extension | — |
-| 6.4.10(j) | 124 | LogicSignal | Open | Rule refers to a ternary operator absent from the p. 123 production | — |
+| 6.4.10(j) | 124 | LogicSignal | Open | Strict grammar omits the operator. [Tessent scalar conditionals](ieee1687-review.md#conditional-expressions) warn in compatibility mode | J01-compact J01-left J01-right J01-true J01-comments J01-compare J01-sized J01-unsized J01-wide J01-inverted J01-concat J01-unsized-value J01-missing J01-control |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Require a single unranged enum owner. A whole split port spans several declarations | I108 I-eq I-badlogic B02-ambiguous B02-single |
 | 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 |
 | 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |

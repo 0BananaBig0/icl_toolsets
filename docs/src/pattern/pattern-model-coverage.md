@@ -75,6 +75,12 @@ needs separate treatment.
   precedence follows the grammar and operands of equal precedence associate
   left to right per the prose of §6.4.10. Tests use explicit grouping where
   the printed logic examples are ambiguous.
+- The [Tessent conditional](../../tests/src/ieee1687-review.md#conditional-expressions)
+  uses one bit for the selector and each alternative. Both alternatives are
+  evaluated. An unknown selector gives X even when the alternatives agree.
+  This conservative choice prevents a write from relying on an unknown
+  enable. Generation rejects significant truncation in either alternative.
+  Flat ICL preserves the grouping for replay.
 - IEEE 1687-2014 §6.3.12(m) prohibits inversion of unsized elements. The
   model diagnoses these elements before applying the target width, including
   when two inversions cancel. §6.3.11 includes a conflicting known-width
