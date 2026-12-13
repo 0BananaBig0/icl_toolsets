@@ -363,6 +363,8 @@ class Validator {
     std::map<std::string, SplitPort> split;
   };
   std::map<Id, Binding> bindings_;
+  std::map<std::pair<const Binding*, Id>, Binding> nested_;
+  const Binding* ChildBinding(Id id, const Binding* parent);
   struct Reference {
     Id id;
     Range range;
@@ -370,7 +372,7 @@ class Validator {
     std::vector<Id> additional;
   };
   void Hierarchy();
-  void Connect(Id m, Id id);
+  void Connect(Id m, Id id, const Binding* local = nullptr);
   Binding Bind(Id id, Id child, const Parameters& parent);
   Range BoundRange(Id id, const Binding* binding);
   SplitPort Split(const std::vector<Id>& group, const Parameters* env);
@@ -870,7 +872,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
              split)) {
           selections_.push_back(
               {ref->id, receiver, ref->range, destination, start, total, local,
-               destination_binding ? destination_binding : local});
+               role == "ToSelectPort" ? local : destination_binding});
         }
         if (split) {
           connections.push_back({std::move(*ref), start, total});
@@ -935,21 +937,31 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   return target.value_or(total);
 }
 
-void Validator::Connect(Id m, Id id) {
-  const auto binding = bindings_.find(id);
-  bool known = binding != bindings_.end();
+const Validator::Binding* Validator::ChildBinding(Id id,
+                                                  const Binding* parent) {
+  auto found = bindings_.find(id);
+  if (found == bindings_.end()) return nullptr;
+  const auto& child = found->second;
+  if (!parent || child.env.empty()) return &child;
+  auto [it, added] = nested_.try_emplace({parent, id});
+  if (added) it->second = Bind(id, child.module, parent->env);
+  return &it->second;
+}
+
+void Validator::Connect(Id m, Id id, const Binding* local) {
+  const auto* binding = ChildBinding(id, local);
   std::map<std::string, std::vector<Range>> connected;
   for (auto s : items_[id].properties) {
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
     size_t eq = Find(s, "=");
-    auto r = Bounds({s.begin + 2, eq}, params_[m]);
+    auto r = Bounds({s.begin + 2, eq}, local ? local->env : params_[m]);
     Width width;
     std::string role = "InputPort";
     Id selected = SIZE_MAX;
     const SplitPort* destination = nullptr;
-    if (known) {
-      auto& b = binding->second;
+    if (binding) {
+      const auto& b = *binding;
       auto& child = scopes_.at(b.module);
       auto it = child.signals.find(name);
       if (it == child.signals.end() || !Input(decl_[it->second.front()].kind)) {
@@ -974,8 +986,8 @@ void Validator::Connect(Id m, Id id) {
       width = r.Width();
     }
     connected[name].push_back(r);
-    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected, r, destination,
-            known && !binding->second.env.empty() ? &binding->second : nullptr);
+    Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
+            binding && !binding->env.empty() ? binding : nullptr);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -996,8 +1008,8 @@ void Validator::Connect(Id m, Id id) {
     }
     list.resize(count);
   }
-  if (!known) return;
-  auto& b = binding->second;
+  if (!binding) return;
+  const auto& b = *binding;
   auto& child = scopes_[b.module];
   for (std::string kind : {"DataInPort", "ScanInPort"}) {
     if (kind == "DataInPort" && Property(id, "AddressValue").Size()) continue;
@@ -1745,7 +1757,6 @@ void Validator::EndStates() {
   std::vector<Work> work;
   using ParameterKey = std::tuple<size_t, Width, size_t, BitView>;
   std::set<std::tuple<Id, std::vector<ParameterKey>, Group>> checked;
-  std::map<std::pair<const Binding*, Id>, Binding> nested;
   for (const auto& [scope, data] : aliases_) {
     if (!data.states.empty()) work.emplace_back(scope, Group{});
   }
@@ -1889,14 +1900,9 @@ void Validator::EndStates() {
       }
     }
     for (auto& [instance, constraints] : children) {
-      const auto& child = bindings_.at(instance);
-      const Binding* local = child.env.empty() ? nullptr : &child;
-      if (binding && local) {
-        auto [it, added] = nested.try_emplace({binding, instance});
-        if (added) it->second = Bind(instance, child.module, binding->env);
-        local = &it->second;
-      }
-      work.emplace_back(AliasScope{child.module, local},
+      const auto* child = ChildBinding(instance, binding);
+      const auto* local = child->env.empty() ? nullptr : child;
+      work.emplace_back(AliasScope{child->module, local},
                         std::move(constraints));
     }
   }
@@ -1933,10 +1939,8 @@ void Validator::Run() {
   for (const auto& [id, binding] : bindings_) {
     if (binding.env.empty()) continue;
     Ports(binding.module, &binding);
-    for (Id item : scopes_[binding.module].objects) {
-      if (decl_[item].kind == "ScanInterface") {
-        Interface(binding.module, item, &binding);
-      }
+    for (const auto& instance : scopes_[binding.module].instances) {
+      Connect(binding.module, instance.second, &binding);
     }
     Primitives(binding.module, &binding);
     Addressable(binding.module, &binding);
@@ -1959,6 +1963,16 @@ void Validator::Run() {
     Groups(entry.second);
     Addressable(entry.second);
   }
+  auto interfaces = [&](const Binding& binding) {
+    if (binding.env.empty()) return;
+    for (Id item : scopes_[binding.module].objects) {
+      if (decl_[item].kind == "ScanInterface") {
+        Interface(binding.module, item, &binding);
+      }
+    }
+  };
+  for (const auto& entry : bindings_) interfaces(entry.second);
+  for (const auto& entry : nested_) interfaces(entry.second);
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto& [id, binding] : bindings_) {
