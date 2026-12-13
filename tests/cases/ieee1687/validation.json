@@ -1,0 +1,12 @@
+{
+  "I142": {"group":"profile","clause":"6.3.3(a)","language":"icl","origin":"audit","source":"Module C { DataOutPort q; } Module M { DataInPort d; Instance u of C; }\n","compat":null,"strict":"Of"},
+  "P01": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"audit","source":"iProcsForModule M\niProc p {} { iApply; }\n","compat":null,"strict":"iPDLLevel"},
+  "P02": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"audit","source":"iPDLLevel 0\niProcsForModule M\niProc p {} { iApply; }\n","compat":null,"strict":"iPDLLevel"},
+  "P03": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"audit","source":"iProcsForModule M\niPDLLevel 0 -version STD_1687_2014\n","compat":null,"strict":"iPDLLevel"},
+  "P69": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"audit","source":"iPDLLevel 0 -version BAD\n","compat":"iPDLLevel","strict":"iPDLLevel"},
+  "P73": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"audit","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule ns::M -iProcNameSpace test\niProc p {} { iApply; }\n","compat":null,"strict":null},
+  "I-of": {"group":"profile","clause":"6.3.3(a)","language":"icl","origin":"control","source":"Module C { DataOutPort q; } Module M { DataInPort d; Instance u Of C; }\n","compat":null,"strict":null},
+  "I-utf": {"group":"profile","clause":"6.3.3(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; /*😀*/ Instance u of C; }","compat":null,"strict":"Of","position":[0,43]},
+  "P-utf": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"control","source":"# 😀\niPDLLevel 0","compat":null,"strict":"iPDLLevel","position":[1,0]},
+  "P-header": {"group":"profile","clause":"7.9.3(b)","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\nset a  2\n","compat":null,"strict":null}
+}

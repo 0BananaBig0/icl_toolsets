@@ -27,8 +27,9 @@ namespace icl {
 
 class IclDriver {
  public:
-  explicit IclDriver(bool skip_child_blocks = false)
-      : skip_child_blocks_(skip_child_blocks) {}
+  explicit IclDriver(bool skip_child_blocks = false, bool strict_ieee = false)
+      : skip_child_blocks_(skip_child_blocks), strict_ieee_(strict_ieee) {}
+  bool strict_ieee() const { return strict_ieee_; }
 
   IclDriver(const IclDriver&) = delete;
   IclDriver& operator=(const IclDriver&) = delete;
@@ -244,6 +245,7 @@ class IclDriver {
   std::unordered_set<std::string> access_link_names_;
 
   const bool skip_child_blocks_;
+  const bool strict_ieee_;
   bool has_error_ = false;
   SourceSpan error_span_;
   std::string error_message_;

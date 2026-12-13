@@ -31,6 +31,7 @@ struct ParseContext {
   std::string binding;
   std::string procedure_namespace;
   bool analyze = true;
+  bool strict_ieee = false;
 };
 
 struct ByteRange {
@@ -122,6 +123,7 @@ class Document {
   std::string source_;
   toolsets::Utf16Index utf16_index_;
   bool is_icl_ = false;
+  bool strict_ieee_ = false;
   std::string parser_source_;
   std::vector<size_t> line_starts_{0};
   std::vector<Command> commands_;
@@ -174,6 +176,7 @@ class Workspace {
 struct FormatRequest {
   int indent_width = 2;
   bool with_ast_dump = false;
+  bool strict_ieee = false;
 };
 struct FormatOutcome {
   bool ok = false;
