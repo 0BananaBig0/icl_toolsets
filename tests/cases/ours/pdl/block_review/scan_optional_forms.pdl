@@ -5,5 +5,5 @@ iProc scan {} {
 iScan -ir child.iface -chain data 8 -si 0xAB -so 0xXX -stable
 iScan iface 8
 iScan iface 8 -so 0
-iScan iface 8 -si "0XAB CD"
+iScan iface 16 -si "0XAB CD"
 }

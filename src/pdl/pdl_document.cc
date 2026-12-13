@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "icl/icl_integer.h"
 #include "icl/icl_semantics.h"
 
 namespace pdl {
@@ -289,6 +290,41 @@ bool IsNumber(const std::string& text) {
                }
                return c >= '0' && c <= (base == 'b' ? '1' : '9');
              });
+}
+
+// Only a discarded one bit is significant. A dynamic or unrepresentably
+// large length cannot prove truncation of a literal in this buffer.
+char Radix(const std::string& text) {
+  if (text.size() > 2 && text[0] == '0') {
+    if (text[1] == 'x' || text[1] == 'X') return 'h';
+    if (text[1] == 'b' || text[1] == 'B') return 'b';
+  }
+  return 'd';
+}
+
+std::optional<size_t> Number(const std::string& text) {
+  if (!IsNumber(text) || text.front() == '$') return {};
+  const auto radix = Radix(text);
+  return icl::LiteralInteger(text.substr(radix == 'd' ? 0 : 2), radix);
+}
+bool DataFits(const std::string& data, const std::optional<size_t>& width) {
+  const auto radix = Radix(data);
+  return !width || data.front() == '$' ||
+         icl::FitsWidth(data.substr(radix == 'd' ? 0 : 2), radix, *width);
+}
+bool IsHierSignal(const std::string& text);
+std::optional<size_t> SliceWidth(const std::string& name) {
+  const auto start = name.find_first_of("([");
+  if (start == std::string::npos || !IsHierSignal(name)) return {};
+  auto indices = name.substr(start + 1, name.size() - start - 2);
+  auto colon = indices.find(':');
+  if (colon == std::string::npos) return 1;
+  auto a = Number(indices.substr(0, colon)),
+       b = Number(indices.substr(colon + 1));
+  if (!a || !b) return {};
+  auto delta = *a > *b ? *a - *b : *b - *a;
+  if (delta == SIZE_MAX) return {};
+  return delta + 1;
 }
 
 bool IsTimeUnit(const std::string& text) {
@@ -1014,6 +1050,25 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     auto& words = command.words;
     const auto name = RecognizedCommand(words[0].value);
     const auto spec = Specs().find(name);
+    if (strict_ieee_ && (context.level == 0 || name == "iPDLLevel")) {
+      if (context.level == 0 && context.owner < 0 && name != "iPDLLevel" &&
+          name != "iProc" && name != "iProcsForModule" &&
+          name != "iUseProcNameSpace")
+        Error(words[0].range, "action outside a level-0 iProc: " + name);
+      if (name == "iPDLLevel" && words.size() != 4)
+        Error(words[0].range, "iPDLLevel requires -version STD_1687_2014");
+      auto end = command.range.end;
+      if (!end || (source_[end - 1] != ';' && source_[end - 1] != '\n'))
+        Error(words[0].range, "missing command terminator for " + name);
+      for (size_t i = 0; i < words.size(); ++i) {
+        if ((name == "iProc" && i >= 2) || (name == "iNote" && i > 0)) continue;
+        if (name == "iScan" && i > 1 &&
+            (words[i - 1].value == "-si" || words[i - 1].value == "-so"))
+          continue;
+        if (words[i].range.begin != words[i].content.begin)
+          Error(words[i].range, "unexpected quoting in " + name);
+      }
+    }
     if (context.level == 0) {
       for (const auto& word : words) {
         if (word.command_substitution) {
@@ -1078,6 +1133,11 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (name == "iProcsForModule") check_identifier(1, IsQualifiedScalar);
     if (name == "iProc") check_identifier(1, IsScalar);
     if (name == "iProc" && context.level == 0 && words.size() == 4) {
+      if (strict_ieee_ &&
+          Text(source_, words[3].content).find_first_not_of(" \t\r") ==
+              std::string::npos)
+        Error(words[3].range,
+              "level-0 iProc requires a command or empty terminator");
       for (size_t i : {2U, 3U}) {
         if (source_[words[i].range.begin] != '{') {
           Error(words[i].range,
@@ -1169,6 +1229,23 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         !option->second.count(literal(1))) {
       Error(words[1].range, "invalid option for " + name + ": " + literal(1));
     }
+    if (strict_ieee_) {
+      if (name == "iTake" &&
+          (words.size() != 2 ||
+           (words[1].literal && (literal(1).empty() || literal(1)[0] == '-'))))
+        Error(words[0].range, "iTake requires one resource");
+      if (name == "iWrite" && words.size() > 3)
+        Error(words[3].range, "unexpected iWrite option");
+      if (name == "iApply" && literal(1) == "-end_in_pause")
+        Error(words[1].range, "unexpected iApply option");
+      if (name == "iClockOverride" && literal(2) == "-period")
+        Error(words[2].range, "unexpected iClockOverride option");
+      if (name == "iRunLoop" &&
+          (literal(1) == "-tck" ||
+           (literal(1) == "-time" && words.size() == 3 && words[2].literal &&
+            literal(2).find('.') == std::string::npos)))
+        Error(words[1].range, "invalid iRunLoop cycle count or time");
+    }
     if (name == "iTake") {
       size_t start = 1;
       if (words.size() > 1 &&
@@ -1184,7 +1261,14 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     }
     const auto check_options = [&](size_t start,
                                    const std::map<std::string, int>& allowed) {
+      static const std::map<std::string, std::vector<std::string>> order = {
+          {"iScan", {"-si", "-so", "-stable"}},
+          {"iClockOverride", {"-source", "-freqMultiplier", "-freqDivider"}},
+          {"iOverrideScanInterface", {"-capture", "-update", "-broadcast"}},
+          {"iGetReadData", {"-chain", "-bin", "-dec", "-hex"}},
+          {"iGetMiscompares", {"-chain", "-bin", "-dec", "-hex"}}};
       std::set<std::string> seen;
+      size_t next = 0;
       for (size_t i = start; i < words.size(); ++i) {
         if (!words[i].literal && context.level != 0) return;
         const auto found = allowed.find(literal(i));
@@ -1193,10 +1277,21 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           Error(words[i].range, "invalid or incomplete option for " + name);
           return;
         }
+        if (strict_ieee_ && order.count(name)) {
+          const auto& options = order.at(name);
+          while (next < options.size() && options[next] != literal(i)) ++next;
+          if (next == options.size()) {
+            Error(words[i].range,
+                  "unsupported or out-of-order option for " + name);
+            return;
+          }
+          ++next;
+        }
         i += found->second;
       }
     };
-    const auto check_number = [&](size_t index, bool enumeration, bool scan) {
+    const auto check_number = [&](size_t index, bool enumeration, bool scan,
+                                  size_t length = 0) {
       if (index >= words.size() ||
           (!words[index].literal && context.level != 0)) {
         return;
@@ -1211,10 +1306,15 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       }
       if (!IsNumber(value) && !(enumeration && IsScalar(value))) {
         Error(words[index].range, "invalid PDL value for " + name);
+      } else if (scan && !DataFits(value, Number(literal(length)))) {
+        Error(words[index].range, "iScan data exceeds scan length");
       }
     };
     if (name == "iWrite" || name == "iRead" || name == "iState") {
       check_number(2, name != "iState", false);
+      if (words.size() >= 3 && IsNumber(literal(2)) &&
+          !DataFits(literal(2), SliceWidth(literal(1))))
+        Error(words[2].range, name + " value exceeds explicit range width");
     }
     if (name == "iRunLoop" && words.size() > 1 &&
         (words[1].literal || context.level == 0) && literal(1) != "-time") {
@@ -1325,7 +1425,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                               {"-skip_model_state_simulation", 0}});
         for (size_t j = i + 1; j + 1 < words.size(); ++j) {
           if (literal(j) == "-si" || literal(j) == "-so") {
-            check_number(++j, false, true);
+            check_number(++j, false, true, i);
           }
         }
       }
