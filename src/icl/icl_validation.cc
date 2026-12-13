@@ -1460,6 +1460,12 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
                               "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
     if (kind != (child ? "To" + control : control)) continue;
+    // Reset permits inversion. The other control productions in 6.3.12
+    // require a plain signal, including the control arm of a gating mux.
+    if (control != "ResetPort" && T(at - 1) == "~" &&
+        (type == control || type == "To" + control || type == "DataMux")) {
+      Fail(at, "inverted " + control + " control source");
+    }
     if (type == control || type == "To" + control) return {};
     if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
       if (items_[receiver].properties.size() != 2) {
