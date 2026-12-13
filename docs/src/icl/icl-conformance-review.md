@@ -80,8 +80,7 @@ maximum RSS in KiB. The baseline was `edfdda7`. Use
 For the largest ICL buffer, LSP open/format/symbol requests measured
 119/17/59 ms before and 120/19/70 ms after. Measurements varied under
 concurrent builds. The initial loaded run took 168 ms for the largest ICL
-format and 144 ms for the largest PDL format. These figures are observations,
-not performance guarantees.
+format and 144 ms for the largest PDL format. Treat these figures as observations.
 
 Using the same formatters with `--strict-ieee` on stdin, a chain of 3,000
 instance connections (213814 bytes) took 52 ms and 25632 KiB. A chain of

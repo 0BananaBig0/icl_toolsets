@@ -204,6 +204,14 @@ python3 tests/src/pdl/test_pdl_document.py --server build/pdl-lsp --benchmark
 python3 tests/src/pdl/benchmark_pdl.py
 ```
 
+Run `python3 tests/src/pdl/benchmark_pdl.py --clock-chain` for level-0 calls
+that each declare a distinct clock and invoke their predecessor. On Linux
+x86-64 under WSL2 with GNU C++17 and `-O2`, the 2,000-procedure input
+(88710 bytes) used 171768 KiB and 0.29 s in a single run before sharing
+clock summaries. With shared summaries the median of three runs was
+0.025 s with maximum RSS of 19076 KiB. At 5,000 procedures (226710 bytes)
+the median was 0.057 s with maximum RSS of 36004 KiB.
+
 ## Vendor PDL corpus
 
 The maintained [EDA PDL corpus](../../../tests/cases/pdl_eda/README.md) feeds byte-unique complete files to `make pdlcheck` and coverage runs. Hashes,

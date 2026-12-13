@@ -313,6 +313,7 @@ void IclDriver::CheckBlockItems(const std::string& kind,
     if (strict_ieee_ && ((kind == "ToTMSPort" && keyword == "Source") ||
                          ((kind == "ScanInterface" || kind == "Chain") &&
                           keyword == "DefaultLoadValue"))) {
+      seen.insert(keyword);
       continue;
     }
     if (keyword == "LaunchEdge" ||
