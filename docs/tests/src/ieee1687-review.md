@@ -3,7 +3,7 @@
 **The parsers do not establish full compliance.** See the [remaining
 rules and reasons](ieee1687-remaining.md) for every partial or unresolved
 rule and the separate recommendations. The [direct source and PDL review](#direct-sources-and-pdl-syntax)
-adds 158 fixtures for 35 provisions. A further 27 ICL fixtures help fill
+adds 170 fixtures for 35 provisions. A further 27 ICL fixtures help fill
 all 61 missing example links for Local and Partial entries.
 
 **All 15 reproduced differences are fixed in `--strict-ieee` mode.** D06 and
@@ -123,10 +123,10 @@ valid without that option. Dynamic Tcl values still require execution.
 
 ## Direct sources and PDL syntax
 
-Compared with `c8a0535`, strict mode rejects 67 additional invalid ICL
-fixtures and 14 additional invalid PDL fixtures. Nine valid ICL fixtures
+Compared with `c8a0535`, strict mode rejects 73 additional invalid ICL
+fixtures and 14 additional invalid PDL fixtures. Ten valid ICL fixtures
 now pass. The default profile keeps the same acceptance results for all
-158 new sources. In both profiles the formatter preserves the command
+197 new sources. In both profiles the formatter preserves the command
 after a continued comment, including one ending on an empty line.
 
 | Group | Clauses | Check |
@@ -141,6 +141,7 @@ after a continued comment, including one ending on an empty line.
 | H09 | 6.4.9(t) | Reject unrelated direct consumers of the logical data inputs in a module with addressable registers or children. |
 | H14 | 6.3.12(b,d–k) | Disallow inversion of plain control references. Preserve legal reset, clock and data inversion. |
 | H16 | 6.3–6.5 | Exercise namespace changes, lexical boundaries, control cardinality, register enums, interface chains and AccessLink placement. |
+| H17 | 6.4.6.24(b), .25(c), .26(d), 6.4.7(g) | When an external width is unresolved, check the fixed end of an unsized literal against the corresponding split input. Defer positions that depend on the external width. |
 
 For example, `H12-swapped` changes which mux arm carries reset between
 the default and the overridden binding. Each binding is legal. In
@@ -519,15 +520,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07 or H09–H16. The 2026-12-13 checks
+H01–H07 or H09–H17. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 705 ICL and 316 PDL sources × two modes = 2,042 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 717 ICL and 316 PDL sources × two modes = 2,066 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 185 for H01–H07 and H09–H16. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 197 for H01–H07 and H09–H17. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 276 of 509 rows, covering all 109 Local and 167 Partial provisions.

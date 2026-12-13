@@ -1057,12 +1057,19 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset, literal] : connections) {
-    if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (deferred) continue;
-      ref.range.right = *target - total - 1;
-      literal = sized_pattern;
-    }
     const bool exact = locate(at, offset);
+    if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
+      if (deferred) {
+        // A leading or trailing gap still occupies at least one known
+        // destination bit. For the last gap locate() points just past it.
+        if (!split || !exact) continue;
+        if (total >= *target) Fail(at, "no width for unsized element");
+        if (at == last_gap) --offset;
+      } else {
+        ref.range.right = *target - total - 1;
+        literal = sized_pattern;
+      }
+    }
     ref.Parts([&, at = at, offset = offset, &ref = ref, &literal = literal](
                   Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right

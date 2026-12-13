@@ -24,7 +24,7 @@ D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
-H01–H07 and H09–H16 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)
+H01–H07 and H09–H17 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)
 and complete the fixture links for every Local and Partial row.
 This dated assessment takes precedence over historical audit notes for the
 reviewed revision. Keep future regression expectations in the test fixtures.
@@ -237,14 +237,14 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | IR and non-IR chain separation | — |
 | 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Check the mux type and number of selections. See D09 | D09 D09-one D09-data |
 | 6.4.6.24(a) | 108 | AddressPort | Model | Logical address concatenation order | — |
-| 6.4.6.24(b) | 108 | AddressPort | Partial | Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases | H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split |
+| 6.4.6.24(b) | 108 | AddressPort | Partial | Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases | H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split H17-address-high H17-address-low H17-known-suffix H17-unresolved H17-middle H17-data-low H17-data-high H17-after-data H17-before-address |
 | 6.4.6.25(a) | 109 | WriteEnPort | Local | At most one WriteEnPort | I24 I-allports |
 | 6.4.6.25(b) | 109 | WriteEnPort | Binding | Writable addressed objects require write enable | — |
-| 6.4.6.25(c) | 109 | WriteEnPort | Partial | Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases | H01-write H01-logic H11-write |
+| 6.4.6.25(c) | 109 | WriteEnPort | Partial | Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases | H01-write H01-logic H11-write H17-write-high |
 | 6.4.6.26(a) | 109 | ReadEnPort | Local | At most one ReadEnPort | I25 I-allports |
 | 6.4.6.26(b) | 109 | ReadEnPort | Binding | Readable addressed objects require read enable | — |
 | 6.4.6.26(c) | 110 | ReadEnPort | Model | Implicit zero end state | — |
-| 6.4.6.26(d) | 110 | ReadEnPort | Partial | Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases | H01-read H01-read-register H01-mismatch H01-read-zero H11-read |
+| 6.4.6.26(d) | 110 | ReadEnPort | Partial | Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases | H01-read H01-read-register H01-mismatch H01-read-zero H11-read H17-read-low |
 
 ## Instances
 
@@ -258,7 +258,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(d) | 111 | Instance | Partial | Connection coverage for known scan and data inputs, with address inference | I111 I-slices I-split-required I-split-required-gap |
 | 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected G02-unknown G02-external G02-not-listed G02-partial G02-parts G02-override G02-override-ok G02-split G02-split-ok G02-chain G02-chain-ok G02-two |
 | 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | D04-control H16-internal |
-| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced G03-mixed G09-type G09-split G09-split-ok H01-split-literal H01-split-ok H01-split |
+| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced G03-mixed G09-type G09-split G09-split-ok H01-split-literal H01-split-ok H01-split H17-no-room |
 | 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | H16-clock H16-clock-width |
 | 6.4.7(i) | 112 | Instance | Partial | Check known child TCK types and widths, including split connections | G03-mixed G03-mixed-reverse |
 | 6.4.7(j) | 112 | Instance | Partial | Known child shift connection type and width | H16-shift |

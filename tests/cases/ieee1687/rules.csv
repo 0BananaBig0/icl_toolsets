@@ -187,21 +187,21 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.23(c),ToIRSelectPort statement,107,Rule,Binding,IR and non-IR chain separation,Requires binding or elaboration,
 6.4.6.23(d),ToIRSelectPort statement,107,Rule,Binding,Restrict IR select to two-input scan mux,Requires binding or elaboration,D09 D09-one D09-data
 6.4.6.24(a),AddressPort statement,108,Rule,Model,Logical address concatenation order,Requires value or network model,
-6.4.6.24(b),AddressPort statement,108,Rule,Binding,Direct parent address or register connection,Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases,H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split
+6.4.6.24(b),AddressPort statement,108,Rule,Binding,Direct parent address or register connection,Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases,H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split H17-address-high H17-address-low H17-known-suffix H17-unresolved H17-middle H17-data-low H17-data-high H17-after-data H17-before-address
 6.4.6.25(a),WriteEnPort statement,109,Rule,Gap,Multiple write enables I24,Strict document check,I24 I-allports
 6.4.6.25(b),WriteEnPort statement,109,Rule,Binding,Writable addressed objects require write enable,Requires binding or elaboration,
-6.4.6.25(c),WriteEnPort statement,109,Rule,Binding,Direct write enable driver,Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases,H01-write H01-logic H11-write
+6.4.6.25(c),WriteEnPort statement,109,Rule,Binding,Direct write enable driver,Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases,H01-write H01-logic H11-write H17-write-high
 6.4.6.26(a),ReadEnPort statement,109,Rule,Gap,Multiple read enables I25,Strict document check,I25 I-allports
 6.4.6.26(b),ReadEnPort statement,109,Rule,Binding,Readable addressed objects require read enable,Requires binding or elaboration,
 6.4.6.26(c),ReadEnPort statement,110,Rule,Model,Implicit zero end state,Requires value or network model,
-6.4.6.26(d),ReadEnPort statement,110,Rule,Binding,Direct read enable driver,Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases,H01-read H01-read-register H01-mismatch H01-read-zero H11-read
+6.4.6.26(d),ReadEnPort statement,110,Rule,Binding,Direct read enable driver,Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases,H01-read H01-read-register H01-mismatch H01-read-zero H11-read H17-read-low
 6.4.7(a),Instance statement,111,Rule,Binding,Resolve instantiated module across files and namespaces,Requires binding or elaboration,H16-namespace H16-module-default H16-module-error
 6.4.7(b),Instance statement,111,Rule,Gap,Missing address on nested instance I144,Strict document check,I144 I-address
 6.4.7(c),Instance statement,111,Rule,Supported,Address forbidden outside group I22,Existing parser check,I22
 6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Strict document check,I111 I-slices I-split-required I-split-required-gap
 6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules,G02-missing G02-connected G02-unknown G02-external G02-not-listed G02-partial G02-parts G02-override G02-override-ok G02-split G02-split-ok G02-chain G02-chain-ok G02-two
 6.4.7(f),Instance statement,111,Rule,Binding,Scan input source type and width,Requires binding or elaboration,D04-control H16-internal
-6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced G03-mixed G09-type G09-split G09-split-ok H01-split-literal H01-split-ok H01-split
+6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced G03-mixed G09-type G09-split G09-split-ok H01-split-literal H01-split-ok H01-split H17-no-room
 6.4.7(h),Instance statement,111,Rule,Binding,Clock source type and width,Requires binding or elaboration,H16-clock H16-clock-width
 6.4.7(i),Instance statement,112,Rule,Binding,TCK source type and width,"Check known child TCK types and widths, including split connections",G03-mixed G03-mixed-reverse
 6.4.7(j),Instance statement,112,Rule,Binding,Shift source type and width,Requires binding or elaboration,H16-shift
