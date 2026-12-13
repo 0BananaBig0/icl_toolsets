@@ -773,10 +773,10 @@ std::vector<Command> Document::Parse(size_t begin, size_t end, int depth) {
     if (parsed.commentStart && parsed.commentSize) {
       const size_t start = parsed.commentStart - ParserData();
       std::string comment = source_.substr(start, parsed.commentSize);
-      while (!comment.empty() &&
-             (comment.back() == '\n' || comment.back() == '\r')) {
-        comment.pop_back();
-      }
+      // Render supplies one terminator. A preceding continued line must
+      // keep its own newline or it will swallow the next command.
+      if (comment.back() == '\n') comment.pop_back();
+      if (!comment.empty() && comment.back() == '\r') comment.pop_back();
       commands.push_back(
           {{start, start + static_cast<size_t>(parsed.commentSize)},
            std::move(comment),
@@ -1148,7 +1148,10 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         // comments. Level 0 requires LF or CRLF even at the end of a body.
         if (!command.comment.empty()) {
           const auto end = command.range.end;
-          if (source_[end - 1] != '\n') {
+          const auto& text = command.comment;
+          size_t escape = text.size();
+          while (escape && text[escape - 1] == '\\') --escape;
+          if (source_[end - 1] != '\n' || (text.size() - escape) % 2) {
             Error(command.range, "missing newline after level-0 comment");
           }
           for (size_t i = command.range.begin; i < end; ++i) {

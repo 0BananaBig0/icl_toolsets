@@ -36,6 +36,9 @@ def check(case, strict, build, client, uri, version):
     else:
         again = run(cli, result.stdout)
         assert not again.returncode and result.stdout == again.stdout, (result.stdout, again)
+        if case.get('ast'):
+            ast = run(cli + ['--ast'], result.stdout)
+            assert ast.returncode == 0 and ast.stdout.split() == case['ast'], ast
     doc = dict(uri=uri, version=version)
     if version == 1:
         client.notify('textDocument/didOpen', dict(textDocument=dict(
