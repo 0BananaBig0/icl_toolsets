@@ -1278,6 +1278,7 @@ void Validator::Addressable(Id m, const Binding* local) {
     return total;
   };
   size_t addresses = bus_width("AddressPort");
+  size_t data = bus_width("DataInPort");
   const auto& env = local ? local->env : params_[m];
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
@@ -1286,6 +1287,10 @@ void Validator::Addressable(Id m, const Binding* local) {
       if (decl_[child].kind != "DataRegister") continue;
       Slice address = Property(child, "AddressValue");
       if (!address.Size()) continue;
+      if (data && BoundRange(child, local).Width() > data) {
+        Fail(items_[child].head.begin,
+             "register exceeds logical DataInPort width");
+      }
       Slice rhs{address.begin + 1, address.end};
       auto value = Constant(rhs, env);
       if (addresses &&

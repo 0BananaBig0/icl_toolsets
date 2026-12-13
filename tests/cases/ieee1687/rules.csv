@@ -261,7 +261,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(s),DataRegister statement,121,Rule,Runtime,Matched read selects group contributor,Requires execution,
 6.4.9(t),DataRegister statement,121,Rule,Binding,Exclusivity of logical input bus,Requires binding or elaboration,
 6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Direct group addresses and local AddressPort width,D07 D07-control
-6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Requires binding or elaboration,
+6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Direct addressable registers against combined DataInPort width,D08 D08-control
 6.4.9(w),DataRegister statement,121,Rule,Binding,Bind callback module and namespace,Requires binding or elaboration,
 6.4.9(x),DataRegister statement,121,Rule,Runtime,Read callback data substitution,Requires execution,
 6.4.9(y),DataRegister statement,121,Rule,Runtime,Write callback data substitution,Requires execution,
