@@ -37,7 +37,7 @@ struct Value {
   bool string = false;
   bool unknown = false;
   uint64_t bits = 0, mask = 0;
-  // Keep a token index for unsized literals that cannot fit in integer,
+  // Keep a token index for literals that cannot fit in integer,
   // including X digits. A parameter can acquire its target width later.
   size_t literal = SIZE_MAX;
 };
@@ -329,7 +329,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     Fail(s.begin, "number truncates significant bits");
   }
   result.integer = LiteralInteger(digits, base);
-  if (!result.width && !result.integer) result.literal = s.begin;
+  if (!result.integer) result.literal = s.begin;
   result.unknown = digits.find_first_of("xX") != std::string::npos;
   if (result.unknown) {
     size_t step = base == 'b' ? 1 : 4;
@@ -360,6 +360,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     Value part = Atom({i + invert, end}, env);
     if (invert) {
       if (!part.width) Fail(i, "cannot invert unsized value");
+      part.literal = SIZE_MAX;
       part.bits ^= part.mask;
       if (part.integer && part.width <= 64) {
         *part.integer = ~*part.integer & Mask(part.width);
@@ -414,6 +415,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
                          part.integer ? Mask(part.width) : part.mask);
     result.bits = append(result.integer.value_or(result.bits),
                          part.integer.value_or(part.bits));
+    result.literal = SIZE_MAX;
     result.unknown |= part.unknown;
     result.width += part.width;
     if (result.width <= 64 && result.integer && part.integer) {
@@ -1369,11 +1371,12 @@ void Validator::Addressable(Id m, const Binding* local) {
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
     std::set<size_t> seen;
+    std::set<std::vector<uint32_t>> wide;
     for (Id child : items_[group].children) {
       if (decl_[child].kind != "DataRegister") continue;
       Slice address = Property(child, "AddressValue");
       if (!address.Size()) continue;
-      if (data && BoundRange(child, local).Width() > data) {
+      if (BoundRange(child, local).Width() > data) {
         Fail(items_[child].head.begin,
              "register exceeds logical DataInPort width");
       }
@@ -1387,7 +1390,18 @@ void Validator::Addressable(Id m, const Binding* local) {
       if (addresses && !value.width && !value.integer) {
         Constant(rhs, env, addresses);
       }
-      if (value.integer && !seen.insert(*value.integer).second) {
+      bool duplicate = value.integer && !seen.insert(*value.integer).second;
+      if (!value.unknown && !value.integer && value.literal != SIZE_MAX) {
+        const auto& raw = T(value.literal);
+        auto quote = raw.find('\'');
+        auto base =
+            quote == std::string::npos
+                ? 'd'
+                : std::tolower(static_cast<unsigned char>(raw[quote + 1]));
+        auto digits = quote == std::string::npos ? raw : Digits(raw, quote + 2);
+        duplicate = !wide.insert(LiteralWords(digits, base)).second;
+      }
+      if (duplicate) {
         Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
       }
     }
