@@ -39,10 +39,16 @@ struct BitView {
   Id node = kZero;
   size_t pos = 0;
   bool invert = false, reverse = false;
+  size_t period = 1;
 
   BitView Skip(size_t count) const {
     auto v = *this;
-    if (node > kX) v.pos = reverse ? pos - count : pos + count;
+    // A view may repeat a much shorter underlying bit pattern.
+    if (period > 1) {
+      auto offset = count % period;
+      if (reverse && offset) offset = period - offset;
+      v.pos = offset >= period - pos ? offset - (period - pos) : pos + offset;
+    }
     return v;
   }
   bool operator<(const BitView& other) const {
@@ -65,9 +71,19 @@ class BitPatterns {
     BitView bits;
   };
   BitView Join(std::vector<Part> parts) {
-    if (parts.size() == 1) return parts.front().bits;
+    // Repeated references to whole cycles keep the same underlying view,
+    // even when the two operands group repetitions differently.
+    const auto first = parts.front().bits;
+    if (std::all_of(parts.begin(), parts.end(), [&](const Part& part) {
+          return part.bits.node == first.node &&
+                 part.bits.invert == first.invert &&
+                 part.end % first.period == 0;
+        })) {
+      return first;
+    }
+    const size_t width = parts.back().end;
     nodes_.push_back(std::move(parts));
-    return {nodes_.size() - 1};
+    return {nodes_.size() - 1, 0, false, false, width};
   }
 
   BitView Literal(size_t width, Width integer, const std::string& digits,
@@ -124,6 +140,10 @@ class BitPatterns {
     while (!pending.empty()) {
       auto [left, right, count] = pending.back();
       pending.pop_back();
+      if (left.period == right.period || left.period == 1 ||
+          right.period == 1) {
+        count = std::min(count, std::max(left.period, right.period));
+      }
       if (left.node == BitView::kX || right.node == BitView::kX) {
         result = Comparison::kUnknown;
       } else if (!left.node && !right.node) {
