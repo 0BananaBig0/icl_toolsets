@@ -10,14 +10,16 @@ For example, the following reports the overflowing literal on its own line:
 
 ```icl
 Module Example {
+  DataInPort d;
   Parameter VALUE = $WIDTH'H1_FF;
   Parameter WIDTH = $BITS;
   LocalParameter BITS = 8;
 }
 ```
 
-Changing BITS to9 clears the diagnostic. IEEE1687-2014 §6.3.8(j,o), printed63–64
-(PDF77–78), explicitly permits parameter sizes and requires an error if a set
+Changing `BITS` to 9 clears the diagnostic in both modes.
+IEEE 1687-2014 §6.3.8(j,o), printed 63–64 (PDF 77–78),
+explicitly permits parameter sizes and requires an error if a set
 bit would be truncated. Its SIZE=2 / `$SIZE'h3` and `$SIZE'hF` examples are now
 complete fixtures in `tests/cases/standard/lexical/parameter_size_*.icl`.
 
@@ -31,14 +33,16 @@ Parameter-width literals are retained until the module closes, then checked by
 the existing arbitrary-width digit validator. Per-module pending checks are
 cleared before the next module. Attribute names never enter the parameter map.
 
-This is conservative default-value validation, not instance elaboration. An
-Instance override expression refers to the enclosing module's scope; its
-left-hand parameter name does not shadow that scope. Overridden child-module
-instantiations are not evaluated. Arithmetic expressions, inversion,
-concatenations, unknown values, values beyond `size_t` and unresolved external
-references stay deferred. In particular, the formatting grammar does not define
-an arithmetic evaluator; evaluating its reductions would risk wrong precedence.
-Enum width equality and consuming-object widths still need fuller elaboration.
+This driver check uses default values. An instance override expression refers
+to the enclosing module's scope. Its left-hand parameter name does not shadow
+that scope. The driver defers instance binding, arithmetic, inversion,
+concatenations, unknown magnitudes and values beyond `size_t`.
+
+With `--strict-ieee`, the [document validator](../../../src/icl/icl_validation.cc)
+also evaluates local expressions using checked signed 64-bit arithmetic,
+compares known enum widths and rechecks child ports with instance overrides.
+It can still miss a width change in an attribute or register property.
+See [D02 and D04](../../tests/src/ieee1687-review.md#icl-findings) for examples.
 
 ## Verification
 

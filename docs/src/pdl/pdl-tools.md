@@ -87,6 +87,11 @@ per prefix, or install the other variant into a separate prefix.
 
 ## Validation and static-analysis limits
 
+The [parser requirements](../../requirements.md#ieee-1687-2014-parser-requirements)
+define the two validation modes. See the [PDL findings](../../tests/src/ieee1687-review.md#pdl-findings)
+for strict-mode cases that still pass despite the grammar restrictions,
+including indexed readback targets used with `-chain`.
+
 Normative references: IEEE 1687-2014 clauses 7.5.3 (Tcl compatibility and vector
 indices), 7.6 (level-0), 7.7–7.8 (PDL tokens/numbers), 7.9 (commands), and clause 8
 (level-1). These rules differ from ICL clause 6. Sized ICL literals such as

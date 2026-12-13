@@ -1,0 +1,638 @@
+# IEEE 1687-2014 rule-by-rule parser assessment
+
+Reviewed 2026-12-13 at `85bf0f7`. See the [verdict, status definitions and tests](ieee1687-review.md)
+and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
+Read each result as the scope established for **strict mode** at this revision.
+Local and Partial describe evidence for the stated behavior. Neither establishes
+general compliance. Gap identifies a reproduced difference. The remaining
+labels identify the evidence still needed, guidance, or an open interpretation.
+
+[ICL](#icl-tokens-and-values) · [Ports](#ports) · [Instances](#instances) ·
+[Registers](#registers) · [PDL](#pdl-general-rules-and-values) · [Level 1](#pdl-level-1)
+
+Each row corresponds to one letter in the printed Rules, Permissions or
+Recommendations blocks. A plain clause number denotes a rule. Permissions and
+recommendations are marked explicitly. Add 14 to the printed page for the PDF
+page. Subparts stay under their parent letter.
+
+**Cases** lists the IDs linked by the [original matrix](../../../tests/cases/ieee1687/rules.csv).
+Look up their complete inputs and mode expectations in
+[validation.json](../../../tests/cases/ieee1687/validation.json). A dash means
+no linked case in that matrix. Cases may exercise only part of a provision.
+D01–D15 are [additional review inputs](ieee1687-review.md#reproducing-the-differences).
+This dated assessment takes precedence over historical audit notes for the
+reviewed revision. Keep future regression expectations in the test fixtures.
+
+## ICL tokens and values
+
+[Scanner](../../../src/icl/icl_lexer.l), [grammar](../../../src/icl/icl_parser.yy), [numeric checks](../../../src/icl/icl_integer.cc) and [constant and signal resolution](../../../src/icl/icl_validation.cc).
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.3.2(a) | 59 | ICL lexical tokens | Local | Nonempty lexer matches | — |
+| 6.3.2(b) | 59 | ICL lexical tokens | Local | Statement terminators and block endings in the grammar | — |
+| 6.3.3(a) | 60 | ICL keywords | Local | Case-sensitive keywords, including Instance Of | I142 I-of I-utf I48 |
+| 6.3.3(b) permission | 60 | ICL keywords | Local | Keywords allowed in name positions, also covered by keywordcheck | I48 |
+| 6.3.3(c) recommendation | 60 | ICL keywords | Advisory | Avoid confusing keyword reuse | — |
+| 6.3.4(a) | 61 | ICL grammar syntax convention | Partial | Detailed grammar drives parsing. See the production differences in the review | — |
+| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Parameter width must resolve to a positive integer. See D02 for overrides | I15 I-width |
+| 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
+| 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
+| 6.3.7(a) | 62 | ICL comments | Gap | [D01](ieee1687-review.md#icl-findings) accepts EOF in place of a line ending | — |
+| 6.3.7(b) | 62 | ICL comments | Local | Delimited multiline comments | — |
+| 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
+| 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | — |
+| 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 |
+| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 |
+| 6.3.8(c) | 64 | ICL numbers | Local | No whitespace between apostrophe and radix | I100 |
+| 6.3.8(d) | 64 | ICL numbers | Local | Radix-specific digit sets | I54 |
+| 6.3.8(e) | 64 | ICL numbers | Local | Uppercase and lowercase hex digits and X | I50 |
+| 6.3.8(f) | 64 | ICL numbers | Local | Uppercase and lowercase binary X | I52 |
+| 6.3.8(g) | 64 | ICL numbers | Partial | Track one unknown bit in binary masks, bounded by 64 bits | — |
+| 6.3.8(h) | 64 | ICL numbers | Partial | Track four unknown bits per hex X in bounded masks | — |
+| 6.3.8(i) | 64 | ICL numbers | Partial | Zero or X extension for bounded constant comparisons | — |
+| 6.3.8(j) | 64 | ICL numbers | Gap | [D02](ieee1687-review.md#icl-findings) misses significant truncation after an instance override | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x |
+| 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
+| 6.3.8(l) | 64 | ICL numbers | Partial | Infer an unsized term against a known consumer | — |
+| 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
+| 6.3.8(n) permission | 64 | ICL numbers | Local | Plain decimal numbers | I03 |
+| 6.3.8(o) permission | 64 | ICL numbers | Local | Parameter references as sizes | I17 |
+| 6.3.8(p) permission | 64 | ICL numbers | Local | Gap after base before digits | I52 |
+| 6.3.8(q) permission | 64 | ICL numbers | Local | Different explicit sizes subject to significant-bit checks | I50 I51 |
+| 6.3.8(r) permission | 64 | ICL numbers | Local | Digit separators after the first digit of a digit sequence | — |
+| 6.3.9(a) | 65 | ICL strings | Local | Escaped quote and backslash. Strict follows the production on p. 140 | I55 I150 I-escape |
+| 6.3.10.1(a) | 65 | Types of ICL identifiers | Local | Case-sensitive symbol keys | — |
+| 6.3.10.1(b) | 65 | Types of ICL identifiers | Local | No language-specific identifier length cap in the scanner | — |
+| 6.3.10.2(a) | 65 | ICL scalar identifier | Local | Scalar width of one | — |
+| 6.3.10.2(b) | 65 | ICL scalar identifier | Local | Letter first, then letters, digits or underscores | I101 |
+| 6.3.10.3(a) | 66 | ICL parameter identifiers | Local | Dollar sign immediately before scalar identifier | I17 |
+| 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | — |
+| 6.3.10.4.1(b) | 66 | ICL single-indexed vector identifier | Local | Bracketed index production | I06 |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val |
+| 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | — |
+| 6.3.10.4.2(b) | 67 | ICL range-indexed vector identifier | Local | Two endpoints separated by a colon | I30 |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow |
+| 6.3.10.4.2(d) | 67 | ICL range-indexed vector identifier | Local | Contiguous interval without per-bit expansion | — |
+| 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Preserve endpoint order. Full bit routing needs a model | — |
+| 6.3.10.5(a) | 67 | ICL hierarchical port identifiers | Local | Reject internal whitespace in hierarchical references | I114 I45 I-signal I-gap I-index I-index-space |
+| 6.3.10.5(b) | 67 | ICL hierarchical port identifiers | Local | Dotted references include an instance | — |
+| 6.3.10.5(c) | 67 | ICL hierarchical port identifiers | Local | Dot after each instance component | I45 |
+| 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Check known instance paths. Stop at unresolved modules | I46 I-signal I-unknown |
+| 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Check terminal ports when the target module is available | I113 I-signal |
+| 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | — |
+| 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 |
+| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and remaining width for known targets | I12 I147 I-sized I-enum-legacy I-block-2 |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | — |
+| 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Direct reset source classes. Alias and topology limits apply | — |
+| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Gap | [D03](ieee1687-review.md#icl-findings) accepts a reset source through a mux driving ordinary data | I-type |
+| 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources and differential restrictions | — |
+| 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Direct TCK source classification | — |
+| 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Direct capture-enable source classification | — |
+| 6.3.12(h) | 72 | Generic ICL identifiers | Partial | Direct shift-enable source classification | — |
+| 6.3.12(i) | 72 | Generic ICL identifiers | Partial | Direct update-enable source classification | — |
+| 6.3.12(j) | 72 | Generic ICL identifiers | Partial | Direct TMS source classification | — |
+| 6.3.12(k) | 72 | Generic ICL identifiers | Partial | Direct TRST source classification | — |
+| 6.3.12(l) | 72 | Generic ICL identifiers | Partial | Infer positive remaining width in resolved concatenations | I12 I14 I-sized I-resize |
+| 6.3.12(m) | 72 | Generic ICL identifiers | Local | Reject inversion of an unsized term | I13 I47 I91 I148 I149 I-block-0 I-block-1 I-block-3 |
+
+## Namespaces and modules
+
+[ParsedDocument::Build](../../../src/icl/icl_semantics.cc) and the validator’s Module, Split and Hierarchy methods.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.3(a) | 74 | NameSpace | Local | Empty definition namespace selects the root | — |
+| 6.4.3(b) | 74 | NameSpace | Local | Track active definition namespace in document order | — |
+| 6.4.4(a) | 74 | UseNameSpace | Local | File use directive replaces the previous one | — |
+| 6.4.4(b) | 74 | UseNameSpace | Local | File default applies within the current document | — |
+| 6.4.4(c) | 74 | UseNameSpace | Local | Module use directive overrides the file default | — |
+| 6.4.4(d) | 74 | UseNameSpace | Local | Restore file default at module entry | — |
+| 6.4.4(e) | 74 | UseNameSpace | Local | Empty use directive selects the root | — |
+| 6.4.4(f) recommendation | 74 | UseNameSpace | Advisory | Namespace guidance for IP providers | — |
+| 6.4.5(a) | 78 | Module | Partial | Last local definition per namespace. External load order unresolved | I-replace |
+| 6.4.5(b) | 78 | Module | Partial | Require a port or top-level AccessLink in known hierarchy | I03 I-generic I-portless-child I-link-child |
+| 6.4.5(c) | 79 | Module | Local | Unique signal names subject to vector sharing | I04 I-split |
+| 6.4.5(d) | 79 | Module | Local | Instance and interface names share one uniqueness check | I141 I-parent |
+| 6.4.5(e) | 79 | Module | Local | Classify input port functions | — |
+| 6.4.5(f) | 79 | Module | Local | Classify output port functions | — |
+| 6.4.5(g) | 80 | Module | Local | Contiguous input slices, consistent range direction | I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed |
+| 6.4.5(h) | 80 | Module | Local | Contiguous output slices, consistent range direction | I121 I-split I-split-gap |
+| 6.4.5(i) | 80 | Module | Binding | Need scan-path reachability and knowledge of PDL targets | — |
+| 6.4.5(j) | 80 | Module | Binding | Handoff scan input requires shift enable | — |
+| 6.4.5(k) | 80 | Module | Hardware | Handoff port inventory and simulation correspondence | — |
+| 6.4.5(l) | 80 | Module | Binding | Target classification as handoff | — |
+
+## Ports
+
+[Property checks](../../../src/icl/icl_driver.cc) and [Module, Ports, Signals and Source](../../../src/icl/icl_validation.cc).
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.6.1(a) | 82 | ScanInPort | Local | Scan output requires scan input | I08 I29 |
+| 6.4.6.2(a) | 83 | ScanOutPort | Local | Scan input requires scan output | I07 I29 |
+| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Direct scan register output must use the rightmost bit | I30 I-up I-down |
+| 6.4.6.2(c) | 83 | ScanOutPort | Local | At most one Source and one Enable | — |
+| 6.4.6.2(d) | 83 | ScanOutPort | Partial | Compare resolved scan output and source widths | I80 I-up |
+| 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Hold when shifting is paused | — |
+| 6.4.6.3(b) | 84 | ShiftEnPort | Hardware | Arbitrary pause duration | — |
+| 6.4.6.3(c) permission | 84 | ShiftEnPort | Local | Internal omission allowed | — |
+| 6.4.6.4(a) | 84 | CaptureEnPort | Binding | Suppression requires mux with zero and capture input | — |
+| 6.4.6.4(b) | 84 | CaptureEnPort | Runtime | Sensitize capture path for observation | — |
+| 6.4.6.4(c) permission | 84 | CaptureEnPort | Local | Internal omission allowed | — |
+| 6.4.6.5(a) | 86 | UpdateEnPort | Binding | Suppression requires mux with zero and update input | — |
+| 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Sensitize update path | — |
+| 6.4.6.5(c) permission | 86 | UpdateEnPort | Local | Internal omission allowed | — |
+| 6.4.6.6(a) | 87 | DataInPort | Local | Single enumeration reference | I120 |
+| 6.4.6.6(b) | 87 | DataInPort | Partial | Known input and enum widths at declaration | I70 I-enums |
+| 6.4.6.6(c) | 87 | DataInPort | Model | Build logical input bus in declaration order | — |
+| 6.4.6.6(d) | 87 | DataInPort | Runtime | Fill unspecified bits using history and defaults | — |
+| 6.4.6.7(a) | 88 | DataOutPort | Local | Source, Enable and RefEnum cardinality | I33 I56 |
+| 6.4.6.7(b) | 88 | DataOutPort | Partial | Source width including known bound ports | I10 I107 I137 I-bound-source |
+| 6.4.6.7(c) | 88 | DataOutPort | Partial | Check resolved one-bit Enable | I11 I-enums |
+| 6.4.6.7(d) | 88 | DataOutPort | Partial | Known output and enum widths at declaration | I71 I-enums |
+| 6.4.6.7(e) | 89 | DataOutPort | Runtime | Enable output when read | — |
+| 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output bus in declaration order | — |
+| 6.4.6.8(a) | 90 | ToShiftEnPort | Local | Source cardinality | — |
+| 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | Known shift output source width | I62 I-controls I-inverted-control |
+| 6.4.6.8(c) | 90 | ToShiftEnPort | Model | Tied low excludes interface | — |
+| 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | Direct constant high rejected. Indirect logic unresolved | I61 I-controls I-inverted-high |
+| 6.4.6.9(a) | 91 | ToCaptureEnPort | Local | Source cardinality | — |
+| 6.4.6.9(b) | 91 | ToCaptureEnPort | Partial | Known capture output source width | I63 I-controls |
+| 6.4.6.9(c) | 91 | ToCaptureEnPort | Binding | Capture suppression mux topology | — |
+| 6.4.6.9(d) | 91 | ToCaptureEnPort | Runtime | Sensitize capture path | — |
+| 6.4.6.10(a) | 92 | ToUpdateEnPort | Local | Source cardinality | — |
+| 6.4.6.10(b) | 92 | ToUpdateEnPort | Partial | Known update output source width | I64 I-controls |
+| 6.4.6.10(c) | 92 | ToUpdateEnPort | Binding | Update suppression mux topology | — |
+| 6.4.6.10(d) | 92 | ToUpdateEnPort | Runtime | Sensitize update path | — |
+| 6.4.6.11(a) | 93 | SelectPort | Binding | Associate SelectPort through Port list | — |
+| 6.4.6.11(b) | 93 | SelectPort | Runtime | Active interface select requirements | — |
+| 6.4.6.11(c) | 94 | SelectPort | Runtime | Inactive interface deselection requirements | — |
+| 6.4.6.11(d) | 94 | SelectPort | Local | ToSelectPort source cardinality as printed here | I106 |
+| 6.4.6.12(a) | 95 | ToSelectPort | Binding | Associate ToSelectPort through Port list | — |
+| 6.4.6.12(b) | 95 | ToSelectPort | Partial | Known select output source width | I65 I-controls |
+| 6.4.6.12(c) | 95 | ToSelectPort | Binding | Broadcast fanout requires explicit source | — |
+| 6.4.6.13(a) | 96 | ResetPort | Model | Inherit reset polarity from driver | — |
+| 6.4.6.13(b) | 96 | ResetPort | Model | Default active high | — |
+| 6.4.6.13(c) | 96 | ResetPort | Hardware | Response to driving ToTRST | — |
+| 6.4.6.13(d) | 96 | ResetPort | Binding | Local reset mux topology and input types | — |
+| 6.4.6.13(e) | 96 | ResetPort | Runtime | Normal-operation reset mux selection | — |
+| 6.4.6.13(f) | 96 | ResetPort | Runtime | Reset selection during TRST | — |
+| 6.4.6.14(a) | 97 | ToResetPort | Local | Source and ActivePolarity cardinality | — |
+| 6.4.6.14(b) | 97 | ToResetPort | Partial | Known reset output source width | I66 I-controls |
+| 6.4.6.14(c) | 97 | ToResetPort | Model | Implicit reset source association | — |
+| 6.4.6.14(d) | 97 | ToResetPort | Local | Explicit source with multiple reset inputs | I115 I-explicit |
+| 6.4.6.14(e) | 97 | ToResetPort | Hardware | Propagate active reset | — |
+| 6.4.6.14(f) | 97 | ToResetPort | Model | Default active high | — |
+| 6.4.6.14(g) | 97 | ToResetPort | Binding | Local reset data mux topology | — |
+| 6.4.6.14(h) | 98 | ToResetPort | Runtime | Normal reset path selection | — |
+| 6.4.6.14(i) | 98 | ToResetPort | Runtime | Reset selection during TRST | — |
+| 6.4.6.15(a) | 99 | TMSPort | Local | Exactly one TMS input with ToIRSelectPort | I26 I-allports |
+| 6.4.6.15(b) | 99 | TMSPort | Hardware | Declare actual TMS even for internal modules | — |
+| 6.4.6.15(c) | 99 | TMSPort | Binding | TMS data mux topology | — |
+| 6.4.6.15(d) | 99 | TMSPort | Runtime | TMS path during normal TAP operation | — |
+| 6.4.6.16(a) | 100 | ToTMSPort | Local | ToTMSPort requires TMSPort | I28 I94 |
+| 6.4.6.16(b) | 100 | ToTMSPort | Local | Explicit source with multiple TMS inputs | I93 I-explicit |
+| 6.4.6.16(c) | 100 | ToTMSPort | Model | Implicit single TMS association | — |
+| 6.4.6.16(d) | 100 | ToTMSPort | Binding | Outgoing TMS data mux topology | — |
+| 6.4.6.16(e) | 100 | ToTMSPort | Runtime | Sensitize TMS path | — |
+| 6.4.6.16(f) | 100 | ToTMSPort | Hardware | Declare actual ToTMS port | — |
+| 6.4.6.17(a) | 101 | TCKPort | Model | Equivalent input TCKs | — |
+| 6.4.6.18(a) | 102 | ToTCKPort | Local | ToTCKPort requires TCKPort | I27 I-allports |
+| 6.4.6.18(b) | 102 | ToTCKPort | Model | Output TCK equivalence | — |
+| 6.4.6.19(a) | 102 | ClockPort | Hardware | Declare actual clock port | — |
+| 6.4.6.19(b) | 103 | ClockPort | Partial | Differential mate lookup. Actual polarity and pairing need design context | — |
+| 6.4.6.20(a) | 104 | ToClockPort | Local | Clock property cardinality | I135 |
+| 6.4.6.20(b) | 104 | ToClockPort | Partial | Known clock source width | I67 I-diff |
+| 6.4.6.20(c) | 104 | ToClockPort | Partial | Known differential mate width | I68 I-diff |
+| 6.4.6.20(d) | 104 | ToClockPort | Local | Period excludes source, differential and ratio properties | I57 |
+| 6.4.6.20(e) | 104 | ToClockPort | Local | Differential link excludes period, source and ratios | — |
+| 6.4.6.20(f) | 104 | ToClockPort | Model | Implicit nanoseconds | — |
+| 6.4.6.20(g) | 104 | ToClockPort | Local | Ratios require a source | I58 |
+| 6.4.6.20(h) | 104 | ToClockPort | Model | Multiply source frequency | — |
+| 6.4.6.20(i) | 104 | ToClockPort | Model | Divide source frequency | — |
+| 6.4.6.20(j) | 104 | ToClockPort | Model | Period denotes internal oscillator | — |
+| 6.4.6.21(a) | 105 | TRSTPort | Model | Active low TRST | — |
+| 6.4.6.21(b) | 105 | TRSTPort | Binding | Local TRST data mux topology | — |
+| 6.4.6.21(c) | 105 | TRSTPort | Runtime | Normal TRST path | — |
+| 6.4.6.21(d) | 105 | TRSTPort | Runtime | TRST assertion path | — |
+| 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Power-up circuit when no TRST input | — |
+| 6.4.6.22(b) | 106 | ToTRSTPort | Local | Source cardinality | — |
+| 6.4.6.22(c) | 106 | ToTRSTPort | Partial | Known TRST output source width | I69 I-controls |
+| 6.4.6.22(d) | 106 | ToTRSTPort | Model | Implicit TRST or global reset | — |
+| 6.4.6.22(e) | 106 | ToTRSTPort | Local | Explicit source with multiple TRST inputs | I116 I-explicit |
+| 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Propagate TRST assertion | — |
+| 6.4.6.22(g) | 106 | ToTRSTPort | Model | Active low TRST output | — |
+| 6.4.6.22(h) | 106 | ToTRSTPort | Binding | Outgoing TRST mux topology | — |
+| 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | Normal TRST path | — |
+| 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | TRST assertion path | — |
+| 6.4.6.23(a) | 107 | ToIRSelectPort | Local | Exactly one TMS input | I26 I-allports |
+| 6.4.6.23(b) | 107 | ToIRSelectPort | Local | At most one TRST input | I117 I-allports |
+| 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | IR and non-IR chain separation | — |
+| 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Legal two-input selector rejected too. See D09 | — |
+| 6.4.6.24(a) | 108 | AddressPort | Model | Logical address concatenation order | — |
+| 6.4.6.24(b) | 108 | AddressPort | Binding | Direct parent address or register connection | — |
+| 6.4.6.25(a) | 109 | WriteEnPort | Local | At most one WriteEnPort | I24 I-allports |
+| 6.4.6.25(b) | 109 | WriteEnPort | Binding | Writable addressed objects require write enable | — |
+| 6.4.6.25(c) | 109 | WriteEnPort | Binding | Direct write enable driver | — |
+| 6.4.6.26(a) | 109 | ReadEnPort | Local | At most one ReadEnPort | I25 I-allports |
+| 6.4.6.26(b) | 109 | ReadEnPort | Binding | Readable addressed objects require read enable | — |
+| 6.4.6.26(c) | 110 | ReadEnPort | Model | Implicit zero end state | — |
+| 6.4.6.26(d) | 110 | ReadEnPort | Binding | Direct read enable driver | — |
+
+## Instances
+
+[Hierarchy, Bind and Connect](../../../src/icl/icl_validation.cc) use definitions in this document.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.7(a) | 111 | Instance | Partial | Resolve known module names and namespaces within this file | — |
+| 6.4.7(b) | 111 | Instance | Local | Instance inside OneHotDataGroup requires AddressValue | I144 I-address |
+| 6.4.7(c) | 111 | Instance | Local | Reject AddressValue outside the group | I22 |
+| 6.4.7(d) | 111 | Instance | Partial | Connection coverage for known scan and data inputs, with address inference | I111 I-slices I-split-required I-split-required-gap |
+| 6.4.7(e) | 111 | Instance | Binding | Broadcast selection connection completeness | — |
+| 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | — |
+| 6.4.7(g) | 111 | Instance | Partial | Known data, address, enable and select connection types and widths | I-child |
+| 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | — |
+| 6.4.7(i) | 112 | Instance | Partial | Known child TCK connection type and width | — |
+| 6.4.7(j) | 112 | Instance | Partial | Known child shift connection type and width | — |
+| 6.4.7(k) | 112 | Instance | Partial | Known child capture connection type and width | — |
+| 6.4.7(l) | 112 | Instance | Partial | Known child update connection type and width | — |
+| 6.4.7(m) | 112 | Instance | Partial | Known child reset connection type and width | — |
+| 6.4.7(n) | 112 | Instance | Partial | Known child TMS connection type and width | — |
+| 6.4.7(o) | 112 | Instance | Partial | Known child TRST connection type and width | — |
+| 6.4.7(p) | 112 | Instance | Local | Disallow overlapping InputPort connections | I23 I-slices |
+| 6.4.7(q) | 112 | Instance | Partial | Override names and types for known children. See D02 and D04 for consumers | I112 I-parent I-nested-env I-nested-width |
+| 6.4.7(r) | 112 | Instance | Runtime | Controls follow active and broadcast chains | — |
+| 6.4.7(s) | 112 | Instance | Model | Implicit parent address bus | — |
+| 6.4.7(t) | 112 | Instance | Model | Implicit parent write enable | — |
+| 6.4.7(u) | 112 | Instance | Model | Implicit parent read enable | — |
+| 6.4.7(v) | 112 | Instance | Model | Implicit parent input bus | — |
+| 6.4.7(w) | 112 | Instance | Partial | Cycles in the local module graph | I20 I-parent I-cycle |
+| 6.4.7(x) | 112 | Instance | Runtime | Broadcast extends across all chains | — |
+
+## Registers
+
+[Register grammar](../../../src/icl/icl_parser.yy), [property checks](../../../src/icl/icl_driver.cc) and [Ports, Primitives and Choice](../../../src/icl/icl_validation.cc).
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.8(a) | 114 | ScanRegister | Hardware | Shift along declaration from left to right | — |
+| 6.4.8(b) | 114 | ScanRegister | Local | Require ScanInSource | I09 I143 I-register |
+| 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register |
+| 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
+| 6.4.8(e) | 114 | ScanRegister | Gap | [D04](ieee1687-review.md#icl-findings) misses a reset width mismatch in a bound instance | I31 I-register |
+| 6.4.8(f) | 114 | ScanRegister | Partial | Known enum width checked against the register declaration | — |
+| 6.4.8(g) | 114 | ScanRegister | Partial | Resolve enum names in local register properties | I124 I-reset-member |
+| 6.4.8(h) | 114 | ScanRegister | Hardware | Describe reset-responsive storage | — |
+| 6.4.8(i) | 114 | ScanRegister | Partial | Reject multiple declared reset inputs when reset data is present | I123 I-register |
+| 6.4.8(j) | 114 | ScanRegister | Binding | Identify capture source for predictable reads | — |
+| 6.4.8(k) | 114 | ScanRegister | Hardware | Pause hold on active and shadow paths | — |
+| 6.4.8(l) | 115 | ScanRegister | Hardware | Shift latency and data preservation | — |
+| 6.4.8(m) | 115 | ScanRegister | Runtime | First activation fill order | — |
+| 6.4.8(n) | 115 | ScanRegister | Runtime | Post-reset fill order | — |
+| 6.4.8(o) | 115 | ScanRegister | Runtime | Previously loaded bit preservation | — |
+| 6.4.8(p) | 115 | ScanRegister | Gap | [D05](ieee1687-review.md#icl-findings) lacks a reset for a direct selector. Transitive fanout also deferred | — |
+| 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
+| 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
+| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits within 64-bit masks | I32 I-mask |
+| 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | — |
+| 6.4.8(u) permission | 115 | ScanRegister | Gap | [D06](ieee1687-review.md#icl-findings) rejects the permitted implicit rightmost tap | — |
+| 6.4.9(a) | 120 | DataRegister | Local | Non-attribute property cardinality | I119 |
+| 6.4.9(b) | 120 | DataRegister | Partial | Known register, data, load, reset and enum widths at declaration | I125 I-wr |
+| 6.4.9(c) | 120 | DataRegister | Partial | Check resolved one-bit write enable | I76 I-wr |
+| 6.4.9(d) | 120 | DataRegister | Local | Reject conflicting access categories | I77 |
+| 6.4.9(e) | 120 | DataRegister | Local | Check placement and require AddressValue in the group | I79 I78 |
+| 6.4.9(f) | 120 | DataRegister | Runtime | First selection fill order | — |
+| 6.4.9(g) | 120 | DataRegister | Runtime | First post-reset fill order | — |
+| 6.4.9(h) | 120 | DataRegister | Runtime | Later selection fill order | — |
+| 6.4.9(i) | 120 | DataRegister | Hardware | Reset response | — |
+| 6.4.9(j) | 120 | DataRegister | Partial | Compare known reset and default bits within 64-bit masks | I105 I-wr I-mask-conflict I-xconcat I-mask-bit |
+| 6.4.9(k) | 120 | DataRegister | Binding | Check eligible source groups for selectable register | — |
+| 6.4.9(l) | 120 | DataRegister | Binding | Address and enable source grouping | — |
+| 6.4.9(m) | 120 | DataRegister | Binding | Direct address driver | — |
+| 6.4.9(n) | 120 | DataRegister | Binding | Direct write data driver | — |
+| 6.4.9(o) | 120 | DataRegister | Binding | Independent selection | — |
+| 6.4.9(p) | 121 | DataRegister | Partial | Lookup of named enum defaults and resets | — |
+| 6.4.9(q) | 121 | DataRegister | Partial | Multiple declared reset inputs with reset data | — |
+| 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
+| 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
+| 6.4.9(t) | 121 | DataRegister | Binding | Exclusivity of logical input bus | — |
+| 6.4.9(u) | 121 | DataRegister | Gap | [D07](ieee1687-review.md#icl-findings) accepts duplicate local addresses. Hierarchical address sums also deferred | — |
+| 6.4.9(v) | 121 | DataRegister | Gap | [D08](ieee1687-review.md#icl-findings) accepts a register wider than the logical input bus | — |
+| 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
+| 6.4.9(x) | 121 | DataRegister | Runtime | Read callback data substitution | — |
+| 6.4.9(y) | 121 | DataRegister | Runtime | Write callback data substitution | — |
+| 6.4.9(z) | 121 | DataRegister | Runtime | Callback register substitution | — |
+
+## Logic and multiplexers
+
+[Logic, Mux and Source](../../../src/icl/icl_validation.cc) check operand classes and widths.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.10(a) | 123 | LogicSignal | Local | One-bit result declaration | I19 I-reduce I-logic-result |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Compare statically known operand widths | I39 I-logic |
+| 6.4.10(c) | 123 | LogicSignal | Partial | Resolve local RefEnum and member for comparison | I108 I-eq |
+| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute known parameters when typing expressions | — |
+| 6.4.10(e) | 123 | LogicSignal | Partial | One-bit result type. Truth values need evaluation | — |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Boolean operand width checks. See the ternary issue in (j) | I-bit I-reduce |
+| 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits outside comparison arguments | I59 I60 |
+| 6.4.10(h) | 123 | LogicSignal | Partial | Check unsized count and infer widths from known operands | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit |
+| 6.4.10(i) | 123 | LogicSignal | Model | Zero or X extension | — |
+| 6.4.10(j) | 124 | LogicSignal | Open | Rule refers to a ternary operator absent from the p. 123 production | — |
+| 6.4.10(k) | 124 | LogicSignal | Partial | Single unranged enum owner for resolved references | I108 I-eq I-badlogic |
+| 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 |
+| 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |
+| 6.4.11(c) | 124 | ScanMux | Model | Preserve source order. Priority evaluation requires a model | — |
+| 6.4.11(d) permission | 125 | ScanMux | Gap | [D09](ieee1687-review.md#icl-findings) rejects the permitted ToIRSelectPort selector | — |
+| 6.4.12(a) | 126 | DataMux | Partial | Opcode width against known data selector | I40 I-goodmux |
+| 6.4.12(b) | 126 | DataMux | Partial | Data inputs against mux output width | I128 I-goodmux |
+| 6.4.12(c) | 126 | DataMux | Model | Preserve source order. Priority evaluation requires a model | — |
+| 6.4.13(a) | 127 | ClockMux | Partial | Opcode width against known clock selector | I130 I-mux130 I-code130 |
+| 6.4.13(b) | 127 | ClockMux | Partial | Clock inputs against mux output width | I130 I-mux130 I-in130 |
+| 6.4.13(c) | 127 | ClockMux | Model | Preserve source order. Priority evaluation requires a model | — |
+
+## Groups, interfaces and access links
+
+[Groups, Interface and Link](../../../src/icl/icl_validation.cc) operate on declared objects.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Known scan group inputs must match group width | I132 I-sgroup |
+| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check direct enabled outputs and groups. Full fan-in unresolved | I-sgroup |
+| 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Exactly one active scan source | — |
+| 6.4.14(d) | 128 | OneHotScanGroup | Model | Undefined on competing scan sources | — |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Known port source width bounded by group width | I131 I-group |
+| 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum known child data outputs against group width | — |
+| 6.4.15(c) | 130 | OneHotDataGroup | Local | Bound declared member register width by group width | I126 I-addressable |
+| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Direct enable and address cases. Indirect enables need tracing | I-group |
+| 6.4.15(e) | 130 | OneHotDataGroup | Model | Unique contributor or unknown | — |
+| 6.4.16(a) | 132 | ScanInterface | Binding | Handoff multiple-interface requirements | — |
+| 6.4.16(b) | 132 | ScanInterface | Binding | Black-box interfaces and load values | — |
+| 6.4.16(c) | 132 | ScanInterface | Binding | Black-box path inversion | — |
+| 6.4.16(d) | 132 | ScanInterface | Partial | Infer one interface type from declared controls and scan pairs | I41 I-chain |
+| 6.4.16(e) | 132 | ScanInterface | Partial | Check local client membership and counts | — |
+| 6.4.16(f) | 132 | ScanInterface | Partial | Check local host membership and counts | — |
+| 6.4.16(g) | 132 | ScanInterface | Partial | Check local client TAP membership and counts | — |
+| 6.4.16(h) | 132 | ScanInterface | Partial | Check local host TAP membership and counts | — |
+| 6.4.16(i) | 133 | ScanInterface | Partial | Single shift input used in client inference. Other controls need binding | I-implicit |
+| 6.4.16(j) | 133 | ScanInterface | Partial | Single outgoing shift control used in host inference | — |
+| 6.4.16(k) | 133 | ScanInterface | Local | Multiple scan pairs require chains | — |
+| 6.4.16(l) | 133 | ScanInterface | Local | Reject outer scan ports and outer default when chains exist | I82 I-default-chain |
+| 6.4.16(m) | 133 | ScanInterface | Binding | Unique selectability | — |
+| 6.4.16(n) | 133 | ScanInterface | Local | Unique chain names within interface | I83 |
+| 6.4.16(o) | 133 | ScanInterface | Local | Restrict chain members to scan ports | I84 I-chain |
+| 6.4.16(p) | 133 | ScanInterface | Partial | Reject chains on inferred host interfaces | — |
+| 6.4.16(q) | 133 | ScanInterface | Local | Require one input and output per chain and reject reused ports | I81 I-chain |
+| 6.4.17(a) | 135 | AccessLink | Partial | Standard AccessLink placement within the local instance graph | — |
+| 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | — |
+| 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | — |
+| 6.4.17(d) | 135 | AccessLink | Local | Unique link names | I85 |
+| 6.4.17(e) | 135 | AccessLink | Partial | Check explicit interface names and chain counts on known children | I-link I-link-missing |
+| 6.4.17(f) | 135 | AccessLink | Runtime | Opcode-selected chain order | — |
+| 6.4.17(g) | 135 | AccessLink | Runtime | Active signal behavior by opcode | — |
+
+## Aliases, enums, parameters and attributes
+
+[CheckNamedValues](../../../src/icl/icl_driver.cc) and [Aliases, Values, Resolve and Constant](../../../src/icl/icl_validation.cc).
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.5.2(a) | 136 | Alias | Partial | Compare alias width with resolved targets | I34 I-alias |
+| 6.5.2(b) | 136 | Alias | Local | At most one RefEnum | I75 |
+| 6.5.2(c) | 136 | Alias | Partial | Compare known enum and alias widths | I127 I-alias-enum |
+| 6.5.2(d) | 136 | Alias | Partial | Check declared end-state width | I72 I-end |
+| 6.5.2(e) | 136 | Alias | Partial | Check direct target classes. Alias chains require resolution | — |
+| 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | — |
+| 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
+| 6.5.2(h) | 137 | Alias | Gap | [D10](ieee1687-review.md#icl-findings) bypasses the register reset check through another alias | I73 I74 I75 I-end I-conflict I-reset |
+| 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
+| 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
+| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare statically known member widths | I35 I-param-enum |
+| 6.5.3(b) | 138 | Enum (enumeration) | Local | Unique enum names within a module | I86 |
+| 6.5.3(c) | 138 | Enum (enumeration) | Local | Unique symbols within an enum | I36 |
+| 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
+| 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | — |
+| 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 |
+| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 |
+| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 |
+| 6.5.4(f) | 140 | Parameter and LocalParameter statements | Local | Reject parameter cycles | I37 |
+| 6.5.5(a) | 140 | Attribute | Local | Attribute name uniqueness within an owner | I38 |
+| 6.5.5(b) | 140 | Attribute | Partial | Resolve local parameter values in attributes | I88 I-val |
+
+## Implicit connections and active values
+
+These provisions concern interpretation of the network and its physical ports.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 6.7(a) | 142 | Inferring information in implicit ICL | Model | Infer missing nonbroadcast controls | — |
+| 6.7(b) | 142 | Inferring information in implicit ICL | Model | Infer broadcast controls with explicit selection | — |
+| 6.7(c) | 142 | Inferring information in implicit ICL | Hardware | Actual TMS must be declared | — |
+| 6.8(a) | 142 | Active values for control signals | Model | Table 5 active values and overrides | — |
+| 6.8(b) | 142 | Active values for control signals | Model | No prescribed polarity for other signals | — |
+
+## PDL general rules and values
+
+[Parse, Analyze, DataFits and SliceWidth](../../../src/pdl/pdl_document.cc) implement the static checks.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 7.1(a) | 143 | Purpose | Binding | Retarget only to handoff module | — |
+| 7.3.2(a) | 145 | Read-write with capture-shift-update sequence | Runtime | Earliest read observation | — |
+| 7.3.2(b) | 145 | Read-write with capture-shift-update sequence | Runtime | Writes valid by final update | — |
+| 7.6(a) | 152 | PDL general rules | Local | Reject non-level-0 commands in level 0 | P14 P15 |
+| 7.6(b) | 152 | PDL general rules | Runtime | Substitute arguments before action | — |
+| 7.6(c) | 153 | PDL general rules | Runtime | Maintain control state for writable objects | — |
+| 7.6(d) | 153 | PDL general rules | Runtime | Model output and register expected state | — |
+| 7.6(e) | 153 | PDL general rules | Runtime | Binary initial control and fallback | — |
+| 7.6(f) | 153 | PDL general rules | Runtime | Expected state starts unknown | — |
+| 7.6(g) | 153 | PDL general rules | Runtime | Apply commits and clears expected state | — |
+| 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
+| 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
+| 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
+| 7.6(k) | 153 | PDL general rules | Gap | [D11](ieee1687-review.md#pdl-findings) accepts a form feed as a word separator | P29 P30 P52 P53 P90 P66 |
+| 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
+| 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
+| 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
+| 7.8(c) | 156 | PDL numbers | Partial | Check significant overflow for scans and explicit slices | P61 P-oversized P-oversized-read P-sliced P-oversized-state |
+
+## PDL definitions, prefixes and calls
+
+[Analyze and ValidateLevelZero](../../../src/pdl/pdl_document.cc) track local definitions, namespaces and calls.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 7.9.2(a) | 158 | Prefixes | Partial | Record static prefixes. Dynamic caller context deferred | — |
+| 7.9.3(a) | 159 | iPDLLevel | Partial | Enforce declared level for known commands. Tcl control flow unresolved | P14 P15 P40 |
+| 7.9.3(b) | 159 | iPDLLevel | Local | Require a full initial level and version, check subsequent declarations | P01 P02 P03 P73 P69 P-utf P-header P-switch P-short |
+| 7.9.4(a) | 160 | iProcsForModule | Binding | Resolve ICL module in namespace | — |
+| 7.9.5(a) | 161 | iProc | Local | Required procedure arguments must precede defaulted ones | P41 |
+| 7.9.5(b) | 161 | iProc | Local | Procedure definition requires prior module binding | P42 |
+| 7.9.5(c) | 161 | iProc | Binding | Compare formals with module parameters | — |
+| 7.9.5(d) | 161 | iProc | Partial | Latest preceding definition per static key in this stream | P-redefine |
+| 7.9.6(a) | 161 | iUseProcNameSpace | Binding | Resolve procedure namespace in callee | — |
+| 7.9.7(a) | 162 | iPrefix | Binding | Bind prefix to relative ICL instance | — |
+| 7.9.7(b) | 162 | iPrefix | Partial | Track literal prefix until replaced or procedure ends | P44 |
+| 7.9.7(c) | 162 | iPrefix | Partial | Dash clears local prefix. Caller path needs binding | P44 |
+| 7.9.8(a) | 163 | iCall | Partial | Local static namespace and module lookup | — |
+| 7.9.8(b) | 163 | iCall | Partial | Require preceding definitions for resolvable level-0 calls | P11 P70 |
+| 7.9.8(c) | 163 | iCall | Partial | Track namespace changes for local level-0 calls | P-ns |
+| 7.9.8(d) | 163 | iCall | Partial | Enforce minimum argument count on known calls | P12 P70 |
+| 7.9.8(e) | 163 | iCall | Partial | Enforce maximum argument count on known calls | P13 P70 |
+| 7.9.8(f) | 163 | iCall | Binding | Bind omitted trailing defaults | — |
+| 7.9.8(g) | 163 | iCall | Binding | Positional correspondence to formal parameters | — |
+| 7.9.8(h) | 163 | iCall | Runtime | Evaluate procedure and restore caller context | — |
+| 7.9.8(i) | 163 | iCall | Runtime | Flatten call with effective prefix | — |
+| 7.9.8(j) | 164 | iCall | Runtime | Initialize entry context | — |
+
+## Reset, read, write and scan
+
+[Command validation](../../../src/pdl/pdl_document.cc) can check explicit widths without loading an ICL design.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 7.9.9(a) | 164 | iReset | Runtime | Reset both state models | — |
+| 7.9.9(b) | 164 | iReset | Binding | Restrict reset to targeted module | — |
+| 7.9.9(c) | 164 | iReset | Runtime | Drive reset sources | — |
+| 7.9.9(d) | 164 | iReset | Runtime | Synchronous reset sequence | — |
+| 7.9.9(e) | 164 | iReset | Runtime | Synchronous fallback without TMS | — |
+| 7.9.10(a) | 166 | iRead | Binding | Resolve readable targets and exceptions | — |
+| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices. Other widths need ICL | — |
+| 7.9.10(c) | 166 | iRead | Binding | Validate enum member | — |
+| 7.9.10(d) | 166 | iRead | Runtime | Update expected state and masks | — |
+| 7.9.10(e) | 166 | iRead | Runtime | Schedule observation at apply | — |
+| 7.9.10(f) | 166 | iRead | Runtime | Use first observation | — |
+| 7.9.11(a) | 167 | iWrite | Binding | Resolve writable targets and selection restrictions | — |
+| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices. Other widths need ICL | — |
+| 7.9.11(c) | 167 | iWrite | Binding | Validate enum member | — |
+| 7.9.11(d) | 167 | iWrite | Runtime | Preserve state on X and apply new values | — |
+| 7.9.11(e) | 168 | iWrite | Runtime | Control by end of apply group | — |
+| 7.9.11(f) | 168 | iWrite | Runtime | Write only active broadcast path | — |
+| 7.9.12(a) | 170 | iScan | Binding | Client interface binding | — |
+| 7.9.12(b) | 170 | iScan | Binding | Parallel subchain lookup | — |
+| 7.9.12(c) | 170 | iScan | Partial | Literal length and payload fit. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 |
+| 7.9.12(d) | 170 | iScan | Model | Scan orientation and bit ordering | — |
+| 7.9.12(e) | 170 | iScan | Runtime | Maintain separate scan input and expectation state | — |
+| 7.9.12(f) | 170 | iScan | Runtime | Nonstable shift and next access | — |
+| 7.9.12(g) | 170 | iScan | Runtime | Stable repeatability | — |
+| 7.9.12(h) | 170 | iScan | Runtime | IR path and client TAP eligibility | — |
+| 7.9.12(i) | 170 | iScan | Runtime | Stable post-reset length | — |
+
+## Overrides, apply and clocks
+
+[Option validation](../../../src/pdl/pdl_document.cc) covers command forms. These lettered rules require additional context.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 7.9.13(a) | 171 | iOverrideScanInterface | Binding | Controllable capture source | — |
+| 7.9.13(b) | 171 | iOverrideScanInterface | Runtime | Force capture control | — |
+| 7.9.13(c) | 171 | iOverrideScanInterface | Runtime | Exclude reads through disabled capture | — |
+| 7.9.13(d) | 172 | iOverrideScanInterface | Binding | Controllable update source | — |
+| 7.9.13(e) | 172 | iOverrideScanInterface | Runtime | Force update control | — |
+| 7.9.13(f) | 172 | iOverrideScanInterface | Runtime | Exclude writes through disabled update | — |
+| 7.9.13(g) | 172 | iOverrideScanInterface | Binding | Broadcast authorization in ICL | — |
+| 7.9.13(h) | 172 | iOverrideScanInterface | Runtime | Broadcast copy and activation | — |
+| 7.9.13(i) | 172 | iOverrideScanInterface | Runtime | Target chain at least as long as followers | — |
+| 7.9.13(j) | 172 | iOverrideScanInterface | Runtime | Override persistence | — |
+| 7.9.13(k) | 172 | iOverrideScanInterface | Binding | Shared scan input fanout | — |
+| 7.9.13(l) | 172 | iOverrideScanInterface | Binding | Broadcast write width | — |
+| 7.9.13(m) | 172 | iOverrideScanInterface | Runtime | Explicit user activation of broadcast | — |
+| 7.9.13(n) | 172 | iOverrideScanInterface | Runtime | Preserve requested broadcast loading | — |
+| 7.9.13(o) | 172 | iOverrideScanInterface | Runtime | Persistence until disabled and conflict handling | — |
+| 7.9.13(p) | 172 | iOverrideScanInterface | Runtime | Override covers all chains | — |
+| 7.9.14(a) | 173 | iApply | Runtime | Update directly and indirectly written scan registers | — |
+| 7.9.14(b) | 173 | iApply | Runtime | Isolate callback access in group | — |
+| 7.9.14(c) | 173 | iApply | Runtime | Same-cycle updates with together option | — |
+| 7.9.14(d) | 173 | iApply | Runtime | Preserve together during merge | — |
+| 7.9.15(a) | 174 | iClock | Binding | Resolve clock port class | — |
+| 7.9.15(b) | 174 | iClock | Runtime | Check sensitized clock source | — |
+| 7.9.16(a) | 175 | iClockOverride | Binding | Resolve outgoing clock | — |
+| 7.9.16(b) | 175 | iClockOverride | Binding | Validate replacement source | — |
+| 7.9.16(c) | 175 | iClockOverride | Runtime | Override multiplier | — |
+| 7.9.16(d) | 175 | iClockOverride | Runtime | Override divider | — |
+| 7.9.16(e) | 175 | iClockOverride | Runtime | Replace or retain source | — |
+
+## Loops, merge, resources, notes and state
+
+[ValidateLevelZero and ClockEffects](../../../src/pdl/pdl_document.cc) track known queue and clock effects.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 7.9.17(a) | 176 | iRunLoop | Binding | Resolve system clock port | — |
+| 7.9.17(b) | 176 | iRunLoop | Runtime | Minimum system cycles | — |
+| 7.9.17(c) | 176 | iRunLoop | Runtime | Minimum TCK cycles | — |
+| 7.9.17(d) | 176 | iRunLoop | Runtime | Minimum elapsed time | — |
+| 7.9.17(e) | 176 | iRunLoop | Partial | Check pending reads and writes through known level-0 calls | P97 P100 P65 P08 P64 |
+| 7.9.17(f) | 176 | iRunLoop | Runtime | Wait before continuing | — |
+| 7.9.17(g) | 176 | iRunLoop | Partial | Prior clock declarations along known calls. Clock paths need binding | P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join |
+| 7.9.18(a) | 177 | iMerge | Partial | Restrict literal merge bodies to calls and notes | P32 P54 |
+| 7.9.18(b) | 177 | iMerge | Runtime | Notes before calls | — |
+| 7.9.18(c) | 177 | iMerge | Runtime | Independent call expansion | — |
+| 7.9.18(d) | 177 | iMerge | Partial | Track pending data and scan operations at merge entry | P56 P95 P-merge P10 |
+| 7.9.18(e) | 177 | iMerge | Runtime | Shared state models | — |
+| 7.9.18(f) | 177 | iMerge | Partial | Reject known merged calls returning pending work | P72 P-merge P-badscan |
+| 7.9.18(g) | 178 | iMerge | Runtime | Combined post-merge model | — |
+| 7.9.18(h) | 178 | iMerge | Runtime | Respect reservations during interleaving | — |
+| 7.9.18(i) | 178 | iMerge | Runtime | Preserve order per call | — |
+| 7.9.18(j) | 178 | iMerge | Runtime | Preserve loop minima | — |
+| 7.9.18(k) | 178 | iMerge | Partial | Detect resets through known merged calls | P71 P-merge |
+| 7.9.19(a) | 178 | iTake | Partial | Require a resource argument. Object class needs binding | P98 P99 P06 P27 |
+| 7.9.19(b) | 178 | iTake | Runtime | Reserve instance contents | — |
+| 7.9.19(c) | 178 | iTake | Runtime | Protect against merged changes | — |
+| 7.9.19(d) | 179 | iTake | Runtime | Protect applied writes from retargeting | — |
+| 7.9.19(e) | 179 | iTake | Runtime | Ownership across calls | — |
+| 7.9.19(f) | 179 | iTake | Runtime | Persist through flattening | — |
+| 7.9.20(a) | 179 | iRelease | Binding | Resolve resource type | — |
+| 7.9.20(b) | 179 | iRelease | Runtime | Release nested resources | — |
+| 7.9.20(c) | 179 | iRelease | Runtime | Permit merged changes after release | — |
+| 7.9.20(d) | 179 | iRelease | Runtime | Permit retargeter changes | — |
+| 7.9.20(e) | 179 | iRelease | Runtime | Release visible to caller | — |
+| 7.9.20(f) | 179 | iRelease | Runtime | Enforce ownership | — |
+| 7.9.21(a) | 180 | iNote | Local | Tolerate malformed note parameters within Tcl lexical limits | P31 |
+| 7.9.21(b) | 180 | iNote | Runtime | Carry note text to pattern in order | — |
+| 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
+| 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |
+| 7.9.22(a) | 182 | iState | Binding | Restrict state objects to registers and appropriate top ports | — |
+| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices. Other widths need ICL | — |
+| 7.9.22(c) | 182 | iState | Partial | Accept X digits. State history requires execution | P35 |
+| 7.9.22(d) | 182 | iState | Runtime | Default updates both models | — |
+| 7.9.22(e) | 182 | iState | Runtime | Last assignment wins | — |
+| 7.9.22(f) | 182 | iState | Runtime | Written-value history | — |
+| 7.9.22(g) | 182 | iState | Runtime | Read-value history | — |
+| 7.9.22(h) | 182 | iState | Runtime | Miscompare history | — |
+| 7.9.22(i) | 182 | iState | Runtime | No queued or physical operation | — |
+
+## PDL level 1
+
+[Command specifications and static analysis](../../../src/pdl/pdl_document.cc) check syntax only. See [D14 and D15](ieee1687-review.md#pdl-findings) for production differences.
+
+| Clause | Page | Subject | Result | Scope or evidence needed | Cases |
+|---|---:|---|---|---|---|
+| 8.4.1(a) | 185 | iGetReadData | Runtime | Binary result formatting | — |
+| 8.4.1(b) | 185 | iGetReadData | Runtime | Hex result formatting | — |
+| 8.4.1(c) | 185 | iGetReadData | Runtime | Decimal result formatting | — |
+| 8.4.1(d) | 185 | iGetReadData | Runtime | Default binary output | — |
+| 8.4.1(e) | 185 | iGetReadData | Runtime | Object-dependent result length | — |
+| 8.4.1(f) | 186 | iGetReadData | Binding | Restrict to readable objects | — |
+| 8.4.1(g) | 186 | iGetReadData | Binding | Client interface class | — |
+| 8.4.1(h) | 186 | iGetReadData | Binding | Validate parallel subchain | — |
+| 8.4.1(i) | 186 | iGetReadData | Runtime | First sample within operation | — |
+| 8.4.1(j) | 186 | iGetReadData | Runtime | Most recent read per bit | — |
+| 8.4.1(k) | 186 | iGetReadData | Runtime | Unread binary bit | — |
+| 8.4.1(l) | 186 | iGetReadData | Runtime | Fully unread hex digit | — |
+| 8.4.1(m) | 186 | iGetReadData | Runtime | Partially unread hex digit | — |
+| 8.4.1(n) | 186 | iGetReadData | Runtime | Decimal with unread bits | — |
+| 8.4.2(a) | 187 | iGetMiscompares | Runtime | Miscompare result length | — |
+| 8.4.2(b) | 187 | iGetMiscompares | Binding | Restrict to readable objects | — |
+| 8.4.2(c) | 187 | iGetMiscompares | Binding | Client interface class | — |
+| 8.4.2(d) | 187 | iGetMiscompares | Binding | Validate parallel subchain | — |
+| 8.4.2(e) | 187 | iGetMiscompares | Runtime | Latest per-bit comparison and unknowns | — |
+| 8.4.2(f) | 187 | iGetMiscompares | Runtime | Binary prefix | — |
+| 8.4.2(g) | 187 | iGetMiscompares | Runtime | Hex prefix | — |
+| 8.4.2(h) | 187 | iGetMiscompares | Runtime | Default prefixed binary representation | — |
+| 8.4.3(a) | 188 | iGetStatus | Runtime | Return per-bit failure count | — |
+| 8.4.3(b) | 188 | iGetStatus | Runtime | Read then clear | — |
+| 8.4.3(c) | 188 | iGetStatus | Runtime | Increment for failing bits | — |
+| 8.4.4(a) | 188 | iSetFail | Runtime | Abort procedure on quit | — |

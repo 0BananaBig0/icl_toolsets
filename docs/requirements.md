@@ -87,12 +87,10 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 
 ## Language conformance and references
 
-The [rule matrix](../tests/cases/ieee1687/rules.csv) separates historical
-findings from current parser checks. Run `python3 tests/src/test_ieee1687.py
---build build` after building the formatters and servers. The default mode
-retains documented dialects. `--strict-ieee` checks one portable source unit
-at a time. The [scope](src/icl/icl-conformance-review.md#rule-by-rule-validation)
-identifies rules requiring more than a parser.
+The [parser review](tests/src/ieee1687-review.md) records the observed
+differences from IEEE 1687-2014. Use the [individual assessments](tests/src/ieee1687-rules.md)
+to look up a provision by clause and letter. The requirements below are the
+acceptance targets. The review records which ones still need work.
 
 - **L1 — Complete ICL syntax:** support IEEE 1687-2014 ICL grammar, lexical rules,
   keywords and the associated validity constraints implemented by the tools.
@@ -131,6 +129,46 @@ identifies rules requiring more than a parser.
   For pattern generation, also inspect its retargeting implementation and tests
   for applicable ideas, verifying its actual capabilities before relying on it.
   Third-party implementation behavior is not normative authority.
+
+### IEEE 1687-2014 parser requirements
+
+- **L5 — Validation modes.** Keep compatibility mode as the default for
+  `icl-format`, `pdl-format`, `icl-lsp` and `pdl-lsp`. Preserve the documented
+  Tessent forms, observed Synopsys SLM inputs and editing fragments covered
+  by the [compatibility cases](tests/src/ieee1687-review.md#compatibility).
+  Keep expected errors in vendor files. Provide `--strict-ieee` on all four
+  tools for checking a complete file or buffer independently. Apply the
+  selected mode to both diagnostics and formatting. In strict mode reject an
+  extension in its syntactic role without reserving a legal identifier of the
+  same spelling. Keep standalone Tcl buffers in Tcl mode.
+  In both modes reject errors visible in the literal itself, including
+  significant scan overflow and inversion of unsized ICL numbers. Use strict
+  mode for checks that need surrounding declarations or earlier commands.
+- **L6 — ICL validation.** In strict mode apply Clause 6 to tokens, declarations,
+  namespaces, expressions, signal classes and widths. Resolve forward references,
+  split ports and known instances in the document. Check each instance using its
+  parameter overrides, including affected register properties. Enforce local
+  source, selector, reset, address, interface and alias constraints. Accept the
+  permitted forms as well as enforcing prohibitions. See the
+  [ICL findings](tests/src/ieee1687-review.md#icl-findings).
+- **L7 — PDL validation.** Apply Clauses 7 and 8 to the declared level. Require
+  a complete initial version declaration in strict mode. Check level-0 command
+  placement, separators, arguments, options and literal widths. Track module and
+  namespace bindings, preceding local procedures, argument counts, outstanding
+  requests, clocks and merge restrictions through statically resolvable calls.
+  Check level-1 command forms without running Tcl. See the
+  [PDL findings](tests/src/ieee1687-review.md#pdl-findings).
+- **L8 — Evidence for each rule.** Record the clause, printed page, provision
+  type, scope and evidence in the [rule matrix](../tests/cases/ieee1687/rules.csv).
+  Preserve the original audit fields when changing a disposition. For a parser
+  correction include a counterexample and a control in
+  [validation.json](../tests/cases/ieee1687/validation.json), with separate
+  expectations for each mode. Verify CLI and LSP agreement and stable formatting
+  on success. On rejection require CLI exit 2, no formatted output, no in-place
+  change and no LSP formatting edits. For valid input, `--check` must return
+  1 if formatting would change the file and 0 otherwise. Identify any dependence
+  on external definitions, model state, execution or hardware. Report those
+  dependencies separately from parser results.
 
 ## Shared architecture and code quality
 
@@ -268,6 +306,7 @@ identifies rules requiring more than a parser.
 | Requirements | Main evidence/checks |
 |---|---|
 | P1, L1–L4 | Conformance and Honza comparison records; `make check-dynamic`, golden and CLI tests. |
+| L5–L8 | [Two-mode CLI and LSP checks](tests/src/ieee1687-review.md#verification), [rule assessments](tests/src/ieee1687-rules.md), [ICL corpus](../tests/cases/EDA_CORPUS.md) and [PDL corpus](../tests/cases/pdl_eda/README.md). |
 | P2–P3 | LSP semantic/protocol suites; `make coccheck`; `make nvimcheck` when claiming that client. |
 | A1–A4 | Source review, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |
 | T1 | `make gramcov` and `make coverage`, with distinct rule/line/branch results. |

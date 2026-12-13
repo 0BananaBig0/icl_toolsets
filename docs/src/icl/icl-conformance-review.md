@@ -9,11 +9,18 @@ for reference comparison, coverage and performance commands.
 
 ## Rule-by-rule validation
 
+See the [current audit](../../tests/src/ieee1687-review.md#icl-findings) for
+reproducible strict-mode differences and the [assessment by clause](../../tests/src/ieee1687-rules.md)
+for the scope of each check. The project tracks these under
+[L5–L8](../../requirements.md#ieee-1687-2014-parser-requirements).
+
 The [rule matrix](../../../tests/cases/ieee1687/rules.csv) indexes 492 rules,
 12 permissions and 5 recommendations from IEEE 1687-2014 Clauses 6–8.
 Page numbers are printed pages. The `audit` and `audit_note` columns describe
-the original implementation. Read `disposition` for the current scope and
-`examples` for [source and expected results](../../../tests/cases/ieee1687/validation.json).
+the original implementation. The `disposition` column records the initial
+response to each finding. For the reviewed revision use the assessment above,
+including the exceptions in §§6.4.8(u) and 6.4.11(d). Use `examples` to find
+[source and expected results](../../../tests/cases/ieee1687/validation.json).
 An empty examples field means there is no dedicated probe in this suite.
 Each of the 91 historical gaps has a rejection and an acceptance example.
 Some probes exercise more than one constraint. Run both modes through each
@@ -31,8 +38,10 @@ validator resolves local declarations, including forward ICL declarations,
 with checked integer arithmetic and interval bounds. It checks known child
 ports using that instance's parameter overrides. It treats external modules
 as unresolved. Cross-file navigation does not change the diagnostic.
-Only explicit vector declarations can be indexed. A scan register driving
-a scan endpoint uses its rightmost bit. The narrower `ScanInSource`
+Only explicit vector declarations can be indexed. For a multi-bit register
+driving `ScanInSource`, spell out the rightmost bit, such as `r[0]` for
+`r[3:0]`. Strict mode currently rejects the shorthand `r` permitted by
+§6.4.8(u). The narrower `ScanInSource`
 production excludes ordinary data inputs even though §6.3.12 permits data
 in concatenated output sources.
 
@@ -105,9 +114,9 @@ Evidence: §6.5.3, printed 137–138 / PDF 151–152; dependencies §§6.3.7–8
   permits decimal separators, parameter widths and whitespace after a base.
 - Detects duplicate member names, duplicate enum names within a module, and
   unequal statically known member widths, including sized concatenations.
-  Widths depending on parameters or consuming objects require elaboration and
-  are not claimed as validated. Widths beyond size_t are preserved without local
-  width comparison. This is a syntax tool, not a complete numerical elaborator.
+  Strict mode also resolves known local parameter widths and compares explicit
+  member widths with the declaring object's width. Unsized values and widths
+  that change during elaboration still need the consuming context.
 - `tests/cases/conformance.json` records provenance and acceptance independently
   of the directory name. The runner checks acceptance, content and idempotence.
 - Moved the fabricated nested-enum positive to the rejection corpus (§6.5.3);
@@ -186,7 +195,7 @@ Per-block classified fixtures (each positive also checks content and idempotence
 ## ScanRegister and DataRegister
 
 IEEE §6.4.8 (printed 113–116/PDF 127–130) and §6.4.9 (printed
-117–120/PDF 131–134), compared with Honza's corresponding productions and
+117–122/PDF 131–136), compared with Honza's corresponding productions and
 Tessent v2023.4 `Command_Scanregister_idc6d7ce0a.html` /
 `Command_Dataregister_iddd11b495.html`.
 
@@ -194,10 +203,11 @@ ScanRegister shares the strict declaration/range/signal/attribute machinery with
 ports, adding its own permitted properties and singleton counts. ScanInSource
 is one signal; CaptureSource is a concatenation; ResetValue and DefaultLoadValue
 are numeric concatenations or one enum symbol. Arbitrary members and nested
-blocks are rejected. The explicit semicolon and empty-body grammar forms remain
-accepted: missing ScanInSource (semantic rule b) is an incomplete-model issue,
-not grounds for deleting those syntax alternatives. Resolving signal and enum
-references, widths and reset/default value compatibility still needs elaboration.
+blocks are rejected. Compatibility mode accepts the semicolon and empty-body
+forms. Strict validation requires `ScanInSource` under §6.4.8(b), resolves
+local sources and enum members, and compares known reset and default bits.
+See [D04–D06](../../tests/src/ieee1687-review.md#icl-findings) for remaining
+width, selector reset and shorthand limitations.
 
 DataRegister has a distinct body entry point, also used for nested declarations.
 Its common properties reuse the same grammar and validation as ScanRegister.
@@ -240,7 +250,8 @@ operators are rejected. Although two semantic rules mention a ternary operator,
 neither the normative operator inventory nor the normative grammar defines it;
 no ternary syntax is invented. Prose and BNF precedence differ; the formatter
 preserves token order and explicit parentheses without evaluation or regrouping.
-Widths and enum binding still require semantic elaboration.
+Strict mode checks known operand widths and local enum references.
+External bindings still require elaboration.
 
 The muxes share a numeric
 selection-list grammar (`|` between concatenations) and signal concatenation
@@ -250,6 +261,8 @@ The old arbitrary assignments, bare-source and empty-table alternatives were
 removed. The documented pre-standard ScanMux form with a scalar identifier
 selector remains; omitted SelectedBy is rejected for DataMux and ClockMux.
 The pre-standard compatibility form is from LiU P1687 Listings 3 and 8.
+Strict mode currently rejects a permitted `ToIRSelectPort` selector even on
+a two-input ScanMux. See [D09](../../tests/src/ieee1687-review.md#icl-findings).
 
 Completed standard examples and normalized Tessent chip2 examples are classified
 by source. The two genuine merged files retain their original checksums.
@@ -274,11 +287,12 @@ ScanInterface and Chain have distinct, nonempty bodies. Their Port statement
 requires a local scalar/vector name, without hierarchical paths, inversion or
 concatenation. Attribute and numeric DefaultLoadValue properties are shared;
 Chain cannot nest. Duplicate chain names are rejected within one interface,
-while separate interfaces may reuse names. DefaultLoadValue is a singleton in
-each body (Tessent describes an optional pair); it must be inside Chain whenever
-chains are declared (§6.4.16(l)). Port function/width and topology checks require
-symbol resolution and are not claimed here. Completed standard examples and all
-six Tessent interface/chain examples are retained by source.
+while separate interfaces may reuse names. Compatibility mode limits
+`DefaultLoadValue` to one per body. Strict mode allows repeated items. Both
+require the default inside a Chain whenever chains are declared (§6.4.16(l)).
+Strict mode also checks declared interface membership, control types and scan
+pairs. Full selectability requires network analysis. Completed standard examples
+and all six Tessent interface/chain examples are retained by source.
 
 No OneHotScanInterface production was found in IEEE, Honza or Tessent. Its
 unsupported declaration/keyword was removed; the word remains a valid identifier.
@@ -301,9 +315,10 @@ separate tokens. A module reference has at most one namespace qualifier, includi
 the explicit global `::Module` form. The documented Origen lowercase `of` extension
 is retained only for Instance. Tessent examples document concatenated addresses,
 which are shared with DataRegister. The parent AST construction rejects explicit
-addressed instances outside OneHotDataGroup. Missing address properties in otherwise
-incomplete declarations, connectivity completeness, overlapping resolved input ranges,
-parameter binding and hierarchy cycles remain semantic/elaboration checks.
+addressed instances outside OneHotDataGroup. Strict mode checks for missing
+addresses inside groups, overlapping input ranges, required connections,
+override types and cycles in the locally resolved hierarchy. Modules in other
+files and full instance elaboration remain outside this check.
 
 Broadcast interface lists are accepted because both the normative generic example
 and Inst4 example explicitly use commas despite the single-name BNF. This is a
@@ -374,10 +389,10 @@ widths and full hardware consistency are not asserted by these local checks.
 NameSpace is file-level only; UseNameSpace is legal at file/module scope. Both support
 keyword identifiers, comments and an omitted name for root scope. Module names likewise
 support keywords/comments. Module-level AllowBroadcastOnScanInterface was removed;
-it belongs in Instance. Empty Module bodies remain accepted because the normative
-§6.4.4 examples explicitly use them despite the module_item+ grammar. Redefinition
-is also allowed by §6.4.5(a); this formatter preserves source order and both definitions.
-Empty documents remain supported for editor/formatter use.
+it belongs in Instance. Compatibility mode accepts empty documents and empty
+module bodies for editing and for §6.4.4 examples. Strict mode requires a
+complete input and a nonempty module body. Redefinition is allowed by
+§6.4.5(a). The formatter preserves source order and both definitions.
 
 The arbitrary fallback bodies and generic expressions for Reg, Field and Connection
 were removed, along with their special tokens. No corresponding declaration exists in
@@ -388,8 +403,9 @@ were preserved under fail/ours or the classified corpus. PortGroup is retained a
 LiU P1687 Listing8 compatibility form, not as Tessent or IEEE2014 syntax. Its comma
 list now rejects leading/doubled/trailing/missing commas and comment-only lists.
 
-A dependency regression exposed legal whitespace/comments between size and based
-number tokens (6.3.4(11–12),6.3.5). Flex collects the combined literal with maximal
+A compatibility regression covers whitespace and comments between the size
+and base. Strict validation checks adjacency under §6.3.8(a) for resolved
+literals. Flex collects the combined literal with maximal
 munch, avoiding a Bison ambiguity with adjacent numeric callback arguments. Numeric
 metadata skips only its token's trivia, while formatting keeps the original spelling
 and comments. Zero widths, nested comments and two independent sizes still fail.
