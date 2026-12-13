@@ -317,6 +317,12 @@ Run the [pinned ANTLR comparison](icl-verification.md#honza-antlr-comparison)
 with the production version above. The adapter loads the generated parser with
 an import alias for `typing.io.TextIO` where needed. Grammar tables stay intact.
 
+For the IEEE parser audit, the default formatter and pinned reference agreed on
+2,096 of 2,565 files. Only the formatter accepted 304 and only the reference
+accepted 165. The comparison exited 1 as specified below. These counts compare
+acceptance including local checks and compatibility syntax. For strict mode
+use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
+
 The adapter fills the token stream, counts lexer and parser errors and requires
 EOF. Missing reference dependencies return 77. Reference-only acceptances
 return 1. Consult

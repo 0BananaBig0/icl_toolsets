@@ -5,6 +5,20 @@ PDL's static frontend follows IEEE 1687-2014 Clauses 7–8. Use the
 Hardware retargeting and runtime PDL execution are covered by the
 [pattern-generator guide](../../../src/pattern/pattern-generation.md).
 
+## Strict checks
+
+The table below describes the compatibility baseline. See the
+[clause inventory](../../../../tests/cases/ieee1687/rules.csv) for both
+modes. Strict checks cover all 24 command forms. They require a versioned
+header, portable options and a resource for `iTake`. Static level-0 checks
+cover prior definitions and formal counts (§7.9.8), call effects at
+`iRunLoop` (§7.9.17) and pending operations and resets at `iMerge` (§7.9.18).
+An ordinary helper may return pending work for its caller to apply.
+Uppercase prefixes remain legal under §7.8. The special treatment of malformed
+`iNote` arguments also applies in strict mode. Tessent Shell Reference
+2023.4 topics `iPDLLevel` and `iTake` inform the compatibility choices.
+A fixture accepted by either mode supplies no evidence of execution on a tool.
+
 ## Sources and reproducibility
 
 Normative source: *IEEE Standard for Access and Control of Instrumentation

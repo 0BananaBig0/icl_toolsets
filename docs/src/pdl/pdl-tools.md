@@ -99,6 +99,17 @@ Compatibility choices: missing `iPDLLevel` permits level-1 Tcl/PDL fragments;
 abbreviated `iPDLLevel 0` / `1` declarations are accepted. Full portable declarations
 should include `-version STD_1687_2014`. `iProc` needs a preceding module binding.
 
+With `--strict-ieee`, start a PDL stream with a full declaration such as
+`iPDLLevel 0 -version STD_1687_2014`. End level-0 commands with a newline
+or semicolon and put procedure bodies under the appropriate module binding.
+The validator checks local calls against preceding definitions and tracks
+pending operations, merge boundaries and earlier clock declarations through
+known level-0 calls. An unqualified call without a local definition fails
+in this mode. Instance paths, external prefixes, recursion and dynamic Tcl
+can leave effects unknown. The server keeps standalone `.tcl` buffers in Tcl
+mode and uses the ICL validation policy for `.icl` navigation documents.
+The generator retains its own elaboration and apply-time diagnostics.
+
 The LSP supplies syntax diagnostics, formatting, completion, definition,
 declaration, implementation, references, hover and symbols. For procedures,
 implementation navigation returns their source definition. Statically named
