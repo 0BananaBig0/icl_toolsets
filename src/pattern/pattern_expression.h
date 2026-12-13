@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-#include "icl/icl_ast.h"
+#include "icl/icl_integer.h"
 
 namespace pattern {
 struct Constant {
@@ -25,11 +25,6 @@ Constant EvaluateConstant(
     const std::function<Constant(const std::string&)>& parameter,
     size_t context_width = 0, size_t max_string_bytes = 1024 * 1024);
 
-// Evaluates already parsed ICL integer tokens, with checked 64-bit
-// intermediates. Parameter lookup belongs to the elaborated instance, not the
-// editor workspace.
-int64_t EvaluateInteger(
-    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
-    const std::function<int64_t(const std::string&)>& parameter);
+using icl::EvaluateInteger;
 }  // namespace pattern
 #endif  // ICL_TOOLSETS_SRC_PATTERN_PATTERN_EXPRESSION_H_
