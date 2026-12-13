@@ -685,5 +685,14 @@
   "B09-and": {"group":"B09","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[1:0]; LogicSignal f { & &2 & d; } }\n","compat":null,"strict":null},
   "B09-or": {"group":"B09","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[1:0]; LogicSignal f { | |2 | d; } }\n","compat":null,"strict":null},
   "B09-grouped": {"group":"B09","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[1:0]; LogicSignal f { &(&d); } }\n","compat":null,"strict":null},
-  "B09-nested": {"group":"B09","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[1:0]; LogicSignal f { & & &d; } }\n","compat":null,"strict":null}
+  "B09-nested": {"group":"B09","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[1:0]; LogicSignal f { & & &d; } }\n","compat":null,"strict":null},
+  "B10-left": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal f { d & 1 & 0; } }\n","compat":null,"strict":null},
+  "B10-right": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal f { 1 & 0 & d; } }\n","compat":null,"strict":null},
+  "B10-result": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal f { 1 & 0; } }\n","compat":null,"strict":null},
+  "B10-result-over": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal f { 1 & 2; } }\n","compat":null,"strict":"truncat"},
+  "B10-reduce": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[2:0]; LogicSignal f { &d & 2 & 1; } }\n","compat":null,"strict":null},
+  "B10-reduce-over": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[2:0]; LogicSignal f { &d & 8 & 1; } }\n","compat":null,"strict":"truncat"},
+  "B10-unconstrained": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal f { &(1 & 0); } }\n","compat":null,"strict":"unsized"},
+  "B10-concat": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[2:0]; LogicSignal f { &(d & (1'b0,1 & 3,1'b0)); } }\n","compat":null,"strict":null},
+  "B10-concat-over": {"group":"B10","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d[2:0]; LogicSignal f { &(d & (1'b0,1 & 4,1'b0)); } }\n","compat":null,"strict":"truncat"}
 }

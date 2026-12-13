@@ -1260,19 +1260,39 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
   using Expr = const LogicExpression*;
   struct Type {
     Width width;
-    std::optional<Slice> unsized;
+    bool unsized = false;
     bool unknown = false;
   };
-  auto fit = [&](const Type& value, size_t width, size_t at) {
-    if (!value.width) return;
-    if (value.unsized) {
-      if (*value.width >= width) Fail(at, "no width for unsized logic operand");
-      Constant(*value.unsized, env, width - *value.width);
-    } else if (*value.width != width) {
-      Fail(at, "logic operand width mismatch");
+  std::map<Expr, Type> types;
+  // An all-unsized bitwise subtree can acquire its width from either
+  // neighbor or the enclosing expression. Visit each deferred operand
+  // only when its width is known, without recursing on long chains.
+  auto fit = [&](Expr root, size_t width, size_t at) {
+    if (!root) return;
+    const auto& type = types.at(root);
+    if (!type.width) return;
+    if (!type.unsized) {
+      if (*type.width != width) Fail(at, "logic operand width mismatch");
+      return;
+    }
+    std::vector<std::pair<Expr, size_t>> pending{{root, width}};
+    while (!pending.empty()) {
+      auto [node, size] = pending.back();
+      pending.pop_back();
+      if (!node->left) {
+        Constant(Tokens(node->span), env, size);
+      } else if (node->operation == ",") {
+        auto fixed = *types.at(node).width;
+        if (fixed >= size) Fail(at, "no width for unsized logic operand");
+        auto term = types.at(node->left).unsized ? node->left : node->right;
+        auto other = term == node->left ? node->right : node->left;
+        pending.emplace_back(term, size - *types.at(other).width);
+      } else {
+        pending.emplace_back(node->right, size);
+        pending.emplace_back(node->left, size);
+      }
     }
   };
-  std::map<Expr, Type> types;
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
     auto [expr, done] = stack.back();
@@ -1301,7 +1321,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         if (v.string) Fail(s.begin, "numeric logic operand required");
         result.width = v.width;
         result.unknown = v.unknown;
-        if (!v.width) result.unsized = s;
+        result.unsized = !v.width;
       }
       continue;
     }
@@ -1330,10 +1350,10 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         }
         result.width = *left.width + *right.width;
       }
-      result.unsized = left.unsized ? left.unsized : right.unsized;
+      result.unsized = left.unsized || right.unsized;
     } else if (op == "&&" || op == "||" || op == "!") {
-      fit(left, 1, s.begin);
-      fit(right, 1, s.begin);
+      fit(expr->left, 1, s.begin);
+      fit(expr->right, 1, s.begin);
       result.width = 1;
     } else if (!expr->right) {
       if (op == "~") {
@@ -1344,15 +1364,16 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
           Fail(s.begin, "cannot infer unsized reduction operand");
         result.width = 1;
       }
+    } else if (left.unsized && right.unsized) {
+      if (comparison) Fail(s.begin, "cannot infer unsized operand widths");
+      if (left.width && right.width) result.width = 0;
+      result.unsized = true;
     } else {
       if (left.width && right.width) {
-        if (left.unsized && right.unsized) {
-          Fail(s.begin, "cannot infer unsized operand widths");
-        }
         if (left.unsized) {
-          fit(left, *right.width, s.begin);
+          fit(expr->left, *right.width, s.begin);
         } else {
-          fit(right, *left.width, s.begin);
+          fit(expr->right, *left.width, s.begin);
         }
       }
       result.width =
@@ -1360,7 +1381,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     }
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
-  fit(types[items_[id].logic], 1, items_[id].head.begin);
+  fit(items_[id].logic, 1, items_[id].head.begin);
   if (items_[id].logic && types[items_[id].logic].unknown) {
     Fail(items_[id].head.begin, "unknown logic digits outside comparison");
   }
