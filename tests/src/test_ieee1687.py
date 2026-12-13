@@ -117,7 +117,9 @@ def rule_tables(rows):
     matrix = read_table('ieee1687-rules.md')
     assert set(matrix) == {row['clause'] for row in rows}
     for row in rows:
-        page, _, _, examples = matrix[row['clause']]
+        page, _, status, examples = matrix[row['clause']]
+        if status in ('Local', 'Partial'):
+            assert row['examples'].strip(), row['clause']
         assert (page, examples) == (row['page'], [row['examples'] or '—']), row['clause']
 
     remaining = read_table('ieee1687-remaining.md')

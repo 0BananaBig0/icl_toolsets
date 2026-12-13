@@ -3,7 +3,8 @@
 **The parsers do not establish full compliance.** See the [remaining
 rules and reasons](ieee1687-remaining.md) for every partial or unresolved
 rule and the separate recommendations. The [direct source and PDL review](#direct-sources-and-pdl-syntax)
-adds 158 fixtures for 35 provisions.
+adds 158 fixtures for 35 provisions. A further 27 ICL fixtures help fill
+all 61 missing example links for Local and Partial entries.
 
 **All 15 reproduced differences are fixed in `--strict-ieee` mode.** D06 and
 D09 are legal and now pass. The other 13 inputs now get a diagnostic. All
@@ -139,6 +140,7 @@ after a continued comment, including one ending on an empty line.
 | H07 | 7.6(b), 7.8(c), 7.9.8(f,h), .10(b), .11(b), .22(b) | Infer one bit for equal symbolic range endpoints in level 0 and check significant overflow, including arguments and defaults. |
 | H09 | 6.4.9(t) | Reject unrelated direct consumers of the logical data inputs in a module with addressable registers or children. |
 | H14 | 6.3.12(b,d–k) | Disallow inversion of plain control references. Preserve legal reset, clock and data inversion. |
+| H16 | 6.3–6.5 | Exercise namespace changes, lexical boundaries, control cardinality, register enums, interface chains and AccessLink placement. |
 
 For example, `H12-swapped` changes which mux arm carries reset between
 the default and the overridden binding. Each binding is legal. In
@@ -149,8 +151,11 @@ A second formatting pass alone would miss a command swallowed by a comment.
 H08 is the [remaining provisions](ieee1687-remaining.md) inventory check.
 It compares each nonlocal assessment with the report and verifies the
 page and example links of the complete matrix. The new checks update
-35 rows, 16 of which move from Binding to Partial. Indirect fanout,
-externally supplied widths and dynamic calls still limit the results.
+35 rows, 16 of which move from Binding to Partial. H16 links examples
+to another 61 rows without changing their status. The original revision
+and current binaries agree on all 27 H16 inputs in both profiles.
+Indirect fanout, externally supplied widths and dynamic calls still limit
+the results.
 
 ## Groups and clocks
 
@@ -514,18 +519,20 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07 or H09–H15. The 2026-12-13 checks
+H01–H07 or H09–H16. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 678 ICL and 316 PDL sources × two modes = 1,988 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 705 ICL and 316 PDL sources × two modes = 2,042 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 158 for H01–H07 and H09–H15. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12 and 185 for H01–H07 and H09–H16. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-215 of 509 rows. Its 91 historical gaps each have at least one strict
+276 of 509 rows, covering all 109 Local and 167 Partial provisions.
+A linked input demonstrates one or more cases within the stated scope.
+The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise

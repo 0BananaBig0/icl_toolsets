@@ -205,6 +205,7 @@ acceptance targets. The review records which ones still need work.
   checks](tests/src/ieee1687-remaining.md) with a reason for each partial or
   unresolved rule. Distinguish recommendations from mandatory rules. Check
   clause IDs, pages, subjects and statuses against the current assessment.
+  Link each Local or Partial entry to at least one runnable fixture.
 
 ## Shared architecture and code quality
 

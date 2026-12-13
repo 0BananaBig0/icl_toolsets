@@ -42,6 +42,7 @@ dynamic frontends. It checks the inventory against the [509-row matrix](../../..
 and runs the [fixtures](../../../tests/cases/ieee1687/validation.json) through
 the command line and live buffers in both profiles. The inventory check catches
 a missing, duplicate or reclassified provision and an empty explanation.
+It also requires at least one example for every Local or Partial provision.
 It cannot determine the accuracy of an explanation or prove the untested cases.
 
 ## ICL
