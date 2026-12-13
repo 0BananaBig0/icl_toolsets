@@ -851,6 +851,11 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
 bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
+bool AddressInput(const std::string& role) {
+  return role == "InputPort AddressPort" || role == "InputPort WriteEnPort" ||
+         role == "InputPort ReadEnPort";
+}
+
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
                          const SplitPort* split,
@@ -908,6 +913,16 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (role == "ScanInSource") Fail(start, "invalid ScanInSource literal");
       if (v.string) Fail(start, "numeric signal required");
       width = v.width;
+      if (split) {
+        // A constant can drive the data part of a split bus, but cannot
+        // replace a direct address or enable connection. Size it below.
+        connections.push_back(
+            {{SIZE_MAX, {0, width ? width - 1 : 0, true}, false, {}},
+             start,
+             total});
+      } else if (AddressInput(role)) {
+        Fail(start, role + " requires a direct parent port or ScanRegister");
+      }
       if (!width) {
         if (start > i) Fail(i, "cannot invert unsized number");
         if (unsized) Fail(i, "multiple unsized elements");
@@ -933,7 +948,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   // Unknown terms cannot move a known prefix or suffix. Only the bits
   // between gaps may shift as the available width is distributed.
   auto locate = [&](size_t at, size_t& offset) {
-    if (at < first_gap) return true;
+    if (at <= first_gap) return true;
     if (at < last_gap || !target) return false;
     offset += *target - total;
     return true;
@@ -949,6 +964,10 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset] : connections) {
+    if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
+      if (deferred) continue;
+      ref.range.right = *target - total - 1;
+    }
     const bool exact = locate(at, offset);
     ref.Parts([&, at = at, offset = offset, &ref = ref](Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
@@ -958,7 +977,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                    destination.At(begin + bits.Width() - 1 +
                                   (exact ? 0 : *target - total)),
                    true};
-      if (broadcast && decl_[part].kind == "ToSelectPort" &&
+      if (broadcast && part != SIZE_MAX && decl_[part].kind == "ToSelectPort" &&
           !Property(part, "Source").Size()) {
         auto hit = std::lower_bound(
             broadcast->begin(), broadcast->end(), driven.Low(),
@@ -1243,8 +1262,16 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
 
 void Validator::SourcePart(Id id, bool child, size_t at,
                            const std::string& role, Id receiver) {
+  if (AddressInput(role)) {
+    if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
+        (decl_[id].kind == role.substr(10) ||
+         decl_[id].kind == "ScanRegister")) {
+      return;
+    }
+    Fail(at, role + " requires a direct parent port or ScanRegister");
+  }
+  if (id == SIZE_MAX || role == "Alias") return;
   const auto& kind = decl_[id].kind;
-  if (role == "Alias") return;
   if (kind == "DataMux") mux_outputs_[id].insert(role);
   if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
