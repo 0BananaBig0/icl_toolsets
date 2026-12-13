@@ -88,7 +88,8 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 ## Language conformance and references
 
 The [parser review](tests/src/ieee1687-review.md) records the original
-IEEE 1687-2014 differences and the regression checks for D01–D15, W01–W06, B01–B10 and G01–G12.
+IEEE 1687-2014 differences and the regression checks for D01–D15, W01–W06, B01–B10,
+G01–G12 and the [direct source and PDL cases](tests/src/ieee1687-review.md#direct-sources-and-pdl-syntax).
 Use the [individual assessments](tests/src/ieee1687-rules.md)
 to look up a provision by clause and letter. The requirements below are the
 acceptance targets. The review records which ones still need work.
@@ -156,6 +157,13 @@ acceptance targets. The review records which ones still need work.
   enables through simple output forwarding and require one scan chain on
   known IEEE 1149.1 AccessLink interface references. See the
   [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
+  Check direct address and enable inputs against matching parent ports or
+  scan register bits, including local alias slices. Reject tied-high bits on
+  shift outputs and inverted plain control signals. Check each identified
+  control mux by parameter binding and bit range. Require a matching control
+  arm and a constant zero alternative for capture or update suppression.
+  Check selectable register write sources and flag unrelated direct uses
+  of an addressed module's logical data inputs.
   Infer widths only when the expression or its user supplies enough
   information. Apply right grouping to strict bitwise expressions. Enforce local
   source, selector, reset, address, interface and alias constraints. Compare
@@ -169,6 +177,10 @@ acceptance targets. The review records which ones still need work.
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
+  Require an unescaped LF or CRLF after a level-0 comment. In both modes
+  preserve the next command when formatting a continued comment. Treat
+  equal level-0 index arguments as a one-bit range, including known calls
+  and defaults.
   In both modes check literal data against explicit slices even when the
   indices exceed 64 bits. Match static clock indices by value in strict mode.
   For known level-0 calls, check operand types and explicit slice and scan
@@ -189,7 +201,11 @@ acceptance targets. The review records which ones still need work.
   change and no LSP formatting edits. For valid input, `--check` must return
   1 if formatting would change the file and 0 otherwise. Identify any dependence
   on external definitions, model state, execution or hardware. Report those
-  dependencies separately from parser results.
+  dependencies separately from parser results. Keep a [list of remaining
+  checks](tests/src/ieee1687-remaining.md) with a reason for each partial or
+  unresolved rule. Distinguish recommendations from mandatory rules. Check
+  clause IDs, pages, subjects and statuses against the current assessment.
+  Link each Local or Partial entry to at least one runnable fixture.
 
 ## Shared architecture and code quality
 

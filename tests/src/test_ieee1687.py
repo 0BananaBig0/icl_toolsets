@@ -36,6 +36,9 @@ def check(case, strict, build, client, uri, version):
     else:
         again = run(cli, result.stdout)
         assert not again.returncode and result.stdout == again.stdout, (result.stdout, again)
+        if case.get('ast'):
+            ast = run(cli + ['--ast'], result.stdout)
+            assert ast.returncode == 0 and ast.stdout.split() == case['ast'], ast
     doc = dict(uri=uri, version=version)
     if version == 1:
         client.notify('textDocument/didOpen', dict(textDocument=dict(
@@ -97,6 +100,35 @@ def strict_buffers(client, language, folder, cases, build):
                 assert not diagnostics, diagnostics
 
 
+def rule_tables(rows):
+    docs = TESTS.parent / 'docs/tests/src'
+
+    def read_table(name):
+        entries = {}
+        for line in (docs / name).read_text().splitlines():
+            if not line.startswith(('| 6.', '| 7.', '| 8.')):
+                continue
+            clause, page, subject, status, detail, *examples = line[2:-2].split(' | ')
+            key = clause.split()[0]
+            assert key not in entries and detail.strip() not in ('', '—'), (name, key)
+            entries[key] = (page, subject, status, examples)
+        return entries
+
+    matrix = read_table('ieee1687-rules.md')
+    assert set(matrix) == {row['clause'] for row in rows}
+    for row in rows:
+        page, _, status, examples = matrix[row['clause']]
+        if status in ('Local', 'Partial'):
+            assert row['examples'].strip(), row['clause']
+        assert (page, examples) == (row['page'], [row['examples'] or '—']), row['clause']
+
+    remaining = read_table('ieee1687-remaining.md')
+    expected = {key: row[:3] for key, row in matrix.items() if row[2] != 'Local'}
+    assert remaining.keys() == expected.keys(), remaining.keys() ^ expected.keys()
+    for key, entry in remaining.items():
+        assert entry[:3] == expected[key], key
+
+
 def evidence(cases):
     expected = {f'{lang}{i:02}' for lang, n in (('I', 150), ('P', 100)) for i in range(1, n+1)}
     audit = {key for key, case in cases.items() if case['origin'] == 'audit'}
@@ -105,6 +137,7 @@ def evidence(cases):
         rows = list(csv.DictReader(stream))
     assert len(rows) == len({r['clause'] for r in rows}) == 509
     assert sum(r['audit'] == 'Gap' for r in rows) == 91
+    rule_tables(rows)
     for row in rows:
         assert row['disposition'], row
         references = row['examples'].split()

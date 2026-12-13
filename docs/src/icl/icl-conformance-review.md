@@ -318,6 +318,20 @@ The pre-standard compatibility form is from LiU P1687 Listings 3 and 8.
 Strict mode permits a `ToIRSelectPort` selector on a two-input ScanMux.
 A DataMux using a control input must drive the matching control at its
 known direct destinations. See [D03 and D09](../../tests/src/ieee1687-review.md#icl-findings).
+The [direct source cases](../../tests/src/ieee1687-review.md#direct-sources-and-pdl-syntax)
+check each mux at the boundaries of its input and output slices for each
+parameter binding. A reset on one bit cannot satisfy a reset output on
+another. For capture or update suppression the other arm must be zero on
+the corresponding bits. Direct TMS, TRST, TCK and enable references use
+plain signals. Reset, clock and ordinary data references can be inverted.
+
+For known children, the validator follows address and enable connections
+through local aliases to the selected scan register bits. It rejects
+intervening inversions and unrelated data drivers. It checks literal and
+parameter terms on shift outputs even beside an unresolved external
+reference. It also checks direct write-source grouping and unrelated uses
+of addressed data inputs. The [remaining ICL checks](../../tests/src/ieee1687-remaining.md#icl)
+include implicit buses, indirect fanout and external connections.
 
 Completed standard examples and normalized Tessent chip2 examples are classified
 by source. The two genuine merged files retain their original checksums.

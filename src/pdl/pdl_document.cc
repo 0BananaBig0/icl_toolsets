@@ -62,9 +62,14 @@ std::string Text(const std::string& source, ByteRange range) {
 std::string NormalizeContinuations(std::string text) {
   size_t i = 0;
   while ((i = text.find("\\\r\n", i)) != std::string::npos) {
-    // Tcl expects LF; retain byte offsets into the original CRLF spelling.
-    text[i + 1] = '\n';
-    text[i + 2] = ' ';
+    // Tcl expects LF for a continuation. An escaped backslash leaves
+    // the original CRLF intact, including both bytes of a comment terminator.
+    size_t begin = i;
+    while (begin && text[begin - 1] == '\\') --begin;
+    if ((i - begin) % 2 == 0) {
+      text[i + 1] = '\n';
+      text[i + 2] = ' ';
+    }
     i += 3;
   }
   return text;
@@ -334,12 +339,19 @@ std::vector<uint32_t> IndexWords(const std::string& text) {
 }
 
 bool IsHierSignal(const std::string& text);
-std::optional<size_t> SliceWidth(const std::string& name) {
+std::optional<size_t> SliceWidth(const std::string& name,
+                                 bool level_zero = false) {
   const auto start = name.find_first_of("([");
   if (start == std::string::npos || !IsHierSignal(name)) return {};
   auto indices = name.substr(start + 1, name.size() - start - 2);
   auto colon = indices.find(':');
   if (colon == std::string::npos) return 1;
+  // Substituting the same level-0 operand at both ends always selects
+  // one bit. Distinct unresolved endpoints may still denote a wider range.
+  if (level_zero && indices.front() == '$' &&
+      indices.compare(0, colon, indices, colon + 1) == 0) {
+    return 1;
+  }
   auto a = IndexWords(indices.substr(0, colon));
   auto b = IndexWords(indices.substr(colon + 1));
   if (a.empty() || b.empty()) return {};
@@ -766,10 +778,10 @@ std::vector<Command> Document::Parse(size_t begin, size_t end, int depth) {
     if (parsed.commentStart && parsed.commentSize) {
       const size_t start = parsed.commentStart - ParserData();
       std::string comment = source_.substr(start, parsed.commentSize);
-      while (!comment.empty() &&
-             (comment.back() == '\n' || comment.back() == '\r')) {
-        comment.pop_back();
-      }
+      // Render supplies one terminator. A preceding continued line must
+      // keep its own newline or it will swallow the next command.
+      if (comment.back() == '\n') comment.pop_back();
+      if (!comment.empty() && comment.back() == '\r') comment.pop_back();
       commands.push_back(
           {{start, start + static_cast<size_t>(parsed.commentSize)},
            std::move(comment),
@@ -1137,6 +1149,23 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (command.words.empty()) {
       if (strict_ieee_ && context.level == 0) {
         separators({gap, command.range.begin}, true, "command list");
+        // Tcl accepts EOF as a comment terminator and can group adjacent
+        // comments. Level 0 requires LF or CRLF even at the end of a body.
+        if (!command.comment.empty()) {
+          const auto end = command.range.end;
+          const auto& text = command.comment;
+          size_t escape = text.size();
+          while (escape && text[escape - 1] == '\\') --escape;
+          if (source_[end - 1] != '\n' || (text.size() - escape) % 2) {
+            Error(command.range, "missing newline after level-0 comment");
+          }
+          for (size_t i = command.range.begin; i < end; ++i) {
+            if (source_[i] == '\r' &&
+                (i + 1 == end || source_[i + 1] != '\n')) {
+              Error({i, i + 1}, "invalid carriage return in level-0 comment");
+            }
+          }
+        }
       }
       continue;
     }
@@ -1443,7 +1472,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       check_number(2, name != "iState", false);
       if (widths_ == toolsets::WidthChecks::kImmediate && words.size() >= 3 &&
           IsNumber(literal(2)) &&
-          !DataFits(literal(2), SliceWidth(literal(1)))) {
+          !DataFits(
+              literal(2),
+              SliceWidth(literal(1), strict_ieee_ && context.level == 0))) {
         Error(words[2].range, name + " value exceeds explicit range width");
       }
     }
@@ -1841,7 +1872,7 @@ struct CallWidths {
       // A single index fixes the width even if its value is unknown.
       // Never resolve a default's symbolic range in the caller's scope.
       if (value.find('$') != std::string::npos &&
-          (need_index || !SliceWidth(value)) &&
+          (need_index || !SliceWidth(value, true)) &&
           slots.at(target) + 2 >= call.size()) {
         return {};
       }
@@ -2055,7 +2086,7 @@ void Document::ValidateLevelZero() {
     auto check_target = [&](const std::string& name, const std::string& target,
                             const std::string& data, ByteRange at,
                             size_t minimum = 0) {
-      auto width = name == "iScan" ? Number(target) : SliceWidth(target);
+      auto width = name == "iScan" ? Number(target) : SliceWidth(target, true);
       if (width) {
         check_width(name, *width, data, at, minimum);
       } else if (target.find('$') != std::string::npos) {
