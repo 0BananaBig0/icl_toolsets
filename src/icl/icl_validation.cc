@@ -381,17 +381,24 @@ class Validator {
   }
   void CheckSelections();
   struct Reference;
-  struct MuxUse {
-    std::set<std::string> outputs;
+  // Offsets are measured from the mux's rightmost bit. Each event marks a
+  // change in an input arm or in the set of output consumers.
+  struct MuxInput {
+    size_t end = 0;
     std::string control;
-    size_t control_at = SIZE_MAX;
-    bool unresolved = false;
+    std::optional<BitView> literal;
   };
-  std::map<Id, MuxUse> mux_uses_;
+  struct MuxChange {
+    MuxInput inputs[2];
+    std::map<std::string, int> outputs;
+  };
+  using MuxUses = std::map<size_t, MuxChange>;
+  std::map<std::pair<Id, const Binding*>, MuxUses> mux_uses_;
+  void CheckMux(Id id, const MuxUses& uses);
   void Source(const Reference& ref, size_t at, const std::string& role,
               const Binding* local, Id receiver = SIZE_MAX);
-  void SourcePart(Id id, bool child, size_t at, const std::string& role,
-                  const Binding* local, Range bits, Id receiver);
+  std::string SourcePart(Id id, bool child, size_t at, const std::string& role,
+                         const Binding* local, Range bits, Id receiver);
   void Ports(Id m, const Binding* local = nullptr);
   void CheckEnums(Id m, const Binding* local);
   Id Enum(Id id, size_t at);
@@ -440,7 +447,7 @@ class Validator {
                 Range destination = {}, const SplitPort* split = nullptr,
                 const Binding* destination_binding = nullptr,
                 const std::vector<Range>* broadcast = nullptr,
-                bool addressed = false);
+                bool addressed = false, size_t arm = 0);
   void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
@@ -902,12 +909,17 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
                          const SplitPort* split,
                          const Binding* destination_binding,
-                         const std::vector<Range>* broadcast, bool addressed) {
+                         const std::vector<Range>* broadcast, bool addressed,
+                         size_t arm) {
   struct Connection {
     Reference ref;
     size_t at, offset;
+    std::optional<BitView> literal = {};
   };
   std::vector<Connection> connections;
+  auto* mux = role == "DataMux" && items_[receiver].properties.size() == 2
+                  ? &mux_uses_[{receiver, local}]
+                  : nullptr;
   const auto& env = local ? local->env : params_[m];
   const size_t first_selection = selections_.size();
   // A selectable register can take slices of one register or a collection
@@ -970,7 +982,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
               {ref->id, receiver, ref->range, destination, start, total, local,
                role == "ToSelectPort" ? local : destination_binding});
         }
-        if (split || broadcast) {
+        if (split || broadcast || mux) {
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, local, receiver);
@@ -982,17 +994,18 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (v.string) Fail(start, "numeric signal required");
       if (role == "WriteDataSource") Fail(start, kWriteError);
       width = v.width;
+      v.pattern.invert ^= start > i;
       if (width && role == "ToShiftEnPort") {
-        v.pattern.invert ^= start > i;
         check_shift(start, v.pattern, width);
       }
-      if (split) {
+      if (split || mux) {
         // A constant can drive the data part of a split bus, but cannot
         // replace a direct address or enable connection. Size it below.
         connections.push_back(
             {{SIZE_MAX, {0, width ? width - 1 : 0, true}, false, {}},
              start,
-             total});
+             total,
+             v.pattern});
       } else if (AddressInput(role)) {
         Fail(start, role + " requires a direct parent port or ScanRegister");
       }
@@ -1011,10 +1024,12 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     i = end + 1;
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
+  BitView sized_pattern;
   if (!deferred && unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     auto value = Constant(*unsized, env, *target - total);
+    sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
     }
@@ -1039,16 +1054,29 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
-  for (auto& [ref, at, offset] : connections) {
+  for (auto& [ref, at, offset, literal] : connections) {
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
       if (deferred) continue;
       ref.range.right = *target - total - 1;
+      literal = sized_pattern;
     }
     const bool exact = locate(at, offset);
-    ref.Parts([&, at = at, offset = offset, &ref = ref](Id part, Range bits) {
+    ref.Parts([&, at = at, offset = offset, &ref = ref, &literal = literal](
+                  Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
+      if (mux) {
+        auto control =
+            SourcePart(part, ref.hierarchical, at, role, local, bits, receiver);
+        if (exact) {
+          const size_t end = *target - begin;
+          (*mux)[end - bits.Width()].inputs[arm] = {end, std::move(control),
+                                                    literal};
+          mux->try_emplace(end);
+        }
+        return;
+      }
       Range driven{destination.At(begin),
                    destination.At(begin + bits.Width() - 1 +
                                   (exact ? 0 : *target - total)),
@@ -1356,31 +1384,38 @@ bool RequiresControlMux(const std::string& role) {
          role == "ToTRSTPort" || role == "InputPort TRSTPort";
 }
 
-void Validator::SourcePart(Id id, bool child, size_t at,
-                           const std::string& role, const Binding* local,
-                           Range bits, Id receiver) {
+std::string Validator::SourcePart(Id id, bool child, size_t at,
+                                  const std::string& role, const Binding* local,
+                                  Range bits, Id receiver) {
   if (AddressInput(role)) {
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
         decl_[id].kind == "Alias") {
       const Id m = decl_[id].module;
       alias_uses_[m].emplace_back(id, at);
       address_aliases_[{m, local}].push_back({id, bits, at});
-      return;
+      return {};
     }
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
         (decl_[id].kind == role.substr(10) ||
          decl_[id].kind == "ScanRegister")) {
-      return;
+      return {};
     }
     Fail(at, role + " requires a direct parent port or ScanRegister");
   }
-  if (id == SIZE_MAX || role == "Alias") return;
+  if (id == SIZE_MAX || role == "Alias") return {};
   const auto& kind = decl_[id].kind;
-  if (kind == "DataMux") mux_uses_[id].outputs.insert(role);
-  if (role == "InputPort") return;
+  if (kind == "DataMux") {
+    const auto full = BoundRange(id, local);
+    const auto pos = full.left < full.right ? full.right - bits.High()
+                                            : bits.Low() - full.right;
+    auto& uses = mux_uses_[{id, local}];
+    ++uses[pos].outputs[role];
+    --uses[pos + bits.Width()].outputs[role];
+  }
+  if (role == "InputPort") return {};
   if (kind == "Alias" && !child) {
     alias_uses_[decl_[id].module].emplace_back(id, at);
-    return;
+    return {};
   }
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
@@ -1395,48 +1430,45 @@ void Validator::SourcePart(Id id, bool child, size_t at,
   if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
       decl_[receiver].kind == "ScanMux" &&
       items_[receiver].properties.size() == 2) {
-    return;
+    return {};
   }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
-    if (scan) return;
+    if (scan) return {};
     if (type == "ScanInSource") Fail(at, "invalid ScanInSource signal");
   }
   if (type == "DifferentialInvOf") {
-    if (kind == "ClockPort" || kind == "ToClockPort") return;
+    if (kind == "ClockPort" || kind == "ToClockPort") return {};
     Fail(at, "invalid differential clock source");
   }
   if (data) {
     if (kind != "DataMux" && RequiresControlMux(role)) {
       Fail(at, role + " data source requires a DataMux");
     }
-    return;
+    return {};
   }
   if (type == "ClockMux" || type == "ToClockPort" || type == "ClockPort") {
     if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
                : (kind == "ClockPort" || kind == "TCKPort" ||
                   kind == "ClockMux")) &&
         !Property(id, "DifferentialInvOf").Size()) {
-      return;
+      return {};
     }
   }
   for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
                               "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
     if (kind != (child ? "To" + control : control)) continue;
-    if (type == control || type == "To" + control) return;
+    if (type == control || type == "To" + control) return {};
     if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
-      auto& use = mux_uses_[receiver];
-      if (!use.control.empty() && use.control != control) {
-        Fail(at, "mixed control inputs to DataMux");
+      if (items_[receiver].properties.size() != 2) {
+        Fail(at, "control DataMux requires two inputs");
       }
-      use.control = control;
-      use.control_at = at;
-      return;
+      return control;
     }
   }
   if (child && kind == "ToTRSTPort" &&
       (type == "ResetPort" || type == "ToResetPort")) {
-    return;
+    return {};
   }
   Fail(at, "invalid " + kind + " source for " + role);
 }
@@ -1604,9 +1636,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
   auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
   auto& kind = decl_[id].kind;
-  auto* use = kind == "DataMux" ? &mux_uses_[id] : nullptr;
-  size_t control_arms = 0;
-  Slice other{};
+  size_t arm = 0;
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
@@ -1618,37 +1648,63 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
       }
       start = last + 1;
     }
-    auto input = Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(),
-                         kind, local, id);
-    if (!use) continue;
-    if (!input) use->unresolved = true;
-    if (use->control_at > colon && use->control_at < s.end) {
-      ++control_arms;
-    } else {
-      other = {colon + 1, s.end};
+    Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(), kind, local,
+            id, {}, nullptr, nullptr, nullptr, false, arm++);
+  }
+}
+
+void Validator::CheckMux(Id id, const MuxUses& uses) {
+  const auto at = items_[id].head.begin;
+  std::map<std::string, int> outputs;
+  MuxInput active[2];
+  for (auto it = uses.begin(); it != uses.end(); ++it) {
+    const auto pos = it->first;
+    for (const auto& [role, delta] : it->second.outputs) {
+      if (!(outputs[role] += delta)) outputs.erase(role);
     }
-  }
-  if (control_arms &&
-      (control_arms != 1 || items_[id].properties.size() != 2)) {
-    Fail(h.begin, "control DataMux requires two inputs and one control arm");
-  }
-  if (control_arms &&
-      (use->control == "CaptureEnPort" || use->control == "UpdateEnPort")) {
-    // Suppression uses a constant low arm, in either opcode order.
-    for (auto i = other.begin; i < other.end;
-         i = Find({i, other.end}, ",") + 1) {
-      if (Name(T(i + (T(i) == "~")))) {
-        Fail(i, "enable DataMux requires constant zero");
+    auto next = std::next(it);
+    if (next == uses.end()) break;
+    const auto width = next->first - pos;
+    for (size_t arm : {0, 1}) {
+      const auto& input = it->second.inputs[arm];
+      if (input.end) active[arm] = input;
+      if (active[arm].end <= pos) active[arm] = {};
+    }
+    const auto& control =
+        active[0].control.empty() ? active[1].control : active[0].control;
+    const auto& other = active[0].control.empty() ? active[0] : active[1];
+    if (control.empty()) {
+      if ((items_[id].properties.size() != 2 ||
+           (active[0].end && active[1].end)) &&
+          std::any_of(outputs.begin(), outputs.end(), [](const auto& out) {
+            return RequiresControlMux(out.first);
+          })) {
+        Fail(at, "DataMux requires a matching control input");
+      }
+    } else {
+      if (!other.control.empty()) Fail(at, "DataMux requires one control arm");
+      if (outputs.empty() ||
+          std::any_of(outputs.begin(), outputs.end(), [&](const auto& out) {
+            return out.first != "InputPort" &&
+                   out.first != "InputPort " + control &&
+                   out.first != "To" + control;
+          })) {
+        Fail(at, "DataMux with " + control +
+                     " input must drive the corresponding control");
+      }
+      if (other.end &&
+          (control == "CaptureEnPort" || control == "UpdateEnPort") &&
+          (!other.literal || patterns_.Compare(*other.literal, {}, width) !=
+                                 Comparison::kEqual)) {
+        Fail(at, "enable DataMux requires constant zero");
       }
     }
-    auto value = Constant(other, local ? local->env : params_[m],
-                          BoundRange(id, local).Width());
-    if (patterns_.Compare(value.pattern, {}, value.width) !=
-        Comparison::kEqual) {
-      Fail(other.begin, "enable DataMux requires constant zero");
+    for (auto& input : active) {
+      if (input.literal) input.literal = input.literal->Skip(width);
     }
   }
 }
+
 void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -2340,27 +2396,7 @@ void Validator::Run() {
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
-  for (const auto& [mux, use] : mux_uses_) {
-    const auto& outputs = use.outputs;
-    const auto& control = use.control;
-    if (control.empty()) {
-      if (std::any_of(outputs.begin(), outputs.end(), RequiresControlMux) &&
-          (!use.unresolved || items_[mux].properties.size() != 2)) {
-        Fail(items_[mux].head.begin,
-             "DataMux requires a matching control input");
-      }
-      continue;
-    }
-    if (outputs.empty() ||
-        std::any_of(outputs.begin(), outputs.end(), [&](const auto& role) {
-          return role != "InputPort" && role != "InputPort " + control &&
-                 role != "To" + control;
-        })) {
-      Fail(items_[mux].head.begin,
-           "DataMux with " + control +
-               " input must drive the corresponding control");
-    }
-  }
+  for (const auto& [key, uses] : mux_uses_) CheckMux(key.first, uses);
   for (const auto& entry : modules_) {
     Groups(entry.second);
     Addressable(entry.second);
