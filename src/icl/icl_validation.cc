@@ -1635,12 +1635,18 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
   collect(id);
   for (Id chain : items_[id].children) collect(chain);
   auto in = count["ScanInPort"], out = count["ScanOutPort"];
-  bool host =
-      count["ToTMSPort"] || count["ToSelectPort"] || count["ToShiftEnPort"];
   bool tap = count["ToTMSPort"] || count["TMSPort"];
-  if (!tap && !host && !count["SelectPort"] && !count["ShiftEnPort"] &&
-      scope.ports["ShiftEnPort"].size() != 1 &&
-      scope.ports["ToShiftEnPort"].size() == 1) {
+  auto controls = [&](const std::string& prefix) {
+    return count[prefix + "TMSPort"] || count[prefix + "SelectPort"] ||
+           count[prefix + "ShiftEnPort"] || count[prefix + "CaptureEnPort"] ||
+           count[prefix + "UpdateEnPort"] || count[prefix + "ResetPort"] ||
+           count[prefix + "TCKPort"];
+  };
+  // Explicit control direction determines which implicit shift port can
+  // apply. Without controls, only a host can have a single scan endpoint.
+  bool host = controls("To");
+  if (!host && !controls("") && scope.ports["ToShiftEnPort"].size() == 1 &&
+      (!in || !out || scope.ports["ShiftEnPort"].size() != 1)) {
     host = true;
   }
   std::string prefix = host ? "To" : "";
