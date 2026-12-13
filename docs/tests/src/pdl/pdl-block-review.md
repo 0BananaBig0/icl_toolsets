@@ -143,10 +143,9 @@ The clause 8.5 program is completed as a standalone stream. PDF typography
 `elseif` is joined to its `if` command, and the status expression uses
 `[iGetStatus]`. These editorial repairs are not alternate PDL productions.
 
-For iOverrideScanInterface the detailed production and examples use
-`-capture`/`-update`; Table 6's `-captureEn`/`-updateEn` spelling differs. The
-validator follows the detailed production. iClockOverride multiplier/divider
-arguments follow normative `pdl_number`, not a decimal-only restriction.
+See the [scan interface override comparison](#scan-interface-override-options)
+for the spelling discrepancy in Table 6. `iClockOverride` multiplier and
+divider arguments follow the normative `pdl_number` production.
 Normative times have a decimal fraction and optional `e-` exponent. Integer
 times such as `400ns`, `160000ps` and `1500ns` occur in the collected vendor
 corpus; their acceptance is a compatibility extension.
@@ -156,6 +155,52 @@ Tessent references are the 2023.4 *Tessent Shell Reference Manual* topics
 `tessent_2023_doc/htmldocs/tshell_ref/topics` tree. The corpus README separates
 documented extensions from forms only observed in Synopsys SLM source. No
 imported vendor PDL was evaluated.
+
+### Scan interface override options
+
+**K01 · IEEE 1687-2014 §7.9.13, pp. 171–172.** Use `-capture` and
+`-update` with `iOverrideScanInterface`. The detailed production and examples
+use these names. Table 6 on p. 149 adds an `En` suffix to both. The Tessent
+Shell Reference Manual v2023.4 topic `iOverrideScanInterface` and the
+[Honza255 PDL production](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/pdl_parser/pdl.g4#L166-L171)
+agree with the detailed production. The open-source comparison used the
+grammar source.
+
+On 2026-12-14, Tessent Shell 2026.2 ran each case in a fresh session.
+The [K01 fixtures](../../../../tests/cases/ieee1687/validation.json)
+include the ICL model and seven PDL streams. In `patterns -ijtag` setup
+mode, `read_icl` and `set_current_design OverrideProbe` loaded the model.
+In analysis mode, each test opened a pattern set with `-no_initial_ireset`
+and ran the body of the corresponding procedure. Two data muxes gated
+capture and update on `u.client`. The control drove both enables high,
+applied them and wrote the child register. The other cases inserted one
+override just before that write.
+
+| Options on `u.client` | Tessent | Default | Strict |
+|---|---|---|---|
+| No override command | PDL exported | Accept | Accept |
+| `-capture on` or `-update on` separately | PDL exported for each | Accept | Accept |
+| `-capture on -update on` | PDL exported | Accept | Accept |
+| `-update on -capture on` | PDL exported | Accept | Reject at `-capture` |
+| `-captureEn on` or `-updateEn on` separately | Unknown argument for each | Reject | Reject |
+
+Both suffix cases reached the override command after the initial `iApply`.
+The agreement on spelling resolves the discrepancy, so these inputs need
+no fallback warning. Strict mode also enforces the production order.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K01` to
+compare both frontends in both modes. The [remaining rules](../ieee1687-remaining.md#7913-ioverridescaninterface)
+cover binding and runtime behavior. In a separate local execution with
+`iCall write`, the generator reported unsupported override scheduling for
+all four accepted override forms. Its control could not find a schedule
+within 32 scans. These results leave local retargeting unverified.
+
+The EDA workspace retains `test_scan_interface_options/run_20261214_driven`
+under `test_icl_toolsets`. It contains `probe.icl` and per-case `run.tcl`,
+`logs/tessent/` and `out/tessent/`. Two earlier setups were excluded.
+Direct data-port connections failed ICL elaboration in `run_20261214_spelling`.
+In `run_20261214_gated` the control left the mux selectors undriven and
+failed at `iApply`.
 
 ## Honza255 comparison
 
