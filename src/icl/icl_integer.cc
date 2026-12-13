@@ -1,0 +1,178 @@
+// Copyright 2026 The ICL Toolsets Authors.
+// SPDX-License-Identifier: MIT
+#include "icl/icl_integer.h"
+
+#include <cctype>
+#include <charconv>
+#include <limits>
+#include <stdexcept>
+namespace icl {
+// Width metadata is bounded; an unrepresentable/unknown value stays deferred.
+std::optional<size_t> LiteralInteger(const std::string& digits, char base) {
+  const size_t radix = base == 'd' ? 10 : base == 'b' ? 2 : 16;
+  size_t value = 0;
+  for (unsigned char raw : digits) {
+    if (raw == '_') continue;
+    const char ch = static_cast<char>(std::tolower(raw));
+    if (ch == 'x') return std::nullopt;
+    const size_t digit = ch <= '9' ? ch - '0' : ch - 'a' + 10;
+    if (value > (std::numeric_limits<size_t>::max() - digit) / radix) {
+      return std::nullopt;
+    }
+    value = value * radix + digit;
+  }
+  return value;
+}
+
+// Literal overflow is independent of formatting and shared by both frontends.
+bool FitsWidth(const std::string& digits, char base, size_t width) {
+  if (base != 'd') {
+    const size_t step = base == 'b' ? 1 : 4;
+    size_t bit = 0;
+    for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
+      if (*it == '_') continue;
+      const char ch =
+          static_cast<char>(std::tolower(static_cast<unsigned char>(*it)));
+      const unsigned digit = ch == 'x'   ? 0
+                             : ch <= '9' ? ch - '0'
+                                         : ch - 'a' + 10;
+      if (digit &&
+          (bit >= width || (width - bit < step && digit >> (width - bit)))) {
+        return false;
+      }
+      bit += step;
+    }
+    return true;
+  }
+  // A decimal digit needs fewer than four bits; skip obviously generous widths.
+  if (width / 4 >= digits.size()) return true;
+  std::vector<uint32_t> limbs(1, 0);
+  const size_t maximum = width / 32 + (width % 32 != 0);
+  for (char ch : digits) {
+    if (ch == '_') continue;
+    uint64_t carry = static_cast<unsigned>(ch - '0');
+    for (auto& limb : limbs) {
+      carry += static_cast<uint64_t>(limb) * 10;
+      limb = static_cast<uint32_t>(carry);
+      carry >>= 32;
+    }
+    if (carry) limbs.push_back(static_cast<uint32_t>(carry));
+    if (limbs.size() > maximum || (limbs.size() == maximum && width % 32 &&
+                                   limbs.back() >> (width % 32))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+namespace {
+int Precedence(char op) {
+  if (op == '+' || op == '-') return 1;
+  if (op == '*' || op == '/' || op == '%') return 2;
+  return 0;
+}
+
+int64_t Calculate(int64_t left, char op, int64_t right) {
+  int64_t result = 0;
+  bool overflow = false;
+  switch (op) {
+    case '+':
+      overflow = __builtin_add_overflow(left, right, &result);
+      break;
+    case '-':
+      overflow = __builtin_sub_overflow(left, right, &result);
+      break;
+    case '*':
+      overflow = __builtin_mul_overflow(left, right, &result);
+      break;
+    case '/':
+    case '%':
+      if (!right) throw std::runtime_error("division or remainder by zero");
+      overflow = left == std::numeric_limits<int64_t>::min() && right == -1;
+      if (!overflow) result = op == '/' ? left / right : left % right;
+      break;
+    default:
+      throw std::runtime_error("invalid ICL integer operator");
+  }
+  if (overflow) {
+    throw std::runtime_error("ICL integer evaluation exceeds 64-bit limit");
+  }
+  return result;
+}
+}  // namespace
+
+int64_t EvaluateInteger(
+    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
+    const std::function<int64_t(const std::string&)>& parameter) {
+  if (begin >= end || end > tokens.size()) {
+    throw std::runtime_error("empty or invalid ICL integer expression");
+  }
+  std::vector<int64_t> values;
+  std::vector<char> operators;
+  const auto reduce = [&] {
+    if (values.size() < 2 || operators.empty()) {
+      throw std::runtime_error("invalid ICL integer operands");
+    }
+    const auto right = values.back();
+    values.pop_back();
+    values.back() = Calculate(values.back(), operators.back(), right);
+    operators.pop_back();
+  };
+  bool need_value = true;
+  for (size_t i = begin; i < end; ++i) {
+    const auto& token = tokens[i].text;
+    if (need_value) {
+      if (token == "(") {
+        operators.push_back('(');
+        continue;
+      }
+      if (!token.empty() && token[0] == '$') {
+        values.push_back(parameter(token.substr(1)));
+      } else {
+        std::string digits;
+        for (char c : token) {
+          if (c != '_') digits += c;
+        }
+        int64_t value = 0;
+        const auto parsed = std::from_chars(
+            digits.data(), digits.data() + digits.size(), value);
+        if (parsed.ec == std::errc::result_out_of_range) {
+          throw std::runtime_error("ICL integer literal exceeds 64-bit limit");
+        }
+        if (parsed.ec != std::errc{} ||
+            parsed.ptr != digits.data() + digits.size() || value < 0) {
+          throw std::runtime_error(
+              "expected ICL decimal integer or parameter: " + token);
+        }
+        values.push_back(value);
+      }
+      need_value = false;
+    } else if (token == ")") {
+      while (!operators.empty() && operators.back() != '(') reduce();
+      if (operators.empty()) {
+        throw std::runtime_error("unmatched ICL integer parenthesis");
+      }
+      operators.pop_back();
+    } else {
+      if (token.size() != 1 || !Precedence(token[0])) {
+        throw std::runtime_error("invalid ICL integer operator: " + token);
+      }
+      // Equal-precedence operators remain stacked: IEEE 6.3.12 is right
+      // recursive.
+      while (!operators.empty() &&
+             Precedence(operators.back()) > Precedence(token[0])) {
+        reduce();
+      }
+      operators.push_back(token[0]);
+      need_value = true;
+    }
+  }
+  if (need_value) throw std::runtime_error("missing ICL integer operand");
+  while (!operators.empty()) reduce();
+  if (values.size() != 1) {
+    throw std::runtime_error("invalid ICL integer expression");
+  }
+  if (values[0] < 0) throw std::runtime_error("negative ICL integer result");
+  return values[0];
+}
+}  // namespace icl

@@ -34,5 +34,22 @@
   "I-signal": {"group":"tokens","clause":"6.3.10.5(a)","language":"icl","origin":"control","source":"Module C { DataOutPort a[1:0]; } Module M { Instance c Of C; DataOutPort q { Source c.a[0]; } }\n","compat":null,"strict":null},
   "I-logic": {"group":"tokens","clause":"6.4.10(h)","language":"icl","origin":"control","source":"Module M { DataInPort d; LogicSignal l { d,1'b1 == 2'b01; } }","compat":null,"strict":null},
   "I-escape": {"group":"tokens","clause":"6.3.9(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; Attribute a = \"x\\\\y\"; }","compat":null,"strict":null},
-  "I-enum-legacy": {"group":"tokens","clause":"6.3.11(c)","language":"icl","origin":"control","source":"Module M { DataInPort d; Enum E { a = 2,3; } }","compat":null,"strict":"unsized"}
+  "I-enum-legacy": {"group":"tokens","clause":"6.3.11(c)","language":"icl","origin":"control","source":"Module M { DataInPort d; Enum E { a = 2,3; } }","compat":null,"strict":"unsized"},
+  "I14": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataOutPort q { Source 1'b0,0; } }\n","compat":null,"strict":"unsized"},
+  "I15": {"group":"values","clause":"6.3.5(a)","language":"icl","origin":"audit","source":"Module M { DataInPort d; Parameter W = \"hey\"; Attribute a = $W'b1; }\n","compat":null,"strict":"width"},
+  "I16": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; Parameter W = 1 + 1; Attribute a = $W'b111; }\n","compat":null,"strict":"truncates"},
+  "I17": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; Parameter W = 2; Attribute a = $W'b111; }\n","compat":"sized number truncates significant bits","strict":"sized number truncates significant bits"},
+  "I35": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; Enum e { A = 1'b0; B = 2'b11; } }\n","compat":"Enum member widths must match","strict":"Enum member widths must match"},
+  "I37": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; Parameter A = $B; Parameter B = $A; }\n","compat":"circular parameter reference","strict":"circular parameter reference"},
+  "I88": {"group":"values","clause":"6.5.5(b)","language":"icl","origin":"audit","source":"Module M { DataInPort d; Attribute a = $missing; }\n","compat":null,"strict":"parameter"},
+  "I89": {"group":"values","clause":"6.3.10.4.2(c)","language":"icl","origin":"audit","source":"Module M { Parameter w = \"abc\"; DataInPort p[$w:0]; }\n","compat":null,"strict":"integer"},
+  "I109": {"group":"values","clause":"6.3.10.4.1(c)","language":"icl","origin":"audit","source":"Module M { DataInPort d; DataOutPort q { Source d[1-2]; } }\n","compat":null,"strict":"negative"},
+  "I110": {"group":"values","clause":"6.3.10.4.1(c)","language":"icl","origin":"audit","source":"Module M { DataInPort d; DataOutPort q { Source d[1/0]; } }\n","compat":null,"strict":"zero"},
+  "I133": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; Attribute a = 2'b0; Parameter W = 2'b01; DataOutPort q[$W:0]; }\n","compat":null,"strict":null},
+  "I134": {"group":"values","clause":"6.3.8","language":"icl","origin":"audit","source":"Module M { DataInPort d; DataOutPort q[1:0] { Source 1'b0,1; } }\n","compat":null,"strict":null},
+  "I-width": {"group":"values","clause":"6.3.5(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; Parameter W = 1 + 2; Attribute a = $W'b111; }","compat":null,"strict":null},
+  "I-huge": {"group":"values","clause":"6.3.10.4.2(c)","language":"icl","origin":"control","source":"Module M { DataInPort d[100000000000:0]; }","compat":null,"strict":null},
+  "I-overflow": {"group":"values","clause":"6.3.10.4.2(c)","language":"icl","origin":"control","source":"Module M { DataInPort d[9223372036854775807+1:0]; }","compat":null,"strict":"64-bit"},
+  "I-val": {"group":"values","clause":"6.3.10.4.1(c)","language":"icl","origin":"control","source":"Module M { DataInPort d[4/2]; Attribute a = $W; Parameter W = 2; }","compat":null,"strict":null},
+  "I-param-enum": {"group":"values","clause":"6.5.3(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; Parameter W = 1; Enum E { A = $W'b0; B = 2'b11; } }","compat":null,"strict":"width"}
 }

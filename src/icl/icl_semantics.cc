@@ -5,6 +5,8 @@
 #include <optional>
 #include <unordered_set>
 
+#include "icl/icl_validation.h"
+
 namespace icl {
 namespace {
 bool Identifier(const std::string& text) {
@@ -148,6 +150,7 @@ ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks,
   std::string error;
   ok_ = driver_.Parse(source_, &error);
   Build();
+  if (ok_ && strict_ieee) ok_ = ValidateIcl(*this, driver_);
 }
 size_t ParsedDocument::Offset(int line, int column) const {
   if (line < 1) return 0;

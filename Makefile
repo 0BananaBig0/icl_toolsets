@@ -110,6 +110,8 @@ CPPFLAGS += -I$(SRC_DIR) -I$(GEN_DIR) \
 # the two front ends cannot disagree about style clamping or error phrasing.
 SHARED_SOURCES := \
     $(SRC_DIR)/icl/icl_driver.cc \
+    $(SRC_DIR)/icl/icl_integer.cc \
+    $(SRC_DIR)/icl/icl_validation.cc \
     $(SRC_DIR)/icl/format_tree.cc \
     $(SRC_DIR)/icl/format_job.cc \
     $(SRC_DIR)/icl/icl_semantics.cc
