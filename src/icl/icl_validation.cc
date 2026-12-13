@@ -51,7 +51,9 @@ struct BitView {
   }
 };
 
-enum class Comparison { kEqual, kUnknown, kConflict };
+// Compare known patterns lexicographically from the low end. Either
+// ordering proves a conflict, even when other bits are unknown.
+enum class Comparison { kEqual, kUnknown, kLess, kGreater };
 
 // Store runs of identical literal bits and share concatenated parameters.
 // A large size constant adds at most one padding run. Indices into nodes_
@@ -125,7 +127,9 @@ class BitPatterns {
       if (left.node == BitView::kX || right.node == BitView::kX) {
         result = Comparison::kUnknown;
       } else if (!left.node && !right.node) {
-        if (left.invert != right.invert) return Comparison::kConflict;
+        if (left.invert != right.invert) {
+          return left.invert ? Comparison::kGreater : Comparison::kLess;
+        }
       } else if (seen.emplace(left, right, count).second) {
         // Split at either operand's next boundary. Repeated parameter
         // subexpressions need only one comparison per pair of slices.
@@ -240,8 +244,8 @@ class Validator {
   size_t where_ = 0;
   BitPatterns patterns_;
   bool Conflict(const Value& a, const Value& b) const {
-    return patterns_.Compare(a.pattern, b.pattern, a.width) ==
-           Comparison::kConflict;
+    const auto order = patterns_.Compare(a.pattern, b.pattern, a.width);
+    return order == Comparison::kLess || order == Comparison::kGreater;
   }
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
@@ -1500,8 +1504,12 @@ void Validator::Addressable(Id m, const Binding* local) {
   const auto& env = local ? local->env : params_[m];
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
-    std::set<size_t> seen;
-    std::set<std::vector<uint32_t>> wide;
+    // Use a common zero-extended width even if this fragment has no bus.
+    const size_t width = addresses ? addresses : SIZE_MAX;
+    auto less = [&](BitView a, BitView b) {
+      return patterns_.Compare(a, b, width) == Comparison::kLess;
+    };
+    std::set<BitView, decltype(less)> seen(less);
     for (Id child : items_[group].children) {
       if (decl_[child].kind != "DataRegister") continue;
       Slice address = Property(child, "AddressValue");
@@ -1517,21 +1525,13 @@ void Validator::Addressable(Id m, const Binding* local) {
            (value.integer && (*value.integer & ~Mask(addresses))))) {
         Fail(address.begin, "AddressValue exceeds logical AddressPort width");
       }
-      if (addresses && !value.width && !value.integer) {
-        Constant(rhs, env, addresses);
+      if (!value.width) value = Constant(rhs, env, width);
+      if (value.unknown) continue;
+      if (value.width < width) {
+        value.pattern =
+            patterns_.Join({{value.width, value.pattern}, {width, {}}});
       }
-      bool duplicate = value.integer && !seen.insert(*value.integer).second;
-      if (!value.unknown && !value.integer && value.literal != SIZE_MAX) {
-        const auto& raw = T(value.literal);
-        auto quote = raw.find('\'');
-        auto base =
-            quote == std::string::npos
-                ? 'd'
-                : std::tolower(static_cast<unsigned char>(raw[quote + 1]));
-        auto digits = quote == std::string::npos ? raw : Digits(raw, quote + 2);
-        duplicate = !wide.insert(LiteralWords(digits, base)).second;
-      }
-      if (duplicate) {
+      if (!seen.insert(value.pattern).second) {
         Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
       }
     }
@@ -1750,7 +1750,7 @@ void Validator::EndStates() {
           auto state = states.find(target);
           if (state != states.end()) {
             if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
-                                  width) == Comparison::kConflict) {
+                                  width) != Comparison::kEqual) {
               Fail(at, "conflicting alias end states");
             }
             continue;
@@ -1774,8 +1774,8 @@ void Validator::EndStates() {
           } else {
             const auto limit = std::min(pos + width, prior->first);
             auto previous = prior->second.bits.Skip(bit - prior->second.begin);
-            if (patterns_.Compare(bits, previous, limit - bit) ==
-                Comparison::kConflict) {
+            if (patterns_.Compare(bits, previous, limit - bit) !=
+                Comparison::kEqual) {
               Fail(at, "conflicting alias end states");
             }
             bit = limit;
@@ -1795,7 +1795,7 @@ void Validator::EndStates() {
           if (comparison == Comparison::kUnknown) {
             Fail(at, "alias end state requires a known register reset");
           }
-          if (comparison == Comparison::kConflict) {
+          if (comparison != Comparison::kEqual) {
             Fail(at, "alias end state conflicts with register reset");
           }
         }
