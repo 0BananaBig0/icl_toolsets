@@ -940,8 +940,9 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
     if (type == control || type == "To" + control) return;
     if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
       auto [it, added] = mux_controls_.emplace(receiver, control);
-      if (!added && it->second != control)
+      if (!added && it->second != control) {
         Fail(at, "mixed control inputs to DataMux");
+      }
       return;
     }
   }
@@ -1164,8 +1165,9 @@ void Validator::Primitives(Id m, const Binding* local) {
 void Validator::CheckSelections() {
   for (const auto& [reg, receiver, bits, at] : selections_) {
     if (decl_[receiver].kind != "ScanMux" &&
-        !interface_selects_.count(receiver))
+        !interface_selects_.count(receiver)) {
       continue;
+    }
     const auto reset = resets_.find(reg);
     if (reset != resets_.end()) {
       const auto& value = reset->second;
@@ -1195,8 +1197,9 @@ void Validator::Interface(Id m, Id id) {
       auto ref = ResolveSignal(m, {s.begin + 1, s.end});
       if (!ref) continue;
       auto k = decl_[ref->id].kind;
-      if (k == "SelectPort" || k == "ToSelectPort")
+      if (k == "SelectPort" || k == "ToSelectPort") {
         interface_selects_.insert(ref->id);
+      }
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
       if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
@@ -1286,8 +1289,9 @@ void Validator::Addressable(Id m, const Binding* local) {
     size_t total = 0;
     for (Id port : scopes_[m].ports[kind]) {
       size_t width = BoundRange(port, local).Width();
-      if (width > SIZE_MAX - total)
+      if (width > SIZE_MAX - total) {
         Fail(items_[port].head.begin, kind + " width overflow");
+      }
       total += width;
     }
     return total;
@@ -1313,8 +1317,9 @@ void Validator::Addressable(Id m, const Binding* local) {
            (value.integer && (*value.integer & ~Mask(addresses))))) {
         Fail(address.begin, "AddressValue exceeds logical AddressPort width");
       }
-      if (addresses && !value.width && !value.integer)
+      if (addresses && !value.width && !value.integer) {
         Constant(rhs, env, addresses);
+      }
       if (value.integer && !seen.insert(*value.integer).second) {
         Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
       }
@@ -1513,12 +1518,14 @@ void Validator::EndStates() {
         pos = r.left < r.right ? r.right - index : index - r.right;
         if (kind == "ScanRegister" || kind == "DataRegister") {
           auto reset = resets_.find(target);
-          if (reset == resets_.end())
+          if (reset == resets_.end()) {
             Fail(at, "alias end state requires register reset");
+          }
           if (pos >= 64) break;
           const auto& v = reset->second;
-          if (v.unknown && !((v.mask >> pos) & 1))
+          if (v.unknown && !((v.mask >> pos) & 1)) {
             Fail(at, "alias end state requires a known register reset");
+          }
           if ((v.integer || v.unknown) &&
               ((v.integer.value_or(v.bits) >> pos) & 1) != expected) {
             Fail(at, "alias end state conflicts with register reset");
@@ -1572,10 +1579,11 @@ void Validator::Run() {
         std::any_of(outputs.begin(), outputs.end(), [&](const auto& role) {
           return role != "InputPort" && role != "InputPort " + control &&
                  role != "To" + control;
-        }))
+        })) {
       Fail(items_[mux].head.begin,
            "DataMux with " + control +
                " input must drive the corresponding control");
+    }
   }
   for (const auto& entry : modules_) {
     Groups(entry.second);
