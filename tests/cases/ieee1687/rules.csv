@@ -280,7 +280,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.11(a),ScanMux statement,124,Rule,Gap,Scan mux code width I129,Strict document check,I129 I-mux129 I-code129
 6.4.11(b),ScanMux statement,124,Rule,Gap,Scan mux input width I129,Strict document check,I129 I-mux129 I-in129
 6.4.11(c),ScanMux statement,124,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
-6.4.11(d),ScanMux statement,125,Permission,Supported,IR selector syntactically admitted,Existing parser check,
+6.4.11(d),ScanMux statement,125,Permission,Supported,IR selector syntactically admitted,Allow ToIRSelectPort for two-input ScanMux,D09 D09-control
 6.4.12(a),DataMux statement,126,Rule,Gap,Data mux code wider than selector I40,Strict document check,I40 I-goodmux
 6.4.12(b),DataMux statement,126,Rule,Gap,Data mux input width I128,Strict document check,I128 I-goodmux
 6.4.12(c),DataMux statement,126,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,

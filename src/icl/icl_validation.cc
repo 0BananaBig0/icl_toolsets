@@ -896,6 +896,11 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        kind == "OneHotDataGroup");
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
+  if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
+      decl_[receiver].kind == "ScanMux" &&
+      items_[receiver].properties.size() == 2) {
+    return;
+  }
   if (kind == "ScanRegister" && receiver != SIZE_MAX &&
       ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
        type == "ToSelectPort" || type == "SelectPort")) {
