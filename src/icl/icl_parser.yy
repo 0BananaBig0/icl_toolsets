@@ -1119,6 +1119,10 @@ logic_bit_term
       } else {
         $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
       }
+      // Keep adjacent reductions separate to avoid forming && or ||.
+      if ($2.empty() && ($1 == "&" || $1 == "|") && $3.text.front() == $1.front()) {
+        $2 = " ";
+      }
       $$.text = $1 + $2 + $3.text;
       $$.has_unknown = $3.has_unknown;
     }
