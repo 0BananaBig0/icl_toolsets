@@ -1025,7 +1025,9 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
   BitView sized_pattern;
-  if (!deferred && unsized) {
+  // Even beside an external reference, any set bit must survive sizing
+  // without truncation. The remaining width is an upper bound in that case.
+  if (unsized && (!deferred || role == "ToShiftEnPort")) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     auto value = Constant(*unsized, env, *target - total);
