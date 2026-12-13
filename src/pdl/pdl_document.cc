@@ -1424,6 +1424,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       bool had_format = false;
       for (size_t i = 2; i < words.size() && words[i].literal; ++i) {
         if (literal(i) == "-chain") {
+          if (strict_ieee_) check_identifier(1, IsInstancePath);
           if (strict_ieee_ && had_format) {
             Error(words[i].range, "chain must precede format for " + name);
           }
