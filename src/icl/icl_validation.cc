@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 
 #include "icl/icl_integer.h"
 #include "icl/icl_semantics.h"
@@ -152,23 +153,27 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
-  void Aliases(Id m);
+  struct Binding;
+  void Aliases(Id m, const Binding* local = nullptr);
   struct AliasPart {
     Id target;
     Range range;
     bool invert;
     size_t at;
-    std::string path;
+    std::vector<Id> instances;
+    const Binding* binding;
   };
-  std::map<Id, std::map<size_t, AliasPart>> alias_parts_;
-  std::map<Id, Value> end_states_;
+  struct AliasData {
+    std::map<Id, std::map<size_t, AliasPart>> parts;
+    std::map<Id, Value> states;
+  };
+  std::map<const Binding*, AliasData> aliases_;
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   void Interface(Id m, Id id);
   void Groups(Id m);
   void Link(Id m, Id id);
-  struct Binding;
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id);
@@ -1218,14 +1223,15 @@ void Validator::CheckSelections() {
     const auto reset = resets.find(reg);
     if (reset != resets.end() && !reset->second.unknown) continue;
     const auto full = BoundRange(reg, binding);
-    auto check = [&](Range selected) {
+    auto check = [&, at = at](Range selected) {
       if (reset != resets.end()) {
         size_t pos = full.left < full.right ? full.right - selected.High()
                                             : selected.Low() - full.right;
         // Only the low 64 bits of a partially known value are represented.
         if (pos >= 64 ||
-            !((Mask(selected.Width()) << pos) & ~reset->second.mask))
+            !((Mask(selected.Width()) << pos) & ~reset->second.mask)) {
           return;
+        }
       }
       Fail(at, "ScanRegister selector requires a known ResetValue");
     };
@@ -1481,19 +1487,21 @@ void Validator::Groups(Id m) {
   }
 }
 
-void Validator::Aliases(Id m) {
+void Validator::Aliases(Id m, const Binding* local) {
+  auto& data = aliases_[local];
   Graph graph;
   for (Id id : scopes_[m].objects) {
     if (decl_[id].kind != "Alias") continue;
     graph.Add(id);
     Slice h = items_[id].head;
     Slice rhs{Find(h, "=") + 1, h.end};
-    auto width = ranges_[id].Width();
-    Signals(m, rhs, width, "Alias");
+    auto width = BoundRange(id, local).Width();
+    Signals(m, rhs, width, "Alias", local);
     std::optional<Value> end_state;
     for (auto s : items_[id].properties) {
       if (T(s.begin) == "iApplyEndState") {
-        auto value = Constant({s.begin + 1, s.end}, params_[m], width);
+        auto value = Constant({s.begin + 1, s.end},
+                              local ? local->env : params_[m], width);
         if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
         if (end_state && Conflict(value, *end_state)) {
           Fail(s.begin, "conflicting iApplyEndState values");
@@ -1508,13 +1516,8 @@ void Validator::Aliases(Id m) {
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      std::string path;
-      while (leaf + 1 < end && T(leaf + 1) == ".") {
-        path += T(leaf) + ".";
-        leaf += 2;
-      }
-      if (leaf > start) restricted_.insert(id);
-      auto ref = ResolveSignal(m, {start, end}, true);
+      auto ref = ResolveSignal(m, {start, end}, true, local);
+      if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
         end_state.reset();
         remaining = 0;
@@ -1531,17 +1534,18 @@ void Validator::Aliases(Id m) {
       auto r = ref->range;
       if (r.Width() > remaining) continue;
       remaining -= r.Width();
-      alias_parts_[id].emplace(
-          remaining, AliasPart{target, r, invert, start, std::move(path)});
-      if (!end_state) continue;
-      if ((k == "ScanRegister" || k == "DataRegister") &&
-          !resets_[nullptr].count(target)) {
-        Fail(start, "alias end state requires register reset");
+      AliasPart part{target, r, invert, start, {}, local};
+      Id owner = m;
+      while (leaf + 1 < end && T(leaf + 1) == ".") {
+        Id instance = scopes_[owner].instances.at(T(leaf));
+        part.instances.push_back(instance);
+        const auto& child = bindings_.at(instance);
+        part.binding = child.env.empty() ? nullptr : &child;
+        owner = child.module;
+        leaf += 2;
       }
-      if (k == "DataOutPort" && Property(target, "Enable").Size()) {
-        Fail(start, "enabled DataOutPort cannot have an alias end state");
-      }
-      end_states_[id] = *end_state;
+      data.parts[id].emplace(remaining, std::move(part));
+      if (end_state) data.states[id] = *end_state;
     }
   }
   for (auto& component : graph.Components()) {
@@ -1560,59 +1564,109 @@ void Validator::Aliases(Id m) {
   }
 }
 
-// Follow only bits constrained by an end state. An already checked bit
-// terminates a shared path, and alias depth never consumes the call stack.
+// Resolve constraints iteratively. Known bits carry an expected value. For
+// wider values, check structural requirements by interval without expanding
+// the declared width. Paths share prefixes instead of copying dotted names.
 void Validator::EndStates() {
-  using Target = std::pair<std::string, Id>;
-  std::map<Id, std::map<Target, std::map<size_t, bool>>> assigned;
-  for (const auto& [id, value] : end_states_) {
-    if (!value.integer) continue;
-    auto& module = assigned[decl_[id].module];
-    for (size_t bit = 0; bit < value.width && bit < 64; ++bit) {
-      size_t pos = bit;
-      bool expected = (*value.integer >> bit) & 1;
-      std::string path;
-      Id alias = id;
-      while (decl_[alias].kind == "Alias") {
-        const auto& parts = alias_parts_[alias];
-        auto part = parts.upper_bound(pos);
-        if (part == parts.begin()) break;
-        --part;
-        const auto& [target, range, invert, at, prefix] = part->second;
-        size_t offset = pos - part->first;
-        if (offset >= range.Width()) break;
-        size_t index = range.left < range.right ? range.right - offset
-                                                : range.right + offset;
-        expected ^= invert;
-        path += prefix;
-        auto [it, added] = module[{path, target}].emplace(index, expected);
-        if (!added) {
-          if (it->second != expected) Fail(at, "conflicting alias end states");
-          break;
+  struct Constraint {
+    Id alias, path;
+    const Binding* binding;
+    size_t pos, width;
+    std::optional<bool> expected;
+  };
+  std::map<std::pair<Id, Id>, Id> paths;
+  std::vector<Constraint> pending;
+  for (const auto& [root, data] : aliases_) {
+    std::map<std::tuple<Id, Id, size_t>, bool> assigned;
+    std::set<std::tuple<const Binding*, Id, size_t, size_t>> checked;
+    for (const auto& [id, value] : data.states) {
+      size_t known = value.integer ? std::min<size_t>(64, value.width) : 0;
+      for (size_t bit = 0; bit < known; ++bit) {
+        pending.push_back({id, 0, root, bit, 1,
+                           static_cast<bool>((*value.integer >> bit) & 1)});
+      }
+      if (known < value.width) {
+        pending.push_back({id, 0, root, known, value.width - known, {}});
+      }
+    }
+    while (!pending.empty()) {
+      auto c = pending.back();
+      pending.pop_back();
+      if (!c.expected &&
+          !checked.emplace(c.binding, c.alias, c.pos, c.width).second) {
+        continue;
+      }
+      const auto& parts = aliases_.at(c.binding).parts;
+      auto found = parts.find(c.alias);
+      if (found == parts.end()) continue;
+      const auto& segments = found->second;
+      auto it = segments.upper_bound(c.pos);
+      if (it != segments.begin()) --it;
+      for (; it != segments.end() && it->first < c.pos + c.width; ++it) {
+        const auto& [target, range, invert, at, instances, binding] =
+            it->second;
+        size_t begin = std::max(c.pos, it->first);
+        size_t end = std::min(c.pos + c.width, it->first + range.Width());
+        if (begin >= end) continue;
+        size_t a = range.At(range.Width() - 1 - (begin - it->first));
+        size_t b = range.At(range.Width() - (end - it->first));
+        const auto full = BoundRange(target, binding);
+        if (std::min(a, b) < full.Low() || std::max(a, b) > full.High()) {
+          continue;
+        }
+        size_t pos = full.left < full.right ? full.right - std::max(a, b)
+                                            : std::min(a, b) - full.right;
+        Id path = c.path;
+        auto expected = c.expected;
+        if (expected) {
+          *expected ^= invert;
+          for (Id instance : instances) {
+            path =
+                paths.emplace(std::make_pair(path, instance), paths.size() + 1)
+                    .first->second;
+          }
+          auto [prior, added] =
+              assigned.emplace(std::make_tuple(path, target, pos), *expected);
+          if (!added) {
+            if (prior->second != *expected) {
+              Fail(at, "conflicting alias end states");
+            }
+            continue;
+          }
         }
         const auto& kind = decl_[target].kind;
-        if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
+        if (kind == "Alias") {
+          // A constrained intermediate alias is independently checked in
+          // its binding. Compare here and avoid rewalking the same suffix.
+          const auto& states = aliases_.at(binding).states;
+          auto state = states.find(target);
+          if (state != states.end()) {
+            if (expected && pos < 64 && state->second.integer &&
+                ((*state->second.integer >> pos) & 1) != *expected) {
+              Fail(at, "conflicting alias end states");
+            }
+            continue;
+          }
+          pending.push_back(
+              {target, path, binding, pos, end - begin, expected});
+        } else if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
           Fail(at, "enabled DataOutPort cannot have an alias end state");
-        }
-        const auto& r = ranges_[target];
-        if (index < r.Low() || index > r.High()) break;
-        pos = r.left < r.right ? r.right - index : index - r.right;
-        if (kind == "ScanRegister" || kind == "DataRegister") {
-          auto reset = resets_[nullptr].find(target);
-          if (reset == resets_[nullptr].end()) {
+        } else if (kind == "ScanRegister" || kind == "DataRegister") {
+          const auto& resets = resets_[binding];
+          auto reset = resets.find(target);
+          if (reset == resets.end()) {
             Fail(at, "alias end state requires register reset");
           }
-          if (pos >= 64) break;
+          if (pos >= 64) continue;
           const auto& v = reset->second;
-          if (v.unknown && !((v.mask >> pos) & 1)) {
+          if (v.unknown && ((Mask(end - begin) << pos) & ~v.mask)) {
             Fail(at, "alias end state requires a known register reset");
           }
-          if ((v.integer || v.unknown) &&
-              ((v.integer.value_or(v.bits) >> pos) & 1) != expected) {
+          if (expected && (v.integer || v.unknown) &&
+              ((v.integer.value_or(v.bits) >> pos) & 1) != *expected) {
             Fail(at, "alias end state conflicts with register reset");
           }
         }
-        alias = target;
       }
     }
   }
@@ -1672,6 +1726,9 @@ void Validator::Run() {
   }
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
+  for (const auto& [id, binding] : bindings_) {
+    if (!binding.env.empty()) Aliases(binding.module, &binding);
+  }
   EndStates();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
