@@ -434,5 +434,11 @@
   "D11-cr": {"group":"D11","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iRead\rr; }\n","compat":null,"strict":"separator"},
   "D11-tab": {"group":"D11","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iRead\tr; }\n","compat":null,"strict":null},
   "D11-continue": {"group":"D11","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iRead\\\n r; }\n","compat":null,"strict":null},
-  "D11-tcl": {"group":"D11","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\niProcsForModule M\niProc p {} { iRead\fr; }\n","compat":null,"strict":null}
+  "D11-tcl": {"group":"D11","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\niProcsForModule M\niProc p {} { iRead\fr; }\n","compat":null,"strict":null},
+  "D12": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {{a}} { iApply; }\n","compat":null,"strict":"formal"},
+  "D12-control": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {a} { iApply; }\n","compat":null,"strict":null},
+  "D12-quoted": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {\"a\"} { iApply; }\n","compat":null,"strict":"formal"},
+  "D12-default": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {{a 1}} { iApply; }\n","compat":null,"strict":null},
+  "D12-braced-name": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {{{a} 1}} { iApply; }\n","compat":null,"strict":"formal"},
+  "D12-tcl": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\niProcsForModule M\niProc p {{a}} { iApply; }\n","compat":null,"strict":null}
 }

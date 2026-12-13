@@ -1570,6 +1570,19 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         if (i >= argument_spans.size()) continue;
         const auto fields = ListSpans(source_, content(argument_spans[i]));
         if (fields.empty()) continue;
+        if (strict_ieee_ && context.level == 0 && name == "iProc") {
+          const auto span = argument_spans[i];
+          const bool pair = source_[span.begin] == '{';
+          if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
+              fields.size() != parts.size() ||
+              std::any_of(fields.begin(), fields.end(), [&](ByteRange field) {
+                return content(field).begin != field.begin;
+              })) {
+            Error(span,
+                  "level-0 iProc formal requires a bare name or a braced name "
+                  "and default");
+          }
+        }
         const auto name_range = content(fields.front());
         // Decoded names need a source map; never guess another occurrence.
         if (Text(source_, name_range) != parts[0]) continue;
