@@ -309,13 +309,13 @@ class Validator {
     bool invert;
     size_t at;
     std::vector<Id> instances;
-    const Binding* binding;
   };
   struct AliasData {
     std::map<Id, std::map<size_t, AliasPart>> parts;
     std::map<Id, Value> states;
   };
-  std::map<const Binding*, AliasData> aliases_;
+  using AliasScope = std::pair<Id, const Binding*>;
+  std::map<AliasScope, AliasData> aliases_;
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
@@ -1638,7 +1638,7 @@ void Validator::Groups(Id m) {
 }
 
 void Validator::Aliases(Id m, const Binding* local) {
-  auto& data = aliases_[local];
+  auto& data = aliases_[{m, local}];
   Graph graph;
   for (Id id : scopes_[m].objects) {
     if (decl_[id].kind != "Alias") continue;
@@ -1684,13 +1684,12 @@ void Validator::Aliases(Id m, const Binding* local) {
       auto r = ref->range;
       if (r.Width() > remaining) continue;
       remaining -= r.Width();
-      AliasPart part{target, r, invert, start, {}, local};
+      AliasPart part{target, r, invert, start, {}};
       Id owner = m;
       while (leaf + 1 < end && T(leaf + 1) == ".") {
         Id instance = scopes_[owner].instances.at(T(leaf));
         part.instances.push_back(instance);
         const auto& child = bindings_.at(instance);
-        part.binding = child.env.empty() ? nullptr : &child;
         owner = child.module;
         leaf += 2;
       }
@@ -1714,118 +1713,188 @@ void Validator::Aliases(Id m, const Binding* local) {
   }
 }
 
-// Track disjoint assignments in each instance path. Compare overlaps and
-// propagate only the previously unconstrained intervals through an alias.
+// Collect all assignments entering an instance before following its aliases.
+// Identical sets can share a check. A second constraint in one sibling must
+// still be compared with that sibling's assignments and local end states.
 void Validator::EndStates() {
   struct Constraint {
-    Id alias, path;
-    const Binding* binding;
-    size_t pos, width;
+    const AliasPart* part;
+    size_t hop, offset, width;
     BitView expected;
+    auto Key() const {
+      // While a path has unvisited instances, keep its source and hop.
+      // At the destination only the selected interval and value matter.
+      bool local = hop == part->instances.size();
+      return std::make_tuple(part->target, part->range.left, part->range.right,
+                             local ? SIZE_MAX : part->at, local ? 0 : hop,
+                             offset, width, expected);
+    }
+    bool operator<(const Constraint& other) const {
+      return Key() < other.Key();
+    }
   };
   struct Assignment {
     size_t begin;
     BitView bits;
   };
-  std::map<std::pair<Id, Id>, Id> paths;
-  std::vector<Constraint> pending;
-  for (const auto& [root, data] : aliases_) {
-    std::map<std::pair<Id, Id>, std::map<size_t, Assignment>> assigned;
-    for (const auto& [id, value] : data.states) {
-      pending.push_back({id, 0, root, 0, value.width, value.pattern});
+  using Group = std::vector<Constraint>;
+  using Work = std::pair<AliasScope, Group>;
+  std::vector<Work> work;
+  using ParameterKey = std::tuple<size_t, Width, size_t, BitView>;
+  std::set<std::tuple<Id, std::vector<ParameterKey>, Group>> checked;
+  std::map<std::pair<const Binding*, Id>, Binding> nested;
+  for (const auto& [scope, data] : aliases_) {
+    if (!data.states.empty()) work.emplace_back(scope, Group{});
+  }
+  while (!work.empty()) {
+    auto current = std::move(work.back());
+    const auto& scope = current.first;
+    auto& pending = current.second;
+    work.pop_back();
+    const auto [module, binding] = scope;
+    if (!pending.empty()) {
+      // A forwarded parameter can give many instance paths the same
+      // environment. Parameter names and their order are fixed per module.
+      std::vector<ParameterKey> parameters;
+      if (binding) {
+        for (const auto& entry : binding->env) {
+          const auto& v = entry.second;
+          parameters.emplace_back(
+              v.width, v.integer, v.literal,
+              v.integer || v.literal != SIZE_MAX ? BitView{} : v.pattern);
+        }
+      }
+      if (!checked.emplace(module, std::move(parameters), pending).second) {
+        continue;
+      }
+    }
+    if (!aliases_.count(scope)) {
+      // Overrides in a.b can depend on parameters supplied to a. Build only
+      // the nested scopes actually reached by an end-state constraint.
+      Aliases(module, binding);
+      Primitives(module, binding);
+    }
+    const auto& data = aliases_.at(scope);
+    std::map<Id, Group> children;
+    std::map<Id, std::map<size_t, Assignment>> assigned;
+    auto expand = [&](Id alias, size_t pos, size_t width, BitView bits) {
+      auto found = data.parts.find(alias);
+      if (found == data.parts.end()) return;
+      const auto& parts = found->second;
+      auto it = parts.upper_bound(pos);
+      if (it != parts.begin()) --it;
+      for (; it != parts.end() && it->first < pos + width; ++it) {
+        const auto& part = it->second;
+        const size_t begin = std::max(pos, it->first);
+        const size_t end =
+            std::min(pos + width, it->first + part.range.Width());
+        if (begin >= end) continue;
+        auto expected = bits.Skip(begin - pos);
+        expected.invert ^= part.invert;
+        pending.push_back({&part, 0, begin - it->first, end - begin, expected});
+      }
+    };
+    for (const auto& [id, state] : data.states) {
+      expand(id, 0, state.width, state.pattern);
     }
     while (!pending.empty()) {
       auto c = pending.back();
       pending.pop_back();
-      const auto& parts = aliases_.at(c.binding).parts;
-      auto found = parts.find(c.alias);
-      if (found == parts.end()) continue;
-      const auto& segments = found->second;
-      auto it = segments.upper_bound(c.pos);
-      if (it != segments.begin()) --it;
-      for (; it != segments.end() && it->first < c.pos + c.width; ++it) {
-        const auto& [target, range, invert, at, instances, binding] =
-            it->second;
-        size_t begin = std::max(c.pos, it->first);
-        size_t end = std::min(c.pos + c.width, it->first + range.Width());
-        if (begin >= end) continue;
-        size_t a = range.At(range.Width() - 1 - (begin - it->first));
-        size_t b = range.At(range.Width() - (end - it->first));
-        const auto full = BoundRange(target, binding);
-        if (std::min(a, b) < full.Low() || std::max(a, b) > full.High()) {
-          continue;
+      const auto& part = *c.part;
+      if (c.hop < part.instances.size()) {
+        Id instance = part.instances[c.hop++];
+        children[instance].push_back(c);
+        continue;
+      }
+      const Id target = part.target;
+      const auto& kind = decl_[target].kind;
+      const auto& range = part.range;
+      const size_t at = part.at;
+      const auto full = Extent(module, decl_[target].name, binding);
+      size_t a = range.At(range.Width() - 1 - c.offset);
+      size_t b = range.At(range.Width() - c.offset - c.width);
+      size_t pos = full.left < full.right ? full.right - std::max(a, b)
+                                          : std::min(a, b) - full.right;
+      auto expected = c.expected;
+      if (a != b && (a > b) != (full.left < full.right)) {
+        expected = expected.Skip(c.width - 1);
+        expected.reverse = !expected.reverse;
+      }
+      auto state = data.states.find(target);
+      if (state != data.states.end()) {
+        if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
+                              c.width) != Comparison::kEqual) {
+          Fail(at, "conflicting alias end states");
         }
-        size_t pos = full.left < full.right ? full.right - std::max(a, b)
-                                            : std::min(a, b) - full.right;
-        const size_t width = end - begin;
-        auto expected = c.expected.Skip(begin - c.pos);
-        expected.invert ^= invert;
-        if (a != b && (a > b) != (full.left < full.right)) {
-          expected = expected.Skip(width - 1);
-          expected.reverse = !expected.reverse;
-        }
-        Id path = c.path;
-        for (Id instance : instances) {
-          path = paths.emplace(std::make_pair(path, instance), paths.size() + 1)
-                     .first->second;
-        }
-        const auto& kind = decl_[target].kind;
-        if (kind == "Alias") {
-          // Its own binding independently checks the remaining path.
-          const auto& states = aliases_.at(binding).states;
-          auto state = states.find(target);
-          if (state != states.end()) {
-            if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
-                                  width) != Comparison::kEqual) {
-              Fail(at, "conflicting alias end states");
-            }
-            continue;
+        continue;
+      }
+      // All fragments of a split port share one logical numbering.
+      auto& intervals = assigned[SignalGroup(target)];
+      auto prior = intervals.upper_bound(pos);
+      for (size_t bit = pos; bit < pos + c.width;) {
+        auto bits = expected.Skip(bit - pos);
+        if (prior == intervals.end() || bit < prior->second.begin) {
+          auto limit = pos + c.width;
+          if (prior != intervals.end()) {
+            limit = std::min(limit, prior->second.begin);
           }
-        }
-        auto& intervals = assigned[{path, target}];
-        auto prior = intervals.upper_bound(pos);
-        for (size_t bit = pos; bit < pos + width;) {
-          auto bits = expected.Skip(bit - pos);
-          if (prior == intervals.end() || bit < prior->second.begin) {
-            auto limit = pos + width;
-            if (prior != intervals.end()) {
-              limit = std::min(limit, prior->second.begin);
-            }
-            intervals.emplace_hint(prior, limit, Assignment{bit, bits});
-            if (kind == "Alias") {
-              pending.push_back(
-                  {target, path, binding, bit, limit - bit, bits});
-            }
-            bit = limit;
-          } else {
-            const auto limit = std::min(pos + width, prior->first);
-            auto previous = prior->second.bits.Skip(bit - prior->second.begin);
-            if (patterns_.Compare(bits, previous, limit - bit) !=
-                Comparison::kEqual) {
-              Fail(at, "conflicting alias end states");
-            }
-            bit = limit;
-            ++prior;
+          intervals.emplace_hint(prior, limit, Assignment{bit, bits});
+          if (kind == "Alias") expand(target, bit, limit - bit, bits);
+          bit = limit;
+        } else {
+          const auto limit = std::min(pos + c.width, prior->first);
+          auto previous = prior->second.bits.Skip(bit - prior->second.begin);
+          if (patterns_.Compare(bits, previous, limit - bit) !=
+              Comparison::kEqual) {
+            Fail(at, "conflicting alias end states");
           }
-        }
-        if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
-          Fail(at, "enabled DataOutPort cannot have an alias end state");
-        } else if (kind == "ScanRegister" || kind == "DataRegister") {
-          const auto& resets = resets_[binding];
-          auto reset = resets.find(target);
-          if (reset == resets.end()) {
-            Fail(at, "alias end state requires register reset");
-          }
-          const auto comparison = patterns_.Compare(
-              expected, reset->second.pattern.Skip(pos), width);
-          if (comparison == Comparison::kUnknown) {
-            Fail(at, "alias end state requires a known register reset");
-          }
-          if (comparison != Comparison::kEqual) {
-            Fail(at, "alias end state conflicts with register reset");
-          }
+          bit = limit;
+          ++prior;
         }
       }
+      if (Port(kind)) {
+        const auto& split = binding ? binding->split : scopes_[module].split;
+        auto port = split.find(decl_[target].name);
+        if (port == split.end()) {
+          if (Property(target, "Enable").Size()) {
+            Fail(at, "enabled DataOutPort cannot have an alias end state");
+          }
+        } else {
+          const auto& by_high = port->second.by_high;
+          for (auto it = by_high.lower_bound(std::min(a, b));
+               it != by_high.end(); ++it) {
+            if (Property(it->second, "Enable").Size()) {
+              Fail(at, "enabled DataOutPort cannot have an alias end state");
+            }
+            if (it->first >= std::max(a, b)) break;
+          }
+        }
+      } else if (kind == "ScanRegister" || kind == "DataRegister") {
+        const auto& resets = resets_[binding];
+        auto reset = resets.find(target);
+        if (reset == resets.end()) {
+          Fail(at, "alias end state requires register reset");
+        }
+        const auto comparison = patterns_.Compare(
+            expected, reset->second.pattern.Skip(pos), c.width);
+        if (comparison == Comparison::kUnknown) {
+          Fail(at, "alias end state requires a known register reset");
+        }
+        if (comparison != Comparison::kEqual) {
+          Fail(at, "alias end state conflicts with register reset");
+        }
+      }
+    }
+    for (auto& [instance, constraints] : children) {
+      const auto& child = bindings_.at(instance);
+      const Binding* local = child.env.empty() ? nullptr : &child;
+      if (binding && local) {
+        auto [it, added] = nested.try_emplace({binding, instance});
+        if (added) it->second = Bind(instance, child.module, binding->env);
+        local = &it->second;
+      }
+      work.emplace_back(AliasScope{child.module, local},
+                        std::move(constraints));
     }
   }
 }
