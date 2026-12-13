@@ -288,7 +288,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.13(b),ClockMux statement,127,Rule,Gap,Clock mux input width I130,Strict document check,I130 I-mux130 I-in130
 6.4.13(c),ClockMux statement,127,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
 6.4.14(a),OneHotScanGroup statement,128,Rule,Gap,Scan group input width I132,Require an exact scan group width for known port lists under defaults and direct overrides,I132 I-sgroup G04-scan-short G04-scan-exact
-6.4.14(b),OneHotScanGroup statement,128,Rule,Binding,Enabled scan output or group upstream,"Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in",I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected
+6.4.14(b),OneHotScanGroup statement,128,Rule,Binding,Enabled scan output or group upstream,"Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in",I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed
 6.4.14(c),OneHotScanGroup statement,128,Rule,Runtime,Exactly one active scan source,Requires execution,
 6.4.14(d),OneHotScanGroup statement,128,Rule,Model,Undefined on competing scan sources,Requires value or network model,
 6.4.15(a),OneHotDataGroup statement,130,Rule,Gap,Data input exceeds group width I131,Bound the width of known port lists by group width after direct overrides and slice selection,I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice

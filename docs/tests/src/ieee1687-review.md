@@ -15,7 +15,7 @@ at `cb2c1fa` found errors that appeared only after substituting values, as
 well as missed and incorrectly rejected logic expressions. B01–B10 add 103
 fixtures and update the evidence for 23 lettered provisions.
 
-The [groups and clocks review](#groups-and-clocks) adds 138 fixtures for
+The [groups and clocks review](#groups-and-clocks) adds 140 fixtures for
 29 provisions. Four ICL provisions move from Binding to Partial now that
 strict mode can check their locally resolved connections.
 
@@ -119,7 +119,7 @@ valid without that option. Dynamic Tcl values still require execution.
 
 Compared with `3c492e3`, strict mode diagnoses 38 additional ICL and 17
 additional PDL errors in the [new cases](../../../tests/cases/ieee1687/validation.json).
-It also accepts 10 legal ICL inputs that previously failed. All 138 inputs
+It also accepts 10 legal ICL inputs that previously failed. All 140 inputs
 remain accepted in the default profile. Use the group IDs below with the
 [IEEE runner](#verification) to repeat each comparison between profiles.
 
@@ -133,8 +133,8 @@ remain accepted in the default profile. Use the group IDs below with the
 | G06 | 7.6(b), 7.9.7(b), 7.9.8(h), 7.9.17(g) | Match each resolved `iRunLoop -sck` operand to an earlier `iClock` across local level-0 calls. Arguments, trailing defaults, prefixes, indices and declaration order affect the result. |
 | G07 | 6.4.17(e) | When `u` has a sole named interface `f`, both `u` and `u.f` in an IEEE 1149.1 AccessLink require a single chain. |
 | G08 | 7.9.17(g) | Twelve declarations expand to 1,200 distinct clocks. A missing clock remains distinguishable even when there are more paths than source bytes. |
-| G09 | 6.4.6.12(c), 6.4.7(g), 6.4.8(p) | An external term of unknown width leaves the positions of a known prefix and suffix intact. Inside the uncertain span, enforce checks that hold for all possible positions. |
-| G10 | 6.4.14(b) | A transparent wrapper can receive an enabled scan signal from its parent. Reaching its input leaves the enable unresolved. A disconnected output without an enable fails. |
+| G09 | 6.4.6.12(c), 6.4.7(g), 6.4.8(p) | An external term of unknown width leaves the positions of a known prefix and suffix intact. For an uncertain interior position, require a `ToSelectPort` source if the entire possible span drives broadcast selects. Defer ambiguous split input types. |
+| G10 | 6.4.14(b) | A transparent wrapper can receive an enabled scan signal from its parent. Reaching its input leaves the enable unresolved, regardless of split declaration order. A disconnected output without an enable fails. |
 | G11 | 6.4.8(p) | Take the union of selected bit ranges across interfaces. A nested range cannot hide an unknown reset in the wider selection. |
 | G12 | 6.4.16(d–f,i,j) | Explicit host controls or a single scan endpoint can identify a host even when the module provides both shift directions. Mixed controls remain invalid. |
 
@@ -481,10 +481,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 546 ICL and 288 PDL sources × two modes = 1,668 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 548 ICL and 288 PDL sources × two modes = 1,672 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10 and 138 for G01–G12. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10 and 140 for G01–G12. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 191 of 509 rows. Its 91 historical gaps each have at least one strict

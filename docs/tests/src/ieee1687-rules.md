@@ -362,7 +362,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
 | 6.4.14(a) | 128 | OneHotScanGroup | Partial | Require an exact scan group width for known port lists under defaults and direct overrides | I132 I-sgroup G04-scan-short G04-scan-exact |
-| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in | I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected |
+| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in | I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Exactly one active scan source | — |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Undefined on competing scan sources | — |
 | 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bound the width of known port lists by group width after direct overrides and slice selection | I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice |

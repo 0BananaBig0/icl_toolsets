@@ -1773,6 +1773,8 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
     if (i + 1 == source.end || T(i + 1) != ".") {
       auto it = scope.signals.find(T(i));
       if (scan && it != scope.signals.end()) {
+        // The selected input function of a split bus can vary by binding.
+        if (it->second.size() != 1) return;
         const auto& kind = decl_[it->second.front()].kind;
         // The controlling enable can be upstream of the module input.
         if (kind == "OneHotScanGroup" || kind == "ScanMux" ||
