@@ -1504,28 +1504,38 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
       if (T(s.begin) != "Port") continue;
       auto ref = ResolveSignal(m, {s.begin + 1, s.end}, false, local);
       if (!ref) continue;
-      auto k = decl_[ref->id].kind;
-      if (k == "SelectPort" || k == "ToSelectPort") {
-        auto& intervals = interface_selects_[{local, SignalGroup(ref->id)}];
-        auto [it, added] =
-            intervals.emplace(ref->range.High(), ref->range.Low());
-        if (!added) it->second = std::min(it->second, ref->range.Low());
-      }
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
       if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
         Fail(s.begin, "duplicate chain or interface port");
       }
       bits[ref->range.Low()] = ref->range.High();
-      bool scan = k == "ScanInPort" || k == "ScanOutPort";
-      if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
-      if (chains && group == id && scan) {
-        Fail(s.begin, "scan port outside chain");
-      }
-      if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
-      if (k == "ScanInPort") ++in;
-      if (k == "ScanOutPort") ++out;
-      ++count[k];
+      // A single Port statement may span several functions (§6.4.5).
+      // Only the selected pieces of a control bus drive selection checks.
+      std::set<std::string> functions;
+      auto member = [&](Id part) {
+        const auto& k = decl_[part].kind;
+        if (k == "SelectPort" || k == "ToSelectPort") {
+          auto range = BoundRange(part, local);
+          auto low = std::max(range.Low(), ref->range.Low());
+          auto high = std::min(range.High(), ref->range.High());
+          auto& intervals = interface_selects_[{local, SignalGroup(part)}];
+          auto [it, added] = intervals.emplace(high, low);
+          if (!added) it->second = std::min(it->second, low);
+        }
+        if (!functions.insert(k).second) return;
+        bool scan = k == "ScanInPort" || k == "ScanOutPort";
+        if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
+        if (chains && group == id && scan) {
+          Fail(s.begin, "scan port outside chain");
+        }
+        if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
+        if (k == "ScanInPort") ++in;
+        if (k == "ScanOutPort") ++out;
+        ++count[k];
+      };
+      member(ref->id);
+      for (Id part : ref->additional) member(part);
     }
     if (group != id && (in != 1 || out != 1)) {
       Fail(items_[group].head.begin,
