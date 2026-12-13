@@ -1605,8 +1605,15 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
             inputs.emplace_back(part, Range{low, high, true});
           }
           auto& intervals = interface_selects_[{local, SignalGroup(part)}];
-          auto [it, added] = intervals.emplace(high, low);
-          if (!added) it->second = std::min(it->second, low);
+          // Different interfaces may select overlapping pieces of one
+          // bus. Keep disjoint intervals for the reset lookup by high bit.
+          auto it = intervals.lower_bound(low);
+          while (it != intervals.end() && it->second <= high) {
+            low = std::min(low, it->second);
+            high = std::max(high, it->first);
+            it = intervals.erase(it);
+          }
+          intervals.emplace_hint(it, high, low);
         }
         if (!functions.insert(k).second) return;
         bool scan = k == "ScanInPort" || k == "ScanOutPort";
