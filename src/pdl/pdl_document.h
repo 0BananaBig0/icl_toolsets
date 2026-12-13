@@ -118,6 +118,7 @@ class Document {
                ByteRange scope);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,
                     const Context& child);
+  void ValidateLevelZero();
   void Error(ByteRange range, std::string message);
   void Declare(Declaration declaration);
   std::string source_;
