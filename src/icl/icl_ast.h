@@ -128,6 +128,8 @@ struct LogicExpression {
   std::string operation;
   const LogicExpression* left = nullptr;
   const LogicExpression* right = nullptr;
+  // For ?:, left and right hold the true and false alternatives.
+  const LogicExpression* condition = nullptr;
 };
 
 // Syntactic categories needed by LogicSignal, without evaluating expressions.
@@ -136,6 +138,7 @@ struct LogicValue {
   bool is_integer = false;
   bool is_number = false;
   bool is_numeric_concat = false;
+  bool multibit = false;
   bool unsized = false;
   bool is_enum = false;
   bool has_unknown = false;
@@ -322,9 +325,10 @@ class AstUnit {
   const LogicExpression* MakeLogicExpression(
       SourceSpan span, std::string operation,
       const LogicExpression* left = nullptr,
-      const LogicExpression* right = nullptr) {
+      const LogicExpression* right = nullptr,
+      const LogicExpression* condition = nullptr) {
     auto expression = std::make_unique<LogicExpression>(
-        LogicExpression{span, std::move(operation), left, right});
+        LogicExpression{span, std::move(operation), left, right, condition});
     const auto* raw = expression.get();
     logic_expressions_.push_back(std::move(expression));
     return raw;

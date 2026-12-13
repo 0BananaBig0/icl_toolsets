@@ -51,6 +51,12 @@ FormatOutcome FormatParsedDocument(const ParsedDocument& document,
     return outcome;
   }
   outcome.ok = true;
+  const auto& driver = document.driver();
+  if (!driver.warning_message().empty()) {
+    outcome.warning = "line " +
+                      std::to_string(driver.warning_span().first_line) +
+                      ": warning: " + driver.warning_message();
+  }
   outcome.text =
       document.driver().Render(ClampIndentWidth(request.indent_width));
   if (request.with_ast_dump) outcome.ast_dump = document.driver().AstToString();

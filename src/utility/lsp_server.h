@@ -437,13 +437,18 @@ class LspServer {
 
   void PublishDiagnostics(const std::string& uri, const Document* document) {
     Json::Elements diagnostics;
-    if (document && !document->ok()) {
-      const Json range = Language::DiagnosticRange(*document);
+    if (document && (!document->ok() || !document->warning_message().empty())) {
+      const bool warning = document->ok();
+      const Json range = warning
+                             ? SourceRange(*document, document->WarningRange())
+                             : Language::DiagnosticRange(*document);
       diagnostics.push_back(Json::Object({
           {"range", range},
-          {"severity", Json::Int(1)},
+          {"severity", Json::Int(warning ? 2 : 1)},
           {"source", Json::String(Language::Name())},
-          {"message", Json::String(Language::ErrorMessage(*document))},
+          {"message",
+           Json::String(warning ? document->warning_message()
+                                : Language::ErrorMessage(*document))},
       }));
     }
     Json::Members params{{"uri", Json::String(uri)},

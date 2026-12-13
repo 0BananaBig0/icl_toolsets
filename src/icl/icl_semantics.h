@@ -59,6 +59,10 @@ class ParsedDocument {
   const std::string& source() const { return source_; }
   const IclDriver& driver() const { return driver_; }
   bool ok() const { return ok_; }
+  const std::string& warning_message() const {
+    return driver_.warning_message();
+  }
+  ByteRange WarningRange() const { return Range(driver_.warning_span()); }
   const std::vector<size_t>& line_starts() const { return line_starts_; }
   size_t Utf16Length(size_t begin, size_t end) const {
     return utf16_index_.Length(source_, begin, end);

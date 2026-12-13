@@ -55,6 +55,7 @@ struct FormatOutcome {
 
   // The AST as text. Filled only when requested.
   std::string ast_dump;
+  std::string warning;
 
   // Error detail, valid when `!ok`. `error_line` is 1-based, matching every
   // other line number in this code base; 0 means "no line to point at".

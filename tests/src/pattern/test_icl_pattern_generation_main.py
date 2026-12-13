@@ -40,6 +40,21 @@ class Generator(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
+    def test_conditional_warning_and_flat_replay(self):
+        source = ICL.replace('ScanMux route SelectedBy gate', '''LogicSignal enabled { gate ? 1'b1 : 0; }
+  ScanMux route SelectedBy enabled''')
+        (self.root / 'source.icl').write_text(source)
+        result = self.run_tool('--icl', 'source.icl', '--top_module', 'Network',
+                               '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
+        self.assertEqual(result.stdout.count('6.4.10'), 1, result.stdout)
+        self.assertIn('source.icl:5:', result.stdout)
+        self.assertIn('warning:', result.stdout)
+        flat = self.root / 'debug/Network.icl'
+        self.assertIn(' ? ', flat.read_text())
+        self.run_tool('--icl', flat, '--pdl', 'source.pdl', '--output', 'again.pdl')
+        self.assertEqual((self.root / 'result.pdl').read_bytes(),
+                         (self.root / 'again.pdl').read_bytes())
+
     def test_help_version(self):
         help_text = self.run_tool("--help").stdout
         self.assertIn("--icl", help_text)

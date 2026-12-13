@@ -56,6 +56,47 @@ Module M {
           "compiled logic reuses shared AST expressions");
 }
 
+void TestConditional() {
+  pattern::Design design;
+  design.AddIcl("conditional.icl", R"(
+Module M {
+  DataInPort a; DataInPort b; DataInPort c;
+  LogicSignal choice { a ? b : c; }
+  LogicSignal chain { a ? b : b ? a : c; }
+  LogicSignal nested { a ? b : (b ? a : c); }
+  LogicSignal middle { a ? b ? a : c : b; }
+  LogicSignal boolean { a ? b : b || c; }
+}
+)");
+  const auto netlist = pattern::Elaborate(design, "M");
+  const auto select = [](char test, char yes, char no) {
+    if (test == 'x') return 'x';
+    return test == '1' ? yes : no;
+  };
+  for (char a : std::string("01x"))
+    for (char b : std::string("01x"))
+      for (char c : std::string("01x")) {
+        int reads = 0;
+        const auto evaluate = [&](const char* name) {
+          return pattern::EvaluateLogic(
+              netlist.NodeAt(name), [&](const pattern::BitReference& bit) {
+                ++reads;
+                const auto& input = netlist.nodes[bit.node].name;
+                return input == "a" ? a : input == "b" ? b : c;
+              });
+        };
+        Require(evaluate("choice") == select(a, b, c) && reads == 3,
+                "conditional evaluates the selector and both alternatives");
+        Require(evaluate("chain") == select(select(a, b, b), a, c) &&
+                    evaluate("nested") == select(a, b, select(b, a, c)) &&
+                    evaluate("middle") == select(a, select(b, a, c), b),
+                "Tessent grouping and explicit parentheses");
+        if (a == '1') {
+          Require(evaluate("boolean") == b, "Boolean binds before conditional");
+        }
+      }
+}
+
 void TestEnumsAndParameters() {
   pattern::Design design;
   design.AddIcl("logic_enum.icl", R"(
@@ -146,6 +187,11 @@ void TestInvalidExpressions() {
       {"DataInPort a[1:0]; LogicSignal c { a && 1'b1; }", "width"},
       {"DataInPort a[1:0]; LogicSignal c { a == 1'b1; }", "width"},
       {"LogicSignal c { ^1; }", "width"},
+      {"DataInPort a[1:0]; LogicSignal c { a ? 1'b1 : 0; }", "width"},
+      {"DataInPort a[1:0]; LogicSignal c { 1 ? 1'b1 : a; }", "width"},
+      {"DataInPort a[1:0]; LogicSignal c { (1 ? a : a) == 2'b00; }", "width"},
+      {"LogicSignal c { 1 ? 1 : 0; }", "unsized"},
+      {"LogicSignal c { 0 ? 2 : 1'b1; }", "truncates"},
       {"DataInPort a[3:0]; LogicSignal c { a == 1, 2; }", "unsized"},
       {"LogicSignal c { b; } LogicSignal b { c; }", "cycle"}};
   for (const auto& test : cases) {
@@ -187,6 +233,7 @@ void TestExpansionBudget() {
 int main() {
   try {
     TestStandardExamples();
+    TestConditional();
     TestEnumsAndParameters();
     TestKeywordOperands();
     TestLongExpressionLifetime();

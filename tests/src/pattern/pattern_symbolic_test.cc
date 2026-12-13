@@ -979,6 +979,9 @@ Module Top {
     InputPort wide = 65'h10000000000000000;
   }
   LogicSignal observed { live && 1'b1; }
+  DataInPort unset;
+  LogicSignal choice { live ? 1'b0 : 1'b1; }
+  LogicSignal agree { unset ? live : live; }
 })");
   const auto netlist = pattern::Elaborate(design, "Top");
   z3::context context;
@@ -1013,11 +1016,15 @@ Module Top {
           "unassigned input initially folds to an unknown result");
   symbolic.Assign({{live, {pin, one}}});
   const auto dynamic = symbolic.Value(observed);
+  const auto choice = symbolic.Value(netlist.node_ids.at("choice"));
+  const auto agree = symbolic.Value(netlist.node_ids.at("agree"));
   for (unsigned value : {0U, 1U}) {
     const auto expected = context.bv_val(value, 1);
     z3::solver solver(context);
     solver.add(pin == expected);
-    solver.add(dynamic.bits != expected || dynamic.known != one);
+    solver.add(dynamic.bits != expected || dynamic.known != one ||
+               choice.bits != ~expected || choice.known != one ||
+               agree.bits != x.bits || agree.known != x.known);
     Require(solver.check() == z3::unsat,
             "live LogicSignal retains its solver input dependency");
   }

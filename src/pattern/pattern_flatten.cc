@@ -104,6 +104,16 @@ void Logic(const Netlist& netlist, const NetlistNode& node, size_t index,
     *result += Signals(netlist, term.signals);
     return;
   }
+  if (term.operation == LogicOperation::kSelect) {
+    *result += "(";
+    Logic(netlist, node, term.condition, result);
+    *result += ") ? (";
+    Logic(netlist, node, term.left, result);
+    *result += ") : (";
+    Logic(netlist, node, term.right, result);
+    *result += ")";
+    return;
+  }
   const bool unary = term.operation == LogicOperation::kInvert ||
                      term.operation == LogicOperation::kNot ||
                      term.operation == LogicOperation::kReduceAnd ||

@@ -696,6 +696,10 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
     if (strict_ieee_ && !icl_document.ok()) {
       const auto range = icl_document.Range(icl_document.driver().error_span());
       Error({range.begin, range.end}, icl_document.driver().error_message());
+    } else if (icl_document.ok() && !icl_document.warning_message().empty()) {
+      const auto range = icl_document.WarningRange();
+      warning_range_ = {range.begin, range.end};
+      warning_message_ = icl_document.warning_message();
     }
     for (const auto& item : icl_document.declarations()) {
       const auto qualified = [](const std::string& ns,

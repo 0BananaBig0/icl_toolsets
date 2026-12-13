@@ -191,6 +191,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %token RBRACKET "]"
 %token SEMICOLON ";"
 %token COLON ":"
+%token QUESTION "?"
 %token COMMA ","
 %token DOT "."
 %token EQUALS "="
@@ -207,7 +208,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <std::string> strict_range
 %type <ParsedValue> signal data_signal concat_data_signal
 %type <ParsedReference> signal_path signal_reference alias_reference
-%type <LogicValue> logic_expr logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
+%type <LogicValue> logic_expr logic_boolean logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
 %type <AstNode*> checked_declaration checked_declaration_item strict_attribute
 %type <std::string> checked_declaration_keyword default_value
 %type <std::string> frequency_keyword clock_factor clock_period
@@ -1054,10 +1055,32 @@ logic_body
     }
   ;
 
+// Tessent 2026.2 groups a ? b : c ? d : e as (a ? b : c) ? d : e.
+// Only the middle alternative admits another unparenthesized conditional.
 logic_expr
+  : logic_boolean
+    { $$ = std::move($1); }
+  | logic_expr QUESTION
+    { driver.Conditional(SpanOf(@2, @2)); }
+    token_gap logic_expr COLON token_gap logic_boolean
+    {
+      if ($1.multibit || $5.multibit || $8.multibit) {
+        driver.WidthError(SpanOf(@2, @2), "Tessent conditional operands must be one bit");
+      }
+      if ($5.unsized && $8.unsized) {
+        driver.WidthError(SpanOf(@6, @6), "both conditional alternatives are unsized");
+      }
+      $$.expression = driver.unit().MakeLogicExpression(
+          SpanOf(@1, @8), "?:", $5.expression, $8.expression, $1.expression);
+      $$.text = std::move($1.text) + " ? " + $4 + $5.text + " : " + $7 + $8.text;
+      $$.has_unknown = $1.has_unknown || $5.has_unknown || $8.has_unknown;
+    }
+  ;
+
+logic_boolean
   : logic_bit
     { $$ = std::move($1); }
-  | logic_expr BOOL_OP token_gap logic_bit
+  | logic_boolean BOOL_OP token_gap logic_bit
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
                                            $1.expression, $4.expression);
@@ -1103,6 +1126,7 @@ logic_bit_chain
                                              $1.expression, $4.expression);
       }
       $$.text = std::move($1.text) + " " + $2 + " " + $3 + $4.text;
+      $$.multibit = $1.multibit || $4.multibit;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
   ;
@@ -1159,6 +1183,7 @@ logic_concat
       $$.text = std::move($1.text) + ", " + $3 + $4.text;
       if ($1.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
       $$.unsized = $1.unsized || $4.unsized;
+      $$.multibit = true;
       $$.is_numeric_concat = $1.is_numeric_concat && $4.is_numeric_concat;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
@@ -1172,6 +1197,7 @@ logic_unary
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
       $$.text = $1 + $2 + $3.text;
       if ($1 == "~" && $3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
+      $$.multibit = $1 == "~" && $3.multibit;
       $$.is_numeric_concat = $1 == "~" && $3.is_number;
       $$.has_unknown = $3.has_unknown;
       $$.reference = $3.reference;
@@ -1214,6 +1240,7 @@ logic_atom
       $$.text = std::move($1.text);
       $$.is_number = $$.is_numeric_concat = true;
       $$.unsized = $1.unsized;
+      $$.multibit = $1.width > 1;
       $$.has_unknown = $1.has_unknown;
     }
   | signal_reference
