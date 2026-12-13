@@ -45,6 +45,14 @@ properties using direct instance overrides. A sized reset must match the
 bound width even if it matches the module default.
 See [D02 and D04](../../tests/src/ieee1687-review.md#icl-findings) for examples.
 
+For a sized literal, only retained X bits count toward an unknown end state.
+For example, `4'hX0` keeps four zeros and `5'hX0` keeps one X and four zeros.
+When the width depends on a parameter or alias, the grammar diagnoses any X
+that survives every positive width. Strict mode checks the remaining digits
+once the target width is known. Resolved comparisons use runs of equal bits
+and shared concatenations, so padding a number to a large declared width
+does not require one allocation per bit. See [W01–W03 and W06](../../tests/src/ieee1687-review.md#wide-values-and-indices).
+
 ## Verification
 
 `tests/cases/ours/parameter_widths/` covers forward aliases, bases, underscores,

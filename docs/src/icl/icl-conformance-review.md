@@ -66,10 +66,12 @@ The parser cannot establish full IEEE compliance. Scan-path reachability
 (§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
 external bindings and hardware behavior require additional context. Generic
 AccessLink content stays opaque. Integer expressions use checked signed
-64-bit arithmetic. Literal fit can be checked beyond 64 bits, but known-bit
-comparisons of resets and end states are limited to 64 bits. The validator
-follows resolved alias slices and inversions to check register resets. Tcl execution, live state and retargeting are outside this
-check. Vendor regression uses stored inputs and offline goldens.
+64-bit arithmetic. The validator compares resolved resets, defaults, alias
+end states and direct addresses beyond 64 bits. It follows alias slices in
+either direction and checks overlapping assignments per instance path.
+See [wide values and indices](../../tests/src/ieee1687-review.md#wide-values-and-indices).
+Tcl execution, live state and retargeting are outside this check.
+Vendor regression uses stored inputs and offline goldens.
 
 ### Measurement on Linux x86-64 under WSL2
 
@@ -110,6 +112,33 @@ After sharing path prefixes and checking constrained intermediate aliases,
 two runs used 10,088 and 10,092 KiB and took 0.01 s each. A separate
 345,927-byte local chain with 16,001 aliases and one end state took
 0.08–0.09 s and at most 39,588 KiB over six runs.
+
+### Wide value checks
+
+The W01 and W03 follow-up tests exercise sharing in the strict validator.
+The figures below are maximum RSS from three runs per input on Linux
+x86-64, GCC 16.2.1, C++17, `-O2`, measured with
+`/usr/bin/time -f '%e %M' build/icl-format --strict-ieee < input.icl >/dev/null`.
+The comparison starts at `bc657f2`, the first implementation of W01–W06.
+The timer reported 0.00 s for each corrected example.
+
+| Input | Bytes | Initial RSS (KiB) | After sharing (KiB) |
+|---|---:|---:|---:|
+| Equivalent 33,554,432-bit register values | 1,306 | 69,128 | 5,128 |
+| 17 levels of repeated instance aliases | 2,315 | 95,096 | 5,004 |
+
+To scale `W01-period`, start with `P0` and `Q0` both equal to `2'b10`.
+Double the preceding P value 24 times and triple the preceding Q value
+15 times by concatenation. Compare `$P24` to the concatenation of Q values
+with indices 0, 2, 6, 8, 10, 10, 11, 12, 13 and 15 in that order.
+For the hierarchy case use `W03-repeated` without the forwarded parameter.
+Each parent declares two instances of the previous module and concatenates
+their aliases. Only the last alias has an end state of zero. With the
+forwarded parameter retained, 45 levels took at most 5,596 KiB over three
+runs. Adding the 65-bit concatenated local parameter in
+`W03-shared-binding` at each of the 46 modules took at most 5,724 KiB.
+These measurements cover repeated assignments. Distinct assignments
+or distinct bindings may require separate validation.
 
 ## Enum — syntax and local checks verified
 
@@ -383,9 +412,9 @@ does not implement NameSpace/UseNameSpace; IEEE governs those forms.
 Alias now has dedicated signal-reference concatenation and property rules. Numeric,
 string, parameter and arbitrary-expression sources are rejected; one inversion per
 signal is supported. RefEnum is a singleton. AccessTogether and iApplyEndState are
-repeatable according to the normative grammar; literal unknown digits in end-state
-values are rejected. Empty braces are accepted solely as observed user merged-ICL
-compatibility, not as IEEE grammar or a Tessent-manual claim. Both real user merged
+repeatable according to the normative grammar. End-state checks reject unknown
+bits retained after [sizing](parameter-width-validation.md). The default parser
+accepts empty braces for compatibility with observed merged ICL. Both real user merged
 files retain their original hashes. The Alias vendor example's overflowing 4'haa
 was corrected to 4'ha in the derived fixture and recorded in its provenance.
 

@@ -18,12 +18,12 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(d),ICL numbers,64,Rule,Supported,Base digit sets I54,Existing parser check,I54
 6.3.8(e),ICL numbers,64,Rule,Supported,Hex case including X I50,Existing parser check,I50
 6.3.8(f),ICL numbers,64,Rule,Supported,Binary unknown case I52,Existing parser check,I52
-6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Requires value or network model,
-6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Requires value or network model,
-6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Requires value or network model,
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Strict literals including direct child attributes,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control
+6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track each binary X as one unknown bit across resolved constant widths,W01-binary-x W01-scan-x W02-concat-x W02-concat
+6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Track each hexadecimal X as four unknown bits and retain partial digits after sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x
+6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Recheck sizing after direct overrides. Ignore discarded X bits and reject lost set bits,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
-6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,Requires value or network model,
+6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,Infer a single unsized term from a known target including enum and alias assignments,W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
 6.3.8(n),ICL numbers,64,Permission,Supported,Unbased decimal permitted I03,Existing parser check,I03
 6.3.8(o),ICL numbers,64,Permission,Supported,Parameter size token recognized I17,Existing parser check,I17
@@ -234,10 +234,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(m),ScanRegister statement,115,Rule,Runtime,First activation fill order,Requires execution,
 6.4.8(n),ScanRegister statement,115,Rule,Runtime,Post-reset fill order,Requires execution,
 6.4.8(o),ScanRegister statement,115,Rule,Runtime,Previously loaded bit preservation,Requires execution,
-6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Direct ScanMux and interface selects only,D05 D05-control
+6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Check every directly selected bit of ScanMux and interface controls. Transitive fanout remains deferred,D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index
 6.4.8(q),ScanRegister statement,115,Rule,Hardware,Reset affects update stage,Requires hardware verification,
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
-6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Strict document check,I32 I-mask
+6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Compare known reset and default bits across the resolved scan register width,I32 I-mask W01-scan W01-scan-x
 6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,
 6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Resolve bare ScanInSource to the rightmost bit,D06 D06-control
 6.4.9(a),DataRegister statement,120,Rule,Supported,Property singletons except Attribute I119,Existing parser check,I119
@@ -249,7 +249,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(g),DataRegister statement,120,Rule,Runtime,First post-reset fill order,Requires execution,
 6.4.9(h),DataRegister statement,120,Rule,Runtime,Later selection fill order,Requires execution,
 6.4.9(i),DataRegister statement,120,Rule,Hardware,Reset response,Requires hardware verification,
-6.4.9(j),DataRegister statement,120,Rule,Gap,Inconsistent reset and default I105,Strict document check,I105 I-wr I-mask-conflict I-xconcat I-mask-bit
+6.4.9(j),DataRegister statement,120,Rule,Gap,Inconsistent reset and default I105,Compare known reset and default bits across the resolved data register width,I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad
 6.4.9(k),DataRegister statement,120,Rule,Binding,Check eligible source groups for selectable register,Requires binding or elaboration,
 6.4.9(l),DataRegister statement,120,Rule,Binding,Address and enable source grouping,Requires binding or elaboration,
 6.4.9(m),DataRegister statement,120,Rule,Binding,Direct address driver,Requires binding or elaboration,
@@ -260,7 +260,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(r),DataRegister statement,121,Rule,Runtime,Matched write loads low data bits,Requires execution,
 6.4.9(s),DataRegister statement,121,Rule,Runtime,Matched read selects group contributor,Requires execution,
 6.4.9(t),DataRegister statement,121,Rule,Binding,Exclusivity of logical input bus,Requires binding or elaboration,
-6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Direct group addresses and local AddressPort width,D07 D07-control
+6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Check direct group address values at the combined AddressPort width. Parent address sums remain deferred,D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad
 6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Direct addressable registers against combined DataInPort width,D08 D08-control
 6.4.9(w),DataRegister statement,121,Rule,Binding,Bind callback module and namespace,Requires binding or elaboration,
 6.4.9(x),DataRegister statement,121,Rule,Runtime,Read callback data substitution,Requires execution,
@@ -327,7 +327,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.2(e),Alias statement,136,Rule,Binding,Restrict local alias targets,Requires binding or elaboration,
 6.5.2(f),Alias statement,137,Rule,Binding,Restrict consumers of nonlocal aliases,Requires binding or elaboration,
 6.5.2(g),Alias statement,137,Rule,Binding,Restrict use of deep aliases,Requires binding or elaboration,I-deep
-6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Trace resolved local alias bits to register resets,I73 I74 I75 I-end I-conflict I-reset D10 D10-control
+6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred,I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64
 6.5.2(i),Alias statement,137,Rule,Runtime,Simultaneous access feasibility,Requires execution,
 6.5.2(j),Alias statement,137,Rule,Gap,Alias cycle I18,Strict document check,I18 I-alias
 6.5.3(a),Enum (enumeration) statement,138,Rule,Partial,"Known widths compared I35, parameter widths deferred",Limited static check,I35 I-param-enum
@@ -363,7 +363,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.6(l),PDL general rules,153,Recommendation,Advisory,Avoid unrequested boundary resets,Recommendation,
 7.8(a),PDL numbers,156,Rule,Binding,Implicit full vector and bit order,Requires binding or elaboration,
 7.8(b),PDL numbers,156,Rule,Model,Low-bit alignment and padding,Requires value or network model,
-7.8(c),PDL numbers,156,Rule,Partial,"Object width checks deferred, significant scan truncation accepted P61",Literal scans and explicit object slices,P61 P-oversized P-oversized-read P-sliced P-oversized-state
+7.8(c),PDL numbers,156,Rule,Partial,"Object width checks deferred, significant scan truncation accepted P61",Reject significant overflow in scans and explicit slices including wide literal indices,P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok
 7.9.2(a),Prefixes,158,Rule,Partial,"Static prefix recorded, dynamic call stack deferred",Limited static check,
 7.9.3(a),iPDLLevel command,159,Rule,Partial,"Explicit levels restrict commands P14 P15 P40, extensions accepted",Limited static check,P14 P15 P40
 7.9.3(b),iPDLLevel command,159,Rule,Gap,"Missing, abbreviated and late level header P01 P02 P03",Strict document check,P01 P02 P03 P73 P69 P-utf P-header P-switch P-short
@@ -392,13 +392,13 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.9(d),iReset command,164,Rule,Runtime,Synchronous reset sequence,Requires execution,
 7.9.9(e),iReset command,164,Rule,Runtime,Synchronous fallback without TMS,Requires execution,
 7.9.10(a),iRead command,166,Rule,Binding,Resolve readable targets and exceptions,Requires binding or elaboration,
-7.9.10(b),iRead command,166,Rule,Binding,Fit expected data to object,Requires binding or elaboration,
+7.9.10(b),iRead command,166,Rule,Binding,Fit expected data to object,Check explicit read slices across radices. Other widths need ICL,W04-read W04-read-ok
 7.9.10(c),iRead command,166,Rule,Binding,Validate enum member,Requires binding or elaboration,
 7.9.10(d),iRead command,166,Rule,Runtime,Update expected state and masks,Requires execution,
 7.9.10(e),iRead command,166,Rule,Runtime,Schedule observation at apply,Requires execution,
 7.9.10(f),iRead command,166,Rule,Runtime,Use first observation,Requires execution,
 7.9.11(a),iWrite command,167,Rule,Binding,Resolve writable targets and selection restrictions,Requires binding or elaboration,
-7.9.11(b),iWrite command,167,Rule,Binding,Fit write data to object,Requires binding or elaboration,
+7.9.11(b),iWrite command,167,Rule,Binding,Fit write data to object,Check explicit write slices across radices. Other widths need ICL,W04-write W04-write-ok
 7.9.11(c),iWrite command,167,Rule,Binding,Validate enum member,Requires binding or elaboration,
 7.9.11(d),iWrite command,167,Rule,Runtime,Preserve state on X and apply new values,Requires execution,
 7.9.11(e),iWrite command,168,Rule,Runtime,Control by end of apply group,Requires execution,
@@ -445,7 +445,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.17(d),iRunLoop command,176,Rule,Runtime,Minimum elapsed time,Requires execution,
 7.9.17(e),iRunLoop command,176,Rule,Gap,"Pending requests P97 P100, compare P65",Static level-0 check in strict,P97 P100 P65 P08 P64
 7.9.17(f),iRunLoop command,176,Rule,Runtime,Wait before continuing,Requires execution,
-7.9.17(g),iRunLoop command,176,Rule,Gap,No prior clock declaration P09,Static level-0 check in strict,P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join
+7.9.17(g),iRunLoop command,176,Rule,Gap,No prior clock declaration P09,Compare prior static clock paths across literal indices and known calls. Actual clock connectivity needs binding,P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join W05-missing W05-equivalent W05-distinct W05-alias-low W05-same-range W05-different-range W05-unknown
 7.9.18(a),iMerge command,177,Rule,Partial,"Direct level 0 enforced P32, level 1 deferred P54",Literal merge blocks only,P32 P54
 7.9.18(b),iMerge command,177,Rule,Runtime,Notes before calls,Requires execution,
 7.9.18(c),iMerge command,177,Rule,Runtime,Independent call expansion,Requires execution,
@@ -474,7 +474,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.21(c),iNote command,180,Recommendation,Advisory,Detailed comments,Recommendation,
 7.9.21(d),iNote command,180,Recommendation,Advisory,Status milestones,Recommendation,
 7.9.22(a),iState command,182,Rule,Binding,Restrict state objects to registers and appropriate top ports,Requires binding or elaboration,
-7.9.22(b),iState command,182,Rule,Binding,Fit state value to selected width,Requires binding or elaboration,
+7.9.22(b),iState command,182,Rule,Binding,Fit state value to selected width,Check explicit state slices across radices. Other widths need ICL,W04-state W04-state-ok
 7.9.22(c),iState command,182,Rule,Partial,"X accepted P35, history meaning deferred",Limited static check,P35
 7.9.22(d),iState command,182,Rule,Runtime,Default updates both models,Requires execution,
 7.9.22(e),iState command,182,Rule,Runtime,Last assignment wins,Requires execution,

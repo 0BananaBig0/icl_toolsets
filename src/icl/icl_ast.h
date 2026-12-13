@@ -57,6 +57,8 @@ struct ParsedValue {
   bool inverted = false;
   ValueKind kind = ValueKind::kNumber;
   bool has_unknown = false;
+  // A high X can disappear when the target supplies the width.
+  bool has_definite_unknown = false;
   bool unsized = false;
   bool multiple_unsized = false;
   std::string reference;
@@ -76,6 +78,7 @@ struct ParsedValue {
     text += ", " + gap + value.text;
     unsized |= value.unsized;
     has_unknown = has_unknown || value.has_unknown;
+    has_definite_unknown |= value.has_definite_unknown;
     if (kind == ValueKind::kUnknown) kind = value.kind;
     width = width && value.width &&
                     width <= std::numeric_limits<size_t>::max() - value.width

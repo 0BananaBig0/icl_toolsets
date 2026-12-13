@@ -6,6 +6,10 @@ D09 are legal and now pass. The other 13 inputs now get a diagnostic. All
 These results cover the [reproductions](#reproducing-the-differences) and
 their tested variants. The parsers alone cannot establish full compliance.
 
+A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-values-and-indices).
+The W01–W06 tests cover 15 lettered provisions. Each remains partial
+where the check needs a known target, binding or prior command.
+
 The original review on 2026-12-13 at `85bf0f7` found eight missed ICL
 errors, two rejected ICL permissions and five missed PDL errors. The
 findings tables below preserve those observations for comparison.
@@ -80,9 +84,9 @@ implicit scan inputs, checks local group addresses and data input capacity,
 permits IR selection on two-input scan muxes and traces alias end states
 through slices and inversions. Transitive selection fanout, accumulated
 parent addresses and full instance elaboration still require a model.
-Numeric reset and end-state comparisons use at most 64 known bits. Wider
-end states still require resets on the resolved register intervals. Direct
-literal address comparisons also handle values beyond 64 bits.
+The width of an integer expression and the number of bits in a register
+are separate limits. The validator uses signed 64-bit index arithmetic and
+compares resolved register values across their entire width.
 
 ## PDL findings
 
@@ -101,6 +105,29 @@ alongside Tcl tokens for level-0 separators, procedure formals and scan
 data. Both level-1 readback commands now require a scan-interface path
 when a literal target is used with `-chain`. An indexed register remains
 valid without that option. Dynamic Tcl values still require execution.
+
+## Wide values and indices
+
+Use the group ID with the [fixture runner](#verification). For example,
+`python3 tests/src/test_ieee1687.py --build build --group W03` checks alias
+end states in both modes through the formatter and the language server.
+
+| Group | Printed clauses | What the tests establish |
+|---|---|---|
+| W01 | 6.3.8(g–i,l), 6.4.8(s), 6.4.9(j) | Strict mode detects disagreement at bit 64 between `65'h10000000000000000` and `65'b0`. An X in the reset leaves that bit unconstrained. Binary X represents one bit and hexadecimal X represents four. |
+| W02 | 6.4.8(p) | Strict mode checks directly selected bits of a register reset in either index direction, including the source reset and receiving index under an enclosing override. An unknown bit outside the selection is harmless. |
+| W03 | 6.3.8(j,l), 6.5.2(h) | Strict mode checks overlapping assignments and reset values through reversed and inverted slices, split ports and nested parameter overrides. Both modes accept `1'bX0` as zero and reject `5'hX0` as an end state because one X bit survives. When the target determines the width, strict mode checks the resolved bits. |
+| W04 | 7.8(c), 7.9.10(b), 7.9.11(b), 7.9.22(b) | Both modes reject `iWrite r(18446744073709551616:18446744073709551615) 4`. Its two-bit slice accepts `0bX11`. The same fit check applies to numeric `iRead` and `iState` data. |
+| W05 | 7.9.17(g) | In a known level-0 call path, strict mode matches `iClock c[0x10000000000000000]` to `iRunLoop 1 -sck c(18446744073709551616)`. Index zero is a different clock. |
+| W06 | 6.4.9(u) | Strict mode detects duplicate direct group addresses after sizing, zero extension, inversion and parameter concatenation. |
+
+The ICL validator stores runs of identical bits and reuses parameter values.
+It checks each instance’s incoming assignments together with its own alias
+end states. See the [measurements](../../src/icl/icl-conformance-review.md#wide-value-checks).
+A 100,000,000,001-bit zero needs one run. PDL uses the literal digits to
+compute endpoint differences. Dynamic indices and unknown digits in range
+endpoints can leave a width unresolved. Object widths without explicit
+slices require ICL binding. The tools do not run Tcl to infer these values.
 
 ## Reproducing the differences
 
@@ -380,18 +407,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 ```
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
-or replace `D05` with any ID from D01 through D15. The 2026-12-13 checks
+or replace `D05` with any group from D01 through D15 or W01 through W06. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 310 ICL and 177 PDL sources × two modes = 974 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 397 ICL and 196 PDL sources × two modes = 1,186 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, including controls and edge cases. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15 and 106 for W01–W06. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-168 of 509 rows. Its 91 historical gaps each have at least one strict
+175 of 509 rows. Its 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise

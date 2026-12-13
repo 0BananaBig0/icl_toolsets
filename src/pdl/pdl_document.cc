@@ -312,6 +312,18 @@ bool DataFits(const std::string& data, const std::optional<size_t>& width) {
   return !width || data.front() == '$' ||
          icl::FitsWidth(data.substr(radix == 'd' ? 0 : 2), radix, *width);
 }
+// Vector endpoints have no machine-word limit. Keep unknown digits and
+// parameter references distinct from static values, including zero.
+std::vector<uint32_t> IndexWords(const std::string& text) {
+  const auto base = Radix(text);
+  const auto start = base == 'd' ? 0 : 2;
+  if (!IsNumber(text) || text.front() == '$' ||
+      text.find_first_of("xX", start) != std::string::npos) {
+    return {};
+  }
+  return icl::LiteralWords(text.substr(start), base);
+}
+
 bool IsHierSignal(const std::string& text);
 std::optional<size_t> SliceWidth(const std::string& name) {
   const auto start = name.find_first_of("([");
@@ -319,10 +331,27 @@ std::optional<size_t> SliceWidth(const std::string& name) {
   auto indices = name.substr(start + 1, name.size() - start - 2);
   auto colon = indices.find(':');
   if (colon == std::string::npos) return 1;
-  auto a = Number(indices.substr(0, colon)),
-       b = Number(indices.substr(colon + 1));
-  if (!a || !b) return {};
-  auto delta = *a > *b ? *a - *b : *b - *a;
+  auto a = IndexWords(indices.substr(0, colon));
+  auto b = IndexWords(indices.substr(colon + 1));
+  if (a.empty() || b.empty()) return {};
+  if (a.size() < b.size() ||
+      (a.size() == b.size() &&
+       std::lexicographical_compare(a.rbegin(), a.rend(), b.rbegin(),
+                                    b.rend()))) {
+    a.swap(b);
+  }
+  // Subtract before narrowing. A borrow can cross arbitrarily many words
+  // even when the two indices select just two bits.
+  size_t delta = 0;
+  uint64_t borrow = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    const uint64_t sub = (i < b.size() ? b[i] : 0) + borrow;
+    const auto word = static_cast<uint32_t>(a[i] - sub);
+    borrow = a[i] < sub;
+    if (!word) continue;
+    if (i >= sizeof(size_t) / sizeof(word)) return {};
+    delta |= static_cast<size_t>(word) << (32 * i);
+  }
   if (delta == SIZE_MAX) return {};
   return delta + 1;
 }
@@ -385,11 +414,17 @@ std::optional<std::string> ClockKey(const std::string& name) {
   if (start == std::string::npos) return name;
   const auto indices = name.substr(start + 1, name.size() - start - 2);
   const auto colon = indices.find(':');
-  auto a = Number(indices.substr(0, colon));
-  auto b = colon == std::string::npos ? a : Number(indices.substr(colon + 1));
-  if (!a || !b) return {};
-  auto key = name.substr(0, start) + "(" + std::to_string(*a);
-  if (a != b) key += ":" + std::to_string(*b);
+  auto a = IndexWords(indices.substr(0, colon));
+  auto b =
+      colon == std::string::npos ? a : IndexWords(indices.substr(colon + 1));
+  if (a.empty() || b.empty()) return {};
+  // Separate the normalized words so distinct indices cannot share a key.
+  auto key = name.substr(0, start) + "(";
+  for (auto word : a) key += std::to_string(word) + ",";
+  if (a != b) {
+    key += ":";
+    for (auto word : b) key += std::to_string(word) + ",";
+  }
   return key + ")";
 }
 

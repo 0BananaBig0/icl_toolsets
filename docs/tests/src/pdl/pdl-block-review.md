@@ -19,6 +19,13 @@ Uppercase prefixes remain legal under §7.8. The special treatment of malformed
 2023.4 topics `iPDLLevel` and `iTake` inform the compatibility choices.
 A fixture accepted by either mode supplies no evidence of execution on a tool.
 
+Both modes derive the width of an explicit numeric slice from the difference
+between its literal endpoints. Decimal, binary and hexadecimal endpoints can
+exceed 64 bits. Significant overflow in `iRead`, `iWrite` or `iState` is an
+error. Strict level 0 also compares static clock indices by value across
+radices and delimiter styles. See [W04 and W05](../ieee1687-review.md#wide-values-and-indices).
+Dynamic endpoints and object widths requiring ICL binding remain unresolved.
+
 ## Sources and reproducibility
 
 Normative source: *IEEE Standard for Access and Control of Instrumentation

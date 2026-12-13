@@ -45,6 +45,20 @@ static std::vector<uint32_t> DecimalWords(const std::string& digits,
   return limbs;
 }
 
+bool HasUnknown(const std::string& digits, char base, size_t width) {
+  const auto last = digits.find_last_of("xX");
+  if (last == std::string::npos) return false;
+  if (!width) return true;
+  // A hex X survives even when only its lowest bit is retained.
+  const size_t step = base == 'h' ? 4 : 1;
+  for (size_t i = last + 1; i < digits.size(); ++i) {
+    if (digits[i] == '_') continue;
+    if (width <= step) return false;
+    width -= step;
+  }
+  return true;
+}
+
 // Literal overflow is independent of formatting and shared by both frontends.
 bool FitsWidth(const std::string& digits, char base, size_t width) {
   if (base != 'd') {

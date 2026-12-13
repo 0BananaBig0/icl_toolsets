@@ -1242,7 +1242,7 @@ alias_item
     }
   | IAPPLYENDSTATE token_gap legacy_number_list SEMICOLON
     {
-      if ($3.has_unknown) {
+      if ($3.has_definite_unknown) {
         error(@3, "iApplyEndState cannot contain unknown digits");
         YYERROR;
       }
