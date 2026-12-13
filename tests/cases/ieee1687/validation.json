@@ -440,5 +440,10 @@
   "D12-quoted": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {\"a\"} { iApply; }\n","compat":null,"strict":"formal"},
   "D12-default": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {{a 1}} { iApply; }\n","compat":null,"strict":null},
   "D12-braced-name": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {{{a} 1}} { iApply; }\n","compat":null,"strict":"formal"},
-  "D12-tcl": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\niProcsForModule M\niProc p {{a}} { iApply; }\n","compat":null,"strict":null}
+  "D12-tcl": {"group":"D12","clause":"7.9.5","language":"pdl","origin":"control","source":"iPDLLevel 1 -version STD_1687_2014\niProcsForModule M\niProc p {{a}} { iApply; }\n","compat":null,"strict":null},
+  "D13": {"group":"D13","clause":"7.9.12","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iScan si 1 -si {1}; iApply; }\n","compat":null,"strict":"binary or hex"},
+  "D13-control": {"group":"D13","clause":"7.9.12","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iScan si 1 -si {0b1}; iApply; }\n","compat":null,"strict":null},
+  "D13-quoted": {"group":"D13","clause":"7.9.12","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iScan si 1 -so \"1\"; iApply; }\n","compat":null,"strict":"binary or hex"},
+  "D13-bare": {"group":"D13","clause":"7.9.12","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iScan si 1 -si 1; iApply; }\n","compat":null,"strict":null},
+  "D13-hex": {"group":"D13","clause":"7.9.12","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iScan si 1 -si \"0x1\"; iApply; }\n","compat":null,"strict":null}
 }

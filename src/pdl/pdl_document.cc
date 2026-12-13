@@ -1346,6 +1346,12 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       if (scan) {
         try {
           value = NormalizeScanData(value);
+          if (strict_ieee_ && context.level == 0 &&
+              words[index].range.begin != words[index].content.begin &&
+              Radix(value) == 'd') {
+            Error(words[index].range,
+                  "grouped iScan data requires a binary or hex prefix");
+          }
         } catch (const std::runtime_error& error) {
           Error(words[index].range, error.what());
         }
