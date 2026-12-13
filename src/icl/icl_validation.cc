@@ -334,6 +334,8 @@ class Validator {
   using SelectInputs = std::vector<std::pair<Id, Range>>;
   std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
   const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
+  std::set<Id> checked_outputs_;
+  void CheckEnable(Id port, size_t at, bool scan);
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
@@ -1719,6 +1721,42 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
+// Follow direct port forwarding in the acyclic module hierarchy. Only
+// unsplit child outputs have the same declaration under every binding.
+// Leave complex fan-in and external modules for network elaboration.
+void Validator::CheckEnable(Id port, size_t at, bool scan) {
+  while (checked_outputs_.insert(port).second) {
+    if (Property(port, "Enable").Size()) return;
+    auto source = Property(port, "Source");
+    if (!source.Size()) Fail(at, "group port lacks Enable");
+    auto i = source.begin + 1;
+    if (T(i) == "~") ++i;
+    const auto& scope = scopes_.at(decl_[port].module);
+    if (Find(source, ",") != source.end) {
+      if (scan || Find(source, ".") != source.end) return;
+      Fail(at, "group port lacks Enable");
+    }
+    if (i + 1 == source.end || T(i + 1) != ".") {
+      auto it = scope.signals.find(T(i));
+      if (scan && it != scope.signals.end()) {
+        const auto& kind = decl_[it->second.front()].kind;
+        if (kind == "OneHotScanGroup" || kind == "ScanMux") return;
+      }
+      Fail(at, "group port lacks Enable");
+    }
+    auto instance = scope.instances.at(T(i));
+    if (!scan && Property(instance, "AddressValue").Size()) return;
+    auto child = bindings_.find(instance);
+    if (child == bindings_.end()) return;
+    const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
+    if (outputs.size() != 1) return;
+    port = outputs.front();
+    if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+      Fail(at, "group port lacks Enable");
+    }
+  }
+}
+
 void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -1768,20 +1806,16 @@ void Validator::Groups(Id m, const Binding* local) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
-        if (decl_[ref.id].kind == k) continue;
-        if (decl_[ref.id].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-          Fail(start, "group requires enabled output port");
-        }
-        if (Property(ref.id, "Enable").Size()) continue;
-        if (!scan && ref.hierarchical &&
-            Property(scopes_[m].instances.at(T(start)), "AddressValue")
-                .Size()) {
-          continue;
-        }
-        auto source = Property(ref.id, "Source");
-        if (!source.Size() || Find(source, ".") == source.end) {
-          Fail(start, "group port lacks Enable");
-        }
+        bool addressed =
+            !scan && ref.hierarchical &&
+            Property(scopes_[m].instances.at(T(start)), "AddressValue").Size();
+        ref.Parts([&](Id part, Range) {
+          if (decl_[part].kind == k) return;
+          if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+            Fail(start, "group requires enabled output port");
+          }
+          if (!addressed) CheckEnable(part, start, scan);
+        });
       }
     }
   }
