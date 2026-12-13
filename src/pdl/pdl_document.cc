@@ -1137,6 +1137,20 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (command.words.empty()) {
       if (strict_ieee_ && context.level == 0) {
         separators({gap, command.range.begin}, true, "command list");
+        // Tcl accepts EOF as a comment terminator and can group adjacent
+        // comments. Level 0 requires LF or CRLF even at the end of a body.
+        if (!command.comment.empty()) {
+          const auto end = command.range.end;
+          if (source_[end - 1] != '\n') {
+            Error(command.range, "missing newline after level-0 comment");
+          }
+          for (size_t i = command.range.begin; i < end; ++i) {
+            if (source_[i] == '\r' &&
+                (i + 1 == end || source_[i + 1] != '\n')) {
+              Error({i, i + 1}, "invalid carriage return in level-0 comment");
+            }
+          }
+        }
       }
       continue;
     }
