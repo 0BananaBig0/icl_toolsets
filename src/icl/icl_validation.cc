@@ -873,6 +873,11 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   std::vector<Connection> connections;
   const auto& env = local ? local->env : params_[m];
   const size_t first_selection = selections_.size();
+  // A selectable register can take slices of one register or a collection
+  // of module inputs. The module ID groups the latter without a bit map.
+  std::optional<Id> write_source;
+  constexpr auto kWriteError =
+      "WriteDataSource requires data inputs or a single register";
   size_t total = 0;
   std::optional<Slice> unsized;
   auto check_shift = [&](size_t at, BitView bits, size_t width) {
@@ -904,6 +909,20 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
           }
         }
         width = ref->range.Width();
+        if (role == "WriteDataSource" && !ref->hierarchical) {
+          ref->Parts([&](Id part, Range) {
+            const auto& kind = decl_[part].kind;
+            if (kind == "Alias") return;
+            if (kind != "DataInPort" && kind != "ScanRegister" &&
+                kind != "DataRegister") {
+              Fail(start, kWriteError);
+            }
+            auto origin = kind == "DataInPort" ? m : part;
+            if (write_source && *write_source != origin)
+              Fail(start, kWriteError);
+            write_source = origin;
+          });
+        }
         if (decl_[ref->id].kind == "ScanRegister" && receiver != SIZE_MAX &&
             ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
              role == "ToSelectPort" || role == "InputPort SelectPort" ||
@@ -922,6 +941,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       auto v = Atom({start, end}, env);
       if (role == "ScanInSource") Fail(start, "invalid ScanInSource literal");
       if (v.string) Fail(start, "numeric signal required");
+      if (role == "WriteDataSource") Fail(start, kWriteError);
       width = v.width;
       if (width && role == "ToShiftEnPort") {
         v.pattern.invert ^= start > i;
