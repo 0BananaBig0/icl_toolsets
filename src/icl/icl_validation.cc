@@ -150,6 +150,16 @@ class Validator {
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   void Aliases(Id m);
+  struct AliasPart {
+    Id target;
+    Range range;
+    bool invert;
+    size_t at;
+    std::string path;
+  };
+  std::map<Id, std::map<size_t, AliasPart>> alias_parts_;
+  std::map<Id, Value> end_states_;
+  void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   void Interface(Id m, Id id);
@@ -1387,7 +1397,6 @@ void Validator::Groups(Id m) {
 
 void Validator::Aliases(Id m) {
   Graph graph;
-  std::map<std::pair<std::string, Id>, std::map<size_t, bool>> assigned;
   for (Id id : scopes_[m].objects) {
     if (decl_[id].kind != "Alias") continue;
     graph.Add(id);
@@ -1422,6 +1431,7 @@ void Validator::Aliases(Id m) {
       auto ref = ResolveSignal(m, {start, end}, true);
       if (!ref) {
         end_state.reset();
+        remaining = 0;
         continue;
       }
       Id target = ref->id;
@@ -1433,7 +1443,10 @@ void Validator::Aliases(Id m) {
         Fail(start, "invalid alias target " + k);
       }
       auto r = ref->range;
+      if (r.Width() > remaining) continue;
       remaining -= r.Width();
+      alias_parts_[id].emplace(
+          remaining, AliasPart{target, r, invert, start, std::move(path)});
       if (!end_state) continue;
       if ((k == "ScanRegister" || k == "DataRegister") &&
           !resets_.count(target)) {
@@ -1442,26 +1455,7 @@ void Validator::Aliases(Id m) {
       if (k == "DataOutPort" && Property(target, "Enable").Size()) {
         Fail(start, "enabled DataOutPort cannot have an alias end state");
       }
-      if (!end_state->integer || remaining >= 64) continue;
-      auto& bits = assigned[{path, target}];
-      for (size_t j = 0; j < r.Width() && j < 64 - remaining; ++j) {
-        bool bit = ((*end_state->integer >> (remaining + j)) & 1) != invert;
-        size_t index = r.left < r.right ? r.right - j : r.right + j;
-        auto [it, inserted] = bits.emplace(index, bit);
-        if (!inserted && it->second != bit) {
-          Fail(start, "conflicting alias end states");
-        }
-        if (resets_.count(target)) {
-          auto full = ranges_[target];
-          auto pos =
-              full.left < full.right ? full.right - index : index - full.right;
-          const auto& reset = resets_.at(target);
-          if (pos < 64 && (reset.integer || ((reset.mask >> pos) & 1)) &&
-              ((reset.integer.value_or(reset.bits) >> pos) & 1) != bit) {
-            Fail(start, "alias end state conflicts with register reset");
-          }
-        }
-      }
+      end_states_[id] = *end_state;
     }
   }
   for (auto& component : graph.Components()) {
@@ -1476,6 +1470,62 @@ void Validator::Aliases(Id m) {
   for (auto [id, at] : alias_uses_[m]) {
     if (restricted_.count(id)) {
       Fail(at, "hierarchical alias may only be referenced by another alias");
+    }
+  }
+}
+
+// Follow only bits constrained by an end state. An already checked bit
+// terminates a shared path, and alias depth never consumes the call stack.
+void Validator::EndStates() {
+  using Target = std::pair<std::string, Id>;
+  std::map<Id, std::map<Target, std::map<size_t, bool>>> assigned;
+  for (const auto& [id, value] : end_states_) {
+    if (!value.integer) continue;
+    auto& module = assigned[decl_[id].module];
+    for (size_t bit = 0; bit < value.width && bit < 64; ++bit) {
+      size_t pos = bit;
+      bool expected = (*value.integer >> bit) & 1;
+      std::string path;
+      Id alias = id;
+      while (decl_[alias].kind == "Alias") {
+        const auto& parts = alias_parts_[alias];
+        auto part = parts.upper_bound(pos);
+        if (part == parts.begin()) break;
+        --part;
+        const auto& [target, range, invert, at, prefix] = part->second;
+        size_t offset = pos - part->first;
+        if (offset >= range.Width()) break;
+        size_t index = range.left < range.right ? range.right - offset
+                                                : range.right + offset;
+        expected ^= invert;
+        path += prefix;
+        auto [it, added] = module[{path, target}].emplace(index, expected);
+        if (!added) {
+          if (it->second != expected) Fail(at, "conflicting alias end states");
+          break;
+        }
+        const auto& kind = decl_[target].kind;
+        if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
+          Fail(at, "enabled DataOutPort cannot have an alias end state");
+        }
+        const auto& r = ranges_[target];
+        if (index < r.Low() || index > r.High()) break;
+        pos = r.left < r.right ? r.right - index : index - r.right;
+        if (kind == "ScanRegister" || kind == "DataRegister") {
+          auto reset = resets_.find(target);
+          if (reset == resets_.end())
+            Fail(at, "alias end state requires register reset");
+          if (pos >= 64) break;
+          const auto& v = reset->second;
+          if (v.unknown && !((v.mask >> pos) & 1))
+            Fail(at, "alias end state requires a known register reset");
+          if ((v.integer || v.unknown) &&
+              ((v.integer.value_or(v.bits) >> pos) & 1) != expected) {
+            Fail(at, "alias end state conflicts with register reset");
+          }
+        }
+        alias = target;
+      }
     }
   }
 }
@@ -1533,6 +1583,7 @@ void Validator::Run() {
   }
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
+  EndStates();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;

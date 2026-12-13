@@ -327,7 +327,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.2(e),Alias statement,136,Rule,Binding,Restrict local alias targets,Requires binding or elaboration,
 6.5.2(f),Alias statement,137,Rule,Binding,Restrict consumers of nonlocal aliases,Requires binding or elaboration,
 6.5.2(g),Alias statement,137,Rule,Binding,Restrict use of deep aliases,Requires binding or elaboration,I-deep
-6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Static end states and direct reset conflicts only,I73 I74 I75 I-end I-conflict I-reset
+6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Trace resolved local alias bits to register resets,I73 I74 I75 I-end I-conflict I-reset D10 D10-control
 6.5.2(i),Alias statement,137,Rule,Runtime,Simultaneous access feasibility,Requires execution,
 6.5.2(j),Alias statement,137,Rule,Gap,Alias cycle I18,Strict document check,I18 I-alias
 6.5.3(a),Enum (enumeration) statement,138,Rule,Partial,"Known widths compared I35, parameter widths deferred",Limited static check,I35 I-param-enum
