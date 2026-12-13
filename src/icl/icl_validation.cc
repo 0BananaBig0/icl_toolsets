@@ -335,7 +335,7 @@ class Validator {
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
-  void Logic(Id m, Id id);
+  void Logic(Id m, Id id, const Binding* local);
   void Mux(Id m, Id id, const Binding* local);
   std::map<const Binding*, std::map<Id, Value>> resets_;
   struct Selection {
@@ -1223,8 +1223,9 @@ void Validator::Ports(Id m, const Binding* local) {
   }
 }
 
-void Validator::Logic(Id m, Id id) {
-  if (ranges_[id].Width() != 1) {
+void Validator::Logic(Id m, Id id, const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  if (BoundRange(id, local).Width() != 1) {
     Fail(items_[id].head.begin, "LogicSignal width must be one");
   }
   using Expr = const LogicExpression*;
@@ -1237,7 +1238,7 @@ void Validator::Logic(Id m, Id id) {
     if (!value.width) return;
     if (value.unsized) {
       if (*value.width >= width) Fail(at, "no width for unsized logic operand");
-      Constant(*value.unsized, params_[m], width - *value.width);
+      Constant(*value.unsized, env, width - *value.width);
     } else if (*value.width != width) {
       Fail(at, "logic operand width mismatch");
     }
@@ -1261,13 +1262,13 @@ void Validator::Logic(Id m, Id id) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        auto ref = ResolveSignal(m, s);
+        auto ref = ResolveSignal(m, s, false, local);
         if (ref) {
           Source(*ref, s.begin, "LogicSignal");
           result.width = ref->range.Width();
         }
       } else {
-        auto v = Atom(s, params_[m]);
+        auto v = Atom(s, env);
         if (v.string) Fail(s.begin, "numeric logic operand required");
         result.width = v.width;
         result.unknown = v.unknown;
@@ -1282,8 +1283,10 @@ void Validator::Logic(Id m, Id id) {
           Find(owner, "[") != owner.end) {
         Fail(s.begin, "RefEnum requires a single unranged signal");
       }
-      auto ref = ResolveSignal(m, owner);
-      if (ref) Choice(ref->id, Tokens(expr->right->span));
+      auto ref = ResolveSignal(m, owner, false, local);
+      if (ref)
+        Choice(ref->id, Tokens(expr->right->span),
+               ref->hierarchical ? nullptr : local);
       result.width = 1;
     } else if (op == ",") {
       if (left.unsized && right.unsized) {
@@ -1351,7 +1354,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
 void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (!local && k == "LogicSignal") Logic(m, id);
+    if (k == "LogicSignal") Logic(m, id, local);
     if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id, local);
     if (k != "ScanRegister" && k != "DataRegister") continue;
     auto at = items_[id].head.begin;
