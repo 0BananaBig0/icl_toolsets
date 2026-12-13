@@ -334,7 +334,7 @@ class Validator {
   using SelectInputs = std::vector<std::pair<Id, Range>>;
   std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
   const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
-  void Groups(Id m);
+  void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
@@ -1719,26 +1719,23 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
-void Validator::Groups(Id m) {
+void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (k == "ScanInterface") Interface(m, id);
-    if (k == "AccessLink") Link(m, id);
+    if (!local && k == "ScanInterface") Interface(m, id);
+    if (!local && k == "AccessLink") Link(m, id);
     bool scan = k == "OneHotScanGroup";
     if (!scan && k != "OneHotDataGroup") continue;
-    size_t width = ranges_[id].Width();
+    size_t width = BoundRange(id, local).Width();
     for (Id child : items_[id].children) {
       if (decl_[child].kind == "DataRegister" &&
-          ranges_[child].Width() > width) {
+          BoundRange(child, local).Width() > width) {
         Fail(items_[child].head.begin, "register exceeds group width");
       }
-      if (bindings_.count(child)) {
-        auto& b = bindings_.at(child);
+      if (const auto* b = ChildBinding(child, local)) {
         size_t remaining = width;
-        for (Id port : scopes_[b.module].ports["DataOutPort"]) {
-          auto h = items_[port].head;
-          auto w = b.env.empty() ? ranges_[port].Width()
-                                 : Bounds({h.begin + 2, h.end}, b.env).Width();
+        for (Id port : scopes_[b->module].ports["DataOutPort"]) {
+          auto w = BoundRange(port, b->env.empty() ? nullptr : b).Width();
           if (w > remaining) {
             Fail(items_[child].head.begin,
                  "logical output exceeds group width");
@@ -1751,11 +1748,12 @@ void Validator::Groups(Id m) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
       bool deferred = false;
+      std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        auto ref = ResolveSignal(m, {start, end});
+        auto ref = ResolveSignal(m, {start, end}, false, local);
         i = end + 1;
         if (!ref) {
           deferred = true;
@@ -1764,26 +1762,23 @@ void Validator::Groups(Id m) {
         size_t w = ref->range.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
+        ports.emplace_back(start, std::move(*ref));
       }
       if (scan && !deferred && total != width) {
         Fail(s.begin, "scan group width mismatch");
       }
-      for (size_t i = s.begin + 1; i < s.end;) {
-        auto end = Find({i, s.end}, ",");
-        auto start = i + (T(i) == "~");
-        auto ref = ResolveSignal(m, {start, end});
-        i = end + 1;
-        if (!ref || decl_[ref->id].kind == k) continue;
-        if (decl_[ref->id].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+      for (const auto& [start, ref] : ports) {
+        if (decl_[ref.id].kind == k) continue;
+        if (decl_[ref.id].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
           Fail(start, "group requires enabled output port");
         }
-        if (Property(ref->id, "Enable").Size()) continue;
-        if (!scan && ref->hierarchical &&
+        if (Property(ref.id, "Enable").Size()) continue;
+        if (!scan && ref.hierarchical &&
             Property(scopes_[m].instances.at(T(start)), "AddressValue")
                 .Size()) {
           continue;
         }
-        auto source = Property(ref->id, "Source");
+        auto source = Property(ref.id, "Source");
         if (!source.Size() || Find(source, ".") == source.end) {
           Fail(start, "group port lacks Enable");
         }
@@ -2083,6 +2078,7 @@ void Validator::Run() {
       Connect(binding.module, instance.second, &binding);
     }
     Primitives(binding.module, &binding);
+    Groups(binding.module, &binding);
     Addressable(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
