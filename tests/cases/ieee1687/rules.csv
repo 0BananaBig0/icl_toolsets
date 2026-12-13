@@ -223,7 +223,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(b),ScanRegister statement,114,Rule,Gap,Missing ScanInSource I09 I143,Strict document check,I09 I143 I-register
 6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,Strict document check,I122 I-register
 6.4.8(d),ScanRegister statement,114,Rule,Supported,Property singletons except Attribute I118,Existing parser check,I118
-6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,Strict document check,I31 I-register
+6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,Strict direct child register widths,I31 I-register D04 D04-control
 6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Requires binding or elaboration,
 6.4.8(g),ScanRegister statement,114,Rule,Gap,Missing reset enum member I124,Strict document check,I124 I-reset-member
 6.4.8(h),ScanRegister statement,114,Rule,Hardware,Describe reset-responsive storage,Requires hardware verification,

@@ -109,7 +109,11 @@ class Validator {
   std::map<std::pair<std::string, std::string>, Id> modules_;
   std::map<Id, Parameters> params_;
   std::map<Id, std::map<std::string, Id>> parameters_, enums_;
-  std::map<Id, std::map<std::string, Value>> members_;
+  struct Member {
+    Value value;
+    Slice literal;
+  };
+  std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
@@ -151,7 +155,8 @@ class Validator {
   void Interface(Id m, Id id);
   void Groups(Id m);
   void Link(Id m, Id id);
-  void Primitives(Id m);
+  struct Binding;
+  void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id);
   void Mux(Id m, Id id);
   std::map<Id, Value> resets_;
@@ -160,10 +165,9 @@ class Validator {
   std::map<Id, std::string> mux_controls_;
   void Source(const Reference& ref, size_t at, const std::string& role,
               Id receiver = SIZE_MAX);
-  struct Binding;
   void Ports(Id m, const Binding* local = nullptr);
   Id Enum(Id id, size_t at);
-  Value Choice(Id id, Slice s);
+  Value Choice(Id id, Slice s, const Binding* local = nullptr);
   struct SplitPort {
     Range range;
     std::map<size_t, Id> by_high;
@@ -434,7 +438,7 @@ void Validator::Values(Id m) {
           Fail(s.begin, "Enum member widths must match");
         }
         if (v.width) width = v.width;
-        members_[id][decl_[member].name] = v;
+        members_[id][decl_[member].name] = {v, {s.begin + 2, s.end}};
       }
     }
   }
@@ -837,14 +841,15 @@ Id Validator::Enum(Id id, size_t at) {
   }
   return it->second;
 }
-Value Validator::Choice(Id id, Slice s) {
+Value Validator::Choice(Id id, Slice s, const Binding* local) {
   if (!Name(T(s.begin))) {
-    return Constant(s, params_[decl_[id].module], ranges_[id].Width());
+    return Constant(s, local ? local->env : params_[decl_[id].module],
+                    BoundRange(id, local).Width());
   }
   auto& values = members_[Enum(id, s.begin)];
   auto it = values.find(T(s.begin));
   if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
-  return it->second;
+  return local ? Constant(it->second.literal, local->env) : it->second.value;
 }
 
 // Clause 6.3.12 permits the data alternative for concatenated sources,
@@ -915,10 +920,12 @@ void Validator::Ports(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
-    if (!local && !decl_[id].ref_enum.empty()) {
+    if (!decl_[id].ref_enum.empty()) {
       auto at = Property(id, "RefEnum").begin;
       for (auto& member : members_[Enum(id, at)]) {
-        if (member.second.width && member.second.width != width) {
+        auto w = local ? Constant(member.second.literal, env).width
+                       : member.second.value.width;
+        if (w && w != width) {
           Fail(at, "RefEnum width does not match " + k);
         }
       }
@@ -940,11 +947,7 @@ void Validator::Ports(Id m, const Binding* local) {
       } else if (key == "DifferentialInvOf") {
         Signals(m, rhs, width, key, local);
       } else if (key == "DefaultLoadValue" && k == "DataInPort") {
-        if (local && !Name(T(rhs.begin))) {
-          Constant(rhs, env, width);
-        } else {
-          Choice(id, rhs);
-        }
+        Choice(id, rhs, local);
       }
     }
   }
@@ -1075,11 +1078,13 @@ void Validator::Mux(Id m, Id id) {
             id);
   }
 }
-void Validator::Primitives(Id m) {
+void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (k == "LogicSignal") Logic(m, id);
-    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
+    if (!local) {
+      if (k == "LogicSignal") Logic(m, id);
+      if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
+    }
     if (k != "ScanRegister" && k != "DataRegister") continue;
     auto at = items_[id].head.begin;
     if (k == "ScanRegister" && !Property(id, "ScanInSource").Size()) {
@@ -1089,7 +1094,7 @@ void Validator::Primitives(Id m) {
         !Property(id, "AddressValue").Size()) {
       Fail(at, "nested DataRegister requires AddressValue");
     }
-    std::optional<Value> load;
+    std::optional<Value> load, reset;
     for (auto s : items_[id].properties) {
       const auto& name = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
@@ -1097,11 +1102,12 @@ void Validator::Primitives(Id m) {
         if (scopes_[m].ports["ResetPort"].size() > 1) {
           Fail(s.begin, "ambiguous ResetPort for " + k);
         }
-        resets_[id] = Choice(id, rhs);
+        reset = Choice(id, rhs, local);
+        if (!local) resets_[id] = *reset;
       } else if (name == "DefaultLoadValue") {
-        load = Choice(id, rhs);
+        load = Choice(id, rhs, local);
       } else if (name == "WriteEnSource") {
-        Signals(m, rhs, 1, name);
+        Signals(m, rhs, 1, name, local);
       } else if (name == "WriteDataSource" || name == "CaptureSource" ||
                  name == "ReadDataSource") {
         if (name == "CaptureSource" && rhs.Size() == 1 &&
@@ -1109,10 +1115,10 @@ void Validator::Primitives(Id m) {
             members_[Enum(id, s.begin)].count(T(rhs.begin))) {
           continue;
         }
-        Signals(m, rhs, ranges_[id].Width(), name);
+        Signals(m, rhs, BoundRange(id, local).Width(), name, local);
       }
     }
-    if (load && resets_.count(id) && Conflict(*load, resets_[id])) {
+    if (load && reset && Conflict(*load, *reset)) {
       Fail(Property(id, "DefaultLoadValue").begin,
            "DefaultLoadValue conflicts with ResetValue");
     }
@@ -1413,7 +1419,9 @@ void Validator::Run() {
   Hierarchy();
   for (const auto& entry : modules_) Ports(entry.second);
   for (const auto& [id, binding] : bindings_) {
-    if (!binding.env.empty()) Ports(binding.module, &binding);
+    if (binding.env.empty()) continue;
+    Ports(binding.module, &binding);
+    Primitives(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
