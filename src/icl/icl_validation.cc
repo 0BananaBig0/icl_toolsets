@@ -1340,6 +1340,8 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
         result = left;
       } else {
+        if (left.unsized)
+          Fail(s.begin, "cannot infer unsized reduction operand");
         result.width = 1;
       }
     } else {

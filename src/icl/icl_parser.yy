@@ -39,6 +39,7 @@
 %verbose
 
 %code requires {
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -206,7 +207,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <std::string> strict_range
 %type <ParsedValue> signal data_signal concat_data_signal
 %type <ParsedReference> signal_path signal_reference alias_reference
-%type <LogicValue> logic_expr logic_bit logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
+%type <LogicValue> logic_expr logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
 %type <AstNode*> checked_declaration checked_declaration_item strict_attribute
 %type <std::string> checked_declaration_keyword default_value
 %type <std::string> frequency_keyword clock_factor clock_period
@@ -1065,13 +1066,42 @@ logic_expr
     }
   ;
 
+// Section 6.4.10 groups bitwise operators from the right, including
+// reductions. Accumulate text from the left to avoid copying growing suffixes.
+// Keep the compatibility tree used by the pattern generator.
 logic_bit
-  : logic_bit_term
-    { $$ = std::move($1); }
-  | logic_bit BIT_OP token_gap logic_bit_term
+  : logic_bit_chain
     {
-      $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
-                                           $1.expression, $4.expression);
+      $$ = std::move($1);
+      for (auto it = $$.pending.rbegin(); it != $$.pending.rend(); ++it) {
+        auto span = SpanOf(@1, @1);
+        span.first_line = it->span.first_line;
+        span.first_column = it->span.first_column;
+        $$.expression = driver.unit().MakeLogicExpression(
+            span, it->operation, it->left ? it->left : $$.expression,
+            it->left ? $$.expression : nullptr);
+      }
+      $$.pending.clear();
+    }
+  ;
+
+logic_bit_chain
+  : logic_bit_term
+    {
+      $$ = std::move($1);
+      std::reverse($$.pending.begin(), $$.pending.end());
+    }
+  | logic_bit_chain BIT_OP token_gap logic_bit_term
+    {
+      if (driver.StrictIeee()) {
+        $$.pending = std::move($1.pending);
+        $$.pending.push_back({$1.expression->span, $2, $1.expression});
+        $$.pending.insert($$.pending.end(), $4.pending.rbegin(), $4.pending.rend());
+        $$.expression = $4.expression;
+      } else {
+        $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
+                                             $1.expression, $4.expression);
+      }
       $$.text = std::move($1.text) + " " + $2 + " " + $3 + $4.text;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
@@ -1082,7 +1112,13 @@ logic_bit_term
     { $$ = std::move($1); }
   | BIT_OP token_gap logic_bit_term
     {
-      $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
+      if (driver.StrictIeee()) {
+        $$.pending = std::move($3.pending);
+        $$.pending.push_back({SpanOf(@1, @3), $1});
+        $$.expression = $3.expression;
+      } else {
+        $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
+      }
       $$.text = $1 + $2 + $3.text;
       $$.has_unknown = $3.has_unknown;
     }
