@@ -384,7 +384,19 @@ class Validator {
     Id id;
     Range range;
     bool hierarchical;
-    std::vector<Id> additional;
+    // Each additional declaration starts at the next higher index.
+    std::vector<std::pair<Id, size_t>> additional;
+    template <typename Visit>
+    void Parts(Visit visit) const {
+      auto current = id;
+      auto low = range.Low();
+      for (auto [part, start] : additional) {
+        visit(current, Range{low, start - 1, true});
+        current = part;
+        low = start;
+      }
+      visit(current, Range{low, range.High(), range.indexed});
+    }
   };
   void Hierarchy();
   void Connect(Id m, Id id, const Binding* local = nullptr);
@@ -397,7 +409,8 @@ class Validator {
   Width Signals(Id m, Slice s, Width target, const std::string& role,
                 const Binding* local = nullptr, Id receiver = SIZE_MAX,
                 Range destination = {}, const SplitPort* split = nullptr,
-                const Binding* destination_binding = nullptr);
+                const Binding* destination_binding = nullptr,
+                const std::vector<Range>* broadcast = nullptr);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -825,7 +838,10 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     const auto& parts = split.at(T(i)).by_high;
     auto part = parts.lower_bound(r.Low());
     ref.id = part->second;
-    while (part->first < r.High()) ref.additional.push_back((++part)->second);
+    while (part->first < r.High()) {
+      auto next = part->first + 1;
+      ref.additional.emplace_back((++part)->second, next);
+    }
   }
   return ref;
 }
@@ -836,7 +852,8 @@ bool Name(const std::string& s) {
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
                          const SplitPort* split,
-                         const Binding* destination_binding) {
+                         const Binding* destination_binding,
+                         const std::vector<Range>* broadcast) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -877,7 +894,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
               {ref->id, receiver, ref->range, destination, start, total, local,
                role == "ToSelectPort" ? local : destination_binding});
         }
-        if (split) {
+        if (split || broadcast) {
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, receiver);
@@ -921,14 +938,32 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset] : connections) {
     if (unsized && at > unsized->begin) offset += *target - total;
-    Range driven{destination.At(offset),
-                 destination.At(offset + ref.range.Width() - 1), true};
-    for (auto it = split->by_high.lower_bound(driven.Low());
-         it != split->by_high.end(); ++it) {
-      std::string input = "InputPort " + decl_[it->second].kind;
-      Source(ref, at, input, it->second);
-      if (it->first >= driven.High()) break;
-    }
+    ref.Parts([&](Id part, Range bits) {
+      auto begin = offset + (ref.range.left < ref.range.right
+                                 ? bits.Low() - ref.range.left
+                                 : ref.range.left - bits.High());
+      Range driven{destination.At(begin),
+                   destination.At(begin + bits.Width() - 1), true};
+      if (broadcast && decl_[part].kind == "ToSelectPort" &&
+          !Property(part, "Source").Size()) {
+        auto hit = std::lower_bound(
+            broadcast->begin(), broadcast->end(), driven.Low(),
+            [](Range r, size_t low) { return r.High() < low; });
+        if (hit != broadcast->end() && hit->Low() <= driven.High()) {
+          Fail(at, "broadcast select requires ToSelectPort Source");
+        }
+      }
+      if (!split) {
+        SourcePart(part, ref.hierarchical, at, role, receiver);
+        return;
+      }
+      for (auto it = split->by_high.lower_bound(driven.Low());
+           it != split->by_high.end(); ++it) {
+        std::string input = "InputPort " + decl_[it->second].kind;
+        SourcePart(part, ref.hierarchical, at, input, it->second);
+        if (it->first >= driven.High()) break;
+      }
+    });
   }
   return target.value_or(total);
 }
@@ -962,6 +997,27 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       }
     }
   }
+  auto coalesce = [&](auto& list, const std::string& name) {
+    std::sort(list.begin(), list.end(),
+              [](Range a, Range b) { return a.Low() < b.Low(); });
+    size_t count = 0;
+    for (auto r : list) {
+      if (count) {
+        auto& prev = list[count - 1];
+        if (!name.empty() &&
+            (!r.indexed || !prev.indexed || r.Low() <= prev.High())) {
+          Fail(items_[id].head.begin, "overlapping InputPort " + name);
+        }
+        if (r.Low() <= prev.High() + 1) {
+          prev = Range{prev.Low(), std::max(prev.High(), r.High()), true};
+          continue;
+        }
+      }
+      list[count++] = r;
+    }
+    list.resize(count);
+  };
+  for (auto& entry : broadcast) coalesce(entry.second, {});
   for (auto s : items_[id].properties) {
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
@@ -997,28 +1053,11 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       width = r.Width();
     }
     connected[name].push_back(r);
+    auto active = broadcast.find(name);
     Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            bound);
+            bound, active == broadcast.end() ? nullptr : &active->second);
   }
-  for (auto& [name, list] : connected) {
-    std::sort(list.begin(), list.end(),
-              [](Range a, Range b) { return a.Low() < b.Low(); });
-    size_t count = 0;
-    for (auto r : list) {
-      if (count) {
-        auto& prev = list[count - 1];
-        if (!r.indexed || !prev.indexed || r.Low() <= prev.High()) {
-          Fail(items_[id].head.begin, "overlapping InputPort " + name);
-        }
-        if (r.Low() == prev.High() + 1) {
-          prev = Range{prev.Low(), r.High(), true};
-          continue;
-        }
-      }
-      list[count++] = r;
-    }
-    list.resize(count);
-  }
+  for (auto& [name, list] : connected) coalesce(list, name);
   if (!binding) return;
   auto require = [&](const std::string& name, Range required) {
     const auto& intervals = connected[name];
@@ -1176,10 +1215,9 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
 // whereas ScanInSource uses the narrower scan_signal production.
 void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        Id receiver) {
-  SourcePart(ref.id, ref.hierarchical, at, role, receiver);
-  for (Id part : ref.additional) {
+  ref.Parts([&](Id part, Range) {
     SourcePart(part, ref.hierarchical, at, role, receiver);
-  }
+  });
 }
 
 void Validator::SourcePart(Id id, bool child, size_t at,
@@ -1537,12 +1575,11 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
       // A single Port statement may span several functions (§6.4.5).
       // Only the selected pieces of a control bus drive selection checks.
       std::set<std::string> functions;
-      auto member = [&](Id part) {
+      ref->Parts([&](Id part, Range range) {
         const auto& k = decl_[part].kind;
         if (k == "SelectPort" || k == "ToSelectPort") {
-          auto range = BoundRange(part, local);
-          auto low = std::max(range.Low(), ref->range.Low());
-          auto high = std::min(range.High(), ref->range.High());
+          auto low = range.Low();
+          auto high = range.High();
           if (k == "SelectPort") {
             inputs.emplace_back(part, Range{low, high, true});
           }
@@ -1560,9 +1597,7 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
         if (k == "ScanInPort") ++in;
         if (k == "ScanOutPort") ++out;
         ++count[k];
-      };
-      member(ref->id);
-      for (Id part : ref->additional) member(part);
+      });
     }
     if (group != id && (in != 1 || out != 1)) {
       Fail(items_[group].head.begin,
