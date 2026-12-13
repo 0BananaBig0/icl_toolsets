@@ -1062,12 +1062,32 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
   contexts_.push_back({scope, context});
   bool merging = false;
   ByteRange merge_range;
+  size_t previous_end = scope.begin;
   for (auto& command : *commands) {
+    size_t gap = previous_end;
+    previous_end = command.range.end;
     if (command.words.empty()) continue;
     auto& words = command.words;
     const auto name = RecognizedCommand(words[0].value);
     const auto spec = Specs().find(name);
     if (strict_ieee_ && (context.level == 0 || name == "iPDLLevel")) {
+      // Tcl also treats form feed, vertical tab and lone CR as whitespace.
+      // Inspect only gaps so quoted text and comments retain their contents.
+      auto separators = [&](size_t end) {
+        for (; gap < end; ++gap) {
+          char c = source_[gap];
+          if (c == '\f' || c == '\v' ||
+              (c == '\r' && (gap + 1 == end || source_[gap + 1] != '\n'))) {
+            Error({gap, gap + 1}, "invalid level-0 separator in " + name);
+            break;
+          }
+        }
+      };
+      for (const auto& word : words) {
+        separators(word.range.begin);
+        gap = word.range.end;
+      }
+      separators(command.range.end);
       if (context.level == 0 && context.owner < 0 && name != "iPDLLevel" &&
           name != "iProc" && name != "iProcsForModule" &&
           name != "iUseProcNameSpace") {

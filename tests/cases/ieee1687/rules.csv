@@ -359,7 +359,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.6(h),PDL general rules,153,Rule,Runtime,Asynchronous port assumptions,Requires execution,
 7.6(i),PDL general rules,153,Rule,Runtime,"Required stimulation, measurement and scan actions",Requires execution,
 7.6(j),PDL general rules,153,Rule,Binding,Reset confined to target procedure,Requires binding or elaboration,
-7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Limited static check,P29 P30 P52 P53 P90 P66
+7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Strict level-0 word separators,P29 P30 P52 P53 P90 P66 D11 D11-control
 7.6(l),PDL general rules,153,Recommendation,Advisory,Avoid unrequested boundary resets,Recommendation,
 7.8(a),PDL numbers,156,Rule,Binding,Implicit full vector and bit order,Requires binding or elaboration,
 7.8(b),PDL numbers,156,Rule,Model,Low-bit alignment and padding,Requires value or network model,
