@@ -665,6 +665,7 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   context.has_binding = !initial.binding.empty();
   context.name_space = initial.procedure_namespace;
   Analyze(&commands_, context, {0, source_.size()});
+  if (strict_ieee_ && ok()) ValidateLevelZero();
 }
 
 void Document::Error(ByteRange range, std::string message) {
@@ -1205,7 +1206,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         {"iReset", {"-sync"}},
         {"iGetStatus", {"-clear"}},
         {"iMerge", {"-begin", "-end"}}};
-    if (context.level == 0) {
+    if (context.level == 0 || (strict_ieee_ && words[0].literal)) {
       if (merging && name != "iCall" && name != "iNote" &&
           !(name == "iMerge" && literal(1) == "-end")) {
         Error(words[0].range,
@@ -1645,6 +1646,152 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     AnalyzeWords(&words, context, child);
   }
   if (merging) Error(merge_range, "iMerge -begin has no matching -end");
+}
+
+// A summary describes the queue left by a procedure, which checks depend
+// on the caller's queue, and which clocks must be available on entry.
+// Compose once per static call site, without flattening the call tree.
+void Document::ValidateLevelZero() {
+  using Key = std::tuple<std::string, std::string, std::string>;
+  struct Effects {
+    size_t required = 0, total = 0;
+    bool called = false, clears = false, data = false, scan = false,
+         reset = false;
+    bool unknown_clocks = false;
+    std::optional<ByteRange> needs_applied, needs_empty;
+    std::set<std::string> clocks;
+    std::map<std::string, ByteRange> needed;
+  };
+  std::map<Key, Effects> definitions;
+  std::string binding, ns, initial_namespace;
+  bool zero = false;
+  for (const auto& top : commands_) {
+    const auto& words = top.words;
+    if (words.empty()) continue;
+    const auto& command = words[0].value;
+    if (command == "iPDLLevel" && words.size() >= 2) {
+      zero = words[1].value == "0";
+      continue;
+    }
+    if (command == "iProcsForModule" && words.size() >= 2) {
+      binding = words[1].value;
+      ns = words.size() == 4 ? words[3].value : "";
+      continue;
+    }
+    if (command == "iUseProcNameSpace" && words.size() == 2) {
+      initial_namespace = words[1].value == "-" ? "" : words[1].value;
+      continue;
+    }
+    if (command != "iProc" || words.size() != 4 || binding.empty() ||
+        !words[1].literal)
+      continue;
+    const Key key{binding, ns, words[1].value};
+    Effects effect;
+    bool valid = true;
+    for (const auto& formal : SplitList(words[2].value, &valid)) {
+      ++effect.total;
+      if (SplitList(formal, &valid).size() == 1) ++effect.required;
+    }
+    auto clear = [&]() {
+      effect.clears = true;
+      effect.scan = effect.data = false;
+    };
+    auto require = [&](ByteRange at, bool merge) {
+      if (effect.data || (merge && effect.scan))
+        Error(at, merge ? "iMerge requires an empty iApply queue"
+                        : "iRunLoop requires iApply after iRead or iWrite");
+      if (!effect.clears) {
+        auto& need = merge ? effect.needs_empty : effect.needs_applied;
+        if (!need) need = at;
+      }
+    };
+    auto clock = [&](const std::string& path, ByteRange at) {
+      if (!effect.unknown_clocks && !effect.clocks.count(path))
+        effect.needed.emplace(path, at);
+    };
+    bool merging = false;
+    std::string prefix, call_ns = initial_namespace;
+    if (!zero) {
+      // Tcl control flow and substitutions are not evaluated.
+      effect.unknown_clocks = effect.clears = true;
+    } else
+      for (const auto& action : words[3].script) {
+        const auto& w = action.words;
+        if (w.empty()) continue;
+        auto at = w[0].range;
+        const auto& name = w[0].value;
+        if (name == "iPrefix")
+          prefix = w[1].value == "-" ? "" : w[1].value + ".";
+        else if (name == "iUseProcNameSpace")
+          call_ns = w[1].value == "-" ? "" : w[1].value;
+        else if (name == "iWrite" || name == "iRead")
+          effect.data = true;
+        else if (name == "iScan")
+          effect.scan = true;
+        else if (name == "iApply" || name == "iReset") {
+          clear();
+          effect.reset |= name == "iReset";
+        } else if (name == "iClock") {
+          if (w[1].literal)
+            effect.clocks.insert(prefix + w[1].value);
+          else
+            effect.unknown_clocks = true;
+        } else if (name == "iRunLoop") {
+          require(at, false);
+          if (w.size() == 4 && w[2].value == "-sck" && w[3].literal)
+            clock(prefix + w[3].value, w[3].range);
+        } else if (name == "iMerge") {
+          merging = w[1].value == "-begin";
+          if (merging) require(at, true);
+        } else if (name == "iCall") {
+          auto callee = SplitQualified(w[1].value);
+          if (callee.first.empty()) callee.first = call_ns;
+          Key target{binding, callee.first, callee.second};
+          if (!prefix.empty() || !w[1].literal ||
+              w[1].value.find('.') != std::string::npos) {
+            clear();
+            effect.unknown_clocks = true;
+            continue;
+          }
+          auto found = definitions.find(target);
+          if (target != key && found == definitions.end()) {
+            Error(w[1].range, "undefined local iCall procedure " + w[1].value);
+            return;
+          }
+          auto& next = target == key ? effect : found->second;
+          if (w.size() - 2 < next.required || w.size() - 2 > next.total)
+            Error(w[1].range,
+                  "wrong number of iCall arguments for " + w[1].value);
+          if (target == key) {
+            clear();
+            effect.unknown_clocks = true;
+            continue;
+          }
+          next.called = true;
+          if (next.needs_applied) require(*next.needs_applied, false);
+          if (next.needs_empty) require(*next.needs_empty, true);
+          if (merging && next.reset)
+            Error(at, "iReset in procedure called from iMerge");
+          if (merging && (next.data || next.scan))
+            Error(at, "iMerge call returns with unapplied operations");
+          for (auto& [path, range] : next.needed) clock(path, range);
+          effect.clocks.insert(next.clocks.begin(), next.clocks.end());
+          effect.unknown_clocks |= next.unknown_clocks;
+          effect.reset |= next.reset;
+          if (next.clears) clear();
+          effect.data |= next.data;
+          effect.scan |= next.scan;
+        }
+      }
+    definitions[key] = std::move(effect);
+  }
+  std::optional<ByteRange> earliest;
+  for (auto& [key, effect] : definitions)
+    if (!effect.called) {
+      for (const auto& [name, at] : effect.needed)
+        if (!earliest || at.begin < earliest->begin) earliest = at;
+    }
+  if (earliest) Error(*earliest, "iRunLoop -sck requires a prior iClock");
 }
 
 void Document::AnalyzeWords(std::vector<Word>* words, const Context& context,
