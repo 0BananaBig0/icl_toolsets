@@ -359,8 +359,13 @@ class Validator {
   }
   void CheckSelections();
   struct Reference;
-  std::map<Id, std::set<std::string>> mux_outputs_;
-  std::map<Id, std::string> mux_controls_;
+  struct MuxUse {
+    std::set<std::string> outputs;
+    std::string control;
+    size_t control_at = SIZE_MAX;
+    bool unresolved = false;
+  };
+  std::map<Id, MuxUse> mux_uses_;
   void Source(const Reference& ref, size_t at, const std::string& role,
               Id receiver = SIZE_MAX);
   void SourcePart(Id id, bool child, size_t at, const std::string& role,
@@ -1272,6 +1277,12 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
   });
 }
 
+bool RequiresControlMux(const std::string& role) {
+  return role == "ToResetPort" || role == "InputPort ResetPort" ||
+         role == "ToTMSPort" || role == "InputPort TMSPort" ||
+         role == "ToTRSTPort" || role == "InputPort TRSTPort";
+}
+
 void Validator::SourcePart(Id id, bool child, size_t at,
                            const std::string& role, Id receiver) {
   if (AddressInput(role)) {
@@ -1284,7 +1295,7 @@ void Validator::SourcePart(Id id, bool child, size_t at,
   }
   if (id == SIZE_MAX || role == "Alias") return;
   const auto& kind = decl_[id].kind;
-  if (kind == "DataMux") mux_outputs_[id].insert(role);
+  if (kind == "DataMux") mux_uses_[id].outputs.insert(role);
   if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
     alias_uses_[decl_[id].module].emplace_back(id, at);
@@ -1314,7 +1325,12 @@ void Validator::SourcePart(Id id, bool child, size_t at,
     if (kind == "ClockPort" || kind == "ToClockPort") return;
     Fail(at, "invalid differential clock source");
   }
-  if (data) return;
+  if (data) {
+    if (kind != "DataMux" && RequiresControlMux(role)) {
+      Fail(at, role + " data source requires a DataMux");
+    }
+    return;
+  }
   if (type == "ClockMux" || type == "ToClockPort" || type == "ClockPort") {
     if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
                : (kind == "ClockPort" || kind == "TCKPort" ||
@@ -1328,10 +1344,12 @@ void Validator::SourcePart(Id id, bool child, size_t at,
     if (kind != (child ? "To" + control : control)) continue;
     if (type == control || type == "To" + control) return;
     if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
-      auto [it, added] = mux_controls_.emplace(receiver, control);
-      if (!added && it->second != control) {
+      auto& use = mux_uses_[receiver];
+      if (!use.control.empty() && use.control != control) {
         Fail(at, "mixed control inputs to DataMux");
       }
+      use.control = control;
+      use.control_at = at;
       return;
     }
   }
@@ -1503,6 +1521,9 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
   auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
+  auto& kind = decl_[id].kind;
+  auto* use = kind == "DataMux" ? &mux_uses_[id] : nullptr;
+  size_t control_arms = 0;
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
@@ -1514,8 +1535,15 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
       }
       start = last + 1;
     }
-    Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(),
-            decl_[id].kind, local, id);
+    auto input = Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(),
+                         kind, local, id);
+    if (!use) continue;
+    if (!input) use->unresolved = true;
+    if (use->control_at > colon && use->control_at < s.end) ++control_arms;
+  }
+  if (control_arms &&
+      (control_arms != 1 || items_[id].properties.size() != 2)) {
+    Fail(h.begin, "control DataMux requires two inputs and one control arm");
   }
 }
 void Validator::Primitives(Id m, const Binding* local) {
@@ -2189,8 +2217,17 @@ void Validator::Run() {
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
-  for (const auto& [mux, control] : mux_controls_) {
-    const auto& outputs = mux_outputs_[mux];
+  for (const auto& [mux, use] : mux_uses_) {
+    const auto& outputs = use.outputs;
+    const auto& control = use.control;
+    if (control.empty()) {
+      if (std::any_of(outputs.begin(), outputs.end(), RequiresControlMux) &&
+          (!use.unresolved || items_[mux].properties.size() != 2)) {
+        Fail(items_[mux].head.begin,
+             "DataMux requires a matching control input");
+      }
+      continue;
+    }
     if (outputs.empty() ||
         std::any_of(outputs.begin(), outputs.end(), [&](const auto& role) {
           return role != "InputPort" && role != "InputPort " + control &&
