@@ -865,6 +865,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   const size_t first_selection = selections_.size();
   size_t total = 0;
   std::optional<Slice> unsized;
+  size_t first_gap = s.end, last_gap = 0;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -913,50 +914,67 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         unsized = Slice{start, end};
       }
     }
+    if (!width) {
+      first_gap = std::min(first_gap, start);
+      last_gap = start;
+    }
     if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
     total += width;
     i = end + 1;
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
-  if (deferred) {
-    // Unknown widths prevent mapping concatenations to interface slices.
-    if (role != "selector") selections_.resize(first_selection);
-    for (const auto& c : connections) Source(c.ref, c.at, "InputPort");
-    return {};
-  }
-  if (unsized) {
+  if (!deferred && unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     Constant(*unsized, env, *target - total);
-    for (size_t j = first_selection; j < selections_.size(); ++j) {
-      if (selections_[j].at > unsized->begin) {
-        selections_[j].offset += *target - total;
-      }
-    }
-  } else if (target && total != *target) {
+  } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
+  }
+  // Unknown terms cannot move a known prefix or suffix. Only the bits
+  // between gaps may shift as the available width is distributed.
+  auto locate = [&](size_t at, size_t& offset) {
+    if (at < first_gap) return true;
+    if (at < last_gap || !target) return false;
+    offset += *target - total;
+    return true;
+  };
+  if (first_gap != s.end && role != "selector") {
+    auto keep = first_selection;
+    for (auto j = first_selection; j < selections_.size(); ++j) {
+      auto& sel = selections_[j];
+      if (locate(sel.at, sel.offset)) selections_[keep++] = sel;
+    }
+    selections_.resize(keep);
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset] : connections) {
-    if (unsized && at > unsized->begin) offset += *target - total;
-    ref.Parts([&](Id part, Range bits) {
+    const bool exact = locate(at, offset);
+    ref.Parts([&, at = at, offset = offset, &ref = ref](Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
       Range driven{destination.At(begin),
-                   destination.At(begin + bits.Width() - 1), true};
+                   destination.At(begin + bits.Width() - 1 +
+                                  (exact ? 0 : *target - total)),
+                   true};
       if (broadcast && decl_[part].kind == "ToSelectPort" &&
           !Property(part, "Source").Size()) {
         auto hit = std::lower_bound(
             broadcast->begin(), broadcast->end(), driven.Low(),
             [](Range r, size_t low) { return r.High() < low; });
-        if (hit != broadcast->end() && hit->Low() <= driven.High()) {
+        if (hit != broadcast->end() && hit->Low() <= driven.High() &&
+            (exact ||
+             (hit->Low() <= driven.Low() && hit->High() >= driven.High()))) {
           Fail(at, "broadcast select requires ToSelectPort Source");
         }
       }
       if (!split) {
         SourcePart(part, ref.hierarchical, at, role, receiver);
+        return;
+      }
+      if (!exact) {
+        SourcePart(part, ref.hierarchical, at, "InputPort", receiver);
         return;
       }
       for (auto it = split->by_high.lower_bound(driven.Low());
@@ -967,6 +985,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       }
     });
   }
+  if (deferred) return {};
   return target.value_or(total);
 }
 
@@ -1811,7 +1830,7 @@ void Validator::Groups(Id m, const Binding* local) {
         bool addressed =
             !scan && ref.hierarchical &&
             Property(scopes_[m].instances.at(T(start)), "AddressValue").Size();
-        ref.Parts([&](Id part, Range) {
+        ref.Parts([&, start = start](Id part, Range) {
           if (decl_[part].kind == k) return;
           if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
             Fail(start, "group requires enabled output port");
