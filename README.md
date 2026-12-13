@@ -157,8 +157,11 @@ pdl-lsp --strict-ieee
 Strict mode checks each file or buffer independently against IEEE 1687-2014.
 Supply complete modules and a versioned PDL stream. It checks local declarations,
 connections, widths and statically known level-0 calls. It cannot certify external
-bindings, runtime behavior or hardware. Both modes reject significant literal
-scan overflow. An invalid file gets a diagnostic and exit 2 and stays unchanged
+bindings, runtime behavior or hardware. Strict ICL comparisons include
+register and alias bits above bit 63. Both modes reject significant PDL
+overflow for literal scan lengths and explicit slices, including
+[large indices](docs/tests/src/ieee1687-review.md#wide-values-and-indices).
+An invalid file gets a diagnostic and exit 2 and stays unchanged
 under `-w`. Valid input with `--check` returns 1 if it needs formatting and 0
 otherwise. The servers decline formatting invalid buffers and clear diagnostics
 on correction. See the [rule matrix](tests/cases/ieee1687/rules.csv) and

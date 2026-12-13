@@ -88,7 +88,8 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 ## Language conformance and references
 
 The [parser review](tests/src/ieee1687-review.md) records the original
-IEEE 1687-2014 differences and the regression checks for D01–D15. Use the [individual assessments](tests/src/ieee1687-rules.md)
+IEEE 1687-2014 differences and the regression checks for D01–D15 and W01–W06.
+Use the [individual assessments](tests/src/ieee1687-rules.md)
 to look up a provision by clause and letter. The requirements below are the
 acceptance targets. The review records which ones still need work.
 
@@ -148,14 +149,19 @@ acceptance targets. The review records which ones still need work.
   namespaces, expressions, signal classes and widths. Resolve forward references,
   split ports and known instances in the document. Check each instance using its
   parameter overrides, including affected attributes and register properties. Enforce local
-  source, selector, reset, address, interface and alias constraints. Accept the
-  permitted forms as well as enforcing prohibitions. See the
+  source, selector, reset, address, interface and alias constraints. Compare
+  all resolved bits, including those above bit 63. Apply sizing before testing
+  for unknown bits. Avoid allocating storage proportional to the declared
+  width of a padded literal. Accept the permitted forms as well as enforcing
+  prohibitions. See the
   [ICL findings](tests/src/ieee1687-review.md#icl-findings).
 - **L7 — PDL validation.** Apply Clauses 7 and 8 to the declared level. Require
   a complete initial version declaration in strict mode. Check level-0 command
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
+  In both modes check literal data against explicit slices even when the
+  indices exceed 64 bits. Match static clock indices by value in strict mode.
   Check level-1 command forms without running Tcl. See the
   [PDL findings](tests/src/ieee1687-review.md#pdl-findings).
 - **L8 — Evidence for each rule.** Record the clause, printed page, provision

@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-13 after the D01–D15 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
+Updated 2026-12-13 after the D01–D15 and W01–W06 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
 Read each result as the scope established for **strict mode** at this revision.
 Local and Partial describe evidence for the stated behavior. Neither establishes
@@ -19,6 +19,7 @@ Look up their complete inputs and mode expectations in
 [validation.json](../../../tests/cases/ieee1687/validation.json). A dash means
 no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
+W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 This dated assessment takes precedence over historical audit notes for the
 reviewed revision. Keep future regression expectations in the test fixtures.
 
@@ -47,12 +48,12 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(d) | 64 | ICL numbers | Local | Radix-specific digit sets | I54 |
 | 6.3.8(e) | 64 | ICL numbers | Local | Uppercase and lowercase hex digits and X | I50 |
 | 6.3.8(f) | 64 | ICL numbers | Local | Uppercase and lowercase binary X | I52 |
-| 6.3.8(g) | 64 | ICL numbers | Partial | Track one unknown bit in binary masks, bounded by 64 bits | — |
-| 6.3.8(h) | 64 | ICL numbers | Partial | Track four unknown bits per hex X in bounded masks | — |
-| 6.3.8(i) | 64 | ICL numbers | Partial | Zero or X extension for bounded constant comparisons | — |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Recheck sized literals in attributes after direct child parameter overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control |
+| 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
+| 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
+| 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Recheck sizing after direct overrides. Ignore discarded X bits and reject lost set bits | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
-| 6.3.8(l) | 64 | ICL numbers | Partial | Infer an unsized term against a known consumer | — |
+| 6.3.8(l) | 64 | ICL numbers | Partial | Infer a single unsized term from a known target including enum and alias assignments | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
 | 6.3.8(n) permission | 64 | ICL numbers | Local | Plain decimal numbers | I03 |
 | 6.3.8(o) permission | 64 | ICL numbers | Local | Parameter references as sizes | I17 |
@@ -291,10 +292,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(m) | 115 | ScanRegister | Runtime | First activation fill order | — |
 | 6.4.8(n) | 115 | ScanRegister | Runtime | Post-reset fill order | — |
 | 6.4.8(o) | 115 | ScanRegister | Runtime | Previously loaded bit preservation | — |
-| 6.4.8(p) | 115 | ScanRegister | Partial | Require a known reset for directly selected bits of a ScanMux or interface select. Transitive fanout remains deferred | D05 D05-control |
+| 6.4.8(p) | 115 | ScanRegister | Partial | Check every directly selected bit of ScanMux and interface controls. Transitive fanout remains deferred | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
-| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits within 64-bit masks | I32 I-mask |
+| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits across the resolved scan register width | I32 I-mask W01-scan W01-scan-x |
 | 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | — |
 | 6.4.8(u) permission | 115 | ScanRegister | Local | Allow the bare ScanRegister name in ScanInSource and resolve the rightmost bit in either direction | D06 D06-control |
 | 6.4.9(a) | 120 | DataRegister | Local | Non-attribute property cardinality | I119 |
@@ -306,7 +307,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(g) | 120 | DataRegister | Runtime | First post-reset fill order | — |
 | 6.4.9(h) | 120 | DataRegister | Runtime | Later selection fill order | — |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Reset response | — |
-| 6.4.9(j) | 120 | DataRegister | Partial | Compare known reset and default bits within 64-bit masks | I105 I-wr I-mask-conflict I-xconcat I-mask-bit |
+| 6.4.9(j) | 120 | DataRegister | Partial | Compare known reset and default bits across the resolved data register width | I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad |
 | 6.4.9(k) | 120 | DataRegister | Binding | Check eligible source groups for selectable register | — |
 | 6.4.9(l) | 120 | DataRegister | Binding | Address and enable source grouping | — |
 | 6.4.9(m) | 120 | DataRegister | Binding | Direct address driver | — |
@@ -317,7 +318,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
 | 6.4.9(t) | 121 | DataRegister | Binding | Exclusivity of logical input bus | — |
-| 6.4.9(u) | 121 | DataRegister | Partial | Compare known direct addresses per group and check combined AddressPort width. Parent address sums remain deferred | D07 D07-control |
+| 6.4.9(u) | 121 | DataRegister | Partial | Check direct group address values at the combined AddressPort width. Parent address sums remain deferred | D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad |
 | 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Read callback data substitution | — |
@@ -405,7 +406,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.2(e) | 136 | Alias | Partial | Check target classes and follow statically resolved end-state bits through aliases | — |
 | 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | — |
 | 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
-| 6.5.2(h) | 137 | Alias | Partial | Follow alias slices and inversions across direct bindings. Check wide reset presence. Value comparisons and runtime overrides remain limited | I73 I74 I75 I-end I-conflict I-reset D10 D10-control |
+| 6.5.2(h) | 137 | Alias | Partial | Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred | I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
 | 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare statically known member widths | I35 I-param-enum |
@@ -455,7 +456,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
-| 7.8(c) | 156 | PDL numbers | Partial | Check significant overflow for scans and explicit slices | P61 P-oversized P-oversized-read P-sliced P-oversized-state |
+| 7.8(c) | 156 | PDL numbers | Partial | Reject significant overflow in scans and explicit slices including wide literal indices | P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok |
 
 ## PDL definitions, prefixes and calls
 
@@ -498,13 +499,13 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.9(d) | 164 | iReset | Runtime | Synchronous reset sequence | — |
 | 7.9.9(e) | 164 | iReset | Runtime | Synchronous fallback without TMS | — |
 | 7.9.10(a) | 166 | iRead | Binding | Resolve readable targets and exceptions | — |
-| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices. Other widths need ICL | — |
+| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices across radices. Other widths need ICL | W04-read W04-read-ok |
 | 7.9.10(c) | 166 | iRead | Binding | Validate enum member | — |
 | 7.9.10(d) | 166 | iRead | Runtime | Update expected state and masks | — |
 | 7.9.10(e) | 166 | iRead | Runtime | Schedule observation at apply | — |
 | 7.9.10(f) | 166 | iRead | Runtime | Use first observation | — |
 | 7.9.11(a) | 167 | iWrite | Binding | Resolve writable targets and selection restrictions | — |
-| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices. Other widths need ICL | — |
+| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices across radices. Other widths need ICL | W04-write W04-write-ok |
 | 7.9.11(c) | 167 | iWrite | Binding | Validate enum member | — |
 | 7.9.11(d) | 167 | iWrite | Runtime | Preserve state on X and apply new values | — |
 | 7.9.11(e) | 168 | iWrite | Runtime | Control by end of apply group | — |
@@ -565,7 +566,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Minimum elapsed time | — |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Check pending reads and writes through known level-0 calls | P97 P100 P65 P08 P64 |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Wait before continuing | — |
-| 7.9.17(g) | 176 | iRunLoop | Partial | Prior clock declarations along known calls. Clock paths need binding | P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join |
+| 7.9.17(g) | 176 | iRunLoop | Partial | Compare prior static clock paths across literal indices and known calls. Actual clock connectivity needs binding | P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join W05-missing W05-equivalent W05-distinct W05-alias-low W05-same-range W05-different-range W05-unknown |
 | 7.9.18(a) | 177 | iMerge | Partial | Restrict literal merge bodies to calls and notes | P32 P54 |
 | 7.9.18(b) | 177 | iMerge | Runtime | Notes before calls | — |
 | 7.9.18(c) | 177 | iMerge | Runtime | Independent call expansion | — |
@@ -594,7 +595,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
 | 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |
 | 7.9.22(a) | 182 | iState | Binding | Restrict state objects to registers and appropriate top ports | — |
-| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices. Other widths need ICL | — |
+| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices across radices. Other widths need ICL | W04-state W04-state-ok |
 | 7.9.22(c) | 182 | iState | Partial | Accept X digits. State history requires execution | P35 |
 | 7.9.22(d) | 182 | iState | Runtime | Default updates both models | — |
 | 7.9.22(e) | 182 | iState | Runtime | Last assignment wins | — |
