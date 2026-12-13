@@ -62,9 +62,14 @@ std::string Text(const std::string& source, ByteRange range) {
 std::string NormalizeContinuations(std::string text) {
   size_t i = 0;
   while ((i = text.find("\\\r\n", i)) != std::string::npos) {
-    // Tcl expects LF; retain byte offsets into the original CRLF spelling.
-    text[i + 1] = '\n';
-    text[i + 2] = ' ';
+    // Tcl expects LF for a continuation. An escaped backslash leaves
+    // the original CRLF intact, including both bytes of a comment terminator.
+    size_t begin = i;
+    while (begin && text[begin - 1] == '\\') --begin;
+    if ((i - begin) % 2 == 0) {
+      text[i + 1] = '\n';
+      text[i + 2] = ' ';
+    }
     i += 3;
   }
   return text;

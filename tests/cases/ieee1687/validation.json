@@ -990,5 +990,7 @@
   "H14-Reset-mux": {"group":"H14","clause":"6.3.12(b)","language":"icl","origin":"control","source":"Module M { DataInPort d; ResetPort c; DataMux m SelectedBy d { 0:~c; 1:0; } ToResetPort q { Source m; } }\n","compat":null,"strict":null},
   "H14-TCK": {"group":"H14","clause":"6.3.12(f)","language":"icl","origin":"control","source":"Module M { TCKPort c; Instance u Of C { InputPort x=~c; } } Module C { TCKPort x; }\n","compat":null,"strict":"inverted"},
   "H14-clock": {"group":"H14","clause":"6.3.12(e)","language":"icl","origin":"control","source":"Module M { TCKPort c; ToClockPort q { Source ~c; } }\n","compat":null,"strict":null},
-  "H14-data": {"group":"H14","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort d; DataOutPort q { Source ~d; } }\n","compat":null,"strict":null}
+  "H14-data": {"group":"H14","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort d; DataOutPort q { Source ~d; } }\n","compat":null,"strict":null},
+  "H15-even-cr": {"group":"H15","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iApply; # hi\\\\\r\niReset; }\n","compat":null,"strict":null,"ast":["iPDLLevel","iProcsForModule","iProc","iApply","iReset"]},
+  "H15-odd-cr": {"group":"H15","clause":"7.6(k)","language":"pdl","origin":"control","source":"iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\niProc p {} { iApply; # hi\\\\\\\r\n\r\niReset; }\n","compat":null,"strict":null,"ast":["iPDLLevel","iProcsForModule","iProc","iApply","iReset"]}
 }
