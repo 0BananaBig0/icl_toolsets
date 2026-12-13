@@ -131,6 +131,11 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  struct Reference;
+  void Source(const Reference& ref, size_t at, const std::string& role);
+  void Ports(Id m);
+  Id Enum(Id id, size_t at);
+  Value Choice(Id id, Slice s);
   struct Binding {
     Id module;
     Parameters env;
@@ -474,10 +479,13 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role) {
       auto ref = ResolveSignal(m, {start, end}, role == "Alias");
       if (!ref)
         deferred = true;
-      else
+      else {
         width = ref->range.width();
+        Source(*ref, start, role);
+      }
     } else {
       auto v = Atom({start, end}, params[m]);
+      if (role == "ScanInSource") Fail(start, "invalid ScanInSource literal");
       if (v.string) Fail(start, "numeric signal required");
       width = v.width;
       if (!width) {
@@ -599,11 +607,103 @@ void Validator::Hierarchy() {
       Fail(items[c[0]].head.begin, "recursive module instantiation");
   for (auto& [m, scope] : scopes) {
     for (auto& [name, id] : scope.instances) Connect(m, id);
-    for (Id id : scope.objects)
-      if (Port(decl[id].kind))
-        for (Slice s : items[id].properties)
-          if (T(s.begin) == "Source")
-            Signals(m, {s.begin + 1, s.end}, ranges[id].width(), "Source");
+  }
+}
+
+Id Validator::Enum(Id id, size_t at) {
+  auto& table = enums[decl[id].module];
+  auto it = table.find(decl[id].ref_enum);
+  if (it == table.end())
+    Fail(at, "missing or unknown RefEnum for " + decl[id].name);
+  return it->second;
+}
+Value Validator::Choice(Id id, Slice s) {
+  if (!Name(T(s.begin)))
+    return Constant(s, params[decl[id].module], ranges[id].width());
+  auto& values = members[Enum(id, s.begin)];
+  auto it = values.find(T(s.begin));
+  if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
+  return it->second;
+}
+
+// Clause 6.3.12 permits the data alternative for concatenated sources,
+// whereas ScanInSource uses the narrower scan_signal production.
+void Validator::Source(const Reference& ref, size_t at,
+                       const std::string& role) {
+  const auto& kind = decl[ref.id].kind;
+  bool child = ref.hierarchical;
+  if (role == "Alias" || role == "InputPort") return;
+  if (kind == "Alias" && !child) return;
+  bool scan = child ? kind == "ScanOutPort"
+                    : (kind == "ScanInPort" || kind == "ScanMux" ||
+                       kind == "OneHotScanGroup" || kind == "ScanRegister");
+  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort")
+                    : (kind == "DataInPort" || kind == "SelectPort" ||
+                       kind == "DataRegister" || kind == "ScanRegister" ||
+                       kind == "LogicSignal" || kind == "DataMux" ||
+                       kind == "OneHotDataGroup");
+  std::string type = role;
+  if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
+  if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
+      type == "ScanMux" || type == "OneHotScanGroup") {
+    if (kind == "ScanRegister" &&
+        (type == "ScanInSource" || type == "ScanOutPort") &&
+        (ref.range.width() != 1 || ref.range.right != ranges[ref.id].right))
+      Fail(at, role + " requires the rightmost ScanRegister bit");
+    if (scan) return;
+    if (type == "ScanInSource") Fail(at, "invalid ScanInSource signal");
+  }
+  if (type == "DifferentialInvOf") {
+    if (kind == "ClockPort" || kind == "ToClockPort") return;
+    Fail(at, "invalid differential clock source");
+  }
+  if (data) return;
+  if (type == "ClockMux" || type == "ToClockPort" || type == "ClockPort") {
+    if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
+               : (kind == "ClockPort" || kind == "TCKPort" ||
+                  kind == "ClockMux")) &&
+        !Property(ref.id, "DifferentialInvOf").size())
+      return;
+  }
+  for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
+                              "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
+    if ((type == control || type == "To" + control || type == "DataMux") &&
+        kind == (child ? "To" + control : control))
+      return;
+  }
+  if (child && kind == "ToTRSTPort" &&
+      (type == "ResetPort" || type == "ToResetPort"))
+    return;
+  Fail(at, "invalid " + kind + " source for " + role);
+}
+void Validator::Ports(Id m) {
+  for (Id id : scopes[m].objects) {
+    const auto& k = decl[id].kind;
+    size_t width = ranges[id].width();
+    if (!decl[id].ref_enum.empty()) {
+      auto at = Property(id, "RefEnum").begin;
+      for (auto& member : members[Enum(id, at)])
+        if (member.second.width && member.second.width != width)
+          Fail(at, "RefEnum width does not match " + k);
+    }
+    if (!Port(k) && k != "ScanRegister") continue;
+    for (Slice s : items[id].properties) {
+      const auto& key = T(s.begin);
+      Slice rhs{s.begin + 1, s.end};
+      if (key == "Source") {
+        Signals(m, rhs, width, k);
+        if (k == "ToShiftEnPort" && width == 1 && !Name(T(rhs.begin)) &&
+            Find(rhs, ",") == rhs.end) {
+          auto value = Constant(rhs, params[m], 1);
+          if (value.integer == 1) Fail(s.begin, "ToShiftEnPort tied high");
+        }
+      } else if (key == "Enable" || key == "ScanInSource")
+        Signals(m, rhs, 1, key);
+      else if (key == "DifferentialInvOf")
+        Signals(m, rhs, width, key);
+      else if (key == "DefaultLoadValue" && k == "DataInPort")
+        Choice(id, rhs);
+    }
   }
 }
 
@@ -632,6 +732,7 @@ void Validator::Run() {
   }
   for (const auto& entry : modules) Module(entry.second);
   Hierarchy();
+  for (const auto& entry : modules) Ports(entry.second);
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
