@@ -27,6 +27,9 @@ struct Range {
   size_t Low() const { return std::min(left, right); }
   size_t High() const { return std::max(left, right); }
   size_t Width() const { return High() - Low() + 1; }
+  size_t At(size_t offset) const {
+    return left < right ? left + offset : left - offset;
+  }
 };
 struct Value {
   size_t width = 0;  // Zero denotes an unsized number.
@@ -169,15 +172,21 @@ class Validator {
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id);
-  void Mux(Id m, Id id);
-  std::map<Id, Value> resets_;
+  void Mux(Id m, Id id, const Binding* local);
+  std::map<const Binding*, std::map<Id, Value>> resets_;
   struct Selection {
     Id reg, receiver;
-    Range bits;
-    size_t at;
+    Range bits, destination;
+    size_t at, offset;
+    const Binding* binding;
   };
   std::vector<Selection> selections_;
-  std::set<Id> interface_selects_;
+  // Per signal, index interface intervals by their high endpoint.
+  std::map<Id, std::map<size_t, size_t>> interface_selects_;
+  Id SignalGroup(Id id) const {
+    const auto& port = decl_[id];
+    return scopes_.at(port.module).signals.at(port.name).front();
+  }
   void CheckSelections();
   struct Reference;
   std::map<Id, std::set<std::string>> mux_outputs_;
@@ -212,7 +221,8 @@ class Validator {
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
                                          const Binding* local = nullptr);
   Width Signals(Id m, Slice s, Width target, const std::string& role,
-                const Binding* local = nullptr, Id receiver = SIZE_MAX);
+                const Binding* local = nullptr, Id receiver = SIZE_MAX,
+                Range destination = {}, const SplitPort* split = nullptr);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -661,8 +671,15 @@ bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
-                         const Binding* local, Id receiver) {
+                         const Binding* local, Id receiver, Range destination,
+                         const SplitPort* split) {
+  struct Connection {
+    Reference ref;
+    size_t at, offset;
+  };
+  std::vector<Connection> connections;
   const auto& env = local ? local->env : params_[m];
+  const size_t first_selection = selections_.size();
   size_t total = 0;
   std::optional<Slice> unsized;
   bool deferred = false;
@@ -688,10 +705,21 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
           }
         }
         width = ref->range.Width();
-        Source(*ref, start, role, receiver);
-        for (Id part : ref->additional) {
-          Source({part, ref->range, ref->hierarchical, {}}, start, role,
-                 receiver);
+        if (decl_[ref->id].kind == "ScanRegister" && receiver != SIZE_MAX &&
+            ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
+             role == "ToSelectPort" || role == "InputPort SelectPort" ||
+             split)) {
+          selections_.push_back({ref->id, receiver, ref->range, destination,
+                                 start, total, local});
+        }
+        if (split) {
+          connections.push_back({std::move(*ref), start, total});
+        } else {
+          Source(*ref, start, role, receiver);
+          for (Id part : ref->additional) {
+            Source({part, ref->range, ref->hierarchical, {}}, start, role,
+                   receiver);
+          }
         }
       }
     } else {
@@ -710,17 +738,41 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     i = end + 1;
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
-  if (deferred) return {};
+  if (deferred) {
+    // Unknown widths prevent mapping concatenations to interface slices.
+    if (role != "selector") selections_.resize(first_selection);
+    for (const auto& c : connections) Source(c.ref, c.at, "InputPort");
+    return {};
+  }
   if (unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     Constant(*unsized, env, *target - total);
-    return target;
-  }
-  if (target && total != *target) {
+    for (size_t j = first_selection; j < selections_.size(); ++j) {
+      if (selections_[j].at > unsized->begin) {
+        selections_[j].offset += *target - total;
+      }
+    }
+  } else if (target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
-  return total;
+  // A split input may combine distinct port functions (§6.4.5). Match each
+  // source term to its destinations after any unsized term has acquired width.
+  for (auto& [ref, at, offset] : connections) {
+    if (unsized && at > unsized->begin) offset += *target - total;
+    Range driven{destination.At(offset),
+                 destination.At(offset + ref.range.Width() - 1), true};
+    for (auto it = split->by_high.lower_bound(driven.Low());
+         it != split->by_high.end(); ++it) {
+      std::string input = "InputPort " + decl_[it->second].kind;
+      Source(ref, at, input, it->second);
+      for (Id part : ref.additional) {
+        Source({part, ref.range, ref.hierarchical, {}}, at, input, it->second);
+      }
+      if (it->first >= driven.High()) break;
+    }
+  }
+  return target.value_or(total);
 }
 
 void Validator::Connect(Id m, Id id) {
@@ -735,6 +787,7 @@ void Validator::Connect(Id m, Id id) {
     Width width;
     std::string role = "InputPort";
     Id selected = SIZE_MAX;
+    const SplitPort* destination = nullptr;
     if (known) {
       auto& b = binding->second;
       auto& child = scopes_.at(b.module);
@@ -753,14 +806,15 @@ void Validator::Connect(Id m, Id id) {
       selected = it->second.front();
       if (it->second.size() > 1) {
         const auto& split = b.env.empty() ? child.split : b.split;
-        selected = split.at(name).by_high.lower_bound(r.Low())->second;
+        destination = &split.at(name);
+        selected = destination->by_high.lower_bound(r.Low())->second;
       }
       role += " " + decl_[selected].kind;
     } else if (r.indexed) {
       width = r.Width();
     }
     connected[name].push_back(r);
-    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected);
+    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected, r, destination);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -911,11 +965,6 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
       items_[receiver].properties.size() == 2) {
     return;
   }
-  if (kind == "ScanRegister" && receiver != SIZE_MAX &&
-      ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
-       type == "ToSelectPort" || type == "SelectPort")) {
-    selections_.push_back({ref.id, receiver, ref.range, at});
-  }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
     if (scan) return;
@@ -972,7 +1021,7 @@ void Validator::Ports(Id m, const Binding* local) {
       const auto& key = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
       if (key == "Source") {
-        Signals(m, rhs, width, k, local, id);
+        Signals(m, rhs, width, k, local, id, BoundRange(id, local));
         if (k == "ToShiftEnPort" && width == 1 &&
             !Name(T(rhs.begin + (T(rhs.begin) == "~"))) &&
             Find(rhs, ",") == rhs.end) {
@@ -1096,32 +1145,30 @@ void Validator::Logic(Id m, Id id) {
   }
 }
 
-void Validator::Mux(Id m, Id id) {
+void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", nullptr, id);
+  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
       size_t last = Find({start, colon}, "|");
       try {
-        Constant({start, last}, params_[m], width);
+        Constant({start, last}, local ? local->env : params_[m], width);
       } catch (const std::runtime_error& error) {
         Fail(start, "mux code " + std::string(error.what()));
       }
       start = last + 1;
     }
-    Signals(m, {colon + 1, s.end}, ranges_[id].Width(), decl_[id].kind, nullptr,
-            id);
+    Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(),
+            decl_[id].kind, local, id);
   }
 }
 void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (!local) {
-      if (k == "LogicSignal") Logic(m, id);
-      if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
-    }
+    if (!local && k == "LogicSignal") Logic(m, id);
+    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id, local);
     if (k != "ScanRegister" && k != "DataRegister") continue;
     auto at = items_[id].head.begin;
     if (k == "ScanRegister" && !Property(id, "ScanInSource").Size()) {
@@ -1140,7 +1187,7 @@ void Validator::Primitives(Id m, const Binding* local) {
           Fail(s.begin, "ambiguous ResetPort for " + k);
         }
         reset = Choice(id, rhs, local);
-        if (!local) resets_[id] = *reset;
+        resets_[local][id] = *reset;
       } else if (name == "DefaultLoadValue") {
         load = Choice(id, rhs, local);
       } else if (name == "WriteEnSource") {
@@ -1163,24 +1210,41 @@ void Validator::Primitives(Id m, const Binding* local) {
 }
 
 void Validator::CheckSelections() {
-  for (const auto& [reg, receiver, bits, at] : selections_) {
-    if (decl_[receiver].kind != "ScanMux" &&
-        !interface_selects_.count(receiver)) {
+  for (const auto& [reg, receiver, bits, dest, at, offset, binding] :
+       selections_) {
+    const auto& resets = resets_[binding];
+    const auto reset = resets.find(reg);
+    if (reset != resets.end() && !reset->second.unknown) continue;
+    const auto full = BoundRange(reg, binding);
+    auto check = [&](Range selected) {
+      if (reset != resets.end()) {
+        size_t pos = full.left < full.right ? full.right - selected.High()
+                                            : selected.Low() - full.right;
+        // Only the low 64 bits of a partially known value are represented.
+        if (pos >= 64 ||
+            !((Mask(selected.Width()) << pos) & ~reset->second.mask))
+          return;
+      }
+      Fail(at, "ScanRegister selector requires a known ResetValue");
+    };
+    if (decl_[receiver].kind == "ScanMux") {
+      check(bits);
       continue;
     }
-    const auto reset = resets_.find(reg);
-    if (reset != resets_.end()) {
-      const auto& value = reset->second;
-      if (!value.unknown) continue;
-      auto r = ranges_[reg];
-      size_t offset =
-          r.left < r.right ? r.right - bits.High() : bits.Low() - r.right;
-      // Only the low 64 bits of a partially known value are represented.
-      if (offset >= 64) continue;
-      uint64_t selected = Mask(bits.Width()) << offset;
-      if (!(selected & ~value.mask)) continue;
+    // Match the part of the destination actually used by a ScanInterface.
+    Range driven{dest.At(offset), dest.At(offset + bits.Width() - 1), true};
+    const auto& intervals = interface_selects_[SignalGroup(receiver)];
+    for (auto it = intervals.lower_bound(driven.Low()); it != intervals.end();
+         ++it) {
+      auto low = std::max(it->second, driven.Low());
+      auto high = std::min(it->first, driven.High());
+      if (low <= high) {
+        auto first =
+            driven.left < driven.right ? low - driven.left : driven.left - high;
+        check({bits.At(first), bits.At(first + high - low), true});
+      }
+      if (it->first >= driven.High()) break;
     }
-    Fail(at, "ScanRegister selector requires a known ResetValue");
   }
 }
 
@@ -1198,7 +1262,10 @@ void Validator::Interface(Id m, Id id) {
       if (!ref) continue;
       auto k = decl_[ref->id].kind;
       if (k == "SelectPort" || k == "ToSelectPort") {
-        interface_selects_.insert(ref->id);
+        auto& intervals = interface_selects_[SignalGroup(ref->id)];
+        auto [it, added] =
+            intervals.emplace(ref->range.High(), ref->range.Low());
+        if (!added) it->second = std::min(it->second, ref->range.Low());
       }
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
@@ -1454,7 +1521,7 @@ void Validator::Aliases(Id m) {
           remaining, AliasPart{target, r, invert, start, std::move(path)});
       if (!end_state) continue;
       if ((k == "ScanRegister" || k == "DataRegister") &&
-          !resets_.count(target)) {
+          !resets_[nullptr].count(target)) {
         Fail(start, "alias end state requires register reset");
       }
       if (k == "DataOutPort" && Property(target, "Enable").Size()) {
@@ -1517,8 +1584,8 @@ void Validator::EndStates() {
         if (index < r.Low() || index > r.High()) break;
         pos = r.left < r.right ? r.right - index : index - r.right;
         if (kind == "ScanRegister" || kind == "DataRegister") {
-          auto reset = resets_.find(target);
-          if (reset == resets_.end()) {
+          auto reset = resets_[nullptr].find(target);
+          if (reset == resets_[nullptr].end()) {
             Fail(at, "alias end state requires register reset");
           }
           if (pos >= 64) break;
