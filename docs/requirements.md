@@ -87,6 +87,13 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 
 ## Language conformance and references
 
+The [rule matrix](../tests/cases/ieee1687/rules.csv) separates historical
+findings from current parser checks. Run `python3 tests/src/test_ieee1687.py
+--build build` after building the formatters and servers. The default mode
+retains documented dialects. `--strict-ieee` checks one portable source unit
+at a time. The [scope](src/icl/icl-conformance-review.md#rule-by-rule-validation)
+identifies rules requiring more than a parser.
+
 - **L1 — Complete ICL syntax:** support IEEE 1687-2014 ICL grammar, lexical rules,
   keywords and the associated validity constraints implemented by the tools.
   Review one complete syntax block before proceeding to the next: for example,

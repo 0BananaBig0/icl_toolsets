@@ -143,6 +143,27 @@ pdl-format --check *.pdl
 pdl-format --indent 4 < procedures.pdl
 ```
 
+Both parsers accept documented Tessent and Synopsys inputs and source fragments
+by default. For a portability check, pass `--strict-ieee` to a formatter or add
+it to the language server's launch arguments.
+
+```sh
+icl-format --strict-ieee --check top.icl
+pdl-format --strict-ieee --check procedures.pdl
+icl-lsp --strict-ieee
+pdl-lsp --strict-ieee
+```
+
+Strict mode checks each file or buffer independently against IEEE 1687-2014.
+Supply complete modules and a versioned PDL stream. It checks local declarations,
+connections, widths and statically known level-0 calls. It cannot certify external
+bindings, runtime behavior or hardware. Both modes reject significant literal
+scan overflow. An invalid file gets a diagnostic and exit 2 and stays unchanged
+under `-w`. Valid input with `--check` returns 1 if it needs formatting and 0
+otherwise. The servers decline formatting invalid buffers and clear diagnostics
+on correction. See the [rule matrix](tests/cases/ieee1687/rules.csv) and
+[scope and examples](docs/src/icl/icl-conformance-review.md#rule-by-rule-validation).
+
 With either formatter, use `--stdin` (or `-i`) by itself to select standard
 input explicitly. Combining it with a file operand exits with status 2 before
 reading input or writing output.

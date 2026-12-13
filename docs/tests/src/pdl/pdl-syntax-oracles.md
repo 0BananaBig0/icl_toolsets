@@ -5,6 +5,14 @@ This review checks source parsing and static syntax diagnostics only. Both
 and formatting implementation. ICL retains its separate parser and tokens.
 No pattern generation or retargeting is part of this work.
 
+Run `python3 tests/src/test_ieee1687.py --build build` for the additional
+[portable and compatibility cases](../../../../tests/cases/ieee1687/validation.json).
+Both modes compare literal scan data against a known length in either direction
+and check explicit object slices. Truncating a one is an error. Leading zeros
+or unknown digits can be discarded. A substituted length or unsliced external
+object may require execution or a bound ICL model. The eight-bit example with
+spaced hexadecimal data is retained as a negative case alongside a 16-bit control.
+
 ## Methods
 
 The runner is [test_pdl_syntax_properties.py](../../../../tests/src/pdl/test_pdl_syntax_properties.py).

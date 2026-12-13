@@ -2,6 +2,18 @@
 
 Every file under `tests/cases/` sits in a directory naming where it came from. `pass/` files must format cleanly, idempotently and without losing a character; `fail/` files must be rejected with exit code 2. Both are run through stdin *and* through a real file.
 
+## IEEE 1687-2014 parser audit
+
+[The matrix](ieee1687/rules.csv) is a manual inventory of numbered provisions,
+with printed page references and short implementation notes. The
+[fixtures](ieee1687/validation.json) are locally authored minimal sources.
+I01–I150 and P01–P100 preserve the original probes. Named controls isolate
+specific errors and valid alternatives. A null result denotes acceptance,
+a string selects the expected diagnostic and positions are zero-based UTF-16.
+The original eight-bit spaced scan and four unsized block examples remain
+negative controls. Their positive counterparts use sufficient widths. No
+vendor input was rewritten for this audit.
+
 ## Public corpus
 
 - [warptap wrapper chain](pass/warptap/README.md): one byte-identical ICL golden
