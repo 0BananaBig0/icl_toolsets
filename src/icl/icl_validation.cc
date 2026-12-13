@@ -358,6 +358,8 @@ class Validator {
   std::map<Id, std::string> mux_controls_;
   void Source(const Reference& ref, size_t at, const std::string& role,
               Id receiver = SIZE_MAX);
+  void SourcePart(Id id, bool child, size_t at, const std::string& role,
+                  Id receiver);
   void Ports(Id m, const Binding* local = nullptr);
   Id Enum(Id id, size_t at);
   Value Choice(Id id, Slice s, const Binding* local = nullptr);
@@ -886,10 +888,6 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, receiver);
-          for (Id part : ref->additional) {
-            Source({part, ref->range, ref->hierarchical, {}}, start, role,
-                   receiver);
-          }
         }
       }
     } else {
@@ -936,9 +934,6 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
          it != split->by_high.end(); ++it) {
       std::string input = "InputPort " + decl_[it->second].kind;
       Source(ref, at, input, it->second);
-      for (Id part : ref.additional) {
-        Source({part, ref.range, ref.hierarchical, {}}, at, input, it->second);
-      }
       if (it->first >= driven.High()) break;
     }
   }
@@ -1125,13 +1120,20 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
 // whereas ScanInSource uses the narrower scan_signal production.
 void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        Id receiver) {
-  const auto& kind = decl_[ref.id].kind;
-  bool child = ref.hierarchical;
+  SourcePart(ref.id, ref.hierarchical, at, role, receiver);
+  for (Id part : ref.additional) {
+    SourcePart(part, ref.hierarchical, at, role, receiver);
+  }
+}
+
+void Validator::SourcePart(Id id, bool child, size_t at,
+                           const std::string& role, Id receiver) {
+  const auto& kind = decl_[id].kind;
   if (role == "Alias") return;
-  if (kind == "DataMux") mux_outputs_[ref.id].insert(role);
+  if (kind == "DataMux") mux_outputs_[id].insert(role);
   if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
-    alias_uses_[decl_[ref.id].module].emplace_back(ref.id, at);
+    alias_uses_[decl_[id].module].emplace_back(id, at);
     return;
   }
   bool scan = child ? kind == "ScanOutPort"
@@ -1163,7 +1165,7 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
     if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
                : (kind == "ClockPort" || kind == "TCKPort" ||
                   kind == "ClockMux")) &&
-        !Property(ref.id, "DifferentialInvOf").Size()) {
+        !Property(id, "DifferentialInvOf").Size()) {
       return;
     }
   }
@@ -1284,9 +1286,13 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         Fail(s.begin, "RefEnum requires a single unranged signal");
       }
       auto ref = ResolveSignal(m, owner, false, local);
-      if (ref)
+      if (ref) {
+        if (!ref->additional.empty()) {
+          Fail(s.begin, "RefEnum requires a single unranged signal");
+        }
         Choice(ref->id, Tokens(expr->right->span),
                ref->hierarchical ? nullptr : local);
+      }
       result.width = 1;
     } else if (op == ",") {
       if (left.unsized && right.unsized) {
