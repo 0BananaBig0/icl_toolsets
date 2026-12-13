@@ -20,10 +20,11 @@ struct Language {
            path.extension() == ".icl";
   }
   static std::shared_ptr<Document> Parse(std::string text,
-                                         const std::string& uri) {
-    return std::make_shared<Document>(
-        std::move(text),
-        std::filesystem::path(toolsets::FilePath(uri)).extension() == ".icl");
+                                         const std::string& uri, bool strict) {
+    const auto ext = std::filesystem::path(toolsets::FilePath(uri)).extension();
+    pdl::ParseContext context;
+    context.strict_ieee = strict && ext != ".tcl";
+    return std::make_shared<Document>(std::move(text), ext == ".icl", context);
   }
   static const std::vector<std::string>& Keywords() { return pdl::Keywords(); }
   static auto Format(const Document& document, const Request& request) {

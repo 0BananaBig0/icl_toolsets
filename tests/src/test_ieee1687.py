@@ -1,0 +1,166 @@
+"""Exercise each IEEE fixture through both CLI and live buffer paths."""
+import argparse
+import csv
+import json
+import re
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+TESTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TESTS))
+from lsp_test import Client
+
+FIXTURES = TESTS / 'cases/ieee1687'
+
+
+def run(command, source):
+    return subprocess.run(command, input=source, text=True, capture_output=True, timeout=10)
+
+
+def check(case, strict, build, client, uri, version):
+    error = case['strict' if strict else 'compat']
+    source = case['source']
+    cli = [build / (case['language'] + '-format')]
+    if strict:
+        cli.append('--strict-ieee')
+    result = run(cli, source)
+    assert result.returncode == (2 if error else 0), (result.returncode, result.stderr, error)
+    if error:
+        assert not result.stdout and error.lower() in result.stderr.lower(), (result.stderr, error)
+    else:
+        again = run(cli, result.stdout)
+        assert not again.returncode and result.stdout == again.stdout, (result.stdout, again)
+    doc = dict(uri=uri, version=version)
+    if version == 1:
+        client.notify('textDocument/didOpen', dict(textDocument=dict(
+            **doc, languageId=case['language'], text=source)))
+    else:
+        client.notify('textDocument/didChange', dict(textDocument=doc, contentChanges=[dict(text=source)]))
+    diagnostics = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                              and m['params']['uri'] == uri, uri)['params']['diagnostics']
+    edits = client.request('textDocument/formatting', dict(textDocument=dict(uri=uri),
+                           options=dict(tabSize=2, insertSpaces=True)))['result']
+    if error:
+        assert not edits and len(diagnostics) == 1, (diagnostics, edits)
+        msg = diagnostics[0]['message']
+        assert error.lower() in msg.lower() and msg in result.stderr, (msg, result.stderr)
+        if case.get('position'):
+            start = diagnostics[0]['range']['start']
+            assert [start['line'], start['character']] == case['position'], start
+    else:
+        assert not diagnostics, diagnostics
+        assert (edits[0]['newText'] if edits else source) == result.stdout, edits
+
+
+def profile(build, language, folder, cases):
+    cli, server = [build / (language + '-' + suffix) for suffix in ('format', 'lsp')]
+    for binary in (cli, server):
+        assert '--strict-ieee' in run([binary, '--help'], '').stdout, binary
+    command = [cli, '--strict-ieee']
+    source = cases['I-of' if language == 'icl' else 'P-header']['source']
+    formatted = run(command, source)
+    assert formatted.returncode == 0 and formatted.stdout != source, formatted
+    assert run(command + ['--check'], source).returncode == 1
+    assert run(command + ['--check'], formatted.stdout).returncode == 0
+    assert run(command + ['--ast'], source).returncode == 0
+    bad = cases['I142' if language == 'icl' else 'P02']['source']
+    rejected = run(command + ['--ast'], bad)
+    assert rejected.returncode == 2 and not rejected.stdout, rejected
+    path = folder / ('invalid.' + language)
+    path.write_text(bad)
+    assert run(command + ['-w', path], '').returncode == 2 and path.read_text() == bad
+
+
+def strict_buffers(client, language, folder, cases, build):
+    # A corrected buffer must clear the diagnostic, including UTF-16 offsets.
+    uri = (folder / ('corrected.' + language)).as_uri()
+    pair = ('I-utf', 'I-of') if language == 'icl' else ('P-utf16', 'P-header')
+    for version, key in enumerate(pair, 1):
+        check(cases[key], True, build, client, uri, version)
+
+    if language == 'pdl':
+        for ext, source in [('tcl', 'set n 3\n'), ('icl', cases['I-utf']['source'])]:
+            uri = (folder / ('related.' + ext)).as_uri()
+            client.notify('textDocument/didOpen', dict(textDocument=dict(
+                uri=uri, version=1, languageId=ext, text=source)))
+            diagnostics = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                                      and m['params']['uri'] == uri, uri)['params']['diagnostics']
+            if ext == 'icl':
+                assert len(diagnostics) == 1 and 'Of' in diagnostics[0]['message'], diagnostics
+            else:
+                assert not diagnostics, diagnostics
+
+
+def evidence(cases):
+    expected = {f'{lang}{i:02}' for lang, n in (('I', 150), ('P', 100)) for i in range(1, n+1)}
+    audit = {key for key, case in cases.items() if case['origin'] == 'audit'}
+    assert audit == expected, sorted(audit ^ expected)
+    with (FIXTURES / 'rules.csv').open(newline='') as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == len({r['clause'] for r in rows}) == 509
+    assert sum(r['audit'] == 'Gap' for r in rows) == 91
+    for row in rows:
+        assert row['disposition'], row
+        references = row['examples'].split()
+        assert all(key in cases for key in references), row
+        if row['audit'] == 'Gap':
+            assert any(cases[key]['strict'] for key in references), row
+            assert any(not cases[key]['strict'] for key in references), row
+    for kind in ("ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEnPort "
+                 "DataInPort DataOutPort ToShiftEnPort ToCaptureEnPort ToUpdateEnPort "
+                 "SelectPort ToSelectPort ResetPort ToResetPort TMSPort ToTMSPort "
+                 "TCKPort ToTCKPort ClockPort ToClockPort TRSTPort ToTRSTPort "
+                 "ToIRSelectPort AddressPort WriteEnPort ReadEnPort").split():
+        assert kind in cases['I-allports']['source'].split(), kind
+    for command in ("iPDLLevel iProcsForModule iProc iUseProcNameSpace iPrefix "
+                    "iCall iReset iRead iWrite iScan iOverrideScanInterface iApply "
+                    "iClock iClockOverride iRunLoop iMerge iTake "
+                    "iRelease iNote iState iGetReadData iGetMiscompares iGetStatus iSetFail").split():
+        assert any(not c['strict'] and command in re.findall(r'\w+', c['source'])
+                   for c in cases.values() if c['language'] == 'pdl'), command
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--build', default='build', type=Path)
+    parser.add_argument('--group')
+    args = parser.parse_args()
+    cases = json.loads((FIXTURES / 'validation.json').read_text())
+    if not args.group:
+        evidence(cases)
+    failures = []
+    count = 0
+    with tempfile.TemporaryDirectory() as directory:
+        folder = Path(directory)
+        for language in ('icl', 'pdl'):
+            subset = [(key, case) for key, case in cases.items() if case['language'] == language
+                      and (not args.group or args.group == case['group'])]
+            if not subset:
+                continue
+            if args.group in (None, 'profile'):
+                profile(args.build, language, folder, cases)
+            for strict in (False, True):
+                client = Client(args.build / (language + '-lsp'), args=['--strict-ieee'] if strict else [])
+                try:
+                    client.request('initialize', {'rootUri': folder.as_uri()})
+                    if strict and args.group in (None, 'profile'):
+                        strict_buffers(client, language, folder, cases, args.build)
+                    uri = (folder / ('live.' + language)).as_uri()
+                    for version, (key, case) in enumerate(subset, 1):
+                        count += 1
+                        try:
+                            check(case, strict, args.build, client, uri, version)
+                        except AssertionError as exc:
+                            failures.append(f'{key} strict={strict} {exc}')
+                finally:
+                    client.stop()
+    print(f'{count} IEEE checks, {len(failures)} failures')
+    for failure in failures:
+        print(failure)
+    return int(bool(failures) or not count)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

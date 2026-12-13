@@ -22,14 +22,32 @@
 
 #include "icl/format_tree.h"
 #include "icl/icl_ast.h"
+#include "utility/width_checks.h"
 
 namespace icl {
 
 class IclDriver {
  public:
-  explicit IclDriver(bool skip_child_blocks = false)
-      : skip_child_blocks_(skip_child_blocks) {}
+  explicit IclDriver(
+      bool skip_child_blocks = false, bool strict_ieee = false,
+      toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate)
+      : skip_child_blocks_(skip_child_blocks),
+        strict_ieee_(strict_ieee),
+        widths_(widths) {}
+  void WidthError(SourceSpan span, const std::string& message) {
+    if (widths_ == toolsets::WidthChecks::kImmediate) {
+      SetParseDiagnostic(span, message);
+    }
+  }
+  bool StrictIeee() const { return strict_ieee_; }
 
+  void Extension(SourceSpan span, const std::string& name) {
+    if (strict_ieee_) {
+      SetParseDiagnostic(span, name + " is not IEEE 1687-2014 syntax");
+    }
+  }
+  void CheckBody(const std::string& kind, const std::vector<AstNode*>& nodes,
+                 SourceSpan span);
   IclDriver(const IclDriver&) = delete;
   IclDriver& operator=(const IclDriver&) = delete;
 
@@ -244,6 +262,8 @@ class IclDriver {
   std::unordered_set<std::string> access_link_names_;
 
   const bool skip_child_blocks_;
+  const bool strict_ieee_;
+  const toolsets::WidthChecks widths_;
   bool has_error_ = false;
   SourceSpan error_span_;
   std::string error_message_;

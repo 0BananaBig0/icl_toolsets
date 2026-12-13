@@ -38,7 +38,8 @@ std::string FormatOutcome::Diagnostic(const std::string& name) const {
 
 FormatOutcome FormatDocument(const std::string& text,
                              const FormatRequest& request) {
-  return FormatParsedDocument(ParsedDocument(text), request);
+  return FormatParsedDocument(ParsedDocument(text, false, request.strict_ieee),
+                              request);
 }
 
 FormatOutcome FormatParsedDocument(const ParsedDocument& document,

@@ -203,7 +203,8 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <std::vector<AstNode*>> enum_body comment_nodes
 %type <std::string> scalar_name token_gap
 %type <ParsedValue> integer_expr integer_arg attribute_values attribute_atom
-%type <std::string> strict_range signal data_signal concat_data_signal
+%type <std::string> strict_range
+%type <ParsedValue> signal data_signal concat_data_signal
 %type <ParsedReference> signal_path signal_reference alias_reference
 %type <LogicValue> logic_expr logic_bit logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
 %type <AstNode*> checked_declaration checked_declaration_item strict_attribute
@@ -225,7 +226,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <std::string> write_enable callback_keyword callback_namespace callback_id
 %type <std::string> namespace_tail optional_subnamespace callback_args callback_arg ordinary_keyword non_tap_keyword
 %type <std::vector<AstNode*>> checked_declaration_body
-%type <ParsedValue> concat_number inverted_number number based_number
+%type <ParsedValue> legacy_number_list number_list concat_number inverted_number number based_number
 %type <std::vector<AstNode*>> module_item_list
 %type <AstNode*> module_item instance_item
 %type <std::string> decl_name of_kw std_tap_kw any_keyword
@@ -276,11 +277,13 @@ file
      references. */
   | file INCLUDE STRING
     {
+      driver.Extension(SpanOf(@2, @2), "#include");
       driver.unit().top_level().push_back(
           driver.MakeStatement("#include " + $3, SpanOf(@2, @3)));
     }
   | file INCLUDE STRING SEMICOLON
     {
+      driver.Extension(SpanOf(@2, @2), "#include");
       driver.unit().top_level().push_back(
           driver.MakeStatement("#include " + $3 + ";", SpanOf(@2, @4)));
     }
@@ -297,6 +300,7 @@ module_def
   : module_open module_item_list RBRACE
     {
       driver.CheckAddressContext($1->header(), $2);
+      driver.CheckBody("Module", $2, SpanOf(@1, @1));
       driver.CheckNamedValues($2, true);
       $1->body() = std::move($2);
       $1->set_span(SpanOf(@1, @3));
@@ -342,6 +346,7 @@ module_item
   | ALIAS token_gap scalar_name token_gap strict_range EQUALS token_gap
     alias_signals LBRACE alias_body RBRACE
     {
+      driver.CheckBody("Alias", $10, SpanOf(@1, @1));
       driver.CheckBlockItems("Alias", $10, @1.begin.line);
       $$ = driver.MakeBlock("Alias " + $2 + $3 + $4 + $5 + " = " + $7 + $8,
                             std::move($10), SpanOf(@1, @11));
@@ -372,6 +377,7 @@ module_item
     }
   | PORTGROUP token_gap scalar_name token_gap LBRACE port_group_items RBRACE
     {
+      driver.Extension(SpanOf(@1, @1), "PortGroup");
       $$ = driver.MakePortGroup($2 + $3 + $4, std::move($6), SpanOf(@1, @7));
     }
   | checked_declaration
@@ -382,13 +388,14 @@ module_item
     token_gap concat_data_signal LBRACE strict_mux_body RBRACE
     {
       $$ = driver.MakeBlock(
-          $1 + " " + $2 + $3 + $4 + $5 + " SelectedBy " + $7 + $8,
+          $1 + " " + $2 + $3 + $4 + $5 + " SelectedBy " + $7 + $8.text,
           std::move($10), SpanOf(@1, @11));
     }
   // Published P1687 SIB examples omit SelectedBy (LiU, Listings 3 and 8).
   | strict_mux_keyword token_gap scalar_name token_gap strict_range IDENT
     token_gap LBRACE strict_mux_body RBRACE
     {
+      driver.Extension(SpanOf(@6, @6), "ScanMux without SelectedBy");
       if ($1 != "ScanMux") {
         error(@1, "SelectedBy is required");
         YYERROR;
@@ -463,7 +470,7 @@ enum_body
   ;
 
 enum_item
-  : scalar_name token_gap EQUALS token_gap concat_number SEMICOLON
+  : scalar_name token_gap EQUALS token_gap legacy_number_list SEMICOLON
     {
       driver.CheckEnumMember($1, $5, @1.begin.line);
       $$ = driver.MakeStatement($1 + $2 + " = " + $4 + $5.text + ";",
@@ -471,12 +478,31 @@ enum_item
     }
   ;
 
+/* Historical enum lists, selector codes and alias end states occur in
+   existing formatting fragments without a known target width. */
+legacy_number_list
+  : number_list
+    {
+      if ($1.multiple_unsized) driver.Extension(SpanOf(@1, @1), "multiple unsized numbers");
+      $$ = std::move($1);
+    }
+  ;
+
 concat_number
+  : number_list
+    {
+      if ($1.multiple_unsized) driver.WidthError(SpanOf(@1, @1), "multiple unsized numbers");
+      $$ = std::move($1);
+    }
+  ;
+
+number_list
   : inverted_number
     { $$ = $1; }
-  | concat_number COMMA token_gap inverted_number
+  | number_list COMMA token_gap inverted_number
     {
       $$ = std::move($1);
+      $$.multiple_unsized |= $$.unsized && $4.unsized;
       $$.Append($3, $4);
     }
   ;
@@ -492,6 +518,7 @@ inverted_number
       }
       $$ = std::move($3);
       $$.text = $1 + $2 + $$.text;
+      if ($$.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$.inverted = true;
       $$.integer.reset();
     }
@@ -640,16 +667,16 @@ checked_declaration_body
 checked_declaration_item
   : SOURCE token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("Source " + $2 + $3 + ";", SpanOf(@1, @4));
+      $$ = driver.MakeStatement("Source " + $2 + $3.text + ";", SpanOf(@1, @4));
     }
   | SCANINSOURCE token_gap data_signal SEMICOLON
     {
       $$ =
-          driver.MakeStatement("ScanInSource " + $2 + $3 + ";", SpanOf(@1, @4));
+          driver.MakeStatement("ScanInSource " + $2 + $3.text + ";", SpanOf(@1, @4));
     }
   | CAPTURESOURCE token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("CaptureSource " + $2 + $3 + ";",
+      $$ = driver.MakeStatement("CaptureSource " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));
     }
   | RESETVALUE token_gap default_value SEMICOLON
@@ -658,12 +685,12 @@ checked_declaration_item
     }
   | DIFFERENTIALINVOF token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("DifferentialInvOf " + $2 + $3 + ";",
+      $$ = driver.MakeStatement("DifferentialInvOf " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));
     }
   | ENABLE token_gap data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("Enable " + $2 + $3 + ";", SpanOf(@1, @4));
+      $$ = driver.MakeStatement("Enable " + $2 + $3.text + ";", SpanOf(@1, @4));
     }
   | REFENUM token_gap scalar_name token_gap SEMICOLON
     {
@@ -740,7 +767,7 @@ data_register_item
     { $$ = $1; }
   | WRITEDATASOURCE token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("WriteDataSource " + $2 + $3 + ";",
+      $$ = driver.MakeStatement("WriteDataSource " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));
     }
   | WRITEENSOURCE token_gap write_enable SEMICOLON
@@ -750,7 +777,7 @@ data_register_item
     }
   | READDATASOURCE token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("ReadDataSource " + $2 + $3 + ";",
+      $$ = driver.MakeStatement("ReadDataSource " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));
     }
   | address_value
@@ -766,14 +793,15 @@ data_register_item
 /* §6.4.9 explicitly permits an extra inversion before data_signal. */
 write_enable
   : data_signal
-    { $$ = $1; }
+    { $$ = $1.text; }
   | NOT_OP token_gap NOT_OP token_gap signal
     {
       if ($1 != "~" || $3 != "~") {
         error(@1, "expected signal inversion '~'");
         YYERROR;
       }
-      $$ = $1 + $2 + $3 + $4 + $5;
+      if ($5.unsized) driver.WidthError(SpanOf(@1, @5), "cannot invert unsized number");
+      $$ = $1 + $2 + $3 + $4 + $5.text;
     }
   ;
 
@@ -842,7 +870,7 @@ clock_factor
     { $$ = $1 + $2; }
   /* Tessent v2023.4 clockGen example uses parameterized factors. */
   | PARAMREF token_gap
-    { $$ = $1 + $2; }
+    { driver.Extension(SpanOf(@1, @1), "parameter clock factor"); $$ = $1 + $2; }
   ;
 
 clock_period
@@ -896,6 +924,7 @@ attribute_values
         YYERROR;
       }
       $$ = std::move($1);
+      if ($$.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
       $$.Append($3, $4);
     }
   ;
@@ -956,16 +985,29 @@ alias_reference
   : signal_path strict_range
     {
       $$ = std::move($1);
-      $$.text += $2;
+      if (driver.StrictIeee() && $$.depth && !$2.empty() &&
+          ($$.end_line != @2.begin.line || $$.end_column != @2.begin.column))
+        driver.SetParseDiagnostic(SpanOf(@2, @2), "hierarchical index must be adjacent");
+      // Strict hierarchical indices cannot contain the spaces added by
+      // integer_expr. Keep trailing comments outside the index unchanged.
+      if (driver.StrictIeee() && $$.depth && !$2.empty()) {
+        const size_t close = $2.find(']');
+        for (size_t i = 0; i < close; ++i) {
+          if ($2[i] != ' ') $$.text += $2[i];
+        }
+        $$.text += $2.substr(close);
+      } else {
+        $$.text += $2;
+      }
       $$.is_scalar = $$.is_scalar && $2.empty();
     }
   ;
 
 signal
   : number
-    { $$ = $1.text; }
+    { $$ = std::move($1); }
   | signal_reference
-    { $$ = $1.text; }
+    { $$ = ParsedValue{std::move($1.text)}; }
   ;
 
 data_signal
@@ -977,7 +1019,9 @@ data_signal
         error(@1, "expected signal inversion '~'");
         YYERROR;
       }
-      $$ = $1 + $2 + $3;
+      if ($3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
+      $$ = std::move($3);
+      $$.text = $1 + $2 + $$.text;
     }
   ;
 
@@ -985,7 +1029,12 @@ concat_data_signal
   : data_signal
     { $$ = $1; }
   | concat_data_signal COMMA token_gap data_signal
-    { $$ = std::move($1) + ", " + $3 + $4; }
+    {
+      if ($1.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
+      $$ = std::move($1);
+      $$.unsized |= $4.unsized;
+      $$.text += ", " + $3 + $4.text;
+    }
   ;
 
 /* IEEE §6.4.10: one expression, with comments before and after it. */
@@ -1068,6 +1117,8 @@ logic_concat
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), ",",
                                            $1.expression, $4.expression);
       $$.text = std::move($1.text) + ", " + $3 + $4.text;
+      if ($1.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
+      $$.unsized = $1.unsized || $4.unsized;
       $$.is_numeric_concat = $1.is_numeric_concat && $4.is_numeric_concat;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
@@ -1080,6 +1131,7 @@ logic_unary
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
       $$.text = $1 + $2 + $3.text;
+      if ($1 == "~" && $3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$.is_numeric_concat = $1 == "~" && $3.is_number;
       $$.has_unknown = $3.has_unknown;
       $$.reference = $3.reference;
@@ -1097,6 +1149,7 @@ logic_integer
         YYERROR;
       }
       $$.text = std::move($1.text) + " " + $2 + " " + $3 + $4.text;
+      $$.unsized = true;
       $$.is_integer = $$.is_number = $$.is_numeric_concat = true;
     }
   ;
@@ -1106,6 +1159,7 @@ logic_atom
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @1), "integer");
       $$.text = $1 + $2;
+      $$.unsized = true;
       $$.is_integer = $$.is_number = $$.is_numeric_concat = true;
     }
   | PARAMREF token_gap
@@ -1119,6 +1173,7 @@ logic_atom
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @1), "number");
       $$.text = std::move($1.text);
       $$.is_number = $$.is_numeric_concat = true;
+      $$.unsized = $1.unsized;
       $$.has_unknown = $1.has_unknown;
     }
   | signal_reference
@@ -1185,7 +1240,7 @@ alias_item
     {
       $$ = driver.MakeStatement("AccessTogether" + $2 + ";", SpanOf(@1, @3));
     }
-  | IAPPLYENDSTATE token_gap concat_number SEMICOLON
+  | IAPPLYENDSTATE token_gap legacy_number_list SEMICOLON
     {
       if ($3.has_unknown) {
         error(@3, "iApplyEndState cannot contain unknown digits");
@@ -1269,7 +1324,7 @@ interface_body
 group_port
   : PORT token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement("Port " + $2 + $3 + ";", SpanOf(@1, @4));
+      $$ = driver.MakeStatement("Port " + $2 + $3.text + ";", SpanOf(@1, @4));
     }
   ;
 
@@ -1340,6 +1395,7 @@ mux_prefix
     }
   | mux_prefix strict_attribute
     {
+      driver.Extension(SpanOf(@2, @2), "mux Attribute");
       $$ = std::move($1);
       $$.push_back($2);
     }
@@ -1358,6 +1414,7 @@ strict_mux_body
     }
   | strict_mux_body strict_attribute
     {
+      driver.Extension(SpanOf(@2, @2), "mux Attribute");
       $$ = std::move($1);
       $$.push_back($2);
     }
@@ -1371,14 +1428,14 @@ strict_mux_body
 mux_selection
   : mux_codes COLON token_gap concat_data_signal SEMICOLON
     {
-      $$ = driver.MakeStatement($1 + " : " + $3 + $4 + ";", SpanOf(@1, @5));
+      $$ = driver.MakeStatement($1 + " : " + $3 + $4.text + ";", SpanOf(@1, @5));
     }
   ;
 
 mux_codes
-  : concat_number
+  : legacy_number_list
     { $$ = std::move($1.text); }
-  | mux_codes BIT_OP token_gap concat_number
+  | mux_codes BIT_OP token_gap legacy_number_list
     {
       if ($2 != "|") {
         error(@2, "expected '|' between selection codes");
@@ -1488,7 +1545,7 @@ instance_property
     concat_data_signal SEMICOLON
     {
       $$ = driver.MakeStatement(
-          "InputPort " + $2 + $3 + $4 + $5 + " = " + $7 + $8 + ";",
+          "InputPort " + $2 + $3 + $4 + $5 + " = " + $7 + $8.text + ";",
           SpanOf(@1, @9));
     }
   | ALLOWBROADCAST token_gap broadcast_names SEMICOLON
@@ -1503,7 +1560,7 @@ broadcast_names
   : scalar_name token_gap
     { $$ = $1 + $2; }
   | broadcast_names COMMA token_gap scalar_name token_gap
-    { $$ = std::move($1) + ", " + $3 + $4 + $5; }
+    { driver.Extension(SpanOf(@2, @2), "broadcast list"); $$ = std::move($1) + ", " + $3 + $4 + $5; }
   ;
 
 parameter_override
@@ -1521,6 +1578,7 @@ parameter_override
 address_value
   : ADDRESSVALUE token_gap concat_number SEMICOLON
     {
+      if (!$3.atoms.empty()) driver.Extension(SpanOf(@3, @3), "AddressValue concatenation");
       $$ = driver.MakeStatement("AddressValue " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));
     }
@@ -1752,7 +1810,8 @@ of_kw
   : OF
     { $$ = "Of"; }
   | OFLOWER
-    { $$ = "of"; }
+    { if (driver.StrictIeee()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
+      $$ = "of"; }
   ;
 
 /* Everything above, plus the keywords that have no block form. One place to

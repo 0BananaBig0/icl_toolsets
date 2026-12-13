@@ -5,6 +5,8 @@
 #include <optional>
 #include <unordered_set>
 
+#include "icl/icl_validation.h"
+
 namespace icl {
 namespace {
 bool Identifier(const std::string& text) {
@@ -136,10 +138,11 @@ const std::vector<std::string>& IclKeywords() {
   return kWords;
 }
 
-ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks)
+ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks,
+                               bool strict_ieee, toolsets::WidthChecks widths)
     : source_(std::move(text)),
       utf16_index_(source_),
-      driver_(skip_child_blocks) {
+      driver_(skip_child_blocks, strict_ieee, widths) {
   line_starts_.push_back(0);
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);
@@ -147,6 +150,7 @@ ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks)
   std::string error;
   ok_ = driver_.Parse(source_, &error);
   Build();
+  if (ok_ && strict_ieee) ok_ = ValidateIcl(*this, driver_);
 }
 size_t ParsedDocument::Offset(int line, int column) const {
   if (line < 1) return 0;

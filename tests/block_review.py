@@ -152,9 +152,9 @@ def blocks():
         # RefEnum pointing at it, which is how an enum is used
         'Module m {\n  Enum e { a = 1; }\n  DataInPort di { RefEnum e; }\n}\n',
         # concat_number is `'~'? number (',' '~'? number)*`, so a value may
-        # carry `~` on any element, not only the first.
-        'Module m { Enum e { a = ~1; } }',
-        'Module m { Enum e { a = 1, ~2; } }',
+        # carry `~` on any sized element (§6.3.12 m).
+        "Module m { Enum e { a = ~1'b1; } }",
+        "Module m { Enum e { a = 1'b1, ~2'b10; } }",
         'Module m { Enum e {\n  // the values\n  a = 1;\n} }',
     ]))
     # Deliberately absent: `Enum e { a = 1; }` at top level. The published
@@ -706,7 +706,7 @@ def blocks():
         'Module m { Instance i Of M { } }',
         # defaultLoad_def : 'DefaultLoadValue' concat_number ';' — a list.
         'Module m { ScanRegister sr { DefaultLoadValue 0; } }',
-        'Module m { ScanRegister sr { DefaultLoadValue 1, 0; } }',
+        "Module m { ScanRegister sr { DefaultLoadValue 1'b1, 1'b0; } }",
         "Module m { ScanRegister sr { DefaultLoadValue 4'b1010; } }",
         # nameSpace_def / useNameSpace_def — the name is optional on both,
         # and UseNameSpace is a module item as well as a top-level one.
@@ -852,7 +852,7 @@ def blocks():
         'Module m { Attribute foo = "s", "t"; }',
         'Module m { Attribute foo = $P; }',
         'Module m { Attribute foo = 1 + 2; }',
-        'Module m { Attribute foo = ~1; }',
+        "Module m { Attribute foo = ~1'b1; }",
         'Module m { Attribute foo = "s", $P; }',
         # Not in the grammar: a bare name as a value. Accepted, on purpose.
         'Module m { Attribute foo = $abc; }',

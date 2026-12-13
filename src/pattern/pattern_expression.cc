@@ -175,39 +175,6 @@ Constant Literal(const std::string& token,
   return {false, width != 0, bits};
 }
 
-int Precedence(char op) {
-  if (op == '+' || op == '-') return 1;
-  if (op == '*' || op == '/' || op == '%') return 2;
-  return 0;
-}
-
-int64_t Calculate(int64_t left, char op, int64_t right) {
-  int64_t result = 0;
-  bool overflow = false;
-  switch (op) {
-    case '+':
-      overflow = __builtin_add_overflow(left, right, &result);
-      break;
-    case '-':
-      overflow = __builtin_sub_overflow(left, right, &result);
-      break;
-    case '*':
-      overflow = __builtin_mul_overflow(left, right, &result);
-      break;
-    case '/':
-    case '%':
-      if (!right) throw std::runtime_error("division or remainder by zero");
-      overflow = left == std::numeric_limits<int64_t>::min() && right == -1;
-      if (!overflow) result = op == '/' ? left / right : left % right;
-      break;
-    default:
-      throw std::runtime_error("invalid ICL integer operator");
-  }
-  if (overflow) {
-    throw std::runtime_error("ICL integer evaluation exceeds 64-bit limit");
-  }
-  return result;
-}
 }  // namespace
 
 int64_t Constant::AsInteger() const {
@@ -307,80 +274,5 @@ Constant EvaluateConstant(
     result.data += part.data;
   }
   return result;
-}
-
-int64_t EvaluateInteger(
-    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
-    const std::function<int64_t(const std::string&)>& parameter) {
-  if (begin >= end || end > tokens.size()) {
-    throw std::runtime_error("empty or invalid ICL integer expression");
-  }
-  std::vector<int64_t> values;
-  std::vector<char> operators;
-  const auto reduce = [&] {
-    if (values.size() < 2 || operators.empty()) {
-      throw std::runtime_error("invalid ICL integer operands");
-    }
-    const auto right = values.back();
-    values.pop_back();
-    values.back() = Calculate(values.back(), operators.back(), right);
-    operators.pop_back();
-  };
-  bool need_value = true;
-  for (size_t i = begin; i < end; ++i) {
-    const auto& token = tokens[i].text;
-    if (need_value) {
-      if (token == "(") {
-        operators.push_back('(');
-        continue;
-      }
-      if (!token.empty() && token[0] == '$') {
-        values.push_back(parameter(token.substr(1)));
-      } else {
-        std::string digits;
-        for (char c : token) {
-          if (c != '_') digits += c;
-        }
-        int64_t value = 0;
-        const auto parsed = std::from_chars(
-            digits.data(), digits.data() + digits.size(), value);
-        if (parsed.ec == std::errc::result_out_of_range) {
-          throw std::runtime_error("ICL integer literal exceeds 64-bit limit");
-        }
-        if (parsed.ec != std::errc{} ||
-            parsed.ptr != digits.data() + digits.size() || value < 0) {
-          throw std::runtime_error(
-              "expected ICL decimal integer or parameter: " + token);
-        }
-        values.push_back(value);
-      }
-      need_value = false;
-    } else if (token == ")") {
-      while (!operators.empty() && operators.back() != '(') reduce();
-      if (operators.empty()) {
-        throw std::runtime_error("unmatched ICL integer parenthesis");
-      }
-      operators.pop_back();
-    } else {
-      if (token.size() != 1 || !Precedence(token[0])) {
-        throw std::runtime_error("invalid ICL integer operator: " + token);
-      }
-      // Equal-precedence operators remain stacked: IEEE 6.3.12 is right
-      // recursive.
-      while (!operators.empty() &&
-             Precedence(operators.back()) > Precedence(token[0])) {
-        reduce();
-      }
-      operators.push_back(token[0]);
-      need_value = true;
-    }
-  }
-  if (need_value) throw std::runtime_error("missing ICL integer operand");
-  while (!operators.empty()) reduce();
-  if (values.size() != 1) {
-    throw std::runtime_error("invalid ICL integer expression");
-  }
-  if (values[0] < 0) throw std::runtime_error("negative ICL integer result");
-  return values[0];
 }
 }  // namespace pattern

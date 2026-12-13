@@ -34,9 +34,9 @@ def check(name, ok, detail=''):
 class Client:
     """Speaks the LSP base protocol over a subprocess's stdin/stdout."""
 
-    def __init__(self, binary, *, stderr=subprocess.PIPE):
+    def __init__(self, binary, *, args=(), stderr=subprocess.PIPE):
         self.proc = subprocess.Popen(
-            [binary],
+            [binary, *args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=stderr)

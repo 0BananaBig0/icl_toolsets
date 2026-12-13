@@ -99,6 +99,17 @@ Compatibility choices: missing `iPDLLevel` permits level-1 Tcl/PDL fragments;
 abbreviated `iPDLLevel 0` / `1` declarations are accepted. Full portable declarations
 should include `-version STD_1687_2014`. `iProc` needs a preceding module binding.
 
+With `--strict-ieee`, start a PDL stream with a full declaration such as
+`iPDLLevel 0 -version STD_1687_2014`. End level-0 commands with a newline
+or semicolon and put procedure bodies under the appropriate module binding.
+The validator checks local calls against preceding definitions and tracks
+pending operations, merge boundaries and earlier clock declarations through
+known level-0 calls. An unqualified call without a local definition fails
+in this mode. Instance paths, external prefixes, recursion and dynamic Tcl
+can leave effects unknown. The server keeps standalone `.tcl` buffers in Tcl
+mode and uses the ICL validation policy for `.icl` navigation documents.
+The generator retains its own elaboration and apply-time diagnostics.
+
 The LSP supplies syntax diagnostics, formatting, completion, definition,
 declaration, implementation, references, hover and symbols. For procedures,
 implementation navigation returns their source definition. Statically named
@@ -192,6 +203,14 @@ analysis and rendering on generated inputs at two sizes.
 python3 tests/src/pdl/test_pdl_document.py --server build/pdl-lsp --benchmark
 python3 tests/src/pdl/benchmark_pdl.py
 ```
+
+Run `python3 tests/src/pdl/benchmark_pdl.py --clock-chain` for level-0 calls
+that each declare a distinct clock and invoke their predecessor. On Linux
+x86-64 under WSL2 with GNU C++17 and `-O2`, the 2,000-procedure input
+(88710 bytes) used 171768 KiB and 0.29 s in a single run before sharing
+clock summaries. With shared summaries the median of three runs was
+0.025 s with maximum RSS of 19076 KiB. At 5,000 procedures (226710 bytes)
+the median was 0.057 s with maximum RSS of 36004 KiB.
 
 ## Vendor PDL corpus
 

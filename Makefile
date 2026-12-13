@@ -110,6 +110,8 @@ CPPFLAGS += -I$(SRC_DIR) -I$(GEN_DIR) \
 # the two front ends cannot disagree about style clamping or error phrasing.
 SHARED_SOURCES := \
     $(SRC_DIR)/icl/icl_driver.cc \
+    $(SRC_DIR)/icl/icl_integer.cc \
+    $(SRC_DIR)/icl/icl_validation.cc \
     $(SRC_DIR)/icl/format_tree.cc \
     $(SRC_DIR)/icl/format_job.cc \
     $(SRC_DIR)/icl/icl_semantics.cc
@@ -519,6 +521,7 @@ coverage: $(COV_BINARIES)
 	@python3 tests/tests/test_golden_test.py
 	@python3 tests/golden_test.py --binary $(COV_DIR)/icl-format --server $(COV_DIR)/icl-lsp
 	@python3 tests/golden_test.py --language pdl --binary $(COV_DIR)/pdl-format --server $(COV_DIR)/pdl-lsp
+	@python3 tests/src/test_ieee1687.py --build $(COV_DIR)
 	@python3 tests/src/test_format_cli.py --icl $(COV_DIR)/icl-format --pdl $(COV_DIR)/pdl-format
 	@python3 tests/src/test_lsp_server.py --icl $(COV_DIR)/icl-lsp --pdl $(COV_DIR)/pdl-lsp
 	@python3 tests/regression.py --binary $(COV_DIR)/icl-format
@@ -773,6 +776,7 @@ check check-dynamic:
 	@python3 tests/src/test_format_cli.py --icl $(BIN) --pdl $(PDL_BIN)
 	@python3 tests/src/test_lsp_server.py --icl $(LSP_BIN) --pdl $(PDL_LSP_BIN)
 	@python3 tests/src/icl/test_icl_semantics.py --binary $(BIN)
+	@python3 tests/src/test_ieee1687.py --build $(BUILD_DIR)
 	@python3 tests/src/pdl/test_pdl_document.py --server $(PDL_LSP_BIN)
 	@python3 tests/regression.py --binary $(BIN)
 	@python3 tests/src/icl/test_icl_conformance.py --binary $(BIN)

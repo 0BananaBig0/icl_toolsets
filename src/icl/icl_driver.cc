@@ -13,6 +13,7 @@
 #include <sstream>
 #include <unordered_map>
 
+#include "icl/icl_integer.h"
 #include "icl_parser.hh"
 
 // Provided by the generated scanner (see icl_lexer.l).
@@ -21,64 +22,6 @@ void IclScanEnd();
 
 namespace icl {
 namespace {
-// Width metadata is bounded; an unrepresentable/unknown value stays deferred.
-std::optional<size_t> LiteralInteger(const std::string& digits, char base) {
-  const size_t radix = base == 'd' ? 10 : base == 'b' ? 2 : 16;
-  size_t value = 0;
-  for (unsigned char raw : digits) {
-    if (raw == '_') continue;
-    const char ch = static_cast<char>(std::tolower(raw));
-    if (ch == 'x') return std::nullopt;
-    const size_t digit = ch <= '9' ? ch - '0' : ch - 'a' + 10;
-    if (value > (std::numeric_limits<size_t>::max() - digit) / radix) {
-      return std::nullopt;
-    }
-    value = value * radix + digit;
-  }
-  return value;
-}
-
-// Literal overflow is independent of formatting and shared by both frontends.
-bool FitsWidth(const std::string& digits, char base, size_t width) {
-  if (base != 'd') {
-    const size_t step = base == 'b' ? 1 : 4;
-    size_t bit = 0;
-    for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
-      if (*it == '_') continue;
-      const char ch =
-          static_cast<char>(std::tolower(static_cast<unsigned char>(*it)));
-      const unsigned digit = ch == 'x'   ? 0
-                             : ch <= '9' ? ch - '0'
-                                         : ch - 'a' + 10;
-      if (digit &&
-          (bit >= width || (width - bit < step && digit >> (width - bit)))) {
-        return false;
-      }
-      bit += step;
-    }
-    return true;
-  }
-  // A decimal digit needs fewer than four bits; skip obviously generous widths.
-  if (width / 4 >= digits.size()) return true;
-  std::vector<uint32_t> limbs(1, 0);
-  const size_t maximum = width / 32 + (width % 32 != 0);
-  for (char ch : digits) {
-    if (ch == '_') continue;
-    uint64_t carry = static_cast<unsigned>(ch - '0');
-    for (auto& limb : limbs) {
-      carry += static_cast<uint64_t>(limb) * 10;
-      limb = static_cast<uint32_t>(carry);
-      carry >>= 32;
-    }
-    if (carry) limbs.push_back(static_cast<uint32_t>(carry));
-    if (limbs.size() > maximum || (limbs.size() == maximum && width % 32 &&
-                                   limbs.back() >> (width % 32))) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // `--ast` printer. A visitor so that adding a node class fails to compile here
 // instead of silently printing nothing.
 //
@@ -280,6 +223,16 @@ void IclDriver::CheckNamedValues(const std::vector<AstNode*>& body,
   }
 }
 
+void IclDriver::CheckBody(const std::string& kind,
+                          const std::vector<AstNode*>& nodes, SourceSpan span) {
+  if (strict_ieee_ &&
+      std::all_of(nodes.begin(), nodes.end(), [](const AstNode* node) {
+        return dynamic_cast<const AstComment*>(node);
+      })) {
+    SetParseDiagnostic(span, kind + " requires at least one item");
+  }
+}
+
 void IclDriver::CheckBlockItems(const std::string& kind,
                                 const std::vector<AstNode*>& body, int line) {
   // true means a singleton. Attribute is repeatable for every kind.
@@ -357,6 +310,16 @@ void IclDriver::CheckBlockItems(const std::string& kind,
     const auto& text = statement->text();
     const std::string keyword = text.substr(0, text.find_first_of(" \t\n;"));
     if (keyword == "Attribute") continue;
+    if (strict_ieee_ && ((kind == "ToTMSPort" && keyword == "Source") ||
+                         ((kind == "ScanInterface" || kind == "Chain") &&
+                          keyword == "DefaultLoadValue"))) {
+      seen.insert(keyword);
+      continue;
+    }
+    if (keyword == "LaunchEdge" ||
+        (kind == "ToTCKPort" && keyword == "Source")) {
+      Extension(node->span(), keyword);
+    }
     const auto property = properties.find(keyword);
     if (property == properties.end()) {
       SetParseDiagnostic(node->span().first_line,
@@ -482,6 +445,7 @@ bool IclDriver::Parse(const std::string& text, std::string* error) {
     IclScanEnd();
   }
 
+  CheckBody("ICL source", unit_.top_level(), SpanOf(1, 1));
   if (pending_module_) {
     auto span = pending_module_->span();
     span.last_line =

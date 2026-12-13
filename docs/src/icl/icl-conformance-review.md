@@ -7,6 +7,88 @@ their vendor references. See [block verification](../../tests/src/icl/icl-verifi
 for case selection and [ICL verification](../../tests/src/icl/icl-verification.md)
 for reference comparison, coverage and performance commands.
 
+## Rule-by-rule validation
+
+The [rule matrix](../../../tests/cases/ieee1687/rules.csv) indexes 492 rules,
+12 permissions and 5 recommendations from IEEE 1687-2014 Clauses 6–8.
+Page numbers are printed pages. The `audit` and `audit_note` columns describe
+the original implementation. Read `disposition` for the current scope and
+`examples` for [source and expected results](../../../tests/cases/ieee1687/validation.json).
+An empty examples field means there is no dedicated probe in this suite.
+Each of the 91 historical gaps has a rejection and an acceptance example.
+Some probes exercise more than one constraint. Run both modes through each
+formatter and language server with `python3 tests/src/test_ieee1687.py --build build`.
+
+| Clause | Historical gaps | Checks added or extended |
+|---|---:|---|
+| 6.3 | 11 | Keyword case, hierarchical spacing and depth, reference classes, parameter types, literal fit, inferred widths and inversion |
+| 6.4 | 63 | Modules and namespaces, split ranges, all 26 port kinds, child connections with overrides, register sources, logic, muxes, one-hot groups, interfaces and chains |
+| 6.5 | 6 | Alias eligibility and cycles, enum width, parameter uses and conflicting end states |
+| 7.9 | 11 | Version declaration, local calls and formal counts, scan length, prior clocks, pending operations and merge boundaries, resource names |
+
+Use `--strict-ieee` to check each complete document in isolation. The
+validator resolves local declarations, including forward ICL declarations,
+with checked integer arithmetic and interval bounds. It checks known child
+ports using that instance's parameter overrides. It treats external modules
+as unresolved. Cross-file navigation does not change the diagnostic.
+Only explicit vector declarations can be indexed. A scan register driving
+a scan endpoint uses its rightmost bit. The narrower `ScanInSource`
+production excludes ordinary data inputs even though §6.3.12 permits data
+in concatenated output sources.
+
+Strict mode recognizes extensions by their syntactic role. For example,
+`PortGroup` remains legal as a name. Default mode retains includes as text,
+vendor groups, mux attributes, parameterized clock factors and legacy
+lowercase `of`. It also retains historical unsized lists in enum, mux and
+alias end-state fragments. Both modes reject unsized inversion and multiple
+unsized terms in ordinary signal concatenations. The block notes below
+describe the compatibility baseline. Strict uses the repeated-item grammar
+for `ToTMSPort` sources and `ScanInterface` defaults without the historical
+singleton restriction.
+
+For §6.3.9, strict accepts escaped quotes and backslashes per the string
+production on printed page 140. For §6.5.4(d), a sized parameter with a known
+unsigned integer value is usable in an index. The ternary reference in
+§6.4.10(j) has no corresponding grammar on printed page 123. No ternary
+syntax was added. The [PDL review](../../tests/src/pdl/pdl-block-review.md)
+covers all 24 command forms and level-0 call analysis.
+
+The parser cannot establish full IEEE compliance. Scan-path reachability
+(§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
+external bindings and hardware behavior require additional context. Generic
+AccessLink content stays opaque. Integer expressions use checked signed
+64-bit arithmetic. Literal fit can be checked beyond 64 bits, but known-bit
+comparisons of resets and end states are limited to 64 bits and direct
+relationships. Tcl execution, live state and retargeting are outside this
+check. Vendor regression uses stored inputs and offline goldens.
+
+### Measurement on Linux x86-64 under WSL2
+
+GNU C++17 with `-O2`, three CLI runs per input, median wall time in ms and
+maximum RSS in KiB. The baseline was `edfdda7`. Use
+`tests/src/icl/benchmark_icl.py --binary build/icl-format`,
+`tests/src/icl/benchmark_icl_lsp.py --binary build/icl-lsp` and
+`tests/src/pdl/benchmark_pdl.py` with Python 3.
+
+| Compatibility input | Bytes | Baseline ms / KiB | Updated ms / KiB |
+|---|---:|---:|---:|
+| Merged Tessent ICL | 141671 | 9.4 / 7484 | 10.5 / 7604 |
+| Merged ICL × 16 | 2266736 | 129.5 / 54368 | 132.3 / 54516 |
+| Generated PDL | 100065 | 16.7 / 14532 | 15.3 / 14628 |
+| Generated PDL | 1000051 | 122.4 / 84064 | 120.3 / 84140 |
+
+For the largest ICL buffer, LSP open/format/symbol requests measured
+119/17/59 ms before and 120/19/70 ms after. Measurements varied under
+concurrent builds. The initial loaded run took 168 ms for the largest ICL
+format and 144 ms for the largest PDL format. Treat these figures as observations.
+
+Using the same formatters with `--strict-ieee` on stdin, a chain of 3,000
+instance connections (213814 bytes) took 52 ms and 25632 KiB. A chain of
+16,000 scalar aliases from bit zero of a 100000000001-bit input (345821 bytes)
+took 79 ms and 36000 KiB. A level-0 chain of 5,000 procedures each calling
+its predecessor twice (221750 bytes) took 40 ms and 27464 KiB. These exercise
+sparse widths and shared calls without expanding the declared bus or call tree.
+
 ## Enum — syntax and local checks verified
 
 Evidence: §6.5.3, printed 137–138 / PDF 151–152; dependencies §§6.3.7–8,

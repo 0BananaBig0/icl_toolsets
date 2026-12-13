@@ -1,0 +1,1437 @@
+// Copyright 2026 The ICL Toolsets Authors.
+// SPDX-License-Identifier: MIT
+#include "icl/icl_validation.h"
+
+#include <algorithm>
+#include <cctype>
+#include <limits>
+#include <map>
+#include <set>
+#include <stdexcept>
+
+#include "icl/icl_integer.h"
+#include "icl/icl_semantics.h"
+#include "utility/strong_components.h"
+
+namespace icl {
+namespace {
+using Id = size_t;
+using Width = std::optional<size_t>;
+struct Slice {
+  size_t begin = 0, end = 0;
+  size_t Size() const { return end - begin; }
+};
+struct Range {
+  size_t left = 0, right = 0;
+  bool indexed = false;
+  size_t Low() const { return std::min(left, right); }
+  size_t High() const { return std::max(left, right); }
+  size_t Width() const { return High() - Low() + 1; }
+};
+struct Value {
+  size_t width = 0;  // Zero denotes an unsized number.
+  Width integer;
+  bool string = false;
+  bool unknown = false;
+  uint64_t bits = 0, mask = 0;
+  // Keep a token index for unsized literals that cannot fit in integer,
+  // including X digits. A parameter can acquire its target width later.
+  size_t literal = SIZE_MAX;
+};
+uint64_t Mask(size_t width) {
+  return width >= 64 || !width ? UINT64_MAX : (uint64_t{1} << width) - 1;
+}
+bool Conflict(const Value& a, const Value& b) {
+  auto known = [](const Value& v) {
+    return v.integer ? Mask(v.width) : v.mask;
+  };
+  return ((a.integer.value_or(a.bits) ^ b.integer.value_or(b.bits)) & known(a) &
+          known(b)) != 0;
+}
+using Parameters = std::map<std::string, Value>;
+
+struct Item {
+  Slice head;
+  std::vector<Slice> properties;
+  std::vector<Id> children;
+  const LogicExpression* logic = nullptr;
+};
+struct Graph {
+  std::vector<Id> vertices;
+  std::map<Id, std::set<Id>> parents;
+  std::map<Id, std::vector<Id>> children;
+  void Add(Id id) {
+    vertices.push_back(id);
+    parents[id];
+  }
+  void Link(Id from, Id to) {
+    parents[to].insert(from);
+    children[from].push_back(to);
+  }
+  auto Components() const {
+    return toolsets::StrongComponents(vertices, parents, children);
+  }
+};
+bool Parameter(const std::string& kind) {
+  return kind == "Parameter" || kind == "LocalParameter";
+}
+bool Port(const std::string& kind) {
+  return kind.size() > 4 && kind.compare(kind.size() - 4, 4, "Port") == 0;
+}
+
+class Validator {
+ public:
+  explicit Validator(const ParsedDocument& document)
+      : doc_(document),
+        tokens_(doc_.driver().unit().tokens()),
+        decl_(doc_.declarations()),
+        items_(decl_.size()),
+        ranges_(decl_.size()) {}
+  void Run();
+  SourceSpan Span() const {
+    const auto& starts = doc_.line_starts();
+    const auto& token = tokens_[where_];
+    auto point = [&](size_t offset) {
+      auto line = std::upper_bound(starts.begin(), starts.end(), offset) -
+                  starts.begin();
+      return std::pair<int, int>(line, 1 + offset - starts[line - 1]);
+    };
+    auto a = point(token.begin), b = point(token.end);
+    return {a.first, b.first, a.second, b.second};
+  }
+
+ private:
+  const ParsedDocument& doc_;
+  const std::vector<SourceToken>& tokens_;
+  const std::vector<Declaration>& decl_;
+  std::vector<Item> items_;
+  std::vector<Range> ranges_;
+  std::map<std::pair<std::string, std::string>, Id> modules_;
+  std::map<Id, Parameters> params_;
+  std::map<Id, std::map<std::string, Id>> parameters_, enums_;
+  std::map<Id, std::map<std::string, Value>> members_;
+  size_t where_ = 0;
+
+  [[noreturn]] void Fail(size_t at, const std::string& message) {
+    where_ = at;
+    throw std::runtime_error(message);
+  }
+  const std::string& T(size_t i) const { return tokens_[i].text; }
+  size_t Find(Slice s, const std::string& token) const {
+    while (s.begin < s.end && T(s.begin) != token) ++s.begin;
+    return s.begin;
+  }
+  Slice Tokens(SourceSpan span) const {
+    auto index = [&](size_t byte) {
+      return static_cast<size_t>(
+          std::lower_bound(
+              tokens_.begin(), tokens_.end(), byte,
+              [](const SourceToken& t, size_t x) { return t.begin < x; }) -
+          tokens_.begin());
+    };
+    const auto r = doc_.Range(span);
+    return {index(r.begin), index(r.end)};
+  }
+  void Index(const AstNode* node, int owner, const std::map<size_t, Id>& ids);
+  const Value& Lookup(const Parameters& env, const std::string& name,
+                      size_t at) {
+    auto it = env.find(name);
+    if (it == env.end()) Fail(at, "undefined parameter $" + name);
+    return it->second;
+  }
+  size_t Integer(Slice s, const Parameters& env);
+  Range Bounds(Slice s, const Parameters& env);
+  Value Atom(Slice s, const Parameters& env);
+  Value Constant(Slice s, const Parameters& env, Width target = {});
+  Parameters Resolve(Id module, const Parameters& overrides);
+  void Values(Id m);
+  void Aliases(Id m);
+  std::set<Id> restricted_;
+  std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
+  void Interface(Id m, Id id);
+  void Groups(Id m);
+  void Link(Id m, Id id);
+  void Primitives(Id m);
+  void Logic(Id m, Id id);
+  void Mux(Id m, Id id);
+  std::map<Id, Value> resets_;
+  struct Reference;
+  void Source(const Reference& ref, size_t at, const std::string& role);
+  struct Binding;
+  void Ports(Id m, const Binding* local = nullptr);
+  Id Enum(Id id, size_t at);
+  Value Choice(Id id, Slice s);
+  struct SplitPort {
+    Range range;
+    std::map<size_t, Id> by_high;
+  };
+  struct Binding {
+    Id module;
+    Parameters env;
+    std::map<std::string, SplitPort> split;
+  };
+  std::map<Id, Binding> bindings_;
+  struct Reference {
+    Id id;
+    Range range;
+    bool hierarchical;
+    std::vector<Id> additional;
+  };
+  void Hierarchy();
+  void Connect(Id m, Id id);
+  Binding Bind(Id id, Id child, const Parameters& parent);
+  Range BoundRange(Id id, const Binding* binding);
+  SplitPort Split(const std::vector<Id>& group, const Parameters* env);
+  Range Extent(Id m, const std::string& name, const Binding* binding);
+  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
+                                         const Binding* local = nullptr);
+  Width Signals(Id m, Slice s, Width target, const std::string& role,
+                const Binding* local = nullptr);
+  struct Scope {
+    std::map<std::string, std::vector<Id>> signals, ports;
+    std::map<std::string, Id> instances, interfaces;
+    std::vector<Id> objects;
+    std::map<std::string, SplitPort> split;
+    bool top_only = false;
+  };
+  std::map<Id, Scope> scopes_;
+  Slice Property(Id id, const std::string& name) const {
+    for (Slice s : items_[id].properties) {
+      if (T(s.begin) == name) return s;
+    }
+    return {};
+  }
+  void Module(Id m);
+};
+
+void Validator::Index(const AstNode* node, int owner,
+                      const std::map<size_t, Id>& ids) {
+  if (dynamic_cast<const AstComment*>(node)) return;
+  Slice s = Tokens(node->span());
+  if (!s.Size()) return;
+  const auto* block = dynamic_cast<const AstBlock*>(node);
+  if (block) {
+    s.end = Find(s, "{");
+  } else if (T(s.end - 1) == ";") {
+    --s.end;
+  }
+  if (!s.Size()) return;
+  auto it = ids.find(tokens_[s.begin].begin);
+  if (it != ids.end()) {
+    Id id = it->second;
+    items_[id].head = s;
+    if (owner >= 0) items_[owner].children.push_back(id);
+    owner = id;
+  } else if (owner >= 0) {
+    items_[owner].properties.push_back(s);
+    if (auto* statement = dynamic_cast<const AstStatement*>(node)) {
+      if (statement->Logic()) items_[owner].logic = statement->Logic();
+    }
+  }
+  if (block) {
+    for (auto* child : block->body()) Index(child, owner, ids);
+  }
+}
+
+size_t Validator::Integer(Slice s, const Parameters& env) {
+  where_ = s.begin;
+  return EvaluateInteger(
+      tokens_, s.begin, s.end, [&](const std::string& name) -> int64_t {
+        const auto& value = Lookup(env, name, s.begin);
+        if (!value.integer || *value.integer > INT64_MAX) {
+          Fail(s.begin, "unsigned integer parameter required");
+        }
+        return *value.integer;
+      });
+}
+Range Validator::Bounds(Slice s, const Parameters& env) {
+  if (!s.Size() || T(s.begin) != "[") return {};
+  size_t end = Find(s, "]"), colon = Find({s.begin, end}, ":");
+  size_t left = Integer({s.begin + 1, colon}, env);
+  return {left, colon < end ? Integer({colon + 1, end}, env) : left, true};
+}
+std::string Digits(const std::string& raw, size_t begin) {
+  std::string digits;
+  for (size_t i = begin; i < raw.size(); ++i) {
+    if (raw.compare(i, 2, "/*") == 0) {
+      i = raw.find("*/", i + 2) + 1;
+    } else if (raw.compare(i, 2, "//") == 0) {
+      i = raw.find('\n', i);
+    } else if (!std::isspace(static_cast<unsigned char>(raw[i]))) {
+      digits += raw[i];
+    }
+  }
+  return digits;
+}
+Value Validator::Atom(Slice s, const Parameters& env) {
+  const auto& raw = T(s.begin);
+  if (raw[0] == '"') return {0, {}, true};
+  const size_t quote = raw.find('\'');
+  if (s.Size() > 1) return {0, Integer(s, env)};
+  if (quote == std::string::npos) {
+    if (raw[0] == '$') return Lookup(env, raw.substr(1), s.begin);
+  }
+  Value result;
+  if (quote != std::string::npos && quote) {
+    if (std::isspace(static_cast<unsigned char>(raw[quote - 1])) ||
+        raw[quote - 1] == '/') {
+      Fail(s.begin, "number width must be adjacent to base");
+    }
+    auto width = raw[0] == '$'
+                     ? Lookup(env, raw.substr(1, quote - 1), s.begin).integer
+                     : LiteralInteger(raw.substr(0, quote), 'd');
+    if (!width || !*width || *width > INT64_MAX) {
+      Fail(s.begin, "positive integer width required");
+    }
+    result.width = *width;
+  }
+  char base = quote == std::string::npos
+                  ? 'd'
+                  : std::tolower(static_cast<unsigned char>(raw[quote + 1]));
+  auto digits = quote == std::string::npos ? raw : Digits(raw, quote + 2);
+  if (result.width && !FitsWidth(digits, base, result.width)) {
+    Fail(s.begin, "number truncates significant bits");
+  }
+  result.integer = LiteralInteger(digits, base);
+  if (!result.width && !result.integer) result.literal = s.begin;
+  result.unknown = digits.find_first_of("xX") != std::string::npos;
+  if (result.unknown) {
+    size_t step = base == 'b' ? 1 : 4;
+    result.mask = digits[0] == 'x' || digits[0] == 'X' ? 0 : UINT64_MAX;
+    for (char digit : digits) {
+      if (digit == '_') continue;
+      result.bits <<= step;
+      result.mask <<= step;
+      if (digit != 'x' && digit != 'X') {
+        result.mask |= Mask(step);
+        result.bits |= *LiteralInteger(std::string(1, digit), base);
+      }
+    }
+    result.mask &= Mask(result.width);
+  }
+  return result;
+}
+
+Value Validator::Constant(Slice s, const Parameters& env, Width target) {
+  // Resolve the remainder before shifting any part. An unsized term can
+  // occur at either end or between two explicitly sized operands.
+  std::vector<Value> parts;
+  size_t fixed = 0;
+  std::optional<size_t> unsized;
+  for (size_t i = s.begin; i < s.end;) {
+    auto end = Find({i, s.end}, ",");
+    bool invert = T(i) == "~";
+    Value part = Atom({i + invert, end}, env);
+    if (invert) {
+      if (!part.width) Fail(i, "cannot invert unsized value");
+      part.bits ^= part.mask;
+      if (part.integer && part.width <= 64) {
+        *part.integer = ~*part.integer & Mask(part.width);
+      } else {
+        part.integer.reset();
+      }
+    }
+    if (!parts.empty() && parts.front().string != part.string) {
+      Fail(i, "mixed strings and numbers");
+    }
+    if (!part.width && !part.string) {
+      if (unsized) Fail(i, "multiple unsized elements");
+      unsized = parts.size();
+    }
+    if (part.width > SIZE_MAX - fixed) Fail(i, "width overflow");
+    fixed += part.width;
+    parts.push_back(part);
+    i = end + 1;
+  }
+  if (parts.empty()) Fail(s.begin, "empty constant");
+  if (target) {
+    if (parts.front().string) Fail(s.begin, "numeric value required");
+    if (unsized) {
+      if (fixed >= *target) Fail(s.begin, "no width for unsized element");
+      auto& part = parts[*unsized];
+      part.width = *target - fixed;
+      if (part.literal != SIZE_MAX) {
+        const auto& raw = T(part.literal);
+        const bool based = raw.front() == '\'';
+        const char base =
+            based ? std::tolower(static_cast<unsigned char>(raw[1])) : 'd';
+        if (!FitsWidth(based ? Digits(raw, 2) : raw, base, part.width)) {
+          Fail(s.begin, "number truncates significant bits");
+        }
+      } else if (part.integer && (*part.integer & ~Mask(part.width))) {
+        Fail(s.begin, "number truncates significant bits");
+      }
+    } else if (fixed != *target) {
+      Fail(s.begin, "value width does not match target");
+    }
+  } else if (unsized && parts.size() > 1) {
+    Fail(s.begin, "unsized concatenation requires a target width");
+  }
+  Value result = parts.front();
+  for (size_t i = 1; i < parts.size(); ++i) {
+    const auto& part = parts[i];
+    if (part.string) continue;
+    auto append = [&](uint64_t a, uint64_t b) {
+      return (part.width >= 64 ? 0 : a << part.width) | (b & Mask(part.width));
+    };
+    result.mask = append(result.integer ? Mask(result.width) : result.mask,
+                         part.integer ? Mask(part.width) : part.mask);
+    result.bits = append(result.integer.value_or(result.bits),
+                         part.integer.value_or(part.bits));
+    result.unknown |= part.unknown;
+    result.width += part.width;
+    if (result.width <= 64 && result.integer && part.integer) {
+      result.integer = result.bits;
+    } else {
+      result.integer.reset();
+    }
+  }
+  return result;
+}
+
+Parameters Validator::Resolve(Id m, const Parameters& overrides) {
+  Parameters result = overrides;
+  Graph graph;
+  for (const auto& [name, id] : parameters_[m]) {
+    graph.Add(id);
+    if (overrides.count(name)) continue;
+    Slice s = items_[id].head;
+    for (size_t i = s.begin + 3; i < s.end; ++i) {
+      if (T(i)[0] == '$') {
+        auto ref = T(i).substr(1, T(i).find('\'') - 1);
+        auto it = parameters_[m].find(ref);
+        if (it == parameters_[m].end()) Fail(i, "undefined parameter $" + ref);
+        graph.Link(it->second, id);
+      }
+    }
+  }
+  for (const auto& component : graph.Components()) {
+    Id id = component.front();
+    if (result.count(decl_[id].name)) continue;
+    Slice s = items_[id].head;
+    result[decl_[id].name] = Constant({s.begin + 3, s.end}, result);
+  }
+  return result;
+}
+
+void Validator::Values(Id m) {
+  auto& env = params_[m];
+  env = Resolve(m, {});
+  for (Id id : items_[m].children) {
+    const auto& d = decl_[id];
+    Slice h = items_[id].head;
+    ranges_[id] = Bounds({h.begin + 2, h.end}, env);
+    if (d.kind == "Enum") {
+      Width width;
+      for (Id member : items_[id].children) {
+        Slice s = items_[member].head;
+        auto v = Constant({s.begin + 2, s.end}, env);
+        if (v.string) Fail(s.begin, "numeric Enum value required");
+        if (v.width && width && v.width != *width) {
+          Fail(s.begin, "Enum member widths must match");
+        }
+        if (v.width) width = v.width;
+        members_[id][decl_[member].name] = v;
+      }
+    }
+  }
+}
+
+bool Input(const std::string& k) {
+  return Port(k) && k != "DataOutPort" && k != "ScanOutPort" &&
+         k.compare(0, 2, "To") != 0;
+}
+void Validator::Module(Id m) {
+  auto& scope = scopes_[m];
+  auto& ports = scope.ports;
+  bool link = false;
+  scope.objects = items_[m].children;
+  for (Id i : items_[m].children) {
+    if (decl_[i].kind == "OneHotDataGroup") {
+      scope.objects.insert(scope.objects.end(), items_[i].children.begin(),
+                           items_[i].children.end());
+    }
+  }
+  for (Id i : scope.objects) {
+    const auto& d = decl_[i];
+    const auto& k = d.kind;
+    auto at = items_[i].head.begin;
+    if (k == "Instance" || k == "ScanInterface") {
+      if (scope.instances.count(d.name) || scope.interfaces.count(d.name)) {
+        Fail(at, "duplicate instance or interface " + d.name);
+      }
+      (k == "Instance" ? scope.instances : scope.interfaces)[d.name] = i;
+    } else if (k == "AccessLink") {
+      link = true;
+      scope.top_only |=
+          T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013";
+    } else if (!Parameter(k) && k != "Enum") {
+      auto& group = scope.signals[d.name];
+      if (!group.empty()) {
+        auto first = group.front();
+        if (!Port(k) || !Port(decl_[first].kind) ||
+            Input(k) != Input(decl_[first].kind) || !ranges_[first].indexed ||
+            !ranges_[i].indexed) {
+          Fail(at, "duplicate signal " + d.name);
+        }
+      }
+      group.push_back(i);
+      if (Port(k)) ports[k].push_back(i);
+    }
+  }
+  for (auto& [name, group] : scope.signals) {
+    if (group.size() < 2) continue;
+    scope.split[name] = Split(group, nullptr);
+  }
+  // Record presence before control checks insert empty categories.
+  if (ports.empty()) {
+    if (!link) {
+      Fail(items_[m].head.begin, "Module requires a port or AccessLink");
+    }
+    scope.top_only = true;
+  }
+  auto require = [&](std::string kind, std::string mate) {
+    if (!ports[kind].empty() && ports[mate].empty()) {
+      Fail(items_[ports[kind][0]].head.begin, kind + " requires " + mate);
+    }
+  };
+  require("ScanInPort", "ScanOutPort");
+  require("ScanOutPort", "ScanInPort");
+  require("ToTCKPort", "TCKPort");
+  require("ToTMSPort", "TMSPort");
+  if (!ports["ToIRSelectPort"].empty()) {
+    auto at = items_[ports["ToIRSelectPort"][0]].head.begin;
+    if (ports["TMSPort"].size() != 1) {
+      Fail(at, "ToIRSelectPort requires exactly one TMSPort");
+    }
+    if (ports["TRSTPort"].size() > 1) {
+      Fail(at, "ToIRSelectPort permits at most one TRSTPort");
+    }
+  }
+  for (std::string k : {"WriteEnPort", "ReadEnPort"}) {
+    if (ports[k].size() > 1) {
+      Fail(items_[ports[k][1]].head.begin, "duplicate " + k);
+    }
+  }
+  for (std::string k : {"TMSPort", "ResetPort", "TRSTPort"}) {
+    if (ports[k].size() > 1) {
+      for (Id id : ports["To" + k]) {
+        if (!Property(id, "Source").Size()) {
+          Fail(items_[id].head.begin,
+               "explicit Source required with multiple " + k + " declarations");
+        }
+      }
+    }
+  }
+}
+
+Validator::SplitPort Validator::Split(const std::vector<Id>& group,
+                                      const Parameters* env) {
+  std::vector<std::pair<Range, Id>> parts;
+  for (Id i : group) {
+    auto h = items_[i].head;
+    parts.emplace_back(env ? Bounds({h.begin + 2, h.end}, *env) : ranges_[i],
+                       i);
+  }
+  std::sort(parts.begin(), parts.end(), [](const auto& a, const auto& b) {
+    return a.first.Low() < b.first.Low();
+  });
+  SplitPort result;
+  int direction = 0;
+  size_t low = parts.front().first.Low(), next = low;
+  for (const auto& [r, i] : parts) {
+    if (next != r.Low()) {
+      Fail(items_[i].head.begin,
+           "split port indices must be contiguous and disjoint");
+    }
+    result.by_high.emplace(r.High(), i);
+    next = r.High() + 1;
+    if (r.Width() == 1) continue;
+    int sign = r.left < r.right ? 1 : -1;
+    if (direction && direction != sign) {
+      Fail(items_[i].head.begin, "inconsistent port direction");
+    }
+    direction = sign;
+  }
+  result.range =
+      direction < 0 ? Range{next - 1, low, true} : Range{low, next - 1, true};
+  return result;
+}
+
+Range Validator::BoundRange(Id id, const Binding* binding) {
+  if (!binding) return ranges_[id];
+  auto h = items_[id].head;
+  return Bounds({h.begin + 2, h.end}, binding->env);
+}
+
+Range Validator::Extent(Id m, const std::string& name, const Binding* binding) {
+  const auto& scope = scopes_.at(m);
+  const auto& ids = scope.signals.at(name);
+  if (ids.size() > 1) {
+    return (binding ? binding->split : scope.split).at(name).range;
+  }
+  return BoundRange(ids.front(), binding);
+}
+
+std::optional<Validator::Reference> Validator::ResolveSignal(
+    Id m, Slice s, bool alias, const Binding* local) {
+  size_t i = s.begin;
+  const Binding* binding = local;
+  Binding nested;
+  Id owner = m;
+  if (i + 1 < s.end && T(i + 1) == ".") {
+    for (size_t j = i + 1; j < s.end; ++j) {
+      if (tokens_[j - 1].end != tokens_[j].begin) {
+        Fail(j, "whitespace inside hierarchical identifier");
+      }
+    }
+  }
+  while (i + 1 < s.end && T(i + 1) == ".") {
+    const auto& instances = scopes_[owner].instances;
+    auto it = instances.find(T(i));
+    if (it == instances.end()) Fail(i, "undefined instance " + T(i));
+    auto b = bindings_.find(it->second);
+    if (b == bindings_.end()) return {};
+    owner = b->second.module;
+    if (binding && !b->second.env.empty()) {
+      // Overrides in a.b may depend on parameters supplied to a.
+      nested = Bind(it->second, owner, binding->env);
+      binding = &nested;
+    } else {
+      binding = b->second.env.empty() ? nullptr : &b->second;
+    }
+    i += 2;
+  }
+  bool child = i != s.begin;
+  auto& signals = scopes_[owner].signals;
+  auto it = signals.find(T(i));
+  if (it == signals.end()) {
+    Fail(i, (child ? "unknown child port " : "undefined signal ") + T(i));
+  }
+  Id id = it->second.front();
+  if (child && !alias && !Port(decl_[id].kind)) {
+    Fail(i, "expected a child port");
+  }
+  Range r = Extent(owner, T(i), binding);
+  auto sub = Bounds({i + 1, s.end}, local ? local->env : params_[m]);
+  if (sub.indexed) {
+    if (!r.indexed || sub.Low() < r.Low() || sub.High() > r.High()) {
+      Fail(i, "signal index outside declared range");
+    }
+    r = sub;
+  }
+  Reference ref{id, r, child, {}};
+  if (it->second.size() > 1) {
+    const auto& split = binding ? binding->split : scopes_[owner].split;
+    const auto& parts = split.at(T(i)).by_high;
+    auto part = parts.lower_bound(r.Low());
+    ref.id = part->second;
+    while (part->first < r.High()) ref.additional.push_back((++part)->second);
+  }
+  return ref;
+}
+
+bool Name(const std::string& s) {
+  return std::isalpha(static_cast<unsigned char>(s[0]));
+}
+Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
+                         const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  size_t total = 0;
+  std::optional<Slice> unsized;
+  bool deferred = false;
+  for (size_t i = s.begin; i < s.end;) {
+    size_t end = Find({i, s.end}, ",");
+    size_t start = i;
+    while (start < end && T(start) == "~") ++start;
+    size_t width = 0;
+    if (Name(T(start))) {
+      auto ref = ResolveSignal(m, {start, end}, role == "Alias", local);
+      if (!ref) {
+        deferred = true;
+      } else {
+        width = ref->range.Width();
+        Source(*ref, start, role);
+        for (Id part : ref->additional) {
+          Source({part, ref->range, ref->hierarchical, {}}, start, role);
+        }
+      }
+    } else {
+      auto v = Atom({start, end}, env);
+      if (role == "ScanInSource") Fail(start, "invalid ScanInSource literal");
+      if (v.string) Fail(start, "numeric signal required");
+      width = v.width;
+      if (!width) {
+        if (start > i) Fail(i, "cannot invert unsized number");
+        if (unsized) Fail(i, "multiple unsized elements");
+        unsized = Slice{start, end};
+      }
+    }
+    if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
+    total += width;
+    i = end + 1;
+  }
+  if (target && total > *target) Fail(s.begin, role + " width exceeds target");
+  if (deferred) return {};
+  if (unsized) {
+    if (!target) return {};
+    if (total >= *target) Fail(unsized->begin, "no width for unsized element");
+    Constant(*unsized, env, *target - total);
+    return target;
+  }
+  if (target && total != *target) {
+    Fail(s.begin, role + " width does not match target");
+  }
+  return total;
+}
+
+void Validator::Connect(Id m, Id id) {
+  const auto binding = bindings_.find(id);
+  bool known = binding != bindings_.end();
+  std::map<std::string, std::vector<Range>> connected;
+  for (auto s : items_[id].properties) {
+    if (T(s.begin) != "InputPort") continue;
+    const auto& name = T(s.begin + 1);
+    size_t eq = Find(s, "=");
+    auto r = Bounds({s.begin + 2, eq}, params_[m]);
+    Width width;
+    std::string role = "InputPort";
+    if (known) {
+      auto& b = binding->second;
+      auto& child = scopes_.at(b.module);
+      auto it = child.signals.find(name);
+      if (it == child.signals.end() || !Input(decl_[it->second.front()].kind)) {
+        Fail(s.begin + 1, "unknown InputPort " + name);
+      }
+      auto whole = Extent(b.module, name, b.env.empty() ? nullptr : &b);
+      if (!r.indexed) {
+        r = whole;
+      } else if (!whole.indexed || r.Low() < whole.Low() ||
+                 r.High() > whole.High()) {
+        Fail(s.begin, "InputPort index outside declared range");
+      }
+      width = r.Width();
+      Id selected = it->second.front();
+      if (it->second.size() > 1) {
+        const auto& split = b.env.empty() ? child.split : b.split;
+        selected = split.at(name).by_high.lower_bound(r.Low())->second;
+      }
+      role += " " + decl_[selected].kind;
+    } else if (r.indexed) {
+      width = r.Width();
+    }
+    connected[name].push_back(r);
+    Signals(m, {eq + 1, s.end}, width, role);
+  }
+  for (auto& [name, list] : connected) {
+    std::sort(list.begin(), list.end(),
+              [](Range a, Range b) { return a.Low() < b.Low(); });
+    size_t count = 0;
+    for (auto r : list) {
+      if (count) {
+        auto& prev = list[count - 1];
+        if (!r.indexed || !prev.indexed || r.Low() <= prev.High()) {
+          Fail(items_[id].head.begin, "overlapping InputPort " + name);
+        }
+        if (r.Low() == prev.High() + 1) {
+          prev = Range{prev.Low(), r.High(), true};
+          continue;
+        }
+      }
+      list[count++] = r;
+    }
+    list.resize(count);
+  }
+  if (!known) return;
+  auto& b = binding->second;
+  auto& child = scopes_[b.module];
+  for (std::string kind : {"DataInPort", "ScanInPort"}) {
+    if (kind == "DataInPort" && Property(id, "AddressValue").Size()) continue;
+    for (Id port : child.ports[kind]) {
+      const auto& name = decl_[port].name;
+      const auto& intervals = connected[name];
+      auto required = BoundRange(port, b.env.empty() ? nullptr : &b);
+      auto hit =
+          std::lower_bound(intervals.begin(), intervals.end(), required.Low(),
+                           [](Range r, size_t low) { return r.High() < low; });
+      if (hit == intervals.end() || hit->Low() > required.Low() ||
+          hit->High() < required.High()) {
+        Fail(items_[id].head.begin, "missing InputPort connection for " + name);
+      }
+    }
+  }
+}
+
+Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
+  Parameters overrides;
+  for (Slice s : items_[id].properties) {
+    if (T(s.begin) == "Parameter") {
+      const auto& key = T(s.begin + 1);
+      auto it = parameters_[child].find(key);
+      if (it == parameters_[child].end() ||
+          decl_[it->second].kind != "Parameter") {
+        Fail(s.begin, "unknown or local parameter " + key);
+      }
+      auto v = Constant({s.begin + 3, s.end}, parent);
+      auto original = params_[child].at(key);
+      if (v.string != original.string ||
+          static_cast<bool>(v.width) != static_cast<bool>(original.width)) {
+        Fail(s.begin, "parameter override type mismatch");
+      }
+      overrides[key] = v;
+    }
+  }
+  Binding binding;
+  binding.module = child;
+  if (!overrides.empty()) {
+    binding.env = Resolve(child, overrides);
+    auto& scope = scopes_[child];
+    for (const auto& item : scope.split) {
+      binding.split[item.first] =
+          Split(scope.signals.at(item.first), &binding.env);
+    }
+  }
+  return binding;
+}
+
+void Validator::Hierarchy() {
+  Graph graph;
+  for (auto& [m, scope] : scopes_) {
+    graph.Add(m);
+    for (const auto& [name, id] : scope.instances) {
+      const auto& d = decl_[id];
+      if (d.parent != static_cast<int>(m) &&
+          !Property(id, "AddressValue").Size()) {
+        Fail(items_[id].head.begin, "nested Instance requires AddressValue");
+      }
+      auto found = modules_.find({d.target_namespace, d.target_name});
+      if (found == modules_.end()) continue;
+      Id child = found->second;
+      if (scopes_[child].top_only) {
+        Fail(items_[id].head.begin,
+             "AccessLink is only allowed in a top module");
+      }
+      graph.Link(m, child);
+      bindings_[id] = Bind(id, child, params_[m]);
+    }
+  }
+  for (auto& c : graph.Components()) {
+    if (c.size() > 1 || graph.parents[c[0]].count(c[0])) {
+      Fail(items_[c[0]].head.begin, "recursive module instantiation");
+    }
+  }
+  for (auto& [m, scope] : scopes_) {
+    for (auto& [name, id] : scope.instances) Connect(m, id);
+  }
+}
+
+Id Validator::Enum(Id id, size_t at) {
+  auto& table = enums_[decl_[id].module];
+  auto it = table.find(decl_[id].ref_enum);
+  if (it == table.end()) {
+    Fail(at, "missing or unknown RefEnum for " + decl_[id].name);
+  }
+  return it->second;
+}
+Value Validator::Choice(Id id, Slice s) {
+  if (!Name(T(s.begin))) {
+    return Constant(s, params_[decl_[id].module], ranges_[id].Width());
+  }
+  auto& values = members_[Enum(id, s.begin)];
+  auto it = values.find(T(s.begin));
+  if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
+  return it->second;
+}
+
+// Clause 6.3.12 permits the data alternative for concatenated sources,
+// whereas ScanInSource uses the narrower scan_signal production.
+void Validator::Source(const Reference& ref, size_t at,
+                       const std::string& role) {
+  const auto& kind = decl_[ref.id].kind;
+  bool child = ref.hierarchical;
+  if (role == "Alias" || role == "InputPort") return;
+  if (kind == "Alias" && !child) {
+    alias_uses_[decl_[ref.id].module].emplace_back(ref.id, at);
+    return;
+  }
+  bool scan = child ? kind == "ScanOutPort"
+                    : (kind == "ScanInPort" || kind == "ScanMux" ||
+                       kind == "OneHotScanGroup" || kind == "ScanRegister");
+  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort")
+                    : (kind == "DataInPort" || kind == "SelectPort" ||
+                       kind == "DataRegister" || kind == "ScanRegister" ||
+                       kind == "LogicSignal" || kind == "DataMux" ||
+                       kind == "OneHotDataGroup");
+  std::string type = role;
+  if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
+  if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
+      type == "ScanMux" || type == "OneHotScanGroup") {
+    if (kind == "ScanRegister" &&
+        (type == "ScanInSource" || type == "ScanOutPort") &&
+        (ref.range.Width() != 1 || ref.range.right != ranges_[ref.id].right)) {
+      Fail(at, role + " requires the rightmost ScanRegister bit");
+    }
+    if (scan) return;
+    if (type == "ScanInSource") Fail(at, "invalid ScanInSource signal");
+  }
+  if (type == "DifferentialInvOf") {
+    if (kind == "ClockPort" || kind == "ToClockPort") return;
+    Fail(at, "invalid differential clock source");
+  }
+  if (data) return;
+  if (type == "ClockMux" || type == "ToClockPort" || type == "ClockPort") {
+    if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
+               : (kind == "ClockPort" || kind == "TCKPort" ||
+                  kind == "ClockMux")) &&
+        !Property(ref.id, "DifferentialInvOf").Size()) {
+      return;
+    }
+  }
+  for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
+                              "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
+    if ((type == control || type == "To" + control || type == "DataMux") &&
+        kind == (child ? "To" + control : control)) {
+      return;
+    }
+  }
+  if (child && kind == "ToTRSTPort" &&
+      (type == "ResetPort" || type == "ToResetPort")) {
+    return;
+  }
+  Fail(at, "invalid " + kind + " source for " + role);
+}
+void Validator::Ports(Id m, const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  for (Id id : scopes_[m].objects) {
+    const auto& k = decl_[id].kind;
+    size_t width = BoundRange(id, local).Width();
+    if (!local && !decl_[id].ref_enum.empty()) {
+      auto at = Property(id, "RefEnum").begin;
+      for (auto& member : members_[Enum(id, at)]) {
+        if (member.second.width && member.second.width != width) {
+          Fail(at, "RefEnum width does not match " + k);
+        }
+      }
+    }
+    if (!Port(k) && k != "ScanRegister") continue;
+    for (Slice s : items_[id].properties) {
+      const auto& key = T(s.begin);
+      Slice rhs{s.begin + 1, s.end};
+      if (key == "Source") {
+        Signals(m, rhs, width, k, local);
+        if (k == "ToShiftEnPort" && width == 1 &&
+            !Name(T(rhs.begin + (T(rhs.begin) == "~"))) &&
+            Find(rhs, ",") == rhs.end) {
+          auto value = Constant(rhs, env, 1);
+          if (value.integer == 1) Fail(s.begin, "ToShiftEnPort tied high");
+        }
+      } else if (key == "Enable" || key == "ScanInSource") {
+        Signals(m, rhs, 1, key, local);
+      } else if (key == "DifferentialInvOf") {
+        Signals(m, rhs, width, key, local);
+      } else if (key == "DefaultLoadValue" && k == "DataInPort") {
+        if (local && !Name(T(rhs.begin))) {
+          Constant(rhs, env, width);
+        } else {
+          Choice(id, rhs);
+        }
+      }
+    }
+  }
+}
+
+void Validator::Logic(Id m, Id id) {
+  if (ranges_[id].Width() != 1) {
+    Fail(items_[id].head.begin, "LogicSignal width must be one");
+  }
+  using Expr = const LogicExpression*;
+  struct Type {
+    Width width;
+    std::optional<Slice> unsized;
+    bool unknown = false;
+  };
+  auto fit = [&](const Type& value, size_t width, size_t at) {
+    if (!value.width) return;
+    if (value.unsized) {
+      if (*value.width >= width) Fail(at, "no width for unsized logic operand");
+      Constant(*value.unsized, params_[m], width - *value.width);
+    } else if (*value.width != width) {
+      Fail(at, "logic operand width mismatch");
+    }
+  };
+  std::map<Expr, Type> types;
+  std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
+  while (!stack.empty()) {
+    auto [expr, done] = stack.back();
+    stack.pop_back();
+    if (!expr) continue;
+    const auto& op = expr->operation;
+    bool comparison = op == "==" || op == "!=";
+    bool choice = comparison && expr->right->operation == "reference";
+    if (!done) {
+      stack.emplace_back(expr, true);
+      if (!choice) stack.emplace_back(expr->right, false);
+      stack.emplace_back(expr->left, false);
+      continue;
+    }
+    Slice s = Tokens(expr->span);
+    auto& result = types[expr];
+    if (!expr->left) {
+      if (op == "reference") {
+        auto ref = ResolveSignal(m, s);
+        if (ref) {
+          Source(*ref, s.begin, "LogicSignal");
+          result.width = ref->range.Width();
+        }
+      } else {
+        auto v = Atom(s, params_[m]);
+        if (v.string) Fail(s.begin, "numeric logic operand required");
+        result.width = v.width;
+        result.unknown = v.unknown;
+        if (!v.width) result.unsized = s;
+      }
+      continue;
+    }
+    Type left = types[expr->left], right = types[expr->right];
+    if (choice) {
+      auto owner = Tokens(expr->left->span);
+      if (expr->left->operation != "reference" ||
+          Find(owner, "[") != owner.end) {
+        Fail(s.begin, "RefEnum requires a single unranged signal");
+      }
+      auto ref = ResolveSignal(m, owner);
+      if (ref) Choice(ref->id, Tokens(expr->right->span));
+      result.width = 1;
+    } else if (op == ",") {
+      if (left.unsized && right.unsized) {
+        Fail(s.begin, "multiple unsized logic operands");
+      }
+      if (left.width && right.width) {
+        if (*right.width > SIZE_MAX - *left.width) {
+          Fail(s.begin, "logic width overflow");
+        }
+        result.width = *left.width + *right.width;
+      }
+      result.unsized = left.unsized ? left.unsized : right.unsized;
+    } else if (op == "&&" || op == "||" || op == "!") {
+      fit(left, 1, s.begin);
+      fit(right, 1, s.begin);
+      result.width = 1;
+    } else if (!expr->right) {
+      if (op == "~") {
+        if (left.unsized) Fail(s.begin, "unsized logic inversion");
+        result = left;
+      } else {
+        result.width = 1;
+      }
+    } else {
+      if (left.width && right.width) {
+        if (left.unsized && right.unsized) {
+          Fail(s.begin, "cannot infer unsized operand widths");
+        }
+        if (left.unsized) {
+          fit(left, *right.width, s.begin);
+        } else {
+          fit(right, *left.width, s.begin);
+        }
+      }
+      result.width =
+          comparison ? Width(1) : (left.unsized ? right.width : left.width);
+    }
+    result.unknown = left.unknown || (!comparison && right.unknown);
+  }
+  fit(types[items_[id].logic], 1, items_[id].head.begin);
+  if (items_[id].logic && types[items_[id].logic].unknown) {
+    Fail(items_[id].head.begin, "unknown logic digits outside comparison");
+  }
+}
+
+void Validator::Mux(Id m, Id id) {
+  Slice h = items_[id].head;
+  auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
+  auto width = Signals(m, {selector + 1, h.end}, {}, "selector");
+  for (auto s : items_[id].properties) {
+    size_t colon = Find(s, ":");
+    for (size_t start = s.begin; start < colon;) {
+      size_t last = Find({start, colon}, "|");
+      try {
+        Constant({start, last}, params_[m], width);
+      } catch (const std::runtime_error& error) {
+        Fail(start, "mux code " + std::string(error.what()));
+      }
+      start = last + 1;
+    }
+    Signals(m, {colon + 1, s.end}, ranges_[id].Width(), decl_[id].kind);
+  }
+}
+void Validator::Primitives(Id m) {
+  for (Id id : scopes_[m].objects) {
+    auto& k = decl_[id].kind;
+    if (k == "LogicSignal") Logic(m, id);
+    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
+    if (k != "ScanRegister" && k != "DataRegister") continue;
+    auto at = items_[id].head.begin;
+    if (k == "ScanRegister" && !Property(id, "ScanInSource").Size()) {
+      Fail(at, "ScanRegister requires ScanInSource");
+    }
+    if (k == "DataRegister" && decl_[id].parent != static_cast<int>(m) &&
+        !Property(id, "AddressValue").Size()) {
+      Fail(at, "nested DataRegister requires AddressValue");
+    }
+    std::optional<Value> load;
+    for (auto s : items_[id].properties) {
+      const auto& name = T(s.begin);
+      Slice rhs{s.begin + 1, s.end};
+      if (name == "ResetValue") {
+        if (scopes_[m].ports["ResetPort"].size() > 1) {
+          Fail(s.begin, "ambiguous ResetPort for " + k);
+        }
+        resets_[id] = Choice(id, rhs);
+      } else if (name == "DefaultLoadValue") {
+        load = Choice(id, rhs);
+      } else if (name == "WriteEnSource") {
+        Signals(m, rhs, 1, name);
+      } else if (name == "WriteDataSource" || name == "CaptureSource" ||
+                 name == "ReadDataSource") {
+        if (name == "CaptureSource" && rhs.Size() == 1 &&
+            !decl_[id].ref_enum.empty() &&
+            members_[Enum(id, s.begin)].count(T(rhs.begin))) {
+          continue;
+        }
+        Signals(m, rhs, ranges_[id].Width(), name);
+      }
+    }
+    if (load && resets_.count(id) && Conflict(*load, resets_[id])) {
+      Fail(Property(id, "DefaultLoadValue").begin,
+           "DefaultLoadValue conflicts with ResetValue");
+    }
+  }
+}
+
+void Validator::Interface(Id m, Id id) {
+  auto& scope = scopes_[m];
+  std::map<std::string, size_t> count;
+  std::map<std::string, std::map<size_t, size_t>> used;
+  auto at = items_[id].head.begin;
+  const bool chains = !items_[id].children.empty();
+  auto collect = [&](Id group) {
+    size_t in = 0, out = 0;
+    for (Slice s : items_[group].properties) {
+      if (T(s.begin) != "Port") continue;
+      auto ref = ResolveSignal(m, {s.begin + 1, s.end});
+      if (!ref) continue;
+      auto k = decl_[ref->id].kind;
+      auto& bits = used[decl_[ref->id].name];
+      auto next = bits.upper_bound(ref->range.High());
+      if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
+        Fail(s.begin, "duplicate chain or interface port");
+      }
+      bits[ref->range.Low()] = ref->range.High();
+      bool scan = k == "ScanInPort" || k == "ScanOutPort";
+      if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
+      if (chains && group == id && scan) {
+        Fail(s.begin, "scan port outside chain");
+      }
+      if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
+      if (k == "ScanInPort") ++in;
+      if (k == "ScanOutPort") ++out;
+      ++count[k];
+    }
+    if (group != id && (in != 1 || out != 1)) {
+      Fail(items_[group].head.begin,
+           "chain requires one scan input and output");
+    }
+  };
+  collect(id);
+  for (Id chain : items_[id].children) collect(chain);
+  auto in = count["ScanInPort"], out = count["ScanOutPort"];
+  bool host =
+      count["ToTMSPort"] || count["ToSelectPort"] || count["ToShiftEnPort"];
+  bool tap = count["ToTMSPort"] || count["TMSPort"];
+  if (!tap && !host && !count["SelectPort"] && !count["ShiftEnPort"] &&
+      scope.ports["ShiftEnPort"].size() != 1 &&
+      scope.ports["ToShiftEnPort"].size() == 1) {
+    host = true;
+  }
+  std::string prefix = host ? "To" : "";
+  if (host ? (chains || in > 1 || out > 1 || (!in && !out))
+           : (!in || in != out || (in > 1 && !chains))) {
+    Fail(at, "invalid ScanInterface chain pairing");
+  }
+  if (!tap && !count[prefix + "SelectPort"] && !count[prefix + "ShiftEnPort"] &&
+      scope.ports[prefix + "ShiftEnPort"].size() != 1) {
+    Fail(at, "ScanInterface requires shift or select control");
+  }
+  for (const auto& [k, n] : count) {
+    if (!n || k == "ScanInPort" || k == "ScanOutPort") continue;
+    if (!tap && k == prefix + "SelectPort") continue;
+    if (n == 1 &&
+        (k == prefix + "TCKPort" ||
+         (tap ? (k == prefix + "TMSPort" || k == prefix + "TRSTPort")
+              : (k == prefix + "ShiftEnPort" || k == prefix + "UpdateEnPort" ||
+                 k == prefix + "CaptureEnPort" ||
+                 k == prefix + "ResetPort")))) {
+      continue;
+    }
+    Fail(at, "invalid ScanInterface control " + k);
+  }
+}
+
+void Validator::Link(Id m, Id id) {
+  bool interfaces = false;
+  for (auto s : items_[id].properties) {
+    if (T(s.begin) == "BSDLEntity" && s.Size() > 1) continue;
+    if ((T(s.begin) == "ScanInterface" || T(s.begin) == "ActiveSignals") &&
+        s.end < tokens_.size() && T(s.end) == "{") {
+      interfaces = T(s.begin) == "ScanInterface";
+      continue;
+    }
+    if (!interfaces || s.end == tokens_.size() || T(s.end) != ";") continue;
+    const auto& instances = scopes_[m].instances;
+    auto it = instances.find(T(s.begin));
+    if (it == instances.end()) {
+      Fail(s.begin, "unknown AccessLink interface instance");
+    }
+    auto b = bindings_.find(it->second);
+    if (b == bindings_.end()) continue;
+    auto& table = scopes_[b->second.module].interfaces;
+    if (s.Size() == 1) {
+      if (table.size() > 1) Fail(s.begin, "ambiguous AccessLink interface");
+    } else {
+      auto f = table.find(T(s.end - 1));
+      if (f == table.end() || items_[f->second].children.size() > 1) {
+        Fail(s.begin, "invalid AccessLink interface or chain count");
+      }
+    }
+  }
+}
+void Validator::Groups(Id m) {
+  for (Id id : scopes_[m].objects) {
+    auto& k = decl_[id].kind;
+    if (k == "ScanInterface") Interface(m, id);
+    if (k == "AccessLink") Link(m, id);
+    bool scan = k == "OneHotScanGroup";
+    if (!scan && k != "OneHotDataGroup") continue;
+    size_t width = ranges_[id].Width();
+    for (Id child : items_[id].children) {
+      if (decl_[child].kind == "DataRegister" &&
+          ranges_[child].Width() > width) {
+        Fail(items_[child].head.begin, "register exceeds group width");
+      }
+      if (bindings_.count(child)) {
+        auto& b = bindings_.at(child);
+        size_t remaining = width;
+        for (Id port : scopes_[b.module].ports["DataOutPort"]) {
+          auto h = items_[port].head;
+          auto w = b.env.empty() ? ranges_[port].Width()
+                                 : Bounds({h.begin + 2, h.end}, b.env).Width();
+          if (w > remaining) {
+            Fail(items_[child].head.begin,
+                 "logical output exceeds group width");
+          }
+          remaining -= w;
+        }
+      }
+    }
+    for (auto s : items_[id].properties) {
+      if (T(s.begin) != "Port") continue;
+      size_t total = 0;
+      bool deferred = false;
+      for (size_t i = s.begin + 1; i < s.end;) {
+        size_t end = Find({i, s.end}, ",");
+        auto start = i + (T(i) == "~");
+        if (!Name(T(start))) Fail(start, "expected enabled group port");
+        auto ref = ResolveSignal(m, {start, end});
+        i = end + 1;
+        if (!ref) {
+          deferred = true;
+          continue;
+        }
+        size_t w = ref->range.Width();
+        if (w > width - total) Fail(start, "port exceeds group width");
+        total += w;
+      }
+      if (scan && !deferred && total != width) {
+        Fail(s.begin, "scan group width mismatch");
+      }
+      for (size_t i = s.begin + 1; i < s.end;) {
+        auto end = Find({i, s.end}, ",");
+        auto start = i + (T(i) == "~");
+        auto ref = ResolveSignal(m, {start, end});
+        i = end + 1;
+        if (!ref || decl_[ref->id].kind == k) continue;
+        if (decl_[ref->id].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+          Fail(start, "group requires enabled output port");
+        }
+        if (Property(ref->id, "Enable").Size()) continue;
+        if (!scan && ref->hierarchical &&
+            Property(scopes_[m].instances.at(T(start)), "AddressValue")
+                .Size()) {
+          continue;
+        }
+        auto source = Property(ref->id, "Source");
+        if (!source.Size() || Find(source, ".") == source.end) {
+          Fail(start, "group port lacks Enable");
+        }
+      }
+    }
+  }
+}
+
+void Validator::Aliases(Id m) {
+  Graph graph;
+  std::map<std::pair<std::string, Id>, std::map<size_t, bool>> assigned;
+  for (Id id : scopes_[m].objects) {
+    if (decl_[id].kind != "Alias") continue;
+    graph.Add(id);
+    Slice h = items_[id].head;
+    Slice rhs{Find(h, "=") + 1, h.end};
+    auto width = ranges_[id].Width();
+    Signals(m, rhs, width, "Alias");
+    std::optional<Value> end_state;
+    for (auto s : items_[id].properties) {
+      if (T(s.begin) == "iApplyEndState") {
+        auto value = Constant({s.begin + 1, s.end}, params_[m], width);
+        if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
+        if (end_state && Conflict(value, *end_state)) {
+          Fail(s.begin, "conflicting iApplyEndState values");
+        }
+        end_state = value;
+      }
+    }
+    size_t remaining = width;
+    for (size_t i = rhs.begin; i < rhs.end;) {
+      size_t end = Find({i, rhs.end}, ",");
+      bool invert = T(i) == "~";
+      size_t start = i + invert;
+      i = end + 1;
+      size_t leaf = start;
+      std::string path;
+      while (leaf + 1 < end && T(leaf + 1) == ".") {
+        path += T(leaf) + ".";
+        leaf += 2;
+      }
+      if (leaf > start) restricted_.insert(id);
+      auto ref = ResolveSignal(m, {start, end}, true);
+      if (!ref) {
+        end_state.reset();
+        continue;
+      }
+      Id target = ref->id;
+      const auto& k = decl_[target].kind;
+      if (k == "Alias" && !ref->hierarchical) {
+        graph.Link(target, id);
+      } else if (k != "DataInPort" && k != "DataOutPort" &&
+                 k != "ScanRegister" && k != "DataRegister" && k != "Alias") {
+        Fail(start, "invalid alias target " + k);
+      }
+      auto r = ref->range;
+      remaining -= r.Width();
+      if (!end_state) continue;
+      if ((k == "ScanRegister" || k == "DataRegister") &&
+          !resets_.count(target)) {
+        Fail(start, "alias end state requires register reset");
+      }
+      if (k == "DataOutPort" && Property(target, "Enable").Size()) {
+        Fail(start, "enabled DataOutPort cannot have an alias end state");
+      }
+      if (!end_state->integer || remaining >= 64) continue;
+      auto& bits = assigned[{path, target}];
+      for (size_t j = 0; j < r.Width() && j < 64 - remaining; ++j) {
+        bool bit = ((*end_state->integer >> (remaining + j)) & 1) != invert;
+        size_t index = r.left < r.right ? r.right - j : r.right + j;
+        auto [it, inserted] = bits.emplace(index, bit);
+        if (!inserted && it->second != bit) {
+          Fail(start, "conflicting alias end states");
+        }
+        if (resets_.count(target)) {
+          auto full = ranges_[target];
+          auto pos =
+              full.left < full.right ? full.right - index : index - full.right;
+          const auto& reset = resets_.at(target);
+          if (pos < 64 && (reset.integer || ((reset.mask >> pos) & 1)) &&
+              ((reset.integer.value_or(reset.bits) >> pos) & 1) != bit) {
+            Fail(start, "alias end state conflicts with register reset");
+          }
+        }
+      }
+    }
+  }
+  for (auto& component : graph.Components()) {
+    auto id = component.front();
+    if (component.size() > 1 || graph.parents[id].count(id)) {
+      Fail(items_[id].head.begin, "alias cycle");
+    }
+    for (Id parent : graph.parents[id]) {
+      if (restricted_.count(parent)) restricted_.insert(id);
+    }
+  }
+  for (auto [id, at] : alias_uses_[m]) {
+    if (restricted_.count(id)) {
+      Fail(at, "hierarchical alias may only be referenced by another alias");
+    }
+  }
+}
+
+void Validator::Run() {
+  std::map<size_t, Id> ids;
+  for (Id i = 0; i < decl_.size(); ++i) {
+    auto& d = decl_[i];
+    ids[d.range.begin] = i;
+    if (d.kind == "Module") {
+      modules_[{d.name_space, d.name}] = i;
+    } else if (Parameter(d.kind)) {
+      parameters_[d.module][d.name] = i;
+    } else if (d.kind == "Enum") {
+      enums_[d.module][d.name] = i;
+    }
+  }
+  for (auto* node : doc_.driver().unit().top_level()) Index(node, -1, ids);
+  for (auto [key, m] : modules_) {
+    Values(m);
+    for (Id id : items_[m].children) {
+      if (decl_[id].kind == "OneHotDataGroup") {
+        for (Id child : items_[id].children) {
+          auto h = items_[child].head;
+          ranges_[child] = Bounds({h.begin + 2, h.end}, params_[m]);
+        }
+      }
+    }
+  }
+  for (const auto& entry : modules_) Module(entry.second);
+  Hierarchy();
+  for (const auto& entry : modules_) Ports(entry.second);
+  for (const auto& [id, binding] : bindings_) {
+    if (!binding.env.empty()) Ports(binding.module, &binding);
+  }
+  for (const auto& entry : modules_) Primitives(entry.second);
+  for (const auto& entry : modules_) Groups(entry.second);
+  for (const auto& entry : modules_) Aliases(entry.second);
+  for (Id i = 0; i < items_.size(); ++i) {
+    Id m = decl_[i].kind == "Module" ? i : decl_[i].module;
+    if (!params_.count(m) || decl_[i].kind == "AccessLink") continue;
+    for (auto s : items_[i].properties) {
+      if (T(s.begin) == "Attribute" && s.Size() > 3 && T(s.begin + 2) == "=") {
+        Constant({s.begin + 3, s.end}, params_[m]);
+      }
+      for (size_t j = s.begin; j < s.end; ++j) {
+        if (T(j) == "[") {
+          Bounds({j, s.end}, params_[m]);
+          j = Find({j, s.end}, "]");
+        }
+      }
+    }
+  }
+}
+}  // namespace
+bool ValidateIcl(const ParsedDocument& document, IclDriver& driver) {
+  Validator validator(document);
+  try {
+    validator.Run();
+  } catch (const std::runtime_error& error) {
+    driver.SetParseDiagnostic(validator.Span(), error.what());
+    return false;
+  }
+  return true;
+}
+}  // namespace icl

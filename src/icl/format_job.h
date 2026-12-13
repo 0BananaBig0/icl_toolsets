@@ -43,6 +43,7 @@ struct FormatRequest {
   int indent_width = 2;
   // Only the CLI's `--ast` asks for this; the LSP never does.
   bool with_ast_dump = false;
+  bool strict_ieee = false;
 };
 
 struct FormatOutcome {

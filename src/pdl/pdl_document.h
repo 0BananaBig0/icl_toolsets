@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "utility/text_position.h"
+#include "utility/width_checks.h"
 
 namespace pdl {
 // Tcl list syntax is shared by static validation and generator execution.
@@ -31,6 +32,8 @@ struct ParseContext {
   std::string binding;
   std::string procedure_namespace;
   bool analyze = true;
+  bool strict_ieee = false;
+  toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate;
 };
 
 struct ByteRange {
@@ -117,11 +120,14 @@ class Document {
                ByteRange scope);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,
                     const Context& child);
+  void ValidateLevelZero();
   void Error(ByteRange range, std::string message);
   void Declare(Declaration declaration);
   std::string source_;
   toolsets::Utf16Index utf16_index_;
   bool is_icl_ = false;
+  bool strict_ieee_ = false;
+  toolsets::WidthChecks widths_;
   std::string parser_source_;
   std::vector<size_t> line_starts_{0};
   std::vector<Command> commands_;
@@ -174,6 +180,7 @@ class Workspace {
 struct FormatRequest {
   int indent_width = 2;
   bool with_ast_dump = false;
+  bool strict_ieee = false;
 };
 struct FormatOutcome {
   bool ok = false;

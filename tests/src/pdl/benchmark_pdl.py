@@ -13,9 +13,13 @@ import time
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', default='build/pdl-format')
-    parser.add_argument('--sizes', type=int, nargs='+', default=[100_000, 1_000_000])
+    parser.add_argument('--sizes', type=int, nargs='+')
     parser.add_argument('--repeat', type=int, default=3)
+    parser.add_argument('--clock-chain', action='store_true',
+                        help='use strict mode and interpret sizes as procedure counts')
     args = parser.parse_args()
+    if args.sizes is None:
+        args.sizes = [500, 1000, 2000, 5000] if args.clock_chain else [100_000, 1_000_000]
     if args.repeat < 1 or any(size < 1 for size in args.sizes):
         parser.error('sizes and repeat must be positive')
     binary = str(Path(args.binary).resolve())
@@ -26,11 +30,19 @@ def main():
             header = b'iPDLLevel 1 -version STD_1687_2014\niProcsForModule Demo\niProc run {} {\n'
             command = b'iWrite reg[7:0] 0xA5; iApply\n'
             source = header + command * max(1, size // len(command)) + b'}\n'
+            command_line = [binary]
+            if args.clock_chain:
+                command_line.append('--strict-ieee')
+                header = ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
+                          'iProc f0 {} { iClock c0; }\n')
+                source = (header + ''.join(
+                    f'iProc f{i} {{}} {{ iClock c{i}; iCall f{i-1}; }}\n'
+                    for i in range(1, size))).encode()
             times, rss = [], []
             for _ in range(args.repeat):
                 start = time.perf_counter()
                 run = subprocess.run(
-                    ['/usr/bin/time', '-f', '%M', '-o', str(rss_file), binary],
+                    ['/usr/bin/time', '-f', '%M', '-o', str(rss_file), *command_line],
                     input=source, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                     timeout=60)
                 elapsed = time.perf_counter() - start

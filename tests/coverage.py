@@ -25,7 +25,7 @@ import sys
 # reaches says nothing about this code.
 SOURCES = ['icl_driver.cc', 'format_tree.cc', 'format_job.cc', 'json.cc',
            'icl_format_main.cc', 'icl_lsp_main.cc',
-           'icl_semantics.cc', 'icl_parser.yy', 'icl_lexer.l',
+           'icl_semantics.cc', 'icl_integer.cc', 'icl_validation.cc', 'icl_parser.yy', 'icl_lexer.l',
            'icl_ast.h', 'icl_driver.h', 'icl_semantics.h', 'format_tree.h', 'json.h',
            'pdl_document.cc', 'pdl_document.h', 'pdl_format_main.cc',
            'pdl_lsp_main.cc', 'format_cli.h', 'lsp_server.h', 'text_input.h',
