@@ -553,6 +553,10 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 ### 7.9.13 iOverrideScanInterface
 
+The [K01 tests](pdl/pdl-block-review.md#scan-interface-override-options)
+resolve the option spelling. Local scheduling of this command remains
+unsupported, so the binding and execution checks below stay open.
+
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 7.9.13(a) | 171 | iOverrideScanInterface | Binding | Trace the requested capture path to a controllable source and determine whether it can be enabled. |

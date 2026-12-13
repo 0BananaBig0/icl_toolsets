@@ -528,7 +528,10 @@ These provisions concern interpretation of the network and its physical ports.
 
 ## Overrides, apply and clocks
 
-[Option validation](../../../src/pdl/pdl_document.cc) covers command forms. These lettered rules require additional context.
+[Option validation](../../../src/pdl/pdl_document.cc) covers command forms.
+The [K01 comparison](pdl/pdl-block-review.md#scan-interface-override-options)
+checks §7.9.13 spelling and order against Tessent. The lettered rules
+below require additional context.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
