@@ -1867,12 +1867,14 @@ struct CallWidths {
 // and a first use that requires a declaration on entry. Store them in a
 // sparse binary tree keyed by interned path. Appending a call reuses its
 // unchanged subtrees instead of copying all transitive clocks. Depth is
-// bounded by the number of bits in a source offset.
+// bounded by the number of bits in a path ID. Substitution may produce
+// more paths than source bytes, so leaves retain the entire ID.
 struct ClockEffects {
   using Tree = std::shared_ptr<const ClockEffects>;
   Tree left, right;
   std::optional<ByteRange> need;
   bool supplied = false;
+  size_t id = SIZE_MAX;
 
   static Tree Branch(Tree left, Tree right) {
     auto need = left ? left->need : std::nullopt;
@@ -1882,25 +1884,26 @@ struct ClockEffects {
     return std::make_shared<ClockEffects>(ClockEffects{left, right, need});
   }
 
-  static Tree Single(size_t key, size_t limit, std::optional<ByteRange> use) {
-    if (!limit) {
-      return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use});
-    }
-    auto child = Single(key >> 1, limit >> 1, use);
-    return key & 1 ? Branch({}, child) : Branch(child, {});
+  static Tree Single(size_t key, std::optional<ByteRange> use) {
+    return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use, key});
   }
 
-  static Tree Append(const Tree& first, const Tree& second) {
+  static Tree Append(const Tree& first, const Tree& second, size_t depth = 0) {
     if (!first) return second;
-    if (!second || first == second || first->supplied) return first;
-    if (!first->left && !first->right) {
+    if (!second || first == second) return first;
+    if (first->id != SIZE_MAX && first->id == second->id) {
       // A later declaration cannot satisfy an earlier read.
-      if (!second->supplied) return first;
+      if (first->supplied || !second->supplied) return first;
       return std::make_shared<ClockEffects>(
-          ClockEffects{{}, {}, first->need, true});
+          ClockEffects{{}, {}, first->need, true, first->id});
     }
-    auto left = Append(first->left, second->left);
-    auto right = Append(first->right, second->right);
+    // Split a leaf only when another ID shares its path.
+    auto child = [depth](const Tree& node, bool right) -> Tree {
+      if (node->id == SIZE_MAX) return right ? node->right : node->left;
+      return ((node->id >> depth) & 1) == right ? node : nullptr;
+    };
+    auto left = Append(child(first, false), child(second, false), depth + 1);
+    auto right = Append(child(first, true), child(second, true), depth + 1);
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
@@ -2020,7 +2023,7 @@ void Document::ValidateLevelZero() {
       }
       auto id =
           clock_ids.emplace(prefix + *key, clock_ids.size()).first->second;
-      append_clocks(ClockEffects::Single(id, source_.size(), use));
+      append_clocks(ClockEffects::Single(id, use));
     };
     auto check_argument = [&](const std::string& value, ArgumentCheck check,
                               ByteRange at) {
