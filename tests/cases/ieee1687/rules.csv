@@ -239,7 +239,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
 6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Strict document check,I32 I-mask
 6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,
-6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Limited static check,
+6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Resolve bare ScanInSource to the rightmost bit,D06 D06-control
 6.4.9(a),DataRegister statement,120,Rule,Supported,Property singletons except Attribute I119,Existing parser check,I119
 6.4.9(b),DataRegister statement,120,Rule,Gap,Write data width mismatch I125,Strict document check,I125 I-wr
 6.4.9(c),DataRegister statement,120,Rule,Gap,Write enable width I76,Strict document check,I76 I-wr

@@ -665,6 +665,17 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (!ref) {
         deferred = true;
       } else {
+        if (decl_[ref->id].kind == "ScanRegister" &&
+            (role == "ScanInSource" || role == "ScanOutPort")) {
+          // §6.4.8(u) permits the scalar identifier only for ScanInSource.
+          if (role == "ScanInSource" && end == start + 1) {
+            ref->range.left = ref->range.right;
+          }
+          if (ref->range.Width() != 1 ||
+              ref->range.right != BoundRange(ref->id, local).right) {
+            Fail(start, role + " requires the rightmost ScanRegister bit");
+          }
+        }
         width = ref->range.Width();
         Source(*ref, start, role, receiver);
         for (Id part : ref->additional) {
@@ -891,11 +902,6 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
   }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
-    if (kind == "ScanRegister" &&
-        (type == "ScanInSource" || type == "ScanOutPort") &&
-        (ref.range.Width() != 1 || ref.range.right != ranges_[ref.id].right)) {
-      Fail(at, role + " requires the rightmost ScanRegister bit");
-    }
     if (scan) return;
     if (type == "ScanInSource") Fail(at, "invalid ScanInSource signal");
   }
