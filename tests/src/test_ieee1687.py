@@ -51,7 +51,9 @@ def check(case, strict, build, client, uri, version):
             assert [start['line'], start['character']] == case['position'], start
     else:
         assert not diagnostics, diagnostics
-        assert (edits[0]['newText'] if edits else source) == result.stdout, edits
+        # subprocess text mode normalizes the CLI's CRLF output to LF.
+        formatted = edits[0]['newText'] if edits else source
+        assert formatted.replace('\r\n', '\n') == result.stdout, edits
 
 
 def profile(build, language, folder, cases):

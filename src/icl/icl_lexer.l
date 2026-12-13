@@ -172,7 +172,14 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
   }
   return icl::IclParser::make_COMMENT(yytext, g_location);
 }
-"//"[^\n]* { return icl::IclParser::make_COMMENT(yytext, g_location); }
+"//"[^\n]*$ { return icl::IclParser::make_COMMENT(yytext, g_location); }
+"//"[^\n]* {
+  if (driver.StrictIeee()) {
+    driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
+                              "line comment requires a terminating newline");
+  }
+  return icl::IclParser::make_COMMENT(yytext, g_location);
+}
 
 \"(\\(.|\n)|[^"\\])*\" {
   if (driver.StrictIeee()) {

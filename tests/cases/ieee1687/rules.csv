@@ -8,7 +8,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Strict document check,I15 I-width
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
-6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Line comment at EOF accepted,
+6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
 6.3.7(b),ICL comments,62,Rule,Supported,Block delimiters and multiline scanning,Existing parser check,
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
 6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,
