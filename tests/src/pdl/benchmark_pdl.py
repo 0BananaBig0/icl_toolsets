@@ -15,9 +15,14 @@ def main():
     parser.add_argument('--binary', default='build/pdl-format')
     parser.add_argument('--sizes', type=int, nargs='+')
     parser.add_argument('--repeat', type=int, default=3)
-    parser.add_argument('--clock-chain', action='store_true',
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument('--argument-chain', action='store_true',
+                        help='test strict level-0 calls with overlapping range and data arguments')
+    inputs.add_argument('--clock-chain', action='store_true',
                         help='use strict mode and interpret sizes as procedure counts')
     args = parser.parse_args()
+    if args.sizes is None and args.argument_chain:
+        args.sizes = [24, 48, 72, 144]
     if args.sizes is None:
         args.sizes = [500, 1000, 2000, 5000] if args.clock_chain else [100_000, 1_000_000]
     if args.repeat < 1 or any(size < 1 for size in args.sizes):
@@ -38,6 +43,16 @@ def main():
                 source = (header + ''.join(
                     f'iProc f{i} {{}} {{ iClock c{i}; iCall f{i-1}; }}\n'
                     for i in range(1, size))).encode()
+            if args.argument_chain:
+                command_line.append('--strict-ieee')
+                header = ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
+                          'iProc f0 {a b c} { iWrite r($a:$b) $c; iApply; }\n')
+                calls = ''.join(
+                    f'iProc f{i} {{a b c}} {{ iCall f{i-1} $a $b $c; '
+                    f'iCall f{i-1} {i} $b $c; iCall f{i-1} $a $b {i}; }}\n'
+                    for i in range(1, size + 1))
+                source = (header + calls +
+                          f'iProc g {{}} {{ iCall f{size} 0 {max(1000, size * 2)} 0; }}\n').encode()
             times, rss = [], []
             for _ in range(args.repeat):
                 start = time.perf_counter()

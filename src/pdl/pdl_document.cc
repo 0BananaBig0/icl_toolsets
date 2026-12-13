@@ -1798,13 +1798,28 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
 }
 
 namespace {
+// A discarded X never causes overflow. Only the highest set bit limits
+// the minimum scan or slice width, including for large decimal values.
+size_t SignificantBits(const std::string& data) {
+  auto radix = Radix(data);
+  auto digits = data.substr(radix == 'd' ? 0 : 2);
+  for (char& c : digits) {
+    if (c == 'X' || c == 'x') c = '0';
+  }
+  auto words = icl::LiteralWords(digits, radix);
+  size_t bits = 32 * (words.size() - 1);
+  for (auto high = words.back(); high; high >>= 1) ++bits;
+  return bits;
+}
+
 // Retain distinct checks that need an argument. Substitute one call frame
 // at a time, so repeated calls never require expanding a procedure body.
 struct CallWidths {
   std::map<std::string, size_t> slots;
   std::vector<std::string> defaults;
   std::map<std::pair<std::string, std::string>, size_t> limits;
-  std::set<std::tuple<std::string, std::string, std::string>> pending;
+  // An empty data slot holds the largest literal requirement for this target.
+  std::map<std::tuple<std::string, std::string, std::string>, size_t> pending;
 
   std::string Bind(const std::string& term, const std::vector<Word>& call,
                    const std::string& source) const {
@@ -1902,6 +1917,18 @@ void Document::ValidateLevelZero() {
     CallWidths widths;
     std::map<std::string, std::set<ArgumentCheck>> checks;
   };
+  // A long forwarding chain need only retain live argument summaries.
+  // Using the bare name is conservative across namespaces and redefinitions.
+  std::map<std::string, size_t> last_call;
+  for (const auto& top : commands_) {
+    if (top.words.size() != 4 || top.words[0].value != "iProc") continue;
+    for (const auto& action : top.words[3].script) {
+      const auto& w = action.words;
+      if (w.size() >= 2 && w[0].value == "iCall" && w[1].literal) {
+        last_call[SplitQualified(w[1].value).second] = w[0].range.begin;
+      }
+    }
+  }
   std::map<Key, Effects> definitions;
   std::map<std::string, size_t> clock_ids;
   std::string binding, ns, initial_namespace;
@@ -1970,27 +1997,40 @@ void Document::ValidateLevelZero() {
       }
     };
     auto check_width = [&](const std::string& name, size_t width,
-                           const std::string& data, ByteRange at) {
-      if (!IsNumber(data)) return;
-      if (data.front() == '$') {
+                           const std::string& data, ByteRange at,
+                           size_t minimum = 0) {
+      if (!minimum && !IsNumber(data)) return;
+      if (!minimum && data.front() == '$') {
         if (!effect.widths.slots.count(data)) return;
         // A single argument may feed many slices. Keep its tightest limit.
         auto [it, added] =
             effect.widths.limits.emplace(std::make_pair(name, data), width);
         if (!added) it->second = std::min(it->second, width);
-      } else if (!DataFits(data, width)) {
+      } else if (minimum ? minimum > width : !DataFits(data, width)) {
         Error(at, name == "iScan"
                       ? "iScan data exceeds scan length in iCall"
                       : name + " value exceeds explicit range width in iCall");
       }
     };
     auto check_target = [&](const std::string& name, const std::string& target,
-                            const std::string& data, ByteRange at) {
+                            const std::string& data, ByteRange at,
+                            size_t minimum = 0) {
       auto width = name == "iScan" ? Number(target) : SliceWidth(target);
       if (width) {
-        check_width(name, *width, data, at);
-      } else if (target.find('$') != std::string::npos && IsNumber(data)) {
-        effect.widths.pending.emplace(name, target, data);
+        check_width(name, *width, data, at, minimum);
+      } else if (target.find('$') != std::string::npos) {
+        if (!minimum) {
+          if (!IsNumber(data)) return;
+          if (data.front() == '$') {
+            if (effect.widths.slots.count(data))
+              effect.widths.pending[{name, target, data}] = 0;
+            return;
+          }
+          minimum = SignificantBits(data);
+          if (!minimum) return;
+        }
+        auto& required = effect.widths.pending[{name, target, ""}];
+        required = std::max(required, minimum);
       }
     };
     bool merging = false;
@@ -2096,9 +2136,15 @@ void Document::ValidateLevelZero() {
             check_width(use.first, width,
                         next.widths.Bind(use.second, w, source_), w[1].range);
           }
-          for (const auto& [op, target, data] : next.widths.pending) {
+          for (const auto& [use, minimum] : next.widths.pending) {
+            const auto& [op, target, data] = use;
             check_target(op, next.widths.Target(target, w, source_),
-                         next.widths.Bind(data, w, source_), w[1].range);
+                         next.widths.Bind(data, w, source_), w[1].range,
+                         minimum);
+          }
+          if (last_call.at(callee.second) == at.begin) {
+            next.widths = {};
+            next.checks.clear();
           }
           if (next.needs_applied) require(*next.needs_applied, false);
           if (next.needs_empty) require(*next.needs_empty, true);
