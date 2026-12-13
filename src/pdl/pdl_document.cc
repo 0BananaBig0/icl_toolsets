@@ -378,6 +378,21 @@ bool IsHierSignal(const std::string& text) {
          IsVector(leaf.substr(open + 1, leaf.size() - open - 2));
 }
 
+// Sections 7.5.3 and 7.7 allow both delimiters and multiple radices
+// for the same vector index. Only compare statically known clock paths.
+std::optional<std::string> ClockKey(const std::string& name) {
+  const auto start = name.find_first_of("([");
+  if (start == std::string::npos) return name;
+  const auto indices = name.substr(start + 1, name.size() - start - 2);
+  const auto colon = indices.find(':');
+  auto a = Number(indices.substr(0, colon));
+  auto b = colon == std::string::npos ? a : Number(indices.substr(colon + 1));
+  if (!a || !b) return {};
+  auto key = name.substr(0, start) + "(" + std::to_string(*a);
+  if (a != b) key += ":" + std::to_string(*b);
+  return key + ")";
+}
+
 bool IsInstancePath(const std::string& text) {
   return text.find_first_of("([$)") == std::string::npos && IsHierSignal(text);
 }
@@ -1664,6 +1679,52 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
   if (merging) Error(merge_range, "iMerge -begin has no matching -end");
 }
 
+namespace {
+// Each static clock has two effects: a declaration supplied on return,
+// and a first use that requires a declaration on entry. Store them in a
+// sparse binary tree keyed by interned path. Appending a call reuses its
+// unchanged subtrees instead of copying all transitive clocks. Depth is
+// bounded by the number of bits in a source offset.
+struct ClockEffects {
+  using Tree = std::shared_ptr<const ClockEffects>;
+  Tree left, right;
+  std::optional<ByteRange> need;
+  bool supplied = false;
+
+  static Tree Branch(Tree left, Tree right) {
+    auto need = left ? left->need : std::nullopt;
+    if (right && right->need && (!need || right->need->begin < need->begin)) {
+      need = right->need;
+    }
+    return std::make_shared<ClockEffects>(ClockEffects{left, right, need});
+  }
+
+  static Tree Single(size_t key, size_t limit, std::optional<ByteRange> use) {
+    if (!limit) {
+      return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use});
+    }
+    auto child = Single(key >> 1, limit >> 1, use);
+    return key & 1 ? Branch({}, child) : Branch(child, {});
+  }
+
+  static Tree Append(const Tree& first, const Tree& second) {
+    if (!first) return second;
+    if (!second || first == second || first->supplied) return first;
+    if (!first->left && !first->right) {
+      // A later declaration cannot satisfy an earlier read.
+      if (!second->supplied) return first;
+      return std::make_shared<ClockEffects>(
+          ClockEffects{{}, {}, first->need, true});
+    }
+    auto left = Append(first->left, second->left);
+    auto right = Append(first->right, second->right);
+    if (first->left == left && first->right == right) return first;
+    if (second->left == left && second->right == right) return second;
+    return Branch(left, right);
+  }
+};
+}  // namespace
+
 // A summary describes the queue left by a procedure, which checks depend
 // on the caller's queue, and which clocks must be available on entry.
 // Compose once per static call site, without flattening the call tree.
@@ -1675,10 +1736,10 @@ void Document::ValidateLevelZero() {
          reset = false;
     bool unknown_clocks = false;
     std::optional<ByteRange> needs_applied, needs_empty;
-    std::set<std::string> clocks;
-    std::map<std::string, ByteRange> needed;
+    ClockEffects::Tree clocks;
   };
   std::map<Key, Effects> definitions;
+  std::map<std::string, size_t> clock_ids;
   std::string binding, ns, initial_namespace;
   bool zero = false;
   for (const auto& top : commands_) {
@@ -1723,10 +1784,11 @@ void Document::ValidateLevelZero() {
         if (!need) need = at;
       }
     };
-    auto clock = [&](const std::string& path, ByteRange at) {
-      if (!effect.unknown_clocks && !effect.clocks.count(path)) {
-        effect.needed.emplace(path, at);
-      }
+    auto clock = [&](const std::string& path, std::optional<ByteRange> use) {
+      if (effect.unknown_clocks) return;
+      auto id = clock_ids.emplace(path, clock_ids.size()).first->second;
+      effect.clocks = ClockEffects::Append(
+          effect.clocks, ClockEffects::Single(id, source_.size(), use));
     };
     bool merging = false;
     std::string prefix, call_ns = initial_namespace;
@@ -1751,15 +1813,17 @@ void Document::ValidateLevelZero() {
           clear();
           effect.reset |= name == "iReset";
         } else if (name == "iClock") {
-          if (w[1].literal) {
-            effect.clocks.insert(prefix + w[1].value);
+          if (auto key = ClockKey(w[1].value); w[1].literal && key) {
+            clock(prefix + *key, {});
           } else {
             effect.unknown_clocks = true;
           }
         } else if (name == "iRunLoop") {
           require(at, false);
           if (w.size() == 4 && w[2].value == "-sck" && w[3].literal) {
-            clock(prefix + w[3].value, w[3].range);
+            if (auto key = ClockKey(w[3].value)) {
+              clock(prefix + *key, w[3].range);
+            }
           }
         } else if (name == "iMerge") {
           merging = w[1].value == "-begin";
@@ -1798,8 +1862,9 @@ void Document::ValidateLevelZero() {
           if (merging && (next.data || next.scan)) {
             Error(at, "iMerge call returns with unapplied operations");
           }
-          for (auto& [path, range] : next.needed) clock(path, range);
-          effect.clocks.insert(next.clocks.begin(), next.clocks.end());
+          if (!effect.unknown_clocks) {
+            effect.clocks = ClockEffects::Append(effect.clocks, next.clocks);
+          }
           effect.unknown_clocks |= next.unknown_clocks;
           effect.reset |= next.reset;
           if (next.clears) clear();
@@ -1812,10 +1877,9 @@ void Document::ValidateLevelZero() {
   }
   std::optional<ByteRange> earliest;
   for (auto& [key, effect] : definitions) {
-    if (!effect.called) {
-      for (const auto& [name, at] : effect.needed) {
-        if (!earliest || at.begin < earliest->begin) earliest = at;
-      }
+    if (!effect.called && effect.clocks && effect.clocks->need) {
+      auto at = *effect.clocks->need;
+      if (!earliest || at.begin < earliest->begin) earliest = at;
     }
   }
   if (earliest) Error(*earliest, "iRunLoop -sck requires a prior iClock");

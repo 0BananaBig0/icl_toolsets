@@ -74,13 +74,13 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.4(e),UseNameSpace statement,74,Rule,Supported,Empty use directive selects root,Existing parser check,
 6.4.4(f),UseNameSpace statement,74,Recommendation,Advisory,Namespace guidance for IP providers,Recommendation,
 6.4.5(a),Module statement,78,Rule,Partial,"Last local module wins, cross-file ambiguity deferred",Last definition per effective namespace in this file,I-replace
-6.4.5(b),Module statement,78,Rule,Gap,Portless module without AccessLink I03,Strict document check,I03 I-generic
+6.4.5(b),Module statement,78,Rule,Gap,Portless module without AccessLink I03,Strict document check,I03 I-generic I-portless-child I-link-child
 6.4.5(c),Module statement,79,Rule,Gap,Duplicate port within signal namespace I04,Strict document check,I04 I-split
 6.4.5(d),Module statement,79,Rule,Gap,Duplicate instance in instance/interface namespace I141,Strict document check,I141 I-parent
 6.4.5(e),Module statement,79,Rule,Partial,"Input keyword set recognized, roles need binding",Limited static check,
 6.4.5(f),Module statement,79,Rule,Partial,"Output keyword set recognized, roles need binding",Limited static check,
-6.4.5(g),Module statement,80,Rule,Gap,Noncontiguous split input indices I06,Strict document check,I06 I-split I-dir
-6.4.5(h),Module statement,80,Rule,Gap,Noncontiguous split output indices I121,Strict document check,I121 I-split
+6.4.5(g),Module statement,80,Rule,Gap,Noncontiguous split input indices I06,Strict document check,I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed
+6.4.5(h),Module statement,80,Rule,Gap,Noncontiguous split output indices I121,Strict document check,I121 I-split I-split-gap
 6.4.5(i),Module statement,80,Rule,Binding,Readable or writable scan path reachability,Scan path reachability deferred,
 6.4.5(j),Module statement,80,Rule,Binding,Handoff scan input requires shift enable,Requires binding or elaboration,
 6.4.5(k),Module statement,80,Rule,Hardware,Handoff port inventory and simulation correspondence,Requires hardware verification,
@@ -104,15 +104,15 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.6(c),DataInPort statement,87,Rule,Model,Build logical input bus in declaration order,Requires value or network model,
 6.4.6.6(d),DataInPort statement,87,Rule,Runtime,Fill unspecified bits using history and defaults,Requires execution,
 6.4.6.7(a),DataOutPort statement,88,Rule,Supported,"Source, enable and enum singletons I33 I56",Existing parser check,I33 I56
-6.4.6.7(b),DataOutPort statement,88,Rule,Gap,Output source width I10 I107,Strict document check,I10 I107 I137
+6.4.6.7(b),DataOutPort statement,88,Rule,Gap,Output source width I10 I107,Strict document check,I10 I107 I137 I-bound-source
 6.4.6.7(c),DataOutPort statement,88,Rule,Gap,Enable exceeds one bit I11,Strict document check,I11 I-enums
 6.4.6.7(d),DataOutPort statement,88,Rule,Gap,Output enum width mismatch I71,Strict document check,I71 I-enums
 6.4.6.7(e),DataOutPort statement,89,Rule,Runtime,Enable output when read,Requires execution,
 6.4.6.7(f),DataOutPort statement,89,Rule,Model,Assemble addressed output bus in declaration order,Requires value or network model,
 6.4.6.8(a),ToShiftEnPort statement,90,Rule,Supported,One source,Existing parser check,
-6.4.6.8(b),ToShiftEnPort statement,90,Rule,Gap,Shift output source width I62,Strict document check,I62 I-controls
+6.4.6.8(b),ToShiftEnPort statement,90,Rule,Gap,Shift output source width I62,Strict document check,I62 I-controls I-inverted-control
 6.4.6.8(c),ToShiftEnPort statement,90,Rule,Model,Tied low excludes interface,Requires value or network model,
-6.4.6.8(d),ToShiftEnPort statement,90,Rule,Gap,Constant high requires error I61,Strict document check,I61 I-controls
+6.4.6.8(d),ToShiftEnPort statement,90,Rule,Gap,Constant high requires error I61,Strict document check,I61 I-controls I-inverted-high
 6.4.6.9(a),ToCaptureEnPort statement,91,Rule,Supported,One source,Existing parser check,
 6.4.6.9(b),ToCaptureEnPort statement,91,Rule,Gap,Capture output source width I63,Strict document check,I63 I-controls
 6.4.6.9(c),ToCaptureEnPort statement,91,Rule,Binding,Capture suppression mux topology,Requires binding or elaboration,
@@ -198,7 +198,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(a),Instance statement,111,Rule,Binding,Resolve instantiated module across files and namespaces,Requires binding or elaboration,
 6.4.7(b),Instance statement,111,Rule,Gap,Missing address on nested instance I144,Strict document check,I144 I-address
 6.4.7(c),Instance statement,111,Rule,Supported,Address forbidden outside group I22,Existing parser check,I22
-6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Strict document check,I111 I-slices
+6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Strict document check,I111 I-slices I-split-required I-split-required-gap
 6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Requires binding or elaboration,
 6.4.7(f),Instance statement,111,Rule,Binding,Scan input source type and width,Requires binding or elaboration,
 6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width",Requires binding or elaboration,I-child
@@ -211,7 +211,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(n),Instance statement,112,Rule,Binding,TMS source type and width,Requires binding or elaboration,
 6.4.7(o),Instance statement,112,Rule,Binding,TRST source type and width,Requires binding or elaboration,
 6.4.7(p),Instance statement,112,Rule,Gap,Duplicate connection to same bit I23,Strict document check,I23 I-slices
-6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Strict document check,I112 I-parent
+6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Strict document check,I112 I-parent I-nested-env I-nested-width
 6.4.7(r),Instance statement,112,Rule,Runtime,Controls follow active and broadcast chains,Requires execution,
 6.4.7(s),Instance statement,112,Rule,Model,Implicit parent address bus,Requires value or network model,
 6.4.7(t),Instance statement,112,Rule,Model,Implicit parent write enable,Requires value or network model,
@@ -266,14 +266,14 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(x),DataRegister statement,121,Rule,Runtime,Read callback data substitution,Requires execution,
 6.4.9(y),DataRegister statement,121,Rule,Runtime,Write callback data substitution,Requires execution,
 6.4.9(z),DataRegister statement,121,Rule,Runtime,Callback register substitution,Requires execution,
-6.4.10(a),LogicSignal statement,123,Rule,Gap,Multibit LogicSignal name I19,Strict document check,I19 I-reduce
+6.4.10(a),LogicSignal statement,123,Rule,Gap,Multibit LogicSignal name I19,Strict document check,I19 I-reduce I-logic-result
 6.4.10(b),LogicSignal statement,123,Rule,Gap,Comparison operands of different widths I39,Strict document check,I39 I-logic
 6.4.10(c),LogicSignal statement,123,Rule,Gap,Missing RefEnum for comparison I108,Strict document check,I108 I-eq
 6.4.10(d),LogicSignal statement,123,Rule,Model,Substitute parameters before evaluation,Requires value or network model,
 6.4.10(e),LogicSignal statement,123,Rule,Model,Boolean and comparison result size,Requires value or network model,
 6.4.10(f),LogicSignal statement,123,Rule,Binding,"Boolean operand widths, see ternary caveat",Requires binding or elaboration,I-bit I-reduce
 6.4.10(g),LogicSignal statement,123,Rule,Partial,"Direct unknown restricted I59 I60, indirect values deferred",Limited static check,I59 I60
-6.4.10(h),LogicSignal statement,123,Rule,Gap,Multiple unsized expression elements I92,Intrinsic check in both modes,I92 I-logic
+6.4.10(h),LogicSignal statement,123,Rule,Gap,Multiple unsized expression elements I92,Intrinsic check in both modes,I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit
 6.4.10(i),LogicSignal statement,123,Rule,Model,Zero or X extension,Requires value or network model,
 6.4.10(j),LogicSignal statement,124,Rule,Open,Ternary arms mentioned but no operator production on p. 123,No ternary production in Clause 6 grammar,
 6.4.10(k),LogicSignal statement,124,Rule,Gap,Unique unranged enum owner missing I108,Strict document check,I108 I-eq I-badlogic
@@ -307,7 +307,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.16(i),ScanInterface statement,133,Rule,Model,Implicit client controls,Requires value or network model,I-implicit
 6.4.16(j),ScanInterface statement,133,Rule,Model,Implicit host controls,Requires value or network model,
 6.4.16(k),ScanInterface statement,133,Rule,Binding,Separate chains for multiple client pairs,Requires binding or elaboration,
-6.4.16(l),ScanInterface statement,133,Rule,Partial,"Outer default checked, outer scan pins accepted I82",Limited static check,I82
+6.4.16(l),ScanInterface statement,133,Rule,Partial,"Outer default checked, outer scan pins accepted I82",Limited static check,I82 I-default-chain
 6.4.16(m),ScanInterface statement,133,Rule,Binding,Unique selectability,Requires binding or elaboration,
 6.4.16(n),ScanInterface statement,133,Rule,Supported,Chain name uniqueness I83,Existing parser check,I83
 6.4.16(o),ScanInterface statement,133,Rule,Gap,Non-scan chain member I84,Strict document check,I84 I-chain
@@ -445,7 +445,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.17(d),iRunLoop command,176,Rule,Runtime,Minimum elapsed time,Requires execution,
 7.9.17(e),iRunLoop command,176,Rule,Gap,"Pending requests P97 P100, compare P65",Static level-0 check in strict,P97 P100 P65 P08 P64
 7.9.17(f),iRunLoop command,176,Rule,Runtime,Wait before continuing,Requires execution,
-7.9.17(g),iRunLoop command,176,Rule,Gap,No prior clock declaration P09,Static level-0 check in strict,P09 P45
+7.9.17(g),iRunLoop command,176,Rule,Gap,No prior clock declaration P09,Static level-0 check in strict,P09 P45 P-clock-index P-clock-call P-clock-other P-clock-late P-clock-both P-clock-order P-clock-join
 7.9.18(a),iMerge command,177,Rule,Partial,"Direct level 0 enforced P32, level 1 deferred P54",Literal merge blocks only,P32 P54
 7.9.18(b),iMerge command,177,Rule,Runtime,Notes before calls,Requires execution,
 7.9.18(c),iMerge command,177,Rule,Runtime,Independent call expansion,Requires execution,
