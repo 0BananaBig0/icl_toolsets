@@ -325,9 +325,31 @@ class Validator {
   struct AliasData {
     std::map<Id, std::map<size_t, AliasPart>> parts;
     std::map<Id, Value> states;
+    template <typename Visit>
+    void EachPart(Id alias, size_t pos, size_t width, Visit visit) const {
+      auto found = this->parts.find(alias);
+      if (found == this->parts.end()) return;
+      const auto& parts = found->second;
+      auto it = parts.upper_bound(pos);
+      if (it != parts.begin()) --it;
+      for (; it != parts.end() && it->first < pos + width; ++it) {
+        const auto& part = it->second;
+        const size_t begin = std::max(pos, it->first);
+        const size_t end =
+            std::min(pos + width, it->first + part.range.Width());
+        if (begin >= end) continue;
+        visit(part, begin - it->first, end - begin, begin - pos);
+      }
+    }
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
+  struct AliasUse {
+    Id id;
+    Range bits;
+    size_t at;
+  };
+  std::map<AliasScope, std::vector<AliasUse>> address_aliases_;
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
@@ -367,9 +389,9 @@ class Validator {
   };
   std::map<Id, MuxUse> mux_uses_;
   void Source(const Reference& ref, size_t at, const std::string& role,
-              Id receiver = SIZE_MAX);
+              const Binding* local, Id receiver = SIZE_MAX);
   void SourcePart(Id id, bool child, size_t at, const std::string& role,
-                  Id receiver);
+                  const Binding* local, Range bits, Id receiver);
   void Ports(Id m, const Binding* local = nullptr);
   void CheckEnums(Id m, const Binding* local);
   Id Enum(Id id, size_t at);
@@ -951,7 +973,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         if (split || broadcast) {
           connections.push_back({std::move(*ref), start, total});
         } else {
-          Source(*ref, start, role, receiver);
+          Source(*ref, start, role, local, receiver);
         }
       }
     } else {
@@ -1043,17 +1065,29 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         }
       }
       if (!split) {
-        SourcePart(part, ref.hierarchical, at, role, receiver);
+        SourcePart(part, ref.hierarchical, at, role, local, bits, receiver);
         return;
       }
       if (!exact) {
-        SourcePart(part, ref.hierarchical, at, "InputPort", receiver);
+        SourcePart(part, ref.hierarchical, at, "InputPort", local, bits,
+                   receiver);
         return;
       }
       for (auto it = split->by_high.lower_bound(driven.Low());
            it != split->by_high.end(); ++it) {
         std::string input = "InputPort " + decl_[it->second].kind;
-        SourcePart(part, ref.hierarchical, at, input, it->second);
+        // Translate only the overlap back to the selected source bits.
+        const auto port = BoundRange(it->second, destination_binding);
+        auto source_bit = [&](size_t index) {
+          const size_t pos = destination.left < destination.right
+                                 ? index - destination.left
+                                 : destination.left - index;
+          return ref.range.At(pos - offset);
+        };
+        SourcePart(part, ref.hierarchical, at, input, local,
+                   {source_bit(std::max(port.Low(), driven.Low())),
+                    source_bit(std::min(port.High(), driven.High())), true},
+                   it->second);
         if (it->first >= driven.High()) break;
       }
     });
@@ -1310,9 +1344,9 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
 // Clause 6.3.12 permits the data alternative for concatenated sources,
 // whereas ScanInSource uses the narrower scan_signal production.
 void Validator::Source(const Reference& ref, size_t at, const std::string& role,
-                       Id receiver) {
-  ref.Parts([&](Id part, Range) {
-    SourcePart(part, ref.hierarchical, at, role, receiver);
+                       const Binding* local, Id receiver) {
+  ref.Parts([&](Id part, Range bits) {
+    SourcePart(part, ref.hierarchical, at, role, local, bits, receiver);
   });
 }
 
@@ -1323,8 +1357,16 @@ bool RequiresControlMux(const std::string& role) {
 }
 
 void Validator::SourcePart(Id id, bool child, size_t at,
-                           const std::string& role, Id receiver) {
+                           const std::string& role, const Binding* local,
+                           Range bits, Id receiver) {
   if (AddressInput(role)) {
+    if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
+        decl_[id].kind == "Alias") {
+      const Id m = decl_[id].module;
+      alias_uses_[m].emplace_back(id, at);
+      address_aliases_[{m, local}].push_back({id, bits, at});
+      return;
+    }
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
         (decl_[id].kind == role.substr(10) ||
          decl_[id].kind == "ScanRegister")) {
@@ -1482,7 +1524,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         auto ref = ResolveSignal(m, s, false, local);
         if (ref) {
           CheckDataBus(m, *ref, s.begin);
-          Source(*ref, s.begin, "LogicSignal");
+          Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
         }
       } else {
@@ -2051,6 +2093,34 @@ void Validator::Aliases(Id m, const Binding* local) {
       if (restricted_.count(parent)) restricted_.insert(id);
     }
   }
+  // Address and enable aliases must preserve the selected register bits.
+  // Visit each distinct slice once for shared or deeply nested aliases.
+  auto& pending = address_aliases_[{m, local}];
+  std::set<std::tuple<Id, size_t, size_t>> seen;
+  while (!pending.empty()) {
+    const auto use = pending.back();
+    pending.pop_back();
+    const auto full = BoundRange(use.id, local);
+    const auto pos = full.left < full.right ? full.right - use.bits.High()
+                                            : use.bits.Low() - full.right;
+    if (!seen.emplace(use.id, pos, use.bits.Width()).second) continue;
+    data.EachPart(
+        use.id, pos, use.bits.Width(),
+        [&](const AliasPart& part, size_t offset, size_t width, size_t) {
+          const auto& kind = decl_[part.target].kind;
+          if (part.invert || (kind != "Alias" && kind != "ScanRegister")) {
+            Fail(use.at,
+                 "address or enable alias requires direct ScanRegister bits");
+          }
+          if (kind == "Alias" && part.instances.empty()) {
+            const auto r = part.range;
+            pending.push_back({part.target,
+                               {r.At(r.Width() - offset - 1),
+                                r.At(r.Width() - offset - width), true},
+                               use.at});
+          }
+        });
+  }
   for (auto [id, at] : alias_uses_[m]) {
     if (restricted_.count(id)) {
       Fail(at, "hierarchical alias may only be referenced by another alias");
@@ -2122,21 +2192,13 @@ void Validator::EndStates() {
     std::map<Id, Group> children;
     std::map<Id, std::map<size_t, Assignment>> assigned;
     auto expand = [&](Id alias, size_t pos, size_t width, BitView bits) {
-      auto found = data.parts.find(alias);
-      if (found == data.parts.end()) return;
-      const auto& parts = found->second;
-      auto it = parts.upper_bound(pos);
-      if (it != parts.begin()) --it;
-      for (; it != parts.end() && it->first < pos + width; ++it) {
-        const auto& part = it->second;
-        const size_t begin = std::max(pos, it->first);
-        const size_t end =
-            std::min(pos + width, it->first + part.range.Width());
-        if (begin >= end) continue;
-        auto expected = bits.Skip(begin - pos);
-        expected.invert ^= part.invert;
-        pending.push_back({&part, 0, begin - it->first, end - begin, expected});
-      }
+      data.EachPart(
+          alias, pos, width,
+          [&](const AliasPart& part, size_t offset, size_t count, size_t skip) {
+            auto expected = bits.Skip(skip);
+            expected.invert ^= part.invert;
+            pending.push_back({&part, 0, offset, count, expected});
+          });
     };
     for (const auto& [id, state] : data.states) {
       expand(id, 0, state.width, state.pattern);
