@@ -24,7 +24,38 @@ between its literal endpoints. Decimal, binary and hexadecimal endpoints can
 exceed 64 bits. Significant overflow in `iRead`, `iWrite` or `iState` is an
 error. Strict level 0 also compares static clock indices by value across
 radices and delimiter styles. See [W04 and W05](../ieee1687-review.md#wide-values-and-indices).
-Dynamic endpoints and object widths requiring ICL binding remain unresolved.
+The [B04, B05, B07 and B08 cases](../ieee1687-review.md#parameter-overrides-and-procedure-arguments)
+extend these checks across local level-0 calls. The parser checks known
+operand types, resolves literal defaults and forwards positional arguments.
+It rejects a value that drops a set bit after substitution. One index always
+selects one bit. Dynamic range widths and object widths requiring ICL binding
+remain unresolved.
+
+### Branching call benchmark
+
+Run `python3 tests/src/pdl/benchmark_pdl.py --argument-chain --sizes 24 48 72 144 288 576 --repeat 3`
+after building `build/pdl-format`. Each additional procedure calls its
+predecessor three times with overlapping arguments. The parser keeps the
+tightest width for a data argument, combines literal width requirements
+for each target and releases argument summaries after their last use.
+
+The following runs used the strict dynamic CLI on x86-64 Linux under WSL2
+with GCC 16.2.1. Times are medians of three runs. Memory is the largest
+peak RSS reported by GNU time. The baseline is `4caf136`, before B08.
+
+| Levels | Bytes | Before ms / KiB | After ms / KiB |
+|---:|---:|---:|---:|
+| 24 | 2,048 | 11.6 / 9,296 | 6.3 / 8,700 |
+| 48 | 4,016 | 55.9 / 14,488 | 8.7 / 9,048 |
+| 72 | 5,984 | 176.9 / 27,436 | 11.6 / 9,360 |
+| 144 | 12,156 | — | 30.1 / 10,056 |
+| 288 | 24,828 | — | 106.2 / 11,816 |
+| 576 | 50,172 | — | 397.1 / 15,276 |
+
+Distinct unresolved ranges still require separate checks. In this example
+the number of such ranges grows with depth, so total work can grow
+quadratically. The largest measured depth was 576. Revisit range sharing
+if deeper branching inputs make validation a bottleneck.
 
 ## Sources and reproducibility
 
