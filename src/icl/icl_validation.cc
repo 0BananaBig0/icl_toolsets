@@ -331,7 +331,9 @@ class Validator {
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
-  void Interface(Id m, Id id, const Binding* local = nullptr);
+  using SelectInputs = std::vector<std::pair<Id, Range>>;
+  std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
+  const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
   void Groups(Id m);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
@@ -944,7 +946,22 @@ const Validator::Binding* Validator::ChildBinding(Id id,
 
 void Validator::Connect(Id m, Id id, const Binding* local) {
   const auto* binding = ChildBinding(id, local);
-  std::map<std::string, std::vector<Range>> connected;
+  const auto* bound = binding && !binding->env.empty() ? binding : nullptr;
+  std::map<std::string, std::vector<Range>> connected, broadcast;
+  if (binding) {
+    const auto& table = scopes_.at(binding->module).interfaces;
+    std::set<Id> seen;
+    for (auto s : items_[id].properties) {
+      if (T(s.begin) != "AllowBroadcastOnScanInterface") continue;
+      auto it = table.find(T(s.begin + 1));
+      if (it == table.end()) Fail(s.begin + 1, "unknown broadcast interface");
+      if (!seen.insert(it->second).second) continue;
+      for (const auto& [port, bits] :
+           Interface(binding->module, it->second, bound)) {
+        broadcast[decl_[port].name].push_back(bits);
+      }
+    }
+  }
   for (auto s : items_[id].properties) {
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
@@ -961,7 +978,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       if (it == child.signals.end() || !Input(decl_[it->second.front()].kind)) {
         Fail(s.begin + 1, "unknown InputPort " + name);
       }
-      auto whole = Extent(b.module, name, b.env.empty() ? nullptr : &b);
+      auto whole = Extent(b.module, name, bound);
       if (!r.indexed) {
         r = whole;
       } else if (!whole.indexed || r.Low() < whole.Low() ||
@@ -981,7 +998,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     }
     connected[name].push_back(r);
     Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            binding && !binding->env.empty() ? binding : nullptr);
+            bound);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -1003,22 +1020,25 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     list.resize(count);
   }
   if (!binding) return;
-  const auto& b = *binding;
-  auto& child = scopes_[b.module];
+  auto require = [&](const std::string& name, Range required) {
+    const auto& intervals = connected[name];
+    auto hit =
+        std::lower_bound(intervals.begin(), intervals.end(), required.Low(),
+                         [](Range r, size_t low) { return r.High() < low; });
+    if (hit == intervals.end() || hit->Low() > required.Low() ||
+        hit->High() < required.High()) {
+      Fail(items_[id].head.begin, "missing InputPort connection for " + name);
+    }
+  };
+  auto& child = scopes_[binding->module];
   for (std::string kind : {"DataInPort", "ScanInPort"}) {
     if (kind == "DataInPort" && Property(id, "AddressValue").Size()) continue;
     for (Id port : child.ports[kind]) {
-      const auto& name = decl_[port].name;
-      const auto& intervals = connected[name];
-      auto required = BoundRange(port, b.env.empty() ? nullptr : &b);
-      auto hit =
-          std::lower_bound(intervals.begin(), intervals.end(), required.Low(),
-                           [](Range r, size_t low) { return r.High() < low; });
-      if (hit == intervals.end() || hit->Low() > required.Low() ||
-          hit->High() < required.High()) {
-        Fail(items_[id].head.begin, "missing InputPort connection for " + name);
-      }
+      require(decl_[port].name, BoundRange(port, bound));
     }
+  }
+  for (const auto& [name, selects] : broadcast) {
+    for (auto bits : selects) require(name, bits);
   }
 }
 
@@ -1492,7 +1512,11 @@ void Validator::CheckSelections() {
   }
 }
 
-void Validator::Interface(Id m, Id id, const Binding* local) {
+const Validator::SelectInputs& Validator::Interface(Id m, Id id,
+                                                    const Binding* local) {
+  auto [entry, fresh] = interface_inputs_.try_emplace({local, id});
+  auto& inputs = entry->second;
+  if (!fresh) return inputs;
   auto& scope = scopes_[m];
   std::map<std::string, size_t> count;
   std::map<std::string, std::map<size_t, size_t>> used;
@@ -1519,6 +1543,9 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
           auto range = BoundRange(part, local);
           auto low = std::max(range.Low(), ref->range.Low());
           auto high = std::min(range.High(), ref->range.High());
+          if (k == "SelectPort") {
+            inputs.emplace_back(part, Range{low, high, true});
+          }
           auto& intervals = interface_selects_[{local, SignalGroup(part)}];
           auto [it, added] = intervals.emplace(high, low);
           if (!added) it->second = std::min(it->second, low);
@@ -1575,6 +1602,7 @@ void Validator::Interface(Id m, Id id, const Binding* local) {
     }
     Fail(at, "invalid ScanInterface control " + k);
   }
+  return inputs;
 }
 
 void Validator::Link(Id m, Id id) {
