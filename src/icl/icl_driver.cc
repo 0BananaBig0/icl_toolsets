@@ -106,8 +106,12 @@ ParsedValue IclDriver::NumberLiteral(const std::string& source, int line) {
       text.substr(0, quote).find_first_not_of("0_") == std::string::npos) {
     SetParseDiagnostic(line, "number width must be nonzero");
   }
-  value.has_unknown =
-      text.find_first_of("xX", text.find('\'') + 2) != std::string::npos;
+  if (quote && text[0] != '$') {
+    value.width = LiteralInteger(text.substr(0, quote), 'd').value_or(0);
+  }
+  value.has_unknown = HasUnknown(digits, base, value.width);
+  value.has_definite_unknown =
+      value.has_unknown && (value.width || HasUnknown(digits, base, 1));
   value.unsized = text[0] == '\'';
   if (text[0] == '$') {
     value.dependencies.push_back(text.substr(1, quote - 1));
@@ -115,7 +119,6 @@ ParsedValue IclDriver::NumberLiteral(const std::string& source, int line) {
   }
   // Parameter defaults are checked at module close, after forward references.
   if (text[0] == '$' || text[0] == '\'') return value;
-  value.width = LiteralInteger(text.substr(0, quote), 'd').value_or(0);
   if (value.width && !FitsWidth(digits, base, value.width)) {
     SetParseDiagnostic(line, "sized number truncates significant bits");
   }

@@ -163,7 +163,6 @@ struct Value {
   Width integer;
   bool string = false;
   bool unknown = false;
-  uint64_t bits = 0, mask = 0;
   // Keep a token index for literals that cannot fit in integer,
   // including X digits. A parameter can acquire its target width later.
   size_t literal = SIZE_MAX;
@@ -460,24 +459,10 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   }
   result.integer = LiteralInteger(digits, base);
   if (!result.integer) result.literal = s.begin;
-  result.unknown = digits.find_first_of("xX") != std::string::npos;
+  result.unknown = HasUnknown(digits, base, result.width);
   if (result.width) {
     result.pattern =
         patterns_.Literal(result.width, result.integer, digits, base);
-  }
-  if (result.unknown) {
-    size_t step = base == 'b' ? 1 : 4;
-    result.mask = digits[0] == 'x' || digits[0] == 'X' ? 0 : UINT64_MAX;
-    for (char digit : digits) {
-      if (digit == '_') continue;
-      result.bits <<= step;
-      result.mask <<= step;
-      if (digit != 'x' && digit != 'X') {
-        result.mask |= Mask(step);
-        result.bits |= *LiteralInteger(std::string(1, digit), base);
-      }
-    }
-    result.mask &= Mask(result.width);
   }
   return result;
 }
@@ -495,7 +480,6 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     if (invert) {
       if (!part.width) Fail(i, "cannot invert unsized value");
       part.literal = SIZE_MAX;
-      part.bits ^= part.mask;
       part.pattern.invert = !part.pattern.invert;
       if (part.integer && part.width <= 64) {
         *part.integer = ~*part.integer & Mask(part.width);
@@ -531,6 +515,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
         if (!FitsWidth(digits, base, part.width)) {
           Fail(s.begin, "number truncates significant bits");
         }
+        part.unknown = HasUnknown(digits, base, part.width);
         part.pattern = patterns_.Literal(part.width, {}, digits, base);
       } else {
         if (part.integer && (*part.integer & ~Mask(part.width))) {
@@ -557,18 +542,11 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
   for (size_t i = 1; i < parts.size(); ++i) {
     const auto& part = parts[i];
     if (part.string) continue;
-    auto append = [&](uint64_t a, uint64_t b) {
-      return (part.width >= 64 ? 0 : a << part.width) | (b & Mask(part.width));
-    };
-    result.mask = append(result.integer ? Mask(result.width) : result.mask,
-                         part.integer ? Mask(part.width) : part.mask);
-    result.bits = append(result.integer.value_or(result.bits),
-                         part.integer.value_or(part.bits));
     result.literal = SIZE_MAX;
     result.unknown |= part.unknown;
     result.width += part.width;
     if (result.width <= 64 && result.integer && part.integer) {
-      result.integer = result.bits;
+      result.integer = (*result.integer << part.width) | *part.integer;
     } else {
       result.integer.reset();
     }
@@ -1710,38 +1688,29 @@ void Validator::Aliases(Id m, const Binding* local) {
   }
 }
 
-// Resolve constraints iteratively. Known bits carry an expected value. For
-// wider values, check structural requirements by interval without expanding
-// the declared width. Paths share prefixes instead of copying dotted names.
+// Track disjoint assignments in each instance path. Compare overlaps and
+// propagate only the previously unconstrained intervals through an alias.
 void Validator::EndStates() {
   struct Constraint {
     Id alias, path;
     const Binding* binding;
     size_t pos, width;
-    std::optional<bool> expected;
+    BitView expected;
+  };
+  struct Assignment {
+    size_t begin;
+    BitView bits;
   };
   std::map<std::pair<Id, Id>, Id> paths;
   std::vector<Constraint> pending;
   for (const auto& [root, data] : aliases_) {
-    std::map<std::tuple<Id, Id, size_t>, bool> assigned;
-    std::set<std::tuple<const Binding*, Id, size_t, size_t>> checked;
+    std::map<std::pair<Id, Id>, std::map<size_t, Assignment>> assigned;
     for (const auto& [id, value] : data.states) {
-      size_t known = value.integer ? std::min<size_t>(64, value.width) : 0;
-      for (size_t bit = 0; bit < known; ++bit) {
-        pending.push_back({id, 0, root, bit, 1,
-                           static_cast<bool>((*value.integer >> bit) & 1)});
-      }
-      if (known < value.width) {
-        pending.push_back({id, 0, root, known, value.width - known, {}});
-      }
+      pending.push_back({id, 0, root, 0, value.width, value.pattern});
     }
     while (!pending.empty()) {
       auto c = pending.back();
       pending.pop_back();
-      if (!c.expected &&
-          !checked.emplace(c.binding, c.alias, c.pos, c.width).second) {
-        continue;
-      }
       const auto& parts = aliases_.at(c.binding).parts;
       auto found = parts.find(c.alias);
       if (found == parts.end()) continue;
@@ -1762,40 +1731,58 @@ void Validator::EndStates() {
         }
         size_t pos = full.left < full.right ? full.right - std::max(a, b)
                                             : std::min(a, b) - full.right;
+        const size_t width = end - begin;
+        auto expected = c.expected.Skip(begin - c.pos);
+        expected.invert ^= invert;
+        if (a != b && (a > b) != (full.left < full.right)) {
+          expected = expected.Skip(width - 1);
+          expected.reverse = !expected.reverse;
+        }
         Id path = c.path;
-        auto expected = c.expected;
-        if (expected) {
-          *expected ^= invert;
-          for (Id instance : instances) {
-            path =
-                paths.emplace(std::make_pair(path, instance), paths.size() + 1)
-                    .first->second;
-          }
-          auto [prior, added] =
-              assigned.emplace(std::make_tuple(path, target, pos), *expected);
-          if (!added) {
-            if (prior->second != *expected) {
+        for (Id instance : instances) {
+          path = paths.emplace(std::make_pair(path, instance), paths.size() + 1)
+                     .first->second;
+        }
+        const auto& kind = decl_[target].kind;
+        if (kind == "Alias") {
+          // Its own binding independently checks the remaining path.
+          const auto& states = aliases_.at(binding).states;
+          auto state = states.find(target);
+          if (state != states.end()) {
+            if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
+                                  width) == Comparison::kConflict) {
               Fail(at, "conflicting alias end states");
             }
             continue;
           }
         }
-        const auto& kind = decl_[target].kind;
-        if (kind == "Alias") {
-          // A constrained intermediate alias is independently checked in
-          // its binding. Compare here and avoid rewalking the same suffix.
-          const auto& states = aliases_.at(binding).states;
-          auto state = states.find(target);
-          if (state != states.end()) {
-            if (expected && pos < 64 && state->second.integer &&
-                ((*state->second.integer >> pos) & 1) != *expected) {
+        auto& intervals = assigned[{path, target}];
+        auto prior = intervals.upper_bound(pos);
+        for (size_t bit = pos; bit < pos + width;) {
+          auto bits = expected.Skip(bit - pos);
+          if (prior == intervals.end() || bit < prior->second.begin) {
+            auto limit = pos + width;
+            if (prior != intervals.end()) {
+              limit = std::min(limit, prior->second.begin);
+            }
+            intervals.emplace_hint(prior, limit, Assignment{bit, bits});
+            if (kind == "Alias") {
+              pending.push_back(
+                  {target, path, binding, bit, limit - bit, bits});
+            }
+            bit = limit;
+          } else {
+            const auto limit = std::min(pos + width, prior->first);
+            auto previous = prior->second.bits.Skip(bit - prior->second.begin);
+            if (patterns_.Compare(bits, previous, limit - bit) ==
+                Comparison::kConflict) {
               Fail(at, "conflicting alias end states");
             }
-            continue;
+            bit = limit;
+            ++prior;
           }
-          pending.push_back(
-              {target, path, binding, pos, end - begin, expected});
-        } else if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
+        }
+        if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
           Fail(at, "enabled DataOutPort cannot have an alias end state");
         } else if (kind == "ScanRegister" || kind == "DataRegister") {
           const auto& resets = resets_[binding];
@@ -1803,13 +1790,12 @@ void Validator::EndStates() {
           if (reset == resets.end()) {
             Fail(at, "alias end state requires register reset");
           }
-          if (pos >= 64) continue;
-          const auto& v = reset->second;
-          if (v.unknown && ((Mask(end - begin) << pos) & ~v.mask)) {
+          const auto comparison = patterns_.Compare(
+              expected, reset->second.pattern.Skip(pos), width);
+          if (comparison == Comparison::kUnknown) {
             Fail(at, "alias end state requires a known register reset");
           }
-          if (expected && (v.integer || v.unknown) &&
-              ((v.integer.value_or(v.bits) >> pos) & 1) != *expected) {
+          if (comparison == Comparison::kConflict) {
             Fail(at, "alias end state conflicts with register reset");
           }
         }
