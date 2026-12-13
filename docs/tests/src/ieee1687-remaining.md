@@ -69,7 +69,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.8(j) | 64 | ICL numbers | Partial | A deeper override can change the number of significant bits that survive. Check each elaborated consumer, including enum users. |
 | 6.3.8(l) | 64 | ICL numbers | Partial | Resolve the final target or enum peer width for each unsized value. A missing consumer leaves the width undetermined. |
 
-### 6.3.10 ICL single-indexed vector identifier
+### 6.3.10 ICL identifiers
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
@@ -260,19 +260,19 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(h) | 120 | DataRegister | Runtime | Retain the prior register value to validate fill choices on subsequent selections. |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Compare the register’s implemented reset response with the ICL description. |
 | 6.4.9(j) | 120 | DataRegister | Partial | Compare register defaults and resets in each final parameter environment, including unresolved bits. |
-| 6.4.9(k) | 120 | DataRegister | Partial | Expand write-source aliases and external paths to determine whether every bit comes from the permitted input group or one register. |
-| 6.4.9(l) | 120 | DataRegister | Binding | Trace the address and enable drivers together. Group membership depends on the originating registers across hierarchy. |
+| 6.4.9(k) | 120 | DataRegister | Partial | Follow aliases and forwarded ports to verify the final sources are top-level data inputs, one data register or one scan register. |
+| 6.4.9(l) | 120 | DataRegister | Binding | Trace address and enable drivers together to verify they all originate at top-level data inputs or at one scan register. |
 | 6.4.9(m) | 120 | DataRegister | Partial | Expand implicit parent address buses and resolve external instances. Verify the final address drivers and absence of intervening logic. |
-| 6.4.9(n) | 120 | DataRegister | Binding | Follow write data through nested ports to check that the actual driver is direct and has the required source type. |
+| 6.4.9(n) | 120 | DataRegister | Binding | Trace write data to the parent’s logical data inputs or scan register bits and exclude intervening logic over the full route. |
 | 6.4.9(o) | 120 | DataRegister | Binding | Determine whether each register can be selected independently under the actual address decoding and enable constraints. |
 | 6.4.9(p) | 121 | DataRegister | Partial | Resolve named reset and default values in the final specialized enum before comparing their bit patterns. |
 | 6.4.9(q) | 121 | DataRegister | Partial | Identify the reset controlling each register, including implicit ports and parent wiring. |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Decode a matching write and check the value loaded from the low-order data bits. |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Decode a matching read and verify which output group member actually contributes. |
 | 6.4.9(t) | 121 | DataRegister | Partial | Follow aliases and indirect fanout to ensure every downstream consumer of an addressed data bus is permitted. |
-| 6.4.9(u) | 121 | DataRegister | Partial | Accumulate ancestor address offsets and compare effective addresses against the top-level address width. |
+| 6.4.9(u) | 121 | DataRegister | Partial | Accumulate ancestor offsets, check address uniqueness across direct and forwarded group members and compare the results with the logical address width. |
 | 6.4.9(v) | 121 | DataRegister | Partial | Include descendant register widths and inherited buses when computing the data capacity of the addressed hierarchy. |
-| 6.4.9(w) | 121 | DataRegister | Binding | Load the PDL procedure definitions and match the callback to the effective module and namespace. |
+| 6.4.9(w) | 121 | DataRegister | Binding | Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Execute the registered read callback and compare the substituted data with the requested operation. |
 | 6.4.9(y) | 121 | DataRegister | Runtime | Execute the registered write callback and check the data substitution at the call site. |
 | 6.4.9(z) | 121 | DataRegister | Runtime | Bind the selected register and verify the target substituted into each callback invocation. |
