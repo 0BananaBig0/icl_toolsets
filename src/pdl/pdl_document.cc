@@ -1783,6 +1783,41 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
 }
 
 namespace {
+// Retain distinct checks that need an argument. Substitute one call frame
+// at a time, so repeated calls never require expanding a procedure body.
+struct CallWidths {
+  std::map<std::string, size_t> slots;
+  std::vector<std::string> defaults;
+  std::map<std::pair<std::string, std::string>, size_t> limits;
+  std::set<std::tuple<std::string, std::string, std::string>> pending;
+
+  std::string Bind(const std::string& term, const std::vector<Word>& call,
+                   const std::string& source) const {
+    if (term.empty() || term.front() != '$') return term;
+    auto it = slots.find(term);
+    // An ICL parameter in the callee must not capture a caller's formal.
+    if (it == slots.end()) return {};
+    auto i = it->second;
+    if (i + 2 < call.size()) return Text(source, call[i + 2].content);
+    const auto& value = defaults[i];
+    return value.find('$') == std::string::npos ? value : std::string{};
+  }
+
+  std::string Target(const std::string& target, const std::vector<Word>& call,
+                     const std::string& source) const {
+    if (target.front() == '$') return Bind(target, call, source);
+    auto start = target.find_first_of("([");
+    if (start == std::string::npos) return {};
+    auto indices = target.substr(start + 1, target.size() - start - 2);
+    auto colon = indices.find(':');
+    if (colon == std::string::npos) return target;
+    auto a = Bind(indices.substr(0, colon), call, source);
+    auto b = Bind(indices.substr(colon + 1), call, source);
+    if (!IsNumber(a) || !IsNumber(b)) return {};
+    return target.substr(0, start + 1) + a + ":" + b + target.back();
+  }
+};
+
 // Each static clock has two effects: a declaration supplied on return,
 // and a first use that requires a declaration on entry. Store them in a
 // sparse binary tree keyed by interned path. Appending a call reuses its
@@ -1840,6 +1875,7 @@ void Document::ValidateLevelZero() {
     bool unknown_clocks = false;
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
+    CallWidths widths;
   };
   std::map<Key, Effects> definitions;
   std::map<std::string, size_t> clock_ids;
@@ -1870,8 +1906,13 @@ void Document::ValidateLevelZero() {
     Effects effect;
     bool valid = true;
     for (const auto& formal : SplitList(words[2].value, &valid)) {
+      auto parts = SplitList(formal, &valid);
+      if (parts.size() == 1) ++effect.required;
+      if (zero && !parts.empty()) {
+        effect.widths.slots["$" + parts.front()] = effect.total;
+        effect.widths.defaults.push_back(parts.size() == 2 ? parts.back() : "");
+      }
       ++effect.total;
-      if (SplitList(formal, &valid).size() == 1) ++effect.required;
     }
     auto clear = [&]() {
       effect.clears = true;
@@ -1893,6 +1934,27 @@ void Document::ValidateLevelZero() {
       effect.clocks = ClockEffects::Append(
           effect.clocks, ClockEffects::Single(id, source_.size(), use));
     };
+    auto check_width = [&](const std::string& name, size_t width,
+                           const std::string& data, ByteRange at) {
+      if (!IsNumber(data)) return;
+      if (data.front() == '$') {
+        if (!effect.widths.slots.count(data)) return;
+        // A single argument may feed many slices. Keep its tightest limit.
+        auto [it, added] =
+            effect.widths.limits.emplace(std::make_pair(name, data), width);
+        if (!added) it->second = std::min(it->second, width);
+      } else if (!DataFits(data, width)) {
+        Error(at, name + " value exceeds explicit range width in iCall");
+      }
+    };
+    auto check_target = [&](const std::string& name, const std::string& target,
+                            const std::string& data, ByteRange at) {
+      if (auto width = SliceWidth(target)) {
+        check_width(name, *width, data, at);
+      } else if (target.find('$') != std::string::npos && IsNumber(data)) {
+        effect.widths.pending.emplace(name, target, data);
+      }
+    };
     bool merging = false;
     std::string prefix, call_ns = initial_namespace;
     if (!zero) {
@@ -1904,6 +1966,12 @@ void Document::ValidateLevelZero() {
         if (w.empty()) continue;
         auto at = w[0].range;
         const auto& name = w[0].value;
+        if (widths_ == toolsets::WidthChecks::kImmediate && w.size() >= 3 &&
+            (name == "iWrite" || name == "iRead" || name == "iState") &&
+            (!w[1].literal || !w[2].literal)) {
+          check_target(name, Text(source_, w[1].content),
+                       Text(source_, w[2].content), at);
+        }
         if (name == "iPrefix") {
           prefix = w[1].value == "-" ? "" : w[1].value + ".";
         } else if (name == "iUseProcNameSpace") {
@@ -1957,6 +2025,14 @@ void Document::ValidateLevelZero() {
             continue;
           }
           next.called = true;
+          for (const auto& [use, width] : next.widths.limits) {
+            check_width(use.first, width,
+                        next.widths.Bind(use.second, w, source_), w[1].range);
+          }
+          for (const auto& [op, target, data] : next.widths.pending) {
+            check_target(op, next.widths.Target(target, w, source_),
+                         next.widths.Bind(data, w, source_), w[1].range);
+          }
           if (next.needs_applied) require(*next.needs_applied, false);
           if (next.needs_empty) require(*next.needs_empty, true);
           if (merging && next.reset) {
