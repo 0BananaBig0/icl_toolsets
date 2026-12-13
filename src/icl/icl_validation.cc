@@ -160,6 +160,14 @@ class Validator {
   void Logic(Id m, Id id);
   void Mux(Id m, Id id);
   std::map<Id, Value> resets_;
+  struct Selection {
+    Id reg, receiver;
+    Range bits;
+    size_t at;
+  };
+  std::vector<Selection> selections_;
+  std::set<Id> interface_selects_;
+  void CheckSelections();
   struct Reference;
   std::map<Id, std::set<std::string>> mux_outputs_;
   std::map<Id, std::string> mux_controls_;
@@ -704,6 +712,7 @@ void Validator::Connect(Id m, Id id) {
     auto r = Bounds({s.begin + 2, eq}, params_[m]);
     Width width;
     std::string role = "InputPort";
+    Id selected = SIZE_MAX;
     if (known) {
       auto& b = binding->second;
       auto& child = scopes_.at(b.module);
@@ -719,7 +728,7 @@ void Validator::Connect(Id m, Id id) {
         Fail(s.begin, "InputPort index outside declared range");
       }
       width = r.Width();
-      Id selected = it->second.front();
+      selected = it->second.front();
       if (it->second.size() > 1) {
         const auto& split = b.env.empty() ? child.split : b.split;
         selected = split.at(name).by_high.lower_bound(r.Low())->second;
@@ -729,7 +738,7 @@ void Validator::Connect(Id m, Id id) {
       width = r.Width();
     }
     connected[name].push_back(r);
-    Signals(m, {eq + 1, s.end}, width, role);
+    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -875,6 +884,11 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        kind == "OneHotDataGroup");
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
+  if (kind == "ScanRegister" && receiver != SIZE_MAX &&
+      ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
+       type == "ToSelectPort" || type == "SelectPort")) {
+    selections_.push_back({ref.id, receiver, ref.range, at});
+  }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
     if (kind == "ScanRegister" &&
@@ -935,7 +949,7 @@ void Validator::Ports(Id m, const Binding* local) {
       const auto& key = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
       if (key == "Source") {
-        Signals(m, rhs, width, k, local);
+        Signals(m, rhs, width, k, local, id);
         if (k == "ToShiftEnPort" && width == 1 &&
             !Name(T(rhs.begin + (T(rhs.begin) == "~"))) &&
             Find(rhs, ",") == rhs.end) {
@@ -1062,7 +1076,7 @@ void Validator::Logic(Id m, Id id) {
 void Validator::Mux(Id m, Id id) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width = Signals(m, {selector + 1, h.end}, {}, "selector");
+  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", nullptr, id);
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
@@ -1125,6 +1139,27 @@ void Validator::Primitives(Id m, const Binding* local) {
   }
 }
 
+void Validator::CheckSelections() {
+  for (const auto& [reg, receiver, bits, at] : selections_) {
+    if (decl_[receiver].kind != "ScanMux" &&
+        !interface_selects_.count(receiver))
+      continue;
+    const auto reset = resets_.find(reg);
+    if (reset != resets_.end()) {
+      const auto& value = reset->second;
+      if (!value.unknown) continue;
+      auto r = ranges_[reg];
+      size_t offset =
+          r.left < r.right ? r.right - bits.High() : bits.Low() - r.right;
+      // Only the low 64 bits of a partially known value are represented.
+      if (offset >= 64) continue;
+      uint64_t selected = Mask(bits.Width()) << offset;
+      if (!(selected & ~value.mask)) continue;
+    }
+    Fail(at, "ScanRegister selector requires a known ResetValue");
+  }
+}
+
 void Validator::Interface(Id m, Id id) {
   auto& scope = scopes_[m];
   std::map<std::string, size_t> count;
@@ -1138,6 +1173,8 @@ void Validator::Interface(Id m, Id id) {
       auto ref = ResolveSignal(m, {s.begin + 1, s.end});
       if (!ref) continue;
       auto k = decl_[ref->id].kind;
+      if (k == "SelectPort" || k == "ToSelectPort")
+        interface_selects_.insert(ref->id);
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
       if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
@@ -1437,6 +1474,7 @@ void Validator::Run() {
                " input must drive the corresponding control");
   }
   for (const auto& entry : modules_) Groups(entry.second);
+  CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {

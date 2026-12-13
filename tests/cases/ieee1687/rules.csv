@@ -234,7 +234,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(m),ScanRegister statement,115,Rule,Runtime,First activation fill order,Requires execution,
 6.4.8(n),ScanRegister statement,115,Rule,Runtime,Post-reset fill order,Requires execution,
 6.4.8(o),ScanRegister statement,115,Rule,Runtime,Previously loaded bit preservation,Requires execution,
-6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Transitive selection fanout deferred,
+6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Direct ScanMux and interface selects only,D05 D05-control
 6.4.8(q),ScanRegister statement,115,Rule,Hardware,Reset affects update stage,Requires hardware verification,
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
 6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Strict document check,I32 I-mask
