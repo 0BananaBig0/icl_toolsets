@@ -305,6 +305,8 @@ operators are rejected. Compatibility mode accepts the
 with a warning at the first `?`. It checks explicit multibit operands,
 including slices with unequal literal endpoints, and rejects pairs of
 unsized alternatives, including bitwise chains with no sized operand.
+Inverting such a chain with `~` leaves its width unresolved, while logical
+negation with `!` produces one bit.
 Whole signal and parameter-dependent widths need elaboration.
 The formatter preserves token order and explicit parentheses.
 Strict mode checks known operand widths and local enum references.

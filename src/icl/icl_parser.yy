@@ -1210,6 +1210,7 @@ logic_unary
       $$.text = $1 + $2 + $3.text;
       if ($1 == "~" && $3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$.multibit = $1 == "~" && $3.multibit;
+      $$.unsized_bitwise = $1 == "~" && $3.unsized_bitwise;
       $$.is_numeric_concat = $1 == "~" && $3.is_number;
       $$.has_unknown = $3.has_unknown;
       $$.reference = $3.reference;
