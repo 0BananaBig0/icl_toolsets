@@ -110,6 +110,10 @@ class BitPatterns {
     return Join(std::move(parts));
   }
 
+  bool Known(BitView bits, size_t width) const {
+    return Compare(bits, bits, width) == Comparison::kEqual;
+  }
+
   Comparison Compare(BitView a, BitView b, size_t width) const {
     using Pair = std::tuple<BitView, BitView, size_t>;
     std::vector<Pair> pending{{a, b, width}};
@@ -1370,9 +1374,8 @@ void Validator::CheckSelections() {
       if (reset != resets.end()) {
         size_t pos = full.left < full.right ? full.right - selected.High()
                                             : selected.Low() - full.right;
-        // Only the low 64 bits of a partially known value are represented.
-        if (pos >= 64 ||
-            !((Mask(selected.Width()) << pos) & ~reset->second.mask)) {
+        if (patterns_.Known(reset->second.pattern.Skip(pos),
+                            selected.Width())) {
           return;
         }
       }
