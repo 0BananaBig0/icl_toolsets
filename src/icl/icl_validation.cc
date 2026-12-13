@@ -8,6 +8,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 
 #include "icl/icl_integer.h"
 #include "icl/icl_semantics.h"
@@ -27,6 +28,9 @@ struct Range {
   size_t Low() const { return std::min(left, right); }
   size_t High() const { return std::max(left, right); }
   size_t Width() const { return High() - Low() + 1; }
+  size_t At(size_t offset) const {
+    return left < right ? left + offset : left - offset;
+  }
 };
 struct Value {
   size_t width = 0;  // Zero denotes an unsized number.
@@ -34,7 +38,7 @@ struct Value {
   bool string = false;
   bool unknown = false;
   uint64_t bits = 0, mask = 0;
-  // Keep a token index for unsized literals that cannot fit in integer,
+  // Keep a token index for literals that cannot fit in integer,
   // including X digits. A parameter can acquire its target width later.
   size_t literal = SIZE_MAX;
 };
@@ -109,7 +113,11 @@ class Validator {
   std::map<std::pair<std::string, std::string>, Id> modules_;
   std::map<Id, Parameters> params_;
   std::map<Id, std::map<std::string, Id>> parameters_, enums_;
-  std::map<Id, std::map<std::string, Value>> members_;
+  struct Member {
+    Value value;
+    Slice literal;
+  };
+  std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
@@ -145,22 +153,54 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
-  void Aliases(Id m);
+  struct Binding;
+  void Aliases(Id m, const Binding* local = nullptr);
+  struct AliasPart {
+    Id target;
+    Range range;
+    bool invert;
+    size_t at;
+    std::vector<Id> instances;
+    const Binding* binding;
+  };
+  struct AliasData {
+    std::map<Id, std::map<size_t, AliasPart>> parts;
+    std::map<Id, Value> states;
+  };
+  std::map<const Binding*, AliasData> aliases_;
+  void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   void Interface(Id m, Id id);
   void Groups(Id m);
   void Link(Id m, Id id);
-  void Primitives(Id m);
+  void Addressable(Id m, const Binding* local = nullptr);
+  void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id);
-  void Mux(Id m, Id id);
-  std::map<Id, Value> resets_;
+  void Mux(Id m, Id id, const Binding* local);
+  std::map<const Binding*, std::map<Id, Value>> resets_;
+  struct Selection {
+    Id reg, receiver;
+    Range bits, destination;
+    size_t at, offset;
+    const Binding* binding;
+  };
+  std::vector<Selection> selections_;
+  // Per signal, index interface intervals by their high endpoint.
+  std::map<Id, std::map<size_t, size_t>> interface_selects_;
+  Id SignalGroup(Id id) const {
+    const auto& port = decl_[id];
+    return scopes_.at(port.module).signals.at(port.name).front();
+  }
+  void CheckSelections();
   struct Reference;
-  void Source(const Reference& ref, size_t at, const std::string& role);
-  struct Binding;
+  std::map<Id, std::set<std::string>> mux_outputs_;
+  std::map<Id, std::string> mux_controls_;
+  void Source(const Reference& ref, size_t at, const std::string& role,
+              Id receiver = SIZE_MAX);
   void Ports(Id m, const Binding* local = nullptr);
   Id Enum(Id id, size_t at);
-  Value Choice(Id id, Slice s);
+  Value Choice(Id id, Slice s, const Binding* local = nullptr);
   struct SplitPort {
     Range range;
     std::map<size_t, Id> by_high;
@@ -186,7 +226,8 @@ class Validator {
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
                                          const Binding* local = nullptr);
   Width Signals(Id m, Slice s, Width target, const std::string& role,
-                const Binding* local = nullptr);
+                const Binding* local = nullptr, Id receiver = SIZE_MAX,
+                Range destination = {}, const SplitPort* split = nullptr);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -293,7 +334,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     Fail(s.begin, "number truncates significant bits");
   }
   result.integer = LiteralInteger(digits, base);
-  if (!result.width && !result.integer) result.literal = s.begin;
+  if (!result.integer) result.literal = s.begin;
   result.unknown = digits.find_first_of("xX") != std::string::npos;
   if (result.unknown) {
     size_t step = base == 'b' ? 1 : 4;
@@ -324,6 +365,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     Value part = Atom({i + invert, end}, env);
     if (invert) {
       if (!part.width) Fail(i, "cannot invert unsized value");
+      part.literal = SIZE_MAX;
       part.bits ^= part.mask;
       if (part.integer && part.width <= 64) {
         *part.integer = ~*part.integer & Mask(part.width);
@@ -378,6 +420,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
                          part.integer ? Mask(part.width) : part.mask);
     result.bits = append(result.integer.value_or(result.bits),
                          part.integer.value_or(part.bits));
+    result.literal = SIZE_MAX;
     result.unknown |= part.unknown;
     result.width += part.width;
     if (result.width <= 64 && result.integer && part.integer) {
@@ -431,7 +474,7 @@ void Validator::Values(Id m) {
           Fail(s.begin, "Enum member widths must match");
         }
         if (v.width) width = v.width;
-        members_[id][decl_[member].name] = v;
+        members_[id][decl_[member].name] = {v, {s.begin + 2, s.end}};
       }
     }
   }
@@ -635,8 +678,15 @@ bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
-                         const Binding* local) {
+                         const Binding* local, Id receiver, Range destination,
+                         const SplitPort* split) {
+  struct Connection {
+    Reference ref;
+    size_t at, offset;
+  };
+  std::vector<Connection> connections;
   const auto& env = local ? local->env : params_[m];
+  const size_t first_selection = selections_.size();
   size_t total = 0;
   std::optional<Slice> unsized;
   bool deferred = false;
@@ -650,10 +700,33 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (!ref) {
         deferred = true;
       } else {
+        if (decl_[ref->id].kind == "ScanRegister" &&
+            (role == "ScanInSource" || role == "ScanOutPort")) {
+          // §6.4.8(u) permits the scalar identifier only for ScanInSource.
+          if (role == "ScanInSource" && end == start + 1) {
+            ref->range.left = ref->range.right;
+          }
+          if (ref->range.Width() != 1 ||
+              ref->range.right != BoundRange(ref->id, local).right) {
+            Fail(start, role + " requires the rightmost ScanRegister bit");
+          }
+        }
         width = ref->range.Width();
-        Source(*ref, start, role);
-        for (Id part : ref->additional) {
-          Source({part, ref->range, ref->hierarchical, {}}, start, role);
+        if (decl_[ref->id].kind == "ScanRegister" && receiver != SIZE_MAX &&
+            ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
+             role == "ToSelectPort" || role == "InputPort SelectPort" ||
+             split)) {
+          selections_.push_back({ref->id, receiver, ref->range, destination,
+                                 start, total, local});
+        }
+        if (split) {
+          connections.push_back({std::move(*ref), start, total});
+        } else {
+          Source(*ref, start, role, receiver);
+          for (Id part : ref->additional) {
+            Source({part, ref->range, ref->hierarchical, {}}, start, role,
+                   receiver);
+          }
         }
       }
     } else {
@@ -672,17 +745,41 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     i = end + 1;
   }
   if (target && total > *target) Fail(s.begin, role + " width exceeds target");
-  if (deferred) return {};
+  if (deferred) {
+    // Unknown widths prevent mapping concatenations to interface slices.
+    if (role != "selector") selections_.resize(first_selection);
+    for (const auto& c : connections) Source(c.ref, c.at, "InputPort");
+    return {};
+  }
   if (unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
     Constant(*unsized, env, *target - total);
-    return target;
-  }
-  if (target && total != *target) {
+    for (size_t j = first_selection; j < selections_.size(); ++j) {
+      if (selections_[j].at > unsized->begin) {
+        selections_[j].offset += *target - total;
+      }
+    }
+  } else if (target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
-  return total;
+  // A split input may combine distinct port functions (§6.4.5). Match each
+  // source term to its destinations after any unsized term has acquired width.
+  for (auto& [ref, at, offset] : connections) {
+    if (unsized && at > unsized->begin) offset += *target - total;
+    Range driven{destination.At(offset),
+                 destination.At(offset + ref.range.Width() - 1), true};
+    for (auto it = split->by_high.lower_bound(driven.Low());
+         it != split->by_high.end(); ++it) {
+      std::string input = "InputPort " + decl_[it->second].kind;
+      Source(ref, at, input, it->second);
+      for (Id part : ref.additional) {
+        Source({part, ref.range, ref.hierarchical, {}}, at, input, it->second);
+      }
+      if (it->first >= driven.High()) break;
+    }
+  }
+  return target.value_or(total);
 }
 
 void Validator::Connect(Id m, Id id) {
@@ -696,6 +793,8 @@ void Validator::Connect(Id m, Id id) {
     auto r = Bounds({s.begin + 2, eq}, params_[m]);
     Width width;
     std::string role = "InputPort";
+    Id selected = SIZE_MAX;
+    const SplitPort* destination = nullptr;
     if (known) {
       auto& b = binding->second;
       auto& child = scopes_.at(b.module);
@@ -711,17 +810,18 @@ void Validator::Connect(Id m, Id id) {
         Fail(s.begin, "InputPort index outside declared range");
       }
       width = r.Width();
-      Id selected = it->second.front();
+      selected = it->second.front();
       if (it->second.size() > 1) {
         const auto& split = b.env.empty() ? child.split : b.split;
-        selected = split.at(name).by_high.lower_bound(r.Low())->second;
+        destination = &split.at(name);
+        selected = destination->by_high.lower_bound(r.Low())->second;
       }
       role += " " + decl_[selected].kind;
     } else if (r.indexed) {
       width = r.Width();
     }
     connected[name].push_back(r);
-    Signals(m, {eq + 1, s.end}, width, role);
+    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected, r, destination);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -833,23 +933,26 @@ Id Validator::Enum(Id id, size_t at) {
   }
   return it->second;
 }
-Value Validator::Choice(Id id, Slice s) {
+Value Validator::Choice(Id id, Slice s, const Binding* local) {
   if (!Name(T(s.begin))) {
-    return Constant(s, params_[decl_[id].module], ranges_[id].Width());
+    return Constant(s, local ? local->env : params_[decl_[id].module],
+                    BoundRange(id, local).Width());
   }
   auto& values = members_[Enum(id, s.begin)];
   auto it = values.find(T(s.begin));
   if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
-  return it->second;
+  return local ? Constant(it->second.literal, local->env) : it->second.value;
 }
 
 // Clause 6.3.12 permits the data alternative for concatenated sources,
 // whereas ScanInSource uses the narrower scan_signal production.
-void Validator::Source(const Reference& ref, size_t at,
-                       const std::string& role) {
+void Validator::Source(const Reference& ref, size_t at, const std::string& role,
+                       Id receiver) {
   const auto& kind = decl_[ref.id].kind;
   bool child = ref.hierarchical;
-  if (role == "Alias" || role == "InputPort") return;
+  if (role == "Alias") return;
+  if (kind == "DataMux") mux_outputs_[ref.id].insert(role);
+  if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
     alias_uses_[decl_[ref.id].module].emplace_back(ref.id, at);
     return;
@@ -864,13 +967,13 @@ void Validator::Source(const Reference& ref, size_t at,
                        kind == "OneHotDataGroup");
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
+  if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
+      decl_[receiver].kind == "ScanMux" &&
+      items_[receiver].properties.size() == 2) {
+    return;
+  }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
-    if (kind == "ScanRegister" &&
-        (type == "ScanInSource" || type == "ScanOutPort") &&
-        (ref.range.Width() != 1 || ref.range.right != ranges_[ref.id].right)) {
-      Fail(at, role + " requires the rightmost ScanRegister bit");
-    }
     if (scan) return;
     if (type == "ScanInSource") Fail(at, "invalid ScanInSource signal");
   }
@@ -889,8 +992,13 @@ void Validator::Source(const Reference& ref, size_t at,
   }
   for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
                               "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
-    if ((type == control || type == "To" + control || type == "DataMux") &&
-        kind == (child ? "To" + control : control)) {
+    if (kind != (child ? "To" + control : control)) continue;
+    if (type == control || type == "To" + control) return;
+    if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
+      auto [it, added] = mux_controls_.emplace(receiver, control);
+      if (!added && it->second != control) {
+        Fail(at, "mixed control inputs to DataMux");
+      }
       return;
     }
   }
@@ -905,10 +1013,12 @@ void Validator::Ports(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
-    if (!local && !decl_[id].ref_enum.empty()) {
+    if (!decl_[id].ref_enum.empty()) {
       auto at = Property(id, "RefEnum").begin;
       for (auto& member : members_[Enum(id, at)]) {
-        if (member.second.width && member.second.width != width) {
+        auto w = local ? Constant(member.second.literal, env).width
+                       : member.second.value.width;
+        if (w && w != width) {
           Fail(at, "RefEnum width does not match " + k);
         }
       }
@@ -918,7 +1028,7 @@ void Validator::Ports(Id m, const Binding* local) {
       const auto& key = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
       if (key == "Source") {
-        Signals(m, rhs, width, k, local);
+        Signals(m, rhs, width, k, local, id, BoundRange(id, local));
         if (k == "ToShiftEnPort" && width == 1 &&
             !Name(T(rhs.begin + (T(rhs.begin) == "~"))) &&
             Find(rhs, ",") == rhs.end) {
@@ -930,11 +1040,7 @@ void Validator::Ports(Id m, const Binding* local) {
       } else if (key == "DifferentialInvOf") {
         Signals(m, rhs, width, key, local);
       } else if (key == "DefaultLoadValue" && k == "DataInPort") {
-        if (local && !Name(T(rhs.begin))) {
-          Constant(rhs, env, width);
-        } else {
-          Choice(id, rhs);
-        }
+        Choice(id, rhs, local);
       }
     }
   }
@@ -1046,29 +1152,30 @@ void Validator::Logic(Id m, Id id) {
   }
 }
 
-void Validator::Mux(Id m, Id id) {
+void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width = Signals(m, {selector + 1, h.end}, {}, "selector");
+  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
       size_t last = Find({start, colon}, "|");
       try {
-        Constant({start, last}, params_[m], width);
+        Constant({start, last}, local ? local->env : params_[m], width);
       } catch (const std::runtime_error& error) {
         Fail(start, "mux code " + std::string(error.what()));
       }
       start = last + 1;
     }
-    Signals(m, {colon + 1, s.end}, ranges_[id].Width(), decl_[id].kind);
+    Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(),
+            decl_[id].kind, local, id);
   }
 }
-void Validator::Primitives(Id m) {
+void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (k == "LogicSignal") Logic(m, id);
-    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id);
+    if (!local && k == "LogicSignal") Logic(m, id);
+    if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id, local);
     if (k != "ScanRegister" && k != "DataRegister") continue;
     auto at = items_[id].head.begin;
     if (k == "ScanRegister" && !Property(id, "ScanInSource").Size()) {
@@ -1078,7 +1185,7 @@ void Validator::Primitives(Id m) {
         !Property(id, "AddressValue").Size()) {
       Fail(at, "nested DataRegister requires AddressValue");
     }
-    std::optional<Value> load;
+    std::optional<Value> load, reset;
     for (auto s : items_[id].properties) {
       const auto& name = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
@@ -1086,11 +1193,12 @@ void Validator::Primitives(Id m) {
         if (scopes_[m].ports["ResetPort"].size() > 1) {
           Fail(s.begin, "ambiguous ResetPort for " + k);
         }
-        resets_[id] = Choice(id, rhs);
+        reset = Choice(id, rhs, local);
+        resets_[local][id] = *reset;
       } else if (name == "DefaultLoadValue") {
-        load = Choice(id, rhs);
+        load = Choice(id, rhs, local);
       } else if (name == "WriteEnSource") {
-        Signals(m, rhs, 1, name);
+        Signals(m, rhs, 1, name, local);
       } else if (name == "WriteDataSource" || name == "CaptureSource" ||
                  name == "ReadDataSource") {
         if (name == "CaptureSource" && rhs.Size() == 1 &&
@@ -1098,12 +1206,52 @@ void Validator::Primitives(Id m) {
             members_[Enum(id, s.begin)].count(T(rhs.begin))) {
           continue;
         }
-        Signals(m, rhs, ranges_[id].Width(), name);
+        Signals(m, rhs, BoundRange(id, local).Width(), name, local);
       }
     }
-    if (load && resets_.count(id) && Conflict(*load, resets_[id])) {
+    if (load && reset && Conflict(*load, *reset)) {
       Fail(Property(id, "DefaultLoadValue").begin,
            "DefaultLoadValue conflicts with ResetValue");
+    }
+  }
+}
+
+void Validator::CheckSelections() {
+  for (const auto& [reg, receiver, bits, dest, at, offset, binding] :
+       selections_) {
+    const auto& resets = resets_[binding];
+    const auto reset = resets.find(reg);
+    if (reset != resets.end() && !reset->second.unknown) continue;
+    const auto full = BoundRange(reg, binding);
+    auto check = [&, at = at](Range selected) {
+      if (reset != resets.end()) {
+        size_t pos = full.left < full.right ? full.right - selected.High()
+                                            : selected.Low() - full.right;
+        // Only the low 64 bits of a partially known value are represented.
+        if (pos >= 64 ||
+            !((Mask(selected.Width()) << pos) & ~reset->second.mask)) {
+          return;
+        }
+      }
+      Fail(at, "ScanRegister selector requires a known ResetValue");
+    };
+    if (decl_[receiver].kind == "ScanMux") {
+      check(bits);
+      continue;
+    }
+    // Match the part of the destination actually used by a ScanInterface.
+    Range driven{dest.At(offset), dest.At(offset + bits.Width() - 1), true};
+    const auto& intervals = interface_selects_[SignalGroup(receiver)];
+    for (auto it = intervals.lower_bound(driven.Low()); it != intervals.end();
+         ++it) {
+      auto low = std::max(it->second, driven.Low());
+      auto high = std::min(it->first, driven.High());
+      if (low <= high) {
+        auto first =
+            driven.left < driven.right ? low - driven.left : driven.left - high;
+        check({bits.At(first), bits.At(first + high - low), true});
+      }
+      if (it->first >= driven.High()) break;
     }
   }
 }
@@ -1121,6 +1269,12 @@ void Validator::Interface(Id m, Id id) {
       auto ref = ResolveSignal(m, {s.begin + 1, s.end});
       if (!ref) continue;
       auto k = decl_[ref->id].kind;
+      if (k == "SelectPort" || k == "ToSelectPort") {
+        auto& intervals = interface_selects_[SignalGroup(ref->id)];
+        auto [it, added] =
+            intervals.emplace(ref->range.High(), ref->range.Low());
+        if (!added) it->second = std::min(it->second, ref->range.Low());
+      }
       auto& bits = used[decl_[ref->id].name];
       auto next = bits.upper_bound(ref->range.High());
       if (next != bits.begin() && std::prev(next)->second >= ref->range.Low()) {
@@ -1205,6 +1359,61 @@ void Validator::Link(Id m, Id id) {
     }
   }
 }
+void Validator::Addressable(Id m, const Binding* local) {
+  auto bus_width = [&](const std::string& kind) {
+    size_t total = 0;
+    for (Id port : scopes_[m].ports[kind]) {
+      size_t width = BoundRange(port, local).Width();
+      if (width > SIZE_MAX - total) {
+        Fail(items_[port].head.begin, kind + " width overflow");
+      }
+      total += width;
+    }
+    return total;
+  };
+  size_t addresses = bus_width("AddressPort");
+  size_t data = bus_width("DataInPort");
+  const auto& env = local ? local->env : params_[m];
+  for (Id group : items_[m].children) {
+    if (decl_[group].kind != "OneHotDataGroup") continue;
+    std::set<size_t> seen;
+    std::set<std::vector<uint32_t>> wide;
+    for (Id child : items_[group].children) {
+      if (decl_[child].kind != "DataRegister") continue;
+      Slice address = Property(child, "AddressValue");
+      if (!address.Size()) continue;
+      if (BoundRange(child, local).Width() > data) {
+        Fail(items_[child].head.begin,
+             "register exceeds logical DataInPort width");
+      }
+      Slice rhs{address.begin + 1, address.end};
+      auto value = Constant(rhs, env);
+      if (addresses &&
+          (value.width > addresses ||
+           (value.integer && (*value.integer & ~Mask(addresses))))) {
+        Fail(address.begin, "AddressValue exceeds logical AddressPort width");
+      }
+      if (addresses && !value.width && !value.integer) {
+        Constant(rhs, env, addresses);
+      }
+      bool duplicate = value.integer && !seen.insert(*value.integer).second;
+      if (!value.unknown && !value.integer && value.literal != SIZE_MAX) {
+        const auto& raw = T(value.literal);
+        auto quote = raw.find('\'');
+        auto base =
+            quote == std::string::npos
+                ? 'd'
+                : std::tolower(static_cast<unsigned char>(raw[quote + 1]));
+        auto digits = quote == std::string::npos ? raw : Digits(raw, quote + 2);
+        duplicate = !wide.insert(LiteralWords(digits, base)).second;
+      }
+      if (duplicate) {
+        Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
+      }
+    }
+  }
+}
+
 void Validator::Groups(Id m) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -1278,20 +1487,21 @@ void Validator::Groups(Id m) {
   }
 }
 
-void Validator::Aliases(Id m) {
+void Validator::Aliases(Id m, const Binding* local) {
+  auto& data = aliases_[local];
   Graph graph;
-  std::map<std::pair<std::string, Id>, std::map<size_t, bool>> assigned;
   for (Id id : scopes_[m].objects) {
     if (decl_[id].kind != "Alias") continue;
     graph.Add(id);
     Slice h = items_[id].head;
     Slice rhs{Find(h, "=") + 1, h.end};
-    auto width = ranges_[id].Width();
-    Signals(m, rhs, width, "Alias");
+    auto width = BoundRange(id, local).Width();
+    Signals(m, rhs, width, "Alias", local);
     std::optional<Value> end_state;
     for (auto s : items_[id].properties) {
       if (T(s.begin) == "iApplyEndState") {
-        auto value = Constant({s.begin + 1, s.end}, params_[m], width);
+        auto value = Constant({s.begin + 1, s.end},
+                              local ? local->env : params_[m], width);
         if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
         if (end_state && Conflict(value, *end_state)) {
           Fail(s.begin, "conflicting iApplyEndState values");
@@ -1306,15 +1516,11 @@ void Validator::Aliases(Id m) {
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      std::string path;
-      while (leaf + 1 < end && T(leaf + 1) == ".") {
-        path += T(leaf) + ".";
-        leaf += 2;
-      }
-      if (leaf > start) restricted_.insert(id);
-      auto ref = ResolveSignal(m, {start, end}, true);
+      auto ref = ResolveSignal(m, {start, end}, true, local);
+      if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
         end_state.reset();
+        remaining = 0;
         continue;
       }
       Id target = ref->id;
@@ -1326,35 +1532,20 @@ void Validator::Aliases(Id m) {
         Fail(start, "invalid alias target " + k);
       }
       auto r = ref->range;
+      if (r.Width() > remaining) continue;
       remaining -= r.Width();
-      if (!end_state) continue;
-      if ((k == "ScanRegister" || k == "DataRegister") &&
-          !resets_.count(target)) {
-        Fail(start, "alias end state requires register reset");
+      AliasPart part{target, r, invert, start, {}, local};
+      Id owner = m;
+      while (leaf + 1 < end && T(leaf + 1) == ".") {
+        Id instance = scopes_[owner].instances.at(T(leaf));
+        part.instances.push_back(instance);
+        const auto& child = bindings_.at(instance);
+        part.binding = child.env.empty() ? nullptr : &child;
+        owner = child.module;
+        leaf += 2;
       }
-      if (k == "DataOutPort" && Property(target, "Enable").Size()) {
-        Fail(start, "enabled DataOutPort cannot have an alias end state");
-      }
-      if (!end_state->integer || remaining >= 64) continue;
-      auto& bits = assigned[{path, target}];
-      for (size_t j = 0; j < r.Width() && j < 64 - remaining; ++j) {
-        bool bit = ((*end_state->integer >> (remaining + j)) & 1) != invert;
-        size_t index = r.left < r.right ? r.right - j : r.right + j;
-        auto [it, inserted] = bits.emplace(index, bit);
-        if (!inserted && it->second != bit) {
-          Fail(start, "conflicting alias end states");
-        }
-        if (resets_.count(target)) {
-          auto full = ranges_[target];
-          auto pos =
-              full.left < full.right ? full.right - index : index - full.right;
-          const auto& reset = resets_.at(target);
-          if (pos < 64 && (reset.integer || ((reset.mask >> pos) & 1)) &&
-              ((reset.integer.value_or(reset.bits) >> pos) & 1) != bit) {
-            Fail(start, "alias end state conflicts with register reset");
-          }
-        }
-      }
+      data.parts[id].emplace(remaining, std::move(part));
+      if (end_state) data.states[id] = *end_state;
     }
   }
   for (auto& component : graph.Components()) {
@@ -1369,6 +1560,114 @@ void Validator::Aliases(Id m) {
   for (auto [id, at] : alias_uses_[m]) {
     if (restricted_.count(id)) {
       Fail(at, "hierarchical alias may only be referenced by another alias");
+    }
+  }
+}
+
+// Resolve constraints iteratively. Known bits carry an expected value. For
+// wider values, check structural requirements by interval without expanding
+// the declared width. Paths share prefixes instead of copying dotted names.
+void Validator::EndStates() {
+  struct Constraint {
+    Id alias, path;
+    const Binding* binding;
+    size_t pos, width;
+    std::optional<bool> expected;
+  };
+  std::map<std::pair<Id, Id>, Id> paths;
+  std::vector<Constraint> pending;
+  for (const auto& [root, data] : aliases_) {
+    std::map<std::tuple<Id, Id, size_t>, bool> assigned;
+    std::set<std::tuple<const Binding*, Id, size_t, size_t>> checked;
+    for (const auto& [id, value] : data.states) {
+      size_t known = value.integer ? std::min<size_t>(64, value.width) : 0;
+      for (size_t bit = 0; bit < known; ++bit) {
+        pending.push_back({id, 0, root, bit, 1,
+                           static_cast<bool>((*value.integer >> bit) & 1)});
+      }
+      if (known < value.width) {
+        pending.push_back({id, 0, root, known, value.width - known, {}});
+      }
+    }
+    while (!pending.empty()) {
+      auto c = pending.back();
+      pending.pop_back();
+      if (!c.expected &&
+          !checked.emplace(c.binding, c.alias, c.pos, c.width).second) {
+        continue;
+      }
+      const auto& parts = aliases_.at(c.binding).parts;
+      auto found = parts.find(c.alias);
+      if (found == parts.end()) continue;
+      const auto& segments = found->second;
+      auto it = segments.upper_bound(c.pos);
+      if (it != segments.begin()) --it;
+      for (; it != segments.end() && it->first < c.pos + c.width; ++it) {
+        const auto& [target, range, invert, at, instances, binding] =
+            it->second;
+        size_t begin = std::max(c.pos, it->first);
+        size_t end = std::min(c.pos + c.width, it->first + range.Width());
+        if (begin >= end) continue;
+        size_t a = range.At(range.Width() - 1 - (begin - it->first));
+        size_t b = range.At(range.Width() - (end - it->first));
+        const auto full = BoundRange(target, binding);
+        if (std::min(a, b) < full.Low() || std::max(a, b) > full.High()) {
+          continue;
+        }
+        size_t pos = full.left < full.right ? full.right - std::max(a, b)
+                                            : std::min(a, b) - full.right;
+        Id path = c.path;
+        auto expected = c.expected;
+        if (expected) {
+          *expected ^= invert;
+          for (Id instance : instances) {
+            path =
+                paths.emplace(std::make_pair(path, instance), paths.size() + 1)
+                    .first->second;
+          }
+          auto [prior, added] =
+              assigned.emplace(std::make_tuple(path, target, pos), *expected);
+          if (!added) {
+            if (prior->second != *expected) {
+              Fail(at, "conflicting alias end states");
+            }
+            continue;
+          }
+        }
+        const auto& kind = decl_[target].kind;
+        if (kind == "Alias") {
+          // A constrained intermediate alias is independently checked in
+          // its binding. Compare here and avoid rewalking the same suffix.
+          const auto& states = aliases_.at(binding).states;
+          auto state = states.find(target);
+          if (state != states.end()) {
+            if (expected && pos < 64 && state->second.integer &&
+                ((*state->second.integer >> pos) & 1) != *expected) {
+              Fail(at, "conflicting alias end states");
+            }
+            continue;
+          }
+          pending.push_back(
+              {target, path, binding, pos, end - begin, expected});
+        } else if (kind == "DataOutPort" && Property(target, "Enable").Size()) {
+          Fail(at, "enabled DataOutPort cannot have an alias end state");
+        } else if (kind == "ScanRegister" || kind == "DataRegister") {
+          const auto& resets = resets_[binding];
+          auto reset = resets.find(target);
+          if (reset == resets.end()) {
+            Fail(at, "alias end state requires register reset");
+          }
+          if (pos >= 64) continue;
+          const auto& v = reset->second;
+          if (v.unknown && ((Mask(end - begin) << pos) & ~v.mask)) {
+            Fail(at, "alias end state requires a known register reset");
+          }
+          if (expected && (v.integer || v.unknown) &&
+              ((v.integer.value_or(v.bits) >> pos) & 1) != *expected) {
+            Fail(at, "alias end state conflicts with register reset");
+          }
+        }
+      }
     }
   }
 }
@@ -1402,17 +1701,44 @@ void Validator::Run() {
   Hierarchy();
   for (const auto& entry : modules_) Ports(entry.second);
   for (const auto& [id, binding] : bindings_) {
-    if (!binding.env.empty()) Ports(binding.module, &binding);
+    if (binding.env.empty()) continue;
+    Ports(binding.module, &binding);
+    Primitives(binding.module, &binding);
+    Addressable(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
-  for (const auto& entry : modules_) Groups(entry.second);
+  // Consumers can precede or follow the mux, including child input bindings.
+  for (const auto& [mux, control] : mux_controls_) {
+    const auto& outputs = mux_outputs_[mux];
+    if (outputs.empty() ||
+        std::any_of(outputs.begin(), outputs.end(), [&](const auto& role) {
+          return role != "InputPort" && role != "InputPort " + control &&
+                 role != "To" + control;
+        })) {
+      Fail(items_[mux].head.begin,
+           "DataMux with " + control +
+               " input must drive the corresponding control");
+    }
+  }
+  for (const auto& entry : modules_) {
+    Groups(entry.second);
+    Addressable(entry.second);
+  }
+  CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
+  for (const auto& [id, binding] : bindings_) {
+    if (!binding.env.empty()) Aliases(binding.module, &binding);
+  }
+  EndStates();
+  std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;
     if (!params_.count(m) || decl_[i].kind == "AccessLink") continue;
     for (auto s : items_[i].properties) {
       if (T(s.begin) == "Attribute" && s.Size() > 3 && T(s.begin + 2) == "=") {
-        Constant({s.begin + 3, s.end}, params_[m]);
+        Slice value{s.begin + 3, s.end};
+        Constant(value, params_[m]);
+        attributes[m].push_back(value);
       }
       for (size_t j = s.begin; j < s.end; ++j) {
         if (T(j) == "[") {
@@ -1421,6 +1747,10 @@ void Validator::Run() {
         }
       }
     }
+  }
+  for (const auto& [id, binding] : bindings_) {
+    if (binding.env.empty()) continue;
+    for (Slice value : attributes[binding.module]) Constant(value, binding.env);
   }
 }
 }  // namespace

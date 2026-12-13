@@ -10,16 +10,16 @@ for reference comparison, coverage and performance commands.
 ## Rule-by-rule validation
 
 See the [current audit](../../tests/src/ieee1687-review.md#icl-findings) for
-reproducible strict-mode differences and the [assessment by clause](../../tests/src/ieee1687-rules.md)
+the original differences and their regression checks and the [assessment by clause](../../tests/src/ieee1687-rules.md)
 for the scope of each check. The project tracks these under
 [L5–L8](../../requirements.md#ieee-1687-2014-parser-requirements).
 
 The [rule matrix](../../../tests/cases/ieee1687/rules.csv) indexes 492 rules,
 12 permissions and 5 recommendations from IEEE 1687-2014 Clauses 6–8.
 Page numbers are printed pages. The `audit` and `audit_note` columns describe
-the original implementation. The `disposition` column records the initial
-response to each finding. For the reviewed revision use the assessment above,
-including the exceptions in §§6.4.8(u) and 6.4.11(d). Use `examples` to find
+the original implementation. The `disposition` column records the scope of
+the checks, including the permissions in §§6.4.8(u) and 6.4.11(d).
+Use `examples` to find
 [source and expected results](../../../tests/cases/ieee1687/validation.json).
 An empty examples field means there is no dedicated probe in this suite.
 Each of the 91 historical gaps has a rejection and an acceptance example.
@@ -36,12 +36,12 @@ formatter and language server with `python3 tests/src/test_ieee1687.py --build b
 Use `--strict-ieee` to check each complete document in isolation. The
 validator resolves local declarations, including forward ICL declarations,
 with checked integer arithmetic and interval bounds. It checks known child
-ports using that instance's parameter overrides. It treats external modules
+ports, attributes and register values using direct parameter overrides. It treats external modules
 as unresolved. Cross-file navigation does not change the diagnostic.
 Only explicit vector declarations can be indexed. For a multi-bit register
-driving `ScanInSource`, spell out the rightmost bit, such as `r[0]` for
-`r[3:0]`. Strict mode currently rejects the shorthand `r` permitted by
-§6.4.8(u). The narrower `ScanInSource`
+driving `ScanInSource`, the bare name denotes the rightmost bit under
+§6.4.8(u). For `r[3:0]` that bit is `r[0]`. For `r[0:3]` it is `r[3]`.
+The narrower `ScanInSource`
 production excludes ordinary data inputs even though §6.3.12 permits data
 in concatenated output sources.
 
@@ -67,8 +67,8 @@ The parser cannot establish full IEEE compliance. Scan-path reachability
 external bindings and hardware behavior require additional context. Generic
 AccessLink content stays opaque. Integer expressions use checked signed
 64-bit arithmetic. Literal fit can be checked beyond 64 bits, but known-bit
-comparisons of resets and end states are limited to 64 bits and direct
-relationships. Tcl execution, live state and retargeting are outside this
+comparisons of resets and end states are limited to 64 bits. The validator
+follows resolved alias slices and inversions to check register resets. Tcl execution, live state and retargeting are outside this
 check. Vendor regression uses stored inputs and offline goldens.
 
 ### Measurement on Linux x86-64 under WSL2
@@ -97,6 +97,19 @@ instance connections (213814 bytes) took 52 ms and 25632 KiB. A chain of
 took 79 ms and 36000 KiB. A level-0 chain of 5,000 procedures each calling
 its predecessor twice (221750 bytes) took 40 ms and 27464 KiB. These exercise
 sparse widths and shared calls without expanding the declared bus or call tree.
+
+### Alias end-state checks
+
+For D10, each of 600 parent modules declared an output, an instance
+`u` of the next module and `Alias a = u.a { iApplyEndState 1; }`.
+The leaf declared an output `r` and `Alias a = r;`. The 52,026-byte input
+ran through `/usr/bin/time -f '%e %M' build/icl-format --strict-ieee`
+on stdin, with stdout redirected to `/dev/null`. On Linux x86-64 with
+GCC 16.2.1 and `-O2`, the first implementation used 117,732 KiB and 0.13 s.
+After sharing path prefixes and checking constrained intermediate aliases,
+two runs used 10,088 and 10,092 KiB and took 0.01 s each. A separate
+345,927-byte local chain with 16,001 aliases and one end state took
+0.08–0.09 s and at most 39,588 KiB over six runs.
 
 ## Enum — syntax and local checks verified
 
@@ -206,8 +219,8 @@ are numeric concatenations or one enum symbol. Arbitrary members and nested
 blocks are rejected. Compatibility mode accepts the semicolon and empty-body
 forms. Strict validation requires `ScanInSource` under §6.4.8(b), resolves
 local sources and enum members, and compares known reset and default bits.
-See [D04–D06](../../tests/src/ieee1687-review.md#icl-findings) for remaining
-width, selector reset and shorthand limitations.
+A register bit driving a scan mux selector or an interface select directly
+requires a known reset. See [D04–D06](../../tests/src/ieee1687-review.md#icl-findings).
 
 DataRegister has a distinct body entry point, also used for nested declarations.
 Its common properties reuse the same grammar and validation as ScanRegister.
@@ -261,8 +274,9 @@ The old arbitrary assignments, bare-source and empty-table alternatives were
 removed. The documented pre-standard ScanMux form with a scalar identifier
 selector remains; omitted SelectedBy is rejected for DataMux and ClockMux.
 The pre-standard compatibility form is from LiU P1687 Listings 3 and 8.
-Strict mode currently rejects a permitted `ToIRSelectPort` selector even on
-a two-input ScanMux. See [D09](../../tests/src/ieee1687-review.md#icl-findings).
+Strict mode permits a `ToIRSelectPort` selector on a two-input ScanMux.
+A DataMux using a control input must drive the matching control at its
+known direct destinations. See [D03 and D09](../../tests/src/ieee1687-review.md#icl-findings).
 
 Completed standard examples and normalized Tessent chip2 examples are classified
 by source. The two genuine merged files retain their original checksums.
@@ -316,7 +330,8 @@ the explicit global `::Module` form. The documented Origen lowercase `of` extens
 is retained only for Instance. Tessent examples document concatenated addresses,
 which are shared with DataRegister. The parent AST construction rejects explicit
 addressed instances outside OneHotDataGroup. Strict mode checks for missing
-addresses inside groups, overlapping input ranges, required connections,
+addresses inside groups, duplicate direct register addresses, local address
+and data bus capacity, overlapping input ranges, required connections,
 override types and cycles in the locally resolved hierarchy. Modules in other
 files and full instance elaboration remain outside this check.
 
@@ -414,6 +429,7 @@ The normative no-whitespace rule between quote and base remains enforced.
 ## Lexical rules and compatibility
 
 IEEE 1687-2014 §§6.3.5–10 governs whitespace, literal forms and identifiers.
+Strict line comments require LF or CRLF. The default accepts EOF as well.
 The scanner rejects truncation of nonzero bits in explicitly sized literals
 and validates bounded local parameter defaults before formatting. See
 [literal parameter-width validation](parameter-width-validation.md) for

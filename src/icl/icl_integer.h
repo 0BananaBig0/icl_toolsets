@@ -8,6 +8,9 @@
 #include "icl/icl_ast.h"
 namespace icl {
 std::optional<size_t> LiteralInteger(const std::string& digits, char base);
+// Little-endian magnitude of a known literal, independent of its declared
+// width.
+std::vector<uint32_t> LiteralWords(const std::string& digits, char base);
 bool FitsWidth(const std::string& digits, char base, size_t width);
 int64_t EvaluateInteger(
     const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,

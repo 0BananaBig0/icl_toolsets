@@ -1062,12 +1062,52 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
   contexts_.push_back({scope, context});
   bool merging = false;
   ByteRange merge_range;
+  // Tcl treats additional control characters as whitespace. Only inspect
+  // source spans governed by PDL separators, leaving comments and text alone.
+  auto separators = [&](ByteRange range, bool allow_newlines,
+                        const std::string& where) {
+    for (size_t i = range.begin; i < range.end; ++i) {
+      char c = source_[i];
+      if (c == '\\' && i + 1 < range.end) {
+        if (source_[i + 1] == '\n') {
+          ++i;
+          continue;
+        }
+        if (source_[i + 1] == '\r' && i + 2 < range.end &&
+            source_[i + 2] == '\n') {
+          i += 2;
+          continue;
+        }
+      }
+      if (c == '\f' || c == '\v' || (!allow_newlines && c == '\n') ||
+          (c == '\r' && (i + 1 == range.end || source_[i + 1] != '\n'))) {
+        Error({i, i + 1}, "invalid level-0 separator in " + where);
+        return;
+      }
+    }
+  };
+  size_t previous_end = scope.begin;
   for (auto& command : *commands) {
-    if (command.words.empty()) continue;
+    size_t gap = previous_end;
+    previous_end = command.range.end;
+    if (command.words.empty()) {
+      if (strict_ieee_ && context.level == 0) {
+        separators({gap, command.range.begin}, true, "command list");
+      }
+      continue;
+    }
     auto& words = command.words;
     const auto name = RecognizedCommand(words[0].value);
     const auto spec = Specs().find(name);
     if (strict_ieee_ && (context.level == 0 || name == "iPDLLevel")) {
+      for (const auto& word : words) {
+        separators({gap, word.range.begin}, true, name);
+        gap = word.range.end;
+      }
+      separators({gap, command.range.end}, true, name);
+      if (name == "iProc" && words.size() > 2) {
+        separators(words[2].content, false, name);
+      }
       if (context.level == 0 && context.owner < 0 && name != "iPDLLevel" &&
           name != "iProc" && name != "iProcsForModule" &&
           name != "iUseProcNameSpace") {
@@ -1325,6 +1365,16 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       std::string value = literal(index);
       if (scan) {
         try {
+          if (strict_ieee_ && context.level == 0 &&
+              words[index].range.begin != words[index].content.begin) {
+            separators(words[index].content, true, name);
+            auto prefix = value.find_first_not_of(" \t");
+            if (prefix == std::string::npos ||
+                Radix(value.substr(prefix)) == 'd') {
+              Error(words[index].range,
+                    "grouped iScan data requires a binary or hex prefix");
+            }
+          }
           value = NormalizeScanData(value);
         } catch (const std::runtime_error& error) {
           Error(words[index].range, error.what());
@@ -1398,6 +1448,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       bool had_format = false;
       for (size_t i = 2; i < words.size() && words[i].literal; ++i) {
         if (literal(i) == "-chain") {
+          if (strict_ieee_) check_identifier(1, IsInstancePath);
           if (strict_ieee_ && had_format) {
             Error(words[i].range, "chain must precede format for " + name);
           }
@@ -1550,6 +1601,20 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         if (i >= argument_spans.size()) continue;
         const auto fields = ListSpans(source_, content(argument_spans[i]));
         if (fields.empty()) continue;
+        if (strict_ieee_ && context.level == 0 && name == "iProc") {
+          const auto span = argument_spans[i];
+          const bool pair = source_[span.begin] == '{';
+          if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
+              fields.size() != parts.size() ||
+              !std::equal(fields.begin(), fields.end(), parts.begin(),
+                          [&](ByteRange field, const std::string& decoded) {
+                            return Text(source_, field) == decoded;
+                          })) {
+            Error(span,
+                  "level-0 iProc formal requires a bare name or a braced name "
+                  "and default");
+          }
+        }
         const auto name_range = content(fields.front());
         // Decoded names need a source map; never guess another occurrence.
         if (Text(source_, name_range) != parts[0]) continue;
@@ -1675,6 +1740,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       contexts_.push_back({body, child});
     }
     AnalyzeWords(&words, context, child);
+  }
+  if (strict_ieee_ && context.level == 0) {
+    separators({previous_end, scope.end}, true, "command list");
   }
   if (merging) Error(merge_range, "iMerge -begin has no matching -end");
 }

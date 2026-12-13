@@ -8,7 +8,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Strict document check,I15 I-width
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
-6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Line comment at EOF accepted,
+6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
 6.3.7(b),ICL comments,62,Rule,Supported,Block delimiters and multiline scanning,Existing parser check,
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
 6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,
@@ -21,7 +21,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Requires value or network model,
 6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Requires value or network model,
 6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Requires value or network model,
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Limited static check,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Strict literals including direct child attributes,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
 6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,Requires value or network model,
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
@@ -55,7 +55,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Requires binding or elaboration,
 6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
-6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,Requires binding or elaboration,I-type
+6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,Strict direct DataMux destinations,I-type D03 D03-control
 6.3.12(e),Generic ICL identifiers,71,Rule,Binding,Clock source class and differential restrictions,Requires binding or elaboration,
 6.3.12(f),Generic ICL identifiers,71,Rule,Binding,TCK source class,Requires binding or elaboration,
 6.3.12(g),Generic ICL identifiers,72,Rule,Binding,Capture enable source class,Requires binding or elaboration,
@@ -223,7 +223,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(b),ScanRegister statement,114,Rule,Gap,Missing ScanInSource I09 I143,Strict document check,I09 I143 I-register
 6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,Strict document check,I122 I-register
 6.4.8(d),ScanRegister statement,114,Rule,Supported,Property singletons except Attribute I118,Existing parser check,I118
-6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,Strict document check,I31 I-register
+6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,Strict direct child register widths,I31 I-register D04 D04-control
 6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Requires binding or elaboration,
 6.4.8(g),ScanRegister statement,114,Rule,Gap,Missing reset enum member I124,Strict document check,I124 I-reset-member
 6.4.8(h),ScanRegister statement,114,Rule,Hardware,Describe reset-responsive storage,Requires hardware verification,
@@ -234,12 +234,12 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(m),ScanRegister statement,115,Rule,Runtime,First activation fill order,Requires execution,
 6.4.8(n),ScanRegister statement,115,Rule,Runtime,Post-reset fill order,Requires execution,
 6.4.8(o),ScanRegister statement,115,Rule,Runtime,Previously loaded bit preservation,Requires execution,
-6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Transitive selection fanout deferred,
+6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,Direct ScanMux and interface selects only,D05 D05-control
 6.4.8(q),ScanRegister statement,115,Rule,Hardware,Reset affects update stage,Requires hardware verification,
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
 6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Strict document check,I32 I-mask
 6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,
-6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Limited static check,
+6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Resolve bare ScanInSource to the rightmost bit,D06 D06-control
 6.4.9(a),DataRegister statement,120,Rule,Supported,Property singletons except Attribute I119,Existing parser check,I119
 6.4.9(b),DataRegister statement,120,Rule,Gap,Write data width mismatch I125,Strict document check,I125 I-wr
 6.4.9(c),DataRegister statement,120,Rule,Gap,Write enable width I76,Strict document check,I76 I-wr
@@ -260,8 +260,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(r),DataRegister statement,121,Rule,Runtime,Matched write loads low data bits,Requires execution,
 6.4.9(s),DataRegister statement,121,Rule,Runtime,Matched read selects group contributor,Requires execution,
 6.4.9(t),DataRegister statement,121,Rule,Binding,Exclusivity of logical input bus,Requires binding or elaboration,
-6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Requires binding or elaboration,
-6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Requires binding or elaboration,
+6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Direct group addresses and local AddressPort width,D07 D07-control
+6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Direct addressable registers against combined DataInPort width,D08 D08-control
 6.4.9(w),DataRegister statement,121,Rule,Binding,Bind callback module and namespace,Requires binding or elaboration,
 6.4.9(x),DataRegister statement,121,Rule,Runtime,Read callback data substitution,Requires execution,
 6.4.9(y),DataRegister statement,121,Rule,Runtime,Write callback data substitution,Requires execution,
@@ -280,7 +280,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.11(a),ScanMux statement,124,Rule,Gap,Scan mux code width I129,Strict document check,I129 I-mux129 I-code129
 6.4.11(b),ScanMux statement,124,Rule,Gap,Scan mux input width I129,Strict document check,I129 I-mux129 I-in129
 6.4.11(c),ScanMux statement,124,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
-6.4.11(d),ScanMux statement,125,Permission,Supported,IR selector syntactically admitted,Existing parser check,
+6.4.11(d),ScanMux statement,125,Permission,Supported,IR selector syntactically admitted,Allow ToIRSelectPort for two-input ScanMux,D09 D09-control
 6.4.12(a),DataMux statement,126,Rule,Gap,Data mux code wider than selector I40,Strict document check,I40 I-goodmux
 6.4.12(b),DataMux statement,126,Rule,Gap,Data mux input width I128,Strict document check,I128 I-goodmux
 6.4.12(c),DataMux statement,126,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
@@ -327,7 +327,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.2(e),Alias statement,136,Rule,Binding,Restrict local alias targets,Requires binding or elaboration,
 6.5.2(f),Alias statement,137,Rule,Binding,Restrict consumers of nonlocal aliases,Requires binding or elaboration,
 6.5.2(g),Alias statement,137,Rule,Binding,Restrict use of deep aliases,Requires binding or elaboration,I-deep
-6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Static end states and direct reset conflicts only,I73 I74 I75 I-end I-conflict I-reset
+6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Trace resolved local alias bits to register resets,I73 I74 I75 I-end I-conflict I-reset D10 D10-control
 6.5.2(i),Alias statement,137,Rule,Runtime,Simultaneous access feasibility,Requires execution,
 6.5.2(j),Alias statement,137,Rule,Gap,Alias cycle I18,Strict document check,I18 I-alias
 6.5.3(a),Enum (enumeration) statement,138,Rule,Partial,"Known widths compared I35, parameter widths deferred",Limited static check,I35 I-param-enum
@@ -359,7 +359,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.6(h),PDL general rules,153,Rule,Runtime,Asynchronous port assumptions,Requires execution,
 7.6(i),PDL general rules,153,Rule,Runtime,"Required stimulation, measurement and scan actions",Requires execution,
 7.6(j),PDL general rules,153,Rule,Binding,Reset confined to target procedure,Requires binding or elaboration,
-7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Limited static check,P29 P30 P52 P53 P90 P66
+7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Strict level-0 word separators,P29 P30 P52 P53 P90 P66 D11 D11-control
 7.6(l),PDL general rules,153,Recommendation,Advisory,Avoid unrequested boundary resets,Recommendation,
 7.8(a),PDL numbers,156,Rule,Binding,Implicit full vector and bit order,Requires binding or elaboration,
 7.8(b),PDL numbers,156,Rule,Model,Low-bit alignment and padding,Requires value or network model,

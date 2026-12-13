@@ -87,8 +87,8 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 
 ## Language conformance and references
 
-The [parser review](tests/src/ieee1687-review.md) records the observed
-differences from IEEE 1687-2014. Use the [individual assessments](tests/src/ieee1687-rules.md)
+The [parser review](tests/src/ieee1687-review.md) records the original
+IEEE 1687-2014 differences and the regression checks for D01–D15. Use the [individual assessments](tests/src/ieee1687-rules.md)
 to look up a provision by clause and letter. The requirements below are the
 acceptance targets. The review records which ones still need work.
 
@@ -147,7 +147,7 @@ acceptance targets. The review records which ones still need work.
 - **L6 — ICL validation.** In strict mode apply Clause 6 to tokens, declarations,
   namespaces, expressions, signal classes and widths. Resolve forward references,
   split ports and known instances in the document. Check each instance using its
-  parameter overrides, including affected register properties. Enforce local
+  parameter overrides, including affected attributes and register properties. Enforce local
   source, selector, reset, address, interface and alias constraints. Accept the
   permitted forms as well as enforcing prohibitions. See the
   [ICL findings](tests/src/ieee1687-review.md#icl-findings).

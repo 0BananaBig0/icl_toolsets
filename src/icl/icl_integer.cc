@@ -24,6 +24,27 @@ std::optional<size_t> LiteralInteger(const std::string& digits, char base) {
   return value;
 }
 
+static std::vector<uint32_t> DecimalWords(const std::string& digits,
+                                          size_t width) {
+  std::vector<uint32_t> limbs(1, 0);
+  const size_t maximum = width / 32 + (width % 32 != 0);
+  for (char ch : digits) {
+    if (ch == '_') continue;
+    uint64_t carry = static_cast<unsigned>(ch - '0');
+    for (auto& limb : limbs) {
+      carry += static_cast<uint64_t>(limb) * 10;
+      limb = static_cast<uint32_t>(carry);
+      carry >>= 32;
+    }
+    if (carry) limbs.push_back(static_cast<uint32_t>(carry));
+    if (limbs.size() > maximum || (limbs.size() == maximum && width % 32 &&
+                                   limbs.back() >> (width % 32))) {
+      return {};
+    }
+  }
+  return limbs;
+}
+
 // Literal overflow is independent of formatting and shared by both frontends.
 bool FitsWidth(const std::string& digits, char base, size_t width) {
   if (base != 'd') {
@@ -46,23 +67,24 @@ bool FitsWidth(const std::string& digits, char base, size_t width) {
   }
   // A decimal digit needs fewer than four bits; skip obviously generous widths.
   if (width / 4 >= digits.size()) return true;
-  std::vector<uint32_t> limbs(1, 0);
-  const size_t maximum = width / 32 + (width % 32 != 0);
-  for (char ch : digits) {
-    if (ch == '_') continue;
-    uint64_t carry = static_cast<unsigned>(ch - '0');
-    for (auto& limb : limbs) {
-      carry += static_cast<uint64_t>(limb) * 10;
-      limb = static_cast<uint32_t>(carry);
-      carry >>= 32;
-    }
-    if (carry) limbs.push_back(static_cast<uint32_t>(carry));
-    if (limbs.size() > maximum || (limbs.size() == maximum && width % 32 &&
-                                   limbs.back() >> (width % 32))) {
-      return false;
-    }
+  return !DecimalWords(digits, width).empty();
+}
+
+std::vector<uint32_t> LiteralWords(const std::string& digits, char base) {
+  if (base == 'd') return DecimalWords(digits, SIZE_MAX);
+  std::vector<uint32_t> words;
+  const size_t step = base == 'b' ? 1 : 4;
+  size_t bit = 0;
+  for (auto it = digits.rbegin(); it != digits.rend(); ++it) {
+    if (*it == '_') continue;
+    if (bit % 32 == 0) words.push_back(0);
+    const char ch = std::tolower(static_cast<unsigned char>(*it));
+    uint32_t digit = ch <= '9' ? ch - '0' : ch - 'a' + 10;
+    words.back() |= digit << (bit % 32);
+    bit += step;
   }
-  return true;
+  while (words.size() > 1 && !words.back()) words.pop_back();
+  return words;
 }
 
 namespace {

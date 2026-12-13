@@ -1,11 +1,10 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Reviewed 2026-12-13 at `85bf0f7`. See the [verdict, status definitions and tests](ieee1687-review.md)
+Updated 2026-12-13 after the D01–D15 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
 Read each result as the scope established for **strict mode** at this revision.
 Local and Partial describe evidence for the stated behavior. Neither establishes
-general compliance. Gap identifies a reproduced difference. The remaining
-labels identify the evidence still needed, guidance, or an open interpretation.
+general compliance. The remaining labels identify the evidence still needed, guidance, or an open interpretation.
 
 [ICL](#icl-tokens-and-values) · [Ports](#ports) · [Instances](#instances) ·
 [Registers](#registers) · [PDL](#pdl-general-rules-and-values) · [Level 1](#pdl-level-1)
@@ -15,11 +14,11 @@ Recommendations blocks. A plain clause number denotes a rule. Permissions and
 recommendations are marked explicitly. Add 14 to the printed page for the PDF
 page. Subparts stay under their parent letter.
 
-**Cases** lists the IDs linked by the [original matrix](../../../tests/cases/ieee1687/rules.csv).
+**Cases** lists the IDs linked by the [rule matrix](../../../tests/cases/ieee1687/rules.csv).
 Look up their complete inputs and mode expectations in
 [validation.json](../../../tests/cases/ieee1687/validation.json). A dash means
 no linked case in that matrix. Cases may exercise only part of a provision.
-D01–D15 are [additional review inputs](ieee1687-review.md#reproducing-the-differences).
+D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 This dated assessment takes precedence over historical audit notes for the
 reviewed revision. Keep future regression expectations in the test fixtures.
 
@@ -38,7 +37,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.5(a) | 61 | Generic ICL tokens | Partial | Parameter width must resolve to a positive integer. See D02 for overrides | I15 I-width |
 | 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
 | 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
-| 6.3.7(a) | 62 | ICL comments | Gap | [D01](ieee1687-review.md#icl-findings) accepts EOF in place of a line ending | — |
+| 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |
 | 6.3.7(b) | 62 | ICL comments | Local | Delimited multiline comments | — |
 | 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
 | 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | — |
@@ -51,7 +50,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Track one unknown bit in binary masks, bounded by 64 bits | — |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Track four unknown bits per hex X in bounded masks | — |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Zero or X extension for bounded constant comparisons | — |
-| 6.3.8(j) | 64 | ICL numbers | Gap | [D02](ieee1687-review.md#icl-findings) misses significant truncation after an instance override | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Recheck sized literals in attributes after direct child parameter overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
 | 6.3.8(l) | 64 | ICL numbers | Partial | Infer an unsized term against a known consumer | — |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
@@ -85,7 +84,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | — |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Direct reset source classes. Alias and topology limits apply | — |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Gap | [D03](ieee1687-review.md#icl-findings) accepts a reset source through a mux driving ordinary data | I-type |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Match direct DataMux control destinations including split input functions. External destinations can remain unresolved | I-type D03 D03-control |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources and differential restrictions | — |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Direct TCK source classification | — |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Direct capture-enable source classification | — |
@@ -229,7 +228,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.23(a) | 107 | ToIRSelectPort | Local | Exactly one TMS input | I26 I-allports |
 | 6.4.6.23(b) | 107 | ToIRSelectPort | Local | At most one TRST input | I117 I-allports |
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | IR and non-IR chain separation | — |
-| 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Legal two-input selector rejected too. See D09 | — |
+| 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Check the mux type and number of selections. See D09 | — |
 | 6.4.6.24(a) | 108 | AddressPort | Model | Logical address concatenation order | — |
 | 6.4.6.24(b) | 108 | AddressPort | Binding | Direct parent address or register connection | — |
 | 6.4.6.25(a) | 109 | WriteEnPort | Local | At most one WriteEnPort | I24 I-allports |
@@ -281,7 +280,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(b) | 114 | ScanRegister | Local | Require ScanInSource | I09 I143 I-register |
 | 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register |
 | 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
-| 6.4.8(e) | 114 | ScanRegister | Gap | [D04](ieee1687-review.md#icl-findings) misses a reset width mismatch in a bound instance | I31 I-register |
+| 6.4.8(e) | 114 | ScanRegister | Partial | Check register values against the width of each directly bound child | I31 I-register D04 D04-control |
 | 6.4.8(f) | 114 | ScanRegister | Partial | Known enum width checked against the register declaration | — |
 | 6.4.8(g) | 114 | ScanRegister | Partial | Resolve enum names in local register properties | I124 I-reset-member |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Describe reset-responsive storage | — |
@@ -292,12 +291,12 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(m) | 115 | ScanRegister | Runtime | First activation fill order | — |
 | 6.4.8(n) | 115 | ScanRegister | Runtime | Post-reset fill order | — |
 | 6.4.8(o) | 115 | ScanRegister | Runtime | Previously loaded bit preservation | — |
-| 6.4.8(p) | 115 | ScanRegister | Gap | [D05](ieee1687-review.md#icl-findings) lacks a reset for a direct selector. Transitive fanout also deferred | — |
+| 6.4.8(p) | 115 | ScanRegister | Partial | Require a known reset for directly selected bits of a ScanMux or interface select. Transitive fanout remains deferred | D05 D05-control |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
 | 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits within 64-bit masks | I32 I-mask |
 | 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | — |
-| 6.4.8(u) permission | 115 | ScanRegister | Gap | [D06](ieee1687-review.md#icl-findings) rejects the permitted implicit rightmost tap | — |
+| 6.4.8(u) permission | 115 | ScanRegister | Local | Allow the bare ScanRegister name in ScanInSource and resolve the rightmost bit in either direction | D06 D06-control |
 | 6.4.9(a) | 120 | DataRegister | Local | Non-attribute property cardinality | I119 |
 | 6.4.9(b) | 120 | DataRegister | Partial | Known register, data, load, reset and enum widths at declaration | I125 I-wr |
 | 6.4.9(c) | 120 | DataRegister | Partial | Check resolved one-bit write enable | I76 I-wr |
@@ -318,8 +317,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
 | 6.4.9(t) | 121 | DataRegister | Binding | Exclusivity of logical input bus | — |
-| 6.4.9(u) | 121 | DataRegister | Gap | [D07](ieee1687-review.md#icl-findings) accepts duplicate local addresses. Hierarchical address sums also deferred | — |
-| 6.4.9(v) | 121 | DataRegister | Gap | [D08](ieee1687-review.md#icl-findings) accepts a register wider than the logical input bus | — |
+| 6.4.9(u) | 121 | DataRegister | Partial | Compare known direct addresses per group and check combined AddressPort width. Parent address sums remain deferred | D07 D07-control |
+| 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Read callback data substitution | — |
 | 6.4.9(y) | 121 | DataRegister | Runtime | Write callback data substitution | — |
@@ -345,7 +344,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 |
 | 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |
 | 6.4.11(c) | 124 | ScanMux | Model | Preserve source order. Priority evaluation requires a model | — |
-| 6.4.11(d) permission | 125 | ScanMux | Gap | [D09](ieee1687-review.md#icl-findings) rejects the permitted ToIRSelectPort selector | — |
+| 6.4.11(d) permission | 125 | ScanMux | Local | Allow ToIRSelectPort as the selector of a two-input ScanMux | D09 D09-control |
 | 6.4.12(a) | 126 | DataMux | Partial | Opcode width against known data selector | I40 I-goodmux |
 | 6.4.12(b) | 126 | DataMux | Partial | Data inputs against mux output width | I128 I-goodmux |
 | 6.4.12(c) | 126 | DataMux | Model | Preserve source order. Priority evaluation requires a model | — |
@@ -403,10 +402,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.2(b) | 136 | Alias | Local | At most one RefEnum | I75 |
 | 6.5.2(c) | 136 | Alias | Partial | Compare known enum and alias widths | I127 I-alias-enum |
 | 6.5.2(d) | 136 | Alias | Partial | Check declared end-state width | I72 I-end |
-| 6.5.2(e) | 136 | Alias | Partial | Check direct target classes. Alias chains require resolution | — |
+| 6.5.2(e) | 136 | Alias | Partial | Check target classes and follow statically resolved end-state bits through aliases | — |
 | 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | — |
 | 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
-| 6.5.2(h) | 137 | Alias | Gap | [D10](ieee1687-review.md#icl-findings) bypasses the register reset check through another alias | I73 I74 I75 I-end I-conflict I-reset |
+| 6.5.2(h) | 137 | Alias | Partial | Follow alias slices and inversions across direct bindings. Check wide reset presence. Value comparisons and runtime overrides remain limited | I73 I74 I75 I-end I-conflict I-reset D10 D10-control |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
 | 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare statically known member widths | I35 I-param-enum |
@@ -452,7 +451,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
 | 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
 | 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
-| 7.6(k) | 153 | PDL general rules | Gap | [D11](ieee1687-review.md#pdl-findings) accepts a form feed as a word separator | P29 P30 P52 P53 P90 P66 |
+| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 command and formal separators against the original text. Dynamic execution remains outside the parser | P29 P30 P52 P53 P90 P66 D11 D11-control |
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
@@ -606,7 +605,7 @@ These provisions concern interpretation of the network and its physical ports.
 
 ## PDL level 1
 
-[Command specifications and static analysis](../../../src/pdl/pdl_document.cc) check syntax only. See [D14 and D15](ieee1687-review.md#pdl-findings) for production differences.
+[Command specifications and static analysis](../../../src/pdl/pdl_document.cc) check syntax only. See [D14 and D15](ieee1687-review.md#pdl-findings) for the scan-interface grammar required with `-chain`.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|

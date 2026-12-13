@@ -88,9 +88,12 @@ per prefix, or install the other variant into a separate prefix.
 ## Validation and static-analysis limits
 
 The [parser requirements](../../requirements.md#ieee-1687-2014-parser-requirements)
-define the two validation modes. See the [PDL findings](../../tests/src/ieee1687-review.md#pdl-findings)
-for strict-mode cases that still pass despite the grammar restrictions,
-including indexed readback targets used with `-chain`.
+define the two validation modes. In strict level 0, separate words with
+spaces, tabs or line continuations. Use `{a {b 1}}` for a required formal
+and one with a default. Write decimal scan data bare. Grouped scan data
+requires a binary or hexadecimal prefix. In level 1, `iGetReadData` and
+`iGetMiscompares` with `-chain` require an unindexed interface path.
+See the [PDL regression cases](../../tests/src/ieee1687-review.md#pdl-findings).
 
 Normative references: IEEE 1687-2014 clauses 7.5.3 (Tcl compatibility and vector
 indices), 7.6 (level-0), 7.7–7.8 (PDL tokens/numbers), 7.9 (commands), and clause 8
