@@ -206,6 +206,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <std::string> scalar_name token_gap
 %type <ParsedValue> integer_expr integer_arg attribute_values attribute_atom
 %type <std::string> strict_range
+%type <ParsedRange> parsed_range
 %type <ParsedValue> signal data_signal concat_data_signal
 %type <ParsedReference> signal_path signal_reference alias_reference
 %type <LogicValue> logic_expr logic_boolean logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
@@ -939,13 +940,21 @@ attribute_atom
   ;
 
 strict_range
+  : parsed_range
+    { $$ = std::move($1.text); }
+  ;
+
+parsed_range
   : %empty
-    { $$ = ""; }
+    { $$ = ParsedRange{}; }
   | LBRACKET token_gap integer_expr RBRACKET token_gap
-    { $$ = "[" + $2 + $3.text + "]" + $5; }
+    { $$.text = "[" + $2 + $3.text + "]" + $5; }
   | LBRACKET token_gap integer_expr COLON token_gap integer_expr RBRACKET
     token_gap
-    { $$ = "[" + $2 + $3.text + ":" + $5 + $6.text + "]" + $8; }
+    {
+      $$.text = "[" + $2 + $3.text + ":" + $5 + $6.text + "]" + $8;
+      $$.multibit = $3.integer && $6.integer && *$3.integer != *$6.integer;
+    }
   ;
 
 signal_path
@@ -984,24 +993,26 @@ signal_reference
   ;
 
 alias_reference
-  : signal_path strict_range
+  : signal_path parsed_range
     {
       $$ = std::move($1);
-      if (driver.StrictIeee() && $$.depth && !$2.empty() &&
+      $$.multibit = $2.multibit;
+      const auto& range = $2.text;
+      if (driver.StrictIeee() && $$.depth && !range.empty() &&
           ($$.end_line != @2.begin.line || $$.end_column != @2.begin.column))
         driver.SetParseDiagnostic(SpanOf(@2, @2), "hierarchical index must be adjacent");
       // Strict hierarchical indices cannot contain the spaces added by
       // integer_expr. Keep trailing comments outside the index unchanged.
-      if (driver.StrictIeee() && $$.depth && !$2.empty()) {
-        const size_t close = $2.find(']');
+      if (driver.StrictIeee() && $$.depth && !range.empty()) {
+        const size_t close = range.find(']');
         for (size_t i = 0; i < close; ++i) {
-          if ($2[i] != ' ') $$.text += $2[i];
+          if (range[i] != ' ') $$.text += range[i];
         }
-        $$.text += $2.substr(close);
+        $$.text += range.substr(close);
       } else {
-        $$.text += $2;
+        $$.text += range;
       }
-      $$.is_scalar = $$.is_scalar && $2.empty();
+      $$.is_scalar = $$.is_scalar && range.empty();
     }
   ;
 
@@ -1067,7 +1078,7 @@ logic_expr
       if ($1.multibit || $5.multibit || $8.multibit) {
         driver.WidthError(SpanOf(@2, @2), "Tessent conditional operands must be one bit");
       }
-      if ($5.unsized && $8.unsized) {
+      if ($5.NeedsWidth() && $8.NeedsWidth()) {
         driver.WidthError(SpanOf(@6, @6), "both conditional alternatives are unsized");
       }
       $$.expression = driver.unit().MakeLogicExpression(
@@ -1127,6 +1138,7 @@ logic_bit_chain
       }
       $$.text = std::move($1.text) + " " + $2 + " " + $3 + $4.text;
       $$.multibit = $1.multibit || $4.multibit;
+      $$.unsized_bitwise = $1.NeedsWidth() && $4.NeedsWidth();
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
   ;
@@ -1247,6 +1259,7 @@ logic_atom
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @1), "reference");
       $$.text = $1.text;
+      $$.multibit = $1.multibit;
       $$.is_enum = $1.is_scalar;
       $$.reference = SpanOf(@1, @1);
       $$.reference->last_line = $1.end_line;

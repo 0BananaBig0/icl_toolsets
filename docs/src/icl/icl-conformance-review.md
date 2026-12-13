@@ -302,8 +302,10 @@ scalar enum symbol on the right. Unknown digits are allowed only in that right
 operand. Strings, arbitrary properties, signal arithmetic and unsupported
 operators are rejected. Compatibility mode accepts the
 [Tessent 2026.2 conditional](../../tests/src/ieee1687-review.md#conditional-expressions)
-with a warning at the first `?`. It checks explicit multibit operands and
-rejects a pair of unsized alternatives. Reference widths need elaboration.
+with a warning at the first `?`. It checks explicit multibit operands,
+including slices with unequal literal endpoints, and rejects pairs of
+unsized alternatives, including bitwise chains with no sized operand.
+Whole signal and parameter-dependent widths need elaboration.
 The formatter preserves token order and explicit parentheses.
 Strict mode checks known operand widths and local enum references.
 External bindings still require elaboration.

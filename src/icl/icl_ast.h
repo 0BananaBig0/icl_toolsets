@@ -87,9 +87,15 @@ struct ParsedValue {
   }
 };
 
+struct ParsedRange {
+  std::string text;
+  bool multibit = false;
+};
+
 struct ParsedReference {
   std::string text;
   bool is_scalar = true;
+  bool multibit = false;
   size_t depth = 0;
   int end_line = 1;
   int end_column = 1;
@@ -140,6 +146,10 @@ struct LogicValue {
   bool is_numeric_concat = false;
   bool multibit = false;
   bool unsized = false;
+  // A bitwise chain of unsized numbers also needs a width from the other
+  // alternative. Keep this separate from the literal concatenation rules.
+  bool unsized_bitwise = false;
+  bool NeedsWidth() const { return unsized || unsized_bitwise; }
   bool is_enum = false;
   bool has_unknown = false;
   std::optional<SourceSpan> reference;

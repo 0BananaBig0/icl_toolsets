@@ -485,7 +485,7 @@ iGetMiscompares r(0) -chain c
 
 ## Conditional expressions
 
-**J01 · §6.4.10(f, g, j), pp. 122–124.** Rule (f) calls for a one-bit
+**J01 and J04 · §6.4.10(f, g, j), pp. 122–124.** Rule (f) calls for a one-bit
 condition. Rule (j) requires evaluation of both alternatives and equal
 widths. The operator list and grammar omit the conditional. Consequently
 `--strict-ieee` diagnoses `?` and the IEEE interpretation remains open.
@@ -506,11 +506,12 @@ and `ab` and `bc` each have two bits.
 | `widths` | 7/15 | A two-bit selector, two two-bit alternatives, two unsized alternatives, bare X and a missing colon failed. A comparison can provide the selector. |
 | `operands` | 9/9 | Compact spelling, explicit nesting, one unsized alternative and an unsized condition passed. |
 | `literals` | 6/8 | A concatenation and an inverted two-bit literal failed. `a ? 2 : c` imported successfully. |
+| `ranges` | 5/9 | Both `ab[1:0]` and `ab[0:1]` failed as alternatives. `ab[1:1]` passed as a selector. `a ? (1 \| 0) : 1` failed because neither alternative supplies a width. |
 
 The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L330-L343)
 has no conditional production. The [ANTLR comparison driver](../../../tests/antlr_diff.py)
 at this revision counted lexical errors, parse errors and trailing input.
-The reference rejected all 34 inputs containing `?` and accepted the seven
+The reference rejected all 43 inputs containing `?` and accepted the seven
 controls. These observations establish a vendor dialect. They leave the
 IEEE production unspecified.
 
@@ -549,11 +550,11 @@ Errors take precedence. Formatting, `--check` exit status and native PDL
 syntax are unchanged by the warning.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group conditional`
-for the 16 paired cases. The [logic](../../../tests/src/pattern/pattern_logic_test.cc),
+for the 24 paired cases. The [logic](../../../tests/src/pattern/pattern_logic_test.cc),
 [symbolic](../../../tests/src/pattern/pattern_symbolic_test.cc) and
 [flat replay](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
 tests check evaluation and generation independently. The EDA workspace
-retains the six runs under
+retains the seven runs under
 `test_icl_toolsets/test_logic_signal_ambiguities/run_20261213_<run>`.
 Each has a `run.tcl` and `test_<case>/probe.icl`, with logs in
 `logs/tessent/` and exports in `out/tessent/` under that case. Two setup
@@ -603,10 +604,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 733 ICL and 316 PDL sources × two modes = 2,098 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 741 ICL and 316 PDL sources × two modes = 2,114 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17 and 16 for J01. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17 and 24 for J01 and J04. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 277 of 509 rows, covering all 109 Local and 167 Partial provisions and
