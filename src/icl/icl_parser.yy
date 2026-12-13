@@ -491,7 +491,7 @@ legacy_number_list
 concat_number
   : number_list
     {
-      if ($1.multiple_unsized) driver.SetParseDiagnostic(SpanOf(@1, @1), "multiple unsized numbers");
+      if ($1.multiple_unsized) driver.WidthError(SpanOf(@1, @1), "multiple unsized numbers");
       $$ = std::move($1);
     }
   ;
@@ -518,7 +518,7 @@ inverted_number
       }
       $$ = std::move($3);
       $$.text = $1 + $2 + $$.text;
-      if ($$.unsized) driver.SetParseDiagnostic(SpanOf(@1, @3), "cannot invert unsized number");
+      if ($$.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$.inverted = true;
       $$.integer.reset();
     }
@@ -800,7 +800,7 @@ write_enable
         error(@1, "expected signal inversion '~'");
         YYERROR;
       }
-      if ($5.unsized) driver.SetParseDiagnostic(SpanOf(@1, @5), "cannot invert unsized number");
+      if ($5.unsized) driver.WidthError(SpanOf(@1, @5), "cannot invert unsized number");
       $$ = $1 + $2 + $3 + $4 + $5.text;
     }
   ;
@@ -924,7 +924,7 @@ attribute_values
         YYERROR;
       }
       $$ = std::move($1);
-      if ($$.unsized && $4.unsized) driver.SetParseDiagnostic(SpanOf(@4, @4), "multiple unsized numbers");
+      if ($$.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
       $$.Append($3, $4);
     }
   ;
@@ -985,10 +985,20 @@ alias_reference
   : signal_path strict_range
     {
       $$ = std::move($1);
-      if (driver.strict_ieee() && $$.depth && !$2.empty() &&
+      if (driver.StrictIeee() && $$.depth && !$2.empty() &&
           ($$.end_line != @2.begin.line || $$.end_column != @2.begin.column))
         driver.SetParseDiagnostic(SpanOf(@2, @2), "hierarchical index must be adjacent");
-      $$.text += $2;
+      // Strict hierarchical indices cannot contain the spaces added by
+      // integer_expr. Keep trailing comments outside the index unchanged.
+      if (driver.StrictIeee() && $$.depth && !$2.empty()) {
+        const size_t close = $2.find(']');
+        for (size_t i = 0; i < close; ++i) {
+          if ($2[i] != ' ') $$.text += $2[i];
+        }
+        $$.text += $2.substr(close);
+      } else {
+        $$.text += $2;
+      }
       $$.is_scalar = $$.is_scalar && $2.empty();
     }
   ;
@@ -1009,7 +1019,7 @@ data_signal
         error(@1, "expected signal inversion '~'");
         YYERROR;
       }
-      if ($3.unsized) driver.SetParseDiagnostic(SpanOf(@1, @3), "cannot invert unsized number");
+      if ($3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$ = std::move($3);
       $$.text = $1 + $2 + $$.text;
     }
@@ -1020,7 +1030,7 @@ concat_data_signal
     { $$ = $1; }
   | concat_data_signal COMMA token_gap data_signal
     {
-      if ($1.unsized && $4.unsized) driver.SetParseDiagnostic(SpanOf(@4, @4), "multiple unsized numbers");
+      if ($1.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
       $$ = std::move($1);
       $$.unsized |= $4.unsized;
       $$.text += ", " + $3 + $4.text;
@@ -1107,7 +1117,7 @@ logic_concat
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), ",",
                                            $1.expression, $4.expression);
       $$.text = std::move($1.text) + ", " + $3 + $4.text;
-      if ($1.unsized && $4.unsized) driver.SetParseDiagnostic(SpanOf(@4, @4), "multiple unsized numbers");
+      if ($1.unsized && $4.unsized) driver.WidthError(SpanOf(@4, @4), "multiple unsized numbers");
       $$.unsized = $1.unsized || $4.unsized;
       $$.is_numeric_concat = $1.is_numeric_concat && $4.is_numeric_concat;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
@@ -1121,7 +1131,7 @@ logic_unary
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @3), $1, $3.expression);
       $$.text = $1 + $2 + $3.text;
-      if ($1 == "~" && $3.unsized) driver.SetParseDiagnostic(SpanOf(@1, @3), "cannot invert unsized number");
+      if ($1 == "~" && $3.unsized) driver.WidthError(SpanOf(@1, @3), "cannot invert unsized number");
       $$.is_numeric_concat = $1 == "~" && $3.is_number;
       $$.has_unknown = $3.has_unknown;
       $$.reference = $3.reference;
@@ -1800,7 +1810,7 @@ of_kw
   : OF
     { $$ = "Of"; }
   | OFLOWER
-    { if (driver.strict_ieee()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
+    { if (driver.StrictIeee()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
       $$ = "of"; }
   ;
 

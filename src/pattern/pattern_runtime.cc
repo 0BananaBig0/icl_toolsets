@@ -1937,6 +1937,8 @@ class Runtime::Impl {
       }
       return;
     }
+    pdl::ParseContext context{level_, binding_, definition_namespace_};
+    context.widths = toolsets::WidthChecks::kDuringGeneration;
     std::vector<std::string> literal = words;
     if (words[0] == "iProc" && site && site->command->words.size() == 4) {
       const auto& body = site->command->words[3];
@@ -1948,7 +1950,7 @@ class Runtime::Impl {
         const pdl::Document validated(
             site->document->source().substr(
                 site->range.begin, site->range.end - site->range.begin),
-            false, pdl::ParseContext{0, binding_, definition_namespace_});
+            false, context);
         if (!validated.ok()) {
           throw std::runtime_error(validated.error_message());
         }
@@ -1961,8 +1963,8 @@ class Runtime::Impl {
     }
     const std::string source(Tcl_DStringValue(&list));
     Tcl_DStringFree(&list);
-    const pdl::Document validated(
-        source, false, pdl::ParseContext{1, binding_, definition_namespace_});
+    context.level = 1;
+    const pdl::Document validated(source, false, context);
     if (!validated.ok()) throw std::runtime_error(validated.error_message());
   }
 
