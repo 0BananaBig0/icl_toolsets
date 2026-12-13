@@ -156,6 +156,7 @@ class Validator {
   void Groups(Id m);
   void Link(Id m, Id id);
   struct Binding;
+  void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id);
   void Mux(Id m, Id id);
@@ -1265,6 +1266,42 @@ void Validator::Link(Id m, Id id) {
     }
   }
 }
+void Validator::Addressable(Id m, const Binding* local) {
+  auto bus_width = [&](const std::string& kind) {
+    size_t total = 0;
+    for (Id port : scopes_[m].ports[kind]) {
+      size_t width = BoundRange(port, local).Width();
+      if (width > SIZE_MAX - total)
+        Fail(items_[port].head.begin, kind + " width overflow");
+      total += width;
+    }
+    return total;
+  };
+  size_t addresses = bus_width("AddressPort");
+  const auto& env = local ? local->env : params_[m];
+  for (Id group : items_[m].children) {
+    if (decl_[group].kind != "OneHotDataGroup") continue;
+    std::set<size_t> seen;
+    for (Id child : items_[group].children) {
+      if (decl_[child].kind != "DataRegister") continue;
+      Slice address = Property(child, "AddressValue");
+      if (!address.Size()) continue;
+      Slice rhs{address.begin + 1, address.end};
+      auto value = Constant(rhs, env);
+      if (addresses &&
+          (value.width > addresses ||
+           (value.integer && (*value.integer & ~Mask(addresses))))) {
+        Fail(address.begin, "AddressValue exceeds logical AddressPort width");
+      }
+      if (addresses && !value.width && !value.integer)
+        Constant(rhs, env, addresses);
+      if (value.integer && !seen.insert(*value.integer).second) {
+        Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
+      }
+    }
+  }
+}
+
 void Validator::Groups(Id m) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -1465,6 +1502,7 @@ void Validator::Run() {
     if (binding.env.empty()) continue;
     Ports(binding.module, &binding);
     Primitives(binding.module, &binding);
+    Addressable(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
@@ -1479,7 +1517,10 @@ void Validator::Run() {
            "DataMux with " + control +
                " input must drive the corresponding control");
   }
-  for (const auto& entry : modules_) Groups(entry.second);
+  for (const auto& entry : modules_) {
+    Groups(entry.second);
+    Addressable(entry.second);
+  }
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
   std::map<Id, std::vector<Slice>> attributes;
