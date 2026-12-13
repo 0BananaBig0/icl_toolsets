@@ -1,0 +1,1 @@
+Module CommentAtEof { DataInPort d; } //no final newline
