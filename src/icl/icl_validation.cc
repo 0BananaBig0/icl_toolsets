@@ -1660,13 +1660,15 @@ void Validator::Link(Id m, Id id) {
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) continue;
     auto& table = scopes_[b->second.module].interfaces;
+    auto f = table.begin();
     if (s.Size() == 1) {
+      if (table.empty()) continue;
       if (table.size() > 1) Fail(s.begin, "ambiguous AccessLink interface");
     } else {
-      auto f = table.find(T(s.end - 1));
-      if (f == table.end() || items_[f->second].children.size() > 1) {
-        Fail(s.begin, "invalid AccessLink interface or chain count");
-      }
+      f = table.find(T(s.end - 1));
+    }
+    if (f == table.end() || items_[f->second].children.size() > 1) {
+      Fail(s.begin, "invalid AccessLink interface or chain count");
     }
   }
 }
