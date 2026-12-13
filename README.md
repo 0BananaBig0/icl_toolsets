@@ -164,6 +164,11 @@ overflow for literal scan lengths and explicit slices, including
 Strict mode also checks [parameter overrides and procedure arguments](docs/tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
+The [groups and clocks checks](docs/tests/src/ieee1687-review.md#groups-and-clocks)
+cover broadcast select wiring, split interface ports, one-hot group widths
+and clock arguments. A level-0 call that declares clock `a` cannot satisfy
+a later `iRunLoop 1 -sck b` without a matching declaration for `b`.
+
 An invalid file gets a diagnostic and exit 2 and stays unchanged
 under `-w`. Valid input with `--check` returns 1 if it needs formatting and 0
 otherwise. The servers decline formatting invalid buffers and clear diagnostics

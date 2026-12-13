@@ -338,6 +338,15 @@ AccessLink or unrelated nested blocks. Register placement checks remain shared.
 The Tessent OneHotDataGroup example documents concatenated DataRegister
 AddressValue, extending the IEEE number-only form; the verifier exercises this extension in multi-level and isolated examples.
 
+Strict mode compares the resolved scan port list width with the exact group
+width. A data port list, addressed register or logical child output must fit
+within its group. Direct overrides can change either side of the comparison.
+For each selected output declaration the validator checks local enables,
+addressed instances and simple forwarding through unsplit child outputs.
+A scan group may itself provide the control. Parent wiring, forwarding into
+split outputs and complex fan-in still require elaboration. See the
+[groups and clocks tests](../../tests/src/ieee1687-review.md#groups-and-clocks).
+
 ScanInterface and Chain have distinct, nonempty bodies. Their Port statement
 requires a local scalar/vector name, without hierarchical paths, inversion or
 concatenation. Attribute and numeric DefaultLoadValue properties are shared;
@@ -346,7 +355,9 @@ while separate interfaces may reuse names. Compatibility mode limits
 `DefaultLoadValue` to one per body. Strict mode allows repeated items. Both
 require the default inside a Chain whenever chains are declared (§6.4.16(l)).
 Strict mode also checks declared interface membership, control types and scan
-pairs. Full selectability requires network analysis. Completed standard examples
+pairs. It considers every function in a split reference, uses the control
+direction to infer an implicit shift, and combines overlapping selection
+ranges before checking register resets. Full selectability requires network analysis. Completed standard examples
 and all six Tessent interface/chain examples are retained by source.
 
 No OneHotScanInterface production was found in IEEE, Honza or Tessent. Its
@@ -376,9 +387,13 @@ and data bus capacity, overlapping input ranges, required connections,
 override types and cycles in the locally resolved hierarchy. Modules in other
 files and full instance elaboration remain outside this check.
 
-Broadcast interface lists are accepted because both the normative generic example
-and Inst4 example explicitly use commas despite the single-name BNF. This is a
-source-backed discrepancy ruling; Tessent documents broadcasting as unsupported.
+Default mode accepts the comma lists used in the generic and Inst4 examples.
+Strict mode follows the single-name production. Repeat the statement to
+name multiple interfaces. On known children the validator checks coverage
+of the selected input ranges and requires a source on a directly connected
+broadcast `ToSelectPort`. In a concatenation an unresolved width can leave
+interior positions ambiguous. A known prefix and suffix still have fixed
+positions. Tessent documents broadcasting as unsupported.
 Standard examples and both vendor Instance examples are completed; the second
 vendor example's stray `7` in a WriteEnPort declaration is removed explicitly.
 Old invented OutputPort entries, generic properties and deep namespace chains
@@ -387,7 +402,9 @@ are corrected or retained as negative fixtures.
 AccessLink has separate standard 1149.1 and Generic entry points. The standard
 form requires one leading BSDLEntity, one or more named instructions, and nonempty
 ScanInterface/ActiveSignals lists. Interface references allow an instance with an
-optional single interface component. Active signals are local scalar/vector names.
+optional single interface component. Strict mode checks the chain count
+when the interface is named or the known child has a single named interface.
+Active signals are local scalar/vector names.
 Duplicate instruction names and access-link names are rejected at their proper
 scopes. The grammar permits ActiveSignals-only instructions; the vendor's stronger
 ScanInterface requirement is not imposed on IEEE inputs.

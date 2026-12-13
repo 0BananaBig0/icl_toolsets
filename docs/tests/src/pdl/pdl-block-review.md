@@ -31,6 +31,19 @@ It rejects a value that drops a set bit after substitution. One index always
 selects one bit. Dynamic range widths and object widths requiring ICL binding
 remain unresolved.
 
+The [G06 and G08 cases](../ieee1687-review.md#groups-and-clocks) cover
+clock arguments in strict level 0. When a procedure declares `iClock $c`,
+a call with `clk[1]` can supply a later `iRunLoop 1 -sck clk(0x1)`. Reversing
+the commands leaves the use unsatisfied. The parser retains the order of
+symbolic clock operands and the literal declarations and uses between them.
+It resolves operands at each known call, keeping the prefix at the point of
+use. A default containing an external parameter cannot capture a caller's
+formal. An unknown declaration leaves later matches unresolved.
+
+Each clock has a distinct path ID. The parser shares unchanged parts of
+the clock tree across calls. It tracks distinct paths, which can outnumber
+source bytes when many arguments are combined with many prefixes.
+
 ### Branching call benchmark
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --argument-chain --sizes 24 48 72 144 288 576 --repeat 3`
