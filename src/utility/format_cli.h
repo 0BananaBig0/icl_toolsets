@@ -44,6 +44,8 @@ class FormatCli {
       "stdout)\n"
       "  -o FILE              write the result to FILE (single input only)\n"
       "  -n, --indent N       spaces per indentation level (default: 2)\n"
+      "      --strict-ieee    validate one IEEE 1687-2014 document per input\n"
+      "                       external bindings are not verified\n"
       "      --check          do not write; exit 1 if any file would change\n"
       "      --ast            print the abstract syntax tree and exit\n"
       "      --version        print version and exit\n"
@@ -56,6 +58,7 @@ class FormatCli {
   struct Options {
     bool write = false;
     bool check = false;
+    bool strict_ieee = false;
     bool from_stdin = false;
     bool dump_ast = false;
     std::string output_path;
@@ -77,6 +80,8 @@ class FormatCli {
         options->write = true;
       } else if (arg == "--check") {
         options->check = true;
+      } else if (arg == "--strict-ieee") {
+        options->strict_ieee = true;
       } else if (arg == "-i" || arg == "--stdin") {
         options->from_stdin = true;
       } else if (arg == "--ast") {
@@ -213,6 +218,7 @@ class FormatCli {
     typename Language::Request request;
     request.indent_width = options.indent_width;
     request.with_ast_dump = options.dump_ast;
+    request.strict_ieee = options.strict_ieee;
 
     // stdin and named files go through the same pipeline and the same output
     // handling; the only difference is where the text comes from and whether

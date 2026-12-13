@@ -1752,7 +1752,8 @@ of_kw
   : OF
     { $$ = "Of"; }
   | OFLOWER
-    { $$ = "of"; }
+    { if (driver.strict_ieee()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
+      $$ = "of"; }
   ;
 
 /* Everything above, plus the keywords that have no block form. One place to

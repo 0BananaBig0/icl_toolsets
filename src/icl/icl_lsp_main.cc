@@ -18,9 +18,9 @@ struct Language {
   static bool Accepts(const std::filesystem::path& path) {
     return path.extension() == ".icl";
   }
-  static std::shared_ptr<Document> Parse(std::string text,
-                                         const std::string& uri) {
-    return std::make_shared<Document>(std::move(text));
+  static std::shared_ptr<Document> Parse(std::string text, const std::string&,
+                                         bool strict) {
+    return std::make_shared<Document>(std::move(text), false, strict);
   }
   static const std::vector<std::string>& Keywords() {
     return icl::IclKeywords();

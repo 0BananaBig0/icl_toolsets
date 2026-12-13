@@ -572,7 +572,10 @@ int ClampIndentWidth(int requested) {
 }
 
 Document::Document(std::string source, bool is_icl, const ParseContext& initial)
-    : source_(std::move(source)), utf16_index_(source_), is_icl_(is_icl) {
+    : source_(std::move(source)),
+      utf16_index_(source_),
+      is_icl_(is_icl),
+      strict_ieee_(initial.strict_ieee) {
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);
   }
@@ -581,7 +584,11 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
     return;
   }
   if (is_icl) {
-    const icl::ParsedDocument icl_document(source_);
+    const icl::ParsedDocument icl_document(source_, false, strict_ieee_);
+    if (strict_ieee_ && !icl_document.ok()) {
+      const auto range = icl_document.Range(icl_document.driver().error_span());
+      Error({range.begin, range.end}, icl_document.driver().error_message());
+    }
     for (const auto& item : icl_document.declarations()) {
       const auto qualified = [](const std::string& ns,
                                 const std::string& name) {
@@ -604,6 +611,18 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   }
   commands_ = Parse(0, source_.size(), 0);
   if (!initial.analyze) return;
+  if (strict_ieee_) {
+    const auto first = std::find_if(
+        commands_.begin(), commands_.end(),
+        [](const Command& command) { return !command.words.empty(); });
+    if (first == commands_.end() || first->words.size() != 4 ||
+        first->words.front().value != "iPDLLevel" ||
+        !std::all_of(first->words.begin(), first->words.end(),
+                     [](const Word& word) { return word.literal; })) {
+      Error(first == commands_.end() ? ByteRange{} : first->words.front().range,
+            "expected initial iPDLLevel 0|1 -version STD_1687_2014");
+    }
+  }
   Context context;
   context.level = initial.level;
   context.binding = initial.binding;
@@ -1834,7 +1853,9 @@ FormatOutcome FormatParsedDocument(const Document& document,
 
 FormatOutcome FormatDocument(const std::string& source,
                              const FormatRequest& request) {
-  return FormatParsedDocument(Document(source), request);
+  ParseContext context;
+  context.strict_ieee = request.strict_ieee;
+  return FormatParsedDocument(Document(source, false, context), request);
 }
 
 std::string NormalizeScanData(const std::string& value) {

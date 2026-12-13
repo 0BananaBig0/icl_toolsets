@@ -250,6 +250,7 @@ class LspServer {
   using Workspace = typename Language::Workspace;
 
  public:
+  explicit LspServer(bool strict_ieee) : strict_ieee_(strict_ieee) {}
   void Run() {
     std::string body;
     while (ReadMessage(&body)) {
@@ -426,7 +427,7 @@ class LspServer {
       return;
     }
     const auto key = DocumentKey(uri);
-    auto document = Language::Parse(std::move(text), uri);
+    auto document = Language::Parse(std::move(text), uri, strict_ieee_);
     open_documents_[uri] = {key, version, document};
     active_uris_[key] = uri;
     workspace_.documents()[key] = document;
@@ -608,7 +609,8 @@ class LspServer {
                 << '\n';
       return;
     }
-    workspace_.documents()[key] = Language::Parse(std::move(text), uri);
+    workspace_.documents()[key] =
+        Language::Parse(std::move(text), uri, strict_ieee_);
   }
 
   void ScanWorkspace(const Json& params) {
@@ -777,6 +779,7 @@ class LspServer {
                   : Json::Array({});
   }
 
+  const bool strict_ieee_;
   Workspace workspace_;
   struct OpenDocument {
     std::string key;
@@ -796,13 +799,15 @@ int RunLsp(int argc, char** argv) {
     const std::string arg = argv[1];
     if (arg == "-h" || arg == "--help") {
       std::cout << "usage: " << Language::Name()
-                << " [--help | --version]\n"
+                << " [--strict-ieee | --help | --version]\n"
                    "\n"
                 << Language::Description()
                 << "\n"
                    "With no arguments, serves LSP on stdin/stdout.\n"
                    "\n"
                    "options:\n"
+                   "  --strict-ieee validate IEEE 1687-2014 per buffer, "
+                   "excluding external bindings\n"
                    "  -h, --help    print this message and exit\n"
                    "      --version print version and exit\n";
       return 0;
@@ -812,7 +817,8 @@ int RunLsp(int argc, char** argv) {
       return 0;
     }
   }
-  if (argc > 1) {
+  const bool strict = argc == 2 && std::string(argv[1]) == "--strict-ieee";
+  if (argc > 1 && !strict) {
     std::cerr << Language::Name()
               << ": invalid arguments; use --help for usage\n";
     return 2;
@@ -820,7 +826,7 @@ int RunLsp(int argc, char** argv) {
   // The protocol stream is stdout; diagnostics about our own
   // operation must not land in it.
   std::ios::sync_with_stdio(false);
-  LspServer<Language> server;
+  LspServer<Language> server(strict);
   server.Run();
   return 0;
 }
