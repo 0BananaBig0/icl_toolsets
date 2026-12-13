@@ -1524,6 +1524,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   auto& kind = decl_[id].kind;
   auto* use = kind == "DataMux" ? &mux_uses_[id] : nullptr;
   size_t control_arms = 0;
+  Slice other{};
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
@@ -1539,11 +1540,31 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
                          kind, local, id);
     if (!use) continue;
     if (!input) use->unresolved = true;
-    if (use->control_at > colon && use->control_at < s.end) ++control_arms;
+    if (use->control_at > colon && use->control_at < s.end) {
+      ++control_arms;
+    } else {
+      other = {colon + 1, s.end};
+    }
   }
   if (control_arms &&
       (control_arms != 1 || items_[id].properties.size() != 2)) {
     Fail(h.begin, "control DataMux requires two inputs and one control arm");
+  }
+  if (control_arms &&
+      (use->control == "CaptureEnPort" || use->control == "UpdateEnPort")) {
+    // Suppression uses a constant low arm, in either opcode order.
+    for (auto i = other.begin; i < other.end;
+         i = Find({i, other.end}, ",") + 1) {
+      if (Name(T(i + (T(i) == "~")))) {
+        Fail(i, "enable DataMux requires constant zero");
+      }
+    }
+    auto value = Constant(other, local ? local->env : params_[m],
+                          BoundRange(id, local).Width());
+    if (patterns_.Compare(value.pattern, {}, value.width) !=
+        Comparison::kEqual) {
+      Fail(other.begin, "enable DataMux requires constant zero");
+    }
   }
 }
 void Validator::Primitives(Id m, const Binding* local) {
