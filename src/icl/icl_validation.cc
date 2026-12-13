@@ -32,6 +32,128 @@ struct Range {
     return left < right ? left + offset : left - offset;
   }
 };
+// A view starts at the least significant bit of the requested slice.
+// Reversing a slice or inverting a parameter never copies its contents.
+struct BitView {
+  static constexpr Id kZero = 0, kX = 1;
+  Id node = kZero;
+  size_t pos = 0;
+  bool invert = false, reverse = false;
+
+  BitView Skip(size_t count) const {
+    auto v = *this;
+    if (node > kX) v.pos = reverse ? pos - count : pos + count;
+    return v;
+  }
+  bool operator<(const BitView& other) const {
+    return std::tie(node, pos, invert, reverse) <
+           std::tie(other.node, other.pos, other.invert, other.reverse);
+  }
+};
+
+enum class Comparison { kEqual, kUnknown, kConflict };
+
+// Store runs of identical literal bits and share concatenated parameters.
+// A large size constant adds at most one padding run. Indices into nodes_
+// keep both comparison and destruction iterative even on deep chains.
+class BitPatterns {
+ public:
+  struct Part {
+    size_t end;
+    BitView bits;
+  };
+  BitView Join(std::vector<Part> parts) {
+    if (parts.size() == 1) return parts.front().bits;
+    nodes_.push_back(std::move(parts));
+    return {nodes_.size() - 1};
+  }
+
+  BitView Literal(size_t width, Width integer, const std::string& digits,
+                  char base) {
+    std::vector<Part> parts;
+    size_t pos = 0;
+    auto append = [&](size_t count, BitView bits) {
+      if (pos == width) return;
+      pos += std::min(count, width - pos);
+      if (!parts.empty() && parts.back().bits.node == bits.node &&
+          parts.back().bits.invert == bits.invert) {
+        parts.back().end = pos;
+      } else {
+        parts.push_back({pos, bits});
+      }
+    };
+    auto binary = [&](uint64_t value, size_t count) {
+      for (size_t i = 0; i < count && pos < width; ++i) {
+        append(1, {BitView::kZero, 0, (value & 1) != 0});
+        value >>= 1;
+      }
+    };
+    if (integer) {
+      binary(*integer, 64);
+    } else if (base == 'd') {
+      for (auto word : LiteralWords(digits, base)) binary(word, 32);
+    } else {
+      const size_t step = base == 'b' ? 1 : 4;
+      for (auto it = digits.rbegin(); it != digits.rend() && pos < width;
+           ++it) {
+        if (*it == '_') continue;
+        if (*it == 'x' || *it == 'X') {
+          append(step, {BitView::kX});
+        } else {
+          binary(*LiteralInteger(std::string(1, *it), base), step);
+        }
+      }
+    }
+    const bool pad_x =
+        !integer && (digits.front() == 'x' || digits.front() == 'X');
+    append(width - pos, {pad_x ? BitView::kX : BitView::kZero});
+    return Join(std::move(parts));
+  }
+
+  Comparison Compare(BitView a, BitView b, size_t width) const {
+    using Pair = std::tuple<BitView, BitView, size_t>;
+    std::vector<Pair> pending{{a, b, width}};
+    std::set<Pair> seen;
+    auto result = Comparison::kEqual;
+    while (!pending.empty()) {
+      auto [left, right, count] = pending.back();
+      pending.pop_back();
+      if (left.node == BitView::kX || right.node == BitView::kX) {
+        result = Comparison::kUnknown;
+      } else if (!left.node && !right.node) {
+        if (left.invert != right.invert) return Comparison::kConflict;
+      } else if (seen.emplace(left, right, count).second) {
+        // Split at either operand's next boundary. Repeated parameter
+        // subexpressions need only one comparison per pair of slices.
+        size_t n = count;
+        auto l = Child(left, n);
+        auto r = Child(right, n);
+        if (n < count) {
+          pending.emplace_back(left.Skip(n), right.Skip(n), count - n);
+        }
+        pending.emplace_back(l, r, n);
+      }
+    }
+    return result;
+  }
+
+ private:
+  std::vector<std::vector<Part>> nodes_{2};  // Uniform zero and X.
+  BitView Child(BitView v, size_t& count) const {
+    if (v.node <= BitView::kX) return v;
+    const auto& parts = nodes_[v.node];
+    auto it =
+        std::upper_bound(parts.begin(), parts.end(), v.pos,
+                         [](size_t pos, const Part& p) { return pos < p.end; });
+    const auto start = it == parts.begin() ? 0 : std::prev(it)->end;
+    const auto offset = v.pos - start;
+    count = std::min(count, v.reverse ? offset + 1 : it->end - v.pos);
+    auto child = it->bits.Skip(offset);
+    child.invert ^= v.invert;
+    child.reverse = v.reverse;
+    return child;
+  }
+};
 struct Value {
   size_t width = 0;  // Zero denotes an unsized number.
   Width integer;
@@ -41,16 +163,10 @@ struct Value {
   // Keep a token index for literals that cannot fit in integer,
   // including X digits. A parameter can acquire its target width later.
   size_t literal = SIZE_MAX;
+  BitView pattern{};
 };
 uint64_t Mask(size_t width) {
   return width >= 64 || !width ? UINT64_MAX : (uint64_t{1} << width) - 1;
-}
-bool Conflict(const Value& a, const Value& b) {
-  auto known = [](const Value& v) {
-    return v.integer ? Mask(v.width) : v.mask;
-  };
-  return ((a.integer.value_or(a.bits) ^ b.integer.value_or(b.bits)) & known(a) &
-          known(b)) != 0;
 }
 using Parameters = std::map<std::string, Value>;
 
@@ -119,6 +235,11 @@ class Validator {
   };
   std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
+  BitPatterns patterns_;
+  bool Conflict(const Value& a, const Value& b) const {
+    return patterns_.Compare(a.pattern, b.pattern, a.width) ==
+           Comparison::kConflict;
+  }
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
     where_ = at;
@@ -336,6 +457,10 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   result.integer = LiteralInteger(digits, base);
   if (!result.integer) result.literal = s.begin;
   result.unknown = digits.find_first_of("xX") != std::string::npos;
+  if (result.width) {
+    result.pattern =
+        patterns_.Literal(result.width, result.integer, digits, base);
+  }
   if (result.unknown) {
     size_t step = base == 'b' ? 1 : 4;
     result.mask = digits[0] == 'x' || digits[0] == 'X' ? 0 : UINT64_MAX;
@@ -367,6 +492,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
       if (!part.width) Fail(i, "cannot invert unsized value");
       part.literal = SIZE_MAX;
       part.bits ^= part.mask;
+      part.pattern.invert = !part.pattern.invert;
       if (part.integer && part.width <= 64) {
         *part.integer = ~*part.integer & Mask(part.width);
       } else {
@@ -397,11 +523,16 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
         const bool based = raw.front() == '\'';
         const char base =
             based ? std::tolower(static_cast<unsigned char>(raw[1])) : 'd';
-        if (!FitsWidth(based ? Digits(raw, 2) : raw, base, part.width)) {
+        const auto digits = based ? Digits(raw, 2) : raw;
+        if (!FitsWidth(digits, base, part.width)) {
           Fail(s.begin, "number truncates significant bits");
         }
-      } else if (part.integer && (*part.integer & ~Mask(part.width))) {
-        Fail(s.begin, "number truncates significant bits");
+        part.pattern = patterns_.Literal(part.width, {}, digits, base);
+      } else {
+        if (part.integer && (*part.integer & ~Mask(part.width))) {
+          Fail(s.begin, "number truncates significant bits");
+        }
+        part.pattern = patterns_.Literal(part.width, part.integer, {}, 'd');
       }
     } else if (fixed != *target) {
       Fail(s.begin, "value width does not match target");
@@ -410,6 +541,15 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     Fail(s.begin, "unsized concatenation requires a target width");
   }
   Value result = parts.front();
+  if (parts.size() > 1 && !result.string) {
+    std::vector<BitPatterns::Part> segments;
+    size_t end = 0;
+    for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
+      end += it->width;
+      segments.push_back({end, it->pattern});
+    }
+    result.pattern = patterns_.Join(std::move(segments));
+  }
   for (size_t i = 1; i < parts.size(); ++i) {
     const auto& part = parts[i];
     if (part.string) continue;
@@ -941,7 +1081,10 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
   auto& values = members_[Enum(id, s.begin)];
   auto it = values.find(T(s.begin));
   if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
-  return local ? Constant(it->second.literal, local->env) : it->second.value;
+  if (!local && it->second.value.width) return it->second.value;
+  return Constant(it->second.literal,
+                  local ? local->env : params_[decl_[id].module],
+                  BoundRange(id, local).Width());
 }
 
 // Clause 6.3.12 permits the data alternative for concatenated sources,
