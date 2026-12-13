@@ -11,7 +11,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
 6.3.7(b),ICL comments,62,Rule,Supported,Block delimiters and multiline scanning,Existing parser check,H16-tokens I49
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
-6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,H16-tokens I49
+6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,H16-tokens
 6.3.8(a),ICL numbers,64,Rule,Supported,Base and optional size recognized I52,Existing parser check,I52
 6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15
 6.3.8(c),ICL numbers,64,Rule,Supported,Apostrophe and base stay adjacent I100,Existing parser check,I100

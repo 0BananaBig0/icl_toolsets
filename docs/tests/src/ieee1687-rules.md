@@ -47,7 +47,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |
 | 6.3.7(b) | 62 | ICL comments | Local | Delimited multiline comments | H16-tokens I49 |
 | 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
-| 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | H16-tokens I49 |
+| 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | H16-tokens |
 | 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 |
 | 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 |
 | 6.3.8(c) | 64 | ICL numbers | Local | No whitespace between apostrophe and radix | I100 |
