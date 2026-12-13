@@ -131,6 +131,21 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  struct Binding {
+    Id module;
+    Parameters env;
+  };
+  std::map<Id, Binding> bindings;
+  struct Reference {
+    Id id;
+    Range range;
+    bool hierarchical;
+  };
+  void Hierarchy();
+  void Connect(Id m, Id id);
+  Range Extent(Id m, const std::string& name, const Parameters* env);
+  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false);
+  Width Signals(Id m, Slice s, Width target, const std::string& role);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -315,22 +330,6 @@ void Validator::Values(Id m) {
       }
     }
   }
-  for (Id id : items[m].children) {
-    for (Slice s : items[id].properties) {
-      if (T(s.begin) == "Source" && Port(decl[id].kind)) {
-        size_t start = s.begin + 1;
-        if (T(start) == "~") ++start;
-        if (std::isdigit(static_cast<unsigned char>(T(start)[0])) &&
-            Find(s, ",") < s.end) {
-          bool numeric = true;
-          for (size_t i = start; i < s.end; ++i)
-            if (std::isalpha(static_cast<unsigned char>(T(i)[0])))
-              numeric = false;
-          if (numeric) Constant({s.begin + 1, s.end}, env, ranges[id].width());
-        }
-      }
-    }
-  }
 }
 
 bool Input(const std::string& k) {
@@ -415,6 +414,199 @@ void Validator::Module(Id m) {
                "explicit Source required with multiple " + k + " declarations");
 }
 
+Range Validator::Extent(Id m, const std::string& name, const Parameters* env) {
+  const auto& ids = scopes.at(m).signals.at(name);
+  auto get = [&](Id i) {
+    Slice h = items[i].head;
+    return env ? Bounds({h.begin + 2, h.end}, *env) : ranges[i];
+  };
+  auto r = get(ids.front());
+  if (ids.size() == 1) return r;
+  auto last = get(ids.back());
+  return {r.low(), last.high(), true};
+}
+
+std::optional<Validator::Reference> Validator::ResolveSignal(Id m, Slice s,
+                                                             bool alias) {
+  size_t i = s.begin;
+  const Parameters* env = nullptr;
+  Id owner = m;
+  while (i + 1 < s.end && T(i + 1) == ".") {
+    const auto& instances = scopes[owner].instances;
+    auto it = instances.find(T(i));
+    if (it == instances.end()) Fail(i, "undefined instance " + T(i));
+    auto b = bindings.find(it->second);
+    if (b == bindings.end()) return {};
+    owner = b->second.module;
+    env = b->second.env.empty() ? nullptr : &b->second.env;
+    i += 2;
+  }
+  bool child = i != s.begin;
+  auto& signals = scopes[owner].signals;
+  auto it = signals.find(T(i));
+  if (it == signals.end())
+    Fail(i, (child ? "unknown child port " : "undefined signal ") + T(i));
+  Id id = it->second.front();
+  if (child && !alias && !Port(decl[id].kind)) Fail(i, "expected a child port");
+  Range r = Extent(owner, T(i), env);
+  auto sub = Bounds({i + 1, s.end}, params[m]);
+  if (sub.indexed) {
+    if (!r.indexed || sub.low() < r.low() || sub.high() > r.high())
+      Fail(i, "signal index outside declared range");
+    r = sub;
+  }
+  return Reference{id, r, child};
+}
+
+bool Name(const std::string& s) {
+  return std::isalpha(static_cast<unsigned char>(s[0]));
+}
+Width Validator::Signals(Id m, Slice s, Width target, const std::string& role) {
+  size_t total = 0;
+  std::optional<Slice> unsized;
+  bool deferred = false;
+  for (size_t i = s.begin; i < s.end;) {
+    size_t end = Find({i, s.end}, ",");
+    size_t start = i;
+    while (start < end && T(start) == "~") ++start;
+    size_t width = 0;
+    if (Name(T(start))) {
+      auto ref = ResolveSignal(m, {start, end}, role == "Alias");
+      if (!ref)
+        deferred = true;
+      else
+        width = ref->range.width();
+    } else {
+      auto v = Atom({start, end}, params[m]);
+      if (v.string) Fail(start, "numeric signal required");
+      width = v.width;
+      if (!width) {
+        if (start > i) Fail(i, "cannot invert unsized number");
+        if (unsized) Fail(i, "multiple unsized elements");
+        unsized = Slice{start, end};
+      }
+    }
+    if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
+    total += width;
+    i = end + 1;
+  }
+  if (target && total > *target) Fail(s.begin, role + " width exceeds target");
+  if (deferred) return {};
+  if (unsized) {
+    if (!target) return {};
+    if (total >= *target) Fail(unsized->begin, "no width for unsized element");
+    Constant(*unsized, params[m], *target - total);
+    return target;
+  }
+  if (target && total != *target)
+    Fail(s.begin, role + " width does not match target");
+  return total;
+}
+
+void Validator::Connect(Id m, Id id) {
+  const auto binding = bindings.find(id);
+  bool known = binding != bindings.end();
+  std::map<std::string, std::vector<Range>> connected;
+  for (auto s : items[id].properties) {
+    if (T(s.begin) != "InputPort") continue;
+    const auto& name = T(s.begin + 1);
+    size_t eq = Find(s, "=");
+    auto r = Bounds({s.begin + 2, eq}, params[m]);
+    Width width;
+    std::string role = "InputPort";
+    if (known) {
+      auto& b = binding->second;
+      auto& child = scopes.at(b.module);
+      auto it = child.signals.find(name);
+      if (it == child.signals.end() || !Input(decl[it->second.front()].kind))
+        Fail(s.begin + 1, "unknown InputPort " + name);
+      auto whole = Extent(b.module, name, b.env.empty() ? nullptr : &b.env);
+      if (!r.indexed)
+        r = whole;
+      else if (!whole.indexed || r.low() < whole.low() ||
+               r.high() > whole.high())
+        Fail(s.begin, "InputPort index outside declared range");
+      width = r.width();
+      role += " " + decl[it->second.front()].kind;
+    } else if (r.indexed)
+      width = r.width();
+    connected[name].push_back(r);
+    Signals(m, {eq + 1, s.end}, width, role);
+  }
+  for (auto& [name, list] : connected) {
+    std::sort(list.begin(), list.end(),
+              [](Range a, Range b) { return a.low() < b.low(); });
+    for (size_t i = 1; i < list.size(); ++i)
+      if (!list[i].indexed || !list[i - 1].indexed ||
+          list[i].low() <= list[i - 1].high())
+        Fail(items[id].head.begin, "overlapping InputPort " + name);
+  }
+  if (!known) return;
+  auto& b = binding->second;
+  auto& child = scopes[b.module];
+  for (std::string kind : {"DataInPort", "ScanInPort"}) {
+    if (kind == "DataInPort" && Property(id, "AddressValue").size()) continue;
+    std::set<std::string> checked;
+    for (Id port : child.ports[kind]) {
+      const auto& name = decl[port].name;
+      if (!checked.insert(name).second) continue;
+      size_t count = 0;
+      for (auto r : connected[name]) count += r.width();
+      if (count !=
+          Extent(b.module, name, b.env.empty() ? nullptr : &b.env).width())
+        Fail(items[id].head.begin, "missing InputPort connection for " + name);
+    }
+  }
+}
+
+void Validator::Hierarchy() {
+  Graph graph;
+  for (auto& [m, scope] : scopes) {
+    graph.Add(m);
+    for (const auto& [name, id] : scope.instances) {
+      const auto& d = decl[id];
+      if (d.parent != static_cast<int>(m) &&
+          !Property(id, "AddressValue").size())
+        Fail(items[id].head.begin, "nested Instance requires AddressValue");
+      auto found = modules.find({d.target_namespace, d.target_name});
+      if (found == modules.end()) continue;
+      Id child = found->second;
+      if (scopes[child].link)
+        Fail(items[id].head.begin,
+             "AccessLink is only allowed in a top module");
+      graph.Link(m, child);
+      Parameters overrides;
+      for (Slice s : items[id].properties)
+        if (T(s.begin) == "Parameter") {
+          const auto& key = T(s.begin + 1);
+          auto it = parameters[child].find(key);
+          if (it == parameters[child].end() ||
+              decl[it->second].kind != "Parameter")
+            Fail(s.begin, "unknown or local parameter " + key);
+          auto v = Constant({s.begin + 3, s.end}, params[m]);
+          auto original = params[child].at(key);
+          if (v.string != original.string ||
+              bool(v.width) != bool(original.width))
+            Fail(s.begin, "parameter override type mismatch");
+          overrides[key] = v;
+        }
+      bindings[id] = {
+          child, overrides.empty() ? Parameters{} : Resolve(child, overrides)};
+    }
+  }
+  for (auto& c : graph.Components())
+    if (c.size() > 1 || graph.parents[c[0]].count(c[0]))
+      Fail(items[c[0]].head.begin, "recursive module instantiation");
+  for (auto& [m, scope] : scopes) {
+    for (auto& [name, id] : scope.instances) Connect(m, id);
+    for (Id id : scope.objects)
+      if (Port(decl[id].kind))
+        for (Slice s : items[id].properties)
+          if (T(s.begin) == "Source")
+            Signals(m, {s.begin + 1, s.end}, ranges[id].width(), "Source");
+  }
+}
+
 void Validator::Run() {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl.size(); ++i) {
@@ -439,6 +631,7 @@ void Validator::Run() {
     }
   }
   for (const auto& entry : modules) Module(entry.second);
+  Hierarchy();
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
