@@ -98,6 +98,19 @@ took 79 ms and 36000 KiB. A level-0 chain of 5,000 procedures each calling
 its predecessor twice (221750 bytes) took 40 ms and 27464 KiB. These exercise
 sparse widths and shared calls without expanding the declared bus or call tree.
 
+### Alias end-state checks
+
+For D10, each of 600 parent modules declared an output, an instance
+`u` of the next module and `Alias a = u.a { iApplyEndState 1; }`.
+The leaf declared an output `r` and `Alias a = r;`. The 52,026-byte input
+ran through `/usr/bin/time -f '%e %M' build/icl-format --strict-ieee`
+on stdin, with stdout redirected to `/dev/null`. On Linux x86-64 with
+GCC 16.2.1 and `-O2`, the first implementation used 117,732 KiB and 0.13 s.
+After sharing path prefixes and checking constrained intermediate aliases,
+two runs used 10,088 and 10,092 KiB and took 0.01 s each. A separate
+345,927-byte local chain with 16,001 aliases and one end state took
+0.08–0.09 s and at most 39,588 KiB over six runs.
+
 ## Enum — syntax and local checks verified
 
 Evidence: §6.5.3, printed 137–138 / PDF 151–152; dependencies §§6.3.7–8,

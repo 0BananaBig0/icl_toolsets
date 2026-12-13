@@ -74,13 +74,15 @@ The observations in this table describe `85bf0f7`, before the fixes.
 
 The [lexer](../../../src/icl/icl_lexer.l) now checks line endings in strict mode.
 The [validator](../../../src/icl/icl_validation.cc) rechecks attributes and
-register properties for direct overrides, checks control mux destinations,
-and checks the reset bits used directly by scan selectors. It resolves
+register properties for direct overrides. It maps mux outputs to split port
+functions and checks just the bits used directly by scan selectors. It resolves
 implicit scan inputs, checks local group addresses and data input capacity,
 permits IR selection on two-input scan muxes and traces alias end states
 through slices and inversions. Transitive selection fanout, accumulated
 parent addresses and full instance elaboration still require a model.
-Reset and end-state comparisons use at most 64 known bits.
+Numeric reset and end-state comparisons use at most 64 known bits. Wider
+end states still require resets on the resolved register intervals. Direct
+literal address comparisons also handle values beyond 64 bits.
 
 ## PDL findings
 
@@ -383,10 +385,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 292 ICL and 167 PDL sources × two modes = 918 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 310 ICL and 177 PDL sources × two modes = 974 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 74 sources for D01–D15, including controls and edge cases. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, including controls and edge cases. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 168 of 509 rows. Its 91 historical gaps each have at least one strict

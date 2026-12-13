@@ -4,8 +4,7 @@ Updated 2026-12-13 after the D01–D15 fixes. See the [verdict, status definitio
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
 Read each result as the scope established for **strict mode** at this revision.
 Local and Partial describe evidence for the stated behavior. Neither establishes
-general compliance. The remaining
-labels identify the evidence still needed, guidance, or an open interpretation.
+general compliance. The remaining labels identify the evidence still needed, guidance, or an open interpretation.
 
 [ICL](#icl-tokens-and-values) · [Ports](#ports) · [Instances](#instances) ·
 [Registers](#registers) · [PDL](#pdl-general-rules-and-values) · [Level 1](#pdl-level-1)
@@ -85,7 +84,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | — |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Direct reset source classes. Alias and topology limits apply | — |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check that a DataMux using a control input drives the matching control. External destinations can remain unresolved | I-type D03 D03-control |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Match direct DataMux control destinations including split input functions. External destinations can remain unresolved | I-type D03 D03-control |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources and differential restrictions | — |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Direct TCK source classification | — |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Direct capture-enable source classification | — |
@@ -319,7 +318,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
 | 6.4.9(t) | 121 | DataRegister | Binding | Exclusivity of logical input bus | — |
 | 6.4.9(u) | 121 | DataRegister | Partial | Compare known direct addresses per group and check combined AddressPort width. Parent address sums remain deferred | D07 D07-control |
-| 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable register width with the combined local DataInPort width when known | D08 D08-control |
+| 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Read callback data substitution | — |
 | 6.4.9(y) | 121 | DataRegister | Runtime | Write callback data substitution | — |
@@ -406,7 +405,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.2(e) | 136 | Alias | Partial | Check target classes and follow statically resolved end-state bits through aliases | — |
 | 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | — |
 | 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
-| 6.5.2(h) | 137 | Alias | Partial | Follow resolved alias bits through slices and inversions to register resets. Wide values and runtime overrides remain limited | I73 I74 I75 I-end I-conflict I-reset D10 D10-control |
+| 6.5.2(h) | 137 | Alias | Partial | Follow alias slices and inversions across direct bindings. Check wide reset presence. Value comparisons and runtime overrides remain limited | I73 I74 I75 I-end I-conflict I-reset D10 D10-control |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
 | 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare statically known member widths | I35 I-param-enum |
@@ -452,7 +451,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
 | 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
 | 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
-| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 command separators against the original text. Dynamic execution remains outside the parser | P29 P30 P52 P53 P90 P66 D11 D11-control |
+| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 command and formal separators against the original text. Dynamic execution remains outside the parser | P29 P30 P52 P53 P90 P66 D11 D11-control |
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
