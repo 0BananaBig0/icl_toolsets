@@ -414,11 +414,17 @@ std::optional<std::string> ClockKey(const std::string& name) {
   if (start == std::string::npos) return name;
   const auto indices = name.substr(start + 1, name.size() - start - 2);
   const auto colon = indices.find(':');
-  auto a = Number(indices.substr(0, colon));
-  auto b = colon == std::string::npos ? a : Number(indices.substr(colon + 1));
-  if (!a || !b) return {};
-  auto key = name.substr(0, start) + "(" + std::to_string(*a);
-  if (a != b) key += ":" + std::to_string(*b);
+  auto a = IndexWords(indices.substr(0, colon));
+  auto b =
+      colon == std::string::npos ? a : IndexWords(indices.substr(colon + 1));
+  if (a.empty() || b.empty()) return {};
+  // Separate the normalized words so distinct indices cannot share a key.
+  auto key = name.substr(0, start) + "(";
+  for (auto word : a) key += std::to_string(word) + ",";
+  if (a != b) {
+    key += ":";
+    for (auto word : b) key += std::to_string(word) + ",";
+  }
   return key + ")";
 }
 
