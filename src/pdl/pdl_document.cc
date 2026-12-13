@@ -292,6 +292,10 @@ bool IsNumber(const std::string& text) {
              });
 }
 
+bool IsNumberOrEnum(const std::string& value) {
+  return IsNumber(value) || IsScalar(value);
+}
+
 // Only a discarded one bit is significant. A dynamic or unrepresentably
 // large length cannot prove truncation of a literal in this buffer.
 char Radix(const std::string& text) {
@@ -1215,11 +1219,17 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                  ? Text(source_, words[i].content)
                  : words[i].value;
     };
+    auto remember = [&](size_t index, ArgumentCheck check) {
+      if (strict_ieee_ && context.level == 0 && !words[index].literal) {
+        argument_checks_[words[index].range.begin] = check;
+      }
+    };
     const auto check_identifier = [&](size_t index,
                                       bool (*valid)(const std::string&),
                                       bool argument_ref = false) {
       if (index < words.size() &&
           (words[index].literal || context.level == 0)) {
+        remember(index, valid);
         const auto value = literal(index);
         if (!valid(value) && !(argument_ref && !value.empty() &&
                                value[0] == '$' && IsNumber(value))) {
@@ -1420,7 +1430,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           Error(words[index].range, error.what());
         }
       }
-      if (!IsNumber(value) && !(enumeration && IsScalar(value))) {
+      auto valid = enumeration ? IsNumberOrEnum : IsNumber;
+      remember(index, valid);
+      if (!valid(value)) {
         Error(words[index].range, "invalid PDL value for " + name);
       } else if (scan && widths_ == toolsets::WidthChecks::kImmediate &&
                  !DataFits(value, Number(literal(length)))) {
@@ -1740,6 +1752,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           !IsHierSignal(literal(1))) {
         Error(words[1].range, "invalid PDL object identifier");
       }
+      remember(1, IsHierSignal);
       std::string object = literal(1);
       if (!words[1].literal) {
         const auto raw = Text(source_, words[1].content);
@@ -1802,12 +1815,21 @@ struct CallWidths {
     auto i = it->second;
     if (i + 2 < call.size()) return Text(source, call[i + 2].content);
     const auto& value = defaults[i];
-    return value.find('$') == std::string::npos ? value : std::string{};
+    if (!value.empty() && value.front() == '$') return {};
+    return value;
   }
 
   std::string Target(const std::string& target, const std::vector<Word>& call,
                      const std::string& source) const {
-    if (target.front() == '$') return Bind(target, call, source);
+    if (target.front() == '$') {
+      auto value = Bind(target, call, source);
+      // A single index fixes the width even if its value is unknown.
+      // Never resolve a default's symbolic range in the caller's scope.
+      if (value.find('$') != std::string::npos && !SliceWidth(value) &&
+          slots.at(target) + 2 >= call.size())
+        return {};
+      return value;
+    }
     auto start = target.find_first_of("([");
     if (start == std::string::npos) return {};
     auto indices = target.substr(start + 1, target.size() - start - 2);
@@ -1878,6 +1900,7 @@ void Document::ValidateLevelZero() {
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
     CallWidths widths;
+    std::map<std::string, std::set<ArgumentCheck>> checks;
   };
   std::map<Key, Effects> definitions;
   std::map<std::string, size_t> clock_ids;
@@ -1936,6 +1959,16 @@ void Document::ValidateLevelZero() {
       effect.clocks = ClockEffects::Append(
           effect.clocks, ClockEffects::Single(id, source_.size(), use));
     };
+    auto check_argument = [&](const std::string& value, ArgumentCheck check,
+                              ByteRange at) {
+      if (value.empty()) return;
+      if (value.front() == '$') {
+        if (effect.widths.slots.count(value))
+          effect.checks[value].insert(check);
+      } else if (!check(value)) {
+        Error(at, "invalid iCall argument for level-0 operand");
+      }
+    };
     auto check_width = [&](const std::string& name, size_t width,
                            const std::string& data, ByteRange at) {
       if (!IsNumber(data)) return;
@@ -1971,6 +2004,21 @@ void Document::ValidateLevelZero() {
         if (w.empty()) continue;
         auto at = w[0].range;
         const auto& name = w[0].value;
+        // Reuse the grammar checks for formal operands, including numeric
+        // indices in a signal supplied to another procedure.
+        for (const auto& word : w) {
+          if (word.literal) continue;
+          auto it = argument_checks_.find(word.range.begin);
+          if (it == argument_checks_.end() && name != "iCall") continue;
+          auto value = Text(source_, word.content);
+          if (value.find_first_of("([") != std::string::npos) {
+            for (const auto& variable : word.variables) {
+              check_argument("$" + variable.second, IsNumber, word.range);
+            }
+          } else if (it != argument_checks_.end()) {
+            check_argument(value, it->second, word.range);
+          }
+        }
         if (widths_ == toolsets::WidthChecks::kImmediate && w.size() >= 3 &&
             (name == "iWrite" || name == "iRead" || name == "iState") &&
             (!w[1].literal || !w[2].literal)) {
@@ -2040,6 +2088,10 @@ void Document::ValidateLevelZero() {
             continue;
           }
           next.called = true;
+          for (const auto& [formal, checks] : next.checks) {
+            auto value = next.widths.Bind(formal, w, source_);
+            for (auto check : checks) check_argument(value, check, w[1].range);
+          }
           for (const auto& [use, width] : next.widths.limits) {
             check_width(use.first, width,
                         next.widths.Bind(use.second, w, source_), w[1].range);
