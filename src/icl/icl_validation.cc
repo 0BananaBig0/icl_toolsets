@@ -299,7 +299,7 @@ class Validator {
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
-  void Interface(Id m, Id id);
+  void Interface(Id m, Id id, const Binding* local = nullptr);
   void Groups(Id m);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
@@ -311,11 +311,12 @@ class Validator {
     Id reg, receiver;
     Range bits, destination;
     size_t at, offset;
-    const Binding* binding;
+    const Binding *binding, *destination_binding;
   };
   std::vector<Selection> selections_;
   // Per signal, index interface intervals by their high endpoint.
-  std::map<Id, std::map<size_t, size_t>> interface_selects_;
+  std::map<std::pair<const Binding*, Id>, std::map<size_t, size_t>>
+      interface_selects_;
   Id SignalGroup(Id id) const {
     const auto& port = decl_[id];
     return scopes_.at(port.module).signals.at(port.name).front();
@@ -355,7 +356,8 @@ class Validator {
                                          const Binding* local = nullptr);
   Width Signals(Id m, Slice s, Width target, const std::string& role,
                 const Binding* local = nullptr, Id receiver = SIZE_MAX,
-                Range destination = {}, const SplitPort* split = nullptr);
+                Range destination = {}, const SplitPort* split = nullptr,
+                const Binding* destination_binding = nullptr);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -805,7 +807,8 @@ bool Name(const std::string& s) {
 }
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
                          const Binding* local, Id receiver, Range destination,
-                         const SplitPort* split) {
+                         const SplitPort* split,
+                         const Binding* destination_binding) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -842,8 +845,9 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
             ((role == "selector" && decl_[receiver].kind == "ScanMux") ||
              role == "ToSelectPort" || role == "InputPort SelectPort" ||
              split)) {
-          selections_.push_back({ref->id, receiver, ref->range, destination,
-                                 start, total, local});
+          selections_.push_back(
+              {ref->id, receiver, ref->range, destination, start, total, local,
+               destination_binding ? destination_binding : local});
         }
         if (split) {
           connections.push_back({std::move(*ref), start, total});
@@ -947,7 +951,8 @@ void Validator::Connect(Id m, Id id) {
       width = r.Width();
     }
     connected[name].push_back(r);
-    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected, r, destination);
+    Signals(m, {eq + 1, s.end}, width, role, nullptr, selected, r, destination,
+            known && !binding->second.env.empty() ? &binding->second : nullptr);
   }
   for (auto& [name, list] : connected) {
     std::sort(list.begin(), list.end(),
@@ -1346,8 +1351,8 @@ void Validator::Primitives(Id m, const Binding* local) {
 }
 
 void Validator::CheckSelections() {
-  for (const auto& [reg, receiver, bits, dest, at, offset, binding] :
-       selections_) {
+  for (const auto& [reg, receiver, bits, dest, at, offset, binding,
+                    destination_binding] : selections_) {
     const auto& resets = resets_[binding];
     const auto reset = resets.find(reg);
     if (reset != resets.end() && !reset->second.unknown) continue;
@@ -1369,7 +1374,8 @@ void Validator::CheckSelections() {
     }
     // Match the part of the destination actually used by a ScanInterface.
     Range driven{dest.At(offset), dest.At(offset + bits.Width() - 1), true};
-    const auto& intervals = interface_selects_[SignalGroup(receiver)];
+    const auto& intervals =
+        interface_selects_[{destination_binding, SignalGroup(receiver)}];
     for (auto it = intervals.lower_bound(driven.Low()); it != intervals.end();
          ++it) {
       auto low = std::max(it->second, driven.Low());
@@ -1384,7 +1390,7 @@ void Validator::CheckSelections() {
   }
 }
 
-void Validator::Interface(Id m, Id id) {
+void Validator::Interface(Id m, Id id, const Binding* local) {
   auto& scope = scopes_[m];
   std::map<std::string, size_t> count;
   std::map<std::string, std::map<size_t, size_t>> used;
@@ -1394,11 +1400,11 @@ void Validator::Interface(Id m, Id id) {
     size_t in = 0, out = 0;
     for (Slice s : items_[group].properties) {
       if (T(s.begin) != "Port") continue;
-      auto ref = ResolveSignal(m, {s.begin + 1, s.end});
+      auto ref = ResolveSignal(m, {s.begin + 1, s.end}, false, local);
       if (!ref) continue;
       auto k = decl_[ref->id].kind;
       if (k == "SelectPort" || k == "ToSelectPort") {
-        auto& intervals = interface_selects_[SignalGroup(ref->id)];
+        auto& intervals = interface_selects_[{local, SignalGroup(ref->id)}];
         auto [it, added] =
             intervals.emplace(ref->range.High(), ref->range.Low());
         if (!added) it->second = std::min(it->second, ref->range.Low());
@@ -1835,6 +1841,11 @@ void Validator::Run() {
   for (const auto& [id, binding] : bindings_) {
     if (binding.env.empty()) continue;
     Ports(binding.module, &binding);
+    for (Id item : scopes_[binding.module].objects) {
+      if (decl_[item].kind == "ScanInterface") {
+        Interface(binding.module, item, &binding);
+      }
+    }
     Primitives(binding.module, &binding);
     Addressable(binding.module, &binding);
   }
