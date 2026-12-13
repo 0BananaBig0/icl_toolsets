@@ -16,7 +16,11 @@ FIXTURES = TESTS / 'cases/ieee1687'
 
 
 def run(command, source):
-    return subprocess.run(command, input=source, text=True, capture_output=True, timeout=10)
+    # Compare exact line endings with the LSP, including CR in grouped data.
+    result = subprocess.run(command, input=source.encode(), capture_output=True, timeout=10)
+    result.stdout = result.stdout.decode()
+    result.stderr = result.stderr.decode()
+    return result
 
 
 def check(case, strict, build, client, uri, version):
@@ -51,9 +55,7 @@ def check(case, strict, build, client, uri, version):
             assert [start['line'], start['character']] == case['position'], start
     else:
         assert not diagnostics, diagnostics
-        # subprocess text mode normalizes the CLI's CRLF output to LF.
-        formatted = edits[0]['newText'] if edits else source
-        assert formatted.replace('\r\n', '\n') == result.stdout, edits
+        assert (edits[0]['newText'] if edits else source) == result.stdout, edits
 
 
 def profile(build, language, folder, cases):
