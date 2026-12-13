@@ -280,6 +280,15 @@ void IclDriver::CheckNamedValues(const std::vector<AstNode*>& body,
   }
 }
 
+void IclDriver::CheckBody(const std::string& kind,
+                          const std::vector<AstNode*>& nodes, SourceSpan span) {
+  if (strict_ieee_ &&
+      std::all_of(nodes.begin(), nodes.end(), [](const AstNode* node) {
+        return dynamic_cast<const AstComment*>(node);
+      }))
+    SetParseDiagnostic(span, kind + " requires at least one item");
+}
+
 void IclDriver::CheckBlockItems(const std::string& kind,
                                 const std::vector<AstNode*>& body, int line) {
   // true means a singleton. Attribute is repeatable for every kind.
@@ -357,6 +366,12 @@ void IclDriver::CheckBlockItems(const std::string& kind,
     const auto& text = statement->text();
     const std::string keyword = text.substr(0, text.find_first_of(" \t\n;"));
     if (keyword == "Attribute") continue;
+    if (strict_ieee_ && ((kind == "ToTMSPort" && keyword == "Source") ||
+                         ((kind == "ScanInterface" || kind == "Chain") &&
+                          keyword == "DefaultLoadValue")))
+      continue;
+    if (keyword == "LaunchEdge" || (kind == "ToTCKPort" && keyword == "Source"))
+      Extension(node->span(), keyword);
     const auto property = properties.find(keyword);
     if (property == properties.end()) {
       SetParseDiagnostic(node->span().first_line,
@@ -482,6 +497,7 @@ bool IclDriver::Parse(const std::string& text, std::string* error) {
     IclScanEnd();
   }
 
+  CheckBody("ICL source", unit_.top_level(), SpanOf(1, 1));
   if (pending_module_) {
     auto span = pending_module_->span();
     span.last_line =
