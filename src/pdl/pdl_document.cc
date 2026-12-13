@@ -307,6 +307,11 @@ std::optional<size_t> Number(const std::string& text) {
   const auto radix = Radix(text);
   return icl::LiteralInteger(text.substr(radix == 'd' ? 0 : 2), radix);
 }
+size_t ScanLengthIndex(const std::vector<Word>& words) {
+  const size_t i = words[1].value == "-ir" ? 3 : 2;
+  return i < words.size() && words[i].value == "-chain" ? i + 2 : i;
+}
+
 bool DataFits(const std::string& data, const std::optional<size_t>& width) {
   const auto radix = Radix(data);
   return !width || data.front() == '$' ||
@@ -1528,11 +1533,8 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         (words[1].literal || context.level == 0)) {
       const size_t interface = literal(1) == "-ir" ? 2 : 1;
       check_identifier(interface, IsInstancePath, true);
-      size_t i = interface + 1;
-      if (literal(i) == "-chain") {
-        check_identifier(i + 1, IsScalar, true);
-        i += 2;
-      }
+      size_t i = ScanLengthIndex(words);
+      if (i != interface + 1) check_identifier(interface + 2, IsScalar, true);
       if (i >= words.size()) {
         Error(words[0].range, "iScan requires a scan length");
       } else if (words[i].literal || context.level == 0) {
@@ -1944,12 +1946,15 @@ void Document::ValidateLevelZero() {
             effect.widths.limits.emplace(std::make_pair(name, data), width);
         if (!added) it->second = std::min(it->second, width);
       } else if (!DataFits(data, width)) {
-        Error(at, name + " value exceeds explicit range width in iCall");
+        Error(at, name == "iScan"
+                      ? "iScan data exceeds scan length in iCall"
+                      : name + " value exceeds explicit range width in iCall");
       }
     };
     auto check_target = [&](const std::string& name, const std::string& target,
                             const std::string& data, ByteRange at) {
-      if (auto width = SliceWidth(target)) {
+      auto width = name == "iScan" ? Number(target) : SliceWidth(target);
+      if (width) {
         check_width(name, *width, data, at);
       } else if (target.find('$') != std::string::npos && IsNumber(data)) {
         effect.widths.pending.emplace(name, target, data);
@@ -1980,6 +1985,16 @@ void Document::ValidateLevelZero() {
           effect.data = true;
         } else if (name == "iScan") {
           effect.scan = true;
+          if (widths_ == toolsets::WidthChecks::kImmediate) {
+            const auto length = ScanLengthIndex(w);
+            for (size_t j = length + 1; j + 1 < w.size(); ++j) {
+              if (w[j].value != "-si" && w[j].value != "-so") continue;
+              ++j;
+              if (w[length].literal && w[j].literal) continue;
+              check_target(name, Text(source_, w[length].content),
+                           NormalizeScanData(Text(source_, w[j].content)), at);
+            }
+          }
         } else if (name == "iApply" || name == "iReset") {
           clear();
           effect.reset |= name == "iReset";
