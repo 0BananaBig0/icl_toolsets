@@ -388,5 +388,9 @@
   "D01-control": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail\n","compat":null,"strict":null},
   "D01-crlf": {"group":"D01","clause":"6.3.7(a)","language":"icl","origin":"control","source":"Module M { DataInPort d; } //tail\r\n","compat":null,"strict":null},
   "D02": {"group":"D02","clause":"6.3.8(j)","language":"icl","origin":"control","source":"Module M { DataInPort d; Instance c Of C { Parameter W = 1; } } Module C { Parameter W = 2; DataOutPort q; Attribute a = $W'b11; }\n","compat":null,"strict":"truncates"},
-  "D02-control": {"group":"D02","clause":"6.3.8(j)","language":"icl","origin":"control","source":"Module M { DataInPort d; Instance c Of C { Parameter W = 2; } } Module C { Parameter W = 2; DataOutPort q; Attribute a = $W'b11; }\n","compat":null,"strict":null}
+  "D02-control": {"group":"D02","clause":"6.3.8(j)","language":"icl","origin":"control","source":"Module M { DataInPort d; Instance c Of C { Parameter W = 2; } } Module C { Parameter W = 2; DataOutPort q; Attribute a = $W'b11; }\n","compat":null,"strict":null},
+  "D03": {"group":"D03","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort s; ResetPort r; DataMux m SelectedBy s { 1'b0: r; 1'b1: s; } DataOutPort q { Source m; } }\n","compat":null,"strict":"DataMux"},
+  "D03-control": {"group":"D03","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort s; ResetPort r; DataMux m SelectedBy s { 1'b0: r; 1'b1: s; } ToResetPort q { Source m; } }\n","compat":null,"strict":null},
+  "D03-mixed": {"group":"D03","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort s; ResetPort r; DataMux m SelectedBy s { 1'b0: r; 1'b1: s; } DataOutPort z { Source m; } ToResetPort q { Source m; } }\n","compat":null,"strict":"DataMux"},
+  "D03-wrong": {"group":"D03","clause":"6.3.12(d)","language":"icl","origin":"control","source":"Module M { DataInPort s; ResetPort r; DataMux m SelectedBy s { 1'b0: r; 1'b1: s; } ToUpdateEnPort q { Source m; } }\n","compat":null,"strict":"DataMux"}
 }

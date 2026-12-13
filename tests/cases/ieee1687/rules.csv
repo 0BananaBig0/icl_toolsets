@@ -55,7 +55,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Requires binding or elaboration,
 6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
-6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,Requires binding or elaboration,I-type
+6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,Strict direct DataMux destinations,I-type D03 D03-control
 6.3.12(e),Generic ICL identifiers,71,Rule,Binding,Clock source class and differential restrictions,Requires binding or elaboration,
 6.3.12(f),Generic ICL identifiers,71,Rule,Binding,TCK source class,Requires binding or elaboration,
 6.3.12(g),Generic ICL identifiers,72,Rule,Binding,Capture enable source class,Requires binding or elaboration,

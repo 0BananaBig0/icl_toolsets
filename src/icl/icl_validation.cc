@@ -156,7 +156,10 @@ class Validator {
   void Mux(Id m, Id id);
   std::map<Id, Value> resets_;
   struct Reference;
-  void Source(const Reference& ref, size_t at, const std::string& role);
+  std::map<Id, std::set<std::string>> mux_outputs_;
+  std::map<Id, std::string> mux_controls_;
+  void Source(const Reference& ref, size_t at, const std::string& role,
+              Id receiver = SIZE_MAX);
   struct Binding;
   void Ports(Id m, const Binding* local = nullptr);
   Id Enum(Id id, size_t at);
@@ -186,7 +189,7 @@ class Validator {
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
                                          const Binding* local = nullptr);
   Width Signals(Id m, Slice s, Width target, const std::string& role,
-                const Binding* local = nullptr);
+                const Binding* local = nullptr, Id receiver = SIZE_MAX);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
@@ -635,7 +638,7 @@ bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
 Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
-                         const Binding* local) {
+                         const Binding* local, Id receiver) {
   const auto& env = local ? local->env : params_[m];
   size_t total = 0;
   std::optional<Slice> unsized;
@@ -651,9 +654,10 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         deferred = true;
       } else {
         width = ref->range.Width();
-        Source(*ref, start, role);
+        Source(*ref, start, role, receiver);
         for (Id part : ref->additional) {
-          Source({part, ref->range, ref->hierarchical, {}}, start, role);
+          Source({part, ref->range, ref->hierarchical, {}}, start, role,
+                 receiver);
         }
       }
     } else {
@@ -845,11 +849,13 @@ Value Validator::Choice(Id id, Slice s) {
 
 // Clause 6.3.12 permits the data alternative for concatenated sources,
 // whereas ScanInSource uses the narrower scan_signal production.
-void Validator::Source(const Reference& ref, size_t at,
-                       const std::string& role) {
+void Validator::Source(const Reference& ref, size_t at, const std::string& role,
+                       Id receiver) {
   const auto& kind = decl_[ref.id].kind;
   bool child = ref.hierarchical;
-  if (role == "Alias" || role == "InputPort") return;
+  if (role == "Alias") return;
+  if (kind == "DataMux") mux_outputs_[ref.id].insert(role);
+  if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
     alias_uses_[decl_[ref.id].module].emplace_back(ref.id, at);
     return;
@@ -889,8 +895,12 @@ void Validator::Source(const Reference& ref, size_t at,
   }
   for (std::string control : {"TMSPort", "TCKPort", "TRSTPort", "ResetPort",
                               "CaptureEnPort", "UpdateEnPort", "ShiftEnPort"}) {
-    if ((type == control || type == "To" + control || type == "DataMux") &&
-        kind == (child ? "To" + control : control)) {
+    if (kind != (child ? "To" + control : control)) continue;
+    if (type == control || type == "To" + control) return;
+    if (type == "DataMux" && control != "TCKPort" && control != "ShiftEnPort") {
+      auto [it, added] = mux_controls_.emplace(receiver, control);
+      if (!added && it->second != control)
+        Fail(at, "mixed control inputs to DataMux");
       return;
     }
   }
@@ -1061,7 +1071,8 @@ void Validator::Mux(Id m, Id id) {
       }
       start = last + 1;
     }
-    Signals(m, {colon + 1, s.end}, ranges_[id].Width(), decl_[id].kind);
+    Signals(m, {colon + 1, s.end}, ranges_[id].Width(), decl_[id].kind, nullptr,
+            id);
   }
 }
 void Validator::Primitives(Id m) {
@@ -1405,6 +1416,18 @@ void Validator::Run() {
     if (!binding.env.empty()) Ports(binding.module, &binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
+  // Consumers can precede or follow the mux, including child input bindings.
+  for (const auto& [mux, control] : mux_controls_) {
+    const auto& outputs = mux_outputs_[mux];
+    if (outputs.empty() ||
+        std::any_of(outputs.begin(), outputs.end(), [&](const auto& role) {
+          return role != "InputPort" && role != "InputPort " + control &&
+                 role != "To" + control;
+        }))
+      Fail(items_[mux].head.begin,
+           "DataMux with " + control +
+               " input must drive the corresponding control");
+  }
   for (const auto& entry : modules_) Groups(entry.second);
   for (const auto& entry : modules_) Aliases(entry.second);
   std::map<Id, std::vector<Slice>> attributes;
