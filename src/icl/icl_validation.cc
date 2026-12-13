@@ -870,6 +870,11 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   const size_t first_selection = selections_.size();
   size_t total = 0;
   std::optional<Slice> unsized;
+  auto check_shift = [&](size_t at, BitView bits, size_t width) {
+    if (patterns_.Compare(bits, {}, width) == Comparison::kGreater) {
+      Fail(at, "ToShiftEnPort tied high");
+    }
+  };
   size_t first_gap = s.end, last_gap = 0;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
@@ -913,6 +918,10 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       if (role == "ScanInSource") Fail(start, "invalid ScanInSource literal");
       if (v.string) Fail(start, "numeric signal required");
       width = v.width;
+      if (width && role == "ToShiftEnPort") {
+        v.pattern.invert ^= start > i;
+        check_shift(start, v.pattern, width);
+      }
       if (split) {
         // A constant can drive the data part of a split bus, but cannot
         // replace a direct address or enable connection. Size it below.
@@ -941,7 +950,10 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   if (!deferred && unsized) {
     if (!target) return {};
     if (total >= *target) Fail(unsized->begin, "no width for unsized element");
-    Constant(*unsized, env, *target - total);
+    auto value = Constant(*unsized, env, *target - total);
+    if (role == "ToShiftEnPort") {
+      check_shift(unsized->begin, value.pattern, value.width);
+    }
   } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
@@ -1331,7 +1343,6 @@ void Validator::SourcePart(Id id, bool child, size_t at,
 }
 void Validator::Ports(Id m, const Binding* local) {
   CheckEnums(m, local);
-  const auto& env = local ? local->env : params_[m];
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
@@ -1341,12 +1352,6 @@ void Validator::Ports(Id m, const Binding* local) {
       Slice rhs{s.begin + 1, s.end};
       if (key == "Source") {
         Signals(m, rhs, width, k, local, id, BoundRange(id, local));
-        if (k == "ToShiftEnPort" && width == 1 &&
-            !Name(T(rhs.begin + (T(rhs.begin) == "~"))) &&
-            Find(rhs, ",") == rhs.end) {
-          auto value = Constant(rhs, env, 1);
-          if (value.integer == 1) Fail(s.begin, "ToShiftEnPort tied high");
-        }
       } else if (key == "Enable" || key == "ScanInSource") {
         Signals(m, rhs, 1, key, local);
       } else if (key == "DifferentialInvOf") {
