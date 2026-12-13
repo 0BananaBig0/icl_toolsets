@@ -142,6 +142,9 @@ class Validator {
   Value Constant(Slice s, const Parameters& env, Width target = {});
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
+  void Interface(Id m, Id id);
+  void Groups(Id m);
+  void Link(Id m, Id id);
   void Primitives(Id m);
   void Logic(Id m, Id id);
   void Mux(Id m, Id id);
@@ -170,7 +173,7 @@ class Validator {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces;
     std::vector<Id> objects;
-    bool link = false;
+    bool link = false, tap = false;
   };
   std::map<Id, Scope> scopes;
   Slice Property(Id id, const std::string& name) const {
@@ -387,9 +390,11 @@ void Validator::Module(Id m) {
       if (scope.instances.count(d.name) || scope.interfaces.count(d.name))
         Fail(at, "duplicate instance or interface " + d.name);
       (k == "Instance" ? scope.instances : scope.interfaces)[d.name] = i;
-    } else if (k == "AccessLink")
+    } else if (k == "AccessLink") {
       scope.link = true;
-    else if (!Parameter(k) && k != "Enum") {
+      scope.tap |=
+          T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013";
+    } else if (!Parameter(k) && k != "Enum") {
       auto& group = scope.signals[d.name];
       if (!group.empty()) {
         auto first = group.front();
@@ -609,7 +614,8 @@ void Validator::Hierarchy() {
       auto found = modules.find({d.target_namespace, d.target_name});
       if (found == modules.end()) continue;
       Id child = found->second;
-      if (scopes[child].link)
+      if (scopes[child].link &&
+          (scopes[child].ports.empty() || scopes[child].tap))
         Fail(items[id].head.begin,
              "AccessLink is only allowed in a top module");
       graph.Link(m, child);
@@ -879,6 +885,156 @@ void Validator::Primitives(Id m) {
   }
 }
 
+void Validator::Interface(Id m, Id id) {
+  auto& scope = scopes[m];
+  std::map<std::string, size_t> count;
+  std::map<std::string, std::map<size_t, size_t>> used;
+  auto at = items[id].head.begin;
+  const bool chains = !items[id].children.empty();
+  auto collect = [&](Id group) {
+    size_t in = 0, out = 0;
+    for (Slice s : items[group].properties) {
+      if (T(s.begin) != "Port") continue;
+      auto ref = ResolveSignal(m, {s.begin + 1, s.end});
+      if (!ref) continue;
+      auto k = decl[ref->id].kind;
+      auto& bits = used[decl[ref->id].name];
+      auto next = bits.upper_bound(ref->range.high());
+      if (next != bits.begin() && std::prev(next)->second >= ref->range.low())
+        Fail(s.begin, "duplicate chain or interface port");
+      bits[ref->range.low()] = ref->range.high();
+      bool scan = k == "ScanInPort" || k == "ScanOutPort";
+      if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
+      if (chains && group == id && scan)
+        Fail(s.begin, "scan port outside chain");
+      if (!Port(k)) Fail(s.begin, "invalid ScanInterface port");
+      if (k == "ScanInPort") ++in;
+      if (k == "ScanOutPort") ++out;
+      ++count[k];
+    }
+    if (group != id && (in != 1 || out != 1))
+      Fail(items[group].head.begin, "chain requires one scan input and output");
+  };
+  collect(id);
+  for (Id chain : items[id].children) collect(chain);
+  auto in = count["ScanInPort"], out = count["ScanOutPort"];
+  bool host =
+      count["ToTMSPort"] || count["ToSelectPort"] || count["ToShiftEnPort"];
+  bool tap = count["ToTMSPort"] || count["TMSPort"];
+  if (!tap && !host && !count["SelectPort"] && !count["ShiftEnPort"] &&
+      scope.ports["ShiftEnPort"].size() != 1 &&
+      scope.ports["ToShiftEnPort"].size() == 1)
+    host = true;
+  std::string prefix = host ? "To" : "";
+  if (host ? (chains || in > 1 || out > 1 || (!in && !out))
+           : (!in || in != out || (in > 1 && !chains)))
+    Fail(at, "invalid ScanInterface chain pairing");
+  if (!tap && !count[prefix + "SelectPort"] && !count[prefix + "ShiftEnPort"] &&
+      scope.ports[prefix + "ShiftEnPort"].size() != 1)
+    Fail(at, "ScanInterface requires shift or select control");
+  for (const auto& [k, n] : count) {
+    if (!n || k == "ScanInPort" || k == "ScanOutPort") continue;
+    if (!tap && k == prefix + "SelectPort") continue;
+    if (n == 1 &&
+        (k == prefix + "TCKPort" ||
+         (tap ? (k == prefix + "TMSPort" || k == prefix + "TRSTPort")
+              : (k == prefix + "ShiftEnPort" || k == prefix + "UpdateEnPort" ||
+                 k == prefix + "CaptureEnPort" || k == prefix + "ResetPort"))))
+      continue;
+    Fail(at, "invalid ScanInterface control " + k);
+  }
+}
+
+void Validator::Link(Id m, Id id) {
+  bool interfaces = false;
+  for (auto s : items[id].properties) {
+    if (T(s.begin) == "BSDLEntity" && s.size() > 1) continue;
+    if ((T(s.begin) == "ScanInterface" || T(s.begin) == "ActiveSignals") &&
+        s.end < tokens.size() && T(s.end) == "{") {
+      interfaces = T(s.begin) == "ScanInterface";
+      continue;
+    }
+    if (!interfaces || s.end == tokens.size() || T(s.end) != ";") continue;
+    const auto& instances = scopes[m].instances;
+    auto it = instances.find(T(s.begin));
+    if (it == instances.end())
+      Fail(s.begin, "unknown AccessLink interface instance");
+    auto b = bindings.find(it->second);
+    if (b == bindings.end()) continue;
+    auto& table = scopes[b->second.module].interfaces;
+    if (s.size() == 1) {
+      if (table.size() > 1) Fail(s.begin, "ambiguous AccessLink interface");
+    } else {
+      auto f = table.find(T(s.end - 1));
+      if (f == table.end() || items[f->second].children.size() > 1)
+        Fail(s.begin, "invalid AccessLink interface or chain count");
+    }
+  }
+}
+void Validator::Groups(Id m) {
+  for (Id id : scopes[m].objects) {
+    auto& k = decl[id].kind;
+    if (k == "ScanInterface") Interface(m, id);
+    if (k == "AccessLink") Link(m, id);
+    bool scan = k == "OneHotScanGroup";
+    if (!scan && k != "OneHotDataGroup") continue;
+    size_t width = ranges[id].width();
+    for (Id child : items[id].children) {
+      if (decl[child].kind == "DataRegister" && ranges[child].width() > width)
+        Fail(items[child].head.begin, "register exceeds group width");
+      if (bindings.count(child)) {
+        auto& b = bindings.at(child);
+        size_t remaining = width;
+        for (Id port : scopes[b.module].ports["DataOutPort"]) {
+          auto h = items[port].head;
+          auto w = b.env.empty() ? ranges[port].width()
+                                 : Bounds({h.begin + 2, h.end}, b.env).width();
+          if (w > remaining)
+            Fail(items[child].head.begin, "logical output exceeds group width");
+          remaining -= w;
+        }
+      }
+    }
+    for (auto s : items[id].properties) {
+      if (T(s.begin) != "Port") continue;
+      size_t total = 0;
+      bool deferred = false;
+      for (size_t i = s.begin + 1; i < s.end;) {
+        size_t end = Find({i, s.end}, ",");
+        auto start = i + (T(i) == "~");
+        if (!Name(T(start))) Fail(start, "expected enabled group port");
+        auto ref = ResolveSignal(m, {start, end});
+        i = end + 1;
+        if (!ref) {
+          deferred = true;
+          continue;
+        }
+        size_t w = ref->range.width();
+        if (w > width - total) Fail(start, "port exceeds group width");
+        total += w;
+      }
+      if (scan && !deferred && total != width)
+        Fail(s.begin, "scan group width mismatch");
+      for (size_t i = s.begin + 1; i < s.end;) {
+        auto end = Find({i, s.end}, ",");
+        auto start = i + (T(i) == "~");
+        auto ref = ResolveSignal(m, {start, end});
+        i = end + 1;
+        if (!ref || decl[ref->id].kind == k) continue;
+        if (decl[ref->id].kind != (scan ? "ScanOutPort" : "DataOutPort"))
+          Fail(start, "group requires enabled output port");
+        if (Property(ref->id, "Enable").size()) continue;
+        if (!scan && ref->hierarchical &&
+            Property(scopes[m].instances.at(T(start)), "AddressValue").size())
+          continue;
+        auto source = Property(ref->id, "Source");
+        if (!source.size() || Find(source, ".") == source.end)
+          Fail(start, "group port lacks Enable");
+      }
+    }
+  }
+}
+
 void Validator::Run() {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl.size(); ++i) {
@@ -906,6 +1062,7 @@ void Validator::Run() {
   Hierarchy();
   for (const auto& entry : modules) Ports(entry.second);
   for (const auto& entry : modules) Primitives(entry.second);
+  for (const auto& entry : modules) Groups(entry.second);
   for (Id i = 0; i < items.size(); ++i) {
     Id m = decl[i].kind == "Module" ? i : decl[i].module;
     if (!params.count(m) || decl[i].kind == "AccessLink") continue;
