@@ -62,6 +62,18 @@ unsigned integer value is usable in an index. The ternary reference in
 syntax was added. The [PDL review](../../tests/src/pdl/pdl-block-review.md)
 covers all 24 command forms and level-0 call analysis.
 
+The [B01–B03, B06, B09 and B10 cases](../../tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments)
+cover strict logic and enum checks. The validator applies direct overrides
+to signal bounds, indices, numeric operands and enum members. It checks each
+selected port function in a split source. A sized enum member fixes the
+table width. For an entirely unsized table, testing the narrowest known
+user suffices to detect any loss of set bits. Strict bitwise expressions
+group from the right under §6.4.10. This lets a later operand supply the
+missing width inside a reduction. Parentheses still delimit the expression.
+Strict mode also infers the width of a bitwise chain from either side or
+from its result. The compatibility parser keeps the grouping used for
+pattern generation. Both formatters keep adjacent reduction tokens separate.
+
 The parser cannot establish full IEEE compliance. Scan-path reachability
 (§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
 external bindings and hardware behavior require additional context. Generic

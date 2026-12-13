@@ -292,6 +292,10 @@ bool IsNumber(const std::string& text) {
              });
 }
 
+bool IsNumberOrEnum(const std::string& value) {
+  return IsNumber(value) || IsScalar(value);
+}
+
 // Only a discarded one bit is significant. A dynamic or unrepresentably
 // large length cannot prove truncation of a literal in this buffer.
 char Radix(const std::string& text) {
@@ -307,6 +311,11 @@ std::optional<size_t> Number(const std::string& text) {
   const auto radix = Radix(text);
   return icl::LiteralInteger(text.substr(radix == 'd' ? 0 : 2), radix);
 }
+size_t ScanLengthIndex(const std::vector<Word>& words) {
+  const size_t i = words[1].value == "-ir" ? 3 : 2;
+  return i < words.size() && words[i].value == "-chain" ? i + 2 : i;
+}
+
 bool DataFits(const std::string& data, const std::optional<size_t>& width) {
   const auto radix = Radix(data);
   return !width || data.front() == '$' ||
@@ -1210,11 +1219,17 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                  ? Text(source_, words[i].content)
                  : words[i].value;
     };
+    auto remember = [&](size_t index, ArgumentCheck check) {
+      if (strict_ieee_ && context.level == 0 && !words[index].literal) {
+        argument_checks_[words[index].range.begin] = check;
+      }
+    };
     const auto check_identifier = [&](size_t index,
                                       bool (*valid)(const std::string&),
                                       bool argument_ref = false) {
       if (index < words.size() &&
           (words[index].literal || context.level == 0)) {
+        remember(index, valid);
         const auto value = literal(index);
         if (!valid(value) && !(argument_ref && !value.empty() &&
                                value[0] == '$' && IsNumber(value))) {
@@ -1415,7 +1430,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           Error(words[index].range, error.what());
         }
       }
-      if (!IsNumber(value) && !(enumeration && IsScalar(value))) {
+      auto valid = enumeration ? IsNumberOrEnum : IsNumber;
+      remember(index, valid);
+      if (!valid(value)) {
         Error(words[index].range, "invalid PDL value for " + name);
       } else if (scan && widths_ == toolsets::WidthChecks::kImmediate &&
                  !DataFits(value, Number(literal(length)))) {
@@ -1528,11 +1545,8 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         (words[1].literal || context.level == 0)) {
       const size_t interface = literal(1) == "-ir" ? 2 : 1;
       check_identifier(interface, IsInstancePath, true);
-      size_t i = interface + 1;
-      if (literal(i) == "-chain") {
-        check_identifier(i + 1, IsScalar, true);
-        i += 2;
-      }
+      size_t i = ScanLengthIndex(words);
+      if (i != interface + 1) check_identifier(interface + 2, IsScalar, true);
       if (i >= words.size()) {
         Error(words[0].range, "iScan requires a scan length");
       } else if (words[i].literal || context.level == 0) {
@@ -1738,6 +1752,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           !IsHierSignal(literal(1))) {
         Error(words[1].range, "invalid PDL object identifier");
       }
+      remember(1, IsHierSignal);
       std::string object = literal(1);
       if (!words[1].literal) {
         const auto raw = Text(source_, words[1].content);
@@ -1783,6 +1798,66 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
 }
 
 namespace {
+// A discarded X never causes overflow. Only the highest set bit limits
+// the minimum scan or slice width, including for large decimal values.
+size_t SignificantBits(const std::string& data) {
+  auto radix = Radix(data);
+  auto digits = data.substr(radix == 'd' ? 0 : 2);
+  for (char& c : digits) {
+    if (c == 'X' || c == 'x') c = '0';
+  }
+  auto words = icl::LiteralWords(digits, radix);
+  size_t bits = 32 * (words.size() - 1);
+  for (auto high = words.back(); high; high >>= 1) ++bits;
+  return bits;
+}
+
+// Retain distinct checks that need an argument. Substitute one call frame
+// at a time, so repeated calls never require expanding a procedure body.
+struct CallWidths {
+  std::map<std::string, size_t> slots;
+  std::vector<std::string> defaults;
+  std::map<std::pair<std::string, std::string>, size_t> limits;
+  // An empty data slot holds the largest literal requirement for this target.
+  std::map<std::tuple<std::string, std::string, std::string>, size_t> pending;
+
+  std::string Bind(const std::string& term, const std::vector<Word>& call,
+                   const std::string& source) const {
+    if (term.empty() || term.front() != '$') return term;
+    auto it = slots.find(term);
+    // An ICL parameter in the callee must not capture a caller's formal.
+    if (it == slots.end()) return {};
+    auto i = it->second;
+    if (i + 2 < call.size()) return Text(source, call[i + 2].content);
+    const auto& value = defaults[i];
+    if (!value.empty() && value.front() == '$') return {};
+    return value;
+  }
+
+  std::string Target(const std::string& target, const std::vector<Word>& call,
+                     const std::string& source) const {
+    if (target.front() == '$') {
+      auto value = Bind(target, call, source);
+      // A single index fixes the width even if its value is unknown.
+      // Never resolve a default's symbolic range in the caller's scope.
+      if (value.find('$') != std::string::npos && !SliceWidth(value) &&
+          slots.at(target) + 2 >= call.size()) {
+        return {};
+      }
+      return value;
+    }
+    auto start = target.find_first_of("([");
+    if (start == std::string::npos) return {};
+    auto indices = target.substr(start + 1, target.size() - start - 2);
+    auto colon = indices.find(':');
+    if (colon == std::string::npos) return target;
+    auto a = Bind(indices.substr(0, colon), call, source);
+    auto b = Bind(indices.substr(colon + 1), call, source);
+    if (!IsNumber(a) || !IsNumber(b)) return {};
+    return target.substr(0, start + 1) + a + ":" + b + target.back();
+  }
+};
+
 // Each static clock has two effects: a declaration supplied on return,
 // and a first use that requires a declaration on entry. Store them in a
 // sparse binary tree keyed by interned path. Appending a call reuses its
@@ -1840,7 +1915,21 @@ void Document::ValidateLevelZero() {
     bool unknown_clocks = false;
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
+    CallWidths widths;
+    std::map<std::string, std::set<ArgumentCheck>> checks;
   };
+  // A long forwarding chain need only retain live argument summaries.
+  // Using the bare name is conservative across namespaces and redefinitions.
+  std::map<std::string, size_t> last_call;
+  for (const auto& top : commands_) {
+    if (top.words.size() != 4 || top.words[0].value != "iProc") continue;
+    for (const auto& action : top.words[3].script) {
+      const auto& w = action.words;
+      if (w.size() >= 2 && w[0].value == "iCall" && w[1].literal) {
+        last_call[SplitQualified(w[1].value).second] = w[0].range.begin;
+      }
+    }
+  }
   std::map<Key, Effects> definitions;
   std::map<std::string, size_t> clock_ids;
   std::string binding, ns, initial_namespace;
@@ -1870,8 +1959,13 @@ void Document::ValidateLevelZero() {
     Effects effect;
     bool valid = true;
     for (const auto& formal : SplitList(words[2].value, &valid)) {
+      auto parts = SplitList(formal, &valid);
+      if (parts.size() == 1) ++effect.required;
+      if (zero && !parts.empty()) {
+        effect.widths.slots["$" + parts.front()] = effect.total;
+        effect.widths.defaults.push_back(parts.size() == 2 ? parts.back() : "");
+      }
       ++effect.total;
-      if (SplitList(formal, &valid).size() == 1) ++effect.required;
     }
     auto clear = [&]() {
       effect.clears = true;
@@ -1893,6 +1987,55 @@ void Document::ValidateLevelZero() {
       effect.clocks = ClockEffects::Append(
           effect.clocks, ClockEffects::Single(id, source_.size(), use));
     };
+    auto check_argument = [&](const std::string& value, ArgumentCheck check,
+                              ByteRange at) {
+      if (value.empty()) return;
+      if (value.front() == '$') {
+        if (effect.widths.slots.count(value)) {
+          effect.checks[value].insert(check);
+        }
+      } else if (!check(value)) {
+        Error(at, "invalid iCall argument for level-0 operand");
+      }
+    };
+    auto check_width = [&](const std::string& name, size_t width,
+                           const std::string& data, ByteRange at,
+                           size_t minimum = 0) {
+      if (!minimum && !IsNumber(data)) return;
+      if (!minimum && data.front() == '$') {
+        if (!effect.widths.slots.count(data)) return;
+        // A single argument may feed many slices. Keep its tightest limit.
+        auto [it, added] =
+            effect.widths.limits.emplace(std::make_pair(name, data), width);
+        if (!added) it->second = std::min(it->second, width);
+      } else if (minimum ? minimum > width : !DataFits(data, width)) {
+        Error(at, name == "iScan"
+                      ? "iScan data exceeds scan length in iCall"
+                      : name + " value exceeds explicit range width in iCall");
+      }
+    };
+    auto check_target = [&](const std::string& name, const std::string& target,
+                            const std::string& data, ByteRange at,
+                            size_t minimum = 0) {
+      auto width = name == "iScan" ? Number(target) : SliceWidth(target);
+      if (width) {
+        check_width(name, *width, data, at, minimum);
+      } else if (target.find('$') != std::string::npos) {
+        if (!minimum) {
+          if (!IsNumber(data)) return;
+          if (data.front() == '$') {
+            if (effect.widths.slots.count(data)) {
+              effect.widths.pending[{name, target, data}] = 0;
+            }
+            return;
+          }
+          minimum = SignificantBits(data);
+          if (!minimum) return;
+        }
+        auto& required = effect.widths.pending[{name, target, ""}];
+        required = std::max(required, minimum);
+      }
+    };
     bool merging = false;
     std::string prefix, call_ns = initial_namespace;
     if (!zero) {
@@ -1904,6 +2047,27 @@ void Document::ValidateLevelZero() {
         if (w.empty()) continue;
         auto at = w[0].range;
         const auto& name = w[0].value;
+        // Reuse the grammar checks for formal operands, including numeric
+        // indices in a signal supplied to another procedure.
+        for (const auto& word : w) {
+          if (word.literal) continue;
+          auto it = argument_checks_.find(word.range.begin);
+          if (it == argument_checks_.end() && name != "iCall") continue;
+          auto value = Text(source_, word.content);
+          if (value.find_first_of("([") != std::string::npos) {
+            for (const auto& variable : word.variables) {
+              check_argument("$" + variable.second, IsNumber, word.range);
+            }
+          } else if (it != argument_checks_.end()) {
+            check_argument(value, it->second, word.range);
+          }
+        }
+        if (widths_ == toolsets::WidthChecks::kImmediate && w.size() >= 3 &&
+            (name == "iWrite" || name == "iRead" || name == "iState") &&
+            (!w[1].literal || !w[2].literal)) {
+          check_target(name, Text(source_, w[1].content),
+                       Text(source_, w[2].content), at);
+        }
         if (name == "iPrefix") {
           prefix = w[1].value == "-" ? "" : w[1].value + ".";
         } else if (name == "iUseProcNameSpace") {
@@ -1912,6 +2076,16 @@ void Document::ValidateLevelZero() {
           effect.data = true;
         } else if (name == "iScan") {
           effect.scan = true;
+          if (widths_ == toolsets::WidthChecks::kImmediate) {
+            const auto length = ScanLengthIndex(w);
+            for (size_t j = length + 1; j + 1 < w.size(); ++j) {
+              if (w[j].value != "-si" && w[j].value != "-so") continue;
+              ++j;
+              if (w[length].literal && w[j].literal) continue;
+              check_target(name, Text(source_, w[length].content),
+                           NormalizeScanData(Text(source_, w[j].content)), at);
+            }
+          }
         } else if (name == "iApply" || name == "iReset") {
           clear();
           effect.reset |= name == "iReset";
@@ -1957,6 +2131,24 @@ void Document::ValidateLevelZero() {
             continue;
           }
           next.called = true;
+          for (const auto& [formal, checks] : next.checks) {
+            auto value = next.widths.Bind(formal, w, source_);
+            for (auto check : checks) check_argument(value, check, w[1].range);
+          }
+          for (const auto& [use, width] : next.widths.limits) {
+            check_width(use.first, width,
+                        next.widths.Bind(use.second, w, source_), w[1].range);
+          }
+          for (const auto& [use, minimum] : next.widths.pending) {
+            const auto& [op, target, data] = use;
+            check_target(op, next.widths.Target(target, w, source_),
+                         next.widths.Bind(data, w, source_), w[1].range,
+                         minimum);
+          }
+          if (last_call.at(callee.second) == at.begin) {
+            next.widths = {};
+            next.checks.clear();
+          }
           if (next.needs_applied) require(*next.needs_applied, false);
           if (next.needs_empty) require(*next.needs_empty, true);
           if (merging && next.reset) {

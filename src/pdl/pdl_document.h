@@ -120,6 +120,8 @@ class Document {
                ByteRange scope);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,
                     const Context& child);
+  using ArgumentCheck = bool (*)(const std::string&);
+  std::map<size_t, ArgumentCheck> argument_checks_;
   void ValidateLevelZero();
   void Error(ByteRange range, std::string message);
   void Declare(Declaration declaration);

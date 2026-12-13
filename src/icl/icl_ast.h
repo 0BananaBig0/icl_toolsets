@@ -141,6 +141,7 @@ struct LogicValue {
   bool has_unknown = false;
   std::optional<SourceSpan> reference;
   const LogicExpression* expression = nullptr;
+  std::vector<LogicExpression> pending;
 };
 
 // Builds a span from line numbers. Taking plain ints (rather than Bison's

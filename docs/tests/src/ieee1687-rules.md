@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-13 after the D01–D15 and W01–W06 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
+Updated 2026-12-13 after the D01–D15, W01–W06 and B01–B10 fixes. See the [verdict, status definitions and tests](ieee1687-review.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
 Read each result as the scope established for **strict mode** at this revision.
 Local and Partial describe evidence for the stated behavior. Neither establishes
@@ -20,6 +20,7 @@ Look up their complete inputs and mode expectations in
 no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
+B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 This dated assessment takes precedence over historical audit notes for the
 reviewed revision. Keep future regression expectations in the test fixtures.
 
@@ -51,9 +52,9 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Recheck sizing after direct overrides. Ignore discarded X bits and reject lost set bits | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Check loss of set bits in sized constants including unused enums after direct overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
-| 6.3.8(l) | 64 | ICL numbers | Partial | Infer a single unsized term from a known target including enum and alias assignments | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x |
+| 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
 | 6.3.8(n) permission | 64 | ICL numbers | Local | Plain decimal numbers | I03 |
 | 6.3.8(o) permission | 64 | ICL numbers | Local | Parameter references as sizes | I17 |
@@ -81,11 +82,11 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Check terminal ports when the target module is available | I113 I-signal |
 | 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | — |
 | 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 |
-| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and remaining width for known targets | I12 I147 I-sized I-enum-legacy I-block-2 |
+| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | — |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Direct reset source classes. Alias and topology limits apply | — |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Match direct DataMux control destinations including split input functions. External destinations can remain unresolved | I-type D03 D03-control |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check direct DataMux destinations and each selected part of split logic operands. External sources can remain unresolved | I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources and differential restrictions | — |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Direct TCK source classification | — |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Direct capture-enable source classification | — |
@@ -331,17 +332,17 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.4.10(a) | 123 | LogicSignal | Local | One-bit result declaration | I19 I-reduce I-logic-result |
-| 6.4.10(b) | 123 | LogicSignal | Partial | Compare statically known operand widths | I39 I-logic |
-| 6.4.10(c) | 123 | LogicSignal | Partial | Resolve local RefEnum and member for comparison | I108 I-eq |
-| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute known parameters when typing expressions | — |
+| 6.4.10(a) | 123 | LogicSignal | Local | Require one result bit under module defaults and direct overrides | I19 I-reduce I-logic-result B01-result B01-indexed |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Compare resolved widths after substituting parameters on either side | I39 I-logic B01-sized B01-widths |
+| 6.4.10(c) | 123 | LogicSignal | Partial | Check the member in the single resolved RefEnum table | I108 I-eq B02-ambiguous B02-single |
+| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute direct instance values into numeric operands, signal bounds and indices | B01-inferred B01-index B01-indexed B01-widths |
 | 6.4.10(e) | 123 | LogicSignal | Partial | One-bit result type. Truth values need evaluation | — |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Boolean operand width checks. See the ternary issue in (j) | I-bit I-reduce |
-| 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits outside comparison arguments | I59 I60 |
-| 6.4.10(h) | 123 | LogicSignal | Partial | Check unsized count and infer widths from known operands | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Check resolved Boolean operand widths after substitution. See the ternary issue in (j) | I-bit I-reduce B01-boolean B01-boolean-ok |
+| 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits including overridden values to the comparison argument | I59 I60 B01-unknown B01-compare-x |
+| 6.4.10(h) | 123 | LogicSignal | Partial | Infer widths after direct overrides and right grouping. Reject reductions whose operand width is ambiguous | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over |
 | 6.4.10(i) | 123 | LogicSignal | Model | Zero or X extension | — |
 | 6.4.10(j) | 124 | LogicSignal | Open | Rule refers to a ternary operator absent from the p. 123 production | — |
-| 6.4.10(k) | 124 | LogicSignal | Partial | Single unranged enum owner for resolved references | I108 I-eq I-badlogic |
+| 6.4.10(k) | 124 | LogicSignal | Partial | Require a single unranged enum owner. A whole split port spans several declarations | I108 I-eq I-badlogic B02-ambiguous B02-single |
 | 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 |
 | 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |
 | 6.4.11(c) | 124 | ScanMux | Model | Preserve source order. Priority evaluation requires a model | — |
@@ -409,7 +410,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.2(h) | 137 | Alias | Partial | Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred | I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
-| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare statically known member widths | I35 I-param-enum |
+| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare widths per direct binding even for unused tables. Infer unsized members from peers or known users | I35 I-param-enum B03-unused B03-unused-fit B03-mixed B03-mixed-fit B03-concat-peer |
 | 6.5.3(b) | 138 | Enum (enumeration) | Local | Unique enum names within a module | I86 |
 | 6.5.3(c) | 138 | Enum (enumeration) | Local | Unique symbols within an enum | I36 |
 | 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
@@ -443,7 +444,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.3.2(a) | 145 | Read-write with capture-shift-update sequence | Runtime | Earliest read observation | — |
 | 7.3.2(b) | 145 | Read-write with capture-shift-update sequence | Runtime | Writes valid by final update | — |
 | 7.6(a) | 152 | PDL general rules | Local | Reject non-level-0 commands in level 0 | P14 P15 |
-| 7.6(b) | 152 | PDL general rules | Runtime | Substitute arguments before action | — |
+| 7.6(b) | 152 | PDL general rules | Partial | Check known argument types in level-0 number, enum, signal, scan interface and chain positions. Runtime substitution remains external | B07-length B07-scan B07-state B07-object B07-read B07-vector B07-interface B07-chain B07-loop B07-forward B07-enum B07-good B07-parameter B07-range-default B07-clock B07-index-pair B07-index-call B07-default-param |
 | 7.6(c) | 153 | PDL general rules | Runtime | Maintain control state for writable objects | — |
 | 7.6(d) | 153 | PDL general rules | Runtime | Model output and register expected state | — |
 | 7.6(e) | 153 | PDL general rules | Runtime | Binary initial control and fallback | — |
@@ -456,7 +457,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
-| 7.8(c) | 156 | PDL numbers | Partial | Reject significant overflow in scans and explicit slices including wide literal indices | P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok |
+| 7.8(c) | 156 | PDL numbers | Partial | Reject significant overflow in explicit slices and scans, including wide indices and known level-0 arguments | P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok B04-range B04-range-ok B05-input B05-trim B08-minimum B08-minimum-ok |
 
 ## PDL definitions, prefixes and calls
 
@@ -471,7 +472,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.5(a) | 161 | iProc | Local | Required procedure arguments must precede defaulted ones | P41 |
 | 7.9.5(b) | 161 | iProc | Local | Procedure definition requires prior module binding | P42 |
 | 7.9.5(c) | 161 | iProc | Binding | Compare formals with module parameters | — |
-| 7.9.5(d) | 161 | iProc | Partial | Latest preceding definition per static key in this stream | P-redefine |
+| 7.9.5(d) | 161 | iProc | Partial | Use the latest preceding local definition for static calls, including its width checks | P-redefine B04-redefine |
 | 7.9.6(a) | 161 | iUseProcNameSpace | Binding | Resolve procedure namespace in callee | — |
 | 7.9.7(a) | 162 | iPrefix | Binding | Bind prefix to relative ICL instance | — |
 | 7.9.7(b) | 162 | iPrefix | Partial | Track literal prefix until replaced or procedure ends | P44 |
@@ -481,9 +482,9 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.8(c) | 163 | iCall | Partial | Track namespace changes for local level-0 calls | P-ns |
 | 7.9.8(d) | 163 | iCall | Partial | Enforce minimum argument count on known calls | P12 P70 |
 | 7.9.8(e) | 163 | iCall | Partial | Enforce maximum argument count on known calls | P13 P70 |
-| 7.9.8(f) | 163 | iCall | Binding | Bind omitted trailing defaults | — |
-| 7.9.8(g) | 163 | iCall | Binding | Positional correspondence to formal parameters | — |
-| 7.9.8(h) | 163 | iCall | Runtime | Evaluate procedure and restore caller context | — |
+| 7.9.8(f) | 163 | iCall | Partial | Use omitted trailing defaults in known level-0 width checks. Other bindings can remain unresolved | B04-default B04-override |
+| 7.9.8(g) | 163 | iCall | Partial | Map actuals to formal positions for static level-0 width checks through forwarded calls | B04-forward B04-forward-ok |
+| 7.9.8(h) | 163 | iCall | Partial | Substitute known level-0 arguments in width checks with separate caller and callee scopes. Execution and external calls remain unresolved | B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok |
 | 7.9.8(i) | 163 | iCall | Runtime | Flatten call with effective prefix | — |
 | 7.9.8(j) | 164 | iCall | Runtime | Initialize entry context | — |
 
@@ -499,20 +500,20 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.9(d) | 164 | iReset | Runtime | Synchronous reset sequence | — |
 | 7.9.9(e) | 164 | iReset | Runtime | Synchronous fallback without TMS | — |
 | 7.9.10(a) | 166 | iRead | Binding | Resolve readable targets and exceptions | — |
-| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices across radices. Other widths need ICL | W04-read W04-read-ok |
+| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices including wide endpoints and known call arguments. Whole objects need ICL | W04-read W04-read-ok B04-read B04-read-ok |
 | 7.9.10(c) | 166 | iRead | Binding | Validate enum member | — |
 | 7.9.10(d) | 166 | iRead | Runtime | Update expected state and masks | — |
 | 7.9.10(e) | 166 | iRead | Runtime | Schedule observation at apply | — |
 | 7.9.10(f) | 166 | iRead | Runtime | Use first observation | — |
 | 7.9.11(a) | 167 | iWrite | Binding | Resolve writable targets and selection restrictions | — |
-| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices across radices. Other widths need ICL | W04-write W04-write-ok |
+| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices including known call arguments and single variable indices. Whole objects need ICL | W04-write W04-write-ok B04-write B04-arg-index B04-arg-index-ok B04-enum |
 | 7.9.11(c) | 167 | iWrite | Binding | Validate enum member | — |
 | 7.9.11(d) | 167 | iWrite | Runtime | Preserve state on X and apply new values | — |
 | 7.9.11(e) | 168 | iWrite | Runtime | Control by end of apply group | — |
 | 7.9.11(f) | 168 | iWrite | Runtime | Write only active broadcast path | — |
 | 7.9.12(a) | 170 | iScan | Binding | Client interface binding | — |
 | 7.9.12(b) | 170 | iScan | Binding | Parallel subchain lookup | — |
-| 7.9.12(c) | 170 | iScan | Partial | Literal length and payload fit. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 |
+| 7.9.12(c) | 170 | iScan | Partial | Check both payloads against literal or statically bound lengths. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok |
 | 7.9.12(d) | 170 | iScan | Model | Scan orientation and bit ordering | — |
 | 7.9.12(e) | 170 | iScan | Runtime | Maintain separate scan input and expectation state | — |
 | 7.9.12(f) | 170 | iScan | Runtime | Nonstable shift and next access | — |
@@ -595,7 +596,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
 | 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |
 | 7.9.22(a) | 182 | iState | Binding | Restrict state objects to registers and appropriate top ports | — |
-| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices across radices. Other widths need ICL | W04-state W04-state-ok |
+| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices including wide endpoints and known call arguments. Whole objects need ICL | W04-state W04-state-ok B04-state B04-state-ok |
 | 7.9.22(c) | 182 | iState | Partial | Accept X digits. State history requires execution | P35 |
 | 7.9.22(d) | 182 | iState | Runtime | Default updates both models | — |
 | 7.9.22(e) | 182 | iState | Runtime | Last assignment wins | — |

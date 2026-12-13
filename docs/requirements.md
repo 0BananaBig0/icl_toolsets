@@ -88,7 +88,7 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
 ## Language conformance and references
 
 The [parser review](tests/src/ieee1687-review.md) records the original
-IEEE 1687-2014 differences and the regression checks for D01–D15 and W01–W06.
+IEEE 1687-2014 differences and the regression checks for D01–D15, W01–W06 and B01–B10.
 Use the [individual assessments](tests/src/ieee1687-rules.md)
 to look up a provision by clause and letter. The requirements below are the
 acceptance targets. The review records which ones still need work.
@@ -148,7 +148,10 @@ acceptance targets. The review records which ones still need work.
 - **L6 — ICL validation.** In strict mode apply Clause 6 to tokens, declarations,
   namespaces, expressions, signal classes and widths. Resolve forward references,
   split ports and known instances in the document. Check each instance using its
-  parameter overrides, including affected attributes and register properties. Enforce local
+  parameter overrides, including affected attributes, register properties,
+  logic expressions and unused enums. Check each selected part of a split
+  signal. Infer widths only when the expression or its user supplies enough
+  information. Apply right grouping to strict bitwise expressions. Enforce local
   source, selector, reset, address, interface and alias constraints. Compare
   all resolved bits, including those above bit 63. Apply sizing before testing
   for unknown bits. Avoid allocating storage proportional to the declared
@@ -162,7 +165,10 @@ acceptance targets. The review records which ones still need work.
   requests, clocks and merge restrictions through statically resolvable calls.
   In both modes check literal data against explicit slices even when the
   indices exceed 64 bits. Match static clock indices by value in strict mode.
-  Check level-1 command forms without running Tcl. See the
+  For known level-0 calls, check operand types and explicit slice and scan
+  widths using positional arguments and omitted defaults. Preserve scope when
+  forwarding arguments. Combine repeated requirements without expanding the
+  call tree. Check level-1 command forms without running Tcl. See the
   [PDL findings](tests/src/ieee1687-review.md#pdl-findings).
 - **L8 — Evidence for each rule.** Record the clause, printed page, provision
   type, scope and evidence in the [rule matrix](../tests/cases/ieee1687/rules.csv).

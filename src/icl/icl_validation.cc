@@ -309,7 +309,8 @@ class Validator {
   size_t Integer(Slice s, const Parameters& env);
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
-  Value Constant(Slice s, const Parameters& env, Width target = {});
+  Value Constant(Slice s, const Parameters& env, Width target = {},
+                 bool defer_unsized = false);
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   struct Binding;
@@ -335,7 +336,7 @@ class Validator {
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
   void Primitives(Id m, const Binding* local = nullptr);
-  void Logic(Id m, Id id);
+  void Logic(Id m, Id id, const Binding* local);
   void Mux(Id m, Id id, const Binding* local);
   std::map<const Binding*, std::map<Id, Value>> resets_;
   struct Selection {
@@ -358,8 +359,12 @@ class Validator {
   std::map<Id, std::string> mux_controls_;
   void Source(const Reference& ref, size_t at, const std::string& role,
               Id receiver = SIZE_MAX);
+  void SourcePart(Id id, bool child, size_t at, const std::string& role,
+                  Id receiver);
   void Ports(Id m, const Binding* local = nullptr);
+  void CheckEnums(Id m, const Binding* local);
   Id Enum(Id id, size_t at);
+  const Member& EnumMember(Id id, Slice s);
   Value Choice(Id id, Slice s, const Binding* local = nullptr);
   struct SplitPort {
     Range range;
@@ -506,7 +511,8 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   return result;
 }
 
-Value Validator::Constant(Slice s, const Parameters& env, Width target) {
+Value Validator::Constant(Slice s, const Parameters& env, Width target,
+                          bool defer_unsized) {
   // Resolve the remainder before shifting any part. An unsized term can
   // occur at either end or between two explicitly sized operands.
   std::vector<Value> parts;
@@ -539,6 +545,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target) {
     i = end + 1;
   }
   if (parts.empty()) Fail(s.begin, "empty constant");
+  if (defer_unsized && unsized) return {};
   if (target) {
     if (parts.front().string) Fail(s.begin, "numeric value required");
     if (unsized) {
@@ -622,22 +629,8 @@ void Validator::Values(Id m) {
   auto& env = params_[m];
   env = Resolve(m, {});
   for (Id id : items_[m].children) {
-    const auto& d = decl_[id];
     Slice h = items_[id].head;
     ranges_[id] = Bounds({h.begin + 2, h.end}, env);
-    if (d.kind == "Enum") {
-      Width width;
-      for (Id member : items_[id].children) {
-        Slice s = items_[member].head;
-        auto v = Constant({s.begin + 2, s.end}, env);
-        if (v.string) Fail(s.begin, "numeric Enum value required");
-        if (v.width && width && v.width != *width) {
-          Fail(s.begin, "Enum member widths must match");
-        }
-        if (v.width) width = v.width;
-        members_[id][decl_[member].name] = {v, {s.begin + 2, s.end}};
-      }
-    }
   }
 }
 
@@ -886,10 +879,6 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, receiver);
-          for (Id part : ref->additional) {
-            Source({part, ref->range, ref->hierarchical, {}}, start, role,
-                   receiver);
-          }
         }
       }
     } else {
@@ -936,9 +925,6 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
          it != split->by_high.end(); ++it) {
       std::string input = "InputPort " + decl_[it->second].kind;
       Source(ref, at, input, it->second);
-      for (Id part : ref.additional) {
-        Source({part, ref.range, ref.hierarchical, {}}, at, input, it->second);
-      }
       if (it->first >= driven.High()) break;
     }
   }
@@ -1107,17 +1093,62 @@ Id Validator::Enum(Id id, size_t at) {
   }
   return it->second;
 }
-Value Validator::Choice(Id id, Slice s, const Binding* local) {
-  if (!Name(T(s.begin))) {
-    return Constant(s, local ? local->env : params_[decl_[id].module],
-                    BoundRange(id, local).Width());
+void Validator::CheckEnums(Id m, const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  std::map<Id, Width> widths;
+  std::vector<std::pair<Id, Slice>> unsized;
+  for (const auto& [name, id] : enums_[m]) {
+    auto& width = widths[id];
+    for (Id member : items_[id].children) {
+      auto head = items_[member].head;
+      Slice literal{head.begin + 2, head.end};
+      auto v = Constant(literal, env, {}, true);
+      if (v.string) Fail(head.begin, "numeric Enum value required");
+      if (!v.width) {
+        unsized.emplace_back(id, literal);
+      } else if (width && v.width != *width) {
+        Fail(head.begin, "Enum member widths must match");
+      } else {
+        width = v.width;
+      }
+      if (!local) members_[id][decl_[member].name] = {v, literal};
+    }
   }
-  auto& values = members_[Enum(id, s.begin)];
+  // A fully unsized table may serve several widths. Fitting the narrowest
+  // user proves that no wider user would discard a significant bit.
+  std::map<Id, size_t> narrowest;
+  for (Id id : scopes_[m].objects) {
+    if (decl_[id].ref_enum.empty()) continue;
+    auto at = Property(id, "RefEnum").begin;
+    Id table = Enum(id, at);
+    auto width = BoundRange(id, local).Width();
+    if (widths[table] && *widths[table] != width) {
+      Fail(at, "RefEnum width does not match " + decl_[id].kind);
+    }
+    auto& min = narrowest[table];
+    if (!min || width < min) min = width;
+  }
+  for (auto [id, literal] : unsized) {
+    auto width = widths[id];
+    if (!width && narrowest.count(id)) width = narrowest.at(id);
+    Constant(literal, env, width);
+  }
+}
+
+const Validator::Member& Validator::EnumMember(Id id, Slice s) {
+  const auto& values = members_[Enum(id, s.begin)];
   auto it = values.find(T(s.begin));
   if (it == values.end()) Fail(s.begin, "unknown RefEnum member " + T(s.begin));
-  if (!local && it->second.value.width) return it->second.value;
-  return Constant(it->second.literal,
-                  local ? local->env : params_[decl_[id].module],
+  return it->second;
+}
+
+Value Validator::Choice(Id id, Slice s, const Binding* local) {
+  if (Name(T(s.begin))) {
+    const auto& member = EnumMember(id, s);
+    if (!local && member.value.width) return member.value;
+    s = member.literal;
+  }
+  return Constant(s, local ? local->env : params_[decl_[id].module],
                   BoundRange(id, local).Width());
 }
 
@@ -1125,13 +1156,20 @@ Value Validator::Choice(Id id, Slice s, const Binding* local) {
 // whereas ScanInSource uses the narrower scan_signal production.
 void Validator::Source(const Reference& ref, size_t at, const std::string& role,
                        Id receiver) {
-  const auto& kind = decl_[ref.id].kind;
-  bool child = ref.hierarchical;
+  SourcePart(ref.id, ref.hierarchical, at, role, receiver);
+  for (Id part : ref.additional) {
+    SourcePart(part, ref.hierarchical, at, role, receiver);
+  }
+}
+
+void Validator::SourcePart(Id id, bool child, size_t at,
+                           const std::string& role, Id receiver) {
+  const auto& kind = decl_[id].kind;
   if (role == "Alias") return;
-  if (kind == "DataMux") mux_outputs_[ref.id].insert(role);
+  if (kind == "DataMux") mux_outputs_[id].insert(role);
   if (role == "InputPort") return;
   if (kind == "Alias" && !child) {
-    alias_uses_[decl_[ref.id].module].emplace_back(ref.id, at);
+    alias_uses_[decl_[id].module].emplace_back(id, at);
     return;
   }
   bool scan = child ? kind == "ScanOutPort"
@@ -1163,7 +1201,7 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
     if ((child ? (kind == "ToClockPort" || kind == "ToTCKPort")
                : (kind == "ClockPort" || kind == "TCKPort" ||
                   kind == "ClockMux")) &&
-        !Property(ref.id, "DifferentialInvOf").Size()) {
+        !Property(id, "DifferentialInvOf").Size()) {
       return;
     }
   }
@@ -1186,20 +1224,11 @@ void Validator::Source(const Reference& ref, size_t at, const std::string& role,
   Fail(at, "invalid " + kind + " source for " + role);
 }
 void Validator::Ports(Id m, const Binding* local) {
+  CheckEnums(m, local);
   const auto& env = local ? local->env : params_[m];
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
-    if (!decl_[id].ref_enum.empty()) {
-      auto at = Property(id, "RefEnum").begin;
-      for (auto& member : members_[Enum(id, at)]) {
-        auto w = local ? Constant(member.second.literal, env).width
-                       : member.second.value.width;
-        if (w && w != width) {
-          Fail(at, "RefEnum width does not match " + k);
-        }
-      }
-    }
     if (!Port(k) && k != "ScanRegister") continue;
     for (Slice s : items_[id].properties) {
       const auto& key = T(s.begin);
@@ -1223,26 +1252,47 @@ void Validator::Ports(Id m, const Binding* local) {
   }
 }
 
-void Validator::Logic(Id m, Id id) {
-  if (ranges_[id].Width() != 1) {
+void Validator::Logic(Id m, Id id, const Binding* local) {
+  const auto& env = local ? local->env : params_[m];
+  if (BoundRange(id, local).Width() != 1) {
     Fail(items_[id].head.begin, "LogicSignal width must be one");
   }
   using Expr = const LogicExpression*;
   struct Type {
     Width width;
-    std::optional<Slice> unsized;
+    bool unsized = false;
     bool unknown = false;
   };
-  auto fit = [&](const Type& value, size_t width, size_t at) {
-    if (!value.width) return;
-    if (value.unsized) {
-      if (*value.width >= width) Fail(at, "no width for unsized logic operand");
-      Constant(*value.unsized, params_[m], width - *value.width);
-    } else if (*value.width != width) {
-      Fail(at, "logic operand width mismatch");
+  std::map<Expr, Type> types;
+  // An all-unsized bitwise subtree can acquire its width from either
+  // neighbor or the enclosing expression. Visit each deferred operand
+  // only when its width is known, without recursing on long chains.
+  auto fit = [&](Expr root, size_t width, size_t at) {
+    if (!root) return;
+    const auto& type = types.at(root);
+    if (!type.width) return;
+    if (!type.unsized) {
+      if (*type.width != width) Fail(at, "logic operand width mismatch");
+      return;
+    }
+    std::vector<std::pair<Expr, size_t>> pending{{root, width}};
+    while (!pending.empty()) {
+      auto [node, size] = pending.back();
+      pending.pop_back();
+      if (!node->left) {
+        Constant(Tokens(node->span), env, size);
+      } else if (node->operation == ",") {
+        auto fixed = *types.at(node).width;
+        if (fixed >= size) Fail(at, "no width for unsized logic operand");
+        auto term = types.at(node->left).unsized ? node->left : node->right;
+        auto other = term == node->left ? node->right : node->left;
+        pending.emplace_back(term, size - *types.at(other).width);
+      } else {
+        pending.emplace_back(node->right, size);
+        pending.emplace_back(node->left, size);
+      }
     }
   };
-  std::map<Expr, Type> types;
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
     auto [expr, done] = stack.back();
@@ -1261,17 +1311,17 @@ void Validator::Logic(Id m, Id id) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        auto ref = ResolveSignal(m, s);
+        auto ref = ResolveSignal(m, s, false, local);
         if (ref) {
           Source(*ref, s.begin, "LogicSignal");
           result.width = ref->range.Width();
         }
       } else {
-        auto v = Atom(s, params_[m]);
+        auto v = Atom(s, env);
         if (v.string) Fail(s.begin, "numeric logic operand required");
         result.width = v.width;
         result.unknown = v.unknown;
-        if (!v.width) result.unsized = s;
+        result.unsized = !v.width;
       }
       continue;
     }
@@ -1282,8 +1332,13 @@ void Validator::Logic(Id m, Id id) {
           Find(owner, "[") != owner.end) {
         Fail(s.begin, "RefEnum requires a single unranged signal");
       }
-      auto ref = ResolveSignal(m, owner);
-      if (ref) Choice(ref->id, Tokens(expr->right->span));
+      auto ref = ResolveSignal(m, owner, false, local);
+      if (ref) {
+        if (!ref->additional.empty()) {
+          Fail(s.begin, "RefEnum requires a single unranged signal");
+        }
+        EnumMember(ref->id, Tokens(expr->right->span));
+      }
       result.width = 1;
     } else if (op == ",") {
       if (left.unsized && right.unsized) {
@@ -1295,27 +1350,31 @@ void Validator::Logic(Id m, Id id) {
         }
         result.width = *left.width + *right.width;
       }
-      result.unsized = left.unsized ? left.unsized : right.unsized;
+      result.unsized = left.unsized || right.unsized;
     } else if (op == "&&" || op == "||" || op == "!") {
-      fit(left, 1, s.begin);
-      fit(right, 1, s.begin);
+      fit(expr->left, 1, s.begin);
+      fit(expr->right, 1, s.begin);
       result.width = 1;
     } else if (!expr->right) {
       if (op == "~") {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
         result = left;
       } else {
+        if (left.unsized) {
+          Fail(s.begin, "cannot infer unsized reduction operand");
+        }
         result.width = 1;
       }
+    } else if (left.unsized && right.unsized) {
+      if (comparison) Fail(s.begin, "cannot infer unsized operand widths");
+      if (left.width && right.width) result.width = 0;
+      result.unsized = true;
     } else {
       if (left.width && right.width) {
-        if (left.unsized && right.unsized) {
-          Fail(s.begin, "cannot infer unsized operand widths");
-        }
         if (left.unsized) {
-          fit(left, *right.width, s.begin);
+          fit(expr->left, *right.width, s.begin);
         } else {
-          fit(right, *left.width, s.begin);
+          fit(expr->right, *left.width, s.begin);
         }
       }
       result.width =
@@ -1323,7 +1382,7 @@ void Validator::Logic(Id m, Id id) {
     }
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
-  fit(types[items_[id].logic], 1, items_[id].head.begin);
+  fit(items_[id].logic, 1, items_[id].head.begin);
   if (items_[id].logic && types[items_[id].logic].unknown) {
     Fail(items_[id].head.begin, "unknown logic digits outside comparison");
   }
@@ -1351,7 +1410,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
 void Validator::Primitives(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
-    if (!local && k == "LogicSignal") Logic(m, id);
+    if (k == "LogicSignal") Logic(m, id, local);
     if (k == "ClockMux" || k == "DataMux" || k == "ScanMux") Mux(m, id, local);
     if (k != "ScanRegister" && k != "DataRegister") continue;
     auto at = items_[id].head.begin;

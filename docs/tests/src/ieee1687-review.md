@@ -10,6 +10,11 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
+The [parameter and argument review](#parameter-overrides-and-procedure-arguments)
+at `cb2c1fa` found errors that appeared only after substituting values, as
+well as missed and incorrectly rejected logic expressions. B01–B10 add 103
+fixtures and update the evidence for 23 lettered provisions.
+
 The original review on 2026-12-13 at `85bf0f7` found eight missed ICL
 errors, two rejected ICL permissions and five missed PDL errors. The
 findings tables below preserve those observations for comparison.
@@ -37,9 +42,9 @@ production findings sit outside the row counts.
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 6 · ICL | 104 | 119 | 0 | 35 | 33 | 35 | 18 | 2 | 1 | 347 |
-| 7 · PDL | 5 | 24 | 0 | 27 | 2 | 75 | 0 | 3 | 0 | 136 |
+| 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **143** | **0** | **68** | **35** | **130** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **147** | **0** | **66** | **35** | **128** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -105,6 +110,36 @@ alongside Tcl tokens for level-0 separators, procedure formals and scan
 data. Both level-1 readback commands now require a scan-interface path
 when a literal target is used with `-chain`. An indexed register remains
 valid without that option. Dynamic Tcl values still require execution.
+
+## Parameter overrides and procedure arguments
+
+Use `--strict-ieee` for checks that depend on another declaration, expression
+width inference or a known call. All 103 B cases remain valid in the default
+profile. Compared with `cb2c1fa`, strict mode rejects 19 additional ICL
+and 31 additional PDL inputs and accepts 10 previously rejected ICL
+inputs. The other cases include controls and checks on the formatted text.
+The [fixtures](../../../tests/cases/ieee1687/validation.json)
+include the complete inputs, diagnostics and accepted variants.
+
+| Group | IEEE 1687-2014 | What the parser checks |
+|---|---|---|
+| B01 | 6.4.10(a–d,f–h) | A direct override can change a result width, a selected index or the value of a logic operand. A one-bit signal compared with an unsized parameter can accept 1 and reject 2. |
+| B02 | 6.3.12(d), 6.4.10(c,k) | A split port used as data must supply data on every selected part. Only one unranged declaration can own an enum comparison. |
+| B03 | 6.3.8(j,l), 6.3.11(c), 6.5.3(a) | Sized members must agree even in an unused enum. A sized peer or a known user can supply the missing width of one unsized term. Unsized members must fit every known user. |
+| B04 | 7.8(c), 7.9.5(d), 7.9.8(f–h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | For a local level-0 call, match positionals and omitted trailing defaults. Check explicit read, write and state slices after forwarding arguments. |
+| B05 | 7.9.12(c) | Check both scan payloads when a call supplies a length, a value or both. Discarded zero and X digits are legal. |
+| B06 | 6.3.11(c), 6.4.10(h) | For two-bit `d`, the expression `&2 & d` groups as `&(2 & d)`. Here `d` supplies the width for 2. The standalone reduction `&(1'b0,4)` has no width for 4. |
+| B07 | 7.6(b), 7.9.8(h) | Check the operand type after substitution. A scalar enum name can supply write data. A scan length requires a number. A default of `r($i)` selects exactly one bit even when the index is unknown. |
+| B08 | 7.8(c), 7.9.12(c) | When several literal values reach one unresolved target, the highest set bit among them determines its minimum width. See the [branching call benchmark](pdl/pdl-block-review.md#branching-call-benchmark). |
+| B09 | 6.4.10 grammar | In both profiles, formatting keeps the reduction tokens in `& &d` and `\| \|d` separate. Otherwise a second parse would see a Boolean operator. |
+| B10 | 6.4.10(h) | In `d & 1 & 0`, the width of `d` determines the width of both unsized operands. A final one-bit result can also supply a width. An unconstrained reduction cannot. |
+
+The strict checks use module defaults, direct instance bindings and known
+level-0 calls in one document. They leave deeper elaboration, external
+instances, recursive effects, unresolved arguments and runtime behavior to
+tools with that context. The four changes to Partial in Clause 7 concern
+substitution, omitted defaults, positional order and evaluation of local
+calls. They do not establish full procedure execution.
 
 ## Wide values and indices
 
@@ -407,18 +442,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 ```
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
-or replace `D05` with any group from D01 through D15 or W01 through W06. The 2026-12-13 checks
+or replace `D05` with any group in D01–D15, W01–W06 or B01–B10. The 2026-12-13 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 397 ICL and 196 PDL sources × two modes = 1,186 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 447 ICL and 249 PDL sources × two modes = 1,392 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,956 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15 and 106 for W01–W06. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06 and 103 for B01–B10. The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-175 of 509 rows. Its 91 historical gaps each have at least one strict
+180 of 509 rows. Its 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
 The runner checks these expectations, formatting stability, rejection
 without edits and diagnostic agreement. A shared example can exercise

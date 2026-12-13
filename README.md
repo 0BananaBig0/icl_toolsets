@@ -161,6 +161,9 @@ bindings, runtime behavior or hardware. Strict ICL comparisons include
 register and alias bits above bit 63. Both modes reject significant PDL
 overflow for literal scan lengths and explicit slices, including
 [large indices](docs/tests/src/ieee1687-review.md#wide-values-and-indices).
+Strict mode also checks [parameter overrides and procedure arguments](docs/tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments).
+For example, a local level-0 call that passes 2 to a one-bit write gets
+a diagnostic even when the procedure receives the value through a default.
 An invalid file gets a diagnostic and exit 2 and stays unchanged
 under `-w`. Valid input with `--check` returns 1 if it needs formatting and 0
 otherwise. The servers decline formatting invalid buffers and clear diagnostics
