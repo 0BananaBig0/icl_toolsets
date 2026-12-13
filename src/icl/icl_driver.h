@@ -31,6 +31,12 @@ class IclDriver {
       : skip_child_blocks_(skip_child_blocks), strict_ieee_(strict_ieee) {}
   bool strict_ieee() const { return strict_ieee_; }
 
+  void Extension(SourceSpan span, const std::string& name) {
+    if (strict_ieee_)
+      SetParseDiagnostic(span, name + " is not IEEE 1687-2014 syntax");
+  }
+  void CheckBody(const std::string& kind, const std::vector<AstNode*>& nodes,
+                 SourceSpan span);
   IclDriver(const IclDriver&) = delete;
   IclDriver& operator=(const IclDriver&) = delete;
 

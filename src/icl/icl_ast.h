@@ -58,6 +58,7 @@ struct ParsedValue {
   ValueKind kind = ValueKind::kNumber;
   bool has_unknown = false;
   bool unsized = false;
+  bool multiple_unsized = false;
   std::string reference;
   std::vector<ValueAtom> atoms;
   std::vector<std::string> dependencies;
@@ -73,6 +74,7 @@ struct ParsedValue {
     dependencies.insert(dependencies.end(), value.dependencies.begin(),
                         value.dependencies.end());
     text += ", " + gap + value.text;
+    unsized |= value.unsized;
     has_unknown = has_unknown || value.has_unknown;
     if (kind == ValueKind::kUnknown) kind = value.kind;
     width = width && value.width &&
@@ -131,6 +133,7 @@ struct LogicValue {
   bool is_integer = false;
   bool is_number = false;
   bool is_numeric_concat = false;
+  bool unsized = false;
   bool is_enum = false;
   bool has_unknown = false;
   std::optional<SourceSpan> reference;
