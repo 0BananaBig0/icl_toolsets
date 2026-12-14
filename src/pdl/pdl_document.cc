@@ -520,32 +520,7 @@ bool HasExpandedArguments(const Command& command) {
                      [](const Word& word) { return word.expanded; });
 }
 
-// Tcl folds constant lists while parsing. In a valid fixed-arity command
-// the remaining {*} words must be empty if all slots are already filled.
-// Otherwise only the fixed prefix and suffix have certain positions.
 using DeclarationFields = std::array<const Word*, 3>;
-std::optional<DeclarationFields> FixedFields(const std::vector<Word>& words,
-                                             size_t count) {
-  DeclarationFields fields{};
-  size_t fixed = 0, prefix = count, suffix = 0;
-  for (size_t i = 1; i < words.size(); ++i) {
-    if (words[i].expanded) {
-      prefix = std::min(prefix, fixed);
-      suffix = fixed;
-    } else {
-      if (fixed == count) return {};
-      fields[fixed++] = &words[i];
-    }
-  }
-  if (fixed < count) {
-    if (prefix == count) return {};
-    std::move_backward(fields.begin() + suffix, fields.begin() + fixed,
-                       fields.begin() + count);
-    std::fill(fields.begin() + prefix,
-              fields.begin() + count - (fixed - suffix), nullptr);
-  }
-  return fields;
-}
 
 // Enumerate at most three placements of the fixed words in one or three
 // slots. Collapse adjacent expansions before descending. Recursion consumes
@@ -584,10 +559,12 @@ std::vector<ProcedureBinding> ProcedureBindings(
   for (size_t count : {1, 3}) {
     VisitDeclarationFields(words, count, [&](const DeclarationFields& fields) {
       const auto [module, option, ns] = fields;
-      if (module && module->literal && !IsQualifiedScalar(module->value))
+      if (module && module->literal && !IsQualifiedScalar(module->value)) {
         return;
-      if (option && option->literal && option->value != "-iProcNameSpace")
+      }
+      if (option && option->literal && option->value != "-iProcNameSpace") {
         return;
+      }
       if (ns && ns->literal && !IsScalar(ns->value)) return;
       auto value = [](const Word* field) -> std::string_view {
         if (field && field->literal) return field->value;
@@ -1235,14 +1212,22 @@ void Document::Declare(Declaration declaration) {
   declarations_.push_back(std::move(declaration));
 }
 
-void Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
-                              int owner) {
+const char* Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
+                                     int owner) {
+  // With no owner, test a possible Tcl expansion without publishing
+  // diagnostics or declaring variables from a speculative argument list.
+  const char* failure = nullptr;
+  auto report = [&](const char* message) {
+    if (!failure) failure = message;
+    if (owner >= 0) Error(formals.range, message);
+  };
   bool valid = true;
   const auto arguments = formals.literal ? SplitList(formals.value, &valid)
                                          : std::vector<std::string>{};
-  if (!valid) Error(formals.range, "invalid procedure argument list");
+  if (!valid) report("invalid procedure argument list");
   bool had_default = false;
-  const auto argument_spans = ListSpans(source_, formals.content);
+  const auto argument_spans = owner >= 0 ? ListSpans(source_, formals.content)
+                                         : std::vector<ByteRange>{};
   const auto content = [&](ByteRange range) {
     if (range.end > range.begin &&
         (source_[range.begin] == '{' || source_[range.begin] == '"')) {
@@ -1255,22 +1240,21 @@ void Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
   for (size_t i = 0; i < arguments.size(); ++i) {
     const auto parts = SplitList(arguments[i], &valid);
     if (!valid || parts.empty() || parts.size() > 2) {
-      Error(formals.range, "invalid procedure argument");
+      report("invalid procedure argument");
       continue;
     }
     if (pdl && (!IsScalar(parts[0]) ||
                 (level == 0 && parts.size() == 2 && !IsNumber(parts[1]) &&
                  !IsHierSignal(parts[1])))) {
-      Error(formals.range, "invalid PDL procedure argument or default");
+      report("invalid PDL procedure argument or default");
     }
     if (pdl && had_default && parts.size() == 1) {
-      Error(formals.range,
-            "required iProc argument follows a default argument");
+      report("required iProc argument follows a default argument");
     }
     had_default |= parts.size() == 2;
     if (!names.insert(parts[0]).second) {
       if (pdl) {
-        Error(formals.range, "duplicate procedure argument");
+        report("duplicate procedure argument");
       }
       continue;
     }
@@ -1297,6 +1281,50 @@ void Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
     Declare({parts[0], "Variable", "argument " + parts[0], "", "", name_range,
              name_range, owner});
   }
+  return failure;
+}
+
+DeclarationFields Document::ExpandedProcedure(const std::vector<Word>& words) {
+  // Report a bad field only if every placement fails. Keep just the
+  // positions on which all viable placements agree for later iCall checks.
+  DeclarationFields common{};
+  size_t attempts = 0;
+  bool found = false;
+  ByteRange where = words.front().range;
+  const char* reason = "wrong number of arguments for iProc";
+  VisitDeclarationFields(words, 3, [&](const DeclarationFields& fields) {
+    ++attempts;
+    const auto* proc = fields[0];
+    if (proc && proc->literal && !IsScalar(proc->value)) {
+      where = proc->range;
+      reason = "invalid PDL identifier for iProc";
+      return;
+    }
+    if (fields[1]) {
+      if (const auto* error = AnalyzeFormals(*fields[1], true, 1, -1)) {
+        where = fields[1]->range;
+        reason = error;
+        return;
+      }
+    }
+    if (!found) {
+      common = fields;
+      found = true;
+    } else {
+      for (size_t i = 0; i < fields.size(); ++i) {
+        if (common[i] != fields[i]) common[i] = nullptr;
+      }
+    }
+  });
+  if (!found) {
+    if (attempts > 1) {
+      Error(words.front().range,
+            "no valid expansion for iProc name and argument list");
+    } else {
+      Error(where, reason);
+    }
+  }
+  return common;
 }
 
 void Document::Analyze(std::vector<Command>* commands, Context context,
@@ -1431,18 +1459,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     const bool expanded = HasExpandedArguments(command);
     if (strict_ieee_ && context.level != 0 && name == "iProc" &&
         (expanded || (words.size() == 4 && !words[1].literal))) {
-      const auto fields = FixedFields(words, 3);
-      if (!fields) {
-        Error(words[0].range, "wrong number of arguments for iProc");
-      } else {
-        const auto* proc = (*fields)[0];
-        if (proc && proc->literal && !IsScalar(proc->value)) {
-          Error(proc->range, "invalid PDL identifier for iProc");
-        }
-        if (!context.has_binding) {
-          Error(words[0].range, "iProc requires a preceding iProcsForModule");
-        }
-        if ((*fields)[1]) AnalyzeFormals(*(*fields)[1], true, context.level);
+      ExpandedProcedure(words);
+      if (!context.has_binding) {
+        Error(words[0].range, "iProc requires a preceding iProcsForModule");
       }
     }
     if (expanded) {
@@ -2205,9 +2224,10 @@ void Document::ValidateLevelZero() {
       continue;
     }
     if (command != "iProc" || bindings.empty()) continue;
-    const auto fields = FixedFields(words, 3);
-    if (!fields) continue;
-    const auto [proc, formals, body] = *fields;
+    const auto [proc, formals, body] =
+        HasExpandedArguments(top)
+            ? ExpandedProcedure(words)
+            : DeclarationFields{&words[1], &words[2], &words[3]};
     const bool named = proc && proc->literal;
     const bool dynamic_binding = dynamic_module || ns == "*";
     if (!named || dynamic_binding) {
@@ -2538,8 +2558,9 @@ void Document::ValidateLevelZero() {
                                 b.ns == "*" ? "?" : b.ns, std::get<2>(key)},
                                effect.position);
         };
-        if (std::any_of(root->second.begin(), root->second.end(), uncertain))
+        if (std::any_of(root->second.begin(), root->second.end(), uncertain)) {
           continue;
+        }
       }
       auto at = *effect.clocks->need;
       if (!earliest || at.begin < earliest->begin) earliest = at;

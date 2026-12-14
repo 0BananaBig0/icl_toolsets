@@ -126,6 +126,15 @@ during these checks.
 Run `python3 tests/src/test_ieee1687.py --build build --group Q01`.
 The 51 inputs compare the CLI and live server in both modes.
 
+Q07 tests the placement of an `iProc` name and formal list together.
+For `iProc {*}$l {x x} {y y} {*}$r` every three-argument expansion
+either makes `{x x}` an invalid procedure name or uses it as a list
+with duplicate formals. Replacing the first pair with `{x z}` leaves
+one valid placement. The parser keeps the fields shared by all valid
+placements and never evaluates a list variable. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q07`
+for 28 inputs including argument counts after a level change.
+
 ### Procedure call namespaces
 
 Q02 checks §§7.9.6(a) and 7.9.8(a,c), printed pp. 161 and 163.

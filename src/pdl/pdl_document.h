@@ -3,6 +3,7 @@
 #ifndef ICL_TOOLSETS_SRC_PDL_PDL_DOCUMENT_H_
 #define ICL_TOOLSETS_SRC_PDL_PDL_DOCUMENT_H_
 
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -120,7 +121,9 @@ class Document {
   const char* ParserData() const;
   std::vector<Command> Parse(size_t begin, size_t end, int depth);
   void ParseExpression(Word* word, int depth);
-  void AnalyzeFormals(const Word& formals, bool pdl, int level, int owner = -1);
+  const char* AnalyzeFormals(const Word& formals, bool pdl, int level,
+                             int owner);
+  std::array<const Word*, 3> ExpandedProcedure(const std::vector<Word>& words);
   void Analyze(std::vector<Command>* commands, Context context,
                ByteRange scope);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,
