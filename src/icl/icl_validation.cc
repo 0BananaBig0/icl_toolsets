@@ -478,10 +478,12 @@ class Validator {
   std::vector<Extent> extents_;
   Id External(Id m, const Binding* local, std::string_view path, Range range);
   struct WidthCheck {
-    WidthSum sum;
-    size_t target, at;
+    size_t at;
+    __int128_t remaining;
+    std::map<Id, int64_t> factors;
   };
   std::vector<WidthCheck> width_checks_;
+  void EqualWidth(const WidthSum& left, const WidthSum& right, size_t at);
   void CheckWidths();
   void Aliases(Id m, const Binding* local = nullptr);
   struct AliasPart {
@@ -1298,20 +1300,69 @@ Id Validator::External(Id m, const Binding* local, std::string_view path,
   return it->second;
 }
 
+void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
+                           size_t at) {
+  WidthCheck check{at, __int128_t{right.base} - left.base, {}};
+  for (Id term : left.terms) ++check.factors[term];
+  for (Id term : right.terms) {
+    if (!--check.factors[term]) check.factors.erase(term);
+  }
+  width_checks_.push_back(std::move(check));
+}
+
 void Validator::CheckWidths() {
-  for (const auto& check : width_checks_) {
-    size_t remaining = check.target - check.sum.base;
-    std::map<Id, size_t> occurrences;
-    for (Id term : check.sum.terms) {
-      size_t extra = extents_[term].Extra();
-      if (extra > remaining) Fail(check.at, "inconsistent signal widths");
-      remaining -= extra;
-      ++occurrences[term];
+  if (width_checks_.empty()) return;
+  constexpr auto error = "inconsistent signal widths";
+  // Subtract all explicit extents first, even those seen in later statements.
+  // A row with just one unknown fixes it for all its uses. Each occurrence
+  // is visited once when its width becomes known, independent of bus size.
+  std::vector<std::vector<Id>> uses(extents_.size());
+  std::vector<Id> pending;
+  for (Id i = 0; i < width_checks_.size(); ++i) {
+    auto& check = width_checks_[i];
+    for (auto [term, count] : check.factors) {
+      check.remaining -= __int128_t{count} * extents_[term].Extra();
+      uses[term].push_back(i);
     }
+    if (check.factors.size() == 1) pending.push_back(i);
+  }
+  while (!pending.empty()) {
+    auto& check = width_checks_[pending.back()];
+    pending.pop_back();
+    if (check.factors.empty()) continue;
+    auto [term, count] = *check.factors.begin();
+    auto extra = check.remaining / count;
+    if (check.remaining % count || extra < 0 ||
+        extra >= SIZE_MAX - extents_[term].Extra()) {
+      Fail(check.at, error);
+    }
+    for (Id i : uses[term]) {
+      auto& next = width_checks_[i];
+      auto it = next.factors.find(term);
+      next.remaining -= extra * it->second;
+      next.factors.erase(it);
+      if (next.factors.size() == 1) pending.push_back(i);
+    }
+  }
+  for (const auto& check : width_checks_) {
+    bool positive = false, negative = false;
     std::set<size_t> counts;
-    for (const auto& entry : occurrences) counts.insert(entry.second);
-    if (!ConstrainWidth(remaining, counts)) {
-      Fail(check.at, "inconsistent signal widths");
+    size_t divisor = 0;
+    for (auto [term, count] : check.factors) {
+      positive |= count > 0;
+      negative |= count < 0;
+      size_t step = count > 0 ? count : -count;
+      divisor = std::gcd(divisor, step);
+      counts.insert(step);
+    }
+    // With growth on both sides, only a multiple of the GCD is reachable.
+    // One-sided growth must also fit the nonnegative remainder exactly.
+    auto delta = negative ? -check.remaining : check.remaining;
+    if (positive && negative) {
+      if (delta % divisor) Fail(check.at, error);
+    } else if (delta < 0 || delta > SIZE_MAX ||
+               !ConstrainWidth(delta, counts)) {
+      Fail(check.at, error);
     }
   }
 }
@@ -2256,7 +2307,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       Fail(at, "logic operand width mismatch");
     }
     if (type.required > width) Fail(at, "number truncates significant bits");
-    if (type.external) width_checks_.push_back({type.sum, width, at});
+    if (type.external) EqualWidth(type.sum, {width, {}}, at);
   };
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
@@ -2348,18 +2399,22 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       const auto width = left.Fixed() ? left.width : right.width;
       fit(left.Fixed() ? expr->right : expr->left, width, s.begin);
       if (!comparison) result.width = result.required = width;
-    } else if (comparison) {
-      if (left.unsized && right.unsized) {
+    } else {
+      if (comparison && left.unsized && right.unsized) {
         Fail(s.begin, "cannot infer unsized operand widths");
       }
-    } else {
-      // Neither side fixes the width yet. Either side can still force a
-      // wider result when a later comparison or Boolean operator sizes it.
-      result.width = std::max(left.width, right.width);
-      result.required = std::max(left.required, right.required);
-      result.unsized = left.unsized && right.unsized;
-      result.external = left.external || right.external;
-      result.sum = std::move(left.external ? left.sum : right.sum);
+      EqualWidth(left.sum, right.sum, s.begin);
+      if (!comparison) {
+        // Both sides describe the same result. Carry the shorter sum up
+        // the tree so a long chain never recopies a large operand.
+        result.width = std::max(left.width, right.width);
+        result.required = std::max(left.required, right.required);
+        result.unsized = left.unsized && right.unsized;
+        result.external = left.external || right.external;
+        result.sum = std::move(left.sum.terms.size() <= right.sum.terms.size()
+                                   ? left.sum
+                                   : right.sum);
+      }
     }
     if (result.Fixed()) result.sum.base = result.required;
     result.unknown = left.unknown || (!comparison && right.unknown);
