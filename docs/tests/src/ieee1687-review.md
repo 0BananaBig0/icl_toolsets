@@ -764,6 +764,12 @@ output. A reference to `tap.mode` without an index here has width three.
 Changing `enable` to `enable[2:0]` would accommodate that whole output.
 Generic link bodies remain opaque. No BSDL file is read during formatting.
 
+An active signal cannot serve directly as an enabled output in a
+`OneHotScanGroup` or `OneHotDataGroup` (§§6.4.14(b) and 6.4.15(d)).
+A port forwarding the signal into such a group needs its own `Enable`.
+The six `R05-*-group-*` examples check both groups and both kinds of
+reference, including the ports with an explicit enable.
+
 The [TAP model](../../../src/pattern/pattern_tap.cc) combines indexed
 selections of one output across instructions. The validator uses the same
 outer bounds and keeps the first range's direction. For example, selecting
@@ -786,7 +792,7 @@ also uses the scalar or vector production. The Synopsys TestMAX 2026.03
 combine indexed selections.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group R05` for
-48 cases, including the nine `R05-probe-*` inputs used in Tessent.
+54 cases, including the nine `R05-probe-*` inputs used in Tessent.
 The static checks leave [§6.4.17(g)](ieee1687-remaining.md#6417-accesslink)
 as a runtime obligation.
 
@@ -842,10 +848,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 926 ICL and 346 PDL sources × two modes = 2,544 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 932 ICL and 346 PDL sources × two modes = 2,556 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs) and 48 for [R05](#accesslink-active-signals). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs) and 54 for [R05](#accesslink-active-signals). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 280 of 509 rows, covering all 109 Local and 169 Partial provisions,

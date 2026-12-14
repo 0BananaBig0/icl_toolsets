@@ -2115,9 +2115,11 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
       }
       Fail(at, "group port lacks Enable");
     }
-    auto instance = scope.instances.at(T(i));
-    if (!scan && Property(instance, "AddressValue").Size()) return;
-    auto child = bindings_.find(instance);
+    // A forwarded AccessLink output has no upstream port with an Enable.
+    auto instance = scope.instances.find(T(i));
+    if (instance == scope.instances.end()) Fail(at, "group port lacks Enable");
+    if (!scan && Property(instance->second, "AddressValue").Size()) return;
+    auto child = bindings_.find(instance->second);
     if (child == bindings_.end()) return;
     const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
     if (outputs.size() != 1) return;
@@ -2176,9 +2178,13 @@ void Validator::Groups(Id m, const Binding* local) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
-        bool addressed =
-            !scan && ref.hierarchical &&
-            Property(scopes_[m].instances.at(T(start)), "AddressValue").Size();
+        bool addressed = false;
+        if (!scan && ref.hierarchical) {
+          const auto& instances = scopes_[m].instances;
+          auto it = instances.find(T(start));
+          addressed = it != instances.end() &&
+                      Property(it->second, "AddressValue").Size();
+        }
         ref.Parts([&, start = start](Id part, Range) {
           if (decl_[part].kind == k) return;
           if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
