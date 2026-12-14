@@ -467,7 +467,7 @@ class Validator {
     Width width;
     size_t first_gap, last_gap;
     Width extra;
-    // Offsets include one bit per unresolved port or unsized term. Only bits
+    // Offsets include the minimum width of each term. Only bits
     // between two adjustable terms can move when extra bits are assigned.
     bool Locate(size_t at, size_t& offset) const {
       if (at <= first_gap || extra == 0) return true;
@@ -1030,6 +1030,7 @@ Validator::SignalLayout Validator::Signals(
       "WriteDataSource requires data inputs or a single register";
   size_t total = 0;
   std::optional<Slice> unsized;
+  size_t literal_min = 1;
   auto check_shift = [&](size_t at, BitView bits, size_t width) {
     if (patterns_.Compare(bits, {}, width) == Comparison::kGreater) {
       Fail(at, "ToShiftEnPort tied high");
@@ -1117,19 +1118,24 @@ Validator::SignalLayout Validator::Signals(
         if (start > i) Fail(i, "cannot invert unsized number");
         if (unsized) Fail(i, "multiple unsized elements");
         unsized = Slice{start, end};
+        literal_min = RequiredBits(v);
       }
     }
     if (!width) {
       first_gap = std::min(first_gap, start);
       last_gap = start;
-      width = 1;
+      width = unsized && unsized->begin == start ? literal_min : 1;
     }
     if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
     total += width;
     i = end + 1;
   }
   if (target && total > *target) {
-    if (unsized) Fail(unsized->begin, "no width for unsized element");
+    if (unsized) {
+      Fail(unsized->begin, total - literal_min >= *target
+                               ? "no width for unsized element"
+                               : "number truncates significant bits");
+    }
     Fail(s.begin, role + " width exceeds target");
   }
   BitView sized_pattern;
@@ -1137,7 +1143,7 @@ Validator::SignalLayout Validator::Signals(
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
     if (!target) return {};
-    auto value = Constant(*unsized, env, *target - total + 1);
+    auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
@@ -1159,14 +1165,19 @@ Validator::SignalLayout Validator::Signals(
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset, literal] : connections) {
-    const bool exact = layout.Locate(at, offset);
+    bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
       if (deferred && *target > total) {
-        // A leading or trailing gap still occupies at least one known
-        // destination bit. Locate() gives the last bit of a trailing gap.
-        if (!split || !exact) continue;
+        if (!split) continue;
+        // Check just the destination bits occupied at every legal offset.
+        // A middle literal can move by at most the available extra width.
+        size_t shift = exact ? 0 : *target - total;
+        if (shift >= literal_min) continue;
+        offset += shift;
+        ref.range.right = literal_min - shift - 1;
+        exact = true;
       } else {
-        ref.range.right = *target - total;
+        ref.range.right = *target - total + literal_min - 1;
         literal = sized_pattern;
       }
     }

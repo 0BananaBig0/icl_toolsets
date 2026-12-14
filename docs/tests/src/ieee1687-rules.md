@@ -237,14 +237,14 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | IR and non-IR chain separation | — |
 | 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Check the mux type and number of selections. See D09 | D09 D09-one D09-data |
 | 6.4.6.24(a) | 108 | AddressPort | Model | Logical address concatenation order | — |
-| 6.4.6.24(b) | 108 | AddressPort | Partial | Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases | H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split H17-address-high H17-address-low H17-known-suffix H17-unresolved H17-middle H17-data-low H17-data-high H17-after-data H17-before-address N06-tight-split N06-tight-split-ok |
+| 6.4.6.24(b) | 108 | AddressPort | Partial | Check explicit address connections from matching parent ports or ScanRegister bits including selected local aliases | H01-bits H01-address H01-data H01-literal H01-inverted H01-split-literal H01-split-ok H01-external H11-bit H11-invert H11-data H11-chain H11-chain-bad H11-split H17-address-high H17-address-low H17-known-suffix H17-unresolved H17-middle H17-data-low H17-data-high H17-after-data H17-before-address N06-tight-split N06-tight-split-ok N08-address-middle N08-address-middle-ok N08-address-prefix N08-address-prefix-ok N08-address-suffix N08-address-suffix-ok N08-address-reverse N08-address-reverse-ok N08-address-free N08-address-forced N08-address-param N08-address-param-ok |
 | 6.4.6.25(a) | 109 | WriteEnPort | Local | At most one WriteEnPort | I24 I-allports |
 | 6.4.6.25(b) | 109 | WriteEnPort | Binding | Writable addressed objects require write enable | — |
-| 6.4.6.25(c) | 109 | WriteEnPort | Partial | Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases | H01-write H01-logic H11-write H17-write-high |
+| 6.4.6.25(c) | 109 | WriteEnPort | Partial | Check direct write enables from parent WriteEnPort or ScanRegister bits including selected local aliases | H01-write H01-logic H11-write H17-write-high N08-write-middle N08-write-middle-ok N08-write-prefix N08-write-prefix-ok N08-write-suffix N08-write-suffix-ok N08-write-reverse N08-write-reverse-ok N08-write-free N08-write-forced N08-write-param N08-write-param-ok |
 | 6.4.6.26(a) | 109 | ReadEnPort | Local | At most one ReadEnPort | I25 I-allports |
 | 6.4.6.26(b) | 109 | ReadEnPort | Binding | Readable addressed objects require read enable | — |
 | 6.4.6.26(c) | 110 | ReadEnPort | Model | Implicit zero end state | — |
-| 6.4.6.26(d) | 110 | ReadEnPort | Partial | Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases | H01-read H01-read-register H01-mismatch H01-read-zero H11-read H17-read-low |
+| 6.4.6.26(d) | 110 | ReadEnPort | Partial | Check direct read enables from parent ReadEnPort or ScanRegister bits including selected local aliases | H01-read H01-read-register H01-mismatch H01-read-zero H11-read H17-read-low N08-read-middle N08-read-middle-ok N08-read-prefix N08-read-prefix-ok N08-read-suffix N08-read-suffix-ok N08-read-reverse N08-read-reverse-ok N08-read-free N08-read-forced N08-read-param N08-read-param-ok |
 
 ## Instances
 
