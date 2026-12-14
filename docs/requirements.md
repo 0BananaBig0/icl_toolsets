@@ -172,7 +172,10 @@ acceptance targets. The review records which ones still need work.
   select input coverage and require a source on directly connected
   `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check
   enables through simple output forwarding and require one scan chain on
-  known IEEE 1149.1 AccessLink interface references. See the
+  known IEEE 1149.1 AccessLink interface references. Validate each numeric
+  `DefaultLoadValue` on `ScanInterface` and `Chain` with the applicable
+  parameter overrides. Defer checks that require the reset scan length.
+  See the
   [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
   Check direct address and enable inputs against matching parent ports or
   scan register bits, including local alias slices. Reject tied-high bits on

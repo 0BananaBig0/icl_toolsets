@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 139 | 0 | 15 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 140 | 0 | 14 | 33 | 35 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **167** | **0** | **46** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **168** | **0** | **45** | **35** | **128** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -593,6 +593,39 @@ check the nine inputs and three additional controls. Remote inputs and
 logs remain in `test_icl_toolsets/test_repeated_icl_properties/run_20261214_cardinality`
 with a shared `run.tcl` and one `test_<case>` directory per model.
 
+## Interface and chain load values
+
+R02 covers §6.4.16(b) and the numeric and parameter rules in §§6.3.8,
+6.3.11 and 6.5.4. The strict validator previously inspected only the
+ports in each interface and chain. It now checks every `DefaultLoadValue`
+against the parameter values available for that instance.
+
+```icl
+Module Probe {
+    Parameter W = 2;
+    ScanInPort si;
+    ScanOutPort so;
+    ShiftEnPort se;
+    ScanInterface client {
+        Port se;
+        Chain c { Port si; Port so; DefaultLoadValue $W'b10; }
+    }
+}
+```
+
+The literal fits at `W = 2`. If an instance overrides `W` with 1, the
+literal loses a set bit and strict mode reports the error at `$W'b10`.
+The check also applies when the parent forwards a known override. It
+rejects missing or string parameters in numeric positions, inverted
+unsized values and concatenations with two unsized terms. One unsized
+term can still take its width from the reset scan length.
+
+These checks apply to supplied defaults. A port count does not determine
+the number of bits shifted after reset. [§6.4.16(b) remains partial](ieee1687-remaining.md#6416-scaninterface)
+until black-box identification, required defaults and reset lengths can
+be verified. Run `python3 tests/src/test_ieee1687.py --build build --group R02`
+for the 23 cases.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -640,18 +673,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, `K01`, `K02`, `K03` or `R01`. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, `K01`, `K02`, `K03`, `R01` or `R02`. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 760 ICL and 346 PDL sources × two modes = 2,212 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 783 ICL and 346 PDL sources × two modes = 2,258 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators) and 12 for [R01](#repeated-icl-properties). The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties) and 23 for [R02](#interface-and-chain-load-values). The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-277 of 509 rows, covering all 109 Local and 167 Partial provisions and
+278 of 509 rows, covering all 109 Local and 168 Partial provisions and
 the open conditional rule.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict

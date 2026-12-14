@@ -374,8 +374,10 @@ Chain cannot nest. Duplicate chain names are rejected within one interface,
 while separate interfaces may reuse names. Compatibility mode limits
 `DefaultLoadValue` to one per body. Strict mode allows repeated items. Both
 require the default inside a Chain whenever chains are declared (§6.4.16(l)).
-Strict mode also checks declared interface membership, control types and scan
-pairs. It considers every function in a split reference, uses the control
+Strict mode checks every [interface and chain default](../../tests/src/ieee1687-review.md#interface-and-chain-load-values)
+for numeric operands and explicit widths after known parameter overrides.
+The length of the reset path remains a model check. Strict mode also
+checks declared interface membership, control types and scan pairs. It considers every function in a split reference, uses the control
 direction to infer an implicit shift, and combines overlapping selection
 ranges before checking register resets. Full selectability requires network analysis. Completed standard examples
 and all six Tessent interface/chain examples are retained by source.

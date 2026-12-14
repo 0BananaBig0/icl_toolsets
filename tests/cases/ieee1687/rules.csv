@@ -12,8 +12,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.7(b),ICL comments,62,Rule,Supported,Block delimiters and multiline scanning,Existing parser check,H16-tokens I49
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
 6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,H16-tokens
-6.3.8(a),ICL numbers,64,Rule,Supported,Base and optional size recognized I52,Existing parser check,I52
-6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15
+6.3.8(a),ICL numbers,64,Rule,Supported,Base and optional size recognized I52,Existing parser check,I52 R02-spaced
+6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15 R02-zero R02-wide
 6.3.8(c),ICL numbers,64,Rule,Supported,Apostrophe and base stay adjacent I100,Existing parser check,I100
 6.3.8(d),ICL numbers,64,Rule,Supported,Base digit sets I54,Existing parser check,I54
 6.3.8(e),ICL numbers,64,Rule,Supported,Hex case including X I50,Existing parser check,I50
@@ -21,7 +21,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track each binary X as one unknown bit across resolved constant widths,W01-binary-x W01-scan-x W02-concat-x W02-concat
 6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Track each hexadecimal X as four unknown bits and retain partial digits after sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x
 6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Check loss of set bits in sized constants including unused enums after direct overrides,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Check loss of set bits in sized constants including unused enums after direct overrides,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
 6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
@@ -50,8 +50,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.10.5(d),ICL hierarchical port identifiers,68,Rule,Gap,Unresolved instance in path I46,Strict document check,I46 I-signal I-unknown
 6.3.10.5(e),ICL hierarchical port identifiers,68,Rule,Gap,Missing terminal port I113,Strict document check,I113 I-signal
 6.3.11(a),Inversion and concatenation,69,Rule,Model,Bitwise complement of selected bits,Requires value or network model,W01-inverse H04-capture-out-inverted
-6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90
-6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized
+6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90 R02-mixed
+6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology,H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux
 6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
@@ -297,7 +297,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.15(d),OneHotDataGroup statement,130,Rule,Binding,Enabled source qualification,"Check selected output parts, direct forwarding, group references and addressed instances. Defer complex fan-in",I-group G05-split-disabled G05-split-enabled G05-split-slice G05-split-kind G05-forward G05-forward-enabled G05-inverted G05-external G05-data-group G05-address G05-data-concat
 6.4.15(e),OneHotDataGroup statement,130,Rule,Model,Unique contributor or unknown,Requires value or network model,
 6.4.16(a),ScanInterface statement,132,Rule,Binding,Handoff multiple-interface requirements,Requires binding or elaboration,
-6.4.16(b),ScanInterface statement,132,Rule,Binding,Black-box interfaces and load values,Requires binding or elaboration,
+6.4.16(b),ScanInterface statement,132,Rule,Binding,Black-box interfaces and load values,Validate each supplied interface or chain default as a numeric expression under known parameters. Reset length requires a model,R02-missing R02-literal R02-string R02-number R02-defer R02-parameter R02-parameter-ok R02-zero R02-first R02-last R02-nested R02-nested-ok
 6.4.16(c),ScanInterface statement,132,Rule,Binding,Black-box path inversion,Requires binding or elaboration,
 6.4.16(d),ScanInterface statement,132,Rule,Gap,Invalid interface type I41,"Infer a type from the selected controls, scan pairs and available implicit shifts",I41 I-chain G01-client-controls G01-host G01-tap G01-host-tap G12-mixed
 6.4.16(e),ScanInterface statement,132,Rule,Binding,Client membership and cardinalities,Check client membership and counts across split ports,G01-client G01-client-slice G01-client-controls G12-client-one-end
@@ -334,10 +334,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.3(b),Enum (enumeration) statement,138,Rule,Supported,Module enum uniqueness I86,Existing parser check,I86
 6.5.3(c),Enum (enumeration) statement,138,Rule,Supported,Enum symbol uniqueness I36,Existing parser check,I36
 6.5.4(a),Parameter and LocalParameter statements,140,Rule,Supported,Parameter and local parameter collisions I87,Existing parser check,I87
-6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control
-6.5.4(c),Parameter and LocalParameter statements,140,Rule,Partial,"Local unsized concatenation checks I138, parameter consumers deferred",Limited static check,I138
+6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control R02-missing R02-first
+6.5.4(c),Parameter and LocalParameter statements,140,Rule,Partial,"Local unsized concatenation checks I138, parameter consumers deferred",Limited static check,I138 R02-invert R02-invert-ok
 6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133
-6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133
+6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last
 6.5.4(f),Parameter and LocalParameter statements,140,Rule,Supported,Local dependency cycles I37,Existing parser check,I37
 6.5.5(a),Attribute statement,140,Rule,Supported,Direct attribute uniqueness I38,Existing parser check,I38
 6.5.5(b),Attribute statement,140,Rule,Gap,Unresolved attribute parameter I88,Strict document check,I88 I-val

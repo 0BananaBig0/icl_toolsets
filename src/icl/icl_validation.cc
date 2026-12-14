@@ -1818,6 +1818,15 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
   auto collect = [&](Id group) {
     size_t in = 0, out = 0;
     for (Slice s : items_[group].properties) {
+      if (T(s.begin) == "DefaultLoadValue") {
+        // The reset scan length is unknown here. Still check every term
+        // against this instance's parameters before deferring its sizing.
+        const auto& env = local ? local->env : params_[m];
+        if (Constant({s.begin + 1, s.end}, env, {}, true).string) {
+          Fail(s.begin + 1, "numeric DefaultLoadValue required");
+        }
+        continue;
+      }
       if (T(s.begin) != "Port") continue;
       auto ref = ResolveSignal(m, {s.begin + 1, s.end}, false, local);
       if (!ref) continue;

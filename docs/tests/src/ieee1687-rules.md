@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-13 through the Tessent conditional expression checks.
+Updated 2026-12-14 through the scan interface and chain default checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -48,8 +48,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.7(b) | 62 | ICL comments | Local | Delimited multiline comments | H16-tokens I49 |
 | 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
 | 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | H16-tokens |
-| 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 |
-| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 |
+| 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 R02-spaced |
+| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 R02-zero R02-wide |
 | 6.3.8(c) | 64 | ICL numbers | Local | No whitespace between apostrophe and radix | I100 |
 | 6.3.8(d) | 64 | ICL numbers | Local | Radix-specific digit sets | I54 |
 | 6.3.8(e) | 64 | ICL numbers | Local | Uppercase and lowercase hex digits and X | I50 |
@@ -57,7 +57,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Check loss of set bits in sized constants including unused enums after direct overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Check loss of set bits in sized constants including unused enums after direct overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
 | 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
@@ -86,8 +86,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Check known instance paths. Stop at unresolved modules | I46 I-signal I-unknown |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Check terminal ports when the target module is available | I113 I-signal |
 | 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | W01-inverse H04-capture-out-inverted |
-| 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 |
-| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized |
+| 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 R02-mixed |
+| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology | H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
@@ -375,7 +375,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.15(d) | 130 | OneHotDataGroup | Partial | Check selected output parts, direct forwarding, group references and addressed instances. Defer complex fan-in | I-group G05-split-disabled G05-split-enabled G05-split-slice G05-split-kind G05-forward G05-forward-enabled G05-inverted G05-external G05-data-group G05-address G05-data-concat |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Unique contributor or unknown | — |
 | 6.4.16(a) | 132 | ScanInterface | Binding | Handoff multiple-interface requirements | — |
-| 6.4.16(b) | 132 | ScanInterface | Binding | Black-box interfaces and load values | — |
+| 6.4.16(b) | 132 | ScanInterface | Partial | Validate each supplied interface or chain default as a numeric expression under known parameters. Reset length requires a model | R02-missing R02-literal R02-string R02-number R02-defer R02-parameter R02-parameter-ok R02-zero R02-first R02-last R02-nested R02-nested-ok |
 | 6.4.16(c) | 132 | ScanInterface | Binding | Black-box path inversion | — |
 | 6.4.16(d) | 132 | ScanInterface | Partial | Infer a type from the selected controls, scan pairs and available implicit shifts | I41 I-chain G01-client-controls G01-host G01-tap G01-host-tap G12-mixed |
 | 6.4.16(e) | 132 | ScanInterface | Partial | Check client membership and counts across split ports | G01-client G01-client-slice G01-client-controls G12-client-one-end |
@@ -419,10 +419,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.3(b) | 138 | Enum (enumeration) | Local | Unique enum names within a module | I86 |
 | 6.5.3(c) | 138 | Enum (enumeration) | Local | Unique symbols within an enum | I36 |
 | 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
-| 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control |
-| 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 |
+| 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control R02-missing R02-first |
+| 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 R02-invert R02-invert-ok |
 | 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 |
-| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 |
+| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last |
 | 6.5.4(f) | 140 | Parameter and LocalParameter statements | Local | Reject parameter cycles | I37 |
 | 6.5.5(a) | 140 | Attribute | Local | Attribute name uniqueness within an owner | I38 |
 | 6.5.5(b) | 140 | Attribute | Partial | Resolve local parameter values in attributes | I88 I-val |
