@@ -505,8 +505,20 @@ class Validator {
   std::map<Id, std::map<std::string, Range>> active_signals_;
   std::optional<size_t> missing_client_load_;
   const InterfaceInputs& Interface(Id m, Id id, const Binding* local = nullptr);
-  std::set<Id> checked_outputs_;
-  void CheckEnable(Id port, size_t at, bool scan);
+  struct Output {
+    Id port;
+    const Binding* binding;
+    Range bits;
+  };
+  struct Driver {
+    Output source;
+    size_t shift;
+  };
+  // Key the slices by their exclusive end offset from the output's left bit.
+  using Drivers = std::map<size_t, Driver>;
+  std::map<std::pair<Id, const Binding*>, Drivers> output_sources_;
+  std::vector<std::pair<Output, size_t>> group_outputs_;
+  void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
@@ -593,6 +605,7 @@ class Validator {
     bool hierarchical;
     // Each additional declaration starts at the next higher index.
     std::vector<std::pair<Id, size_t>> additional;
+    const Binding* binding = nullptr;
     template <typename Visit>
     void Parts(Visit visit) const {
       auto current = id;
@@ -1126,7 +1139,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     Fail(i, "expected a child port");
   }
   Range r = select(Extent(owner, T(i), binding));
-  Reference ref{id, r, child, {}};
+  Reference ref{id, r, child, {}, binding};
   if (it->second.size() > 1) {
     const auto& split = binding ? binding->split : scopes_[owner].split;
     const auto& parts = split.at(T(i)).by_high;
@@ -1171,6 +1184,10 @@ Validator::SignalLayout Validator::Signals(
     std::optional<BitView> literal = {};
   };
   std::vector<Connection> connections;
+  auto* forwards = (role == "DataOutPort" || role == "ScanOutPort") &&
+                           !Property(receiver, "Enable").Size()
+                       ? &output_sources_[{receiver, local}]
+                       : nullptr;
   auto* mux = role == "DataMux" && items_[receiver].properties.size() == 2
                   ? &mux_uses_[{receiver, local}]
                   : nullptr;
@@ -1239,6 +1256,7 @@ Validator::SignalLayout Validator::Signals(
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, local, receiver);
+          if (forwards) connections.push_back({std::move(*ref), start, total});
         }
       }
     } else {
@@ -1251,7 +1269,7 @@ Validator::SignalLayout Validator::Signals(
       if (width && role == "ToShiftEnPort") {
         check_shift(start, v.pattern, width);
       }
-      if (split || mux) {
+      if (split || mux || forwards) {
         // A constant can drive the data part of a split bus, but cannot
         // replace a direct address or enable connection. Size it below.
         connections.push_back(
@@ -1316,7 +1334,7 @@ Validator::SignalLayout Validator::Signals(
     bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
       if (deferred && *target > total) {
-        if (!split) continue;
+        if (!split && !forwards) continue;
         // Check just the destination bits occupied at every legal offset.
         // A middle literal can move by at most the available extra width.
         size_t shift = exact ? 0 : *target - total;
@@ -1334,6 +1352,31 @@ Validator::SignalLayout Validator::Signals(
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
+      if (forwards) {
+        // Record a disallowed driver too. Only a group selecting those bits
+        // requires the output to have an enabling condition.
+        Id port = SIZE_MAX;
+        if (part != SIZE_MAX) {
+          const auto& kind = decl_[part].kind;
+          if (ref.hierarchical && kind == role) {
+            if (role == "DataOutPort" &&
+                Property(scopes_[m].instances.at(T(at)), "AddressValue")
+                    .Size()) {
+              return;
+            }
+            port = part;
+          } else if (role == "ScanOutPort" &&
+                     (kind == "OneHotScanGroup" || kind == "ScanMux" ||
+                      kind == "ScanInPort")) {
+            // An input or mux can have an enable farther upstream.
+            return;
+          }
+        }
+        if (ref.range.left > ref.range.right) std::swap(bits.left, bits.right);
+        (*forwards)[begin + bits.Width()] = {{port, ref.binding, bits},
+                                             exact ? 0 : *target - total};
+        return;
+      }
       if (mux) {
         auto control =
             SourcePart(part, ref.hierarchical, at, role, local, bits, receiver);
@@ -2370,47 +2413,49 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
-// Follow direct port forwarding in the acyclic module hierarchy. Only
-// unsplit child outputs have the same declaration under every binding.
-// Leave complex fan-in and external modules for network elaboration.
-void Validator::CheckEnable(Id port, size_t at, bool scan) {
-  while (checked_outputs_.insert(port).second) {
-    if (Property(port, "Enable").Size()) return;
-    auto source = Property(port, "Source");
-    if (!source.Size()) Fail(at, "group port lacks Enable");
-    auto i = source.begin + 1;
-    if (T(i) == "~") ++i;
-    const auto& scope = scopes_.at(decl_[port].module);
-    if (Find(source, ",") != source.end) {
-      if (scan || Find(source, ".") != source.end) return;
-      Fail(at, "group port lacks Enable");
-    }
-    if (i + 1 == source.end || T(i + 1) != ".") {
-      auto it = scope.signals.find(T(i));
-      if (scan && it != scope.signals.end()) {
-        // The selected input function of a split bus can vary by binding.
-        if (it->second.size() != 1) return;
-        const auto& kind = decl_[it->second.front()].kind;
-        // The controlling enable can be upstream of the module input.
-        if (kind == "OneHotScanGroup" || kind == "ScanMux" ||
-            kind == "ScanInPort") {
-          return;
-        }
+// Follow just the selected slices after all parameter bindings have been
+// connected. A declaration may be used at different widths or with different
+// source indices. Sharing a check is safe only within the same binding.
+void Validator::CheckEnables() {
+  std::set<std::tuple<Id, const Binding*, size_t, size_t>> seen;
+  while (!group_outputs_.empty()) {
+    auto [use, at] = group_outputs_.back();
+    group_outputs_.pop_back();
+    if (use.port == SIZE_MAX) Fail(at, "group port lacks Enable");
+    if (!seen.emplace(use.port, use.binding, use.bits.Low(), use.bits.High())
+             .second ||
+        Property(use.port, "Enable").Size())
+      continue;
+    auto sources = output_sources_.find({use.port, use.binding});
+    if (sources == output_sources_.end()) Fail(at, "group port lacks Enable");
+    const auto full = BoundRange(use.port, use.binding);
+    size_t low = full.left < full.right ? use.bits.Low() - full.left
+                                        : full.left - use.bits.High();
+    size_t end = low + use.bits.Width();
+    auto& drivers = sources->second;
+    for (auto it = drivers.upper_bound(low); it != drivers.end();) {
+      auto next = it->second.source;
+      const auto bits = next.bits;
+      size_t start = it->first - bits.Width();
+      if (start >= end) break;
+      // Between unresolved terms, a source can move to the right. Follow
+      // only source bits selected at every possible position.
+      size_t shift = it->second.shift;
+      if (start + shift >= end) {
+        ++it;
+        continue;
       }
-      Fail(at, "group port lacks Enable");
-    }
-    // A forwarded AccessLink output has no upstream port with an Enable.
-    auto instance = scope.instances.find(T(i));
-    if (instance == scope.instances.end()) Fail(at, "group port lacks Enable");
-    if (!scan && Property(instance->second, "AddressValue").Size()) return;
-    auto child = bindings_.find(instance->second);
-    if (child == bindings_.end()) return;
-    const auto& outputs =
-        scopes_.at(child->second->module).signals.at(T(i + 2));
-    if (outputs.size() != 1) return;
-    port = outputs.front();
-    if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-      Fail(at, "group port lacks Enable");
+      size_t first = std::max(start, low) - start;
+      size_t last = std::min(it->first, end - shift) - start;
+      if (first < last) {
+        next.bits = {bits.At(first), bits.At(last - 1), true};
+        group_outputs_.emplace_back(next, at);
+      }
+      // Overlapping consumers need not traverse a fully queued slice again.
+      if (first == 0 && last == bits.Width())
+        it = drivers.erase(it);
+      else
+        ++it;
     }
   }
 }
@@ -2493,13 +2538,15 @@ void Validator::Groups(Id m, const Binding* local) {
           addressed = it != instances.end() &&
                       Property(it->second, "AddressValue").Size();
         }
-        ref.Parts([&, start = start](Id part, Range) {
-          if (decl_[part].kind == k) return;
-          if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-            Fail(start, "group requires enabled output port");
-          }
-          if (!addressed) CheckEnable(part, start, scan);
-        });
+        ref.Parts(
+            [&, start = start, binding = ref.binding](Id part, Range bits) {
+              if (decl_[part].kind == k) return;
+              if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+                Fail(start, "group requires enabled output port");
+              }
+              if (!addressed)
+                group_outputs_.push_back({{part, binding, bits}, start});
+            });
       }
     }
   }
@@ -2866,6 +2913,7 @@ void Validator::Run(IclDriver& driver) {
       }
     }
   }
+  CheckEnables();
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto* binding : pending_) Aliases(binding->module, binding);
