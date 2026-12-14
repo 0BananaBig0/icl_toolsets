@@ -2473,6 +2473,7 @@ void Document::ValidateLevelZero() {
       effect.unknown_clocks = effect.clears = true;
     } else {
       std::vector<const std::vector<Word>*> self_calls;
+      std::optional<ByteRange> merged_self;
       for (const auto& action : body->script) {
         const auto& w = action.words;
         if (w.empty()) continue;
@@ -2579,6 +2580,7 @@ void Document::ValidateLevelZero() {
             // Re-entry runs the known prefix before any unknown return.
             require_entry();
             self_calls.push_back(&w);
+            if (merging && !merged_self) merged_self = at;
             clear();
             effect.unknown_clocks = true;
             continue;
@@ -2613,6 +2615,11 @@ void Document::ValidateLevelZero() {
           effect.data |= next.data;
           effect.scan |= next.scan;
         }
+      }
+      // §7.9.18(k) applies to the whole merged procedure, including
+      // resets in helpers encountered after the recursive call.
+      if (merged_self && effect.reset) {
+        Error(*merged_self, "iReset in procedure called from iMerge");
       }
       if (!self_calls.empty() && self_budget) {
         // Replay only new or tighter requirements. Identity calls and

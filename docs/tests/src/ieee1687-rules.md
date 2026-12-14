@@ -589,7 +589,7 @@ below require additional context.
 | 7.9.18(h) | 178 | iMerge | Runtime | Respect reservations during interleaving | — |
 | 7.9.18(i) | 178 | iMerge | Runtime | Preserve order per call | — |
 | 7.9.18(j) | 178 | iMerge | Runtime | Preserve loop minima | — |
-| 7.9.18(k) | 178 | iMerge | Partial | Detect resets through known merged calls | P71 P-merge Q04-reset Q04-reset-other Q04-reset-restored Q04-reset-shared |
+| 7.9.18(k) | 178 | iMerge | Partial | Strict level 0 checks for resets throughout a merged local procedure and its known helpers, including a merged self-call | P71 P-merge Q04-reset Q04-reset-other Q04-reset-restored Q04-reset-shared M05-before M05-after M05-both M05-apply M05-helper M05-helper-late M05-helper-apply M05-qualified M05-sibling M05-namespace M05-outside M05-path M05-remote M05-nested |
 | 7.9.19(a) | 178 | iTake | Partial | Require a resource argument. Object class needs binding | P98 P99 P06 P27 |
 | 7.9.19(b) | 178 | iTake | Runtime | Reserve instance contents | — |
 | 7.9.19(c) | 178 | iTake | Runtime | Protect against merged changes | — |

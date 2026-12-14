@@ -456,7 +456,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.18(h),iMerge command,178,Rule,Runtime,Respect reservations during interleaving,Requires execution,
 7.9.18(i),iMerge command,178,Rule,Runtime,Preserve order per call,Requires execution,
 7.9.18(j),iMerge command,178,Rule,Runtime,Preserve loop minima,Requires execution,
-7.9.18(k),iMerge command,178,Rule,Gap,Reset in merged call P71,Static level-0 check in strict,P71 P-merge Q04-reset Q04-reset-other Q04-reset-restored Q04-reset-shared
+7.9.18(k),iMerge command,178,Rule,Gap,Reset in merged call P71,"Strict level 0 checks for resets throughout a merged local procedure and its known helpers, including a merged self-call",P71 P-merge Q04-reset Q04-reset-other Q04-reset-restored Q04-reset-shared M05-before M05-after M05-both M05-apply M05-helper M05-helper-late M05-helper-apply M05-qualified M05-sibling M05-namespace M05-outside M05-path M05-remote M05-nested
 7.9.19(a),iTake command,178,Rule,Gap,"Resource omitted P98, compare P99. Binding deferred",Strict document check,P98 P99 P06 P27
 7.9.19(b),iTake command,178,Rule,Runtime,Reserve instance contents,Requires execution,
 7.9.19(c),iTake command,178,Rule,Runtime,Protect against merged changes,Requires execution,
