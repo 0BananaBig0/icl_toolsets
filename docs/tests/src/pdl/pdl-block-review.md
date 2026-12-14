@@ -156,6 +156,30 @@ on success, `out/tessent/result.pdl`. Run
 for all 38 local cases in both profiles. Instance and external library
 resolution still require the target design and loaded procedure set.
 
+### Procedure bindings supplied by Tcl
+
+Q03 checks §§7.9.4–5 and 7.9.8(a–e), printed pp. 159–163.
+Suppose level 1 declares `iProc f {x} {iApply;}` and then
+`iProc $name {} {iApply;}` for module M. A later level-0 `iCall f`
+can be valid if the second definition replaced the first. In strict
+mode the parser defers the argument count until the target is known.
+Moving the second declaration to module N or placing it before the
+literal definition leaves the required argument in force.
+
+A substituted `-iProcNameSpace $ns` can select a named namespace only.
+In contrast, `iProcsForModule M {*}$options` can also select the global
+namespace when the list is empty. The parser checks both command forms
+and rejects an expansion if neither can be valid. Declarations under
+one `iProcsForModule $module` share a module until the binding changes.
+Separate substitutions may yield different values.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q03`.
+Of 65 cases, 24 formerly rejected inputs now pass strict validation,
+ten newly fail and three receive a more specific diagnostic. The other
+28 strict results and all default results match `dc09af5`. Passing a
+dynamic case says only that its known fields are consistent. The ICL
+module lookup in §7.9.4(a) requires the loaded design.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

@@ -547,6 +547,57 @@ std::optional<DeclarationFields> FixedFields(const std::vector<Word>& words,
   return fields;
 }
 
+// A valid iProcsForModule has either one or three arguments. Keep these
+// alternatives separate: an unknown *named* namespace cannot be global.
+// '*' is outside the identifier grammar. Views refer to the original words.
+struct ProcedureBinding {
+  std::string_view module, ns;
+};
+std::vector<ProcedureBinding> ProcedureBindings(
+    const std::vector<Word>& words) {
+  // At each argument count remember what all valid expansions agree on.
+  std::array<std::optional<ProcedureBinding>, 4> states{};
+  states[0] = ProcedureBinding{};
+  for (size_t i = 1; i < words.size(); ++i) {
+    const auto& word = words[i];
+    const bool known = word.literal && !word.expanded;
+    const std::string_view value = known ? std::string_view(word.value) : "*";
+    auto advance = [&](size_t n) {
+      if (!states[n - 1]) return;
+      auto binding = *states[n - 1];
+      if (n == 1) {
+        if (known && !IsQualifiedScalar(word.value)) return;
+        binding.module = value;
+      } else if (n == 2) {
+        if (known && value != "-iProcNameSpace") return;
+      } else {
+        if (known && !IsScalar(word.value)) return;
+        binding.ns = value;
+      }
+      if (states[n]) {
+        if (states[n]->module != binding.module) binding.module = "*";
+        if (states[n]->ns != binding.ns) binding.ns = "*";
+      }
+      states[n] = binding;
+    };
+    if (word.expanded) {
+      // An expansion can fill zero or more remaining positions.
+      for (size_t n = 1; n <= 3; ++n) advance(n);
+    } else {
+      for (size_t n = 3; n > 0; --n) {
+        states[n].reset();
+        advance(n);
+      }
+      states[0].reset();
+    }
+  }
+  std::vector<ProcedureBinding> result;
+  for (size_t n : {1, 3}) {
+    if (states[n]) result.push_back(*states[n]);
+  }
+  return result;
+}
+
 // Match the three arguments after Tcl has folded constant lists. An unresolved
 // {*} can supply zero or more fields, while a scalar supplies exactly one.
 std::optional<int> ExpandedLevel(const std::vector<Word>& words) {
@@ -1399,6 +1450,11 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
               "argument expansion is not permitted in PDL level-0");
       }
       if (name == "iProcsForModule") {
+        if (strict_ieee_ && context.level != 0 &&
+            ProcedureBindings(words).empty()) {
+          Error(words[0].range,
+                "expected iProcsForModule module [-iProcNameSpace namespace]");
+        }
         context.has_binding = true;
         context.binding.clear();
         context.namespace_known = false;
@@ -2071,6 +2127,7 @@ void Document::ValidateLevelZero() {
     ClockEffects::Tree following;
   };
   struct Effects {
+    size_t position = 0;
     size_t required = 0, total = 0;
     bool called = false, clears = false, data = false, scan = false,
          reset = false;
@@ -2094,8 +2151,30 @@ void Document::ValidateLevelZero() {
     }
   }
   std::map<Key, Effects> definitions;
+  // Index only declarations with a dynamic identity. At a call, look up
+  // the matching patterns instead of scanning all preceding declarations.
+  using Pattern =
+      std::tuple<std::string_view, std::string_view, std::string_view>;
+  std::map<Pattern, size_t> possible;
+  auto may_replace = [&](const Key& target, size_t position) {
+    if (possible.empty()) return false;
+    constexpr std::string_view any = "*";
+    const auto [module, space, name] = Pattern(target);
+    for (auto m : {module, any}) {
+      for (auto s : {space, any}) {
+        if (space.empty() && s == any) continue;
+        for (auto p : {name, any}) {
+          auto it = possible.find({m, s, p});
+          if (it != possible.end() && it->second > position) return true;
+        }
+      }
+    }
+    return false;
+  };
   std::map<std::string, size_t> clock_ids;
+  std::vector<ProcedureBinding> bindings;
   std::string binding, ns;
+  bool dynamic_module = false;
   bool zero = false;
   for (const auto& top : commands_) {
     const auto& words = top.words;
@@ -2107,17 +2186,33 @@ void Document::ValidateLevelZero() {
       continue;
     }
     if (command == "iProcsForModule" && words.size() >= 2) {
-      binding = words[1].value;
-      ns = words.size() == 4 ? words[3].value : "";
+      bindings = ProcedureBindings(words);
+      if (bindings.empty()) continue;
+      const auto& first = bindings.front();
+      dynamic_module =
+          first.module == "*" || first.module != bindings.back().module;
+      // Declarations under one substituted module still share that module.
+      // A later Tcl substitution need not evaluate to the same value.
+      binding = dynamic_module ? "@" + std::to_string(top.range.begin)
+                               : std::string(first.module);
+      ns = bindings.size() == 1 ? first.ns : "*";
       continue;
     }
-    if (command != "iProc" || binding.empty()) continue;
+    if (command != "iProc" || bindings.empty()) continue;
     const auto fields = FixedFields(words, 3);
     if (!fields) continue;
     const auto [proc, formals, body] = *fields;
-    if (!proc || !proc->literal) continue;
+    const bool named = proc && proc->literal;
+    if (!named || dynamic_module || ns == "*") {
+      const std::string_view name = named ? std::string_view(proc->value) : "*";
+      for (const auto& b : bindings) {
+        possible[{b.module, b.ns, name}] = top.range.begin;
+      }
+      if (!named) continue;
+    }
     const Key key{binding, ns, proc->value};
     Effects effect;
+    effect.position = top.range.begin;
     bool valid = true;
     // A Tcl-supplied formal list can accept any argument count. A
     // literal empty list still accepts exactly zero.
@@ -2308,6 +2403,15 @@ void Document::ValidateLevelZero() {
             continue;
           }
           auto found = definitions.find(target);
+          if (target != key &&
+              ((dynamic_module && found == definitions.end()) ||
+               may_replace(target, found == definitions.end()
+                                       ? 0
+                                       : found->second.position))) {
+            clear();
+            effect.unknown_clocks = true;
+            continue;
+          }
           if (target != key && found == definitions.end()) {
             Error(w[1].range, "undefined local iCall procedure " + w[1].value);
             return;
