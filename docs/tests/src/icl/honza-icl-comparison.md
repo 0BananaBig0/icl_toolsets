@@ -36,11 +36,11 @@ The table inventories all 268 named productions/fragments, including the two unu
 | `index` | integer_expr |
 | `rangex` | strict_range |
 | `number` | number |
-| `integer_expr` | integer_expr integer_arg (text/parentheses preserved; no evaluation) |
-| `integer_expr_lvl1` | integer_expr integer_arg (text/parentheses preserved; no evaluation) |
-| `integer_expr_lvl2` | integer_expr integer_arg (text/parentheses preserved; no evaluation) |
-| `integer_expr_paren` | integer_expr integer_arg (text/parentheses preserved; no evaluation) |
-| `integer_expr_arg` | integer_expr integer_arg (text/parentheses preserved; no evaluation) |
+| `integer_expr` | integer_expr integer_arg and strict expression evaluation |
+| `integer_expr_lvl1` | integer_expr integer_arg for addition and subtraction |
+| `integer_expr_lvl2` | integer_expr integer_arg for multiplication, division and remainder |
+| `integer_expr_paren` | integer_expr integer_arg with explicit grouping |
+| `integer_expr_arg` | integer_arg for decimals, parameters and parenthesized expressions |
 | `parameter_ref` | Flex PARAMREF; integer_arg |
 | `unsized_number` | Flex BASED; number; NumberLiteral |
 | `sized_number` | Flex BASED; number; NumberLiteral |
@@ -287,7 +287,7 @@ The table inventories all 268 named productions/fragments, including the two unu
 ## Adjudication of non-identical grammar
 
 - IEEE normative clauses govern over this ANTLR rendition: keywords are valid scalar names; comments and strings follow §§6.3.4–9, including arbitrary escaped characters under the string prose.
-- Integer/LogicSignal operator spellings and parentheses are preserved without evaluation; differences in parse associativity do not alter formatting or assert evaluated values.
+- Formatting preserves operator spellings and parentheses. Strict validation checks known integer operands with right grouping within each precedence level. It checks LogicSignal types and widths where the document supplies them.
 - The [pinned ANTLR grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L330-L343) omits `?:`. The [58-case comparison](../ieee1687-review.md#conditional-expressions) found all 51 conditional inputs rejected and all seven controls accepted. The project supports the Tessent spelling in compatibility mode.
 - Generic AccessLink requires its balanced raw body in IEEE; Honza leaves its block fragment unused and its generic lexer rule overlaps the standard form. The local scanner preserves raw payload and parses the standard form separately.
 - Module redefinition is legal (§6.4.5(a)); empty Module bodies appear in normative examples (§6.4.4). Empty documents are formatter/editor compatibility.
@@ -323,6 +323,26 @@ For the IEEE parser audit, the default formatter and pinned reference agreed on
 accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
+
+The [V01–V03 review](../ieee1687-review.md#integers-after-sizing-and-arithmetic)
+at `1b92cb6` compared 2,566 ICL files. Both parsers agreed on 2,095.
+Only the formatter accepted 306 and only the reference accepted 165.
+The command exited 1. All 165 paths match the existing rejection
+manifest. In both profiles the formatter produced the same exit status,
+output and diagnostics as `b2ed2c0` for each of the 2,566 files.
+
+Of the 89 new ICL inputs, Honza accepts the syntax of 88. The default
+profile accepts 87. It rejects `V01-loss` and `V01-loss-hex` because sizing
+discards a set bit (§6.3.8(j)). Strict validation accepts 53 and
+diagnoses the 36 invalid or out-of-range inputs.
+
+In `V01-nibble`, the number
+`2'h/* hi */X_3` has a comment between the base and digits. The reference
+accepts a space or no separator there and rejects both line and block
+comments. IEEE 1687-2014 §6.3.8(p) permits whitespace at that position
+and §6.3.4 item 11 includes comments in whitespace. Both local profiles
+accept the spelling. Strict validation also checks that sizing leaves
+the two known bits of 3.
 
 The adapter fills the token stream, counts lexer and parser errors and requires
 EOF. Missing reference dependencies return 77. Reference-only acceptances
