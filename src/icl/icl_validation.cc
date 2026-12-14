@@ -60,7 +60,14 @@ struct BitView {
 
 // Compare known patterns lexicographically from the low end. Either
 // ordering proves a conflict, even when other bits are unknown.
-enum class Comparison { kEqual, kUnknown, kLess, kGreater };
+enum class Comparison {
+  kEqual,
+  kUnknown,
+  kLess,
+  kGreater,
+  kConflict,
+  kIncomplete
+};
 
 // Store runs of identical literal bits and share concatenated parameters.
 // A large size constant adds at most one padding run. Indices into nodes_
@@ -74,17 +81,18 @@ class BitPatterns {
       return std::tie(end, bits) < std::tie(other.end, other.bits);
     }
   };
-  BitView Join(std::vector<Part> parts) {
-    // Repeated references to whole cycles keep the same underlying view,
-    // even when the two operands group repetitions differently.
-    const auto first = parts.front().bits;
-    if (std::all_of(parts.begin(), parts.end(), [&](const Part& part) {
-          return part.bits.node == first.node &&
-                 part.bits.invert == first.invert &&
-                 part.end % first.period == 0;
-        })) {
-      return first;
+  // Each part is a whole number of periods. Keep adjacent repetitions
+  // together even within a larger concatenation.
+  static void Append(std::vector<Part>& parts, size_t end, BitView bits) {
+    if (!parts.empty() && parts.back().bits.node == bits.node &&
+        parts.back().bits.invert == bits.invert) {
+      parts.back().end = end;
+    } else {
+      parts.push_back({end, bits});
     }
+  }
+  BitView Join(std::vector<Part> parts) {
+    if (parts.size() == 1) return parts.front().bits;
     const size_t width = parts.back().end;
     // Re-evaluating a local parameter in another instance must give
     // identical concatenations the same identity in the binding cache.
@@ -100,12 +108,7 @@ class BitPatterns {
     auto append = [&](size_t count, BitView bits) {
       if (pos == width) return;
       pos += std::min(count, width - pos);
-      if (!parts.empty() && parts.back().bits.node == bits.node &&
-          parts.back().bits.invert == bits.invert) {
-        parts.back().end = pos;
-      } else {
-        parts.push_back({pos, bits});
-      }
+      Append(parts, pos, bits);
     };
     auto binary = [&](uint64_t value, size_t count) {
       for (size_t i = 0; i < count && pos < width; ++i) {
@@ -140,7 +143,8 @@ class BitPatterns {
   }
 
   Comparison Compare(BitView a, BitView b, size_t width,
-                     bool order_unknown = false) const {
+                     bool order_unknown = false,
+                     size_t* load_budget = nullptr) const {
     if (order_unknown && !(a < b) && !(b < a)) return Comparison::kEqual;
     using Pair = std::tuple<BitView, BitView, size_t>;
     std::vector<Pair> pending{{a, b, width}};
@@ -158,7 +162,24 @@ class BitPatterns {
                   std::min(count - right.period, left.period - common);
         } else {
           const auto cycles = left.period / common;
-          if (cycles <= count / right.period) count = cycles * right.period;
+          bool complete = cycles <= count / right.period;
+          if (complete) count = cycles * right.period;
+          // In a full joint cycle a bit meets every bit of the other
+          // word with the same index modulo gcd(p, q). For shorter
+          // slices, disjoint sets still prove there is no conflict.
+          if (load_budget && common < std::min(left.period, right.period)) {
+            if (!*load_budget) return Comparison::kIncomplete;
+            --*load_budget;
+            Runs l, r;
+            if (Project(left, common, l, *load_budget) &&
+                Project(right, common, r, *load_budget)) {
+              if (!Intersect(l.zeros, r.ones) && !Intersect(l.ones, r.zeros)) {
+                result = Comparison::kUnknown;
+                continue;
+              }
+              if (complete) return Comparison::kConflict;
+            }
+          }
         }
       }
       if (!order_unknown &&
@@ -187,6 +208,68 @@ class BitPatterns {
   }
 
  private:
+  using Intervals = std::vector<std::pair<size_t, size_t>>;
+  struct Runs {
+    Intervals zeros, ones;
+  };
+  static bool Intersect(Intervals& a, Intervals& b) {
+    if (a.empty() || b.empty()) return false;
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    auto i = a.begin(), j = b.begin();
+    while (i != a.end() && j != b.end()) {
+      if (i->second <= j->first) {
+        ++i;
+      } else if (j->second <= i->first) {
+        ++j;
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Load and reset values run from low to high. Account for a slice
+  // starting inside the first period without copying or rotating it.
+  bool Project(BitView bits, size_t step, Runs& runs, size_t& budget) const {
+    using Phase = std::pair<BitView, size_t>;
+    std::vector<Phase> pending{{bits, (step - bits.pos % step) % step}};
+    std::set<Phase> seen;
+    while (!pending.empty()) {
+      auto [word, offset] = pending.back();
+      pending.pop_back();
+      size_t start = 0;
+      for (const auto& part : *nodes_[word.node]) {
+        if (!budget) return false;
+        --budget;
+        auto child = part.bits;
+        child.invert ^= word.invert;
+        const auto length = part.end - start;
+        auto pos = (offset + start % step) % step;
+        start = part.end;
+        if (child.node == BitView::kX) continue;
+        if (child.node == BitView::kZero) {
+          auto& intervals = child.invert ? runs.ones : runs.zeros;
+          auto end = pos + std::min(length, step);
+          intervals.emplace_back(pos, std::min(end, step));
+          if (end > step) intervals.emplace_back(0, end - step);
+          continue;
+        }
+        // Stop at the first repeated phase. For a short word inside
+        // a very large stride, keep the original compressed comparison.
+        auto phases = std::min(length / child.period,
+                               step / std::gcd(step, child.period));
+        if (phases > 64 || phases > budget) return false;
+        budget -= phases;
+        for (size_t i = 0; i < phases; ++i) {
+          if (seen.emplace(child, pos).second) pending.emplace_back(child, pos);
+          pos = (pos + child.period % step) % step;
+        }
+      }
+    }
+    return true;
+  }
+
   // Map keys have stable addresses for the lifetime of the validator.
   std::map<std::vector<Part>, Id> patterns_;
   std::vector<const std::vector<Part>*> nodes_{nullptr, nullptr};
@@ -289,11 +372,8 @@ class Validator {
   std::map<std::string, Id> unsized_literals_;
   std::map<Id, size_t> required_bits_;
   size_t RequiredBits(const Value& value);
-  bool Conflict(const Value& a, const Value& b) const {
-    const auto order = patterns_.Compare(a.pattern, b.pattern, a.width,
-                                         !a.unknown && !b.unknown);
-    return order == Comparison::kLess || order == Comparison::kGreater;
-  }
+  size_t load_budget_ = std::max<size_t>(65536, 4 * doc_.source().size());
+  std::optional<size_t> incomplete_load_;
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
     where_ = at;
@@ -717,7 +797,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     size_t end = 0;
     for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
       end += it->width;
-      segments.push_back({end, it->pattern});
+      BitPatterns::Append(segments, end, it->pattern);
     }
     result.pattern = patterns_.Join(std::move(segments));
   }
@@ -1933,9 +2013,16 @@ void Validator::Primitives(Id m, const Binding* local) {
         Signals(m, rhs, BoundRange(id, local).Width(), name, local);
       }
     }
-    if (load && reset && Conflict(*load, *reset)) {
-      Fail(Property(id, "DefaultLoadValue").begin,
-           "DefaultLoadValue conflicts with ResetValue");
+    if (load && reset) {
+      const auto at = Property(id, "DefaultLoadValue").begin;
+      const bool known = !load->unknown && !reset->unknown;
+      auto order = patterns_.Compare(load->pattern, reset->pattern, load->width,
+                                     known, known ? nullptr : &load_budget_);
+      if (order == Comparison::kIncomplete) {
+        if (!incomplete_load_) incomplete_load_ = at;
+      } else if (order != Comparison::kEqual && order != Comparison::kUnknown) {
+        Fail(at, "DefaultLoadValue conflicts with ResetValue");
+      }
     }
   }
 }
@@ -2337,7 +2424,8 @@ void Validator::Aliases(Id m, const Binding* local) {
         auto value = Constant({s.begin + 1, s.end},
                               local ? local->env : params_[m], width);
         if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
-        if (end_state && Conflict(value, *end_state)) {
+        if (end_state && patterns_.Compare(value.pattern, end_state->pattern,
+                                           width, true) != Comparison::kEqual) {
           Fail(s.begin, "conflicting iApplyEndState values");
         }
         end_state = value;
@@ -2558,13 +2646,12 @@ void Validator::EndStates() {
         if (reset == resets.end()) {
           Fail(at, "alias end state requires register reset");
         }
-        const auto comparison =
-            patterns_.Compare(expected, reset->second.pattern.Skip(pos),
-                              c.width, !reset->second.unknown);
-        if (comparison == Comparison::kUnknown) {
+        auto bits = reset->second.pattern.Skip(pos);
+        if (reset->second.unknown && !patterns_.Known(bits, c.width)) {
           Fail(at, "alias end state requires a known register reset");
         }
-        if (comparison != Comparison::kEqual) {
+        if (patterns_.Compare(expected, bits, c.width, true) !=
+            Comparison::kEqual) {
           Fail(at, "alias end state conflicts with register reset");
         }
       }
@@ -2669,6 +2756,10 @@ void Validator::Run(IclDriver& driver) {
   if (incomplete_) {
     where_ = items_[*incomplete_].head.begin;
     driver.NestedParameterWarning(Span(), decl_[*incomplete_].name);
+  }
+  if (incomplete_load_) {
+    where_ = *incomplete_load_;
+    driver.RegisterLoadWarning(Span());
   }
 }
 }  // namespace

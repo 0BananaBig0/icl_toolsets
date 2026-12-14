@@ -173,6 +173,9 @@ acceptance targets. The review records which ones still need work.
   Reuse checks for equivalent parameter bindings while preserving separate
   connections and end-state assignments for sibling instances. Bound the
   work for distinct combinations and warn when checks remain incomplete.
+  When X can match either bit, compare complete repeating register values
+  without expanding the joint cycle. Bound the work on partial repetitions
+  and warn if a load and reset comparison remains undecided.
   For known broadcast interfaces, check
   select input coverage and require a source on directly connected
   `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check

@@ -37,7 +37,9 @@ Use `--strict-ieee` to check each complete document in isolation. The
 validator resolves local declarations, including forward ICL declarations,
 with checked integer arithmetic and interval bounds. It checks known child
 ports, attributes and register values using [nested parameter overrides](../../tests/src/ieee1687-review.md#nested-icl-parameters).
-It warns if the number of distinct bindings exhausts the work budget.
+It warns if the number of distinct bindings exhausts the work budget
+or if [repeated register values containing X](../../tests/src/ieee1687-review.md#register-enums-and-reset-values)
+exhaust the comparison budget.
 For [external paths](../../tests/src/ieee1687-review.md#external-icl-selections)
 it checks the local index expression, counts the bits in each explicit
 selection and reserves one bit for each port of unknown width. It defers

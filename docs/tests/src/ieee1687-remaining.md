@@ -21,9 +21,10 @@ between strict mode and the default Tessent and Synopsys compatibility profile.
 The [nested parameter checks](ieee1687-review.md#nested-icl-parameters)
 and [register cases](ieee1687-review.md#register-enums-and-reset-values)
 move twelve rules to Local. This assessment assumes a complete local hierarchy
-within the supported arithmetic and traversal limits. A warning about
-incomplete parameter checks means some instances in that input still need
-verification, including for rules classified as Local.
+within the supported arithmetic and traversal limits. Warnings about
+incomplete parameter or register checks identify inputs that still need
+verification, including for rules classified as Local. The register
+comparison limit applies to §§6.4.8(s) and 6.4.9(j).
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|

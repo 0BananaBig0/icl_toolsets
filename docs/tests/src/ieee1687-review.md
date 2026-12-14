@@ -302,8 +302,9 @@ The generated cases compare differently grouped periodic parameters
 at 25 levels of doubling. The cache treats X as a distinct symbol and
 uses the [Fine–Wilf periodicity bound](https://www.sciencedirect.com/science/article/pii/S0890540107001411)
 for exact comparisons. The same bound applies to known register values,
-addresses and alias end states. When an X can match either binary value,
-the comparison retains the common-cycle bound. The generated tests
+addresses and alias end states. A register reset must be known on the
+slice covered by an alias end state. [Register defaults](#register-enums-and-reset-values)
+allow X to match either binary value. The generated tests
 exercise both a data register and a pair of aliases whose end states
 come from an enclosing instance.
 
@@ -435,6 +436,26 @@ data cases in `run_20261214_default_x` and the six scan cases in
 `run_20261214_scan_controls`. The first six scan attempts omitted the
 interface controls and are excluded. The compatibility profile accepts
 all 29 N14 fixtures.
+
+The [generated tests](../../../tests/src/icl/test_icl_nested_bindings.py)
+also exercise two long repeating values with different periods. In one
+complete cycle, positions can meet exactly when their indices have the
+same remainder modulo the greatest common divisor of the periods. Strict
+mode compares the ranges of remainders for known zeros on one side and
+known ones on the other. For example, if only the last bit in each period
+is known, the only conflict can be at the final bit of the joint cycle.
+The tests include this case and a shorter register where the two bits
+never meet.
+
+For a partial cycle, overlapping remainders alone cannot prove a conflict.
+The validator checks the actual slices. It also uses slices when a repeated
+part would need more than 64 different starting offsets. To limit work on
+repeated values containing X, it allows the greater of 65,536 operations
+or four per input byte for these comparisons. This counts comparisons of
+overlapping periods, their parts and the offsets visited. Exhaustion
+produces one warning naming the line of the first incomplete
+`DefaultLoadValue`. Normal comparisons continue and proven errors still
+take priority. These limits apply to §§6.4.8(s) and 6.4.9(j).
 
 ## Wide values and indices
 

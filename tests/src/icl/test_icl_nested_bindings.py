@@ -68,13 +68,16 @@ def equivalent_periods(depth, short=False, reverse=False):
     return '\n'.join(lines) + '\n'
 
 
-def inherited_patterns(depth, register=False):
+def inherited_patterns(depth, register=False, alias_reset=False):
     width = (2 * (1 << depth) + 4) * ((1 << depth) + 1)
     bus = f'[{width-1}:0]'
     ports = f"DataInPort d{bus}; Parameter V={width}'b0; Parameter W={width}'b0;"
     checks = (f'DataRegister r{bus} {{ ResetValue $V; DefaultLoadValue $W; }}'
               if register else f'Alias a{bus}=d {{ iApplyEndState $V; }} '
                                f'Alias b{bus}=d {{ iApplyEndState $W; }}')
+    if alias_reset:
+        checks = (f'DataRegister r{bus} {{ ResetValue $V; }} '
+                  f'Alias a{bus}=r {{ iApplyEndState $W; }}')
     top = equivalent_periods(depth)
     top = top[top.index('Module T'):top.index('Instance l')]
     top = top.replace('DataInPort d;', f'DataInPort d{bus};')
@@ -85,14 +88,42 @@ def inherited_patterns(depth, register=False):
             f'Parameter W=$B{depth},$B1; }} }}\n')
 
 
+def sparse_patterns(depth, same, scale=1, partial=False, tail=False):
+    # Only the last bit of each period is known. The first joint known
+    # position is the last bit of the entire register.
+    p = (1 << depth) + 1
+    q = p + 1
+    lines = [f"Module T {{ DataInPort d; Parameter A0=1'b0,{scale*p-1}'bX;",
+             f"Parameter B0=1'b{0 if same else 1},{scale*q-1}'bX;"]
+    for i in range(depth):
+        lines.append(f'Parameter A{i+1}=$A{i},$A{i}; Parameter B{i+1}=$B{i},$B{i};')
+    width = scale*p*q
+    reset, load = f'$A{depth},$A1', f'$B{depth},$B0'
+    if partial:
+        # Drop a period of A. The final coincidence no longer occurs.
+        width -= scale*p
+        reset, load = f'$A{depth},$A0', f"{scale}'bX,$B{depth}"
+    if tail:
+        width += 1
+        reset += ",1'b0"
+        load += ",1'b0"
+    lines.append(f'DataRegister r[{width-1}:0] {{ ResetValue {reset}; '
+                 f'DefaultLoadValue {load}; }} }}')
+    return '\n'.join(lines) + '\n'
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
     client = Client(build / 'icl-lsp', args=flags)
     uri = 'file:///nested-bindings.icl'
     warning = 'nested parameter checks incomplete'
+    limited = 'register load and reset checks incomplete'
     fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
     active = json.loads(fixtures.read_text())['R06-adjacent']['source']
+    reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
+    load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
+    alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
     cases = [(hierarchy(20, distinct=True), warning),
              (active + hierarchy(16, distinct=True), warning),
              (repeated_literals("65'h10000000000000000"), ''),
@@ -115,6 +146,25 @@ def main(build):
              (equivalent_periods(25, short=True, reverse=True), ''),
              (inherited_patterns(25), ''),
              (inherited_patterns(25, register=True), ''),
+             (reset_x.replace("$Y24,$X0", "$Y24,2'b10"), ''),
+             (load_x.replace("$X25,$Y0", "$X25,4'b1010"), ''),
+             (reset_x.replace("4'b1010", "4'b1X1X"), ''),
+             (alias_x.replace("$Y24,$X0", "$Y24,2'b10"),
+              'alias end state requires a known register reset'),
+             (sparse_patterns(25, True), ''),
+             (sparse_patterns(25, False), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, False, 64), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, False, tail=True), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, True, partial=True), ''),
+             (sparse_patterns(5, False, partial=True), ''),
+             (sparse_patterns(25, False, partial=True), limited),
+             (active + sparse_patterns(25, False, partial=True), limited),
+             (sparse_patterns(25, False, partial=True) + hierarchy(2, value=0),
+              'positive integer width'),
+             (sparse_patterns(25, False, partial=True) +
+              "Module U { DataInPort d; DataRegister r[1:0] { "
+              "ResetValue 2'bX1; DefaultLoadValue 2'bX0; } }",
+              'DefaultLoadValue conflicts with ResetValue'),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]
@@ -122,15 +172,16 @@ def main(build):
         client.request('initialize', {'capabilities': {}})
         for version, (source, message) in enumerate(cases, 1):
             result = subprocess.run(cli, input=source, text=True, capture_output=True, timeout=30)
-            error = message not in ('', warning)
+            error = message not in ('', warning, limited)
             assert result.returncode == (2 if error else 0), (version, result.stderr)
             if message:
                 assert result.stderr.count(message) == 1, (version, result.stderr)
                 if source.startswith(active):
                     assert '6.4.17' in result.stderr, result.stderr
-                    match = re.search(r'Module (M\d+) on line (\d+)', result.stderr)
-                    assert match and source.splitlines()[int(match[2])-1].startswith(
-                        f'Module {match[1]} '), result.stderr
+                    if message == warning:
+                        match = re.search(r'Module (M\d+) on line (\d+)', result.stderr)
+                        assert match and source.splitlines()[int(match[2])-1].startswith(
+                            f'Module {match[1]} '), result.stderr
             else:
                 assert not result.stderr, (version, result.stderr)
             if not error:
@@ -150,11 +201,14 @@ def main(build):
             if message:
                 assert ds[0]['severity'] == (1 if error else 2) and message in ds[0]['message'], ds
                 if source.startswith(active):
-                    assert match[0] in ds[0]['message'] and '6.4.17' in ds[0]['message'], ds
+                    assert '6.4.17' in ds[0]['message'], ds
+                    if message == warning:
+                        assert match[0] in ds[0]['message'], ds
                     assert ds[0]['range']['start'] == dict(line=4, character=35), ds
                 elif not error:
                     pos = ds[0]['range']['start']
-                    assert source.splitlines()[pos['line']][pos['character']:].startswith('Module'), ds
+                    token = 'Module' if message == warning else 'DefaultLoadValue'
+                    assert source.splitlines()[pos['line']][pos['character']:].startswith(token), ds
     finally:
         client.stop()
     print('Nested ICL parameters: shared, distinct and deep hierarchies passed')

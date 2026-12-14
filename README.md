@@ -179,6 +179,8 @@ Strict mode also checks [parameter overrides and procedure arguments](docs/tests
 ICL overrides propagate through [nested instances](docs/tests/src/ieee1687-review.md#nested-icl-parameters)
 in the same input. If a hierarchy produces too many distinct parameter
 combinations, a warning identifies the first module with incomplete checks.
+If a comparison of repeating register values containing X reaches its own
+limit, a warning identifies the first affected `DefaultLoadValue`.
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
 The [groups and clocks checks](docs/tests/src/ieee1687-review.md#groups-and-clocks)
