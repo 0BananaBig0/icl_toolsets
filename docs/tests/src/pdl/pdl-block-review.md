@@ -223,6 +223,25 @@ the number of such ranges grows with depth, so total work can grow
 quadratically. The largest measured depth was 576. Revisit range sharing
 if deeper branching inputs make validation a bottleneck.
 
+### Significant bits in calls
+
+N11 exercises §7.8(c) in local level-0 calls. The 60 cases divide
+equally among `iRead`, `iWrite`, `iState`, `iScan -si` and `iScan -so`.
+The called procedure contains a literal and the caller supplies the slice
+endpoint or scan length. The tests compare exact fits and one-bit overflows
+for large decimals and based numbers, including leading zero and X digits.
+
+The ICL and PDL parsers recognize their own syntax before passing digits
+and a radix to the [integer routines](../../../../src/icl/icl_integer.cc).
+The highest set bit determines the significant width. A PDL value of all
+zeros or unknowns has no set bit. An unsized ICL term still occupies at
+least one bit. For a long decimal, the routine tracks lower and upper
+bounds using integers. If the bounds imply different bit counts, it
+computes the full magnitude to resolve the boundary exactly.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group N11`
+to compare both modes in the CLI and language server.
+
 ## Sources and reproducibility
 
 Normative source: *IEEE Standard for Access and Control of Instrumentation

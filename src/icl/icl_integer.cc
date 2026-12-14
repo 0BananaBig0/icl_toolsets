@@ -45,6 +45,39 @@ static std::vector<uint32_t> DecimalWords(const std::string& digits,
   return limbs;
 }
 
+size_t BitLength(size_t n) {
+  size_t width = 0;
+  for (; n; n >>= 1) ++width;
+  return width;
+}
+
+size_t SignificantBits(std::string digits, char base) {
+  if (base == 'd') {
+    // Bound the magnitude by [low, high] times 2^shift. Avoid constructing
+    // all limbs of long decimals unless the interval spans a power of two.
+    size_t low = 0, high = 0, shift = 0;
+    for (char c : digits) {
+      if (c == '_') continue;
+      if (high > (SIZE_MAX - 9) / 10) {
+        low >>= 4;
+        high = (high >> 4) + 1;
+        shift += 4;
+      }
+      low = low * 10 + (shift ? 0 : c - '0');
+      high = high * 10 + (shift ? 1 : c - '0');
+    }
+    if (BitLength(low) == BitLength(high)) {
+      return BitLength(low) + shift;
+    }
+  }
+  // Leading unknown bits may be discarded, just like leading zeros.
+  for (auto& c : digits) {
+    if (c == 'x' || c == 'X') c = '0';
+  }
+  const auto words = LiteralWords(digits, base);
+  return (words.size() - 1) * 32 + BitLength(words.back());
+}
+
 bool HasUnknown(const std::string& digits, char base, size_t width) {
   const auto last = digits.find_last_of("xX");
   if (last == std::string::npos) return false;

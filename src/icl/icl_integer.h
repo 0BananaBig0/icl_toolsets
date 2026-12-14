@@ -11,6 +11,10 @@ std::optional<size_t> LiteralInteger(const std::string& digits, char base);
 // Little-endian magnitude of a known literal, independent of its declared
 // width.
 std::vector<uint32_t> LiteralWords(const std::string& digits, char base);
+// Count through the highest set bit. Leading zero or X digits can be
+// discarded, so an all-zero or all-X literal needs no significant bits.
+size_t BitLength(size_t n);
+size_t SignificantBits(std::string digits, char base);
 // Width zero means the target size is still unknown.
 bool HasUnknown(const std::string& digits, char base, size_t width);
 bool FitsWidth(const std::string& digits, char base, size_t width);

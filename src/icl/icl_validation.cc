@@ -627,44 +627,15 @@ Value Validator::Atom(Slice s, const Parameters& env) {
 }
 
 size_t Validator::RequiredBits(const Value& value) {
-  auto bits = [](size_t n) {
-    size_t width = 1;
-    while (n >>= 1) ++width;
-    return width;
-  };
-  if (value.integer) return bits(*value.integer);
+  if (value.integer) return std::max<size_t>(1, BitLength(*value.integer));
   auto [it, added] = required_bits_.try_emplace(value.literal);
   if (!added) return it->second;
   const auto& raw = T(value.literal);
   const bool based = raw.front() == '\'';
   const char base =
       based ? std::tolower(static_cast<unsigned char>(raw[1])) : 'd';
-  auto digits = based ? Digits(raw, 2) : raw;
-  if (base == 'd') {
-    // Bound the magnitude by [low, high] times 2^shift. Avoid constructing
-    // all limbs of long decimals unless the interval spans a power of two.
-    size_t low = 0, high = 0, shift = 0;
-    for (char c : digits) {
-      if (c == '_') continue;
-      if (high > (SIZE_MAX - 9) / 10) {
-        low >>= 4;
-        high = (high >> 4) + 1;
-        shift += 4;
-      }
-      low = low * 10 + (shift ? 0 : c - '0');
-      high = high * 10 + (shift ? 1 : c - '0');
-    }
-    if (bits(low) == bits(high)) {
-      it->second = bits(low) + shift;
-      return it->second;
-    }
-  }
-  // Leading unknown bits may be discarded, just like leading zeros.
-  for (auto& c : digits) {
-    if (c == 'x' || c == 'X') c = '0';
-  }
-  const auto words = LiteralWords(digits, base);
-  it->second = (words.size() - 1) * 32 + bits(words.back());
+  it->second =
+      std::max<size_t>(1, SignificantBits(based ? Digits(raw, 2) : raw, base));
   return it->second;
 }
 

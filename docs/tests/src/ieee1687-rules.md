@@ -462,7 +462,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
-| 7.8(c) | 156 | PDL numbers | Partial | Check significant overflow in explicit slices, equal symbolic endpoints and scan lengths under known calls | P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok B04-range B04-range-ok B05-input B05-trim B08-minimum B08-minimum-ok H07-read H07-write H07-state H07-small H07-unknown-pad |
+| 7.8(c) | 156 | PDL numbers | Partial | Check significant overflow in explicit slices, equal symbolic endpoints and scan lengths under known calls | P61 P-oversized P-oversized-read P-sliced P-oversized-state W04-borrow W04-wide W04-dynamic W04-unknown W04-binary W04-binary-ok B04-range B04-range-ok B05-input B05-trim B08-minimum B08-minimum-ok H07-read H07-write H07-state H07-small H07-unknown-pad N11-read-bin N11-read-bin-ok N11-write-below N11-write-below-ok N11-state-hex N11-state-hex-ok N11-scan-in-power N11-scan-in-power-ok N11-scan-out-zero N11-scan-out-unknown |
 
 ## PDL definitions, prefixes and calls
 
@@ -505,20 +505,20 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.9(d) | 164 | iReset | Runtime | Synchronous reset sequence | — |
 | 7.9.9(e) | 164 | iReset | Runtime | Synchronous fallback without TMS | — |
 | 7.9.10(a) | 166 | iRead | Binding | Resolve readable targets and exceptions | — |
-| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-read W04-read-ok B04-read B04-read-ok H07-read H07-different |
+| 7.9.10(b) | 166 | iRead | Partial | Check explicit read slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-read W04-read-ok B04-read B04-read-ok H07-read H07-different N11-read-power N11-read-power-ok N11-read-below N11-read-below-ok N11-read-hex N11-read-hex-ok N11-read-bin N11-read-bin-ok N11-read-unknown N11-read-zero N11-read-long N11-read-long-ok |
 | 7.9.10(c) | 166 | iRead | Binding | Validate enum member | — |
 | 7.9.10(d) | 166 | iRead | Runtime | Update expected state and masks | — |
 | 7.9.10(e) | 166 | iRead | Runtime | Schedule observation at apply | — |
 | 7.9.10(f) | 166 | iRead | Runtime | Use first observation | — |
 | 7.9.11(a) | 167 | iWrite | Binding | Resolve writable targets and selection restrictions | — |
-| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-write W04-write-ok B04-write B04-arg-index B04-arg-index-ok B04-enum H07-write |
+| 7.9.11(b) | 167 | iWrite | Partial | Check explicit write slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-write W04-write-ok B04-write B04-arg-index B04-arg-index-ok B04-enum H07-write N11-write-power N11-write-power-ok N11-write-below N11-write-below-ok N11-write-hex N11-write-hex-ok N11-write-bin N11-write-bin-ok N11-write-unknown N11-write-zero N11-write-long N11-write-long-ok |
 | 7.9.11(c) | 167 | iWrite | Binding | Validate enum member | — |
 | 7.9.11(d) | 167 | iWrite | Runtime | Preserve state on X and apply new values | — |
 | 7.9.11(e) | 168 | iWrite | Runtime | Control by end of apply group | — |
 | 7.9.11(f) | 168 | iWrite | Runtime | Write only active broadcast path | — |
 | 7.9.12(a) | 170 | iScan | Binding | Client interface binding | — |
 | 7.9.12(b) | 170 | iScan | Binding | Parallel subchain lookup | — |
-| 7.9.12(c) | 170 | iScan | Partial | Check both payloads against literal or statically bound lengths after folding continuations. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok K02-braces K02-overflow K02-quotes K02-default K02-forward K02-argument K02-both |
+| 7.9.12(c) | 170 | iScan | Partial | Check both payloads against literal or statically bound lengths after folding continuations. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok K02-braces K02-overflow K02-quotes K02-default K02-forward K02-argument K02-both N11-scan-in-power N11-scan-in-power-ok N11-scan-in-below N11-scan-in-below-ok N11-scan-in-hex N11-scan-in-hex-ok N11-scan-in-bin N11-scan-in-bin-ok N11-scan-in-unknown N11-scan-in-zero N11-scan-in-long N11-scan-in-long-ok N11-scan-out-power N11-scan-out-power-ok N11-scan-out-below N11-scan-out-below-ok N11-scan-out-hex N11-scan-out-hex-ok N11-scan-out-bin N11-scan-out-bin-ok N11-scan-out-unknown N11-scan-out-zero N11-scan-out-long N11-scan-out-long-ok |
 | 7.9.12(d) | 170 | iScan | Model | Scan orientation and bit ordering | — |
 | 7.9.12(e) | 170 | iScan | Runtime | Maintain separate scan input and expectation state | — |
 | 7.9.12(f) | 170 | iScan | Runtime | Nonstable shift and next access | — |
@@ -604,7 +604,7 @@ below require additional context.
 | 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
 | 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |
 | 7.9.22(a) | 182 | iState | Binding | Restrict state objects to registers and appropriate top ports | — |
-| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-state W04-state-ok B04-state B04-state-ok H07-state H07-data |
+| 7.9.22(b) | 182 | iState | Partial | Check explicit state slices including wide indices and equal level-0 argument endpoints. Whole objects need ICL | W04-state W04-state-ok B04-state B04-state-ok H07-state H07-data N11-state-power N11-state-power-ok N11-state-below N11-state-below-ok N11-state-hex N11-state-hex-ok N11-state-bin N11-state-bin-ok N11-state-unknown N11-state-zero N11-state-long N11-state-long-ok |
 | 7.9.22(c) | 182 | iState | Partial | Accept X digits. State history requires execution | P35 |
 | 7.9.22(d) | 182 | iState | Runtime | Default updates both models | — |
 | 7.9.22(e) | 182 | iState | Runtime | Last assignment wins | — |
