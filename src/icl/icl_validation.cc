@@ -658,6 +658,7 @@ class Validator {
     size_t first_gap, last_gap;
     Width extra;
     size_t minimum;
+    std::set<size_t> increments;
     // Offsets include the minimum width of each term. Only bits
     // between two adjustable terms can move when extra bits are assigned.
     bool Locate(size_t at, size_t& offset) const {
@@ -1405,7 +1406,8 @@ Validator::SignalLayout Validator::Signals(
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
-    if (!target) return {{}, first_gap, last_gap, {}, total};
+    // An unsized selector term can absorb any nonnegative remainder.
+    if (!target) return {{}, first_gap, last_gap, {}, *minimum, {1}};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
@@ -1414,7 +1416,7 @@ Validator::SignalLayout Validator::Signals(
   } else if (target && !CanFillWidth(*target - *minimum, counts)) {
     Fail(s.begin, role + " width does not match target");
   }
-  SignalLayout layout{{}, first_gap, last_gap, {}, total};
+  SignalLayout layout{{}, first_gap, last_gap, {}, *minimum, std::move(counts)};
   if (!deferred) layout.width = target.value_or(total);
   if (target) layout.extra = *target - total;
   if (first_gap != s.end && role != "selector") {
@@ -2117,6 +2119,9 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
           pending.push_back(s);
         } else if (value.width < select.minimum) {
           Fail(s.begin, "width below selector minimum");
+        } else if (!CanFillWidth(value.width - select.minimum,
+                                 select.increments)) {
+          Fail(s.begin, "width incompatible with repeated selector signals");
         } else {
           width = value.width;
         }
