@@ -2484,13 +2484,15 @@ void Validator::Aliases(Id m, const Binding* local) {
         continue;
       }
       Id target = ref->id;
-      const auto& k = decl_[target].kind;
-      if (k == "Alias" && !ref->hierarchical) {
-        graph.Link(target, id);
-      } else if (k != "DataInPort" && k != "DataOutPort" &&
-                 k != "ScanRegister" && k != "DataRegister" && k != "Alias") {
-        Fail(start, "invalid alias target " + k);
-      }
+      ref->Parts([&](Id part, Range) {
+        const auto& kind = decl_[part].kind;
+        if (kind == "Alias") {
+          if (!ref->hierarchical) graph.Link(part, id);
+        } else if (kind != "DataInPort" && kind != "DataOutPort" &&
+                   kind != "ScanRegister" && kind != "DataRegister") {
+          Fail(start, "invalid alias target " + kind);
+        }
+      });
       auto r = ref->range;
       used += r.Width();
       size_t end_offset = used;
