@@ -1056,8 +1056,10 @@ Validator::SplitPort Validator::Split(const std::vector<Id>& group,
     }
     direction = sign;
   }
+  // Single-bit declarations give no direction. For a whole-port reference
+  // use descending order, as in Tessent, independent of declaration order.
   result.range =
-      direction < 0 ? Range{next - 1, low, true} : Range{low, next - 1, true};
+      direction > 0 ? Range{low, next - 1, true} : Range{next - 1, low, true};
   return result;
 }
 
