@@ -1,11 +1,11 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 104 have a local check, **162 are partially checked** and **226
-need other evidence or a specification decision**. This file lists all 388
+Clauses 6–8, 105 have a local check, **161 are partially checked** and **226
+need other evidence or a specification decision**. This file lists all 387
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
-accepted locally. Its 116 Local entries include those permissions.
+accepted locally. Its 117 Local entries include those permissions.
 
 [ICL](#icl) · [PDL](#pdl) · [PDL level 1](#pdl-level-1) · [Recommendations](#recommendations)
 
@@ -19,14 +19,14 @@ The [review](ieee1687-review.md) describes the test inputs and the differences
 between strict mode and the default Tessent and Synopsys compatibility profile.
 
 The [nested parameter checks](ieee1687-review.md#nested-icl-parameters)
-move seven rules to Local. This assessment assumes a complete local hierarchy
+move eight rules to Local. This assessment assumes a complete local hierarchy
 within the supported arithmetic and traversal limits. A warning about
 incomplete parameter checks means some instances in that input still need
 verification, including for rules classified as Local.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 162 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Partial | 161 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
 | Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
 | Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
@@ -289,7 +289,6 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
 | 6.4.10(f) | 123 | LogicSignal | Partial | Resolve unsliced external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
-| 6.4.10(g) | 123 | LogicSignal | Partial | Recheck unknown digits introduced by further parameter specialization and their positions in comparisons. |
 | 6.4.10(h) | 123 | LogicSignal | Partial | Lower bounds constrain external operands. Supply their actual widths to prove the size of every unsized operand and reduction. |
 | 6.4.10(i) | 123 | LogicSignal | Model | Evaluate the expression with final operand widths and check zero or unknown-bit extension. |
 | 6.4.10(j) | 124 | LogicSignal | Open | The printed production on page 123 lacks a conditional. [Tessent 2026.2](ieee1687-review.md#conditional-expressions) supplies vendor syntax, but its scalar behavior cannot settle the IEEE spelling, grouping or permitted arm widths. Strict mode still rejects it. |
