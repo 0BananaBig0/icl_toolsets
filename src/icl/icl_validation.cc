@@ -479,7 +479,7 @@ class Validator {
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
-  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite, kDataBus };
+  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite, kDataBus, kData };
   struct AliasUse {
     Id id;
     Range bits;
@@ -1729,10 +1729,11 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   if (alias && !RequiresControlMux(role)) {
     const Id m = decl_[id].module;
     if (!local) alias_uses_[m].emplace_back(id, at);
-    if (role == "ScanInSource" || role == "ScanOutPort") {
-      alias_slices_[{m, local}].push_back(
-          {id, bits, at,
-           role == "ScanInSource" ? AliasRole::kScanIn : AliasRole::kScanOut});
+    if (role != "WriteDataSource" && role != "InputPort") {
+      auto use = AliasRole::kData;
+      if (role == "ScanInSource") use = AliasRole::kScanIn;
+      if (role == "ScanOutPort") use = AliasRole::kScanOut;
+      alias_slices_[{m, local}].push_back({id, bits, at, use});
     }
     return {};
   }
@@ -2605,7 +2606,8 @@ void Validator::Aliases(Id m, const Binding* local) {
             WriteSource(data.write_sources[use.writer], part.target, use.at);
           } else if (use.role == AliasRole::kDataBus) {
             if (kind == "DataInPort") Fail(use.at, kDataBusError);
-          } else if (use.role != AliasRole::kAddress &&
+          } else if ((use.role == AliasRole::kScanIn ||
+                      use.role == AliasRole::kScanOut) &&
                      kind == "ScanRegister") {
             if (width != 1 ||
                 selected.right != BoundRange(part.target, local).right) {
@@ -2614,6 +2616,10 @@ void Validator::Aliases(Id m, const Binding* local) {
             }
           } else if (use.role == AliasRole::kScanIn) {
             Fail(use.at, "invalid ScanInSource signal through alias");
+          } else if (kind == "DataOutPort") {
+            // A data source can reference an output of a child instance,
+            // but an alias of this module's output is only a name for it.
+            Fail(use.at, "invalid local DataOutPort source through alias");
           }
         });
   }
