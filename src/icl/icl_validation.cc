@@ -476,7 +476,12 @@ class Validator {
   };
   std::map<std::tuple<Id, const Binding*, std::string_view>, Id> width_ids_;
   std::vector<Extent> extents_;
-  Id External(Id m, const Binding* local, std::string_view path, Range range);
+  void External(WidthSum& sum, Id m, const Binding* local,
+                std::string_view path, Range range);
+  void AllowGrowth(WidthSum& sum) {
+    sum.terms.push_back(extents_.size());
+    extents_.emplace_back();
+  }
   struct WidthCheck {
     size_t at;
     __int128_t remaining;
@@ -700,6 +705,7 @@ class Validator {
     Width width;
     size_t minimum;
     std::set<size_t> increments;
+    WidthSum selector = {};
     struct Gap {
       size_t at, growth, shift;
     };
@@ -1287,8 +1293,8 @@ bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
   return true;
 }
 
-Id Validator::External(Id m, const Binding* local, std::string_view path,
-                       Range range) {
+void Validator::External(WidthSum& sum, Id m, const Binding* local,
+                         std::string_view path, Range range) {
   auto [it, added] =
       width_ids_.emplace(std::make_tuple(m, local, path), extents_.size());
   if (added) extents_.emplace_back();
@@ -1296,8 +1302,9 @@ Id Validator::External(Id m, const Binding* local, std::string_view path,
   if (range.indexed) {
     extent.low = std::min(extent.low, range.Low());
     extent.high = std::max(extent.high, range.High());
+  } else {
+    sum.terms.push_back(it->second);
   }
-  return it->second;
 }
 
 void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
@@ -1474,6 +1481,7 @@ Validator::SignalLayout Validator::Signals(
   };
   size_t last_gap = 0;
   ExternalWidths external_ports;
+  WidthSum sum;
   ExternalWidths::Port number{1};
   struct Variable {
     size_t at;
@@ -1492,7 +1500,9 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        auto& port = external_ports.Add(SignalPath(start, end), external);
+        auto path = SignalPath(start, end);
+        External(sum, m, local, path, external);
+        auto& port = external_ports.Add(path, external);
         if (external.indexed) {
           width = external.Width();
         } else {
@@ -1589,13 +1599,20 @@ Validator::SignalLayout Validator::Signals(
     }
     Fail(s.begin, role + " width exceeds target");
   }
+  // Use the raw total here. CheckWidths applies the span of all selections
+  // once per occurrence, including any already present in this list.
+  if (deferred) {
+    sum.base = total;
+    if (unsized) AllowGrowth(sum);
+    if (target) EqualWidth(sum, {*target, {}}, s.begin);
+  }
   total = *minimum;
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
     // An unsized selector term can absorb any nonnegative remainder.
-    if (!target) return {{}, *minimum, {1}};
+    if (!target) return {{}, *minimum, {1}, std::move(sum)};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
@@ -1605,6 +1622,7 @@ Validator::SignalLayout Validator::Signals(
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, *minimum, std::move(counts)};
+  if (!target) layout.selector = std::move(sum);
   if (!deferred) layout.width = target.value_or(total);
   if (target && !gaps.empty()) {
     // Each path contributes its own fraction of spare bits before a cut.
@@ -2336,8 +2354,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         } else {
           result.external = !external.indexed;
           result.width = external.Width();
-          Id term = External(m, local, SignalPath(s.begin, s.end), external);
-          if (result.external) result.sum.terms.push_back(term);
+          External(result.sum, m, local, SignalPath(s.begin, s.end), external);
         }
         result.required = result.width;
       } else {
@@ -2347,10 +2364,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         result.required = v.width ? v.width : RequiredBits(v);
         result.unknown = v.unknown;
         result.unsized = !v.width;
-        if (result.unsized) {
-          result.sum.terms.push_back(extents_.size());
-          extents_.emplace_back();
-        }
+        if (result.unsized) AllowGrowth(result.sum);
       }
       result.sum.base = result.required;
       continue;
@@ -2468,6 +2482,9 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   }
   if (width) {
     for (auto s : pending) code(s);
+    if (!select.selector.terms.empty()) {
+      EqualWidth(select.selector, {*width, {}}, selector + 1);
+    }
   }
 }
 
@@ -3023,6 +3040,7 @@ void Validator::Groups(Id m, const Binding* local) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
       ExternalWidths external_ports;
+      WidthSum sum;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
@@ -3031,7 +3049,11 @@ void Validator::Groups(Id m, const Binding* local) {
         Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) external_ports.Add(SignalPath(start, end), external);
+        if (!ref) {
+          auto path = SignalPath(start, end);
+          External(sum, m, local, path, external);
+          external_ports.Add(path, external);
+        }
         size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
@@ -3044,6 +3066,12 @@ void Validator::Groups(Id m, const Binding* local) {
       }
       if (scan && !ConstrainWidth(width - *minimum, counts)) {
         Fail(s.begin, "scan group width mismatch");
+      }
+      if (!sum.terms.empty()) {
+        sum.base = total;
+        // A data group may have unused bits. A scan group must be filled.
+        if (!scan) AllowGrowth(sum);
+        EqualWidth(sum, {width, {}}, s.begin);
       }
       for (const auto& [start, ref] : ports) {
         bool addressed = false;
