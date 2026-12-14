@@ -2059,15 +2059,22 @@ struct CallWidths {
 
   std::string Target(const std::string& target, const std::vector<Word>& call,
                      const std::string& source, const CallWidths& caller,
-                     bool need_index = false) const {
+                     std::string* clock_path = nullptr) const {
+    // An unresolved clock selection still identifies a port. Retain that
+    // path separately so its indices cannot bind in a later caller.
+    auto unresolved = [&](const std::string& name) {
+      if (clock_path) *clock_path += name.substr(0, name.find_first_of("(["));
+      return std::string();
+    };
+    if (target.empty()) return {};
     if (target.front() == '$') {
       auto value = Bind(target, call, source);
       // A single index fixes the width even if its value is unknown.
       // Never resolve a default's symbolic range in the caller's scope.
       if (value.find('$') != std::string::npos &&
-          (need_index || !SliceWidth(value, true)) &&
+          (clock_path || !SliceWidth(value, true)) &&
           slots.at(target) + 2 >= call.size()) {
-        return {};
+        return unresolved(value);
       }
       return value;
     }
@@ -2076,16 +2083,16 @@ struct CallWidths {
     auto indices = target.substr(start + 1, target.size() - start - 2);
     auto colon = indices.find(':');
     if (colon == std::string::npos) {
-      if (!need_index) return target;
+      if (!clock_path) return target;
       auto a = Bind(indices, call, source);
-      if (!IsNumber(a)) return {};
+      if (!IsNumber(a)) return unresolved(target);
       return target.substr(0, start + 1) + a + target.back();
     }
     // Local calls share a module. A parameter can prove equality even
     // without its value, but must never bind to a same-named caller slot.
     auto endpoint = [&](const std::string& term) {
       auto value = Bind(term, call, source);
-      if (!value.empty() || need_index) return std::make_pair(value, false);
+      if (!value.empty() || clock_path) return std::make_pair(value, false);
       auto it = slots.find(term);
       value = it == slots.end() ? term : defaults[it->second];
       return std::make_pair(value, caller.slots.count(value) != 0);
@@ -2094,7 +2101,7 @@ struct CallWidths {
     auto [b, shadow_b] = endpoint(indices.substr(colon + 1));
     if (shadow_a != shadow_b || (shadow_a && a != b) || !IsNumber(a) ||
         !IsNumber(b)) {
-      return {};
+      return unresolved(target);
     }
     return target.substr(0, start + 1) + a + ":" + b + target.back();
   }
@@ -2125,6 +2132,27 @@ struct ClockEffects {
     return std::make_shared<ClockEffects>(ClockEffects{{}, {}, use, !use, key});
   }
 
+  // Split a leaf only when another ID shares its path.
+  static Tree Child(const Tree& node, bool right, size_t depth) {
+    if (node->id == SIZE_MAX) return right ? node->right : node->left;
+    return ((node->id >> depth) & 1) == right ? node : nullptr;
+  }
+
+  static bool SuppliesAny(const Tree& available, const Tree& choices,
+                          size_t depth = 0) {
+    if (!available || !choices) return false;
+    if (available->id != SIZE_MAX && choices->id != SIZE_MAX) {
+      return available->supplied && available->id == choices->id;
+    }
+    for (bool right : {false, true}) {
+      if (SuppliesAny(Child(available, right, depth),
+                      Child(choices, right, depth), depth + 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static Tree Append(const Tree& first, const Tree& second, size_t depth = 0) {
     if (!first) return second;
     if (!second || first == second) return first;
@@ -2134,18 +2162,16 @@ struct ClockEffects {
       return std::make_shared<ClockEffects>(
           ClockEffects{{}, {}, first->need, true, first->id});
     }
-    // Split a leaf only when another ID shares its path.
-    auto child = [depth](const Tree& node, bool right) -> Tree {
-      if (node->id == SIZE_MAX) return right ? node->right : node->left;
-      return ((node->id >> depth) & 1) == right ? node : nullptr;
-    };
-    auto left = Append(child(first, false), child(second, false), depth + 1);
-    auto right = Append(child(first, true), child(second, true), depth + 1);
+    auto left = Append(Child(first, false, depth), Child(second, false, depth),
+                       depth + 1);
+    auto right = Append(Child(first, true, depth), Child(second, true, depth),
+                        depth + 1);
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
   }
 };
+
 }  // namespace
 
 // A summary describes the queue left by a procedure, which checks depend
@@ -2298,17 +2324,15 @@ void Document::ValidateLevelZero() {
     auto clock = [&](const std::string& prefix, const std::string& term,
                      std::optional<ByteRange> use) {
       if (effect.unknown_clocks) return;
-      if (term.find('$') != std::string::npos) {
+      auto key = term.empty() || term.find('$') != std::string::npos
+                     ? std::nullopt
+                     : ClockKey(term);
+      if (!key) {
         // Each path needs only its first use and first declaration, even
         // when a helper appears many times in a branching call graph.
         if (seen_clocks.emplace(prefix, term, use.has_value()).second) {
           effect.clock_args.push_back({prefix, term, use, {}});
         }
-        return;
-      }
-      auto key = ClockKey(term);
-      if (term.empty() || !key) {
-        if (!use) effect.unknown_clocks = true;
         return;
       }
       auto id =
@@ -2502,9 +2526,10 @@ void Document::ValidateLevelZero() {
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
-            clock(arg.prefix,
-                  next.widths.Target(arg.term, w, source_, effect.widths, true),
-                  arg.use);
+            auto path = arg.prefix;
+            auto term =
+                next.widths.Target(arg.term, w, source_, effect.widths, &path);
+            clock(path, term, arg.use);
             append_clocks(arg.following);
           }
           effect.unknown_clocks |= next.unknown_clocks;
@@ -2568,16 +2593,59 @@ void Document::ValidateLevelZero() {
       if (!effect.dynamic_binding) record(key, effect.position);
     }
   }
-  std::optional<ByteRange> earliest;
-  for (auto& [key, effect] : definitions) {
+  // A symbolic index can select its own port. A symbolic name can
+  // select any port under its prefix. Intern a representative for each
+  // scope so two unresolved operands can overlap without a literal clock.
+  auto scope = [](const ClockArgument& arg) {
+    return arg.prefix + arg.term.substr(0, arg.term.find_first_of("$(["));
+  };
+  for (const auto& [key, effect] : definitions) {
     if (effect.called) continue;
-    // At a root, unresolved uses supply nothing. A declaration with
-    // unknown identity can satisfy a later use, never an earlier one.
     for (const auto& arg : effect.clock_args) {
-      if (!arg.use) break;
-      effect.clocks = ClockEffects::Append(effect.clocks, arg.following);
+      clock_ids.emplace(scope(arg), clock_ids.size());
     }
-    if (effect.clocks && effect.clocks->need) {
+  }
+  std::map<std::string, ClockEffects::Tree> choices;
+  auto missing_clock = [&](const Effects& effect) {
+    auto clocks = effect.clocks;
+    std::optional<ByteRange> missing;
+    for (const auto& arg : effect.clock_args) {
+      const auto path = scope(arg);
+      if (!arg.use && path.empty()) break;
+      auto& candidates = choices[path];
+      if (!candidates) {
+        // Only a port's own selections or descendants of a dotted prefix
+        // can match. Cache this set across callers sharing the same scope.
+        auto it = clock_ids.find(path);
+        candidates = ClockEffects::Single(it->second, {});
+        const auto prefix =
+            path.empty() || path.back() == '.' ? path : path + "(";
+        for (it = clock_ids.lower_bound(prefix);
+             it != clock_ids.end() &&
+             it->first.compare(0, prefix.size(), prefix) == 0;
+             ++it) {
+          candidates = ClockEffects::Append(
+              candidates, ClockEffects::Single(it->second, {}));
+        }
+      }
+      if (!arg.use) {
+        clocks = ClockEffects::Append(clocks, candidates);
+      } else if (!ClockEffects::SuppliesAny(clocks, candidates) &&
+                 (!missing || arg.use->begin < missing->begin)) {
+        missing = arg.use;
+      }
+      clocks = ClockEffects::Append(clocks, arg.following);
+    }
+    if (clocks && clocks->need &&
+        (!missing || clocks->need->begin < missing->begin)) {
+      missing = clocks->need;
+    }
+    return missing;
+  };
+  std::optional<ByteRange> earliest;
+  for (const auto& [key, effect] : definitions) {
+    if (effect.called) continue;
+    if (auto missing = missing_clock(effect)) {
       // A possible later definition can remove this entry point. Clock
       // requirements already propagated to definite callers stay there.
       const auto root = dynamic_roots.find(effect.position);
@@ -2594,7 +2662,7 @@ void Document::ValidateLevelZero() {
           continue;
         }
       }
-      auto at = *effect.clocks->need;
+      auto at = *missing;
       if (!earliest || at.begin < earliest->begin) earliest = at;
     }
   }
