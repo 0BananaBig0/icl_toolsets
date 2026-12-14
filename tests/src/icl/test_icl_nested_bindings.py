@@ -177,6 +177,15 @@ def moving_outputs(count):
     return '\n'.join(lines + ["}"])
 
 
+def address_groups(count, grow=False):
+    lines = ['Module M { DataInPort d; AddressPort a[31:0];']
+    for i in range(count):
+        source = f'Port g{i-1};' if i else ''
+        reg = f'DataRegister r{i} {{ AddressValue {i}; }}' if grow or not i else ''
+        lines.append(f'OneHotDataGroup g{i} {{ {source} {reg} }}')
+    return '\n'.join(lines + ['}'])
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -184,6 +193,7 @@ def main(build):
     uri = 'file:///nested-bindings.icl'
     warning = 'nested parameter checks incomplete'
     limited = 'register load and reset checks incomplete'
+    addresses = 'group address checks incomplete'
     fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
     active = json.loads(fixtures.read_text())['R06-adjacent']['source']
     reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
@@ -193,7 +203,10 @@ def main(build):
     shared = shared_aliases(5000, 1000)
     forwarded = forwarded_outputs(2000, 1000)
     moving = moving_outputs(4096)
-    cases = [(shared, ''),
+    cases = [(address_groups(600, grow=True), addresses),
+             (address_groups(100, grow=True), ''),
+             (address_groups(5000), ''),
+             (shared, ''),
              (forwarded, ''),
              (forwarded.replace('u.q[0]', 'u.q[1]', 1), 'group port lacks Enable'),
              (moving, ''),
@@ -273,7 +286,7 @@ def main(build):
         client.request('initialize', {'capabilities': {}})
         for version, (source, message) in enumerate(cases, 1):
             result = subprocess.run(cli, input=source, text=True, capture_output=True, timeout=30)
-            error = message not in ('', warning, limited)
+            error = message not in ('', warning, limited, addresses)
             assert result.returncode == (2 if error else 0), (version, result.stderr)
             if message:
                 assert result.stderr.count(message) == 1, (version, result.stderr)
@@ -308,7 +321,8 @@ def main(build):
                     assert ds[0]['range']['start'] == dict(line=4, character=35), ds
                 elif not error:
                     pos = ds[0]['range']['start']
-                    token = 'Module' if message == warning else 'DefaultLoadValue'
+                    token = {warning: 'Module', addresses: 'OneHotDataGroup',
+                             limited: 'DefaultLoadValue'}[message]
                     assert source.splitlines()[pos['line']][pos['character']:].startswith(token), ds
     finally:
         client.stop()

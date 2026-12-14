@@ -608,7 +608,18 @@ class Validator {
   void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
-  void Addressable(Id m, const Binding* local = nullptr);
+  using Consumers = std::map<Id, std::vector<Id>>;
+  void Addressable(Id m, const Binding* local, const Consumers& consumers);
+  size_t address_budget_ = std::max<size_t>(65536, 4 * tokens_.size());
+  std::optional<size_t> incomplete_address_;
+  bool AddressBudget(Id group) {
+    if (address_budget_) {
+      --address_budget_;
+      return true;
+    }
+    if (!incomplete_address_) incomplete_address_ = items_[group].head.begin;
+    return false;
+  }
   void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id, const Binding* local);
   void Mux(Id m, Id id, const Binding* local);
@@ -2963,7 +2974,8 @@ void Validator::Link(Id m, Id id) {
     selected.insert(f->second);
   }
 }
-void Validator::Addressable(Id m, const Binding* local) {
+void Validator::Addressable(Id m, const Binding* local,
+                            const Consumers& consumers) {
   auto bus_width = [&](const std::string& kind) {
     size_t total = 0;
     for (Id port : scopes_[m].ports[kind]) {
@@ -2978,14 +2990,25 @@ void Validator::Addressable(Id m, const Binding* local) {
   size_t addresses = bus_width("AddressPort");
   size_t data = bus_width("DataInPort");
   const auto& env = local ? local->env : params_[m];
+  // Use a common zero-extended width even if this fragment has no bus.
+  const size_t width = addresses ? addresses : SIZE_MAX;
+  using Key = std::pair<Id, BitView>;
+  auto less = [&](const Key& a, const Key& b) {
+    if (a.first != b.first) return a.first < b.first;
+    return patterns_.Compare(a.second, b.second, width, true) ==
+           Comparison::kLess;
+  };
+  std::map<Key, Id, decltype(less)> seen(less);
+  std::vector<std::pair<Key, Id>> work;
+  auto contribute = [&](Id group, BitView bits, Id reg, size_t at) {
+    auto [it, added] = seen.emplace(Key{group, bits}, reg);
+    if (!added && it->second != reg) {
+      Fail(at, "duplicate AddressValue in OneHotDataGroup");
+    }
+    if (added && consumers.count(group)) work.push_back(*it);
+  };
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
-    // Use a common zero-extended width even if this fragment has no bus.
-    const size_t width = addresses ? addresses : SIZE_MAX;
-    auto less = [&](BitView a, BitView b) {
-      return patterns_.Compare(a, b, width, true) == Comparison::kLess;
-    };
-    std::set<BitView, decltype(less)> seen(less);
     for (Id child : items_[group].children) {
       Slice address = Property(child, "AddressValue");
       if (!address.Size()) continue;
@@ -3013,9 +3036,17 @@ void Validator::Addressable(Id m, const Binding* local) {
         value.pattern =
             patterns_.Join({{value.width, value.pattern}, {width, {}}});
       }
-      if (!seen.insert(value.pattern).second) {
-        Fail(address.begin, "duplicate AddressValue in OneHotDataGroup");
-      }
+      contribute(group, value.pattern, child, address.begin);
+    }
+  }
+  // Forward each distinct register once per group, even through diamonds
+  // or cycles. A long chain can collect a new register at every level.
+  while (!work.empty()) {
+    auto [key, reg] = work.back();
+    work.pop_back();
+    for (Id dest : consumers.at(key.first)) {
+      if (!AddressBudget(dest)) return;
+      contribute(dest, key.second, reg, items_[dest].head.begin);
     }
   }
 }
@@ -3170,6 +3201,7 @@ void Validator::CheckEnables() {
 }
 
 void Validator::Groups(Id m, const Binding* local) {
+  Consumers consumers;
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
     if (!local && k == "ScanInterface") Interface(m, id);
@@ -3240,7 +3272,10 @@ void Validator::Groups(Id m, const Binding* local) {
         }
         ref.Parts(
             [&, start = start, binding = ref.binding](Id part, Range bits) {
-              if (decl_[part].kind == k) return;
+              if (decl_[part].kind == k) {
+                if (!scan) consumers[part].push_back(id);
+                return;
+              }
               if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
                 Fail(start, "group requires enabled output port");
               }
@@ -3252,6 +3287,7 @@ void Validator::Groups(Id m, const Binding* local) {
       }
     }
   }
+  Addressable(m, local, consumers);
 }
 
 // Within one binding, 6.4.9(k) allows any combination of data inputs
@@ -3599,14 +3635,12 @@ void Validator::Run(IclDriver& driver) {
     }
     Primitives(m, binding);
     Groups(m, binding);
-    Addressable(m, binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
   for (const auto& [key, uses] : mux_uses_) CheckMux(key.first, uses);
   for (const auto& entry : modules_) {
     Groups(entry.second);
-    Addressable(entry.second);
   }
   for (const auto* binding : pending_) {
     for (Id item : scopes_[binding->module].objects) {
@@ -3655,6 +3689,10 @@ void Validator::Run(IclDriver& driver) {
   if (incomplete_load_) {
     where_ = *incomplete_load_;
     driver.RegisterLoadWarning(Span());
+  }
+  if (incomplete_address_) {
+    where_ = *incomplete_address_;
+    driver.GroupAddressWarning(Span());
   }
 }
 }  // namespace
