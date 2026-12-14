@@ -1484,24 +1484,40 @@ Validator::SignalLayout Validator::Signals(
     // The largest fraction bounds their weighted average. For example,
     // in x,y,d,y,x exactly half the spare bits precede d. A reverse pass
     // bounds the suffix, giving the minimum prefix without a width search.
-    size_t spare = external_ports.Reserve(
-        *target - total, unsized ? &number : nullptr, layout.increments);
+    size_t spare = *target - total;
+    const auto& steps = layout.increments;
+    bool pairs = !unsized && steps.size() > 1 && spare / *steps.begin() == 2;
+    if (!pairs) {
+      spare = external_ports.Reserve(spare, unsized ? &number : nullptr, steps);
+    }
+    // If at most two increments fit, each eligible count has just one
+    // complement. Bound them jointly. For eight bits, 3+5 and 4+4 can
+    // give the same prefix even when the individual fractions differ.
+    std::map<size_t, size_t> most;
+    auto share = [&](const ExternalWidths::Port& port, size_t count) {
+      if (!pairs) return port.Share(spare, count);
+      if (!steps.count(port.whole)) return size_t{0};
+      auto& best = most[port.whole];
+      best = std::max(best, count);
+      return best + most[spare - port.whole];
+    };
     size_t growth = 0, prefix = 0;
     layout.gaps.reserve(gaps.size());
     for (auto [at, port] : gaps) {
       growth += port->Extra() + port->forced;
       ++port->seen;
-      prefix = std::max(prefix, port->Share(spare, port->seen));
+      prefix = std::max(prefix, share(*port, port->seen));
       layout.gaps.push_back({at, growth, prefix});
     }
     size_t suffix = 0;
+    most.clear();
     for (size_t i = gaps.size(); i-- > 0;) {
       auto& gap = layout.gaps[i];
       gap.growth += spare - suffix;
       gap.shift -= spare - suffix;
       auto* port = gaps[i].second;
       --port->seen;
-      suffix = std::max(suffix, port->Share(spare, port->whole - port->seen));
+      suffix = std::max(suffix, share(*port, port->whole - port->seen));
     }
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
