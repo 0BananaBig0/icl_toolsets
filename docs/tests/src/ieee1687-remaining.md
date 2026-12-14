@@ -26,6 +26,13 @@ incomplete parameter or register checks identify inputs that still need
 verification, including for rules classified as Local. The register
 comparison limit applies to §§6.4.8(s) and 6.4.9(j).
 
+The [addressable data group checks](ieee1687-review.md#addressable-data-groups)
+follow known offsets, output selections and inherited data bits in one
+document. A warning about incomplete group address checks means the work
+limit left some paths unchecked. The new cases for five Model and two
+Runtime provisions cover their static inputs. Verifying the resulting
+network and observing reads and writes remain separate tasks.
+
 The [repeated external port tests](ieee1687-review.md#repeated-external-ports)
 extend 40 partial rules. The [shared width tests](ieee1687-review.md#shared-widths-across-statements)
 cover 35 partial and two local rules, with some overlap. They check
@@ -143,7 +150,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.4(b) | 84 | CaptureEnPort | Runtime | Check the selected mux path and propagated enable during actual capture cycles. |
 | 6.4.6.5(a) | 86 | UpdateEnPort | Partial | Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
 | 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
-| 6.4.6.6(c) | 87 | DataInPort | Model | Construct the logical data input bus from all declared ports in order and verify the resulting bit mapping. |
+| 6.4.6.6(c) | 87 | DataInPort | Model | Compare the actual network mapping with the declaration order used for local data capacity checks, including externally bound ports. |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Reconstruct earlier input values and applicable defaults to verify how unspecified bits were filled. |
 | 6.4.6.7(b) | 88 | DataOutPort | Partial | Complete the data output source list and resolve widths of unsliced external ports before comparing totals. |
 | 6.4.6.7(c) | 88 | DataOutPort | Partial | Resolve unsliced external enable sources before verifying that it yields one bit. |
@@ -235,10 +242,10 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.7(o) | 112 | Instance | Partial | Resolve all TRST inputs and intermediate controls, including the selected bits of external instances. |
 | 6.4.7(q) | 112 | Instance | Partial | The right-hand side uses the [parent scope](ieee1687-review.md#scope-of-instance-overrides). A missing child declaration still prevents matching the override name and type. |
 | 6.4.7(r) | 112 | Instance | Runtime | Determine which chains are active or broadcasting and inspect the controls actually applied to them. |
-| 6.4.7(s) | 112 | Instance | Model | Derive the omitted address connection from the assembled parent bus and verify its bit mapping. |
+| 6.4.7(s) | 112 | Instance | Model | Verify every omitted address connection against the assembled network. Local offset arithmetic does not establish the bit order at each decoder. |
 | 6.4.7(t) | 112 | Instance | Model | Derive implicit write enables from the parent and check their effective sources in each child. |
 | 6.4.7(u) | 112 | Instance | Model | Derive implicit read enables from the parent and check their effective sources in each child. |
-| 6.4.7(v) | 112 | Instance | Model | Construct omitted child data connections from the logical parent input bus and compare bit order. |
+| 6.4.7(v) | 112 | Instance | Model | Verify the source and bit order of each inherited data bit in the assembled hierarchy, including children outside the document. |
 | 6.4.7(w) | 112 | Instance | Partial | Include cross-file module edges in cycle detection. A local acyclic graph can gain a back edge at link time. |
 | 6.4.7(x) | 112 | Instance | Runtime | Check that the broadcast operation actually reaches every chain on each participating interface. |
 
@@ -280,8 +287,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(r) | 121 | DataRegister | Runtime | Decode a matching write and check the value loaded from the low-order data bits. |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Decode a matching read and verify which output group member actually contributes. |
 | 6.4.9(t) | 121 | DataRegister | Partial | Verify the complete logical data bus mapping and downstream uses through implicit connections and unloaded modules. |
-| 6.4.9(u) | 121 | DataRegister | Partial | Accumulate ancestor offsets, check address uniqueness across direct and forwarded group members and compare the results with the logical address width. |
-| 6.4.9(v) | 121 | DataRegister | Partial | Include descendant register widths and inherited buses when computing the data capacity of the addressed hierarchy. |
+| 6.4.9(u) | 121 | DataRegister | Partial | Resolve missing children, unknown offsets and mixed address sources. Check selections that depend on unresolved port widths and complete paths deferred at the work limit. |
+| 6.4.9(v) | 121 | DataRegister | Partial | Check data capacity after loading external children and resolving outstanding parameter bindings. Revisit inherited intervals deferred at the work limit. |
 | 6.4.9(w) | 121 | DataRegister | Binding | Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Execute the registered read callback and compare the substituted data with the requested operation. |
 | 6.4.9(y) | 121 | DataRegister | Runtime | Execute the registered write callback and check the data substitution at the call site. |

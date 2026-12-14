@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the [shared ICL width checks](ieee1687-review.md#shared-widths-across-statements).
+Updated 2026-12-14 through the [addressable data group checks](ieee1687-review.md#addressable-data-groups).
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -27,6 +27,8 @@ A01–A08 cover [alias sources](ieee1687-review.md#alias-sources).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
 F01–F08 cover [one-hot group forwarding](ieee1687-review.md#one-hot-group-forwarding).
+O01–O06 and O08–O10 cover [computed addresses and inherited data](ieee1687-review.md#addressable-data-groups).
+O07 uses generated hierarchies and wide values in the nested binding tests.
 H01–H07 and H09–H17 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)
 and complete the fixture links for every Local and Partial row.
 This dated assessment takes precedence over historical audit notes for the
