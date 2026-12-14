@@ -108,7 +108,13 @@ abbreviated `iPDLLevel 0` / `1` declarations are accepted. Full portable declara
 should include `-version STD_1687_2014`. `iProc` needs a preceding module binding.
 
 With `--strict-ieee`, start a PDL stream with a full declaration such as
-`iPDLLevel 0 -version STD_1687_2014`. End level-0 commands with a newline
+`iPDLLevel 0 -version STD_1687_2014`. Write this first declaration literally.
+Once level 1 is active, the parser can recognize a
+[level switch supplied by a Tcl list](../../tests/src/pdl/pdl-block-review.md#pdl-level-declarations).
+For example, `iPDLLevel 0 {*}$options` selects level 0 for subsequent
+commands if the options are valid. The tools never execute Tcl to
+determine the list contents.
+End level-0 commands with a newline
 or semicolon and put procedure bodies under the appropriate module binding.
 The validator checks local calls against preceding definitions and tracks
 pending operations, merge boundaries and earlier clock declarations through
@@ -117,6 +123,14 @@ in this mode. Instance paths, external prefixes, recursion and dynamic Tcl
 can leave effects unknown. The server keeps standalone `.tcl` buffers in Tcl
 mode and uses the ICL validation policy for `.icl` navigation documents.
 The generator retains its own elaboration and apply-time diagnostics.
+
+In a level-0 procedure, the default formatter and server accept
+`iNote -comment "count [expr {1 + 2}]"` and `iNote {*}{-comment marker}`.
+They preserve the input expressions without evaluating them. Strict mode
+and the pattern generator reject both forms at level 0. For literal
+brackets use braces around the text or escape the brackets. Numeric
+vectors such as `bus[7:0]` work in both profiles. See the
+[Tessent comparison](../../tests/src/pdl/pdl-block-review.md#note-arguments).
 
 The LSP supplies syntax diagnostics, formatting, completion, definition,
 declaration, implementation, references, hover and symbols. For procedures,

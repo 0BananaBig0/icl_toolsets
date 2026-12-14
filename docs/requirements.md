@@ -203,17 +203,26 @@ acceptance targets. The review records which ones still need work.
   prohibitions. See the
   [ICL findings](tests/src/ieee1687-review.md#icl-findings).
 - **L7 — PDL validation.** Apply Clauses 7 and 8 to the declared level. Require
-  a complete initial version declaration in strict mode. Check level-0 command
+  a complete literal [initial level and version](tests/src/pdl/pdl-block-review.md#pdl-level-declarations)
+  in strict mode. Check substitutions under the preceding level. Apply
+  a later level switch when every possible valid expansion of its Tcl
+  arguments selects that level. Check level-0 command
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
   In strict mode require an unescaped semicolon, LF or CRLF to end a level-0
-  command and an unescaped LF or CRLF after a comment. A continued newline
+  command and an unescaped LF or CRLF after a comment. Check separators
+  before and between [leading comments](tests/src/pdl/pdl-block-review.md#leading-level-0-comments),
+  including those grouped by Tcl. A continued newline
   counts as whitespace, including before a grouped scan data prefix. Apply
   the same rule when checking a scan length supplied through an argument.
   In both modes preserve the next command after a continued comment. Treat
   equal level-0 index arguments as a one-bit range, including known calls
-  and defaults.
+  and defaults. Tolerate malformed `iNote` arguments under §7.9.21(a).
+  In level 0, allow [Tessent note substitutions](tests/src/pdl/pdl-block-review.md#note-arguments)
+  and list expansion in the default formatter and language server. Parse
+  them without evaluation. Retain the level-0 restrictions on executing Tcl
+  in the generator and on accepting these forms in strict mode.
   In both modes check literal data against explicit slices even when the
   indices exceed 64 bits. Match static clock indices by value in strict mode.
   For known level-0 calls, check operand types and explicit slice and scan

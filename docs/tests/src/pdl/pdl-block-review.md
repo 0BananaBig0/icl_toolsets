@@ -54,6 +54,111 @@ Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
 
+### PDL level declarations
+
+K04 checks §7.9.3(b), pp. 158–159. The first command must supply the
+level and version literally in strict mode. A Tcl `{*}` expansion cannot
+establish the initial level, even if it supplies an empty list. Otherwise
+Tcl can remove the expansion or turn it into four ordinary words before
+the parser checks the declaration.
+
+After a level-1 declaration, Tcl syntax applies (§8.2). For example, the
+second command below switches to level 0. A subsequent top-level `set`
+would fail the level-0 placement check.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iPDLLevel {*}{0 -version STD_1687_2014}
+iProcsForModule M
+iProc p {} { iApply; }
+```
+
+Tcl can also supply quoted or braced list elements. The strict parser
+checks whether the arguments can supply `0` or `1`, then `-version`, then
+`STD_1687_2014`. A scalar occupies one position. An unresolved `{*}`
+list can occupy zero or more. The parser tests both levels against
+those three positions in linear time and constant extra space.
+
+* `iPDLLevel {*}$args WRONG` fails because no possible list can give
+  the required last word.
+* `iPDLLevel 0 {*}$options` establishes level 0 for every valid
+  expansion. The parser checks substitutions in the preceding Tcl
+  context and applies level 0 to the following commands and local calls.
+* `iPDLLevel $n -version STD_1687_2014` leaves the level unknown.
+  The next fully specified declaration establishes the level again,
+  including when Tcl supplies its words from a constant list.
+
+The parser never runs Tcl to infer values. Each unknown expansion is
+considered independently. Only execution can establish the actual values
+or dependencies between repeated references. Compatibility
+mode still accepts fragments and defers expanded commands. The Tessent
+Shell Reference Manual v2023.4 topic `iPDLLevel` permits omission of the
+version and documents that Tessent does not enforce the declared level
+on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
+to check the 67 examples in both modes.
+
+### Leading level-0 comments
+
+K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same
+separator rules apply before the initial level-0 declaration, between
+consecutive comments and inside procedure bodies. The Tcl parser can
+return consecutive comments as one span. Strict mode checks the space
+between those comments even when Tcl groups them.
+
+For example, a vertical tab before the next `#` fails. Inside the comment
+itself a vertical tab is text. A continued newline keeps it inside the
+comment. Two backslashes before a newline leave the newline unescaped.
+The check also rejects an isolated carriage return and accepts CRLF.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K05` for
+33 examples covering these distinctions, the default profile, level-1
+Tcl and diagnostic positions after a supplementary Unicode character.
+
+### Note arguments
+
+K06 checks §7.9.21(a), p. 180. Both modes tolerate a malformed tag or
+argument list passed to `iNote`. Tcl parses the words first. An unmatched
+bracket or invalid expression can fail at that stage. Strict level 0
+also prohibits command substitution and argument expansion under §§7.6(a)
+and 7.9.3(a). Use braces or escaped brackets for literal command text.
+
+On 2026-12-14, Tessent Shell 2026.2 loaded the
+[K01 model and nine K06 probe streams](../../../../tests/cases/ieee1687/validation.json)
+in separate `patterns -ijtag` sessions. Each stream declared level 0 and
+placed one note in `iProc probe` between the first `iApply` and a child
+register write. All nine definitions succeeded. In analysis mode, each
+session opened a pattern set with `-no_initial_ireset` and ran `iCall probe`.
+Seven calls completed and produced PDL via `write_patterns`.
+
+| Probe suffix | Tessent result | Default parser | Strict parser |
+|---|---|---|---|
+| `plain`, `literal` | Preserved the control text and the numeric vector `bus[7:0]` | Accept | Accept |
+| `escaped`, `braced` | Preserved literal `[NotADefinedCommand]` | Accept | Accept |
+| `tag` | Included `-other` in the note text | Accept | Accept |
+| `expr` | Evaluated `[expr {1 + 2}]` and exported `payload 3` | Accept | Reject |
+| `expand` | Expanded `{*}{-comment marker}` and exported `iNote -comment "marker"` | Accept | Reject |
+| `unknown`, `readback` | Failed during the call on unknown commands `NotADefinedCommand` and `iGetStatus`, respectively | Accept | Reject |
+
+The default formatter and server analyze Tcl arguments without running
+them. The extension applies only to arguments of a named `iNote`. The
+next command still follows level-0 rules. The generator retains its
+level-0 checks when registering a procedure, including for a nested
+`[iWrite reg 1]`. Use level 1 for executable Tcl. Checking exported text
+and ordering for §7.9.21(b) still requires [runtime evidence](../ieee1687-remaining.md#7921-inote).
+
+The Tessent Shell Reference Manual v2023.4 topics `iNote` and `iPDLLevel`
+describe the optional tag and permissive level handling. TestMAX
+`read_pdl(2)` Y-2026.03-SP1 gives no specific note substitution policy.
+The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/pdl_parser/pdl.g4#L197)
+describes quoted input. The Tessent exports establish the compatibility
+behavior directly, so these cases need no fallback warning.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K06` for
+31 paired inputs and `make pattern-runtime-check` for the execution checks.
+The EDA workspace retains `test_icl_toolsets/test_pdl_notes/run_20261214_text`.
+Each `test_<suffix>` contains `probe.pdl`, `run.tcl`, `logs/tessent/console.log`
+and, on success, `out/tessent/result.pdl`.
+
 ### Level-0 command terminators
 
 Under §7.6(k)(4–6) and the §7.9.5 production, a continued line cannot end

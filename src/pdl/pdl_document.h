@@ -34,6 +34,8 @@ struct ParseContext {
   bool analyze = true;
   bool strict_ieee = false;
   toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate;
+  // Tessent accepts Tcl in level-0 note arguments. Execution can opt out.
+  bool allow_note_tcl = true;
 };
 
 struct ByteRange {
@@ -131,6 +133,7 @@ class Document {
   toolsets::Utf16Index utf16_index_;
   bool is_icl_ = false;
   bool strict_ieee_ = false;
+  bool allow_note_tcl_ = false;
   toolsets::WidthChecks widths_;
   std::string parser_source_;
   std::vector<size_t> line_starts_{0};

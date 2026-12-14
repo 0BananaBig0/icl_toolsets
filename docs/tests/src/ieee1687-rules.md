@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the AccessLink active signal range warning.
+Updated 2026-12-14 through the iNote argument checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -458,7 +458,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
 | 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
 | 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
-| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 separators and unescaped command and comment terminators. Fold continuations in procedure bodies | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both K03-lf K03-crlf K03-line K03-semicolon K03-body K03-body-crlf K03-empty-line K03-empty-command K03-top K03-top-end K03-escaped K03-even K03-even-crlf K03-odd-crlf K03-level-one |
+| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 separators before and between comments and unescaped terminators. Fold continuations in bodies | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both K03-lf K03-crlf K03-line K03-semicolon K03-body K03-body-crlf K03-empty-line K03-empty-command K03-top K03-top-end K03-escaped K03-even K03-even-crlf K03-odd-crlf K03-level-one K05-comment K05-empty K05-text K05-continued K05-tclLF K05-cont K05-emptyCR K05-blank K05-levelone K05-inside K05-firstNormal K05-vt K05-ff K05-start K05-afterEmpty K05-mult K05-form K05-returns K05-post K05-double K05-slashes K05-late K05-body K05-emptyComment K05-emptyvt K05-preNoComment K05-cr K05-utf16 K05-tcl-between K05-space-body K05-cont-body K05-cont-gap K05-cont-gap-ff |
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
@@ -472,7 +472,7 @@ These provisions concern interpretation of the network and its physical ports.
 |---|---:|---|---|---|---|
 | 7.9.2(a) | 158 | Prefixes | Partial | Record static prefixes. Dynamic caller context deferred | P44 G06-prefix G06-prefix-bad |
 | 7.9.3(a) | 159 | iPDLLevel | Partial | Enforce declared level for known commands. Tcl control flow unresolved | P14 P15 P40 |
-| 7.9.3(b) | 159 | iPDLLevel | Local | Require a full initial level and version, check subsequent declarations | P01 P02 P03 P73 P69 P-utf P-header P-switch P-short |
+| 7.9.3(b) | 159 | iPDLLevel | Local | Require a literal initial declaration. Match expanded Tcl arguments against the level and version. Apply each known switch after evaluating its argument syntax | P01 P02 P03 P73 P69 P-utf P-header P-switch P-short K04-start K04-empty K04-level K04-flag K04-bad K04-drop K04-cmd K04-escape K04-one K04-dollar K04-known K04-two K04-normal0 K04-normal1 K04-late K04-note K04-var K04-tcl K04-hidden-action K04-bad-version K04-bad-level K04-after-zero K04-body K04-action K04-switch-empty K04-resume-invalid K04-resume-zero K04-resume-one K04-resume-body K04-resume-normal K04-resume-unknown K04-resume-version K04-braced K04-quoted K04-quoted-word K04-list-space K04-list-action K04-list-version K04-unknown-list K04-list-short K04-initial-quoted K04-initial-braced K04-zero-quoted K04-zero-braced K04-zero-list K04-tcl-eof K04-tcl-quotes K04-list-name K04-list-version-var K04-list-level-var K04-dynamic-options K04-dynamic-options-ok K04-dynamic-level K04-dynamic-bad-level K04-dynamic-bad-version K04-dynamic-extra K04-dynamic-empty K04-dynamic-many K04-dynamic-middle K04-dynamic-tails K04-known-effects K04-unknown-effects K04-tcl-form K04-command-version K04-command-options K04-command-after K04-command-invalid |
 | 7.9.4(a) | 160 | iProcsForModule | Binding | Resolve ICL module in namespace | — |
 | 7.9.5(a) | 161 | iProc | Local | Required procedure arguments must precede defaulted ones | P41 |
 | 7.9.5(b) | 161 | iProc | Local | Procedure definition requires prior module binding | P42 |
@@ -599,7 +599,7 @@ below require additional context.
 | 7.9.20(d) | 179 | iRelease | Runtime | Permit retargeter changes | — |
 | 7.9.20(e) | 179 | iRelease | Runtime | Release visible to caller | — |
 | 7.9.20(f) | 179 | iRelease | Runtime | Enforce ownership | — |
-| 7.9.21(a) | 180 | iNote | Local | Tolerate malformed note parameters within Tcl lexical limits | P31 |
+| 7.9.21(a) | 180 | iNote | Local | Tolerate malformed note arguments. Accept Tcl substitution and list expansion in level-0 notes in the default parser only | P31 K06-probe-plain K06-probe-literal K06-probe-unknown K06-probe-expr K06-probe-escaped K06-probe-tag K06-probe-braced K06-probe-expand K06-probe-readback K06-multi K06-variable K06-logic K06-nested K06-defer K06-merge K06-follow K06-level-one K06-expr-error K06-malformed K06-outside K06-after K06-list K06-other-list K06-whole-list K06-no-list K06-ordinary K06-vector K06-scope K06-bad-nested K06-keywords K06-mixed-level |
 | 7.9.21(b) | 180 | iNote | Runtime | Carry note text to pattern in order | — |
 | 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
 | 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |

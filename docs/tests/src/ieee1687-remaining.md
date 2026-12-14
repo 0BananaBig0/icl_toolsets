@@ -441,7 +441,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 7.6(h) | 153 | PDL general rules | Runtime | Check the assumptions made by the execution engine when accessing asynchronous ports. |
 | 7.6(i) | 153 | PDL general rules | Runtime | Compare the generated stimulus, measurements and scan actions with the procedure requests. |
 | 7.6(j) | 153 | PDL general rules | Binding | Resolve the target procedure and its callees against the instantiated module tree to identify the full reset scope. |
-| 7.6(k) | 153 | PDL general rules | Partial | The level-0 checks cover commands, formals, continued scan data and unescaped command and comment terminators. Verify the other grouped and substituted words against the complete grammar. |
+| 7.6(k) | 153 | PDL general rules | Partial | [K05](pdl/pdl-block-review.md#leading-level-0-comments) adds leading and grouped comments to the checks for separators, continuations and terminators. Verify remaining grouped and substituted words against the complete grammar. |
 
 ### 7.8 PDL numbers
 
