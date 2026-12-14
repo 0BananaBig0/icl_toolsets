@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -659,9 +660,12 @@ class Validator {
     Width extra;
     size_t minimum;
     std::set<size_t> increments;
-    // Offsets include the minimum width of each term. Only bits
-    // between two adjustable terms can move when extra bits are assigned.
+    // The first pass counted one bit per whole external reference. Add
+    // the cumulative forced growth before testing for movable offsets.
+    std::map<size_t, size_t> growth = {};
     bool Locate(size_t at, size_t& offset) const {
+      auto it = growth.lower_bound(at);
+      if (it != growth.begin()) offset += std::prev(it)->second;
       if (at <= first_gap || extra == 0) return true;
       if (at < last_gap || !extra) return false;
       offset += *extra;
@@ -1235,10 +1239,11 @@ bool CanFillWidth(size_t remaining, const std::set<size_t>& counts) {
 struct ExternalWidths {
   struct Port {
     size_t whole = 0, low = SIZE_MAX, high = 0;
+    size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
   };
   std::map<std::string_view, Port> ports;
 
-  void Add(std::string_view path, Range range) {
+  const Port& Add(std::string_view path, Range range) {
     auto& port = ports[path];
     if (range.indexed) {
       port.low = std::min(port.low, range.Low());
@@ -1246,13 +1251,14 @@ struct ExternalWidths {
     } else {
       ++port.whole;
     }
+    return port;
   }
 
   Width Minimum(size_t total, std::set<size_t>& counts) const {
     for (const auto& entry : ports) {
       const auto& port = entry.second;
       if (!port.whole) continue;
-      auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
+      auto extra = port.Extra();
       if (extra > (SIZE_MAX - total) / port.whole) return {};
       total += extra * port.whole;
       counts.insert(port.whole);
@@ -1295,6 +1301,7 @@ Validator::SignalLayout Validator::Signals(
   };
   size_t first_gap = s.end, last_gap = 0;
   ExternalWidths external_ports;
+  std::vector<std::pair<size_t, const ExternalWidths::Port*>> whole;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -1306,10 +1313,11 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        external_ports.Add(SignalPath(start, end), external);
+        const auto& port = external_ports.Add(SignalPath(start, end), external);
         if (external.indexed) {
           width = external.Width();
         } else {
+          whole.emplace_back(start, &port);
           deferred = true;
         }
       } else {
@@ -1402,6 +1410,7 @@ Validator::SignalLayout Validator::Signals(
     }
     Fail(s.begin, role + " width exceeds target");
   }
+  total = *minimum;
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
@@ -1418,7 +1427,24 @@ Validator::SignalLayout Validator::Signals(
   }
   SignalLayout layout{{}, first_gap, last_gap, {}, *minimum, std::move(counts)};
   if (!deferred) layout.width = target.value_or(total);
-  if (target) layout.extra = *target - total;
+  if (target) {
+    // With only one unknown width, every occurrence absorbs the same
+    // share of the remainder. CanFillWidth already checked divisibility.
+    size_t share = 0;
+    if (!unsized && !whole.empty() &&
+        whole.front().second->whole == whole.size()) {
+      share = (*target - total) / whole.size();
+      total = *target;
+    }
+    layout.extra = *target - total;
+    size_t growth = 0;
+    for (const auto& [at, port] : whole) {
+      auto gain = port->Extra() + share;
+      if (!gain) continue;
+      growth += gain;
+      layout.growth.emplace_hint(layout.growth.end(), at, growth);
+    }
+  }
   if (first_gap != s.end && role != "selector") {
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
