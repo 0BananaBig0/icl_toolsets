@@ -613,7 +613,7 @@ class Validator {
   Range Extent(Id m, const std::string& name, const Binding* binding);
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias,
                                          const Binding* local,
-                                         Width* external_width = nullptr);
+                                         Range* external_range = nullptr);
   struct SignalLayout {
     Width width;
     size_t first_gap, last_gap;
@@ -1064,7 +1064,7 @@ Range Validator::Extent(Id m, const std::string& name, const Binding* binding) {
 }
 
 std::optional<Validator::Reference> Validator::ResolveSignal(
-    Id m, Slice s, bool alias, const Binding* local, Width* external_width) {
+    Id m, Slice s, bool alias, const Binding* local, Range* external_range) {
   size_t i = s.begin;
   const Binding* binding = local;
   Id owner = m;
@@ -1105,7 +1105,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       // definition is unavailable. An Alias can span several more hops.
       auto index = Find({i + 2, s.end}, "[");
       auto sub = Bounds({index, s.end}, local ? local->env : params_[m]);
-      if (external_width && sub.indexed) *external_width = sub.Width();
+      if (external_range) *external_range = sub;
       return {};
     }
     owner = child->module;
@@ -1195,12 +1195,14 @@ Validator::SignalLayout Validator::Signals(
     while (start < end && T(start) == "~") ++start;
     size_t width = 0;
     if (Name(T(start))) {
-      Width external;
+      Range external;
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        width = external.value_or(0);
-        if (!external) deferred = true;
+        if (external.indexed)
+          width = external.Width();
+        else
+          deferred = true;
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start, local);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -1868,15 +1870,15 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        Width external;
+        Range external;
         auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
           CheckDataBus(m, *ref, s.begin, local);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
         } else {
-          result.external = !external;
-          result.width = external.value_or(1);
+          result.external = !external.indexed;
+          result.width = external.Width();
         }
         result.required = result.width;
       } else {
@@ -2440,25 +2442,46 @@ void Validator::Groups(Id m, const Binding* local) {
     for (auto s : items_[id].properties) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
-      std::map<std::pair<std::string, std::string>, size_t> whole;
+      struct ExternalPort {
+        size_t whole = 0, low = SIZE_MAX, high = 0;
+      };
+      std::map<std::pair<std::string, std::string>, ExternalPort>
+          external_ports;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        Width external;
+        Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (scan && !ref && !external) ++whole[{T(start), T(start + 2)}];
-        size_t w = ref ? ref->range.Width() : external.value_or(1);
+        if (!ref) {
+          auto& port = external_ports[{T(start), T(start + 2)}];
+          if (external.indexed) {
+            port.low = std::min(port.low, external.Low());
+            port.high = std::max(port.high, external.High());
+          } else {
+            ++port.whole;
+          }
+        }
+        size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
       }
-      // Each additional bit of an external port contributes one bit
-      // per whole reference, even if some occurrences are inverted.
+      // An unindexed reference already contributes one bit. It must
+      // also span all explicit selections of the same port (§6.3.12(a)).
       size_t step = 0;
-      for (const auto& entry : whole) step = std::gcd(step, entry.second);
+      for (const auto& entry : external_ports) {
+        const auto& port = entry.second;
+        if (!port.whole) continue;
+        auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
+        if (extra > (width - total) / port.whole) {
+          Fail(s.begin, "port exceeds group width");
+        }
+        total += extra * port.whole;
+        step = std::gcd(step, port.whole);
+      }
       if (scan && total != width && (!step || (width - total) % step)) {
         Fail(s.begin, "scan group width mismatch");
       }
@@ -2525,11 +2548,11 @@ void Validator::Aliases(Id m, const Binding* local) {
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      Width external;
+      Range external;
       auto ref = ResolveSignal(m, {start, end}, true, local, &external);
       if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
-        used += external.value_or(1);
+        used += external.Width();
         continue;
       }
       Id target = ref->id;
