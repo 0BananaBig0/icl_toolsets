@@ -1911,20 +1911,6 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
 }
 
 namespace {
-// A discarded X never causes overflow. Only the highest set bit limits
-// the minimum scan or slice width, including for large decimal values.
-size_t SignificantBits(const std::string& data) {
-  auto radix = Radix(data);
-  auto digits = data.substr(radix == 'd' ? 0 : 2);
-  for (char& c : digits) {
-    if (c == 'X' || c == 'x') c = '0';
-  }
-  auto words = icl::LiteralWords(digits, radix);
-  size_t bits = 32 * (words.size() - 1);
-  for (auto high = words.back(); high; high >>= 1) ++bits;
-  return bits;
-}
-
 // Retain distinct checks that need an argument. Substitute one call frame
 // at a time, so repeated calls never require expanding a procedure body.
 struct CallWidths {
@@ -2181,7 +2167,9 @@ void Document::ValidateLevelZero() {
             }
             return;
           }
-          minimum = SignificantBits(data);
+          auto radix = Radix(data);
+          minimum =
+              icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
           if (!minimum) return;
         }
         auto& required = effect.widths.pending[{name, target, ""}];

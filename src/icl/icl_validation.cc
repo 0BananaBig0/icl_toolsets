@@ -60,7 +60,14 @@ struct BitView {
 
 // Compare known patterns lexicographically from the low end. Either
 // ordering proves a conflict, even when other bits are unknown.
-enum class Comparison { kEqual, kUnknown, kLess, kGreater };
+enum class Comparison {
+  kEqual,
+  kUnknown,
+  kLess,
+  kGreater,
+  kConflict,
+  kIncomplete
+};
 
 // Store runs of identical literal bits and share concatenated parameters.
 // A large size constant adds at most one padding run. Indices into nodes_
@@ -74,17 +81,18 @@ class BitPatterns {
       return std::tie(end, bits) < std::tie(other.end, other.bits);
     }
   };
-  BitView Join(std::vector<Part> parts) {
-    // Repeated references to whole cycles keep the same underlying view,
-    // even when the two operands group repetitions differently.
-    const auto first = parts.front().bits;
-    if (std::all_of(parts.begin(), parts.end(), [&](const Part& part) {
-          return part.bits.node == first.node &&
-                 part.bits.invert == first.invert &&
-                 part.end % first.period == 0;
-        })) {
-      return first;
+  // Each part is a whole number of periods. Keep adjacent repetitions
+  // together even within a larger concatenation.
+  static void Append(std::vector<Part>& parts, size_t end, BitView bits) {
+    if (!parts.empty() && parts.back().bits.node == bits.node &&
+        parts.back().bits.invert == bits.invert) {
+      parts.back().end = end;
+    } else {
+      parts.push_back({end, bits});
     }
+  }
+  BitView Join(std::vector<Part> parts) {
+    if (parts.size() == 1) return parts.front().bits;
     const size_t width = parts.back().end;
     // Re-evaluating a local parameter in another instance must give
     // identical concatenations the same identity in the binding cache.
@@ -100,12 +108,7 @@ class BitPatterns {
     auto append = [&](size_t count, BitView bits) {
       if (pos == width) return;
       pos += std::min(count, width - pos);
-      if (!parts.empty() && parts.back().bits.node == bits.node &&
-          parts.back().bits.invert == bits.invert) {
-        parts.back().end = pos;
-      } else {
-        parts.push_back({pos, bits});
-      }
+      Append(parts, pos, bits);
     };
     auto binary = [&](uint64_t value, size_t count) {
       for (size_t i = 0; i < count && pos < width; ++i) {
@@ -139,7 +142,10 @@ class BitPatterns {
     return Compare(bits, bits, width) == Comparison::kEqual;
   }
 
-  Comparison Compare(BitView a, BitView b, size_t width) const {
+  Comparison Compare(BitView a, BitView b, size_t width,
+                     bool order_unknown = false,
+                     size_t* load_budget = nullptr) const {
+    if (order_unknown && !(a < b) && !(b < a)) return Comparison::kEqual;
     using Pair = std::tuple<BitView, BitView, size_t>;
     std::vector<Pair> pending{{a, b, width}};
     std::set<Pair> seen;
@@ -147,24 +153,51 @@ class BitPatterns {
     while (!pending.empty()) {
       auto [left, right, count] = pending.back();
       pending.pop_back();
-      // Every pair of positions recurs after one common cycle, including
-      // X bits. Check the product before multiplying to avoid overflow.
       if (count > left.period && count > right.period) {
-        const auto cycles = left.period / std::gcd(left.period, right.period);
-        if (cycles <= count / right.period) count = cycles * right.period;
-      }
-      if (left.node == BitView::kX || right.node == BitView::kX) {
-        result = Comparison::kUnknown;
-      } else if (!left.node && !right.node) {
-        if (left.invert != right.invert) {
-          return left.invert ? Comparison::kGreater : Comparison::kLess;
+        const auto common = std::gcd(left.period, right.period);
+        if (order_unknown) {
+          // Fine–Wilf bounds exact equality by p + q - gcd(p, q).
+          // It does not apply when X can match either binary digit.
+          count = right.period +
+                  std::min(count - right.period, left.period - common);
+        } else {
+          const auto cycles = left.period / common;
+          bool complete = cycles <= count / right.period;
+          if (complete) count = cycles * right.period;
+          // In a full joint cycle a bit meets every bit of the other
+          // word with the same index modulo gcd(p, q). For shorter
+          // slices, disjoint sets still prove there is no conflict.
+          if (load_budget && common < std::min(left.period, right.period)) {
+            if (!*load_budget) return Comparison::kIncomplete;
+            --*load_budget;
+            Runs l, r;
+            if (Project(left, common, l, *load_budget) &&
+                Project(right, common, r, *load_budget)) {
+              if (!Intersect(l.zeros, r.ones) && !Intersect(l.ones, r.zeros)) {
+                result = Comparison::kUnknown;
+                continue;
+              }
+              if (complete) return Comparison::kConflict;
+            }
+          }
         }
+      }
+      if (!order_unknown &&
+          (left.node == BitView::kX || right.node == BitView::kX)) {
+        result = Comparison::kUnknown;
+      } else if (left.node <= BitView::kX && right.node <= BitView::kX) {
+        // A cache key needs a total order, including X. End states still
+        // treat X as unconstrained, even when it occurs on both sides.
+        int l = left.node == BitView::kX ? 2 : left.invert;
+        int r = right.node == BitView::kX ? 2 : right.invert;
+        if (l != r) return l > r ? Comparison::kGreater : Comparison::kLess;
       } else if (seen.emplace(left, right, count).second) {
         // Split at either operand's next boundary. Repeated parameter
         // subexpressions need only one comparison per pair of slices.
         size_t n = count;
-        auto l = Child(left, n);
-        auto r = Child(right, n);
+        // Expose long blocks before splitting a shorter repeating operand.
+        auto l = left.period >= right.period ? Child(left, n) : left;
+        auto r = right.period >= left.period ? Child(right, n) : right;
         if (n < count) {
           pending.emplace_back(left.Skip(n), right.Skip(n), count - n);
         }
@@ -175,6 +208,68 @@ class BitPatterns {
   }
 
  private:
+  using Intervals = std::vector<std::pair<size_t, size_t>>;
+  struct Runs {
+    Intervals zeros, ones;
+  };
+  static bool Intersect(Intervals& a, Intervals& b) {
+    if (a.empty() || b.empty()) return false;
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    auto i = a.begin(), j = b.begin();
+    while (i != a.end() && j != b.end()) {
+      if (i->second <= j->first) {
+        ++i;
+      } else if (j->second <= i->first) {
+        ++j;
+      } else {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Load and reset values run from low to high. Account for a slice
+  // starting inside the first period without copying or rotating it.
+  bool Project(BitView bits, size_t step, Runs& runs, size_t& budget) const {
+    using Phase = std::pair<BitView, size_t>;
+    std::vector<Phase> pending{{bits, (step - bits.pos % step) % step}};
+    std::set<Phase> seen;
+    while (!pending.empty()) {
+      auto [word, offset] = pending.back();
+      pending.pop_back();
+      size_t start = 0;
+      for (const auto& part : *nodes_[word.node]) {
+        if (!budget) return false;
+        --budget;
+        auto child = part.bits;
+        child.invert ^= word.invert;
+        const auto length = part.end - start;
+        auto pos = (offset + start % step) % step;
+        start = part.end;
+        if (child.node == BitView::kX) continue;
+        if (child.node == BitView::kZero) {
+          auto& intervals = child.invert ? runs.ones : runs.zeros;
+          auto end = pos + std::min(length, step);
+          intervals.emplace_back(pos, std::min(end, step));
+          if (end > step) intervals.emplace_back(0, end - step);
+          continue;
+        }
+        // Stop at the first repeated phase. For a short word inside
+        // a very large stride, keep the original compressed comparison.
+        auto phases = std::min(length / child.period,
+                               step / std::gcd(step, child.period));
+        if (phases > 64 || phases > budget) return false;
+        budget -= phases;
+        for (size_t i = 0; i < phases; ++i) {
+          if (seen.emplace(child, pos).second) pending.emplace_back(child, pos);
+          pos = (pos + child.period % step) % step;
+        }
+      }
+    }
+    return true;
+  }
+
   // Map keys have stable addresses for the lifetime of the validator.
   std::map<std::vector<Part>, Id> patterns_;
   std::vector<const std::vector<Part>*> nodes_{nullptr, nullptr};
@@ -198,8 +293,8 @@ struct Value {
   Width integer;
   bool string = false;
   bool unknown = false;
-  // Keep a token index for literals that cannot fit in integer,
-  // including X digits. A parameter can acquire its target width later.
+  // Unsized literals that do not fit in integer, including X digits,
+  // need their spelling when they acquire a target width later.
   size_t literal = SIZE_MAX;
   BitView pattern{};
 };
@@ -245,7 +340,7 @@ class Validator {
         decl_(doc_.declarations()),
         items_(decl_.size()),
         ranges_(decl_.size()) {}
-  void Run();
+  void Run(IclDriver& driver);
   SourceSpan Span() const {
     const auto& starts = doc_.line_starts();
     const auto& token = tokens_[where_];
@@ -274,10 +369,11 @@ class Validator {
   std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
   BitPatterns patterns_;
-  bool Conflict(const Value& a, const Value& b) const {
-    const auto order = patterns_.Compare(a.pattern, b.pattern, a.width);
-    return order == Comparison::kLess || order == Comparison::kGreater;
-  }
+  std::map<std::string, Id> unsized_literals_;
+  std::map<Id, size_t> required_bits_;
+  size_t RequiredBits(const Value& value);
+  size_t load_budget_ = std::max<size_t>(65536, 4 * doc_.source().size());
+  std::optional<size_t> incomplete_load_;
 
   [[noreturn]] void Fail(size_t at, const std::string& message) {
     where_ = at;
@@ -420,8 +516,30 @@ class Validator {
     Parameters env;
     std::map<std::string, SplitPort> split;
   };
-  std::map<Id, Binding> bindings_;
-  std::map<std::pair<const Binding*, Id>, Binding> nested_;
+  // The values of a module's overrides determine its local checks. Physical
+  // instance paths remain distinct for connections and alias assignments.
+  struct OverrideKey {
+    Id parameter;
+    Value value;
+    const BitPatterns* patterns;
+    auto Key() const {
+      return std::tie(parameter, value.width, value.integer, value.literal);
+    }
+    bool operator<(const OverrideKey& other) const {
+      if (Key() != other.Key()) return Key() < other.Key();
+      if (value.integer || !value.width) return false;
+      return patterns->Compare(value.pattern, other.value.pattern, value.width,
+                               true) == Comparison::kLess;
+    }
+  };
+  std::map<std::pair<Id, std::vector<OverrideKey>>, Binding> variants_;
+  std::map<Id, const Binding*> bindings_;
+  std::map<std::pair<const Binding*, Id>, const Binding*> nested_;
+  std::vector<const Binding*> pending_;
+  // Limit extra work when distinct values multiply down both arms of a
+  // hierarchy. Count the tokens of each additional module specialization.
+  size_t nested_budget_ = std::max<size_t>(1'000'000, 4 * tokens_.size());
+  std::optional<Id> incomplete_;
   const Binding* ChildBinding(Id id, const Binding* parent);
   struct Reference {
     Id id;
@@ -443,24 +561,40 @@ class Validator {
   };
   void Hierarchy();
   void Connect(Id m, Id id, const Binding* local = nullptr);
-  Binding Bind(Id id, Id child, const Parameters& parent);
+  const Binding* Bind(Id id, Id child, const Parameters& parent, bool nested);
   Range BoundRange(Id id, const Binding* binding);
   SplitPort Split(const std::vector<Id>& group, const Parameters* env);
   Range Extent(Id m, const std::string& name, const Binding* binding);
-  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
-                                         const Binding* local = nullptr);
-  Width Signals(Id m, Slice s, Width target, const std::string& role,
-                const Binding* local = nullptr, Id receiver = SIZE_MAX,
-                Range destination = {}, const SplitPort* split = nullptr,
-                const Binding* destination_binding = nullptr,
-                const std::vector<Range>* broadcast = nullptr,
-                bool addressed = false, size_t arm = 0);
+  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias,
+                                         const Binding* local,
+                                         Width* external_width = nullptr);
+  struct SignalLayout {
+    Width width;
+    size_t first_gap, last_gap;
+    Width extra;
+    size_t minimum;
+    // Offsets include the minimum width of each term. Only bits
+    // between two adjustable terms can move when extra bits are assigned.
+    bool Locate(size_t at, size_t& offset) const {
+      if (at <= first_gap || extra == 0) return true;
+      if (at < last_gap || !extra) return false;
+      offset += *extra;
+      return true;
+    }
+  };
+  SignalLayout Signals(Id m, Slice s, Width target, const std::string& role,
+                       const Binding* local = nullptr, Id receiver = SIZE_MAX,
+                       Range destination = {}, const SplitPort* split = nullptr,
+                       const Binding* destination_binding = nullptr,
+                       const std::vector<Range>* broadcast = nullptr,
+                       bool addressed = false, size_t arm = 0);
   void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
+    size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
   };
   std::map<Id, Scope> scopes_;
@@ -478,6 +612,7 @@ void Validator::Index(const AstNode* node, int owner,
   if (dynamic_cast<const AstComment*>(node)) return;
   Slice s = Tokens(node->span());
   if (!s.Size()) return;
+  const size_t token_count = s.Size();
   const auto* block = dynamic_cast<const AstBlock*>(node);
   if (block) {
     s.end = Find(s, "{");
@@ -489,6 +624,7 @@ void Validator::Index(const AstNode* node, int owner,
   if (it != ids.end()) {
     Id id = it->second;
     items_[id].head = s;
+    if (decl_[id].kind == "Module") scopes_[id].tokens = token_count;
     if (owner >= 0) items_[owner].children.push_back(id);
     owner = id;
   } else if (owner >= 0) {
@@ -562,13 +698,33 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     Fail(s.begin, "number truncates significant bits");
   }
   result.integer = LiteralInteger(digits, base);
-  if (!result.integer) result.literal = s.begin;
+  if (!result.integer && !result.width) {
+    std::string key(1, base);
+    for (unsigned char c : digits) {
+      if (c != '_') key += std::tolower(c);
+    }
+    result.literal =
+        unsized_literals_.try_emplace(std::move(key), s.begin).first->second;
+  }
   result.unknown = HasUnknown(digits, base, result.width);
   if (result.width) {
     result.pattern =
         patterns_.Literal(result.width, result.integer, digits, base);
   }
   return result;
+}
+
+size_t Validator::RequiredBits(const Value& value) {
+  if (value.integer) return std::max<size_t>(1, BitLength(*value.integer));
+  auto [it, added] = required_bits_.try_emplace(value.literal);
+  if (!added) return it->second;
+  const auto& raw = T(value.literal);
+  const bool based = raw.front() == '\'';
+  const char base =
+      based ? std::tolower(static_cast<unsigned char>(raw[1])) : 'd';
+  it->second =
+      std::max<size_t>(1, SignificantBits(based ? Digits(raw, 2) : raw, base));
+  return it->second;
 }
 
 Value Validator::Constant(Slice s, const Parameters& env, Width target,
@@ -641,7 +797,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     size_t end = 0;
     for (auto it = parts.rbegin(); it != parts.rend(); ++it) {
       end += it->width;
-      segments.push_back({end, it->pattern});
+      BitPatterns::Append(segments, end, it->pattern);
     }
     result.pattern = patterns_.Join(std::move(segments));
   }
@@ -651,7 +807,13 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     result.literal = SIZE_MAX;
     result.unknown |= part.unknown;
     result.width += part.width;
-    if (result.width <= 64 && result.integer && part.integer) {
+    // A zero prefix does not prevent the magnitude from fitting in a
+    // machine integer, even when the concatenation itself is much wider.
+    if (result.integer && *result.integer == 0) {
+      result.integer = part.integer;
+    } else if (result.integer && part.integer &&
+               part.width < std::numeric_limits<size_t>::digits &&
+               *result.integer <= (SIZE_MAX >> part.width)) {
       result.integer = (*result.integer << part.width) | *part.integer;
     } else {
       result.integer.reset();
@@ -843,10 +1005,9 @@ Range Validator::Extent(Id m, const std::string& name, const Binding* binding) {
 }
 
 std::optional<Validator::Reference> Validator::ResolveSignal(
-    Id m, Slice s, bool alias, const Binding* local) {
+    Id m, Slice s, bool alias, const Binding* local, Width* external_width) {
   size_t i = s.begin;
   const Binding* binding = local;
-  Binding nested;
   Id owner = m;
   if (i + 1 < s.end && T(i + 1) == ".") {
     for (size_t j = i + 1; j < s.end; ++j) {
@@ -879,16 +1040,17 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       if (output == outputs.end()) Fail(i, "unknown AccessLink output " + T(i));
       return Reference{link->second, select(output->second), true, {}};
     }
-    auto b = bindings_.find(it->second);
-    if (b == bindings_.end()) return {};
-    owner = b->second.module;
-    if (binding && !b->second.env.empty()) {
-      // Overrides in a.b may depend on parameters supplied to a.
-      nested = Bind(it->second, owner, binding->env);
-      binding = &nested;
-    } else {
-      binding = b->second.env.empty() ? nullptr : &b->second;
+    const auto* child = ChildBinding(it->second, binding);
+    if (!child) {
+      // The caller owns the index expression even if a descendant's
+      // definition is unavailable. An Alias can span several more hops.
+      auto index = Find({i + 2, s.end}, "[");
+      auto sub = Bounds({index, s.end}, local ? local->env : params_[m]);
+      if (external_width && sub.indexed) *external_width = sub.Width();
+      return {};
     }
+    owner = child->module;
+    binding = child->env.empty() ? nullptr : child;
     i += 2;
   }
   bool child = i != s.begin;
@@ -933,12 +1095,11 @@ bool AddressInput(const std::string& role) {
          role == "InputPort ReadEnPort";
 }
 
-Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
-                         const Binding* local, Id receiver, Range destination,
-                         const SplitPort* split,
-                         const Binding* destination_binding,
-                         const std::vector<Range>* broadcast, bool addressed,
-                         size_t arm) {
+Validator::SignalLayout Validator::Signals(
+    Id m, Slice s, Width target, const std::string& role, const Binding* local,
+    Id receiver, Range destination, const SplitPort* split,
+    const Binding* destination_binding, const std::vector<Range>* broadcast,
+    bool addressed, size_t arm) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -957,6 +1118,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       "WriteDataSource requires data inputs or a single register";
   size_t total = 0;
   std::optional<Slice> unsized;
+  size_t literal_min = 1;
   auto check_shift = [&](size_t at, BitView bits, size_t width) {
     if (patterns_.Compare(bits, {}, width) == Comparison::kGreater) {
       Fail(at, "ToShiftEnPort tied high");
@@ -970,9 +1132,12 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     while (start < end && T(start) == "~") ++start;
     size_t width = 0;
     if (Name(T(start))) {
-      auto ref = ResolveSignal(m, {start, end}, role == "Alias", local);
+      Width external;
+      auto ref =
+          ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        deferred = true;
+        width = external.value_or(0);
+        if (!external) deferred = true;
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -1041,24 +1206,32 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
         if (start > i) Fail(i, "cannot invert unsized number");
         if (unsized) Fail(i, "multiple unsized elements");
         unsized = Slice{start, end};
+        literal_min = RequiredBits(v);
       }
     }
     if (!width) {
       first_gap = std::min(first_gap, start);
       last_gap = start;
+      width = unsized && unsized->begin == start ? literal_min : 1;
     }
     if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
     total += width;
     i = end + 1;
   }
-  if (target && total > *target) Fail(s.begin, role + " width exceeds target");
+  if (target && total > *target) {
+    if (unsized) {
+      Fail(unsized->begin, total - literal_min >= *target
+                               ? "no width for unsized element"
+                               : "number truncates significant bits");
+    }
+    Fail(s.begin, role + " width exceeds target");
+  }
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
-  if (unsized && (!deferred || role == "ToShiftEnPort")) {
-    if (!target) return {};
-    if (total >= *target) Fail(unsized->begin, "no width for unsized element");
-    auto value = Constant(*unsized, env, *target - total);
+  if (unsized) {
+    if (!target) return {{}, first_gap, last_gap, {}, total};
+    auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
@@ -1066,35 +1239,33 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
-  // Unknown terms cannot move a known prefix or suffix. Only the bits
-  // between gaps may shift as the available width is distributed.
-  auto locate = [&](size_t at, size_t& offset) {
-    if (at <= first_gap) return true;
-    if (at < last_gap || !target) return false;
-    offset += *target - total;
-    return true;
-  };
+  SignalLayout layout{{}, first_gap, last_gap, {}, total};
+  if (!deferred) layout.width = target.value_or(total);
+  if (target) layout.extra = *target - total;
   if (first_gap != s.end && role != "selector") {
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
       auto& sel = selections_[j];
-      if (locate(sel.at, sel.offset)) selections_[keep++] = sel;
+      if (layout.Locate(sel.at, sel.offset)) selections_[keep++] = sel;
     }
     selections_.resize(keep);
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset, literal] : connections) {
-    const bool exact = locate(at, offset);
+    bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (deferred) {
-        // A leading or trailing gap still occupies at least one known
-        // destination bit. For the last gap locate() points just past it.
-        if (!split || !exact) continue;
-        if (total >= *target) Fail(at, "no width for unsized element");
-        if (at == last_gap) --offset;
+      if (deferred && *target > total) {
+        if (!split) continue;
+        // Check just the destination bits occupied at every legal offset.
+        // A middle literal can move by at most the available extra width.
+        size_t shift = exact ? 0 : *target - total;
+        if (shift >= literal_min) continue;
+        offset += shift;
+        ref.range.right = literal_min - shift - 1;
+        exact = true;
       } else {
-        ref.range.right = *target - total - 1;
+        ref.range.right = *target - total + literal_min - 1;
         literal = sized_pattern;
       }
     }
@@ -1157,19 +1328,18 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       }
     });
   }
-  if (deferred) return {};
-  return target.value_or(total);
+  return layout;
 }
 
 const Validator::Binding* Validator::ChildBinding(Id id,
                                                   const Binding* parent) {
   auto found = bindings_.find(id);
   if (found == bindings_.end()) return nullptr;
-  const auto& child = found->second;
-  if (!parent || child.env.empty()) return &child;
+  const auto* child = found->second;
+  if (!parent || child->env.empty()) return child;
   auto [it, added] = nested_.try_emplace({parent, id});
-  if (added) it->second = Bind(id, child.module, parent->env);
-  return &it->second;
+  if (added) it->second = Bind(id, child->module, parent->env, true);
+  return it->second;
 }
 
 void Validator::Connect(Id m, Id id, const Binding* local) {
@@ -1233,6 +1403,11 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     for (auto& entry : connected) coalesce(entry.second, {});
   }
   for (auto s : items_[id].properties) {
+    // Bind checks the right-hand side in the instantiating module. The
+    // same expression must be valid even without a child declaration.
+    if (!binding && T(s.begin) == "Parameter") {
+      Constant({s.begin + 3, s.end}, local ? local->env : params_[m]);
+    }
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
     size_t eq = Find(s, "=");
@@ -1296,7 +1471,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
   }
 }
 
-Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
+const Validator::Binding* Validator::Bind(Id id, Id child,
+                                          const Parameters& parent,
+                                          bool nested) {
   Parameters overrides;
   for (Slice s : items_[id].properties) {
     if (T(s.begin) == "Parameter") {
@@ -1315,7 +1492,24 @@ Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
       overrides[key] = v;
     }
   }
-  Binding binding;
+  std::vector<OverrideKey> key;
+  for (const auto& [name, value] : overrides) {
+    key.push_back({parameters_[child].at(name), value, &patterns_});
+  }
+  auto [it, added] = variants_.try_emplace({child, std::move(key)});
+  auto& binding = it->second;
+  if (!added) return &binding;
+  if (nested) {
+    const auto cost = scopes_.at(child).tokens;
+    if (cost > nested_budget_) {
+      // Defer the missing instance just like an external module. Keep
+      // checking cached bindings and all remaining direct declarations.
+      if (!incomplete_) incomplete_ = child;
+      variants_.erase(it);
+      return nullptr;
+    }
+    nested_budget_ -= cost;
+  }
   binding.module = child;
   if (!overrides.empty()) {
     binding.env = Resolve(child, overrides);
@@ -1324,8 +1518,9 @@ Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
       binding.split[item.first] =
           Split(scope.signals.at(item.first), &binding.env);
     }
+    pending_.push_back(&binding);
   }
-  return binding;
+  return &binding;
 }
 
 void Validator::Hierarchy() {
@@ -1346,7 +1541,7 @@ void Validator::Hierarchy() {
              "AccessLink is only allowed in a top module");
       }
       graph.Link(m, child);
-      bindings_[id] = Bind(id, child, params_[m]);
+      bindings_[id] = Bind(id, child, params_[m], false);
     }
   }
   for (auto& c : graph.Components()) {
@@ -1449,7 +1644,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
         decl_[id].kind == "Alias") {
       const Id m = decl_[id].module;
-      alias_uses_[m].emplace_back(id, at);
+      if (!local) alias_uses_[m].emplace_back(id, at);
       address_aliases_[{m, local}].push_back({id, bits, at});
       return {};
     }
@@ -1472,7 +1667,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   }
   if (role == "InputPort") return {};
   if (kind == "Alias" && !child) {
-    alias_uses_[decl_[id].module].emplace_back(id, at);
+    if (!local) alias_uses_[decl_[id].module].emplace_back(id, at);
     return {};
   }
   bool scan = child ? kind == "ScanOutPort"
@@ -1566,39 +1761,24 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
   }
   using Expr = const LogicExpression*;
   struct Type {
-    Width width;
-    bool unsized = false;
-    bool unknown = false;
+    // Width is exact for sized operands. Otherwise it counts one bit
+    // per unsized number and unresolved port. Required also accounts
+    // for significant literal bits, including inside bitwise subtrees.
+    size_t width = 1, required = 1;
+    bool unsized = false, external = false, unknown = false;
+    bool Fixed() const { return !unsized && !external; }
   };
   std::map<Expr, Type> types;
-  // An all-unsized bitwise subtree can acquire its width from either
-  // neighbor or the enclosing expression. Visit each deferred operand
-  // only when its width is known, without recursing on long chains.
   auto fit = [&](Expr root, size_t width, size_t at) {
     if (!root) return;
     const auto& type = types.at(root);
-    if (!type.width) return;
-    if (!type.unsized) {
-      if (*type.width != width) Fail(at, "logic operand width mismatch");
-      return;
+    if (type.unsized && type.width > width) {
+      Fail(at, "no width for unsized logic operand");
     }
-    std::vector<std::pair<Expr, size_t>> pending{{root, width}};
-    while (!pending.empty()) {
-      auto [node, size] = pending.back();
-      pending.pop_back();
-      if (!node->left) {
-        Constant(Tokens(node->span), env, size);
-      } else if (node->operation == ",") {
-        auto fixed = *types.at(node).width;
-        if (fixed >= size) Fail(at, "no width for unsized logic operand");
-        auto term = types.at(node->left).unsized ? node->left : node->right;
-        auto other = term == node->left ? node->right : node->left;
-        pending.emplace_back(term, size - *types.at(other).width);
-      } else {
-        pending.emplace_back(node->right, size);
-        pending.emplace_back(node->left, size);
-      }
+    if (type.width > width || (type.Fixed() && type.width != width)) {
+      Fail(at, "logic operand width mismatch");
     }
+    if (type.required > width) Fail(at, "number truncates significant bits");
   };
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
@@ -1618,16 +1798,22 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        auto ref = ResolveSignal(m, s, false, local);
+        Width external;
+        auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
           CheckDataBus(m, *ref, s.begin);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
+        } else {
+          result.external = !external;
+          result.width = external.value_or(1);
         }
+        result.required = result.width;
       } else {
         auto v = Atom(s, env);
         if (v.string) Fail(s.begin, "numeric logic operand required");
-        result.width = v.width;
+        result.width = v.width ? v.width : 1;
+        result.required = v.width ? v.width : RequiredBits(v);
         result.unknown = v.unknown;
         result.unsized = !v.width;
       }
@@ -1647,22 +1833,20 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         }
         EnumMember(ref->id, Tokens(expr->right->span));
       }
-      result.width = 1;
     } else if (op == ",") {
       if (left.unsized && right.unsized) {
         Fail(s.begin, "multiple unsized logic operands");
       }
-      if (left.width && right.width) {
-        if (*right.width > SIZE_MAX - *left.width) {
-          Fail(s.begin, "logic width overflow");
-        }
-        result.width = *left.width + *right.width;
+      if (right.required > SIZE_MAX - left.required) {
+        Fail(s.begin, "logic width overflow");
       }
+      result.width = left.width + right.width;
+      result.required = left.required + right.required;
+      result.external = left.external || right.external;
       result.unsized = left.unsized || right.unsized;
     } else if (op == "&&" || op == "||" || op == "!") {
       fit(expr->left, 1, s.begin);
       fit(expr->right, 1, s.begin);
-      result.width = 1;
     } else if (!expr->right) {
       if (op == "~") {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
@@ -1671,22 +1855,22 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         if (left.unsized) {
           Fail(s.begin, "cannot infer unsized reduction operand");
         }
-        result.width = 1;
       }
-    } else if (left.unsized && right.unsized) {
-      if (comparison) Fail(s.begin, "cannot infer unsized operand widths");
-      if (left.width && right.width) result.width = 0;
-      result.unsized = true;
+    } else if (left.Fixed() || right.Fixed()) {
+      const auto width = left.Fixed() ? left.width : right.width;
+      fit(left.Fixed() ? expr->right : expr->left, width, s.begin);
+      if (!comparison) result.width = result.required = width;
+    } else if (comparison) {
+      if (left.unsized && right.unsized) {
+        Fail(s.begin, "cannot infer unsized operand widths");
+      }
     } else {
-      if (left.width && right.width) {
-        if (left.unsized) {
-          fit(expr->left, *right.width, s.begin);
-        } else {
-          fit(expr->right, *left.width, s.begin);
-        }
-      }
-      result.width =
-          comparison ? Width(1) : (left.unsized ? right.width : left.width);
+      // Neither side fixes the width yet. Either side can still force a
+      // wider result when a later comparison or Boolean operator sizes it.
+      result.width = std::max(left.width, right.width);
+      result.required = std::max(left.required, right.required);
+      result.unsized = left.unsized && right.unsized;
+      result.external = left.external || right.external;
     }
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
@@ -1699,22 +1883,43 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
 void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
+  auto select = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
+  auto width = select.width;
+  const auto& env = local ? local->env : params_[m];
+  // All codes share the selector width. If the selector is external, the
+  // first fully sized code constrains even the unsized codes preceding it.
+  std::vector<Slice> pending;
+  auto code = [&](Slice s) {
+    try {
+      auto value = Constant(s, env, width, !width);
+      if (!width) {
+        if (value.string) Fail(s.begin, "numeric value required");
+        if (!value.width) {
+          pending.push_back(s);
+        } else if (value.width < select.minimum) {
+          Fail(s.begin, "width below selector minimum");
+        } else {
+          width = value.width;
+        }
+      }
+    } catch (const std::runtime_error& error) {
+      Fail(s.begin, "mux code " + std::string(error.what()));
+    }
+  };
   auto& kind = decl_[id].kind;
   size_t arm = 0;
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
       size_t last = Find({start, colon}, "|");
-      try {
-        Constant({start, last}, local ? local->env : params_[m], width);
-      } catch (const std::runtime_error& error) {
-        Fail(start, "mux code " + std::string(error.what()));
-      }
+      code({start, last});
       start = last + 1;
     }
     Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(), kind, local,
             id, {}, nullptr, nullptr, nullptr, false, arm++);
+  }
+  if (width) {
+    for (auto s : pending) code(s);
   }
 }
 
@@ -1808,9 +2013,16 @@ void Validator::Primitives(Id m, const Binding* local) {
         Signals(m, rhs, BoundRange(id, local).Width(), name, local);
       }
     }
-    if (load && reset && Conflict(*load, *reset)) {
-      Fail(Property(id, "DefaultLoadValue").begin,
-           "DefaultLoadValue conflicts with ResetValue");
+    if (load && reset) {
+      const auto at = Property(id, "DefaultLoadValue").begin;
+      const bool known = !load->unknown && !reset->unknown;
+      auto order = patterns_.Compare(load->pattern, reset->pattern, load->width,
+                                     known, known ? nullptr : &load_budget_);
+      if (order == Comparison::kIncomplete) {
+        if (!incomplete_load_) incomplete_load_ = at;
+      } else if (order != Comparison::kEqual && order != Comparison::kUnknown) {
+        Fail(at, "DefaultLoadValue conflicts with ResetValue");
+      }
     }
   }
 }
@@ -2013,7 +2225,7 @@ void Validator::Link(Id m, Id id) {
     }
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) continue;
-    auto& child = scopes_[b->second.module];
+    auto& child = scopes_[b->second->module];
     const auto& table = child.interfaces;
     auto& selected = linked_interfaces_[it->second];
     auto f = table.begin();
@@ -2055,7 +2267,7 @@ void Validator::Addressable(Id m, const Binding* local) {
     // Use a common zero-extended width even if this fragment has no bus.
     const size_t width = addresses ? addresses : SIZE_MAX;
     auto less = [&](BitView a, BitView b) {
-      return patterns_.Compare(a, b, width) == Comparison::kLess;
+      return patterns_.Compare(a, b, width, true) == Comparison::kLess;
     };
     std::set<BitView, decltype(less)> seen(less);
     for (Id child : items_[group].children) {
@@ -2121,7 +2333,8 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
     if (!scan && Property(instance->second, "AddressValue").Size()) return;
     auto child = bindings_.find(instance->second);
     if (child == bindings_.end()) return;
-    const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
+    const auto& outputs =
+        scopes_.at(child->second->module).signals.at(T(i + 2));
     if (outputs.size() != 1) return;
     port = outputs.front();
     if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
@@ -2163,16 +2376,14 @@ void Validator::Groups(Id m, const Binding* local) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        auto ref = ResolveSignal(m, {start, end}, false, local);
+        Width external;
+        auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) {
-          deferred = true;
-          continue;
-        }
-        size_t w = ref->range.Width();
+        if (!ref && !external) deferred = true;
+        size_t w = ref ? ref->range.Width() : external.value_or(1);
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
-        ports.emplace_back(start, std::move(*ref));
+        if (ref) ports.emplace_back(start, std::move(*ref));
       }
       if (scan && !deferred && total != width) {
         Fail(s.begin, "scan group width mismatch");
@@ -2206,31 +2417,32 @@ void Validator::Aliases(Id m, const Binding* local) {
     Slice h = items_[id].head;
     Slice rhs{Find(h, "=") + 1, h.end};
     auto width = BoundRange(id, local).Width();
-    Signals(m, rhs, width, "Alias", local);
+    const auto layout = Signals(m, rhs, width, "Alias", local);
     std::optional<Value> end_state;
     for (auto s : items_[id].properties) {
       if (T(s.begin) == "iApplyEndState") {
         auto value = Constant({s.begin + 1, s.end},
                               local ? local->env : params_[m], width);
         if (value.unknown) Fail(s.begin, "unknown iApplyEndState value");
-        if (end_state && Conflict(value, *end_state)) {
+        if (end_state && patterns_.Compare(value.pattern, end_state->pattern,
+                                           width, true) != Comparison::kEqual) {
           Fail(s.begin, "conflicting iApplyEndState values");
         }
         end_state = value;
       }
     }
-    size_t remaining = width;
+    size_t used = 0;
     for (size_t i = rhs.begin; i < rhs.end;) {
       size_t end = Find({i, rhs.end}, ",");
       bool invert = T(i) == "~";
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      auto ref = ResolveSignal(m, {start, end}, true, local);
+      Width external;
+      auto ref = ResolveSignal(m, {start, end}, true, local, &external);
       if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
-        end_state.reset();
-        remaining = 0;
+        used += external.value_or(1);
         continue;
       }
       Id target = ref->id;
@@ -2242,18 +2454,18 @@ void Validator::Aliases(Id m, const Binding* local) {
         Fail(start, "invalid alias target " + k);
       }
       auto r = ref->range;
-      if (r.Width() > remaining) continue;
-      remaining -= r.Width();
+      used += r.Width();
+      size_t end_offset = used;
+      if (!layout.Locate(start, end_offset)) continue;
       AliasPart part{target, r, invert, start, {}};
       Id owner = m;
       while (leaf + 1 < end && T(leaf + 1) == ".") {
         Id instance = scopes_[owner].instances.at(T(leaf));
         part.instances.push_back(instance);
-        const auto& child = bindings_.at(instance);
-        owner = child.module;
+        owner = bindings_.at(instance)->module;
         leaf += 2;
       }
-      data.parts[id].emplace(remaining, std::move(part));
+      data.parts[id].emplace(width - end_offset, std::move(part));
       if (end_state) data.states[id] = *end_state;
     }
   }
@@ -2294,6 +2506,8 @@ void Validator::Aliases(Id m, const Binding* local) {
           }
         });
   }
+  // The restriction is on a declaration, independent of parameter values.
+  if (local) return;
   for (auto [id, at] : alias_uses_[m]) {
     if (restricted_.count(id)) {
       Fail(at, "hierarchical alias may only be referenced by another alias");
@@ -2328,8 +2542,7 @@ void Validator::EndStates() {
   using Group = std::vector<Constraint>;
   using Work = std::pair<AliasScope, Group>;
   std::vector<Work> work;
-  using ParameterKey = std::tuple<size_t, Width, size_t, BitView>;
-  std::set<std::tuple<Id, std::vector<ParameterKey>, Group>> checked;
+  std::set<Work> checked;
   for (const auto& [scope, data] : aliases_) {
     if (!data.states.empty()) work.emplace_back(scope, Group{});
   }
@@ -2339,28 +2552,7 @@ void Validator::EndStates() {
     auto& pending = current.second;
     work.pop_back();
     const auto [module, binding] = scope;
-    if (!pending.empty()) {
-      // A forwarded parameter can give many instance paths the same
-      // environment. Parameter names and their order are fixed per module.
-      std::vector<ParameterKey> parameters;
-      if (binding) {
-        for (const auto& entry : binding->env) {
-          const auto& v = entry.second;
-          parameters.emplace_back(
-              v.width, v.integer, v.literal,
-              v.integer || v.literal != SIZE_MAX ? BitView{} : v.pattern);
-        }
-      }
-      if (!checked.emplace(module, std::move(parameters), pending).second) {
-        continue;
-      }
-    }
-    if (!aliases_.count(scope)) {
-      // Overrides in a.b can depend on parameters supplied to a. Build only
-      // the nested scopes actually reached by an end-state constraint.
-      Aliases(module, binding);
-      Primitives(module, binding);
-    }
+    if (!pending.empty() && !checked.insert(current).second) continue;
     const auto& data = aliases_.at(scope);
     std::map<Id, Group> children;
     std::map<Id, std::map<size_t, Assignment>> assigned;
@@ -2402,7 +2594,7 @@ void Validator::EndStates() {
       auto state = data.states.find(target);
       if (state != data.states.end()) {
         if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
-                              c.width) != Comparison::kEqual) {
+                              c.width, true) != Comparison::kEqual) {
           Fail(at, "conflicting alias end states");
         }
         continue;
@@ -2423,7 +2615,7 @@ void Validator::EndStates() {
         } else {
           const auto limit = std::min(pos + c.width, prior->first);
           auto previous = prior->second.bits.Skip(bit - prior->second.begin);
-          if (patterns_.Compare(bits, previous, limit - bit) !=
+          if (patterns_.Compare(bits, previous, limit - bit, true) !=
               Comparison::kEqual) {
             Fail(at, "conflicting alias end states");
           }
@@ -2454,18 +2646,19 @@ void Validator::EndStates() {
         if (reset == resets.end()) {
           Fail(at, "alias end state requires register reset");
         }
-        const auto comparison = patterns_.Compare(
-            expected, reset->second.pattern.Skip(pos), c.width);
-        if (comparison == Comparison::kUnknown) {
+        auto bits = reset->second.pattern.Skip(pos);
+        if (reset->second.unknown && !patterns_.Known(bits, c.width)) {
           Fail(at, "alias end state requires a known register reset");
         }
-        if (comparison != Comparison::kEqual) {
+        if (patterns_.Compare(expected, bits, c.width, true) !=
+            Comparison::kEqual) {
           Fail(at, "alias end state conflicts with register reset");
         }
       }
     }
     for (auto& [instance, constraints] : children) {
       const auto* child = ChildBinding(instance, binding);
+      if (!child) continue;
       const auto* local = child->env.empty() ? nullptr : child;
       work.emplace_back(AliasScope{child->module, local},
                         std::move(constraints));
@@ -2473,7 +2666,7 @@ void Validator::EndStates() {
   }
 }
 
-void Validator::Run() {
+void Validator::Run(IclDriver& driver) {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl_.size(); ++i) {
     auto& d = decl_[i];
@@ -2501,15 +2694,19 @@ void Validator::Run() {
   for (const auto& entry : modules_) Module(entry.second);
   Hierarchy();
   for (const auto& entry : modules_) Ports(entry.second);
-  for (const auto& [id, binding] : bindings_) {
-    if (binding.env.empty()) continue;
-    Ports(binding.module, &binding);
-    for (const auto& instance : scopes_[binding.module].instances) {
-      Connect(binding.module, instance.second, &binding);
+  // Connect can discover new combinations of inherited parameter values.
+  // Iterate by index so that deep hierarchies never consume the call stack.
+  for (size_t i = 0; i < pending_.size(); ++i) {
+    const auto* binding = pending_[i];
+    const auto m = binding->module;
+    const auto& scope = scopes_.at(m);
+    Ports(m, binding);
+    for (const auto& instance : scope.instances) {
+      Connect(m, instance.second, binding);
     }
-    Primitives(binding.module, &binding);
-    Groups(binding.module, &binding);
-    Addressable(binding.module, &binding);
+    Primitives(m, binding);
+    Groups(m, binding);
+    Addressable(m, binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
@@ -2518,21 +2715,16 @@ void Validator::Run() {
     Groups(entry.second);
     Addressable(entry.second);
   }
-  auto interfaces = [&](const Binding& binding) {
-    if (binding.env.empty()) return;
-    for (Id item : scopes_[binding.module].objects) {
+  for (const auto* binding : pending_) {
+    for (Id item : scopes_[binding->module].objects) {
       if (decl_[item].kind == "ScanInterface") {
-        Interface(binding.module, item, &binding);
+        Interface(binding->module, item, binding);
       }
     }
-  };
-  for (const auto& entry : bindings_) interfaces(entry.second);
-  for (const auto& entry : nested_) interfaces(entry.second);
+  }
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
-  for (const auto& [id, binding] : bindings_) {
-    if (!binding.env.empty()) Aliases(binding.module, &binding);
-  }
+  for (const auto* binding : pending_) Aliases(binding->module, binding);
   EndStates();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
@@ -2552,20 +2744,29 @@ void Validator::Run() {
       }
     }
   }
-  for (const auto& [id, binding] : bindings_) {
-    if (binding.env.empty()) continue;
-    for (Slice value : attributes[binding.module]) Constant(value, binding.env);
+  for (const auto* binding : pending_) {
+    for (Slice value : attributes[binding->module]) {
+      Constant(value, binding->env);
+    }
   }
   // Diagnose the inferred black box only after checking explicit bindings.
   if (missing_client_load_) {
     Fail(*missing_client_load_, "black-box client requires DefaultLoadValue");
+  }
+  if (incomplete_) {
+    where_ = items_[*incomplete_].head.begin;
+    driver.NestedParameterWarning(Span(), decl_[*incomplete_].name);
+  }
+  if (incomplete_load_) {
+    where_ = *incomplete_load_;
+    driver.RegisterLoadWarning(Span());
   }
 }
 }  // namespace
 bool ValidateIcl(const ParsedDocument& document, IclDriver& driver) {
   Validator validator(document);
   try {
-    validator.Run();
+    validator.Run(driver);
   } catch (const std::runtime_error& error) {
     driver.SetParseDiagnostic(validator.Span(), error.what());
     return false;

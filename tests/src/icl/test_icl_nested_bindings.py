@@ -1,0 +1,246 @@
+"""Exercise parameter sharing and resource diagnostics in strict ICL."""
+import argparse
+from itertools import product
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from lsp_test import Client
+
+
+def hierarchy(depth, distinct=False, value=1):
+    # Each new module doubles the number of paths to the leaf.
+    lines = ["Module M0 { Parameter P=1; DataInPort d; Attribute a=$P'b0; }"]
+    for i in range(1, depth + 1):
+        lines.append(f"Module M{i} {{ Parameter P=1; DataInPort d;")
+        for bit in (0, 1):
+            expr = f"$P*2+{bit}" if distinct else "$P"
+            lines.append(f"  Instance u{bit} Of M{i-1} {{ Parameter P={expr}; InputPort d=d; }}")
+        lines.append("}")
+    lines.append(f"Module Top {{ DataInPort d; Instance root Of M{depth} "
+                 f"{{ Parameter P={value}; InputPort d=d; }} }}")
+    return "\n".join(lines) + "\n"
+
+
+def repeated_literals(literal, right=None, depth=13, top_width=2):
+    # Each level rewrites one parameter with the same value at both sites.
+    lines = []
+    for i in range(depth + 1):
+        lines.append(f'Module M{i} {{ DataInPort d;')
+        lines.append(f'  Parameter W={top_width if i == depth else 2};')
+        if i == 0:
+            lines.append("  Attribute a=$W'b11;")
+        lines.extend(f'  Parameter P{j}={literal};' for j in range(depth))
+        if i:
+            for name in ('l', 'r'):
+                lines.append(f'  Instance {name} Of M{i-1} {{ InputPort d=d;')
+                lines.append('    Parameter W=$W;')
+                local = right if name == 'r' and right else literal
+                for j in range(depth):
+                    value = local if j == i - 1 else f'$P{j}'
+                    lines.append(f'    Parameter P{j}={value};')
+                lines.append('  }')
+        lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
+def equivalent_periods(depth, short=False, reverse=False):
+    # Construct the same alternating bits from two different periods.
+    # Their least common multiple grows quadratically in 2**depth.
+    lines = ["Module C { DataInPort d; Parameter V=1'b0; }",
+             "Module T { DataInPort d; Parameter X0=2'b10; Parameter Y0=4'b1010;"]
+    for name, count in [('X', depth), ('Y', depth - 1)]:
+        for i in range(count):
+            lines.append(f'Parameter {name}{i+1}=${name}{i},${name}{i};')
+    if short:
+        left, right = f'$X{depth},$X0', f'$Y{depth-1},$X0'
+    else:
+        lines.extend([f'Parameter A0=$X{depth},$Y0;', f'Parameter B0=$Y{depth-1},$X0;'])
+        for i in range(depth):
+            lines.append(f'Parameter A{i+1}=$A{i},$A{i}; Parameter B{i+1}=$B{i},$B{i};')
+        left, right = f'$A{depth},$A0', f'$B{depth},$B1'
+    if reverse:
+        left, right = right, left
+    lines.extend([f'Instance l Of C {{ Parameter V={left}; InputPort d=d; }}',
+                  f'Instance r Of C {{ Parameter V={right}; InputPort d=d; }}', '}'])
+    return '\n'.join(lines) + '\n'
+
+
+def inherited_patterns(depth, register=False, alias_reset=False):
+    width = (2 * (1 << depth) + 4) * ((1 << depth) + 1)
+    bus = f'[{width-1}:0]'
+    ports = f"DataInPort d{bus}; Parameter V={width}'b0; Parameter W={width}'b0;"
+    checks = (f'DataRegister r{bus} {{ ResetValue $V; DefaultLoadValue $W; }}'
+              if register else f'Alias a{bus}=d {{ iApplyEndState $V; }} '
+                               f'Alias b{bus}=d {{ iApplyEndState $W; }}')
+    if alias_reset:
+        checks = (f'DataRegister r{bus} {{ ResetValue $V; }} '
+                  f'Alias a{bus}=r {{ iApplyEndState $W; }}')
+    top = equivalent_periods(depth)
+    top = top[top.index('Module T'):top.index('Instance l')]
+    top = top.replace('DataInPort d;', f'DataInPort d{bus};')
+    return (f'Module C {{ {ports} {checks} }}\n'
+            f'Module Mid {{ {ports} Instance m Of C {{ InputPort d=d; '
+            'Parameter V=$V; Parameter W=$W; } }\n' + top +
+            f'Instance t Of Mid {{ InputPort d=d; Parameter V=$A{depth},$A0; '
+            f'Parameter W=$B{depth},$B1; }} }}\n')
+
+
+def sparse_patterns(depth, same, scale=1, partial=False, tail=False):
+    # Only the last bit of each period is known. The first joint known
+    # position is the last bit of the entire register.
+    p = (1 << depth) + 1
+    q = p + 1
+    lines = [f"Module T {{ DataInPort d; Parameter A0=1'b0,{scale*p-1}'bX;",
+             f"Parameter B0=1'b{0 if same else 1},{scale*q-1}'bX;"]
+    for i in range(depth):
+        lines.append(f'Parameter A{i+1}=$A{i},$A{i}; Parameter B{i+1}=$B{i},$B{i};')
+    width = scale*p*q
+    reset, load = f'$A{depth},$A1', f'$B{depth},$B0'
+    if partial:
+        # Drop a period of A. The final coincidence no longer occurs.
+        width -= scale*p
+        reset, load = f'$A{depth},$A0', f"{scale}'bX,$B{depth}"
+    if tail:
+        width += 1
+        reset += ",1'b0"
+        load += ",1'b0"
+    lines.append(f'DataRegister r[{width-1}:0] {{ ResetValue {reset}; '
+                 f'DefaultLoadValue {load}; }} }}')
+    return '\n'.join(lines) + '\n'
+
+
+def small_patterns():
+    # Expand the six bits independently of the compressed comparison.
+    for digits in product('01X', repeat=5):
+        a, b = ''.join(digits[:2]), ''.join(digits[2:])
+        conflict = any(x != y and 'X' not in (x, y) for x, y in zip(a*3, b*2))
+        source = (f"Module T {{ DataInPort d; Parameter A=2'b{a}; Parameter B=3'b{b}; "
+                  "DataRegister r[5:0] { ResetValue $A,$A,$A; DefaultLoadValue $B,$B; } }\n")
+        yield source, 'DefaultLoadValue conflicts with ResetValue' if conflict else ''
+
+
+def logic_limit(lhs, rhs='0', high=0):
+    return ("Module Leaf { DataInPort d; Instance u Of Missing {} Parameter P=0; "
+            f"LogicSignal b {{ {lhs} == {rhs}; }} }}\n"
+            "Module Mid { DataInPort d; Parameter P=0; "
+            "Instance i Of Leaf { Parameter P=$P; InputPort d=d; } }\n"
+            f"Module Root {{ DataInPort d; Instance m Of Mid {{ Parameter P={high}; "
+            "InputPort d=d; } }\n")
+
+
+def main(build):
+    flags = ['--strict-ieee']
+    cli = [build / 'icl-format', *flags]
+    client = Client(build / 'icl-lsp', args=flags)
+    uri = 'file:///nested-bindings.icl'
+    warning = 'nested parameter checks incomplete'
+    limited = 'register load and reset checks incomplete'
+    fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
+    active = json.loads(fixtures.read_text())['R06-adjacent']['source']
+    reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
+    load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
+    alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
+    doubled = 'u.r[$P:0],u.r[$P:0]'
+    cases = [(hierarchy(20, distinct=True), warning),
+             (active + hierarchy(16, distinct=True), warning),
+             (repeated_literals("65'h10000000000000000"), ''),
+             (repeated_literals("65'h10000000000000000", top_width=1),
+              'truncates significant bits'),
+             (repeated_literals("'h10000000000000000"), ''),
+             (repeated_literals("4'bX001"), ''),
+             (repeated_literals("4'b1010", "2'b10,2'b10"), ''),
+             (repeated_literals("128'h" + "A" * 32,
+                                "64'h" + "A" * 16 + ",64'h" + "A" * 16, top_width=1),
+              'truncates significant bits'),
+             (repeated_literals("'h10000000000000000", "'H1_0000_0000_0000_0000",
+                                top_width=1), 'truncates significant bits'),
+             (repeated_literals("8'bX010X010", "4'bX010,4'bX010"), ''),
+             (repeated_literals("8'bX010X010", "4'bX010,4'b1010"), warning),
+             (repeated_literals("128'h1", "64'h0,64'h1", top_width=1),
+              'truncates significant bits'),
+             (equivalent_periods(25), ''),
+             (equivalent_periods(25, short=True), ''),
+             (equivalent_periods(25, short=True, reverse=True), ''),
+             (inherited_patterns(25), ''),
+             (inherited_patterns(25, register=True), ''),
+             (reset_x.replace("$Y24,$X0", "$Y24,2'b10"), ''),
+             (load_x.replace("$X25,$Y0", "$X25,4'b1010"), ''),
+             (reset_x.replace("4'b1010", "4'b1X1X"), ''),
+             (alias_x.replace("$Y24,$X0", "$Y24,2'b10"),
+              'alias end state requires a known register reset'),
+             (sparse_patterns(25, True), ''),
+             (sparse_patterns(25, False), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, False, 64), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, False, tail=True), 'DefaultLoadValue conflicts with ResetValue'),
+             (sparse_patterns(25, True, partial=True), ''),
+             (sparse_patterns(5, False, partial=True), ''),
+             (sparse_patterns(25, False, partial=True), limited),
+             (active + sparse_patterns(25, False, partial=True), limited),
+             (sparse_patterns(25, False, partial=True) + hierarchy(2, value=0),
+              'positive integer width'),
+             (sparse_patterns(25, False, partial=True) +
+              "Module U { DataInPort d; DataRegister r[1:0] { "
+              "ResetValue 2'bX1; DefaultLoadValue 2'bX0; } }",
+              'DefaultLoadValue conflicts with ResetValue'),
+             (logic_limit(doubled, high=(1 << 63)-1), 'logic width overflow'),
+             (logic_limit(doubled, high=(1 << 63)-2), ''),
+             (logic_limit('$P'), 'cannot infer unsized operand widths'),
+             (logic_limit('$P', "1'b0"), ''),
+             (hierarchy(1024), ''),
+             (hierarchy(32, value=2), ''),
+             (hierarchy(32, value=0), 'positive integer width')]
+    cases.extend(small_patterns())
+    try:
+        client.request('initialize', {'capabilities': {}})
+        for version, (source, message) in enumerate(cases, 1):
+            result = subprocess.run(cli, input=source, text=True, capture_output=True, timeout=30)
+            error = message not in ('', warning, limited)
+            assert result.returncode == (2 if error else 0), (version, result.stderr)
+            if message:
+                assert result.stderr.count(message) == 1, (version, result.stderr)
+                if source.startswith(active):
+                    assert '6.4.17' in result.stderr, result.stderr
+                    if message == warning:
+                        match = re.search(r'Module (M\d+) on line (\d+)', result.stderr)
+                        assert match and source.splitlines()[int(match[2])-1].startswith(
+                            f'Module {match[1]} '), result.stderr
+            else:
+                assert not result.stderr, (version, result.stderr)
+            if not error:
+                again = subprocess.run(cli + ['--check'], input=result.stdout, text=True,
+                                       capture_output=True, timeout=30)
+                assert again.returncode == 0 and message in again.stderr, again.stderr
+            doc = dict(uri=uri, version=version)
+            if version == 1:
+                client.notify('textDocument/didOpen', dict(textDocument=dict(
+                    **doc, languageId='icl', text=source)))
+            else:
+                client.notify('textDocument/didChange', dict(textDocument=doc,
+                              contentChanges=[dict(text=source)]))
+            ds = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                             and m['params']['uri'] == uri, uri, timeout=30)['params']['diagnostics']
+            assert len(ds) == int(bool(message)), ds
+            if message:
+                assert ds[0]['severity'] == (1 if error else 2) and message in ds[0]['message'], ds
+                if source.startswith(active):
+                    assert '6.4.17' in ds[0]['message'], ds
+                    if message == warning:
+                        assert match[0] in ds[0]['message'], ds
+                    assert ds[0]['range']['start'] == dict(line=4, character=35), ds
+                elif not error:
+                    pos = ds[0]['range']['start']
+                    token = 'Module' if message == warning else 'DefaultLoadValue'
+                    assert source.splitlines()[pos['line']][pos['character']:].startswith(token), ds
+    finally:
+        client.stop()
+    print('Nested ICL parameters: shared, distinct and deep hierarchies passed')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--build', type=Path, default=Path('build'))
+    main(parser.parse_args().build)

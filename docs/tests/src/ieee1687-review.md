@@ -25,6 +25,14 @@ The [groups and clocks review](#groups-and-clocks) adds 140 fixtures for
 29 provisions. Four ICL provisions move from Binding to Partial now that
 strict mode can check their locally resolved connections.
 
+The [nested parameter review](#nested-icl-parameters) adds 523 inputs
+for 63 provisions. Compared with `834a9e4`, strict mode catches 187
+more invalid ICL inputs, accepts nine legal inputs it rejected and
+gives a more specific diagnostic for three others. Default output
+and diagnostics stayed identical on all 523 inputs. Tessent agreed
+with strict mode on ten [override examples](#scope-of-instance-overrides)
+and twelve [register examples](#register-enums-and-reset-values).
+
 The original review on 2026-12-13 at `85bf0f7` found eight missed ICL
 errors, two rejected ICL permissions and five missed PDL errors. The
 findings tables below preserve those observations for comparison.
@@ -51,10 +59,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 141 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 116 | 129 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **169** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
+| **Total** | **121** | **157** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -93,7 +101,7 @@ The observations in this table describe `85bf0f7`, before the fixes.
 
 The [lexer](../../../src/icl/icl_lexer.l) now checks line endings in strict mode.
 The [validator](../../../src/icl/icl_validation.cc) rechecks attributes and
-register properties for direct overrides. It maps mux outputs to split port
+register properties for direct and inherited overrides. It maps mux outputs to split port
 functions and checks just the bits used directly by scan selectors. It resolves
 implicit scan inputs, checks local group addresses and data input capacity,
 permits IR selection on two-input scan muxes and traces alias end states
@@ -211,12 +219,250 @@ include the complete inputs, diagnostics and accepted variants.
 | B09 | 6.4.10 grammar | In both profiles, formatting keeps the reduction tokens in `& &d` and `\| \|d` separate. Otherwise a second parse would see a Boolean operator. |
 | B10 | 6.4.10(h) | In `d & 1 & 0`, the width of `d` determines the width of both unsized operands. A final one-bit result can also supply a width. An unconstrained reduction cannot. |
 
-The strict checks use module defaults, direct instance bindings and known
-level-0 calls in one document. They leave deeper elaboration, external
+The strict checks use module defaults, nested instance bindings and known
+level-0 calls in one document. They leave external
 instances, recursive effects, unresolved arguments and runtime behavior to
 tools with that context. The four changes to Partial in Clause 7 concern
 substitution, omitted defaults, positional order and evaluation of local
 calls. They do not establish full procedure execution.
+
+## Nested ICL parameters
+
+At `834a9e4`, a direct override could trigger a width diagnostic that
+disappeared when an intervening module forwarded the same parameter.
+For example, the declaration below fits the defaults. The instance under
+`Root` needs two bits for the attribute but receives only one.
+
+```icl
+Module Leaf {
+  Parameter W = 2;
+  DataInPort d;
+  Attribute data = $W'b11;
+}
+Module Mid {
+  Parameter P = 2;
+  DataInPort d;
+  Instance u Of Leaf { Parameter W = $P; InputPort d = d; }
+}
+Module Root {
+  DataInPort x;
+  Instance outer Of Mid { Parameter P = 1; InputPort d = x; }
+}
+```
+
+Strict mode reports significant truncation on the attribute. Changing
+`P` in `Root` to 2 makes the file valid. The default profile accepts
+both inputs. The [111 cases](../../../tests/cases/ieee1687/validation.json)
+cover 40 lettered provisions. Strict mode now catches 51 additional errors.
+The other 60 strict outcomes and all 111 default outcomes are unchanged.
+
+| Group | Sources | Evidence |
+|---|---:|---|
+| N01 | 30 | Forwarded widths, arithmetic, local parameters, string versus numeric overrides, sized indices and attributes. See §§6.3.5, 6.3.8, 6.3.10, 6.4.7 and 6.5.4–5. |
+| N02 | 52 | Port sources, enables, register loads, resets, capture, data, logic comparisons, mux codes and arms, groups, aliases and enum users. See §§6.4.6–15 and 6.5.2–3. |
+| N03 | 29 | Split ports, scan taps, selector resets, addressed members, nested groups, wide and concatenated values, sibling overrides and isolated alias end states. See §§6.3.8, 6.4.5–9, 6.4.15 and 6.5.2–3. |
+
+Six provisions now have local checks for the full parameter path within the
+document. The validator compares enum widths with data inputs (§6.4.6.6(b)),
+data outputs (§6.4.6.7(d)), scan registers (§6.4.8(f)) and aliases
+(§6.5.2(c)). It sizes alias end states (§6.5.2(d)) and resolves numeric
+and string attribute parameters (§6.5.5(b)). External definitions, the
+signed 64-bit expression limit and the resource limit below still apply.
+
+The validator caches checks by module and parameter overrides. Each
+connection and set of end-state constraints retains its own instance
+path. Equal sized bit patterns can share a check across different
+concatenations. The cache distinguishes X from 0 and 1. For unsized
+literals beyond machine precision, it ignores separators and case
+but preserves the radix and digits until the target size is known.
+Two different arithmetic overrides per level can create exponentially
+many distinct combinations.
+The strict parser budgets the greater of 1,000,000 tokens or four times
+the input token count for additional nested bindings. It charges the
+length of the target module before building a new environment. Direct
+bindings and reuse of a cached binding incur no charge. A warning gives
+the name and line of the first skipped module. If an earlier warning
+already occupies the document's diagnostic span, the messages share that
+span. Diagnostics for proven errors still take priority.
+
+Run `python3 tests/src/icl/test_icl_nested_bindings.py --build build`
+for the [generated hierarchy checks](../../../tests/src/icl/test_icl_nested_bindings.py).
+The CLI and live server exercise a shared hierarchy 1,024 levels deep,
+a branching example with distinct values, warning recovery and a
+zero-width attribute that only fails after 32 levels of forwarding.
+They also compare a 128-bit override with two concatenated 64-bit
+halves. Both paths must reach the same failing attribute even when
+13 branching levels repeat those alternatives.
+
+The same test generates four more §6.4.10(b,h) inputs. Two slices of
+2^63 bits each overflow a 64-bit width when concatenated. Reducing
+each slice by one bit fits. Two unsized comparison operands have no
+width to infer from, but sizing one operand resolves the other.
+
+N10 checks §6.3.5(a) with six wide parameter expressions. For example,
+`64'h0,64'h1` and `128'h1` have the same magnitude. Both can supply a
+literal width of one. Zero, unknown or unrepresentable widths still fail.
+
+The generated cases compare differently grouped periodic parameters
+at 25 levels of doubling. The cache treats X as a distinct symbol and
+uses the [Fine–Wilf periodicity bound](https://www.sciencedirect.com/science/article/pii/S0890540107001411)
+for exact comparisons. The same bound applies to known register values,
+addresses and alias end states. A register reset must be known on the
+slice covered by an alias end state. [Register defaults](#register-enums-and-reset-values)
+allow X to match either binary value. The generated tests
+exercise both a data register and a pair of aliases whose end states
+come from an enclosing instance.
+
+N13 covers the position of X digits in §6.4.10(g). An override can
+supply X to a comparison argument as in `d == $W`. Using the same
+value in `$W == 1'b0` puts X in the left operand, which strict mode
+rejects. Eleven pairs cover forwarded binary, hexadecimal and unsized
+values, Boolean and bitwise operators, reductions, concatenations and
+a reference to an external port. The check is local to the expression
+and its parameter bindings. It does not predict runtime signal values.
+
+## External ICL selections
+
+N04 covers §§6.3.10.4.1(c), 6.3.10.4.2(c) and 6.4.10(d). In
+`u.q[$W-2]`, the module using the name supplies `$W`. The parser checks
+the expression there, including when an enclosing instance overrides the
+parameter or an external definition is missing. Strict mode diagnoses a
+negative index, a string, an undefined parameter or division by zero.
+The 21 sources include 11 errors previously missed in strict mode.
+This completes the local substitution check in §6.4.10(d). Checking
+whether the selected bits exist still requires the external declaration.
+
+N05 adds 40 sources. An external signal can have an unknown declaration
+and a known selection width. Under §§6.3.10.4.1(a) and 6.3.10.4.2(a),
+`u.q[7]` selects one bit and both `u.q[7:6]` and `u.q[6:7]` select two.
+Strict mode uses these widths for connections, logic, muxes, one-hot groups,
+alias end states and the space left for an unsized number. For example,
+`Alias a[1:0] = u.q[8], d;` places a scalar `d` at bit 0. Its end state
+can be checked against another alias of `d`. The 18 previously accepted
+errors have matching controls. Whole external ports, enum tables and
+target types still require the missing definitions.
+
+N06 adds 40 sources. An unresolved port consumes at least one bit.
+An unsized number also needs at least one bit (§6.3.12(l)). For example,
+a two-bit output cannot take `u.x, 2`. After reserving one bit for
+`u.x`, only one bit remains for 2. The same minimum applies to group
+members and to alias offsets. In `u.x, d, u.y`, a scalar `d` must occupy
+the middle bit of a three-bit alias. A wider alias leaves its position
+uncertain, so checks that depend on that position wait for binding.
+The prefix and suffix remain fixed in either case.
+
+N07 adds 69 logic expressions for §6.4.10(a,b,f,h) and numerical
+boundaries for §6.3.8(j). In a bitwise expression, either operand can
+supply a fixed width. Without one, the parser keeps the larger minimum
+of the two operands. Concatenation adds those minima. For example,
+`(u.x & 4), (u.y | 2)` needs at least five bits, even before the two
+external ports are bound. The strict parser checks the resulting limits
+at comparisons, Boolean operators and the one-bit result. A reduction
+can still accept a wide argument. The controls include 2 to the power
+of 200 and the adjacent integers.
+
+N08 adds 36 split input cases for §§6.4.6.24(b), 6.4.6.25(c) and
+6.4.6.26(d). The minimum for an unsized number includes every significant
+bit. In a four-bit input connected to `z.a, 2, z.b`, the literal must
+occupy both middle bits. In a five-bit input it must occupy the center
+bit, but the two adjacent bits depend on the external widths. Strict
+mode rejects a literal on an address or enable bit whenever the overlap
+is certain, in either index direction.
+
+N09 adds 51 cases for §§6.4.11(a), 6.4.12(a) and 6.4.13(a).
+Scan, data and clock muxes use a common selector width across all
+codes, including alternatives separated by `|`. A selector containing
+`z.a, d` needs at least two bits when `d` is scalar. A one-bit code is
+therefore invalid even if the definition of `z` is absent. A sized code
+also constrains earlier unsized codes. When only external binding can
+supply the width, a concatenation with a single unsized term can wait
+for that binding.
+
+## Scope of instance overrides
+
+N12 covers 38 sources. Strict mode evaluates the right-hand side of
+`Parameter B = $A;` in the module containing the instance. Loading the
+child is only necessary to check the name and type of `B` against its
+declaration (§6.4.7(q)). Missing child definitions used to hide 13
+local errors, including division by zero, an undefined parameter and
+significant truncation. The default profile accepts all 38 sources.
+
+The string concatenation example in §6.5.4 on printed page 139 suggests
+that one override could supply a value to a sibling override. The rules
+leave lookup precedence unclear. On 2026-12-14 we ran ten fresh Tessent
+Shell 2026.2 sessions using `patterns -ijtag`, `read_icl`,
+`set_current_design Probe` and `write_icl`. The complete inputs in
+[validation.json](../../../tests/cases/ieee1687/validation.json) match
+the tested files by SHA-256.
+
+| N12 cases | Tessent result |
+|---|---|
+| `constant`, `literal`, `parent`, `string-parent` | Bound and exported numeric and string controls. |
+| `shadow-parent`, `shadow-sibling` | A parent value of 4 and an override of 2 produced a four-bit child port. Connecting four bits passed and two bits failed. |
+| `sibling`, `sibling-default`, `string-sibling`, `undefined` | Reported an unknown parameter. Neither another override nor the child default supplied the reference. |
+
+The controlled results support the existing parent lookup for resolved
+children. The parser now uses that same lookup when only the parent is
+available. The ten `N12-external-*` fixtures remove the child definition.
+The remote evidence is in
+`test_icl_toolsets/test_parameter_scope/run_20261214_override_sources`.
+Use the shared `run.tcl` from each case's `out/tessent` directory.
+
+## Register enums and reset values
+
+N14 covers §§6.4.8(g,s,t) and 6.4.9(j,p). Strict mode checks named
+register defaults and resets against the register's own enum. A bare
+capture name can also denote a signal. If both meanings are available,
+the enum wins. The 17 local cases include an enum value that changes
+after two intervening modules forward a parameter. The new value can
+conflict with the default even when the original value matched.
+
+The comparison treats X as unconstrained. A pair of known bits must
+match at every position, including those above bit 63. This resolves the
+case of an X in the default opposite a known reset bit using the observed
+Tessent behavior. The local check concerns the two declared values.
+It does not verify how the device initializes or reacts to reset.
+
+| Reset | Default | ScanRegister | DataRegister |
+|---|---|---|---|
+| `01` | `01` | Accept | Accept |
+| `01` | `00` | Conflict | Conflict |
+| `01` | `0X` | Accept | Accept |
+| `0X` | `01` | Accept | Accept |
+| `0X` | `0X` | Accept | Accept |
+| `01` | `X0` | Conflict | Conflict |
+
+Tessent Shell 2026.2 and strict mode agreed on all 12 inputs on
+2026-12-14. Each Tessent session used `patterns -ijtag` setup,
+`read_icl`, `set_current_design Probe` and `write_icl`. SHA-256
+comparisons matched the tested sources to the fixtures. Remote results
+are under `test_icl_toolsets/test_register_load_values`. Use the six
+data cases in `run_20261214_default_x` and the six scan cases in
+`run_20261214_scan_controls`. The first six scan attempts omitted the
+interface controls and are excluded. The compatibility profile accepts
+all 29 N14 fixtures.
+
+The [generated tests](../../../tests/src/icl/test_icl_nested_bindings.py)
+compare all 243 pairs of two-bit and three-bit words over `0`, `1` and
+`X` against a six-bit expansion. They also exercise two long repeating
+values with different periods. In one
+complete cycle, positions can meet exactly when their indices have the
+same remainder modulo the greatest common divisor of the periods. Strict
+mode compares the ranges of remainders for known zeros on one side and
+known ones on the other. For example, if only the last bit in each period
+is known, the only conflict can be at the final bit of the joint cycle.
+The tests include this case and a shorter register where the two bits
+never meet.
+
+For a partial cycle, overlapping remainders alone cannot prove a conflict.
+The validator checks the actual slices. It also uses slices when a repeated
+part would need more than 64 different starting offsets. To limit work on
+repeated values containing X, it allows the greater of 65,536 operations
+or four per input byte for these comparisons. This counts comparisons of
+overlapping periods, their parts and the offsets visited. Exhaustion
+produces one warning naming the line of the first incomplete
+`DefaultLoadValue`. Normal comparisons continue and proven errors still
+take priority. These limits apply to §§6.4.8(s) and 6.4.9(j).
 
 ## Wide values and indices
 
@@ -869,18 +1115,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N14 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 477 PDL sources × two modes = 2,834 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,403 ICL and 537 PDL sources × two modes = 3,880 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 22 for [N13](#nested-icl-parameters), 29 for [N14](#register-enums-and-reset-values), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-280 of 509 rows, covering all 109 Local and 169 Partial provisions,
+280 of 509 rows, covering all 121 Local and 157 Partial provisions,
 the open conditional rule and the declarations used by §6.4.17(g).
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
