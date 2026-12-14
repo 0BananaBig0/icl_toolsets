@@ -2252,6 +2252,10 @@ void Document::ValidateLevelZero() {
     return false;
   };
   std::map<std::string, size_t> clock_ids;
+  // Independent rotations of a range's endpoints and its data argument
+  // can generate a product of periods. Charge the document for each
+  // recursive substitution and the lengths of the operands it carries.
+  size_t self_budget = std::max<size_t>(4 * 1024 * 1024, 32 * source_.size());
   std::vector<ProcedureBinding> bindings;
   std::string binding, ns;
   bool dynamic_module = false;
@@ -2398,42 +2402,66 @@ void Document::ValidateLevelZero() {
       if (width) {
         check_width(name, *width, data, at, minimum);
       } else if (target.find('$') != std::string::npos) {
+        std::string slot;
         if (!minimum) {
           if (!IsNumber(data)) return;
           if (data.front() == '$') {
-            if (effect.widths.slots.count(data)) {
-              effect.operands.pending[{name, target, data, shadowed}] = 0;
-            }
-            return;
+            if (!effect.widths.slots.count(data)) return;
+            slot = data;
+          } else {
+            auto radix = Radix(data);
+            minimum =
+                icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
+            if (!minimum) return;
           }
-          auto radix = Radix(data);
-          minimum =
-              icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
-          if (!minimum) return;
         }
-        auto& required = effect.operands.pending[{name, target, "", shadowed}];
-        required = std::max(required, minimum);
+        // Carry the target and data together. Ranges and values from
+        // different substitutions must never be paired independently.
+        auto [it, added] = effect.operands.pending.emplace(
+            std::make_tuple(name, target, slot, shadowed), minimum);
+        if (added || minimum > it->second) {
+          it->second = minimum;
+          if (changes) changes->pending[it->first] = minimum;
+        }
       }
     };
     const auto check_operands = [&](const CallWidths& widths,
                                     const Operands& operands,
                                     const std::vector<Word>& call) {
       const auto at = call[1].range;
+      auto within_budget = [&](size_t bytes) {
+        if (!changes) return true;
+        const size_t cost = 128 + bytes;
+        if (cost < self_budget) {
+          self_budget -= cost;
+          return true;
+        }
+        self_budget = 0;
+        warning_range_ = at;
+        warning_message_ = "recursive iCall operand checks incomplete";
+        return false;
+      };
       for (const auto& [formal, rules] : operands.checks) {
         auto value = widths.Bind(formal, call, source_);
+        if (!within_budget(formal.size() + value.size())) return;
         for (auto check : rules) check_argument(value, check, at);
       }
       for (const auto& [use, width] : operands.limits) {
-        check_width(use.first, width, widths.Bind(use.second, call, source_),
-                    at);
+        auto value = widths.Bind(use.second, call, source_);
+        if (!within_budget(use.second.size() + value.size())) return;
+        check_width(use.first, width, value, at);
       }
       for (const auto& [use, minimum] : operands.pending) {
         const auto& [op, target, data, scope] = use;
         auto shadowed = scope;
         auto resolved = widths.Target(target, call, source_, effect.widths,
                                       nullptr, &shadowed);
-        check_target(op, resolved, widths.Bind(data, call, source_), at,
-                     minimum, shadowed);
+        auto value = widths.Bind(data, call, source_);
+        if (!within_budget(target.size() + data.size() + resolved.size() +
+                           value.size())) {
+          return;
+        }
+        check_target(op, resolved, value, at, minimum, shadowed);
       }
     };
     bool merging = false;
@@ -2581,16 +2609,16 @@ void Document::ValidateLevelZero() {
           effect.scan |= next.scan;
         }
       }
-      if (!self_calls.empty()) {
-        // An operand type or tighter width can reach another argument on
-        // the next substitution. Replay only new requirements. Identity
-        // calls and permutations stop as soon as no slot gains a check.
+      if (!self_calls.empty() && self_budget) {
+        // Replay only new or tighter requirements. Identity calls and
+        // permutations stop as soon as no slot or range gains a check.
         auto pending = effect.operands;
-        while (!pending.Empty() && ok()) {
+        while (!pending.Empty() && ok() && self_budget) {
           Operands next;
           changes = &next;
           for (auto call : self_calls) {
             check_operands(effect.widths, pending, *call);
+            if (!self_budget || !ok()) break;
           }
           changes = nullptr;
           pending = std::move(next);
@@ -3019,6 +3047,14 @@ FormatOutcome FormatParsedDocument(const Document& document,
   } else {
     result.text = document.Format(request.indent_width);
     if (request.with_ast_dump) result.ast_dump = document.Dump();
+    if (!document.warning_message().empty()) {
+      const auto& starts = document.line_starts();
+      auto line = std::upper_bound(starts.begin(), starts.end(),
+                                   document.WarningRange().begin) -
+                  starts.begin();
+      result.warning = "line " + std::to_string(line) +
+                       ": warning: " + document.warning_message();
+    }
   }
   return result;
 }
