@@ -202,6 +202,8 @@ acceptance targets. The review records which ones still need work.
   arm and a constant zero alternative for capture or update suppression.
   Check each selected declaration of a split alias target. Reject an ICL
   signal use of a hierarchical alias even if the receiving module is missing.
+  When one target crosses two or more instances, reject ICL references
+  to that alias even in another alias declaration.
   Follow [local alias slices](tests/src/ieee1687-review.md#alias-sources)
   when checking scan taps and selectable register write sources. Check
   direct and aliased write terms together. Require a two-input `DataMux`

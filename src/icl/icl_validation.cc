@@ -493,6 +493,7 @@ class Validator {
   std::map<AliasScope, std::vector<AliasUse>> alias_slices_;
   void EndStates();
   std::set<Id> restricted_;
+  std::set<Id> deep_aliases_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   struct InterfaceInputs {
     std::vector<std::pair<Id, Range>> selects, scans;
@@ -930,6 +931,16 @@ void Validator::Module(Id m) {
         Property(i, "AddressValue").Size()) {
       scope.addressed = true;
     }
+    // Index the syntactic depth before resolving forward references.
+    // Two dots in one path trigger 6.5.2(g), even for an unloaded child.
+    if (k == "Alias") {
+      for (size_t j = at; j + 2 < items_[i].head.end; ++j) {
+        if (T(j) == "." && T(j + 2) == ".") {
+          deep_aliases_.insert(i);
+          break;
+        }
+      }
+    }
     if (k == "Instance" || k == "ScanInterface") {
       if (scope.instances.count(d.name) || scope.interfaces.count(d.name)) {
         Fail(at, "duplicate instance or interface " + d.name);
@@ -1105,6 +1116,9 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     Fail(i, (child ? "unknown child port " : "undefined signal ") + T(i));
   }
   Id id = it->second.front();
+  if (decl_[id].kind == "Alias" && deep_aliases_.count(id)) {
+    Fail(i, "deep hierarchical alias cannot be referenced in ICL");
+  }
   if (child && !alias && !Port(decl_[id].kind)) {
     Fail(i, "expected a child port");
   }

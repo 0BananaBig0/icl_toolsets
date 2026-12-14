@@ -16,9 +16,10 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
-The [alias source checks](#alias-sources) add 124 ICL inputs across 13
-provisions. Compared with `0a78a61`, strict mode rejects 64 more inputs.
-Default output and diagnostics match for all 124.
+The [alias source checks](#alias-sources) add 147 ICL inputs across 13
+provisions. Compared with `0a78a61`, strict mode rejects 72 more inputs
+and clarifies two diagnostics. Default output and diagnostics match for
+all 147.
 
 The [integer checks](#integers-after-sizing-and-arithmetic) add 89 ICL
 inputs across 13 provisions. Compared with `b2ed2c0`, strict mode accepts
@@ -507,6 +508,7 @@ used together as write data from one register.
 | A03 | 17 | §6.5.2(f,g). An alias of a direct child port may feed another alias. Reject an instance input that uses it as a signal, including when the receiver's definition or the exact destination bit is unavailable. |
 | A04 | 30 | §§6.4.6.13(d), .14(g), .15(c), .16(d), .21(b), .22(h). Data driving reset, TMS or TRST must pass through a two-input `DataMux` with the matching control. An alias may feed the data arm. |
 | A05 | 32 | §6.4.9(k). Check direct and aliased terms together. Allow any combination of module data inputs or slices of one register. Follow only the selected part of a mixed alias. |
+| A06 | 23 | §6.5.2(f,g). If any target crosses two or more instances, no ICL construct may reference that alias, including another alias. Two separate single-level targets do not trigger (g). |
 
 The validator follows each selected interval once per binding and source
 category, distinguishing address, scan input, scan output and
@@ -515,6 +517,31 @@ write data. Writers that share a slice must agree on its source. The
 checks 5,000 aliases shared by 1,000 writers through the CLI and language
 server. The [remaining checks](ieee1687-remaining.md#icl) include tracing
 module inputs back to top-level ports and checking the actual mux behavior.
+
+### Tessent alias probes
+
+The Tessent Shell Reference Manual v2023.4 `Alias` topic describes alias
+chains and restricts hierarchical targets to PDL use. On December 14,
+2026, 15 fresh Tessent Shell 2026.2 sessions in `patterns -ijtag` tested
+the first 15 A06 [fixtures](../../../tests/cases/ieee1687/validation.json).
+Each run attempted `read_icl`, `set_current_design Probe`, `write_icl` and
+`set_system_mode analysis` in order.
+
+| A06 suffix | Local input `d` | Direct child `u.o` | Grandchild `u.v.o` |
+|---|---|---|---|
+| `base` declares the alias | Analysis | Analysis | Analysis |
+| `chain` declares another alias of it | Analysis | Analysis | Rejected at import |
+| `drive` sources a data output | Analysis | Analysis | Rejected at import |
+| `forward` or `sliced` references it before declaration | — | Analysis | Rejected at import |
+| `parent` references the alias from a parent module | — | Rejected at design binding | Rejected at design binding |
+
+The two-level chain result confirms that §6.5.2(g) includes another
+alias declaration. In `A06-one-drive`, Tessent retained `Source a` in
+the export. The default parser accepts this extension. Strict mode applies
+§6.5.2(f) to a port declared in another module and rejects the signal use.
+In both parent cases Tessent rejected the target type at binding. Strict
+mode permits the one-level alias chain under (f) and rejects the two-level
+one under (g). The probes did not execute PDL or verify retargeting.
 
 ## Integers after sizing and arithmetic
 
@@ -1194,12 +1221,12 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03 or A01–A05. The December 13–14, 2026 checks
+V01–V03 or A01–A06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,616 ICL and 852 PDL sources × two modes = 4,936 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,639 ICL and 852 PDL sources × two modes = 4,982 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
