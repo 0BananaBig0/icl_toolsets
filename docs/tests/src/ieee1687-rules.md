@@ -458,7 +458,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
 | 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
 | 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
-| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 command and formal separators and comment line endings on the original source | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr |
+| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 separators and unescaped command and comment terminators. Fold continuations in procedure bodies | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both K03-lf K03-crlf K03-line K03-semicolon K03-body K03-body-crlf K03-empty-line K03-empty-command K03-top K03-top-end K03-escaped K03-even K03-even-crlf K03-odd-crlf K03-level-one |
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
@@ -489,7 +489,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.8(e) | 163 | iCall | Partial | Enforce maximum argument count on known calls | P13 P70 |
 | 7.9.8(f) | 163 | iCall | Partial | Use omitted trailing defaults in static level-0 width and clock checks, including repeated range endpoints | B04-default B04-override H07-default |
 | 7.9.8(g) | 163 | iCall | Partial | Map actuals to formal positions for static level-0 width checks through forwarded calls | B04-forward B04-forward-ok |
-| 7.9.8(h) | 163 | iCall | Partial | Substitute known level-0 arguments in width and clock checks, preserving scopes and equal symbolic endpoints | B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok G06-forward-index G06-default-index G06-formal-pair G06-formal-mismatch H07-forwarded |
+| 7.9.8(h) | 163 | iCall | Partial | Substitute known level-0 arguments in width and clock checks, preserving scopes and equal symbolic endpoints | B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok G06-forward-index G06-default-index G06-formal-pair G06-formal-mismatch H07-forwarded K02-default K02-forward K02-argument |
 | 7.9.8(i) | 163 | iCall | Runtime | Flatten call with effective prefix | — |
 | 7.9.8(j) | 164 | iCall | Runtime | Initialize entry context | — |
 
@@ -518,7 +518,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.11(f) | 168 | iWrite | Runtime | Write only active broadcast path | — |
 | 7.9.12(a) | 170 | iScan | Binding | Client interface binding | — |
 | 7.9.12(b) | 170 | iScan | Binding | Parallel subchain lookup | — |
-| 7.9.12(c) | 170 | iScan | Partial | Check both payloads against literal or statically bound lengths. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok |
+| 7.9.12(c) | 170 | iScan | Partial | Check both payloads against literal or statically bound lengths after folding continuations. Active chain length needs execution | P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok K02-braces K02-overflow K02-quotes K02-default K02-forward K02-argument K02-both |
 | 7.9.12(d) | 170 | iScan | Model | Scan orientation and bit ordering | — |
 | 7.9.12(e) | 170 | iScan | Runtime | Maintain separate scan input and expectation state | — |
 | 7.9.12(f) | 170 | iScan | Runtime | Nonstable shift and next access | — |

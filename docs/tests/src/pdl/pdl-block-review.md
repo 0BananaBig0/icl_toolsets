@@ -54,6 +54,44 @@ Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
 
+### Level-0 command terminators
+
+Under §7.6(k)(4–6) and the §7.9.5 production, a continued line cannot end
+a command. Strict mode requires an unescaped semicolon, LF or CRLF, even
+immediately before the closing brace of an `iProc` or at the end of a file.
+An odd number of backslashes escapes the delimiter. An even number leaves it
+intact. A body containing only spaces and continuations still needs at least
+one empty command, such as a blank line.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K03` to
+check the body and file boundaries. The default profile accepts fragments.
+Level-1 procedure bodies continue to use Tcl syntax.
+
+### Continued scan data
+
+K02 covers §§7.6(k)(6), 7.9.8(h) and 7.9.12(c). A backslash followed by
+LF or CRLF acts as whitespace. Grouped scan data permits that space before
+the radix prefix. For example, this call fits one bit.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc p {n} {
+    iScan s $n -si {\
+        0b1}
+    iApply
+}
+iProc q {} { iCall p 1; }
+```
+
+Previously the strict level-0 call check read the raw continuation again
+and aborted. It now uses the same literal as the initial command check.
+Change `0b1` to `0b10` and strict mode reports overflow at the call.
+Default mode defers the argument-dependent width check. The
+[K02 cases](../../../../tests/cases/ieee1687/validation.json) cover both
+`-si` and `-so`, braces and quotes, omitted defaults and forwarded arguments.
+Run `python3 tests/src/test_ieee1687.py --build build --group K02`.
+
 ### Branching call benchmark
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --argument-chain --sizes 24 48 72 144 288 576 --repeat 3`

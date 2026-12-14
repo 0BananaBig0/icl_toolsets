@@ -566,7 +566,13 @@ of a circular control and an unsaved-pattern exit prompt respectively.
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
 on the formatter or in the server launch arguments for a portability
-check. The modes have distinct acceptance sets.
+check. The modes have distinct acceptance sets. The
+[L3 conflict policy](../../requirements.md#language-conformance-and-references)
+ranks IEEE 1687-2014 first, then Tessent, Synopsys and open-source tools.
+The table records observed behavior. For example, strict mode follows the
+IEEE repeated-item grammar in I94 and I136. The default mode retains older
+singleton checks. Before changing these checks, exercise both modes under
+[the A2 regression requirements](../../requirements.md#shared-architecture-and-code-quality).
 
 | Example | Default | Strict | Evidence |
 |---|---|---|---|
@@ -575,6 +581,7 @@ check. The modes have distinct acceptance sets.
 | `iOverrideScanInterface u.client -update on -capture on` | Accept | Reject | [Tessent 2026.2 option order](pdl/pdl-block-review.md#scan-interface-override-options), K01 and P22. Both profiles reject the Table 6 spellings with `En` suffixes |
 | `iApply -end_in_pause`, `iTake r -persistent` | Accept | Reject | Tessent Shell Reference 2023.4, [PDL topics](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P17 and P27 |
 | `iRunLoop -tck 10` | Accept | Reject | [Observed Synopsys SLM input](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P19. The count-first form is portable |
+| `Instance u of C;` | Accept | Reject | [Origen extension](../../src/icl/icl-conformance-review.md), I142. Use `Of` for portable ICL |
 | Abbreviated `iPDLLevel 0` | Accept | Reject | Fragment support, P02. Use `iPDLLevel 0 -version STD_1687_2014` for a complete stream |
 | Repeated `ToTMSPort` sources in I94 or repeated interface defaults in I136 | Reject | Accept | Default singleton checks and strict repeated-item grammar |
 | Significant scan overflow or required formal after a default | Reject | Reject | P61 and P41. Preserve the original vendor diagnostic cases |
@@ -601,15 +608,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional` or `K01`. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, `K01`, `K02` or `K03`. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 323 PDL sources × two modes = 2,142 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 346 PDL sources × two modes = 2,188 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, and 8 for K01. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), and 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators). The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 277 of 509 rows, covering all 109 Local and 167 Partial provisions and

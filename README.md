@@ -143,9 +143,17 @@ pdl-format --check *.pdl
 pdl-format --indent 4 < procedures.pdl
 ```
 
-Both parsers accept documented Tessent and Synopsys inputs and source fragments
-by default. For a portability check, pass `--strict-ieee` to a formatter or add
-it to the language server's launch arguments.
+Both parsers accept source fragments and documented extensions from Tessent,
+Synopsys and open-source tools by default. For a portability check, pass
+`--strict-ieee` to a formatter or add it to the language server's launch
+arguments. The current tools offer these two modes.
+
+The [conflict policy](docs/requirements.md#language-conformance-and-references)
+is **IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
+See the [compatibility examples](docs/tests/src/ieee1687-review.md#compatibility)
+for differences between modes. Before removing or refactoring parser behavior,
+[test the behavior to retain](docs/requirements.md#shared-architecture-and-code-quality)
+and rerun those tests after the change.
 
 For example, the default ICL tools accept the Tessent expression
 `LogicSignal gate { a ? b : c; }`. The formatter, language servers and
@@ -349,7 +357,8 @@ server for diagnostics and navigation.
 ## Scope and limitations
 
 The editor tools target IEEE 1687-2014 and retain documented compatibility cases
-from Tessent and Synopsys files. They do not replace vendor design checks.
+from Tessent, Synopsys and open-source projects. Vendor design checks remain
+necessary.
 
 - ICL editor analysis does not fully elaborate connectivity, arithmetic-derived
   widths, or child-module parameter overrides. Generic AccessLink payloads are opaque.
