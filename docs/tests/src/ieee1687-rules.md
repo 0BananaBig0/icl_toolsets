@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the scan interface and chain default checks.
+Updated 2026-12-14 through the AccessLink input checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -255,8 +255,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(a) | 111 | Instance | Partial | Resolve known module names and namespaces within this file | H16-namespace H16-module-default H16-module-error |
 | 6.4.7(b) | 111 | Instance | Local | Instance inside OneHotDataGroup requires AddressValue | I144 I-address |
 | 6.4.7(c) | 111 | Instance | Local | Reject AddressValue outside the group | I22 |
-| 6.4.7(d) | 111 | Instance | Partial | Connection coverage for known scan and data inputs, with address inference | I111 I-slices I-split-required I-split-required-gap |
-| 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two |
+| 6.4.7(d) | 111 | Instance | Partial | Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink | I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic |
+| 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok |
 | 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | D04-control H16-internal |
 | 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room |
 | 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | H16-clock H16-clock-width |
@@ -391,12 +391,12 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.16(o) | 133 | ScanInterface | Local | Require every part named in a chain to have a scan function | I84 I-chain-loaded G01-chain-ok-loaded G01-chain |
 | 6.4.16(p) | 133 | ScanInterface | Partial | Reject chains on inferred host interfaces | H16-host-chain G01-host-ok |
 | 6.4.16(q) | 133 | ScanInterface | Local | Require one scan pair per chain, account for split references and reject reuse | I81 I-chain-loaded G01-chain G01-chain-ok-loaded R01-chain-control R01-chain-repeat R01-chain-conflict R01-separate |
-| 6.4.17(a) | 135 | AccessLink | Partial | Standard AccessLink placement within the local instance graph | I-link H16-link-child |
-| 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | I-link H16-link-instruction |
-| 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | I-link H16-link-entity |
+| 6.4.17(a) | 135 | AccessLink | Partial | Standard AccessLink placement within the local instance graph | R04-I-link H16-link-child |
+| 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | R04-I-link H16-link-instruction |
+| 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | R04-I-link H16-link-entity |
 | 6.4.17(d) | 135 | AccessLink | Local | Unique link names | I85 |
-| 6.4.17(e) | 135 | AccessLink | Partial | Check explicit and unambiguous implicit interface references for a single chain. Defer external modules | I-link I-link-missing G07-implicit-many G07-explicit-many G07-implicit-one-loaded G07-explicit-one-loaded G07-external |
-| 6.4.17(f) | 135 | AccessLink | Runtime | Opcode-selected chain order | — |
+| 6.4.17(e) | 135 | AccessLink | Partial | Require one selected scan pair on known named or implicit interfaces. Defer unloaded children | R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one |
+| 6.4.17(f) | 135 | AccessLink | Partial | Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution | R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit |
 | 6.4.17(g) | 135 | AccessLink | Runtime | Active signal behavior by opcode | — |
 
 ## Aliases, enums, parameters and attributes

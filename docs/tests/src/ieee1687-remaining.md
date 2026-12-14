@@ -1,7 +1,7 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 97 have a local check, **168 are partially checked** and **227
+Clauses 6–8, 97 have a local check, **169 are partially checked** and **226
 need other evidence or a specification decision**. This file lists all 395
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
@@ -20,10 +20,10 @@ between strict mode and the default Tessent and Synopsys compatibility profile.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 168 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Partial | 169 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
 | Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
-| Runtime | 128 | Observe execution state, returned values, retargeting decisions or generated cycles. |
+| Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
 | Hardware | 18 | Compare declarations and behavior with the implementation, simulation or formal properties. |
 | Open | 1 | Resolve the conditional expression grammar discrepancy in §6.4.10(j). |
 | Advisory | 5 | Review recommendations with the IP provider or procedure author. They do not require rejection. |
@@ -359,8 +359,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.17(a) | 135 | AccessLink | Partial | Link the entire device hierarchy to determine whether the access link is at the permitted boundary. |
 | 6.4.17(b) | 135 | AccessLink | Partial | Compare instructions with the entity and opcodes in the external BSDL description. |
 | 6.4.17(c) | 135 | AccessLink | Partial | Count entities across the assembled device, including links declared outside the parsed file. |
-| 6.4.17(e) | 135 | AccessLink | Partial | Resolve external scan interfaces and implicit chain associations before checking chain count. |
-| 6.4.17(f) | 135 | AccessLink | Runtime | Select each instruction and compare the active chain order against the declared link. |
+| 6.4.17(e) | 135 | AccessLink | Partial | Resolve module definitions outside the document and confirm their interface membership and chain counts. |
+| 6.4.17(f) | 135 | AccessLink | Partial | [R04](ieee1687-review.md#accesslink-scan-inputs) checks the selected input connections. Select each BSDL opcode and verify the actual chain order between the TAP endpoints. |
 | 6.4.17(g) | 135 | AccessLink | Runtime | Apply opcodes and check the resulting active control signals on the selected paths. |
 
 ### 6.5.2 Alias

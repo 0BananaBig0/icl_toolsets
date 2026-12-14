@@ -172,7 +172,10 @@ acceptance targets. The review records which ones still need work.
   select input coverage and require a source on directly connected
   `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check
   enables through simple output forwarding and require one scan chain on
-  known IEEE 1149.1 AccessLink interface references. Validate each numeric
+  known IEEE 1149.1 AccessLink interface references. Count the
+  [selected scan inputs](tests/src/ieee1687-review.md#accesslink-scan-inputs)
+  as connected. Reject overlapping explicit drivers and keep checking
+  every unselected bit and required data or broadcast input. Validate each numeric
   `DefaultLoadValue` on `ScanInterface` and `Chain` with the applicable
   parameter overrides. Require a [black-box client default](tests/src/ieee1687-review.md#black-box-client-defaults)
   on the interface or on each declared chain when the module and client

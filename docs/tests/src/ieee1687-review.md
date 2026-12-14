@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 140 | 0 | 14 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 141 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **168** | **0** | **45** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **169** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -688,6 +688,58 @@ groups. Only their strict expectations changed. The paired `-loaded`
 controls pass in both modes and retain the earlier checks for port
 membership, broadcast, reset selection and access links.
 
+## AccessLink scan inputs
+
+R04 covers §§6.4.7(d)–(e) and 6.4.17(e)–(f). The serial connection in
+§6.4.17(f) supplies the selected scan input. Annex E.29 and E.30 illustrate
+why that connection can be omitted from the instance. For example,
+`u.si` below receives its scan data through `tap`.
+
+```icl
+Module Cell {
+    ScanInPort si;
+    ScanOutPort so { Source si; }
+    ShiftEnPort shift;
+    ScanInterface client { Port si; Port so; }
+}
+Module Top {
+    Instance u Of Cell;
+    AccessLink tap Of STD_1149_1_2001 {
+        BSDLEntity Chip;
+        ON { ScanInterface { u.client; } }
+    }
+}
+```
+
+Strict mode resolves `u.client` and the shorthand `u` before checking
+connection coverage. A reference to an unloaded child still defers.
+For a known child without a declared interface, a bare instance requires
+one scan input and one scan output. A named interface must supply both
+endpoints and exactly one chain. Selecting the same bits in several
+instructions is legal. An explicit `InputPort` driver overlapping those
+bits conflicts with the serial connection. A disjoint slice, unrelated
+scan input, required data input or broadcast select still needs its own
+connection. Compatibility mode leaves these decisions to elaboration.
+
+The original `I-link` and four G07 single-chain controls explicitly drive
+the selected input. Their source text remains intact. Strict mode now
+reports the overlap first. The corresponding `R04-` controls remove that
+driver to isolate the previous checks, including missing black-box defaults.
+Run `python3 tests/src/test_ieee1687.py --build build --group R04`.
+
+On 2026-12-14, Tessent Shell 2026.2 in `patterns -ijtag` loaded the
+[maintained model](../../../tests/cases/ours/pattern_generation/access_link/simple.icl)
+with its [companion BSDL](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl).
+The named, shorthand, undeclared single-pair and explicit single-chain
+variants passed `read_icl`, `set_current_design AccessTop`, `write_icl` and
+`set_system_mode analysis`. An explicit scan input driver failed at
+`set_current_design` with ICL98. A variant with two indistinguishable
+interfaces failed with ICL137, which does not isolate shorthand lookup.
+See the [connection probes](../../src/pattern/pattern-retargeting-references.md#accesslink-connection-precedence-probes)
+and `test_icl_toolsets/test_access_link_validation/run_20261214_interfaces`
+on the EDA host. Actual opcode selection and serial order still require
+the BSDL and an executable model.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -735,18 +787,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K03 or R01–R03. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K03 or R01–R04. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 842 ICL and 346 PDL sources × two modes = 2,376 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 878 ICL and 346 PDL sources × two modes = 2,448 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values) and 59 for [R03](#black-box-client-defaults). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults) and 36 for [R04](#accesslink-scan-inputs). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-278 of 509 rows, covering all 109 Local and 168 Partial provisions and
+279 of 509 rows, covering all 109 Local and 169 Partial provisions and
 the open conditional rule.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict

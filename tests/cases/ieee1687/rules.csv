@@ -198,8 +198,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(a),Instance statement,111,Rule,Binding,Resolve instantiated module across files and namespaces,Requires binding or elaboration,H16-namespace H16-module-default H16-module-error
 6.4.7(b),Instance statement,111,Rule,Gap,Missing address on nested instance I144,Strict document check,I144 I-address
 6.4.7(c),Instance statement,111,Rule,Supported,Address forbidden outside group I22,Existing parser check,I22
-6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Strict document check,I111 I-slices I-split-required I-split-required-gap
-6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules,G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two
+6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink,I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic
+6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules,G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok
 6.4.7(f),Instance statement,111,Rule,Binding,Scan input source type and width,Requires binding or elaboration,D04-control H16-internal
 6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room
 6.4.7(h),Instance statement,111,Rule,Binding,Clock source type and width,Requires binding or elaboration,H16-clock H16-clock-width
@@ -313,12 +313,12 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.16(o),ScanInterface statement,133,Rule,Gap,Non-scan chain member I84,Require every part named in a chain to have a scan function,I84 I-chain-loaded G01-chain-ok-loaded G01-chain
 6.4.16(p),ScanInterface statement,133,Rule,Binding,Restrict chains to client types,Requires binding or elaboration,H16-host-chain G01-host-ok
 6.4.16(q),ScanInterface statement,133,Rule,Gap,Incomplete chain pair I81,"Require one scan pair per chain, account for split references and reject reuse",I81 I-chain-loaded G01-chain G01-chain-ok-loaded R01-chain-control R01-chain-repeat R01-chain-conflict R01-separate
-6.4.17(a),AccessLink statement,135,Rule,Binding,Top-level placement of standard TAP link,Local instance hierarchy only,I-link H16-link-child
-6.4.17(b),AccessLink statement,135,Rule,Partial,"Duplicate instruction check, BSDL opcode lookup deferred",Limited static check,I-link H16-link-instruction
-6.4.17(c),AccessLink statement,135,Rule,Partial,"One entity in grammar, device-wide count deferred",Limited static check,I-link H16-link-entity
+6.4.17(a),AccessLink statement,135,Rule,Binding,Top-level placement of standard TAP link,Local instance hierarchy only,R04-I-link H16-link-child
+6.4.17(b),AccessLink statement,135,Rule,Partial,"Duplicate instruction check, BSDL opcode lookup deferred",Limited static check,R04-I-link H16-link-instruction
+6.4.17(c),AccessLink statement,135,Rule,Partial,"One entity in grammar, device-wide count deferred",Limited static check,R04-I-link H16-link-entity
 6.4.17(d),AccessLink statement,135,Rule,Supported,Unique link names I85,Existing parser check,I85
-6.4.17(e),AccessLink statement,135,Rule,Binding,Resolve child interface and single chain,Check explicit and unambiguous implicit interface references for a single chain. Defer external modules,I-link I-link-missing G07-implicit-many G07-explicit-many G07-implicit-one-loaded G07-explicit-one-loaded G07-external
-6.4.17(f),AccessLink statement,135,Rule,Runtime,Opcode-selected chain order,Requires execution,
+6.4.17(e),AccessLink statement,135,Rule,Binding,Resolve child interface and single chain,Require one selected scan pair on known named or implicit interfaces. Defer unloaded children,R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one
+6.4.17(f),AccessLink statement,135,Rule,Runtime,Opcode-selected chain order,Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution,R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit
 6.4.17(g),AccessLink statement,135,Rule,Runtime,Active signal behavior by opcode,Requires execution,
 6.5.2(a),Alias statement,136,Rule,Gap,Alias width mismatch I34,Strict document check,I34 I-alias
 6.5.2(b),Alias statement,136,Rule,Supported,Single RefEnum I75,Existing parser check,I75
