@@ -62,6 +62,13 @@ def main(build):
              (repeated_literals("'h10000000000000000"), ''),
              (repeated_literals("4'bX001"), ''),
              (repeated_literals("4'b1010", "2'b10,2'b10"), ''),
+             (repeated_literals("128'h" + "A" * 32,
+                                "64'h" + "A" * 16 + ",64'h" + "A" * 16, top_width=1),
+              'truncates significant bits'),
+             (repeated_literals("'h10000000000000000", "'H1_0000_0000_0000_0000",
+                                top_width=1), 'truncates significant bits'),
+             (repeated_literals("8'bX010X010", "4'bX010,4'bX010"), ''),
+             (repeated_literals("8'bX010X010", "4'bX010,4'b1010"), warning),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]

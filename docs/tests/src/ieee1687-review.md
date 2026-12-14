@@ -261,11 +261,14 @@ data outputs (§6.4.6.7(d)), scan registers (§6.4.8(f)) and aliases
 and string attribute parameters (§6.5.5(b)). External definitions, the
 signed 64-bit expression limit and the resource limit below still apply.
 
-The validator visits each distinct combination of module and override
-values once. Each connection and set of end-state constraints retains
-its own instance path. Equal values can share a check even when many
-paths lead to the same module. In contrast, two different arithmetic
-overrides per level can create exponentially many distinct combinations.
+The validator caches checks by module and parameter overrides. Each
+connection and set of end-state constraints retains its own instance
+path. Equal sized bit patterns can share a check across different
+concatenations. The cache distinguishes X from 0 and 1. For unsized
+literals beyond machine precision, it ignores separators and case
+but preserves the radix and digits until the target size is known.
+Two different arithmetic overrides per level can create exponentially
+many distinct combinations.
 The strict parser budgets the greater of 1,000,000 tokens or four times
 the input token count for additional nested bindings. It charges the
 length of the target module before building a new environment. Direct
@@ -279,6 +282,9 @@ for the [generated hierarchy checks](../../../tests/src/icl/test_icl_nested_bind
 The CLI and live server exercise a shared hierarchy 1,024 levels deep,
 a branching example with distinct values, warning recovery and a
 zero-width attribute that only fails after 32 levels of forwarding.
+They also compare a 128-bit override with two concatenated 64-bit
+halves. Both paths must reach the same failing attribute even when
+13 branching levels repeat those alternatives.
 
 ## External ICL selections
 

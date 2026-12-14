@@ -9,7 +9,6 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
-#include <string_view>
 #include <tuple>
 
 #include "icl/icl_integer.h"
@@ -140,7 +139,9 @@ class BitPatterns {
     return Compare(bits, bits, width) == Comparison::kEqual;
   }
 
-  Comparison Compare(BitView a, BitView b, size_t width) const {
+  Comparison Compare(BitView a, BitView b, size_t width,
+                     bool order_unknown = false) const {
+    if (order_unknown && !(a < b) && !(b < a)) return Comparison::kEqual;
     using Pair = std::tuple<BitView, BitView, size_t>;
     std::vector<Pair> pending{{a, b, width}};
     std::set<Pair> seen;
@@ -154,12 +155,15 @@ class BitPatterns {
         const auto cycles = left.period / std::gcd(left.period, right.period);
         if (cycles <= count / right.period) count = cycles * right.period;
       }
-      if (left.node == BitView::kX || right.node == BitView::kX) {
+      if (!order_unknown &&
+          (left.node == BitView::kX || right.node == BitView::kX)) {
         result = Comparison::kUnknown;
-      } else if (!left.node && !right.node) {
-        if (left.invert != right.invert) {
-          return left.invert ? Comparison::kGreater : Comparison::kLess;
-        }
+      } else if (left.node <= BitView::kX && right.node <= BitView::kX) {
+        // A cache key needs a total order, including X. End states still
+        // treat X as unconstrained, even when it occurs on both sides.
+        int l = left.node == BitView::kX ? 2 : left.invert;
+        int r = right.node == BitView::kX ? 2 : right.invert;
+        if (l != r) return l > r ? Comparison::kGreater : Comparison::kLess;
       } else if (seen.emplace(left, right, count).second) {
         // Split at either operand's next boundary. Repeated parameter
         // subexpressions need only one comparison per pair of slices.
@@ -275,7 +279,7 @@ class Validator {
   std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
   BitPatterns patterns_;
-  std::map<std::string_view, Id> unsized_literals_;
+  std::map<std::string, Id> unsized_literals_;
   std::map<Id, size_t> required_bits_;
   size_t RequiredBits(const Value& value);
   bool Conflict(const Value& a, const Value& b) const {
@@ -426,7 +430,20 @@ class Validator {
   };
   // The values of a module's overrides determine its local checks. Physical
   // instance paths remain distinct for connections and alias assignments.
-  using OverrideKey = std::tuple<Id, size_t, Width, size_t, BitView>;
+  struct OverrideKey {
+    Id parameter;
+    Value value;
+    const BitPatterns* patterns;
+    auto Key() const {
+      return std::tie(parameter, value.width, value.integer, value.literal);
+    }
+    bool operator<(const OverrideKey& other) const {
+      if (Key() != other.Key()) return Key() < other.Key();
+      if (value.integer || !value.width) return false;
+      return patterns->Compare(value.pattern, other.value.pattern, value.width,
+                               true) == Comparison::kLess;
+    }
+  };
   std::map<std::pair<Id, std::vector<OverrideKey>>, Binding> variants_;
   std::map<Id, const Binding*> bindings_;
   std::map<std::pair<const Binding*, Id>, const Binding*> nested_;
@@ -594,7 +611,12 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   }
   result.integer = LiteralInteger(digits, base);
   if (!result.integer && !result.width) {
-    result.literal = unsized_literals_.try_emplace(raw, s.begin).first->second;
+    std::string key(1, base);
+    for (unsigned char c : digits) {
+      if (c != '_') key += std::tolower(c);
+    }
+    result.literal =
+        unsized_literals_.try_emplace(std::move(key), s.begin).first->second;
   }
   result.unknown = HasUnknown(digits, base, result.width);
   if (result.width) {
@@ -1402,10 +1424,7 @@ const Validator::Binding* Validator::Bind(Id id, Id child,
   }
   std::vector<OverrideKey> key;
   for (const auto& [name, value] : overrides) {
-    // Known integers can have different bit trees, e.g. 4'b1010 and
-    // 2'b10,2'b10. Only other sized values require the pattern identity.
-    key.emplace_back(parameters_[child].at(name), value.width, value.integer,
-                     value.literal, value.integer ? BitView{} : value.pattern);
+    key.push_back({parameters_[child].at(name), value, &patterns_});
   }
   auto [it, added] = variants_.try_emplace({child, std::move(key)});
   auto& binding = it->second;
