@@ -18,6 +18,9 @@ some child definitions are missing.
 The [repeated port checks](#repeated-external-ports) extend the same width
 constraints to fixed targets and mux selectors and use them to locate
 individual bits. They add examples for 40 partial provisions.
+The [shared width checks](#shared-widths-across-statements) use constraints
+from other statements in the same module and binding. They add 245 examples
+for 37 provisions, including 119 previously missed errors.
 
 A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-values-and-indices).
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
@@ -293,12 +296,67 @@ remainders use divisibility, complementary pairs and bounds on how much of
 each path precedes the term. This limits work on wide buses. The 64-bit
 threshold applies to the position calculation only.
 
-These checks leave the [remaining obligations](ieee1687-remaining.md#icl)
-open. The bounds can miss a fixed position in larger lists. Multiple moving
-spans can require a common assignment, and different statements can impose
-incompatible widths on the same path. Final validation still needs the
-missing declarations and bindings. No vendor-specific interpretation was
-needed for this width rule.
+The bounds can miss a fixed position in larger lists. Multiple moving
+spans can require a common assignment. The shared width checks below
+can reject incompatible totals, but they do not recompute positions.
+
+## Shared widths across statements
+
+Under IEEE 1687-2014 §6.3.12(a), an unindexed vector generally denotes the
+whole vector. The same instance port cannot be one bit wide for a Boolean
+operation and two bits wide for a comparison. Strict mode checks uses
+together within each module and effective parameter binding. Different
+instance paths, case-sensitive names and parameter specializations remain
+independent. The parser never opens other files to infer widths.
+
+For example, both of these aliases require four bits in total. The mux
+can use code `15`. Changing the code to `16` needs a fifth bit and triggers
+`inconsistent signal widths`, even though the individual port widths are
+unknown.
+
+```icl
+Module M {
+  DataInPort d;
+  Instance u Of Missing;
+  Alias a[3:0] = u.x,u.y;
+  Alias b[3:0] = u.y,u.x;
+  DataMux q SelectedBy u.x,u.y { 15:d; }
+}
+```
+
+Each selected interval contributes its own width. The span from the
+lowest to highest observed index bounds the whole port. A single index
+such as `u.x[7]` alone leaves room for a one-bit port declared at index 7.
+The validator combines sums and differences between pairs, substitutes
+forced widths and checks the remaining totals against significant literal
+bits and repeated port counts. It visits terms and connections without
+enumerating bus bits or all possible assignments.
+
+| Group | Inputs | New errors detected | Rule and behavior |
+|---|---:|---:|---|
+| L01 | 13 | 5 | §§6.3.12(a), 6.4.10(b,h). Two copies of a whole port cannot have odd total width. Keep this constraint under inversion and parentheses. |
+| L02 | 25 | 14 | §6.4.10(a,b,d,f,h). Share operand widths through comparisons, bitwise operators and Boolean uses. Preserve reductions and parameter overrides. |
+| L03 | 70 | 35 | §§6.4.6–9, 6.4.10(f), 6.4.11–15, 6.5.2(a). Combine port, register, alias, mux and group requirements. Scan groups require exact widths. Data groups allow shorter lists. |
+| L04 | 25 | 10 | §§6.4.11–13(a). Require a selector to fit the largest unsized code, including alternatives and concatenations. |
+| L05 | 22 | 13 | §§6.3.12(a), 6.4.10(b,h), 6.5.2(a). Propagate equal widths and exact fits. Compare reordered or proportionally repeated lists. |
+| L06 | 25 | 11 | §§6.3.8(l), 6.4.6.7(b), 6.4.10(b,h), 6.4.12(a), 6.4.15(a), 6.5.2(a). Compare upper and lower bounds on the same sum after allowing for independent terms. |
+| L07 | 21 | 9 | §§6.3.12(a), 6.4.7(g), 6.5.2(a). Link a missing child input to its source. A selected destination constrains the span of the port. |
+| L08 | 16 | 8 | §§6.3.12(a), 6.4.10(b,h). Follow fixed differences through chains, including cycles and arithmetic limits. |
+| L09 | 28 | 14 | §§6.3.12(a), 6.4.10(b,f), 6.5.2(a). Check cycles of paired sums and differences. Three ports whose pairwise sums are all three bits would require fractional widths. |
+
+Compared with `7d12b82`, strict mode rejects 119 additional inputs and
+keeps the other 126 valid. The default mode preserves all 245 results.
+All 7,614 earlier checks and all 2,566 corpus files in both modes retain
+their prior results. The [Honza comparison](icl/honza-icl-comparison.md#differential-procedure)
+records the four syntax differences among these inputs.
+
+The [remaining checks](ieee1687-remaining.md#icl) still include systems of
+several simultaneous sums that cannot be reduced by these checks. In
+particular, a relation involving three or more independent unknowns can
+remain unresolved. Neither acceptance nor a consistent set of widths proves
+that a child module exists, has the required port type or uses a particular
+index origin. The checks cover 35 Partial and two Local provisions. Their
+classifications remain unchanged.
 
 ## One-hot group forwarding
 
@@ -323,8 +381,9 @@ status, output and diagnostics on all 2,566 ICL corpus files.
 After accounting for minimum spans, the scan check finds the smallest
 reachable width increment for each remainder modulo the smallest occurrence
 count. Any remaining multiple can be filled by widening that port. This
-decides feasibility for one list with independent unknown ports. Different
-lists may still impose incompatible constraints on an external module.
+decides feasibility for one list with independent unknown ports. The
+[shared width checks](#shared-widths-across-statements) also compare
+constraints from different lists.
 
 For example, a six-bit output `z[5:0]` driven by `ext.p,v.q[2:0],ext.r`
 has two possible layouts when the external widths are unknown. Either
@@ -1401,7 +1460,8 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports) or
+V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
+[L01–L09](#shared-widths-across-statements) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 

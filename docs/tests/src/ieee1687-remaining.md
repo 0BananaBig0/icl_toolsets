@@ -27,11 +27,12 @@ verification, including for rules classified as Local. The register
 comparison limit applies to §§6.4.8(s) and 6.4.9(j).
 
 The [repeated external port tests](ieee1687-review.md#repeated-external-ports)
-extend 40 partial rules. They check whether one concatenation can fit.
-The expected width in another statement can still contradict a locally
-possible assignment. A missing definition can also change which bits
-reach an address port, register control or one-hot group. For these
-reasons the 40 rules retain their partial status.
+extend 40 partial rules. The [shared width tests](ieee1687-review.md#shared-widths-across-statements)
+cover 35 partial and two local rules, with some overlap. They check
+contradictions across statements in one module and parameter binding.
+They leave some combinations of several unknown widths unresolved. They
+also leave bit positions that depend on other statements or the missing
+child definition unresolved. The rule classifications remain unchanged.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
@@ -106,7 +107,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve the actual bounds of whole vectors and implicit scan endpoints. The [same-list check](ieee1687-review.md#repeated-external-ports) cannot confirm a common assignment across lists. |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vector bounds and implicit scan endpoints. [Shared widths](ieee1687-review.md#shared-widths-across-statements) can disprove some assignments. More general combinations and references through other module scopes still need checking. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
@@ -290,11 +291,11 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.10(b) | 123 | LogicSignal | Partial | Resolve whole operands referencing missing external modules before comparing both sides of each expression. |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Verify actual widths of missing external operands and any simultaneous constraints left after propagating fixed widths and pairwise relations. |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Resolve unsliced external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
-| 6.4.10(h) | 123 | LogicSignal | Partial | Lower bounds constrain external operands. Supply their actual widths to prove the size of every unsized operand and reduction. |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Check that external declarations match the required scalar Boolean uses. The Tessent selector check depends on the vendor syntax described in (j). |
+| 6.4.10(h) | 123 | LogicSignal | Partial | Shared bounds can rule out a size. Supply actual operand widths to determine every unsized remainder and reduction. |
 | 6.4.10(i) | 123 | LogicSignal | Model | Evaluate the expression with final operand widths and check zero or unknown-bit extension. |
 | 6.4.10(j) | 124 | LogicSignal | Open | The printed production on page 123 lacks a conditional. [Tessent 2026.2](ieee1687-review.md#conditional-expressions) supplies vendor syntax, but its scalar behavior cannot settle the IEEE spelling, grouping or permitted arm widths. Strict mode still rejects it. |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Determine the enum owner for indirect and externally declared operands after resolving their full port declarations. |
@@ -327,7 +328,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Each list must admit a width assignment. Resolve the actual external widths and constraints shared across lists or module instances. |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Verify actual external widths, any remaining simultaneous constraints on several ports and connections through other module scopes. |
 | 6.4.14(b) | 128 | OneHotScanGroup | Partial | [Selected output slices](ieee1687-review.md#one-hot-group-forwarding) are traced locally. Follow scan muxes, parent inputs and missing modules in an assembled network. |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Determine the active scan sources at each operation and verify exactly one contributes. |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Evaluate competing scan sources and verify the model represents the indeterminate result. |

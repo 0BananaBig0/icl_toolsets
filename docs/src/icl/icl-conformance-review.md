@@ -41,12 +41,14 @@ It warns if the number of distinct bindings exhausts the work budget
 or if [repeated register values containing X](../../tests/src/ieee1687-review.md#register-enums-and-reset-values)
 exhaust the comparison budget.
 For [external paths](../../tests/src/ieee1687-review.md#external-icl-selections)
-it checks the local index expression and counts each selected bit. In a
-single list, [each whole path](../../tests/src/ieee1687-review.md#repeated-external-ports)
-has one positive width covering every index used for that path. Strict
-mode checks the resulting total against the target or a sized mux code.
-It defers checks that require the missing declaration. Cross-file
-navigation leaves the diagnostic unchanged.
+it checks the local index expression and counts each selected bit.
+The [width checks](../../tests/src/ieee1687-review.md#shared-widths-across-statements)
+use the module, effective parameter binding and complete instance path.
+For instance, an `InputPort p=d;` connection in `u` with scalar `d` requires
+one bit. A two-bit alias of `u.p` then fails even if the child declaration
+is missing. Selected connections instead constrain the span of `p`.
+Different instances can use different widths. Cross-file navigation
+leaves the diagnostic unchanged.
 Only explicit vector declarations can be indexed. For a multi-bit register
 driving `ScanInSource`, the bare name denotes the rightmost bit under
 §6.4.8(u). For `r[3:0]` that bit is `r[0]`. For `r[0:3]` it is `r[3]`.
@@ -357,8 +359,11 @@ Inverting such a chain with `~` leaves its width unresolved, while logical
 negation with `!` produces one bit.
 Whole signal and parameter-dependent widths need elaboration.
 The formatter preserves token order and explicit parentheses.
-Strict mode checks known operand widths and local enum references.
-External bindings still require elaboration.
+Strict mode checks known operand widths and local enum references. It also
+tracks equal operand widths through bitwise expressions. If `u.x` must be
+as wide as `u.y,d` and `d` is scalar, `u.x,u.y` must occupy an odd number
+of bits. A reduction produces a single bit without forcing its operand
+to be scalar. More general combinations can still require elaboration.
 
 The muxes share a numeric
 selection-list grammar (`|` between concatenations) and signal concatenation
