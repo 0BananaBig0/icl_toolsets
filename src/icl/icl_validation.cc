@@ -1218,10 +1218,11 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        if (external.indexed)
+        if (external.indexed) {
           width = external.Width();
-        else
+        } else {
           deferred = true;
+        }
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start, local);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -2426,8 +2427,9 @@ void Validator::CheckEnables() {
     if (use.port == SIZE_MAX) Fail(at, "group port lacks Enable");
     if (!seen.emplace(use.port, use.binding, use.bits.Low(), use.bits.High())
              .second ||
-        Property(use.port, "Enable").Size())
+        Property(use.port, "Enable").Size()) {
       continue;
+    }
     auto sources = output_sources_.find({use.port, use.binding});
     if (sources == output_sources_.end()) Fail(at, "group port lacks Enable");
     const auto full = BoundRange(use.port, use.binding);
@@ -2454,10 +2456,11 @@ void Validator::CheckEnables() {
         group_outputs_.emplace_back(next, at);
       }
       // Overlapping consumers need not traverse a fully queued slice again.
-      if (first == 0 && last == bits.Width())
+      if (first == 0 && last == bits.Width()) {
         it = drivers.erase(it);
-      else
+      } else {
         ++it;
+      }
     }
   }
 }
@@ -2546,8 +2549,9 @@ void Validator::Groups(Id m, const Binding* local) {
               if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
                 Fail(start, "group requires enabled output port");
               }
-              if (!addressed)
+              if (!addressed) {
                 group_outputs_.push_back({{part, binding, bits}, start});
+              }
             });
       }
     }
