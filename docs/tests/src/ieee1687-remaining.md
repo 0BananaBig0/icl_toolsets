@@ -99,7 +99,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve complete vector extents and any implicit scan endpoint at the actual instance before expanding bare names. |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | [Split ports](ieee1687-review.md#one-hot-group-forwarding) have a local direction. Missing definitions still leave whole vector extents or implicit scan endpoints unknown. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
@@ -320,8 +320,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Bind all scan ports in each list, including unsliced external ports, to establish exact equality with the group width. |
-| 6.4.14(b) | 128 | OneHotScanGroup | Partial | Trace scan group fan-in through parents and intermediate logic. Local forwarding checks cannot identify every shared source. |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Minimum spans and divisibility can rule out some widths. Resolve external definitions for exact equality, including constraints across lists. |
+| 6.4.14(b) | 128 | OneHotScanGroup | Partial | [Selected output slices](ieee1687-review.md#one-hot-group-forwarding) are traced locally. Follow scan muxes, parent inputs and missing modules in an assembled network. |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Determine the active scan sources at each operation and verify exactly one contributes. |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Evaluate competing scan sources and verify the model represents the indeterminate result. |
 
@@ -329,9 +329,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bind unsliced external ports to check its total width against the data group limit. |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Explicit selections give a minimum span. Bind external whole ports to determine whether the actual total exceeds the data group width. |
 | 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum the data outputs of all addressed children, including modules absent from this document. |
-| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Trace indirect fan-in and parent wiring to identify every data group and addressed output sharing a driver. |
+| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Resolve missing modules and variable positions between unknown-width terms before judging every selected driver in a forwarded data output. |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Evaluate the enabling conditions to identify a unique contributor or produce the required unknown result. |
 
 ### 6.4.16 ScanInterface
