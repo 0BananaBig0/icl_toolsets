@@ -2040,12 +2040,8 @@ namespace {
 struct CallWidths {
   std::map<std::string, size_t> slots;
   std::vector<std::string> defaults;
-  std::map<std::pair<std::string, std::string>, size_t> limits;
   // Track a module parameter hidden by a formal at either endpoint.
   using Shadowed = std::pair<bool, bool>;
-  // An empty data slot holds the largest literal requirement for this target.
-  std::map<std::tuple<std::string, std::string, std::string, Shadowed>, size_t>
-      pending;
 
   std::string Bind(const std::string& term, const std::vector<Word>& call,
                    const std::string& source) const {
@@ -2195,6 +2191,18 @@ void Document::ValidateLevelZero() {
     std::optional<ByteRange> use;
     ClockEffects::Tree following;
   };
+  struct Operands {
+    std::map<std::string, std::set<ArgumentCheck>> checks;
+    std::map<std::pair<std::string, std::string>, size_t> limits;
+    // An empty data slot holds the largest literal requirement for this target.
+    std::map<
+        std::tuple<std::string, std::string, std::string, CallWidths::Shadowed>,
+        size_t>
+        pending;
+    bool Empty() const {
+      return checks.empty() && limits.empty() && pending.empty();
+    }
+  };
   struct Effects {
     size_t position = 0;
     size_t required = 0, total = 0;
@@ -2206,7 +2214,7 @@ void Document::ValidateLevelZero() {
     ClockEffects::Tree clocks;
     std::vector<ClockArgument> clock_args;
     CallWidths widths;
-    std::map<std::string, std::set<ArgumentCheck>> checks;
+    Operands operands;
   };
   // A long forwarding chain need only retain live argument summaries.
   // Using the bare name is conservative across namespaces and redefinitions.
@@ -2348,12 +2356,14 @@ void Document::ValidateLevelZero() {
           clock_ids.emplace(prefix + *key, clock_ids.size()).first->second;
       append_clocks(ClockEffects::Single(id, use));
     };
+    Operands* changes = nullptr;
     auto check_argument = [&](const std::string& value, ArgumentCheck check,
                               ByteRange at) {
       if (value.empty()) return;
       if (value.front() == '$') {
-        if (effect.widths.slots.count(value)) {
-          effect.checks[value].insert(check);
+        if (effect.widths.slots.count(value) &&
+            effect.operands.checks[value].insert(check).second && changes) {
+          changes->checks[value].insert(check);
         }
       } else if (!check(value)) {
         Error(at, "invalid iCall argument for level-0 operand");
@@ -2367,7 +2377,7 @@ void Document::ValidateLevelZero() {
         if (!effect.widths.slots.count(data)) return;
         // A single argument may feed many slices. Keep its tightest limit.
         auto [it, added] =
-            effect.widths.limits.emplace(std::make_pair(name, data), width);
+            effect.operands.limits.emplace(std::make_pair(name, data), width);
         if (!added) it->second = std::min(it->second, width);
       } else if (minimum ? minimum > width : !DataFits(data, width)) {
         Error(at, name == "iScan"
@@ -2389,7 +2399,7 @@ void Document::ValidateLevelZero() {
           if (!IsNumber(data)) return;
           if (data.front() == '$') {
             if (effect.widths.slots.count(data)) {
-              effect.widths.pending[{name, target, data, shadowed}] = 0;
+              effect.operands.pending[{name, target, data, shadowed}] = 0;
             }
             return;
           }
@@ -2398,23 +2408,23 @@ void Document::ValidateLevelZero() {
               icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
           if (!minimum) return;
         }
-        auto& required = effect.widths.pending[{name, target, "", shadowed}];
+        auto& required = effect.operands.pending[{name, target, "", shadowed}];
         required = std::max(required, minimum);
       }
     };
     const auto check_operands = [&](const CallWidths& widths,
-                                    const auto& checks,
+                                    const Operands& operands,
                                     const std::vector<Word>& call) {
       const auto at = call[1].range;
-      for (const auto& [formal, rules] : checks) {
+      for (const auto& [formal, rules] : operands.checks) {
         auto value = widths.Bind(formal, call, source_);
         for (auto check : rules) check_argument(value, check, at);
       }
-      for (const auto& [use, width] : widths.limits) {
+      for (const auto& [use, width] : operands.limits) {
         check_width(use.first, width, widths.Bind(use.second, call, source_),
                     at);
       }
-      for (const auto& [use, minimum] : widths.pending) {
+      for (const auto& [use, minimum] : operands.pending) {
         const auto& [op, target, data, scope] = use;
         auto shadowed = scope;
         auto resolved = widths.Target(target, call, source_, effect.widths,
@@ -2537,7 +2547,7 @@ void Document::ValidateLevelZero() {
             continue;
           }
           next.called = true;
-          check_operands(next.widths, next.checks, w);
+          check_operands(next.widths, next.operands, w);
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
@@ -2552,7 +2562,7 @@ void Document::ValidateLevelZero() {
             next.clock_args = {};
             next.clocks.reset();
             next.widths = {};
-            next.checks.clear();
+            next.operands = {};
           }
           if (next.needs_applied) require(*next.needs_applied, false);
           if (next.needs_empty) require(*next.needs_empty, true);
@@ -2569,11 +2579,18 @@ void Document::ValidateLevelZero() {
         }
       }
       if (!self_calls.empty()) {
-        // Check one substitution against the whole body. A snapshot keeps
-        // forwarded arguments from feeding back into the same traversal.
-        const auto widths = effect.widths;
-        const auto checks = effect.checks;
-        for (auto call : self_calls) check_operands(widths, checks, *call);
+        // Each newly required operand type can reach another argument on
+        // the next substitution. Replay only new requirements. Identity
+        // calls and permutations stop as soon as no slot gains a check.
+        auto pending = effect.operands;
+        while (!pending.Empty() && ok()) {
+          Operands next;
+          changes = &next;
+          for (auto call : self_calls) {
+            check_operands(effect.widths, pending, *call);
+          }
+          pending = std::move(next);
+        }
       }
     }
     if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
