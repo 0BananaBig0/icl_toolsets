@@ -200,8 +200,13 @@ acceptance targets. The review records which ones still need work.
   shift outputs and inverted plain control signals. Check each identified
   control mux by parameter binding and bit range. Require a matching control
   arm and a constant zero alternative for capture or update suppression.
-  Check selectable register write sources and flag unrelated direct uses
-  of an addressed module's logical data inputs.
+  Check each selected declaration of a split alias target. Reject an ICL
+  signal use of a hierarchical alias even if the receiving module is missing.
+  Follow [local alias slices](tests/src/ieee1687-review.md#alias-sources)
+  when checking scan taps and selectable register write sources. Check
+  direct and aliased write terms together. Require a two-input `DataMux`
+  when an aliased data term drives reset, TMS or TRST. Flag unrelated
+  direct uses of an addressed module's logical data inputs.
   Infer widths only when the expression or its user supplies enough
   information. Apply right grouping to strict bitwise expressions. Enforce local
   source, selector, reset, address, interface and alias constraints. Compare

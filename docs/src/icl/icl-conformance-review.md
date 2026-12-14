@@ -86,6 +86,13 @@ Strict mode also infers the width of a bitwise chain from either side or
 from its result. The compatibility parser keeps the grouping used for
 pattern generation. Both formatters keep adjacent reduction tokens separate.
 
+The [alias source checks](../../tests/src/ieee1687-review.md#alias-sources)
+follow selected intervals through concatenations, reversals and instance
+overrides. A scan tap must reach the rightmost bit of a scan register.
+When the same slice also supplies write data, the register may contribute
+any of its bits. Each write must still select one register or data inputs.
+An alias cannot replace a required reset, TMS or TRST data mux.
+
 The parser cannot establish full IEEE compliance. Scan-path reachability
 (§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
 external bindings and hardware behavior require additional context. Generic

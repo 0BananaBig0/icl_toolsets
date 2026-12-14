@@ -16,6 +16,10 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
+The [alias source checks](#alias-sources) add 124 ICL inputs across 13
+provisions. Compared with `0a78a61`, strict mode rejects 64 more inputs.
+Default output and diagnostics match for all 124.
+
 The [integer checks](#integers-after-sizing-and-arithmetic) add 89 ICL
 inputs across 13 provisions. Compared with `b2ed2c0`, strict mode accepts
 52 more inputs and changes 23 diagnostics. Default output and diagnostics
@@ -488,6 +492,29 @@ overlapping periods, their parts and the offsets visited. Exhaustion
 produces one warning naming the line of the first incomplete
 `DefaultLoadValue`. Normal comparisons continue and proven errors still
 take priority. These limits apply to §§6.4.8(s) and 6.4.9(j).
+
+## Alias sources
+
+For a register declared as `s[0:7]`, the rightmost bit is `s[7]`. If
+`Alias a[7:0]=s;` names that register, `ScanInSource a[0];` selects the
+correct tap. Selecting `a[7]` reaches `s[0]` instead. Both bits may be
+used together as write data from one register.
+
+| Group | Inputs | Strict checks |
+|---|---:|---|
+| A01 | 16 | §6.5.2(e). Validate each declaration in a split alias target, including child ports. A slice confined to a legal port remains legal. |
+| A02 | 29 | §§6.3.12(c), 6.4.6.2(b), 6.4.8(c). Trace scan taps through local aliases. A data input may contribute to a scan output concatenation but cannot supply a register's `ScanInSource`. The bare register permission in §6.4.8(u) applies to a direct register name. |
+| A03 | 17 | §6.5.2(f,g). An alias of a direct child port may feed another alias. Reject an instance input that uses it as a signal, including when the receiver's definition or the exact destination bit is unavailable. |
+| A04 | 30 | §§6.4.6.13(d), .14(g), .15(c), .16(d), .21(b), .22(h). Data driving reset, TMS or TRST must pass through a two-input `DataMux` with the matching control. An alias may feed the data arm. |
+| A05 | 32 | §6.4.9(k). Check direct and aliased terms together. Allow any combination of module data inputs or slices of one register. Follow only the selected part of a mixed alias. |
+
+The validator follows each selected interval once per binding and source
+category, distinguishing address, scan input, scan output and
+write data. Writers that share a slice must agree on its source. The
+[hierarchy regression](../../../tests/src/icl/test_icl_nested_bindings.py)
+checks 5,000 aliases shared by 1,000 writers through the CLI and language
+server. The [remaining checks](ieee1687-remaining.md#icl) include tracing
+module inputs back to top-level ports and checking the actual mux behavior.
 
 ## Integers after sizing and arithmetic
 
@@ -1166,7 +1193,8 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06 or V01–V03. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
+V01–V03 or A01–A05. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |

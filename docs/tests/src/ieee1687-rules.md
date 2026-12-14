@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through mixed-level PDL procedure checks.
+Updated 2026-12-14 through the ICL alias source checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -23,6 +23,7 @@ no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 V01–V03 cover [integer parameters and expressions](ieee1687-review.md#integers-after-sizing-and-arithmetic).
+A01–A05 cover [alias sources](ieee1687-review.md#alias-sources).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
 H01–H07 and H09–H17 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)
