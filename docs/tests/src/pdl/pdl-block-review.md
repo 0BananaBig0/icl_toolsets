@@ -126,6 +126,36 @@ during these checks.
 Run `python3 tests/src/test_ieee1687.py --build build --group Q01`.
 The 51 inputs compare the CLI and live server in both modes.
 
+### Procedure call namespaces
+
+Q02 checks §§7.9.6(a) and 7.9.8(a,c), printed pp. 161 and 163.
+The command table on p. 155 permits a top-level `iUseProcNameSpace`.
+Its selection does not carry into an `iProc`. Each procedure starts
+with unqualified calls in the global procedure namespace. A selection
+inside the procedure lasts until changed or cleared with `-`. A call
+such as `iCall A::f` selects A explicitly. The namespace in
+`iProcsForModule` determines where a procedure is defined.
+
+The Tessent Shell Reference Manual v2023.4 entry for `iUseProcNameSpace`
+describes the same scope and reset. On 2026-12-14, Tessent Shell 2026.2
+loaded the ten `Q02-vendor-*` sources separately against `OverrideProbe`
+in IJTAG pattern mode. Each run called `Root::entry` in an open pattern
+set. The input SHA-256 hashes matched the checked-in fixtures.
+
+| Probe | Observed result |
+|---|---|
+| plain, clear, top, top_after, top_global | The export contains `CHOSE_GLOBAL` and writes 0 to `u.value`. |
+| local, qualified, local_named | The export contains `CHOSE_A` and writes 1 to `u.value`. |
+| local_global, top_named | The call lacks an argument required by A's procedure and the global procedure respectively. |
+
+The EDA host retains the runs under
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_pdl_namespace/run_20261214_calls`.
+Each `test_<probe>` has `probe.pdl`, `logs/tessent/tessent.log` and,
+on success, `out/tessent/result.pdl`. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q02`
+for all 38 local cases in both profiles. Instance and external library
+resolution still require the target design and loaded procedure set.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

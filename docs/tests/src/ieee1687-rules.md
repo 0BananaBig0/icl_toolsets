@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through nested ICL parameter checks.
+Updated 2026-12-14 through mixed-level PDL procedure checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -478,14 +478,14 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.9.5(b) | 161 | iProc | Local | Require a prior module binding even if Tcl supplies the name or other arguments | P42 Q01-variable-name-unbound Q01-expanded-unbound Q01-expanded-dynamic-unbound Q01-bound-folded |
 | 7.9.5(c) | 161 | iProc | Binding | Compare formals with module parameters | — |
 | 7.9.5(d) | 161 | iProc | Partial | Use the latest preceding local definition for static calls, including its width checks | P-redefine B04-redefine Q01-invalid-name Q01-invalid-proc Q01-name-control Q01-redefine Q01-redefine-literal Q01-redefine-zero Q01-expand-static-none Q01-expand-static-too-many Q01-expand-too-many |
-| 7.9.6(a) | 161 | iUseProcNameSpace | Binding | Resolve procedure namespace in callee | — |
+| 7.9.6(a) | 161 | iUseProcNameSpace | Partial | Resolve local procedure namespace selections for the current module and defer external instances | Q02-entry-missing Q02-entry-explicit Q02-local Q02-wrong-module Q02-right-module Q02-local-unknown Q02-prefix-unknown Q02-prefix-cleared Q02-external Q02-qualified-module Q02-qualified-local Q02-vendor-local Q02-vendor-clear Q02-vendor-qualified Q02-vendor-top-named Q02-vendor-top-global |
 | 7.9.7(a) | 162 | iPrefix | Binding | Bind prefix to relative ICL instance | — |
 | 7.9.7(b) | 162 | iPrefix | Partial | Apply a literal prefix to subsequent paths including clock arguments until replaced or the procedure ends | P44 G06-prefix G06-prefix-bad G06-prefix-use |
 | 7.9.7(c) | 162 | iPrefix | Partial | Dash clears local prefix. Caller path needs binding | P44 |
-| 7.9.8(a) | 163 | iCall | Partial | Local static namespace and module lookup | P-ns G06-forward-ok Q01-tcl-proc |
+| 7.9.8(a) | 163 | iCall | Partial | Local static namespace and module lookup | P-ns G06-forward-ok Q01-tcl-proc Q02-right-module Q02-wrong-module Q02-prefix-cleared |
 | 7.9.8(b) | 163 | iCall | Partial | Require preceding definitions for resolvable level-0 calls | P11 P70 |
-| 7.9.8(c) | 163 | iCall | Partial | Track namespace changes for local level-0 calls | P-ns |
-| 7.9.8(d) | 163 | iCall | Partial | Enforce the minimum count for known formal lists, including after a level change | P12 P70 Q01-scalar-none Q01-literal-one Q01-literal-ok Q01-default-none Q01-expand-body Q01-expand-body-ok Q01-expand-static Q01-expand-static-ok |
+| 7.9.8(c) | 163 | iCall | Partial | Start each procedure in the global call namespace, apply local selections and honor explicit qualifiers | P-ns Q02-entry Q02-entry-count Q02-declaration Q02-declaration-explicit Q02-reset-count Q02-reset-ok Q02-explicit-other Q02-other-proc Q02-other-proc-count Q02-keep-caller Q02-keep-caller-count Q02-root-before Q02-root-before-count Q02-root-no-such Q02-root-unknown Q02-vendor-plain Q02-vendor-top Q02-vendor-local Q02-vendor-clear Q02-vendor-qualified Q02-vendor-top-global Q02-vendor-top-named Q02-vendor-local-global Q02-vendor-local-named Q02-vendor-top-after |
+| 7.9.8(d) | 163 | iCall | Partial | Enforce the minimum count for known formal lists, including after a level change | P12 P70 Q01-scalar-none Q01-literal-one Q01-literal-ok Q01-default-none Q01-expand-body Q01-expand-body-ok Q01-expand-static Q01-expand-static-ok Q02-local-count Q02-explicit-other-count |
 | 7.9.8(e) | 163 | iCall | Partial | Enforce the maximum for a known list. A Tcl-supplied list can be nonempty | P13 P70 Q01-scalar Q01-scalar-many Q01-quoted Q01-list Q01-script Q01-literal-empty Q01-default-many Q01-body Q01-other Q01-expand Q01-expand-all Q01-expand-pair Q01-expand-padded Q01-expand-suffix Q01-expand-double Q01-root Q01-name-literal Q01-substitute |
 | 7.9.8(f) | 163 | iCall | Partial | Use omitted trailing defaults in static level-0 width and clock checks, including repeated range endpoints | B04-default B04-override H07-default Q01-default Q01-expand-default |
 | 7.9.8(g) | 163 | iCall | Partial | Map actuals to formal positions for static level-0 width checks through forwarded calls | B04-forward B04-forward-ok |

@@ -2095,7 +2095,7 @@ void Document::ValidateLevelZero() {
   }
   std::map<Key, Effects> definitions;
   std::map<std::string, size_t> clock_ids;
-  std::string binding, ns, initial_namespace;
+  std::string binding, ns;
   bool zero = false;
   for (const auto& top : commands_) {
     const auto& words = top.words;
@@ -2109,10 +2109,6 @@ void Document::ValidateLevelZero() {
     if (command == "iProcsForModule" && words.size() >= 2) {
       binding = words[1].value;
       ns = words.size() == 4 ? words[3].value : "";
-      continue;
-    }
-    if (command == "iUseProcNameSpace" && words.size() == 2) {
-      initial_namespace = words[1].value == "-" ? "" : words[1].value;
       continue;
     }
     if (command != "iProc" || binding.empty()) continue;
@@ -2231,7 +2227,9 @@ void Document::ValidateLevelZero() {
       }
     };
     bool merging = false;
-    std::string prefix, call_ns = initial_namespace;
+    // Each iProc starts in the global call namespace (§§7.9.6, 7.9.8).
+    // Its definition namespace only identifies the procedure itself.
+    std::string prefix, call_ns;
     if (!zero) {
       // Tcl control flow and substitutions are not evaluated.
       effect.unknown_clocks = effect.clears = true;

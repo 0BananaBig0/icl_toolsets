@@ -218,6 +218,9 @@ acceptance targets. The review records which ones still need work.
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
+  Start each procedure in the [global call namespace](tests/src/pdl/pdl-block-review.md#procedure-call-namespaces).
+  Apply `iUseProcNameSpace` within that procedure and clear the selection
+  with `-`. An explicit namespace on an `iCall` takes precedence.
   In strict mode require an unescaped semicolon, LF or CRLF to end a level-0
   command and an unescaped LF or CRLF after a comment. Check separators
   before and between [leading comments](tests/src/pdl/pdl-block-review.md#leading-level-0-comments),

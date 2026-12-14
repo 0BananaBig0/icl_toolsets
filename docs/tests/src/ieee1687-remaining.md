@@ -1,7 +1,7 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 109 have a local check, **157 are partially checked** and **226
+Clauses 6–8, 109 have a local check, **158 are partially checked** and **225
 need other evidence or a specification decision**. This file lists all 383
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
@@ -28,8 +28,8 @@ comparison limit applies to §§6.4.8(s) and 6.4.9(j).
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 157 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
-| Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
+| Partial | 158 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Binding | 44 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
 | Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
 | Hardware | 18 | Compare declarations and behavior with the implementation, simulation or formal properties. |
@@ -471,7 +471,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 7.9.6(a) | 161 | iUseProcNameSpace | Binding | Resolve the callee’s actual module and procedure namespace, including externally loaded procedures. |
+| 7.9.6(a) | 161 | iUseProcNameSpace | Partial | [Q02](pdl/pdl-block-review.md#procedure-call-namespaces) checks local selections. Resolve instance-qualified calls and namespaces loaded outside this file. |
 
 ### 7.9.7 iPrefix
 
