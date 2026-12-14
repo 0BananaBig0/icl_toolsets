@@ -2425,30 +2425,32 @@ void Document::ValidateLevelZero() {
         }
       }
     };
+    auto within_budget = [&](ByteRange at, size_t bytes) {
+      const size_t cost = 128 + bytes;
+      if (cost < self_budget) {
+        self_budget -= cost;
+        return true;
+      }
+      if (self_budget) {
+        self_budget = 0;
+        warning_range_ = at;
+        warning_message_ = "recursive iCall operand checks incomplete";
+      }
+      return false;
+    };
     const auto check_operands = [&](const CallWidths& widths,
                                     const Operands& operands,
                                     const std::vector<Word>& call) {
       const auto at = call[1].range;
-      auto within_budget = [&](size_t bytes) {
-        if (!changes) return true;
-        const size_t cost = 128 + bytes;
-        if (cost < self_budget) {
-          self_budget -= cost;
-          return true;
-        }
-        self_budget = 0;
-        warning_range_ = at;
-        warning_message_ = "recursive iCall operand checks incomplete";
-        return false;
-      };
       for (const auto& [formal, rules] : operands.checks) {
         auto value = widths.Bind(formal, call, source_);
-        if (!within_budget(formal.size() + value.size())) return;
+        if (changes && !within_budget(at, formal.size() + value.size())) return;
         for (auto check : rules) check_argument(value, check, at);
       }
       for (const auto& [use, width] : operands.limits) {
         auto value = widths.Bind(use.second, call, source_);
-        if (!within_budget(use.second.size() + value.size())) return;
+        if (changes && !within_budget(at, use.second.size() + value.size()))
+          return;
         check_width(use.first, width, value, at);
       }
       for (const auto& [use, minimum] : operands.pending) {
@@ -2457,8 +2459,8 @@ void Document::ValidateLevelZero() {
         auto resolved = widths.Target(target, call, source_, effect.widths,
                                       nullptr, &shadowed);
         auto value = widths.Bind(data, call, source_);
-        if (!within_budget(target.size() + data.size() + resolved.size() +
-                           value.size())) {
+        if (changes && !within_budget(at, target.size() + data.size() +
+                                              resolved.size() + value.size())) {
           return;
         }
         check_target(op, resolved, value, at, minimum, shadowed);
@@ -2581,6 +2583,20 @@ void Document::ValidateLevelZero() {
             require_entry();
             self_calls.push_back(&w);
             if (merging && !merged_self) merged_self = at;
+            // Literal declarations persist across re-entry. Rebind only
+            // symbolic events in order. clock() appends each new event
+            // once, so visit by index and discard the reference on append.
+            for (size_t i = 0;
+                 !effect.unknown_clocks && i < effect.clock_args.size(); ++i) {
+              const auto& arg = effect.clock_args[i];
+              auto path = arg.prefix;
+              auto term = effect.widths.Target(arg.term, w, source_,
+                                               effect.widths, &path);
+              if (!within_budget(w[1].range,
+                                 arg.term.size() + path.size() + term.size()))
+                break;
+              clock(path, term, arg.use);
+            }
             clear();
             effect.unknown_clocks = true;
             continue;

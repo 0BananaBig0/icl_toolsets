@@ -60,6 +60,10 @@ class Formatter(unittest.TestCase):
         self.assertIn(warning, run.stderr)
         self.assertEqual(run.stderr.count('warning:'), 1)
         self.assertTrue(run.stdout)
+        clocks = rotate((181, 191)).replace('iWrite r($a0:$b0) $c0;', 'iClock c($a0:$b0);')
+        clock_run = self.run_format(clocks, *args)
+        self.assertEqual(clock_run.returncode, 0, clock_run.stderr)
+        self.assertIn(warning, clock_run.stderr)
         for flag in ['--check', '--ast']:
             result = self.run_format(run.stdout, *args, flag)
             self.assertEqual(result.returncode, 0, result.stderr)
