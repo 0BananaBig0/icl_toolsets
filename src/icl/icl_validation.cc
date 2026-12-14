@@ -1210,28 +1210,39 @@ bool AddressInput(const std::string& role) {
 
 // Widening a whole external port adds its occurrence count to a
 // concatenation. Find the least reachable width for each residue modulo the
-// smallest count. Any remaining multiple can be filled by widening that port.
-bool CanFillWidth(size_t remaining, const std::set<size_t>& counts) {
+// smallest count. Keep only counts that can participate in a solution.
+bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
   if (!remaining) return true;
+  counts.erase(counts.upper_bound(remaining), counts.end());
   if (counts.empty()) return false;
   const auto step = *counts.begin();
-  if (remaining % step == 0) return true;
+  if (step == 1 || counts.size() == 1) return remaining % step == 0;
   // At most step * counts.size() edges, bounded by the number of terms.
-  std::vector<bool> seen(step);
+  std::vector<size_t> least(step, SIZE_MAX);
   std::set<size_t> pending{0};
   while (!pending.empty()) {
     size_t width = *pending.begin();
     pending.erase(pending.begin());
-    if (seen[width % step]) continue;
-    seen[width % step] = true;
+    if (least[width % step] <= width) continue;
+    least[width % step] = width;
     for (size_t count : counts) {
       if (count > remaining - width) break;
       auto next = width + count;
-      if (next % step == remaining % step) return true;
-      if (!seen[next % step]) pending.insert(next);
+      if (least[next % step] > next) pending.insert(next);
     }
   }
-  return false;
+  // A path can grow by one bit iff the other increments can fill the
+  // remainder. Any multiple of step above the minimum is reachable.
+  auto fits = [&](size_t width) { return least[width % step] <= width; };
+  if (!fits(remaining)) return false;
+  for (auto it = counts.begin(); it != counts.end();) {
+    if (fits(remaining - *it)) {
+      ++it;
+    } else {
+      it = counts.erase(it);
+    }
+  }
+  return true;
 }
 
 // A whole external path has one positive width throughout this list.
@@ -1243,7 +1254,7 @@ struct ExternalWidths {
     size_t forced = 0, step = 1;
     size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
     size_t Share(size_t spare, size_t count) const {
-      if (spare / whole < step) return 0;
+      if (!step || spare / whole < step) return 0;
       return __uint128_t{spare} * count / whole;
     }
   };
@@ -1275,12 +1286,16 @@ struct ExternalWidths {
   // Once feasibility is known, reserve growth common to all solutions.
   // For 2*x + 3*y = 5, x must be 1 modulo 3 and y must be 1 modulo 2.
   // Prefix and suffix GCDs give the divisor of all other counts per path.
-  size_t Reserve(size_t spare, Port* number) {
+  size_t Reserve(size_t spare, Port* number, const std::set<size_t>& counts) {
     if (!spare) return 0;
     std::vector<std::pair<Port*, size_t>> active;
     size_t prefix = 0;
     auto include = [&](Port& port) {
       if (!port.whole || port.whole > spare) return;
+      if (!number && !counts.count(port.whole)) {
+        port.step = 0;
+        return;
+      }
       active.emplace_back(&port, prefix);
       prefix = std::gcd(prefix, port.whole);
     };
@@ -1459,7 +1474,7 @@ Validator::SignalLayout Validator::Signals(
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
     }
-  } else if (target && !CanFillWidth(*target - *minimum, counts)) {
+  } else if (target && !ConstrainWidth(*target - *minimum, counts)) {
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, *minimum, std::move(counts)};
@@ -1469,8 +1484,8 @@ Validator::SignalLayout Validator::Signals(
     // The largest fraction bounds their weighted average. For example,
     // in x,y,d,y,x exactly half the spare bits precede d. A reverse pass
     // bounds the suffix, giving the minimum prefix without a width search.
-    size_t spare =
-        external_ports.Reserve(*target - total, unsized ? &number : nullptr);
+    size_t spare = external_ports.Reserve(
+        *target - total, unsized ? &number : nullptr, layout.increments);
     size_t growth = 0, prefix = 0;
     layout.gaps.reserve(gaps.size());
     for (auto [at, port] : gaps) {
@@ -2186,8 +2201,8 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
           pending.push_back(s);
         } else if (value.width < select.minimum) {
           Fail(s.begin, "width below selector minimum");
-        } else if (!CanFillWidth(value.width - select.minimum,
-                                 select.increments)) {
+        } else if (!ConstrainWidth(value.width - select.minimum,
+                                   select.increments)) {
           Fail(s.begin, "width incompatible with repeated selector signals");
         } else {
           width = value.width;
@@ -2773,9 +2788,10 @@ void Validator::Groups(Id m, const Binding* local) {
       }
       std::set<size_t> counts;
       auto minimum = external_ports.Minimum(total, counts);
-      if (!minimum || *minimum > width)
+      if (!minimum || *minimum > width) {
         Fail(s.begin, "port exceeds group width");
-      if (scan && !CanFillWidth(width - *minimum, counts)) {
+      }
+      if (scan && !ConstrainWidth(width - *minimum, counts)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
