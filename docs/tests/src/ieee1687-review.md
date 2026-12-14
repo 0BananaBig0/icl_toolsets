@@ -293,8 +293,11 @@ literal width of one. Zero, unknown or unrepresentable widths still fail.
 The generated cases compare differently grouped periodic parameters
 at 25 levels of doubling. The cache treats X as a distinct symbol and
 uses the [Fine–Wilf periodicity bound](https://www.sciencedirect.com/science/article/pii/S0890540107001411)
-for exact comparisons. End-state checks treat X as unconstrained and
-retain the common-cycle bound.
+for exact comparisons. The same bound applies to known register values,
+addresses and alias end states. When an X can match either binary value,
+the comparison retains the common-cycle bound. The generated tests
+exercise both a data register and a pair of aliases whose end states
+come from an enclosing instance.
 
 N13 covers the position of X digits in §6.4.10(g). An override can
 supply X to a comparison argument as in `d == $W`. Using the same

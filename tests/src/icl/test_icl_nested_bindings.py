@@ -68,6 +68,23 @@ def equivalent_periods(depth, short=False, reverse=False):
     return '\n'.join(lines) + '\n'
 
 
+def inherited_patterns(depth, register=False):
+    width = (2 * (1 << depth) + 4) * ((1 << depth) + 1)
+    bus = f'[{width-1}:0]'
+    ports = f"DataInPort d{bus}; Parameter V={width}'b0; Parameter W={width}'b0;"
+    checks = (f'DataRegister r{bus} {{ ResetValue $V; DefaultLoadValue $W; }}'
+              if register else f'Alias a{bus}=d {{ iApplyEndState $V; }} '
+                               f'Alias b{bus}=d {{ iApplyEndState $W; }}')
+    top = equivalent_periods(depth)
+    top = top[top.index('Module T'):top.index('Instance l')]
+    top = top.replace('DataInPort d;', f'DataInPort d{bus};')
+    return (f'Module C {{ {ports} {checks} }}\n'
+            f'Module Mid {{ {ports} Instance m Of C {{ InputPort d=d; '
+            'Parameter V=$V; Parameter W=$W; } }\n' + top +
+            f'Instance t Of Mid {{ InputPort d=d; Parameter V=$A{depth},$A0; '
+            f'Parameter W=$B{depth},$B1; }} }}\n')
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -96,6 +113,8 @@ def main(build):
              (equivalent_periods(25), ''),
              (equivalent_periods(25, short=True), ''),
              (equivalent_periods(25, short=True, reverse=True), ''),
+             (inherited_patterns(25), ''),
+             (inherited_patterns(25, register=True), ''),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]

@@ -290,7 +290,8 @@ class Validator {
   std::map<Id, size_t> required_bits_;
   size_t RequiredBits(const Value& value);
   bool Conflict(const Value& a, const Value& b) const {
-    const auto order = patterns_.Compare(a.pattern, b.pattern, a.width);
+    const auto order = patterns_.Compare(a.pattern, b.pattern, a.width,
+                                         !a.unknown && !b.unknown);
     return order == Comparison::kLess || order == Comparison::kGreater;
   }
 
@@ -2179,7 +2180,7 @@ void Validator::Addressable(Id m, const Binding* local) {
     // Use a common zero-extended width even if this fragment has no bus.
     const size_t width = addresses ? addresses : SIZE_MAX;
     auto less = [&](BitView a, BitView b) {
-      return patterns_.Compare(a, b, width) == Comparison::kLess;
+      return patterns_.Compare(a, b, width, true) == Comparison::kLess;
     };
     std::set<BitView, decltype(less)> seen(less);
     for (Id child : items_[group].children) {
@@ -2505,7 +2506,7 @@ void Validator::EndStates() {
       auto state = data.states.find(target);
       if (state != data.states.end()) {
         if (patterns_.Compare(expected, state->second.pattern.Skip(pos),
-                              c.width) != Comparison::kEqual) {
+                              c.width, true) != Comparison::kEqual) {
           Fail(at, "conflicting alias end states");
         }
         continue;
@@ -2526,7 +2527,7 @@ void Validator::EndStates() {
         } else {
           const auto limit = std::min(pos + c.width, prior->first);
           auto previous = prior->second.bits.Skip(bit - prior->second.begin);
-          if (patterns_.Compare(bits, previous, limit - bit) !=
+          if (patterns_.Compare(bits, previous, limit - bit, true) !=
               Comparison::kEqual) {
             Fail(at, "conflicting alias end states");
           }
@@ -2557,8 +2558,9 @@ void Validator::EndStates() {
         if (reset == resets.end()) {
           Fail(at, "alias end state requires register reset");
         }
-        const auto comparison = patterns_.Compare(
-            expected, reset->second.pattern.Skip(pos), c.width);
+        const auto comparison =
+            patterns_.Compare(expected, reset->second.pattern.Skip(pos),
+                              c.width, !reset->second.unknown);
         if (comparison == Comparison::kUnknown) {
           Fail(at, "alias end state requires a known register reset");
         }
