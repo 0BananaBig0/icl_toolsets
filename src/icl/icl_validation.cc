@@ -276,6 +276,8 @@ class Validator {
   size_t where_ = 0;
   BitPatterns patterns_;
   std::map<std::string_view, Id> unsized_literals_;
+  std::map<Id, size_t> required_bits_;
+  size_t RequiredBits(const Value& value);
   bool Conflict(const Value& a, const Value& b) const {
     const auto order = patterns_.Compare(a.pattern, b.pattern, a.width);
     return order == Comparison::kLess || order == Comparison::kGreater;
@@ -599,6 +601,48 @@ Value Validator::Atom(Slice s, const Parameters& env) {
         patterns_.Literal(result.width, result.integer, digits, base);
   }
   return result;
+}
+
+size_t Validator::RequiredBits(const Value& value) {
+  auto bits = [](size_t n) {
+    size_t width = 1;
+    while (n >>= 1) ++width;
+    return width;
+  };
+  if (value.integer) return bits(*value.integer);
+  auto [it, added] = required_bits_.try_emplace(value.literal);
+  if (!added) return it->second;
+  const auto& raw = T(value.literal);
+  const bool based = raw.front() == '\'';
+  const char base =
+      based ? std::tolower(static_cast<unsigned char>(raw[1])) : 'd';
+  auto digits = based ? Digits(raw, 2) : raw;
+  if (base == 'd') {
+    // Bound the magnitude by [low, high] times 2^shift. Avoid constructing
+    // all limbs of long decimals unless the interval spans a power of two.
+    size_t low = 0, high = 0, shift = 0;
+    for (char c : digits) {
+      if (c == '_') continue;
+      if (high > (SIZE_MAX - 9) / 10) {
+        low >>= 4;
+        high = (high >> 4) + 1;
+        shift += 4;
+      }
+      low = low * 10 + (shift ? 0 : c - '0');
+      high = high * 10 + (shift ? 1 : c - '0');
+    }
+    if (bits(low) == bits(high)) {
+      it->second = bits(low) + shift;
+      return it->second;
+    }
+  }
+  // Leading unknown bits may be discarded, just like leading zeros.
+  for (auto& c : digits) {
+    if (c == 'x' || c == 'X') c = '0';
+  }
+  const auto words = LiteralWords(digits, base);
+  it->second = (words.size() - 1) * 32 + bits(words.back());
+  return it->second;
 }
 
 Value Validator::Constant(Slice s, const Parameters& env, Width target,
@@ -1616,39 +1660,24 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
   }
   using Expr = const LogicExpression*;
   struct Type {
-    Width width;
-    bool unsized = false;
-    bool unknown = false;
+    // Width is exact for sized operands. Otherwise it counts one bit
+    // per unsized number and unresolved port. Required also accounts
+    // for significant literal bits, including inside bitwise subtrees.
+    size_t width = 1, required = 1;
+    bool unsized = false, external = false, unknown = false;
+    bool Fixed() const { return !unsized && !external; }
   };
   std::map<Expr, Type> types;
-  // An all-unsized bitwise subtree can acquire its width from either
-  // neighbor or the enclosing expression. Visit each deferred operand
-  // only when its width is known, without recursing on long chains.
   auto fit = [&](Expr root, size_t width, size_t at) {
     if (!root) return;
     const auto& type = types.at(root);
-    if (!type.width) return;
-    if (!type.unsized) {
-      if (*type.width != width) Fail(at, "logic operand width mismatch");
-      return;
+    if (type.unsized && type.width > width) {
+      Fail(at, "no width for unsized logic operand");
     }
-    std::vector<std::pair<Expr, size_t>> pending{{root, width}};
-    while (!pending.empty()) {
-      auto [node, size] = pending.back();
-      pending.pop_back();
-      if (!node->left) {
-        Constant(Tokens(node->span), env, size);
-      } else if (node->operation == ",") {
-        auto fixed = *types.at(node).width;
-        if (fixed >= size) Fail(at, "no width for unsized logic operand");
-        auto term = types.at(node->left).unsized ? node->left : node->right;
-        auto other = term == node->left ? node->right : node->left;
-        pending.emplace_back(term, size - *types.at(other).width);
-      } else {
-        pending.emplace_back(node->right, size);
-        pending.emplace_back(node->left, size);
-      }
+    if (type.width > width || (type.Fixed() && type.width != width)) {
+      Fail(at, "logic operand width mismatch");
     }
+    if (type.required > width) Fail(at, "number truncates significant bits");
   };
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
@@ -1668,16 +1697,22 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        auto ref = ResolveSignal(m, s, false, local, &result.width);
+        Width external;
+        auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
           CheckDataBus(m, *ref, s.begin);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
+        } else {
+          result.external = !external;
+          result.width = external.value_or(1);
         }
+        result.required = result.width;
       } else {
         auto v = Atom(s, env);
         if (v.string) Fail(s.begin, "numeric logic operand required");
-        result.width = v.width;
+        result.width = v.width ? v.width : 1;
+        result.required = v.width ? v.width : RequiredBits(v);
         result.unknown = v.unknown;
         result.unsized = !v.width;
       }
@@ -1697,22 +1732,20 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         }
         EnumMember(ref->id, Tokens(expr->right->span));
       }
-      result.width = 1;
     } else if (op == ",") {
       if (left.unsized && right.unsized) {
         Fail(s.begin, "multiple unsized logic operands");
       }
-      if (left.width && right.width) {
-        if (*right.width > SIZE_MAX - *left.width) {
-          Fail(s.begin, "logic width overflow");
-        }
-        result.width = *left.width + *right.width;
+      if (right.required > SIZE_MAX - left.required) {
+        Fail(s.begin, "logic width overflow");
       }
+      result.width = left.width + right.width;
+      result.required = left.required + right.required;
+      result.external = left.external || right.external;
       result.unsized = left.unsized || right.unsized;
     } else if (op == "&&" || op == "||" || op == "!") {
       fit(expr->left, 1, s.begin);
       fit(expr->right, 1, s.begin);
-      result.width = 1;
     } else if (!expr->right) {
       if (op == "~") {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
@@ -1721,22 +1754,22 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         if (left.unsized) {
           Fail(s.begin, "cannot infer unsized reduction operand");
         }
-        result.width = 1;
       }
-    } else if (left.unsized && right.unsized) {
-      if (comparison) Fail(s.begin, "cannot infer unsized operand widths");
-      if (left.width && right.width) result.width = 0;
-      result.unsized = true;
+    } else if (left.Fixed() || right.Fixed()) {
+      const auto width = left.Fixed() ? left.width : right.width;
+      fit(left.Fixed() ? expr->right : expr->left, width, s.begin);
+      if (!comparison) result.width = result.required = width;
+    } else if (comparison) {
+      if (left.unsized && right.unsized) {
+        Fail(s.begin, "cannot infer unsized operand widths");
+      }
     } else {
-      if (left.width && right.width) {
-        if (left.unsized) {
-          fit(expr->left, *right.width, s.begin);
-        } else {
-          fit(expr->right, *left.width, s.begin);
-        }
-      }
-      result.width =
-          comparison ? Width(1) : (left.unsized ? right.width : left.width);
+      // Neither side fixes the width yet. Either side can still force a
+      // wider result when a later comparison or Boolean operator sizes it.
+      result.width = std::max(left.width, right.width);
+      result.required = std::max(left.required, right.required);
+      result.unsized = left.unsized && right.unsized;
+      result.external = left.external || right.external;
     }
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
