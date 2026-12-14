@@ -2158,12 +2158,12 @@ void Document::ValidateLevelZero() {
   std::map<Pattern, size_t> possible;
   auto may_replace = [&](const Key& target, size_t position) {
     if (possible.empty()) return false;
-    constexpr std::string_view any = "*";
+    constexpr std::string_view kAny = "*";
     const auto [module, space, name] = Pattern(target);
-    for (auto m : {module, any}) {
-      for (auto s : {space, any}) {
-        if (space.empty() && s == any) continue;
-        for (auto p : {name, any}) {
+    for (auto m : {module, kAny}) {
+      for (auto s : {space, kAny}) {
+        if (space.empty() && s == kAny) continue;
+        for (auto p : {name, kAny}) {
           auto it = possible.find({m, s, p});
           if (it != possible.end() && it->second > position) return true;
         }
@@ -2482,6 +2482,9 @@ void Document::ValidateLevelZero() {
       effect.clocks = ClockEffects::Append(effect.clocks, arg.following);
     }
     if (effect.clocks && effect.clocks->need) {
+      // A possible later definition can remove this entry point. Clock
+      // requirements already propagated to definite callers stay there.
+      if (may_replace(key, effect.position)) continue;
       auto at = *effect.clocks->need;
       if (!earliest || at.begin < earliest->begin) earliest = at;
     }

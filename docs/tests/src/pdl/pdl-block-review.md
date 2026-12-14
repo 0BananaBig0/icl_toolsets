@@ -180,6 +180,26 @@ ten newly fail and three receive a more specific diagnostic. The other
 dynamic case says only that its known fields are consistent. The ICL
 module lookup in §7.9.4(a) requires the loaded design.
 
+### Clock and queue checks after redefinition
+
+Q04 covers §§7.9.5(d), 7.9.8(h), 7.9.17(e,g) and 7.9.18(d,f,k).
+For example, let `f` run a loop on clock `c`. The caller declares
+`iClock c` before `iCall f`. If a Tcl declaration could have replaced
+`f` before the call, the old procedure cannot be assumed to run on its
+own. The final check for a missing clock in an entry point skips that
+uncertain definition. It still checks definite callers and procedures
+in other modules and namespaces.
+
+The same call lookup controls which writes, reads, scans and resets
+can reach a loop or merge. A call to a possible replacement can apply
+pending operations. A write after that call still needs an `iApply`
+before `iRunLoop`. A later definite definition restores checks on
+the callee, including slice widths and resets inside merged calls.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q04`
+for 44 inputs in both profiles. Nine strict rejections are removed
+and six new errors are diagnosed compared with `dc09af5`.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

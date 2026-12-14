@@ -183,6 +183,11 @@ If a comparison of repeating register values containing X reaches its own
 limit, a warning identifies the first affected `DefaultLoadValue`.
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
+Each PDL procedure starts with unqualified calls in the
+[global procedure namespace](docs/tests/src/pdl/pdl-block-review.md#procedure-call-namespaces).
+If Tcl supplies a procedure name or argument list, strict mode checks
+[what is known at the call](docs/tests/src/pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl)
+without executing Tcl.
 The [groups and clocks checks](docs/tests/src/ieee1687-review.md#groups-and-clocks)
 cover broadcast select wiring, split interface ports, one-hot group widths
 and clock arguments. A level-0 call that declares clock `a` cannot satisfy
