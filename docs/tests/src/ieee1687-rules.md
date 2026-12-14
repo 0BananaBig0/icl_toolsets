@@ -74,10 +74,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.3(a) | 66 | ICL parameter identifiers | Local | Dollar sign immediately before scalar identifier | I17 |
 | 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max |
 | 6.3.10.4.1(b) | 66 | ICL single-indexed vector identifier | Local | Bracketed index production | I06 |
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok N04-port N04-port-ok N04-mux N04-mux-ok N04-group N04-group-ok N04-nested N04-nested-ok N04-missing N04-div N04-logic N04-logic-ok |
 | 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high |
 | 6.3.10.4.2(b) | 67 | ICL range-indexed vector identifier | Local | Two endpoints separated by a colon | I30 |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok N04-alias N04-alias-ok N04-input N04-input-ok N04-register N04-register-ok N04-string N04-indexed N04-whole |
 | 6.3.10.4.2(d) | 67 | ICL range-indexed vector identifier | Local | Contiguous interval without per-bit expansion | D10-slice W01-sparse W01-sparse-x |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Preserve endpoint order. Full bit routing needs a model | D10-slice D10-slice-wrong I-up I-down |
 | 6.3.10.5(a) | 67 | ICL hierarchical port identifiers | Local | Reject internal whitespace in hierarchical references | I114 I45 I-signal I-gap I-index I-index-space |
@@ -340,7 +340,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.10(a) | 123 | LogicSignal | Local | Require one result bit under defaults and nested overrides | I19 I-reduce I-logic-result B01-result B01-indexed N02-result N02-result-ok |
 | 6.4.10(b) | 123 | LogicSignal | Partial | Compare resolved widths after substituting parameters on either side | I39 I-logic B01-sized B01-widths N02-cmp N02-cmp-ok |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Check the member in the single resolved RefEnum table | I108 I-eq B02-ambiguous B02-single |
-| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute nested parameter values into numeric operands and locally resolved bounds and indices | B01-inferred B01-index B01-indexed B01-widths N02-logic N02-logic-ok |
+| 6.4.10(d) | 123 | LogicSignal | Local | Substitute nested parameters into numeric operands and indices, including selections on external signals | B01-inferred B01-index B01-indexed B01-widths N02-logic N02-logic-ok N04-logic N04-logic-ok |
 | 6.4.10(e) | 123 | LogicSignal | Partial | One-bit result type. Truth values need evaluation | I-logic I-reduce B10-result |
 | 6.4.10(f) | 123 | LogicSignal | Partial | Check Boolean widths after substitution. The Tessent selector requires one bit in compatibility mode | I-bit I-reduce B01-boolean B01-boolean-ok J01-condition J01-compare J04-range-condition J04-range-bit |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits including overridden values to the comparison argument | I59 I60 B01-unknown B01-compare-x J01-unknown J01-compare |

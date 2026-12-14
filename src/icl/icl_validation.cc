@@ -895,7 +895,13 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       return Reference{link->second, select(output->second), true, {}};
     }
     const auto* child = ChildBinding(it->second, binding);
-    if (!child) return {};
+    if (!child) {
+      // The caller owns the index expression even if a descendant's
+      // definition is unavailable. An Alias can span several more hops.
+      auto index = Find({i + 2, s.end}, "[");
+      Bounds({index, s.end}, local ? local->env : params_[m]);
+      return {};
+    }
     owner = child->module;
     binding = child->env.empty() ? nullptr : child;
     i += 2;

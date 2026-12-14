@@ -1,11 +1,11 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 103 have a local check, **163 are partially checked** and **226
-need other evidence or a specification decision**. This file lists all 389
+Clauses 6–8, 104 have a local check, **162 are partially checked** and **226
+need other evidence or a specification decision**. This file lists all 388
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
-accepted locally. Its 115 Local entries include those permissions.
+accepted locally. Its 116 Local entries include those permissions.
 
 [ICL](#icl) · [PDL](#pdl) · [PDL level 1](#pdl-level-1) · [Recommendations](#recommendations)
 
@@ -19,14 +19,14 @@ The [review](ieee1687-review.md) describes the test inputs and the differences
 between strict mode and the default Tessent and Synopsys compatibility profile.
 
 The [nested parameter checks](ieee1687-review.md#nested-icl-parameters)
-move six rules to Local. This assessment assumes a complete local hierarchy
+move seven rules to Local. This assessment assumes a complete local hierarchy
 within the supported arithmetic and traversal limits. A warning about
 incomplete parameter checks means some instances in that input still need
 verification, including for rules classified as Local.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 163 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Partial | 162 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
 | Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
 | Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
@@ -80,8 +80,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Evaluate the final index in its instance scope. The frontend uses checked signed 64-bit arithmetic for expressions. |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Check both endpoints under the final parameters, including expressions outside the supported integer range. |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Local index expressions are checked even on external paths. Expressions beyond signed 64-bit arithmetic need wider evaluation. |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Both endpoints use the local parameters, including on external paths. Wider expressions still exceed the supported integer range. |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Compare bit order through ascending and descending connections after resolving all endpoints. |
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Load every missing intermediate module before resolving the next component of a hierarchical path. |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Load the target module and check the terminal member against its actual port declarations and overrides. |
@@ -287,7 +287,6 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.4.10(b) | 123 | LogicSignal | Partial | Resolve operands referencing missing external modules before comparing both sides of each expression. |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
-| 6.4.10(d) | 123 | LogicSignal | Partial | Resolve remaining indices on external paths and values supplied by parents outside the current input. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
 | 6.4.10(f) | 123 | LogicSignal | Partial | Resolve external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Recheck unknown digits introduced by further parameter specialization and their positions in comparisons. |

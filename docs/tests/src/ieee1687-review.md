@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 110 | 135 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 111 | 134 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **115** | **163** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
+| **Total** | **116** | **162** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -279,6 +279,17 @@ for the [generated hierarchy checks](../../../tests/src/icl/test_icl_nested_bind
 The CLI and live server exercise a shared hierarchy 1,024 levels deep,
 a branching example with distinct values, warning recovery and a
 zero-width attribute that only fails after 32 levels of forwarding.
+
+## External ICL selections
+
+N04 covers §§6.3.10.4.1(c), 6.3.10.4.2(c) and 6.4.10(d). In
+`u.q[$W-2]`, the module using the name supplies `$W`. The parser checks
+the expression there, including when an enclosing instance overrides the
+parameter or an external definition is missing. Strict mode diagnoses a
+negative index, a string, an undefined parameter or division by zero.
+The 21 sources include 11 errors previously missed in strict mode.
+This completes the local substitution check in §6.4.10(d). Checking
+whether the selected bits exist still requires the external declaration.
 
 ## Wide values and indices
 
@@ -931,18 +942,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N03 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N04 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,051 ICL and 477 PDL sources × two modes = 3,056 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,072 ICL and 477 PDL sources × two modes = 3,098 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 21 for [N04](#external-icl-selections), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-280 of 509 rows, covering all 115 Local and 163 Partial provisions,
+280 of 509 rows, covering all 116 Local and 162 Partial provisions,
 the open conditional rule and the declarations used by §6.4.17(g).
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
