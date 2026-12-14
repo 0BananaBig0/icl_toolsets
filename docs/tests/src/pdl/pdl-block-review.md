@@ -99,6 +99,46 @@ call the first procedure, declare a symbolic selection of the other port
 and use that port's bit zero. The parser reuses the most recent match or
 combined set per scope only while the incoming clock tree is unchanged.
 
+### Distinct clock paths
+
+IEEE Std 1687-2014 §7.9.17(g), p. 176, requires an earlier `iClock`
+for the port used by `iRunLoop -sck`. One substituted argument names
+one path in a given invocation (§§7.6(b), 7.7 and 7.9.8(h), pp. 152,
+155 and 163). In this example no value of `c` covers both loops.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc f {c} {
+  iClock $c
+  iRunLoop 1 -sck a
+  iRunLoop 1 -sck b
+}
+```
+
+**M07** counts distinct literal paths still needing declarations at
+each step of the call sequence. Reusing `a` in the second loop works.
+A caller can also declare `a` and then call `f` with `b`. Declaring
+`a` after the loops leaves the earlier use unresolved.
+
+**M08** checks which paths fall outside every earlier scoped declaration.
+Adding `iClock u.clk($i)` to the example with an additional argument
+`i` cannot cover either `a` or `b`. Changing the second loop to use
+`u.clk(0)` leaves a possible match when `i` is zero and `c` is `a`.
+
+**M09** checks the last component of each path, including the index.
+Declaring `iClock $c` both at the root and under `iPrefix u` can supply
+`a` and `u.a` when `c` is `a`. It cannot supply `a` and `u.b` together.
+Equivalent index spellings such as `a(1)` and `u.a[0b1]` share the same
+terminal name.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group M07`
+and repeat with `M08` and `M09`. Strict mode checks necessary counts. It can
+still miss conflicts among overlapping prefixes or correlated indices.
+When forwarding loses the identity of several arguments, the parser
+defers counts that would depend on distinguishing them. Default mode
+continues to accept these examples.
+
 ### Direct self-calls
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M03` or

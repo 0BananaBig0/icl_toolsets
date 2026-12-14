@@ -2124,6 +2124,11 @@ struct ClockEffects {
   std::optional<ByteRange> need;
   bool supplied = false;
   size_t id = SIZE_MAX;
+  // A path used before its first declaration needs one entry clock,
+  // even when a later declaration supplies it on return.
+  size_t needs = left || right
+                     ? (left ? left->needs : 0) + (right ? right->needs : 0)
+                     : need.has_value();
 
   static Tree Branch(Tree left, Tree right) {
     auto need = left ? left->need : std::nullopt;
@@ -2141,6 +2146,24 @@ struct ClockEffects {
   static Tree Child(const Tree& node, bool right, size_t depth) {
     if (node->id == SIZE_MAX) return right ? node->right : node->left;
     return ((node->id >> depth) & 1) == right ? node : nullptr;
+  }
+
+  // Appending a block can only add entry requirements. Skip subtrees
+  // whose requirements were already counted at an earlier call site.
+  static void CollectNames(const Tree& before, const Tree& after,
+                           const std::vector<std::string_view>& names,
+                           std::set<std::string_view>& seen, size_t depth = 0) {
+    if (!after || !after->need || (before && before->needs == after->needs)) {
+      return;
+    }
+    if (after->id != SIZE_MAX) {
+      seen.insert(names[after->id]);
+      return;
+    }
+    for (bool right : {false, true}) {
+      CollectNames(before ? Child(before, right, depth) : nullptr,
+                   Child(after, right, depth), names, seen, depth + 1);
+    }
   }
 
   static bool SuppliesAny(const Tree& available, const Tree& choices,
@@ -2717,12 +2740,53 @@ void Document::ValidateLevelZero() {
     std::optional<bool> match;
   };
   std::map<std::string, ClockChoices> choices;
+  std::vector<std::string_view> clock_names(clock_ids.size());
+  for (const auto& [path, id] : clock_ids) {
+    clock_names[id] = std::string_view(path).substr(path.rfind('.') + 1);
+  }
   auto missing_clock = [&](const Effects& effect) {
     auto clocks = effect.clocks;
+    // A symbolic declaration can match many paths individually, but can
+    // supply only one distinct clock in this invocation. Count literal
+    // needs before expanding each declaration into all its candidates.
+    auto literal = clocks;
+    size_t declarations = 0;
+    ClockEffects::Tree counted;
+    std::set<std::string_view> operands, names;
+    for (const auto& arg : effect.clock_args) {
+      if (!arg.use) {
+        // Unresolved bindings can collapse several declarations into one.
+        if (arg.term.empty()) break;
+        ++declarations;
+        operands.insert(arg.term);
+      }
+      literal = ClockEffects::Append(literal, arg.following);
+      if (literal && literal->needs > declarations) return literal->need;
+      // Prefix changes can supply a second path, but cannot change the
+      // terminal port or index selected by the same argument.
+      if (literal && literal->needs > operands.size()) {
+        ClockEffects::CollectNames(counted, literal, clock_names, names);
+        if (names.size() > operands.size()) return literal->need;
+        counted = literal;
+      }
+    }
+    // Even granting each scoped declaration every compatible path,
+    // the remaining paths still need distinct unprefixed arguments.
+    size_t unrestricted = 0;
     std::optional<ByteRange> missing;
     for (const auto& arg : effect.clock_args) {
       const auto path = scope(arg);
-      if (!arg.use && path.empty()) break;
+      if (!arg.use && path.empty()) {
+        if (clocks && clocks->needs > unrestricted) break;
+        if (arg.term.empty()) break;
+        ++unrestricted;
+        clocks = ClockEffects::Append(clocks, arg.following);
+        continue;
+      }
+      if (arg.use && unrestricted) {
+        clocks = ClockEffects::Append(clocks, arg.following);
+        continue;
+      }
       auto& [candidates, previous, combined, match] = choices[path];
       if (!candidates) {
         // Only a port's own selections or descendants of a dotted prefix
@@ -2757,7 +2821,7 @@ void Document::ValidateLevelZero() {
       }
       clocks = ClockEffects::Append(clocks, arg.following);
     }
-    if (clocks && clocks->need &&
+    if (clocks && clocks->needs > unrestricted &&
         (!missing || clocks->need->begin < missing->begin)) {
       missing = clocks->need;
     }
