@@ -41,11 +41,11 @@ class Formatter(unittest.TestCase):
     def test_recursive_operand_budget(self):
         # Independent rotations of both endpoints and the data slot can
         # require the product of their periods, even with only one call.
-        def rotate(sizes):
+        def rotate(sizes, defaults=False):
             names, actuals = [], []
             for prefix, size in zip('abc', sizes):
                 slots = [prefix + str(i) for i in range(size)]
-                names.extend(slots)
+                names.extend('{' + name + ' 0}' if defaults else name for name in slots)
                 actuals.extend('$' + slot for slot in slots[1:] + slots[:1])
             return ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
                     'iProc f {' + ' '.join(names) + '} {\n'
@@ -64,6 +64,22 @@ class Formatter(unittest.TestCase):
         clock_run = self.run_format(clocks, *args)
         self.assertEqual(clock_run.returncode, 0, clock_run.stderr)
         self.assertIn(warning, clock_run.stderr)
+        # One expansion fits. Many short callers can replay the same
+        # expanded summary with no explicit arguments.
+        calls = ''.join(f'iProc g{i} {{}} {{iCall f;}}\n' for i in range(20))
+        for source in (rotate((11, 13, 17), True),
+                       rotate((43, 53), True).replace('iWrite r($a0:$b0) $c0;', 'iClock c($a0:$b0);')):
+            with self.subTest(source=source[:80]):
+                once = self.run_format(source + 'iProc g {} {iCall f;}\n', *args)
+                self.assertEqual((once.returncode, once.stderr), (0, ''))
+                repeated = self.run_format(source + calls, *args)
+                self.assertEqual(repeated.returncode, 0, repeated.stderr)
+                self.assertEqual(repeated.stderr.count(warning), 1)
+                unrelated = self.run_format(source + calls +
+                                            'iProc h {n} {iRunLoop $n;}\n'
+                                            'iProc main {} {iCall h bad;}\n', *args)
+                self.assertEqual(unrelated.returncode, 2)
+                self.assertIn('invalid iCall argument', unrelated.stderr)
         for flag in ['--check', '--ast']:
             result = self.run_format(run.stdout, *args, flag)
             self.assertEqual(result.returncode, 0, result.stderr)

@@ -2210,6 +2210,9 @@ void Document::ValidateLevelZero() {
     bool called = false, clears = false, data = false, scan = false,
          reset = false;
     bool unknown_clocks = false;
+    // A short caller can inherit many requirements from a recursive
+    // helper. Include subsequent substitutions in the same work limit.
+    bool recursive = false;
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
     std::vector<ClockArgument> clock_args;
@@ -2438,19 +2441,23 @@ void Document::ValidateLevelZero() {
       }
       return false;
     };
-    const auto check_operands = [&](const CallWidths& widths,
+    const auto check_operands = [&](const Effects& callee,
                                     const Operands& operands,
                                     const std::vector<Word>& call) {
+      if (callee.recursive && !self_budget) return;
+      const auto& widths = callee.widths;
       const auto at = call[1].range;
+      auto charge = [&](size_t bytes) {
+        return !callee.recursive || within_budget(at, bytes);
+      };
       for (const auto& [formal, rules] : operands.checks) {
         auto value = widths.Bind(formal, call, source_);
-        if (changes && !within_budget(at, formal.size() + value.size())) return;
+        if (!charge(formal.size() + value.size())) return;
         for (auto check : rules) check_argument(value, check, at);
       }
       for (const auto& [use, width] : operands.limits) {
         auto value = widths.Bind(use.second, call, source_);
-        if (changes && !within_budget(at, use.second.size() + value.size()))
-          return;
+        if (!charge(use.second.size() + value.size())) return;
         check_width(use.first, width, value, at);
       }
       for (const auto& [use, minimum] : operands.pending) {
@@ -2459,8 +2466,8 @@ void Document::ValidateLevelZero() {
         auto resolved = widths.Target(target, call, source_, effect.widths,
                                       nullptr, &shadowed);
         auto value = widths.Bind(data, call, source_);
-        if (changes && !within_budget(at, target.size() + data.size() +
-                                              resolved.size() + value.size())) {
+        if (!charge(target.size() + data.size() + resolved.size() +
+                    value.size())) {
           return;
         }
         check_target(op, resolved, value, at, minimum, shadowed);
@@ -2578,9 +2585,23 @@ void Document::ValidateLevelZero() {
             if (next.needs_applied) require(*next.needs_applied, false);
             if (next.needs_empty) require(*next.needs_empty, true);
           };
+          auto bind_clock = [&](const ClockArgument& arg) {
+            if (next.recursive && !self_budget) return false;
+            auto path = arg.prefix;
+            auto term =
+                next.widths.Target(arg.term, w, source_, effect.widths, &path);
+            if (next.recursive &&
+                !within_budget(w[1].range,
+                               arg.term.size() + path.size() + term.size())) {
+              return false;
+            }
+            clock(path, term, arg.use);
+            return true;
+          };
           if (target == key) {
             // Re-entry runs the known prefix before any unknown return.
             require_entry();
+            effect.recursive = true;
             self_calls.push_back(&w);
             if (merging && !merged_self) merged_self = at;
             // Literal declarations persist across re-entry. Rebind only
@@ -2588,28 +2609,22 @@ void Document::ValidateLevelZero() {
             // once, so visit by index and discard the reference on append.
             for (size_t i = 0;
                  !effect.unknown_clocks && i < effect.clock_args.size(); ++i) {
-              const auto& arg = effect.clock_args[i];
-              auto path = arg.prefix;
-              auto term = effect.widths.Target(arg.term, w, source_,
-                                               effect.widths, &path);
-              if (!within_budget(w[1].range,
-                                 arg.term.size() + path.size() + term.size()))
-                break;
-              clock(path, term, arg.use);
+              if (!bind_clock(effect.clock_args[i])) break;
             }
             clear();
             effect.unknown_clocks = true;
             continue;
           }
           next.called = true;
-          check_operands(next.widths, next.operands, w);
+          effect.recursive |= next.recursive;
+          check_operands(next, next.operands, w);
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
-            auto path = arg.prefix;
-            auto term =
-                next.widths.Target(arg.term, w, source_, effect.widths, &path);
-            clock(path, term, arg.use);
+            if (!bind_clock(arg)) {
+              effect.unknown_clocks = true;
+              break;
+            }
             append_clocks(arg.following);
           }
           effect.unknown_clocks |= next.unknown_clocks;
@@ -2645,7 +2660,7 @@ void Document::ValidateLevelZero() {
           Operands next;
           changes = &next;
           for (auto call : self_calls) {
-            check_operands(effect.widths, pending, *call);
+            check_operands(effect, pending, *call);
             if (!self_budget || !ok()) break;
           }
           changes = nullptr;
