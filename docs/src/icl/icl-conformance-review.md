@@ -52,8 +52,9 @@ lowercase `of`. It also retains historical unsized lists in enum, mux and
 alias end-state fragments. Both modes reject unsized inversion and multiple
 unsized terms in ordinary signal concatenations. The block notes below
 describe the compatibility baseline. Strict uses the repeated-item grammar
-for `ToTMSPort` sources and `ScanInterface` defaults without the historical
-singleton restriction.
+for `ToTMSPort` sources and for `ScanInterface` and `Chain` defaults.
+The [R01 probes](../../tests/src/ieee1687-review.md#repeated-icl-properties)
+confirm that Tessent 2026.2 rejects repetitions even for identical values.
 
 For §6.3.9, strict accepts escaped quotes and backslashes per the string
 production on printed page 140. For §6.5.4(d), a sized parameter with a known
@@ -371,10 +372,15 @@ requires a local scalar/vector name, without hierarchical paths, inversion or
 concatenation. Attribute and numeric DefaultLoadValue properties are shared;
 Chain cannot nest. Duplicate chain names are rejected within one interface,
 while separate interfaces may reuse names. Compatibility mode limits
-`DefaultLoadValue` to one per body. Strict mode allows repeated items. Both
-require the default inside a Chain whenever chains are declared (§6.4.16(l)).
-Strict mode also checks declared interface membership, control types and scan
-pairs. It considers every function in a split reference, uses the control
+`DefaultLoadValue` to one per body. Strict mode allows repeated items. When
+chains are declared, both modes reject an outer default (§6.4.16(l)).
+Strict mode checks every [interface and chain default](../../tests/src/ieee1687-review.md#interface-and-chain-load-values)
+for numeric operands and explicit widths after known parameter overrides.
+An explicit [black-box client](../../tests/src/ieee1687-review.md#black-box-client-defaults)
+needs a default on the interface or on each chain. The length of the reset
+path remains a model check. Strict mode also checks declared interface
+membership, control types and scan pairs. It considers every function in
+a split reference, uses the control
 direction to infer an implicit shift, and combines overlapping selection
 ranges before checking register resets. Full selectability requires network analysis. Completed standard examples
 and all six Tessent interface/chain examples are retained by source.

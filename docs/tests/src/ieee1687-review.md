@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 139 | 0 | 15 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 140 | 0 | 14 | 33 | 35 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **167** | **0** | **46** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **168** | **0** | **45** | **35** | **128** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -562,6 +562,132 @@ Each has a `run.tcl` and `test_<case>/probe.icl`, with logs in
 attempts (`apply` and `apply_tied`) are excluded from the results because
 of a circular control and an unsaved-pattern exit prompt respectively.
 
+## Repeated ICL properties
+
+R01 covers the repeated items in §§6.4.6.16 and 6.4.16 (printed pages
+100 and 131–133). The IEEE productions allow multiple items of each kind.
+The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L371-L383)
+also allows repeated interface and chain items. The Tessent Shell Reference
+Manual v2023.4 topic `ToTMSPort` explicitly limits `Source` to one.
+
+On 2026-12-14, nine fresh Tessent Shell 2026.2 sessions in
+`patterns -ijtag` setup tested three declarations. The control specified
+one property. Each variant repeated it with the same or a different value.
+For each control, `read_icl`, `set_current_design Probe` and `write_icl`
+succeeded. All six repeats failed at `read_icl` with a duplicate diagnostic.
+
+| Declaration | Property | Single value | Identical repeat | Different repeat |
+|---|---|---|---|---|
+| `ToTMSPort b` | `Source` | `a` | `a`, `a` | `a`, `1'b1` |
+| `ScanInterface client` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
+| `Chain c` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
+
+Use `--strict-ieee` to parse and preserve the repeated items. Default
+mode enforces Tessent's limit per body. Strict acceptance assigns no
+priority to competing values. None of these tests establishes which value
+hardware would load. Separate chains can each have a default. Both modes
+reject a default outside the chains when chains exist.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R01` to
+check the nine inputs and three additional controls. Remote inputs and
+logs remain in `test_icl_toolsets/test_repeated_icl_properties/run_20261214_cardinality`
+with a shared `run.tcl` and one `test_<case>` directory per model.
+
+## Interface and chain load values
+
+R02 covers §6.4.16(b) and the numeric and parameter rules in §§6.3.8,
+6.3.11 and 6.5.4. The strict validator previously inspected only the
+ports in each interface and chain. It now checks every `DefaultLoadValue`
+against the parameter values available for that instance.
+
+```icl
+Module Probe {
+    Parameter W = 2;
+    ScanInPort si;
+    ScanOutPort so;
+    ShiftEnPort se;
+    ScanInterface client {
+        Port se;
+        Chain c { Port si; Port so; DefaultLoadValue $W'b10; }
+    }
+}
+```
+
+The literal fits at `W = 2`. If an instance overrides `W` with 1, the
+literal loses a set bit and strict mode reports the error at `$W'b10`.
+The check also applies when the parent forwards a known override. It
+rejects missing or string parameters in numeric positions, inverted
+unsized values and concatenations with two unsized terms. One unsized
+term can still take its width from the reset scan length.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R02`
+for the 23 cases. R03 covers when a default is mandatory.
+
+## Black-box client defaults
+
+Under §§6.4.5 and 6.4.16(b), an explicit client on a black-box module
+needs a `DefaultLoadValue`. When the interface declares chains, each
+chain needs its own default. For example, removing the default in the
+[preceding example](#interface-and-chain-load-values) makes strict mode
+report the missing value at `Chain c`. Giving `so` a `Source si;` instead
+describes a wired path and removes that requirement.
+
+Strict mode infers a black box from a module containing only ports and
+interfaces, allowing parameters, aliases, enums and attributes. An explicit
+port source or internal component stops this inference. The check uses
+the existing interface classification, including an implicitly associated
+shift input. It applies to the client type in §6.4.16(e). Host and TAP
+interfaces have separate types under (f)–(h). The formatter reports
+explicit connection errors before this inferred requirement.
+
+On 2026-12-14, ten Tessent Shell 2026.2 sessions in `patterns -ijtag` read
+the models with `read_icl`. Seven passed `set_current_design Probe`,
+`write_icl` and `set_system_mode analysis`. The other three failed at
+`set_current_design` with `ICL104-1`.
+
+| Model | Reached analysis | Missing default at design binding |
+|---|---|---|
+| Client with no chains | R01-interface-control | R03-missing |
+| One explicit chain | R01-chain-control | R03-chain-missing |
+| Two explicit chains | R03-both | R03-second-missing |
+| Wired output or omitted interface | R03-wired, R03-no-interface | — |
+| Client-TAP | R03-tap, R03-tap-missing | — |
+
+The [earlier broadcast example](../../src/pattern/pattern-retargeting-references.md#ieee-instance-and-client-interface-example)
+also reported ICL104. The new inputs and logs are in
+`test_icl_toolsets/test_repeated_icl_properties/run_20261214_black_box_loads`.
+Compatibility mode accepts omissions during editing. [§6.4.16(b) remains partial](ieee1687-remaining.md#6416-scaninterface)
+because a single document may omit interfaces or wiring and a port count
+cannot establish the reset scan length.
+
+### Implicit shift direction
+
+A bare pair can have both a single `ShiftEnPort` and a single
+`ToShiftEnPort` available. Sections 6.4.16(d)–(j) and 6.7 describe the
+types and implicit connections but give no tie-break for this pair.
+Following the [reference policy](../../requirements.md#language-conformance-and-references),
+strict mode uses the client interpretation observed in Tessent 2026.2.
+List the outgoing shift explicitly to indicate a host.
+
+In eleven further comparisons, Tessent read every model. At
+`set_current_design` it reported `ICL104-1` for all four bare pairs
+without a load, including reversed shift declarations and an interface
+named `host`. It also rejected a missing load with an explicit input
+shift, with only an implicit input shift, or with a chain. An explicit
+output shift, an implicit output shift alone, a loaded pair and a
+loaded chain all reached analysis. The fixtures are `R03-shift-*` and
+`R03-implicit-shift`. See the sibling runs `run_20261214_implicit_direction`
+and `run_20261214_implicit_pair_load`. The latter contains the corrected
+loaded pair. An earlier input put the load outside the interface and
+failed at import, so it is excluded from the comparison.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R03`.
+Of the 59 cases, 28 isolate the requirement and 31 add a default to an
+earlier positive control. The original inputs remain in their original
+groups. Only their strict expectations changed. The paired `-loaded`
+controls pass in both modes and retain the earlier checks for port
+membership, broadcast, reset selection and access links.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -570,8 +696,8 @@ check. The modes have distinct acceptance sets. The
 [L3 conflict policy](../../requirements.md#language-conformance-and-references)
 ranks IEEE 1687-2014 first, then Tessent, Synopsys and open-source tools.
 The table records observed behavior. For example, strict mode follows the
-IEEE repeated-item grammar in I94 and I136. The default mode retains older
-singleton checks. Before changing these checks, exercise both modes under
+IEEE repeated-item grammar in I94 and I136. The default mode matches
+[Tessent 2026.2](#repeated-icl-properties). Before changing these checks, exercise both modes under
 [the A2 regression requirements](../../requirements.md#shared-architecture-and-code-quality).
 
 | Example | Default | Strict | Evidence |
@@ -583,14 +709,15 @@ singleton checks. Before changing these checks, exercise both modes under
 | `iRunLoop -tck 10` | Accept | Reject | [Observed Synopsys SLM input](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P19. The count-first form is portable |
 | `Instance u of C;` | Accept | Reject | [Origen extension](../../src/icl/icl-conformance-review.md), I142. Use `Of` for portable ICL |
 | Abbreviated `iPDLLevel 0` | Accept | Reject | Fragment support, P02. Use `iPDLLevel 0 -version STD_1687_2014` for a complete stream |
-| Repeated `ToTMSPort` sources in I94 or repeated interface defaults in I136 | Reject | Accept | Default singleton checks and strict repeated-item grammar |
+| Repeated `ToTMSPort` sources or interface and chain defaults | Reject | Accept | [Tessent 2026.2 import](#repeated-icl-properties), I94, I136 and R01 |
 | Significant scan overflow or required formal after a default | Reject | Reject | P61 and P41. Preserve the original vendor diagnostic cases |
 
 The [ICL corpus](../../../tests/cases/EDA_CORPUS.md) and
 [PDL corpus](../../../tests/cases/pdl_eda/README.md) identify input
 provenance. A vendor file can contain an extension or a genuine error.
 The conditional and K01 experiments exercised Tessent import and retargeting.
-The other rows report offline parser behavior. No hardware was exercised.
+R01 compared ICL import and export. The other rows report offline parser behavior.
+No hardware was exercised.
 
 ## Verification
 
@@ -608,18 +735,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, `K01`, `K02` or `K03`. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K03 or R01–R03. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 346 PDL sources × two modes = 2,188 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 842 ICL and 346 PDL sources × two modes = 2,376 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), and 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators). The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values) and 59 for [R03](#black-box-client-defaults). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-277 of 509 rows, covering all 109 Local and 167 Partial provisions and
+278 of 509 rows, covering all 109 Local and 168 Partial provisions and
 the open conditional rule.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
