@@ -11,11 +11,13 @@ to prepare a comparison. Find the relevant evidence by topic.
 
 ## Authority
 
-Follow [L3 in requirements](../../requirements.md#language-conformance-and-references):
-IEEE 1687 first, then applicable release-specific Tessent IJTAG, ATPG, user and
-command/reference manuals for behavior the standard does not explicitly resolve.
-Ask the user if a material ambiguity remains. External implementations supply
-algorithm and test ideas; they do not establish language semantics.
+Apply [L3 in requirements](../../requirements.md#language-conformance-and-references)
+in order of authority. Follow IEEE 1687-2014 first, then Tessent, Synopsys
+and finally open-source tools. Compare a minimal case and a control through
+the stage in question. For scheduling, record whether the tool reached
+`iApply` and exported a pattern. If the evidence remains inconclusive,
+document the chosen behavior, warn when it is used and test the warning.
+Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
 ## Source terminals and oscillator comparisons
 

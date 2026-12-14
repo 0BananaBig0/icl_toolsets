@@ -109,22 +109,30 @@ acceptance targets. The review records which ones still need work.
   tests; it does not use ICL Flex/Bison tokens or grammar. Never evaluate source
   during formatting or analysis. The two PDL tools share their entire language
   pipeline; transport/CLI infrastructure may be shared across languages.
-- **L3 — Reference authority:** use the normative IEEE clauses to resolve
-  correctness questions. Informative examples, Tessent manuals, real tool output
-  and third-party parsers provide additional evidence, not replacements for the
-  standard. Keep vendor extensions explicitly identified. Preserve the supplied
-  tool-produced, user-modified merged ICL as a regression baseline. Use online
-  sources or mirrors when necessary and record source/version information.
-  When IEEE 1687 does not explicitly resolve a behavior, consult the Tessent
-  IJTAG manual and applicable ATPG manual, user guide and command/reference
-  guide. Where possible, run a small example and a control in Tessent.
-  Record the release, topic and stage reached. Successful import alone
-  cannot establish evaluation or retargeting behavior. If Tessent lacks
-  support or the result is inconclusive, compare an applicable open-source
-  tool at a recorded revision. If ambiguity remains, document the chosen
-  behavior, make the affected tools warn on its use and cover the choice
-  with tests. Keep strict portability checks and vendor behavior distinct.
-  See the [conditional expression experiments](tests/src/ieee1687-review.md#conditional-expressions).
+- **L3 — Reference authority.** Resolve conflicts in this order for ICL and
+  PDL parsing, formatting, language services and pattern generation.
+  **IEEE 1687-2014 > Tessent > Synopsys > open-source tools.**
+  Follow the normative IEEE productions, rules and permissions. Informative
+  examples help interpret them. A lower-priority source may supply an
+  extension or fill a gap, but cannot redefine a standard construct.
+  Preserve the supplied tool-produced, user-modified merged ICL as a
+  regression baseline. Record source and version when using online references
+  or mirrors.
+
+  When IEEE leaves a point open, consult the applicable Tessent IJTAG, ATPG,
+  user and command reference manuals. Where possible, run a minimal case
+  and a control in Tessent. If that evidence is missing or inconclusive,
+  check relevant Synopsys documentation, tool results or source files,
+  then compare an applicable open-source tool at a recorded revision.
+  Record the clause, manual topic, release or revision, input, stage reached
+  and outcome. Distinguish an observed input from a successful tool run.
+  Import alone cannot establish evaluation or retargeting behavior.
+
+  If the evidence still leaves a choice, document the interpretation and
+  its limits. Emit a warning when the affected parser, formatter, language
+  server or generator uses it. Test the chosen behavior, warning location
+  and a control that stays quiet. See the
+  [conditional expression experiments](tests/src/ieee1687-review.md#conditional-expressions).
 - **L4 — Independent comparison:** compare
   [Honza255/icl_parser](https://github.com/Honza255/icl_parser) in three ways:
   tests it has that we lack, keywords it defines that we lack, and grammar or
@@ -139,10 +147,15 @@ acceptance targets. The review records which ones still need work.
 ### IEEE 1687-2014 parser requirements
 
 - **L5 — Validation modes.** Keep compatibility mode as the default for
-  `icl-format`, `pdl-format`, `icl-lsp` and `pdl-lsp`. Preserve the documented
-  Tessent forms, observed Synopsys SLM inputs and editing fragments covered
-  by the [compatibility cases](tests/src/ieee1687-review.md#compatibility).
-  Keep expected errors in vendor files. Provide `--strict-ieee` on all four
+  `icl-format`, `pdl-format`, `icl-lsp` and `pdl-lsp`. Support documented
+  Tessent, Synopsys and open-source extensions alongside IEEE syntax.
+  Identify each extension by source and test it in both modes. Preserve
+  the editing fragments covered by the
+  [compatibility cases](tests/src/ieee1687-review.md#compatibility).
+  When two dialects require incompatible interpretations, apply L3.
+  If both are needed, a documented, explicit dialect option may select
+  the alternative. Test each selection and the default on the same input.
+  Retain expected errors in vendor files. Provide `--strict-ieee` on all four
   tools for checking a complete file or buffer independently. Apply the
   selected mode to both diagnostics and formatting. In strict mode reject an
   extension in its syntactic role without reserving a legal identifier of the
@@ -181,8 +194,11 @@ acceptance targets. The review records which ones still need work.
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
-  Require an unescaped LF or CRLF after a level-0 comment. In both modes
-  preserve the next command when formatting a continued comment. Treat
+  In strict mode require an unescaped semicolon, LF or CRLF to end a level-0
+  command and an unescaped LF or CRLF after a comment. A continued newline
+  counts as whitespace, including before a grouped scan data prefix. Apply
+  the same rule when checking a scan length supplied through an argument.
+  In both modes preserve the next command after a continued comment. Treat
   equal level-0 index arguments as a one-bit range, including known calls
   and defaults.
   In both modes check literal data against explicit slices even when the
@@ -219,12 +235,23 @@ acceptance targets. The review records which ones still need work.
   early and duplicate equivalent operations. CLI argument/options structures,
   file handling and LSP transport/workspace handling may differ. Reuse parsed
   documents where appropriate. See the [developer guide](src/development.md).
-- **A2 — Maintainability:** identify and remove incorrect, dead or redundant
-  code; reuse existing helpers and prefer straightforward implementations.
-  Refactoring is permitted when it improves correctness or structure. Preserve
-  validation and error handling and avoid speculative abstractions. Use
-  CodeGraph for structural discovery when available; current source and
-  reproducible checks take precedence over stale indexes.
+- **A2 — Maintenance and regression protection.** Correct or remove behavior
+  that conflicts with the project requirements. Refactor when it improves
+  correctness or structure. Preserve validation and error handling.
+  Before deleting or restructuring code, identify the affected rules and
+  extensions. Add any missing tests and run them on the original code.
+  Establish passing cases for every behavior to retain, including valid
+  inputs, required rejections, diagnostics and formatting. Include affected
+  generator outputs or replay checks when execution changes. Reproduce each
+  defect with a separate failing case and a nearby valid control.
+
+  After the change, rerun the same cases and the applicable broader suites.
+  Previously compliant behavior must still pass. Record the rule and evidence
+  for any intentional expectation change. Preserve original corpus inputs
+  and audit history. Reuse existing helpers and remove dead or redundant
+  code. Avoid speculative abstractions. Use CodeGraph for discovery when
+  available. Current source and reproducible checks take precedence over
+  stale indexes.
 - **A3 — Performance:** verify representative real merged ICL and larger/deeper
   inputs. Record input size, command, environment, wall time and peak memory for
   performance claims. Avoid repeated parsing/scans and unnecessary per-file
@@ -349,7 +376,7 @@ acceptance targets. The review records which ones still need work.
 | P1, L1–L4 | Conformance and Honza comparison records; `make check-dynamic`, golden and CLI tests. |
 | L5–L8 | [Two-mode CLI and LSP checks](tests/src/ieee1687-review.md#verification), [rule assessments](tests/src/ieee1687-rules.md), [ICL corpus](../tests/cases/EDA_CORPUS.md) and [PDL corpus](../tests/cases/pdl_eda/README.md). |
 | P2–P3 | LSP semantic/protocol suites; `make coccheck`; `make nvimcheck` when claiming that client. |
-| A1–A4 | Source review, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |
+| A1–A4 | Source review, before-and-after regression results, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |
 | T1 | `make gramcov` and `make coverage`, with distinct rule/line/branch results. |
 | T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |
 | G1–G5 | Dynamic and static generator checks, flat and reset replay, modeled observations, scheduler tests and offline Tessent goldens. |
