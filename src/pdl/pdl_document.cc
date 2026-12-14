@@ -2366,6 +2366,24 @@ void Document::ValidateLevelZero() {
         required = std::max(required, minimum);
       }
     };
+    const auto check_operands = [&](const CallWidths& widths,
+                                    const auto& checks,
+                                    const std::vector<Word>& call) {
+      const auto at = call[1].range;
+      for (const auto& [formal, rules] : checks) {
+        auto value = widths.Bind(formal, call, source_);
+        for (auto check : rules) check_argument(value, check, at);
+      }
+      for (const auto& [use, width] : widths.limits) {
+        check_width(use.first, width, widths.Bind(use.second, call, source_),
+                    at);
+      }
+      for (const auto& [use, minimum] : widths.pending) {
+        const auto& [op, target, data] = use;
+        check_target(op, widths.Target(target, call, source_, effect.widths),
+                     widths.Bind(data, call, source_), at, minimum);
+      }
+    };
     bool merging = false;
     // Each iProc starts in the global call namespace (§§7.9.6, 7.9.8).
     // Its definition namespace only identifies the procedure itself.
@@ -2374,6 +2392,7 @@ void Document::ValidateLevelZero() {
       // Tcl control flow and substitutions are not evaluated.
       effect.unknown_clocks = effect.clears = true;
     } else {
+      std::vector<const std::vector<Word>*> self_calls;
       for (const auto& action : body->script) {
         const auto& w = action.words;
         if (w.empty()) continue;
@@ -2473,25 +2492,13 @@ void Document::ValidateLevelZero() {
                   "wrong number of iCall arguments for " + w[1].value);
           }
           if (target == key) {
+            self_calls.push_back(&w);
             clear();
             effect.unknown_clocks = true;
             continue;
           }
           next.called = true;
-          for (const auto& [formal, checks] : next.checks) {
-            auto value = next.widths.Bind(formal, w, source_);
-            for (auto check : checks) check_argument(value, check, w[1].range);
-          }
-          for (const auto& [use, width] : next.widths.limits) {
-            check_width(use.first, width,
-                        next.widths.Bind(use.second, w, source_), w[1].range);
-          }
-          for (const auto& [use, minimum] : next.widths.pending) {
-            const auto& [op, target, data] = use;
-            check_target(
-                op, next.widths.Target(target, w, source_, effect.widths),
-                next.widths.Bind(data, w, source_), w[1].range, minimum);
-          }
+          check_operands(next.widths, next.checks, w);
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
@@ -2520,6 +2527,13 @@ void Document::ValidateLevelZero() {
           effect.data |= next.data;
           effect.scan |= next.scan;
         }
+      }
+      if (!self_calls.empty()) {
+        // Check one substitution against the whole body. A snapshot keeps
+        // forwarded arguments from feeding back into the same traversal.
+        const auto widths = effect.widths;
+        const auto checks = effect.checks;
+        for (auto call : self_calls) check_operands(widths, checks, *call);
       }
     }
     if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
