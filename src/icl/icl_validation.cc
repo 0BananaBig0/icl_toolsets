@@ -649,8 +649,8 @@ class Validator {
   using Consumers = std::map<Id, std::vector<Id>>;
   struct Addresses {
     size_t width = 0, data_required = 0;
-    std::set<Id> sources, explicit_address, explicit_data;
-    std::map<Id, BitView> outputs;
+    std::set<Id> sources, separate_address, explicit_data, outputs;
+    std::map<Id, BitView> registers;
   };
   std::map<AliasScope, Addresses> addresses_;
   void Addressable(Id m, const Binding* local, const Consumers& consumers);
@@ -778,6 +778,7 @@ class Validator {
       size_t at, growth, shift;
     };
     std::vector<Gap> gaps = {};
+    bool parent_address = true;
     // Move to the earliest possible offset and return its uncertainty.
     size_t Locate(size_t at, size_t& offset) const {
       auto it =
@@ -1673,6 +1674,7 @@ Validator::SignalLayout Validator::Signals(
     }
   };
   size_t last_gap = 0;
+  bool parent_address = true;
   ExternalWidths external_ports;
   WidthSum sum;
   ExternalWidths::Port number{1};
@@ -1716,6 +1718,11 @@ Validator::SignalLayout Validator::Signals(
           }
         }
         width = ref->range.Width();
+        if (addressed && !split && role == "InputPort AddressPort") {
+          ref->Parts([&](Id part, Range) {
+            if (decl_[part].kind != "AddressPort") parent_address = false;
+          });
+        }
         if (role == "DataOutPort" && !ref->hierarchical &&
             (decl_[ref->id].kind == "OneHotDataGroup" ||
              decl_[ref->id].kind == "DataRegister")) {
@@ -1820,6 +1827,7 @@ Validator::SignalLayout Validator::Signals(
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, *minimum, std::move(counts)};
+  layout.parent_address = parent_address && external_ports.ports.empty();
   if (!target) layout.sum = std::move(sum);
   if (!deferred) layout.width = target.value_or(total);
   if (target && !gaps.empty()) {
@@ -2042,6 +2050,10 @@ Validator::SignalLayout Validator::Signals(
       for (auto it = split->by_high.lower_bound(driven.Low());
            it != split->by_high.end(); ++it) {
         std::string input = "InputPort " + decl_[it->second].kind;
+        if (addressed && input == "InputPort AddressPort" &&
+            (part == SIZE_MAX || decl_[part].kind != "AddressPort")) {
+          layout.parent_address = false;
+        }
         // Translate only the overlap back to the selected source bits.
         const auto port = BoundRange(it->second, destination_binding);
         auto source_bit = [&](size_t index) {
@@ -2168,12 +2180,6 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
         selected = destination->by_high.lower_bound(r.Low())->second;
       }
       role += " " + decl_[selected].kind;
-      if (addressed && (role == "InputPort AddressPort" || destination)) {
-        addresses_[{m, local}].explicit_address.insert(id);
-      }
-      if (addressed && (role == "InputPort DataInPort" || destination)) {
-        addresses_[{m, local}].explicit_data.insert(id);
-      }
     } else if (r.indexed) {
       width = r.Width();
     }
@@ -2182,6 +2188,27 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     auto source = Signals(
         m, {eq + 1, s.end}, width, role, local, selected, r, destination, bound,
         active == broadcast.end() ? nullptr : &active->second, addressed);
+    if (addressed && binding) {
+      // A split input may combine address, data and unrelated functions.
+      auto record = [&](Id port) {
+        const auto& kind = decl_[port].kind;
+        if (kind == "AddressPort" && !source.parent_address) {
+          addresses_[{m, local}].separate_address.insert(id);
+        }
+        if (kind == "DataInPort") {
+          addresses_[{m, local}].explicit_data.insert(id);
+        }
+      };
+      if (destination) {
+        const auto& parts = destination->by_high;
+        for (auto it = parts.lower_bound(r.Low()); it != parts.end(); ++it) {
+          record(it->second);
+          if (it->first >= r.High()) break;
+        }
+      } else {
+        record(selected);
+      }
+    }
     if (!binding) {
       // A selected destination already fixed the source width above. Its
       // indices still constrain any reference to the whole child input.
@@ -3073,7 +3100,7 @@ void Validator::Addressable(Id m, const Binding* local,
     }
     if (added && consumers.count(group)) work.push_back(*it);
     if (added && summary.sources.count(group)) {
-      summary.outputs.emplace(reg, bits);
+      summary.outputs.insert(reg);
     }
   };
   for (Id group : items_[m].children) {
@@ -3096,15 +3123,15 @@ void Validator::Addressable(Id m, const Binding* local,
         if (!summary.explicit_data.count(child)) {
           require_data(source.data_required, child);
         }
-        if (!addresses || summary.explicit_address.count(child) ||
-            !source.width || source.outputs.empty()) {
+        if (!addresses || summary.separate_address.count(child) ||
+            !source.width || source.registers.empty()) {
           continue;
         }
         if (!offset.width) offset = Constant(rhs, env, width);
         if (offset.unknown) continue;
         // Two instances of one binding are distinct addressable objects.
         // Multiple outputs of one physical register are a single contributor.
-        for (const auto& entry : source.outputs) {
+        for (const auto& entry : source.registers) {
           if (!AddressBudget(group)) break;
           bool overflow = false;
           auto sum = patterns_.Add({source.width, entry.second},
@@ -3118,7 +3145,13 @@ void Validator::Addressable(Id m, const Binding* local,
             Fail(address.begin,
                  "computed address exceeds logical AddressPort width");
           }
-          contribute(group, *sum, forwarded++, address.begin);
+          // An unexported register must fit its effective address bus
+          // but it does not compete for this parent's read group.
+          const Id physical = forwarded++;
+          summary.registers.emplace(physical, *sum);
+          if (source.outputs.count(entry.first)) {
+            contribute(group, *sum, physical, address.begin);
+          }
         }
         continue;
       }
@@ -3137,8 +3170,9 @@ void Validator::Addressable(Id m, const Binding* local,
             patterns_.Join({{value.width, value.pattern}, {width, {}}});
       }
       contribute(group, value.pattern, child, address.begin);
+      summary.registers.emplace(child, value.pattern);
       if (summary.sources.count(child)) {
-        summary.outputs.emplace(child, value.pattern);
+        summary.outputs.insert(child);
       }
     }
   }
