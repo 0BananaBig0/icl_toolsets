@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the AccessLink input checks.
+Updated 2026-12-14 through the AccessLink scan input and active signal checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -67,15 +67,15 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(q) permission | 64 | ICL numbers | Local | Different explicit sizes subject to significant-bit checks | I50 I51 |
 | 6.3.8(r) permission | 64 | ICL numbers | Local | Digit separators after the first digit of a digit sequence | I52 |
 | 6.3.9(a) | 65 | ICL strings | Local | Escaped quote and backslash. Strict follows the production on p. 140 | I55 I150 I-escape |
-| 6.3.10.1(a) | 65 | Types of ICL identifiers | Local | Case-sensitive symbol keys | H16-tokens |
+| 6.3.10.1(a) | 65 | Types of ICL identifiers | Local | Case-sensitive symbol keys | H16-tokens R05-case |
 | 6.3.10.1(b) | 65 | Types of ICL identifiers | Local | No language-specific identifier length cap in the scanner | H16-tokens |
 | 6.3.10.2(a) | 65 | ICL scalar identifier | Local | Scalar width of one | I-slices I70 |
 | 6.3.10.2(b) | 65 | ICL scalar identifier | Local | Letter first, then letters, digits or underscores | I101 |
 | 6.3.10.3(a) | 66 | ICL parameter identifiers | Local | Dollar sign immediately before scalar identifier | I17 |
-| 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | I-slices H11-bit |
+| 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max |
 | 6.3.10.4.1(b) | 66 | ICL single-indexed vector identifier | Local | Bracketed index production | I06 |
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val |
-| 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | D10-slice W01-sparse W01-sparse-x |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative |
+| 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high |
 | 6.3.10.4.2(b) | 67 | ICL range-indexed vector identifier | Local | Two endpoints separated by a colon | I30 |
 | 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow |
 | 6.3.10.4.2(d) | 67 | ICL range-indexed vector identifier | Local | Contiguous interval without per-bit expansion | D10-slice W01-sparse W01-sparse-x |
@@ -88,7 +88,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | W01-inverse H04-capture-out-inverted |
 | 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 R02-mixed |
 | 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer |
-| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output R05-range R05-overlap R05-sparse |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology | H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check DataMux consumer intervals per binding and split logic operands, including control destinations | I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data |
@@ -258,7 +258,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(d) | 111 | Instance | Partial | Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink | I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic |
 | 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok |
 | 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | D04-control H16-internal |
-| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room |
+| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under |
 | 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | H16-clock H16-clock-width |
 | 6.4.7(i) | 112 | Instance | Partial | Check known child TCK types and widths, including split connections | G03-mixed-loaded G03-mixed-reverse |
 | 6.4.7(j) | 112 | Instance | Partial | Known child shift connection type and width | H16-shift |
@@ -395,9 +395,9 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | R04-I-link H16-link-instruction |
 | 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | R04-I-link H16-link-entity |
 | 6.4.17(d) | 135 | AccessLink | Local | Unique link names | I85 |
-| 6.4.17(e) | 135 | AccessLink | Partial | Require one selected scan pair on known named or implicit interfaces. Defer unloaded children | R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one |
+| 6.4.17(e) | 135 | AccessLink | Partial | Require one selected scan pair on known named or implicit interfaces. Defer unloaded children | R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one R05-probe-ambiguous |
 | 6.4.17(f) | 135 | AccessLink | Partial | Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution | R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit |
-| 6.4.17(g) | 135 | AccessLink | Runtime | Active signal behavior by opcode | — |
+| 6.4.17(g) | 135 | AccessLink | Runtime | Check qualified output names and ranges locally. Activation and deactivation depend on the selected BSDL instruction | R05-alias-path R05-multi-items R05-unused-mixed R05-same-name R05-scalar R05-missing R05-unknown R05-scope R05-deeper R05-scalar-index R05-shared R05-mixed R05-mixed-reverse R05-keyword R05-before R05-logic R05-mux-required R05-generic R05-generic-opaque R05-empty R05-namespaces R05-probe-baseline R05-probe-implicit R05-probe-no-decl R05-probe-chain R05-probe-repeated R05-probe-single-bit R05-probe-typo R05-probe-explicit |
 
 ## Aliases, enums, parameters and attributes
 

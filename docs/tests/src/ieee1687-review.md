@@ -740,6 +740,56 @@ and `test_icl_toolsets/test_access_link_validation/run_20261214_interfaces`
 on the EDA host. Actual opcode selection and serial order still require
 the BSDL and an executable model.
 
+## AccessLink active signals
+
+R05 covers the declarations used by §6.4.17(g), whole-vector references
+under §6.3.12(a) and data input widths under §6.4.7(g). Annex E.30
+illustrates the qualified name. In this example the `mode` output belongs
+to `tap`. The child receives a single bit.
+
+```icl
+Module Child { DataInPort enable; }
+Module Top {
+    Instance u Of Child { InputPort enable = tap.mode[2]; }
+    AccessLink tap Of STD_1149_1_2013 {
+        BSDLEntity Chip;
+        ON { ActiveSignals { mode[3:1]; } }
+    }
+}
+```
+
+Strict mode resolves declarations in any order. It rejects `tap.missing`,
+an index outside the declared extent and a scalar used as an indexed
+output. A reference to `tap.mode` without an index here has width three.
+Changing `enable` to `enable[2:0]` would accommodate that whole output.
+Generic link bodies remain opaque. No BSDL file is read during formatting.
+
+The [TAP model](../../../src/pattern/pattern_tap.cc) combines indexed
+selections of one output across instructions. The validator uses the same
+outer bounds and keeps the first range's direction. For example, selecting
+bits 5 and 7 gives a three-bit extent. The
+[TAP tests](../../../tests/src/pattern/pattern_tap_test.cc) check the
+inactive middle bit and overlapping ranges under different opcodes.
+Scalar and indexed declarations of the same output conflict. The parser
+does not calculate the activity of an instruction.
+
+The Tessent Shell Reference Manual v2023.4 `AccessLink` example connects
+`bsdl_tap.long_setup` to an instance input. In the [R04 experiment](#accesslink-scan-inputs),
+Tessent 2026.2 accepted the scalar output under one or both instructions
+through analysis and rejected `tap.unknown` at `set_current_design`
+(ICL56). It rejected an indexed declaration at `read_icl` (ICL1).
+The IEEE production on p. 134 permits vector identifiers. Both parser
+modes retain this syntax. The
+[Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L394-L402)
+also uses the scalar or vector production. The Synopsys TestMAX 2026.03
+`read_icl` manual describes the BSDL argument without specifying how to
+combine indexed selections.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R05` for
+48 cases, including the nine `R05-probe-*` inputs used in Tessent.
+The static checks leave [§6.4.17(g)](ieee1687-remaining.md#6417-accesslink)
+as a runtime obligation.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -787,19 +837,19 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K03 or R01–R04. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K03 or R01–R05. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 878 ICL and 346 PDL sources × two modes = 2,448 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 926 ICL and 346 PDL sources × two modes = 2,544 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults) and 36 for [R04](#accesslink-scan-inputs). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs) and 48 for [R05](#accesslink-active-signals). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-279 of 509 rows, covering all 109 Local and 169 Partial provisions and
-the open conditional rule.
+280 of 509 rows, covering all 109 Local and 169 Partial provisions,
+the open conditional rule and the declarations used by §6.4.17(g).
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).

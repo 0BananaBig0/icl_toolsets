@@ -360,6 +360,7 @@ class Validator {
   std::map<std::pair<const Binding*, Id>, InterfaceInputs> interface_inputs_;
   // A present but empty set denotes the sole implicit scan interface.
   std::map<Id, std::set<Id>> linked_interfaces_;
+  std::map<Id, std::map<std::string, Range>> active_signals_;
   std::optional<size_t> missing_client_load_;
   const InterfaceInputs& Interface(Id m, Id id, const Binding* local = nullptr);
   std::set<Id> checked_outputs_;
@@ -457,7 +458,7 @@ class Validator {
   void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
-    std::map<std::string, Id> instances, interfaces;
+    std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
     bool top_only = false, addressed = false, black_box = true;
@@ -729,8 +730,10 @@ void Validator::Module(Id m) {
       (k == "Instance" ? scope.instances : scope.interfaces)[d.name] = i;
     } else if (k == "AccessLink") {
       link = true;
-      scope.top_only |=
-          T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013";
+      if (T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013") {
+        scope.top_only = true;
+        scope.links.emplace(d.name, i);
+      }
     } else if (!Parameter(k) && k != "Enum") {
       auto& group = scope.signals[d.name];
       if (!group.empty()) {
@@ -852,10 +855,30 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       }
     }
   }
+  auto select = [&](Range range) {
+    auto sub = Bounds({i + 1, s.end}, local ? local->env : params_[m]);
+    if (!sub.indexed) return range;
+    if (!range.indexed || sub.Low() < range.Low() ||
+        sub.High() > range.High()) {
+      Fail(i, "signal index outside declared range");
+    }
+    return sub;
+  };
   while (i + 1 < s.end && T(i + 1) == ".") {
-    const auto& instances = scopes_[owner].instances;
-    auto it = instances.find(T(i));
-    if (it == instances.end()) Fail(i, "undefined instance " + T(i));
+    const auto& scope = scopes_[owner];
+    auto it = scope.instances.find(T(i));
+    if (it == scope.instances.end()) {
+      auto link = scope.links.find(T(i));
+      if (link == scope.links.end()) Fail(i, "undefined instance " + T(i));
+      i += 2;
+      if (i + 1 < s.end && T(i + 1) == ".") {
+        Fail(i, "invalid AccessLink output path");
+      }
+      const auto& outputs = active_signals_.at(link->second);
+      auto output = outputs.find(T(i));
+      if (output == outputs.end()) Fail(i, "unknown AccessLink output " + T(i));
+      return Reference{link->second, select(output->second), true, {}};
+    }
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) return {};
     owner = b->second.module;
@@ -878,14 +901,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
   if (child && !alias && !Port(decl_[id].kind)) {
     Fail(i, "expected a child port");
   }
-  Range r = Extent(owner, T(i), binding);
-  auto sub = Bounds({i + 1, s.end}, local ? local->env : params_[m]);
-  if (sub.indexed) {
-    if (!r.indexed || sub.Low() < r.Low() || sub.High() > r.High()) {
-      Fail(i, "signal index outside declared range");
-    }
-    r = sub;
-  }
+  Range r = select(Extent(owner, T(i), binding));
   Reference ref{id, r, child, {}};
   if (it->second.size() > 1) {
     const auto& split = binding ? binding->split : scopes_[owner].split;
@@ -1339,9 +1355,7 @@ void Validator::Hierarchy() {
     }
   }
   for (auto& [m, scope] : scopes_) {
-    for (Id id : scope.objects) {
-      if (decl_[id].kind == "AccessLink") Link(m, id);
-    }
+    for (const auto& link : scope.links) Link(m, link.second);
     for (auto& [name, id] : scope.instances) Connect(m, id);
   }
 }
@@ -1464,7 +1478,8 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
                        kind == "OneHotScanGroup" || kind == "ScanRegister");
-  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort")
+  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort" ||
+                       kind == "AccessLink")
                     : (kind == "DataInPort" || kind == "SelectPort" ||
                        kind == "DataRegister" || kind == "ScanRegister" ||
                        kind == "LogicSignal" || kind == "DataMux" ||
@@ -1965,6 +1980,7 @@ const Validator::InterfaceInputs& Validator::Interface(Id m, Id id,
 }
 
 void Validator::Link(Id m, Id id) {
+  auto& outputs = active_signals_[id];
   bool interfaces = false;
   for (auto s : items_[id].properties) {
     if ((T(s.begin) == "ScanInterface" || T(s.begin) == "ActiveSignals") &&
@@ -1972,7 +1988,24 @@ void Validator::Link(Id m, Id id) {
       interfaces = T(s.begin) == "ScanInterface";
       continue;
     }
-    if (!interfaces || s.end == tokens_.size() || T(s.end) != ";") continue;
+    if (s.end == tokens_.size() || T(s.end) != ";") continue;
+    if (!interfaces) {
+      if (s.Size() == 2 && T(s.begin) == "BSDLEntity") continue;
+      auto bits = Bounds({s.begin + 1, s.end}, params_[m]);
+      auto [it, added] = outputs.emplace(T(s.begin), bits);
+      if (added) continue;
+      auto& range = it->second;
+      if (range.indexed != bits.indexed) {
+        Fail(s.begin, "scalar/indexed ActiveSignal conflict");
+      }
+      // Instructions can assert different bits of one output. Match the
+      // TAP model's full extent without allocating a per-bit mask.
+      const auto low = std::min(range.Low(), bits.Low());
+      const auto high = std::max(range.High(), bits.High());
+      range = range.left < range.right ? Range{low, high, range.indexed}
+                                       : Range{high, low, range.indexed};
+      continue;
+    }
     const auto& instances = scopes_[m].instances;
     auto it = instances.find(T(s.begin));
     if (it == instances.end()) {

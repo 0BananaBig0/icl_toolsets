@@ -31,15 +31,15 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(q),ICL numbers,64,Permission,Supported,Wider and narrower explicit sizes subject to overflow I50 I51,Existing parser check,I50 I51
 6.3.8(r),ICL numbers,64,Permission,Supported,Underscore positions after first digit,Existing parser check,I52
 6.3.9(a),ICL strings,65,Rule,Partial,"Quote and backslash escapes I55, broader escape set I150",Strict escape syntax per p. 140,I55 I150 I-escape
-6.3.10.1(a),Types of ICL identifiers,65,Rule,Supported,Case-sensitive symbol keys,Existing parser check,H16-tokens
+6.3.10.1(a),Types of ICL identifiers,65,Rule,Supported,Case-sensitive symbol keys,Existing parser check,H16-tokens R05-case
 6.3.10.1(b),Types of ICL identifiers,65,Rule,Supported,Identifier pattern has no fixed length cap,Existing parser check,H16-tokens
 6.3.10.2(a),ICL scalar identifier,65,Rule,Model,Scalar width is one bit,Requires value or network model,I-slices I70
 6.3.10.2(b),ICL scalar identifier,65,Rule,Supported,Initial letter and allowed suffix I101,Existing parser check,I101
 6.3.10.3(a),ICL parameter identifiers,66,Rule,Supported,Dollar plus scalar identifier I17,Existing parser check,I17
-6.3.10.4.1(a),ICL single-indexed vector identifier,66,Rule,Model,Indexed element represents one bit,Requires value or network model,I-slices H11-bit
+6.3.10.4.1(a),ICL single-indexed vector identifier,66,Rule,Model,Indexed element represents one bit,Requires value or network model,I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max
 6.3.10.4.1(b),ICL single-indexed vector identifier,66,Rule,Supported,Bracketed single index I06,Existing parser check,I06
-6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val
-6.3.10.4.2(a),ICL range-indexed vector identifier,67,Rule,Model,Inclusive range width from endpoint difference,Requires value or network model,D10-slice W01-sparse W01-sparse-x
+6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative
+6.3.10.4.2(a),ICL range-indexed vector identifier,67,Rule,Model,Inclusive range width from endpoint difference,Requires value or network model,D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high
 6.3.10.4.2(b),ICL range-indexed vector identifier,67,Rule,Supported,Two endpoints with colon I30,Existing parser check,I30
 6.3.10.4.2(c),ICL range-indexed vector identifier,67,Rule,Gap,String parameter as range endpoint I89,Strict document check,I89 I133 I-huge I-overflow
 6.3.10.4.2(d),ICL range-indexed vector identifier,67,Rule,Model,Contiguous expansion of interval,Requires value or network model,D10-slice W01-sparse W01-sparse-x
@@ -52,7 +52,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.11(a),Inversion and concatenation,69,Rule,Model,Bitwise complement of selected bits,Requires value or network model,W01-inverse H04-capture-out-inverted
 6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90 R02-mixed
 6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer
-6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output
+6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output R05-range R05-overlap R05-sparse
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology,H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux
 6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
 6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,"Check DataMux consumer intervals per binding and split logic operands, including control destinations",I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data
@@ -201,7 +201,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink,I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic
 6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules,G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok
 6.4.7(f),Instance statement,111,Rule,Binding,Scan input source type and width,Requires binding or elaboration,D04-control H16-internal
-6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room
+6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under
 6.4.7(h),Instance statement,111,Rule,Binding,Clock source type and width,Requires binding or elaboration,H16-clock H16-clock-width
 6.4.7(i),Instance statement,112,Rule,Binding,TCK source type and width,"Check known child TCK types and widths, including split connections",G03-mixed-loaded G03-mixed-reverse
 6.4.7(j),Instance statement,112,Rule,Binding,Shift source type and width,Requires binding or elaboration,H16-shift
@@ -317,9 +317,9 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.17(b),AccessLink statement,135,Rule,Partial,"Duplicate instruction check, BSDL opcode lookup deferred",Limited static check,R04-I-link H16-link-instruction
 6.4.17(c),AccessLink statement,135,Rule,Partial,"One entity in grammar, device-wide count deferred",Limited static check,R04-I-link H16-link-entity
 6.4.17(d),AccessLink statement,135,Rule,Supported,Unique link names I85,Existing parser check,I85
-6.4.17(e),AccessLink statement,135,Rule,Binding,Resolve child interface and single chain,Require one selected scan pair on known named or implicit interfaces. Defer unloaded children,R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one
+6.4.17(e),AccessLink statement,135,Rule,Binding,Resolve child interface and single chain,Require one selected scan pair on known named or implicit interfaces. Defer unloaded children,R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one R05-probe-ambiguous
 6.4.17(f),AccessLink statement,135,Rule,Runtime,Opcode-selected chain order,Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution,R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit
-6.4.17(g),AccessLink statement,135,Rule,Runtime,Active signal behavior by opcode,Requires execution,
+6.4.17(g),AccessLink statement,135,Rule,Runtime,Active signal behavior by opcode,Check qualified output names and ranges locally. Activation and deactivation depend on the selected BSDL instruction,R05-alias-path R05-multi-items R05-unused-mixed R05-same-name R05-scalar R05-missing R05-unknown R05-scope R05-deeper R05-scalar-index R05-shared R05-mixed R05-mixed-reverse R05-keyword R05-before R05-logic R05-mux-required R05-generic R05-generic-opaque R05-empty R05-namespaces R05-probe-baseline R05-probe-implicit R05-probe-no-decl R05-probe-chain R05-probe-repeated R05-probe-single-bit R05-probe-typo R05-probe-explicit
 6.5.2(a),Alias statement,136,Rule,Gap,Alias width mismatch I34,Strict document check,I34 I-alias
 6.5.2(b),Alias statement,136,Rule,Supported,Single RefEnum I75,Existing parser check,I75
 6.5.2(c),Alias statement,136,Rule,Gap,Alias enum width I127,Strict document check,I127 I-alias-enum

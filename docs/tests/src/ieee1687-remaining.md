@@ -361,7 +361,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.17(c) | 135 | AccessLink | Partial | Count entities across the assembled device, including links declared outside the parsed file. |
 | 6.4.17(e) | 135 | AccessLink | Partial | Resolve module definitions outside the document and confirm their interface membership and chain counts. |
 | 6.4.17(f) | 135 | AccessLink | Partial | [R04](ieee1687-review.md#accesslink-scan-inputs) checks the selected input connections. Select each BSDL opcode and verify the actual chain order between the TAP endpoints. |
-| 6.4.17(g) | 135 | AccessLink | Runtime | Apply opcodes and check the resulting active control signals on the selected paths. |
+| 6.4.17(g) | 135 | AccessLink | Runtime | [R05](ieee1687-review.md#accesslink-active-signals) checks declarations and references. Load each opcode to verify that the listed signals become active and unlisted signals become inactive. |
 
 ### 6.5.2 Alias
 
