@@ -193,6 +193,9 @@ If a comparison of repeating register values containing X reaches its own
 limit, a warning identifies the first affected `DefaultLoadValue`.
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
+If both range endpoints default to the same module parameter, the range
+selects one bit. The [PDL call checks](docs/tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
+also check one substitution for a direct self-call.
 Each PDL procedure starts with unqualified calls in the
 [global procedure namespace](docs/tests/src/pdl/pdl-block-review.md#procedure-call-namespaces).
 If Tcl supplies a procedure name or argument list, strict mode checks
@@ -202,6 +205,7 @@ The [groups and clocks checks](docs/tests/src/ieee1687-review.md#groups-and-cloc
 cover broadcast select wiring, split interface ports, one-hot group widths
 and clock arguments. A level-0 call that declares clock `a` cannot satisfy
 a later `iRunLoop 1 -sck b` without a matching declaration for `b`.
+The same holds for `iClock a($i)` even when the index is unknown.
 The [direct source and PDL checks](docs/tests/src/ieee1687-review.md#direct-sources-and-pdl-syntax)
 cover address and enable drivers, control muxes, continued comments and
 one-bit ranges such as `r[$i:$i]`. The [remaining rules](docs/tests/src/ieee1687-remaining.md)
