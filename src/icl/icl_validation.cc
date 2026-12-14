@@ -343,6 +343,9 @@ class BitPatterns {
   }
 };
 using Parameters = std::map<std::string, Value>;
+// Keep the first instance separate so InputPort p inside u and a reference
+// to u.p have the same key, without building a dotted name for each use.
+using PortPath = std::pair<std::string_view, std::string_view>;
 
 struct Item {
   Slice head;
@@ -425,13 +428,13 @@ class Validator {
     while (s.begin < s.end && T(s.begin) != token) ++s.begin;
     return s.begin;
   }
-  std::string_view SignalPath(size_t start, size_t end) const {
+  PortPath SignalPath(size_t start, size_t end) const {
     // ResolveSignal has verified that the path is contiguous. Keep all
     // instance names, including descendants of an external alias target.
     auto last = Find({start, end}, "[") - 1;
-    auto begin = tokens_[start].begin;
-    return std::string_view(doc_.source())
-        .substr(begin, tokens_[last].end - begin);
+    auto begin = tokens_[start + 2].begin;
+    return {T(start), std::string_view(doc_.source())
+                          .substr(begin, tokens_[last].end - begin)};
   }
   Slice Tokens(SourceSpan span) const {
     auto index = [&](size_t byte) {
@@ -470,14 +473,14 @@ class Validator {
       terms.insert(terms.end(), other.terms.begin(), other.terms.end());
     }
   };
-  struct Extent {
+  struct WidthExtent {
     size_t low = SIZE_MAX, high = 0;
     size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
   };
-  std::map<std::tuple<Id, const Binding*, std::string_view>, Id> width_ids_;
-  std::vector<Extent> extents_;
-  void External(WidthSum& sum, Id m, const Binding* local,
-                std::string_view path, Range range);
+  std::map<std::tuple<Id, const Binding*, PortPath>, Id> width_ids_;
+  std::vector<WidthExtent> extents_;
+  void External(WidthSum& sum, Id m, const Binding* local, PortPath path,
+                Range range);
   void AllowGrowth(WidthSum& sum) {
     sum.terms.push_back(extents_.size());
     extents_.emplace_back();
@@ -715,7 +718,7 @@ class Validator {
     Width width;
     size_t minimum;
     std::set<size_t> increments;
-    WidthSum selector = {};
+    WidthSum sum = {};
     struct Gap {
       size_t at, growth, shift;
     };
@@ -1311,7 +1314,7 @@ bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
 }
 
 void Validator::External(WidthSum& sum, Id m, const Binding* local,
-                         std::string_view path, Range range) {
+                         PortPath path, Range range) {
   auto [it, added] =
       width_ids_.emplace(std::make_tuple(m, local, path), extents_.size());
   if (added) extents_.emplace_back();
@@ -1486,9 +1489,9 @@ struct ExternalWidths {
       return __uint128_t{spare} * count / whole;
     }
   };
-  std::map<std::string_view, Port> ports;
+  std::map<PortPath, Port> ports;
 
-  Port& Add(std::string_view path, Range range) {
+  Port& Add(PortPath path, Range range) {
     auto& port = ports[path];
     if (range.indexed) {
       port.low = std::min(port.low, range.Low());
@@ -1700,7 +1703,7 @@ Validator::SignalLayout Validator::Signals(
   }
   // Use the raw total here. CheckWidths applies the span of all selections
   // once per occurrence, including any already present in this list.
-  if (deferred) {
+  if (deferred || !target) {
     sum.base = total;
     if (unsized) AllowGrowth(sum);
     if (target) EqualWidth(sum, {*target, {}}, s.begin);
@@ -1710,7 +1713,7 @@ Validator::SignalLayout Validator::Signals(
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
-    // An unsized selector term can absorb any nonnegative remainder.
+    // An unsized term can absorb any nonnegative remainder.
     if (!target) return {{}, *minimum, {1}, std::move(sum)};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
@@ -1721,7 +1724,7 @@ Validator::SignalLayout Validator::Signals(
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, *minimum, std::move(counts)};
-  if (!target) layout.selector = std::move(sum);
+  if (!target) layout.sum = std::move(sum);
   if (!deferred) layout.width = target.value_or(total);
   if (target && !gaps.empty()) {
     // Each path contributes its own fraction of spare bits before a cut.
@@ -2074,9 +2077,16 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     }
     connected[name].push_back(r);
     auto active = broadcast.find(name);
-    Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            bound, active == broadcast.end() ? nullptr : &active->second,
-            addressed);
+    auto source = Signals(
+        m, {eq + 1, s.end}, width, role, local, selected, r, destination, bound,
+        active == broadcast.end() ? nullptr : &active->second, addressed);
+    if (!binding) {
+      // A selected destination already fixed the source width above. Its
+      // indices still constrain any reference to the whole child input.
+      WidthSum input;
+      External(input, m, local, {decl_[id].name, name}, r);
+      if (!r.indexed) EqualWidth(input, source.sum, s.begin + 1);
+    }
   }
   for (auto& [name, list] : connected) coalesce(list, name);
   if (!binding) return;
@@ -2582,14 +2592,14 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   }
   if (width) {
     for (auto s : pending) code(s);
-    if (!select.selector.terms.empty()) {
-      EqualWidth(select.selector, {*width, {}}, selector + 1);
+    if (!select.sum.terms.empty()) {
+      EqualWidth(select.sum, {*width, {}}, selector + 1);
     }
-  } else if (!select.selector.terms.empty() && minimum > select.minimum) {
+  } else if (!select.sum.terms.empty() && minimum > select.minimum) {
     // Without a sized code the selector must still fit the largest code.
     WidthSum required{minimum, {}};
     AllowGrowth(required);
-    EqualWidth(select.selector, required, selector + 1);
+    EqualWidth(select.sum, required, selector + 1);
   }
 }
 
