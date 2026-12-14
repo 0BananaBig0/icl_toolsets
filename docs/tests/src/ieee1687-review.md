@@ -313,7 +313,11 @@ a branching example with distinct values, warning recovery and a
 zero-width attribute that only fails after 32 levels of forwarding.
 They also compare a 128-bit override with two concatenated 64-bit
 halves. Both paths must reach the same failing attribute even when
-13 branching levels repeat those alternatives.
+13 branching levels repeat those alternatives. The same check pairs
+a 129-bit literal with an inverted literal of equal value. Different
+low bits, high bits or X bits still require distinct bindings. Another
+test prepends one bit at a time for 8,192 levels and uses every inverted
+parameter as an index.
 
 The same test generates four more §6.4.10(b,h) inputs. Two slices of
 2^63 bits each overflow a 64-bit width when concatenated. Reducing
@@ -501,9 +505,11 @@ The strict frontend uses checked signed 128-bit arithmetic. For example,
 `18446744073709551616%7` resolves to 2. A final index must be in 0 through
 2^63−1 and a literal width in 1 through 2^63−1. These implementation bounds
 keep the affected rules [partial](ieee1687-remaining.md#icl).
-An explicitly sized constant may be wider. When an integer use needs
-its magnitude, the validator checks that higher bits are zero using
-compressed patterns. It preserves unknown bits that survive sizing.
+An explicitly sized constant may be wider than 128 bits. The validator
+records which of the value and its complement fit in 128 unsigned bits.
+It combines these magnitudes during concatenation, so inversion can
+reuse them without walking the parameter chain. Unknown bits that
+survive sizing still prevent integer conversion.
 
 The generator still uses checked signed 64-bit expression operands and
 intermediates. The [expression tests](../../../tests/src/pattern/pattern_expression_test.cc)

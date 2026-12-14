@@ -47,6 +47,16 @@ def repeated_literals(literal, right=None, depth=13, top_width=2):
     return '\n'.join(lines) + '\n'
 
 
+def inverted_prefixes(depth):
+    # Each index uses the full prior suffix. Its complement remains one.
+    lines = ["Module M { Parameter A0=129'h1" + "f" * 31 + "e;"]
+    for i in range(1, depth + 1):
+        lines.append(f"Parameter A{i}=1'b1,$A{i-1}; Parameter B{i}=~$A{i};")
+        lines.append(f"DataInPort d{i}[$B{i}];")
+    lines.append(f"DataOutPort q {{ Source d{depth}[1]; }} }}")
+    return '\n'.join(lines) + '\n'
+
+
 def equivalent_periods(depth, short=False, reverse=False):
     # Construct the same alternating bits from two different periods.
     # Their least common multiple grows quadratically in 2**depth.
@@ -162,6 +172,16 @@ def main(build):
              (repeated_literals("8'bX010X010", "4'bX010,4'b1010"), warning),
              (repeated_literals("128'h1", "64'h0,64'h1", top_width=1),
               'truncates significant bits'),
+             # A literal and the inverse of its complement must share a
+             # binding even when only one has a cached integer magnitude.
+             (repeated_literals("129'h10000000000000000",
+                                "~129'h1fffffffffffffffeffffffffffffffff",
+                                top_width=1), 'truncates significant bits'),
+             (repeated_literals("129'h1", "~129'h1" + "f" * 31 + "e"), ''),
+             (repeated_literals("129'h1", "~129'h1" + "f" * 31 + "d"), warning),
+             (repeated_literals("129'h1", "129'h1" + "0" * 31 + "1"), warning),
+             (repeated_literals("129'h1", "129'hX" + "0" * 31 + "1"), warning),
+             (inverted_prefixes(8192), ''),
              (equivalent_periods(25), ''),
              (equivalent_periods(25, short=True), ''),
              (equivalent_periods(25, short=True, reverse=True), ''),

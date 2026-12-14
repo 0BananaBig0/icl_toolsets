@@ -90,7 +90,7 @@ The parser cannot establish full IEEE compliance. Scan-path reachability
 (§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
 external bindings and hardware behavior require additional context. Generic
 AccessLink content stays opaque. Strict [integer expressions](../../tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic)
-use checked signed 128-bit arithmetic. A final index or width must fit in
+use checked signed 128-bit arithmetic. A final index or literal width must fit in
 a signed 64-bit integer. The validator compares resolved resets, defaults, alias
 end states and direct addresses beyond 64 bits. It follows alias slices in
 either direction and checks overlapping assignments per instance path.
