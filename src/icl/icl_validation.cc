@@ -479,7 +479,7 @@ class Validator {
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
-  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite };
+  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite, kDataBus };
   struct AliasUse {
     Id id;
     Range bits;
@@ -634,7 +634,10 @@ class Validator {
                        const Binding* destination_binding = nullptr,
                        const std::vector<Range>* broadcast = nullptr,
                        bool addressed = false, size_t arm = 0);
-  void CheckDataBus(Id m, const Reference& ref, size_t at);
+  static constexpr auto kDataBusError =
+      "addressable data input used outside addressable objects";
+  void CheckDataBus(Id m, const Reference& ref, size_t at,
+                    const Binding* local);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
@@ -1140,11 +1143,14 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
 bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
-void Validator::CheckDataBus(Id m, const Reference& ref, size_t at) {
+void Validator::CheckDataBus(Id m, const Reference& ref, size_t at,
+                             const Binding* local) {
   if (ref.hierarchical || !scopes_.at(m).addressed) return;
-  ref.Parts([&](Id part, Range) {
-    if (decl_[part].kind == "DataInPort") {
-      Fail(at, "addressable data input used outside addressable objects");
+  ref.Parts([&](Id part, Range bits) {
+    if (decl_[part].kind == "DataInPort") Fail(at, kDataBusError);
+    if (decl_[part].kind == "Alias") {
+      alias_slices_[{m, local}].push_back(
+          {part, bits, at, AliasRole::kDataBus});
     }
   });
 }
@@ -1196,7 +1202,7 @@ Validator::SignalLayout Validator::Signals(
         width = external.value_or(0);
         if (!external) deferred = true;
       } else {
-        if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
+        if (!addressed && role != "Alias") CheckDataBus(m, *ref, start, local);
         if (decl_[ref->id].kind == "ScanRegister" &&
             (role == "ScanInSource" || role == "ScanOutPort")) {
           // §6.4.8(u) permits the scalar identifier only for ScanInSource.
@@ -1864,7 +1870,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         Width external;
         auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
-          CheckDataBus(m, *ref, s.begin);
+          CheckDataBus(m, *ref, s.begin, local);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
         } else {
@@ -2597,6 +2603,8 @@ void Validator::Aliases(Id m, const Binding* local) {
                 {part.target, selected, use.at, use.role, use.writer});
           } else if (use.role == AliasRole::kWrite) {
             WriteSource(data.write_sources[use.writer], part.target, use.at);
+          } else if (use.role == AliasRole::kDataBus) {
+            if (kind == "DataInPort") Fail(use.at, kDataBusError);
           } else if (use.role != AliasRole::kAddress &&
                      kind == "ScanRegister") {
             if (width != 1 ||

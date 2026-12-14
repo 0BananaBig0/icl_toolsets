@@ -325,7 +325,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(q) | 121 | DataRegister | Partial | Multiple declared reset inputs with reset data | I-wr H16-data-reset |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
-| 6.4.9(t) | 121 | DataRegister | Partial | Detect direct use of an addressed module’s data inputs by unrelated consumers. Defer alias and transitive uses | H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child |
+| 6.4.9(t) | 121 | DataRegister | Partial | Check direct consumers and local alias slices of addressed data inputs. Allow addressed instances and unrelated register bits | H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child A07-logic A07-logic-select A07-out A07-enable A07-write A07-instance A07-select A07-mux A07-decl A07-indirect A07-child A07-addr-child A07-addr-extra A07-group A07-slice A07-other A07-both A07-scan A07-port A07-override-0 A07-override-1 |
 | 6.4.9(u) | 121 | DataRegister | Partial | Check direct group address values at the combined AddressPort width. Parent address sums remain deferred | D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad N03-addr N03-addr-ok |
 | 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
