@@ -455,7 +455,7 @@ class Validator {
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
   Value Constant(Slice s, const Parameters& env, Width target = {},
-                 bool defer_unsized = false);
+                 bool defer_unsized = false, size_t* minimum = nullptr);
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   struct Binding;
@@ -881,7 +881,7 @@ size_t Validator::RequiredBits(const Value& value) {
 }
 
 Value Validator::Constant(Slice s, const Parameters& env, Width target,
-                          bool defer_unsized) {
+                          bool defer_unsized, size_t* minimum) {
   // Resolve the remainder before shifting any part. An unsized term can
   // occur at either end or between two explicitly sized operands.
   std::vector<Value> parts;
@@ -910,7 +910,14 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     i = end + 1;
   }
   if (parts.empty()) Fail(s.begin, "empty constant");
-  if (defer_unsized && unsized) return {};
+  if (defer_unsized && unsized) {
+    if (minimum) {
+      auto bits = RequiredBits(parts[*unsized]);
+      if (bits > SIZE_MAX - fixed) Fail(s.begin, "width overflow");
+      *minimum = std::max(*minimum, fixed + bits);
+    }
+    return {};
+  }
   if (target) {
     if (parts.front().string) Fail(s.begin, "numeric value required");
     if (unsized) {
@@ -2448,9 +2455,10 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   // All codes share the selector width. If the selector is external, the
   // first fully sized code constrains even the unsized codes preceding it.
   std::vector<Slice> pending;
+  size_t minimum = 0;
   auto code = [&](Slice s) {
     try {
-      auto value = Constant(s, env, width, !width);
+      auto value = Constant(s, env, width, !width, &minimum);
       if (!width) {
         if (value.string) Fail(s.begin, "numeric value required");
         if (!value.width) {
@@ -2485,6 +2493,11 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
     if (!select.selector.terms.empty()) {
       EqualWidth(select.selector, {*width, {}}, selector + 1);
     }
+  } else if (!select.selector.terms.empty() && minimum > select.minimum) {
+    // Without a sized code the selector must still fit the largest code.
+    WidthSum required{minimum, {}};
+    AllowGrowth(required);
+    EqualWidth(select.selector, required, selector + 1);
   }
 }
 
