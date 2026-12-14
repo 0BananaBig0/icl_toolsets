@@ -131,7 +131,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.13(a),ResetPort statement,96,Rule,Model,Inherit reset polarity from driver,Requires value or network model,
 6.4.6.13(b),ResetPort statement,96,Rule,Model,Default active high,Requires value or network model,
 6.4.6.13(c),ResetPort statement,96,Rule,Hardware,Response to driving ToTRST,Requires hardware verification,
-6.4.6.13(d),ResetPort statement,96,Rule,Binding,Local reset mux topology and input types,Check direct data routes to ResetPort for a two-input DataMux and the corresponding control arm,H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data
+6.4.6.13(d),ResetPort statement,96,Rule,Binding,Local reset mux topology and input types,"Require the two-input DataMux for data driving ResetPort, including local aliases",H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data A04-reset-in A04-reset-in-join A04-reset-in-mux A04-reset-in-direct A04-reset-in-bad-arm
 6.4.6.13(e),ResetPort statement,96,Rule,Runtime,Normal-operation reset mux selection,Requires execution,
 6.4.6.13(f),ResetPort statement,96,Rule,Runtime,Reset selection during TRST,Requires execution,
 6.4.6.14(a),ToResetPort statement,97,Rule,Supported,Source and active polarity singletons,Existing parser check,H16-ToReset H03-reset-out-direct
@@ -140,17 +140,17 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.14(d),ToResetPort statement,97,Rule,Gap,Multiple resets without explicit source I115,Strict document check,I115 I-explicit
 6.4.6.14(e),ToResetPort statement,97,Rule,Hardware,Propagate active reset,Requires hardware verification,
 6.4.6.14(f),ToResetPort statement,97,Rule,Model,Default active high,Requires value or network model,
-6.4.6.14(g),ToResetPort statement,97,Rule,Binding,Local reset data mux topology,Check direct data routes to ToResetPort for a two-input DataMux and the corresponding control arm,H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split
+6.4.6.14(g),ToResetPort statement,97,Rule,Binding,Local reset data mux topology,"Require the two-input DataMux for data driving ToResetPort, including local aliases",H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split A04-reset-out A04-reset-out-join A04-reset-out-mux A04-reset-out-direct A04-reset-out-bad-arm
 6.4.6.14(h),ToResetPort statement,98,Rule,Runtime,Normal reset path selection,Requires execution,
 6.4.6.14(i),ToResetPort statement,98,Rule,Runtime,Reset selection during TRST,Requires execution,
 6.4.6.15(a),TMSPort statement,99,Rule,Gap,Missing TMS with ToIRSelectPort I26,Strict document check,I26 I-allports
 6.4.6.15(b),TMSPort statement,99,Rule,Hardware,Declare actual TMS even for internal modules,Requires hardware verification,
-6.4.6.15(c),TMSPort statement,99,Rule,Binding,TMS data mux topology,Check direct data routes to TMSPort for a two-input DataMux and the corresponding control arm,H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data
+6.4.6.15(c),TMSPort statement,99,Rule,Binding,TMS data mux topology,"Require the two-input DataMux for data driving TMSPort, including local aliases",H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data A04-tms-in A04-tms-in-join A04-tms-in-mux A04-tms-in-direct A04-tms-in-bad-arm
 6.4.6.15(d),TMSPort statement,99,Rule,Runtime,TMS path during normal TAP operation,Requires execution,
 6.4.6.16(a),ToTMSPort statement,100,Rule,Gap,Missing TMS for ToTMS I28,Strict document check,I28 I94 R01-tms-control R01-tms-repeat R01-tms-conflict
 6.4.6.16(b),ToTMSPort statement,100,Rule,Gap,Ambiguous implicit TMS I93,Strict document check,I93 I-explicit
 6.4.6.16(c),ToTMSPort statement,100,Rule,Model,Implicit single TMS association,Requires value or network model,
-6.4.6.16(d),ToTMSPort statement,100,Rule,Binding,Outgoing TMS data mux topology,Check direct data routes to ToTMSPort for a two-input DataMux and the corresponding control arm,H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data
+6.4.6.16(d),ToTMSPort statement,100,Rule,Binding,Outgoing TMS data mux topology,"Require the two-input DataMux for data driving ToTMSPort, including local aliases",H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data A04-tms-out A04-tms-out-join A04-tms-out-mux A04-tms-out-direct A04-tms-out-bad-arm
 6.4.6.16(e),ToTMSPort statement,100,Rule,Runtime,Sensitize TMS path,Requires execution,
 6.4.6.16(f),ToTMSPort statement,100,Rule,Hardware,Declare actual ToTMS port,Requires hardware verification,
 6.4.6.17(a),TCKPort statement,101,Rule,Model,Equivalent input TCKs,Requires value or network model,
@@ -169,7 +169,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.20(i),ToClockPort statement,104,Rule,Model,Divide source frequency,Requires value or network model,
 6.4.6.20(j),ToClockPort statement,104,Rule,Model,Period denotes internal oscillator,Requires value or network model,
 6.4.6.21(a),TRSTPort statement,105,Rule,Model,Active low TRST,Requires value or network model,
-6.4.6.21(b),TRSTPort statement,105,Rule,Binding,Local TRST data mux topology,Check direct data routes to TRSTPort for a two-input DataMux and the corresponding control arm,H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data
+6.4.6.21(b),TRSTPort statement,105,Rule,Binding,Local TRST data mux topology,"Require the two-input DataMux for data driving TRSTPort, including local aliases",H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data A04-trst-in A04-trst-in-join A04-trst-in-mux A04-trst-in-direct A04-trst-in-bad-arm
 6.4.6.21(c),TRSTPort statement,105,Rule,Runtime,Normal TRST path,Requires execution,
 6.4.6.21(d),TRSTPort statement,105,Rule,Runtime,TRST assertion path,Requires execution,
 6.4.6.22(a),ToTRSTPort statement,106,Rule,Hardware,Power-up circuit when no TRST input,Requires hardware verification,
@@ -179,7 +179,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.22(e),ToTRSTPort statement,106,Rule,Gap,Multiple TRSTs without explicit source I116,Strict document check,I116 I-explicit
 6.4.6.22(f),ToTRSTPort statement,106,Rule,Hardware,Propagate TRST assertion,Requires hardware verification,
 6.4.6.22(g),ToTRSTPort statement,106,Rule,Model,Active low TRST output,Requires value or network model,
-6.4.6.22(h),ToTRSTPort statement,106,Rule,Binding,Outgoing TRST mux topology,Check direct data routes to ToTRSTPort for a two-input DataMux and the corresponding control arm,H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data
+6.4.6.22(h),ToTRSTPort statement,106,Rule,Binding,Outgoing TRST mux topology,"Require the two-input DataMux for data driving ToTRSTPort, including local aliases",H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data A04-trst-out A04-trst-out-join A04-trst-out-mux A04-trst-out-direct A04-trst-out-bad-arm
 6.4.6.22(i),ToTRSTPort statement,106,Rule,Runtime,Normal TRST path,Requires execution,
 6.4.6.22(j),ToTRSTPort statement,106,Rule,Runtime,TRST assertion path,Requires execution,
 6.4.6.23(a),ToIRSelectPort statement,107,Rule,Gap,Exactly one TMS required I26,Strict document check,I26 I-allports

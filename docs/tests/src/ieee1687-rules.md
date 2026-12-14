@@ -182,7 +182,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.13(a) | 96 | ResetPort | Model | Inherit reset polarity from driver | — |
 | 6.4.6.13(b) | 96 | ResetPort | Model | Default active high | — |
 | 6.4.6.13(c) | 96 | ResetPort | Hardware | Response to driving ToTRST | — |
-| 6.4.6.13(d) | 96 | ResetPort | Partial | Check direct data routes to ResetPort for a two-input DataMux and the corresponding control arm | H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data |
+| 6.4.6.13(d) | 96 | ResetPort | Partial | Require the two-input DataMux for data driving ResetPort, including local aliases | H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data A04-reset-in A04-reset-in-join A04-reset-in-mux A04-reset-in-direct A04-reset-in-bad-arm |
 | 6.4.6.13(e) | 96 | ResetPort | Runtime | Normal-operation reset mux selection | — |
 | 6.4.6.13(f) | 96 | ResetPort | Runtime | Reset selection during TRST | — |
 | 6.4.6.14(a) | 97 | ToResetPort | Local | Source and ActivePolarity cardinality | H16-ToReset H03-reset-out-direct |
@@ -191,17 +191,17 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.14(d) | 97 | ToResetPort | Local | Explicit source with multiple reset inputs | I115 I-explicit |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Propagate active reset | — |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Default active high | — |
-| 6.4.6.14(g) | 97 | ToResetPort | Partial | Check direct data routes to ToResetPort for a two-input DataMux and the corresponding control arm | H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split |
+| 6.4.6.14(g) | 97 | ToResetPort | Partial | Require the two-input DataMux for data driving ToResetPort, including local aliases | H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split A04-reset-out A04-reset-out-join A04-reset-out-mux A04-reset-out-direct A04-reset-out-bad-arm |
 | 6.4.6.14(h) | 98 | ToResetPort | Runtime | Normal reset path selection | — |
 | 6.4.6.14(i) | 98 | ToResetPort | Runtime | Reset selection during TRST | — |
 | 6.4.6.15(a) | 99 | TMSPort | Local | Exactly one TMS input with ToIRSelectPort | I26 I-allports |
 | 6.4.6.15(b) | 99 | TMSPort | Hardware | Declare actual TMS even for internal modules | — |
-| 6.4.6.15(c) | 99 | TMSPort | Partial | Check direct data routes to TMSPort for a two-input DataMux and the corresponding control arm | H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data |
+| 6.4.6.15(c) | 99 | TMSPort | Partial | Require the two-input DataMux for data driving TMSPort, including local aliases | H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data A04-tms-in A04-tms-in-join A04-tms-in-mux A04-tms-in-direct A04-tms-in-bad-arm |
 | 6.4.6.15(d) | 99 | TMSPort | Runtime | TMS path during normal TAP operation | — |
 | 6.4.6.16(a) | 100 | ToTMSPort | Local | ToTMSPort requires TMSPort | I28 I94 R01-tms-control R01-tms-repeat R01-tms-conflict |
 | 6.4.6.16(b) | 100 | ToTMSPort | Local | Explicit source with multiple TMS inputs | I93 I-explicit |
 | 6.4.6.16(c) | 100 | ToTMSPort | Model | Implicit single TMS association | — |
-| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Check direct data routes to ToTMSPort for a two-input DataMux and the corresponding control arm | H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data |
+| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Require the two-input DataMux for data driving ToTMSPort, including local aliases | H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data A04-tms-out A04-tms-out-join A04-tms-out-mux A04-tms-out-direct A04-tms-out-bad-arm |
 | 6.4.6.16(e) | 100 | ToTMSPort | Runtime | Sensitize TMS path | — |
 | 6.4.6.16(f) | 100 | ToTMSPort | Hardware | Declare actual ToTMS port | — |
 | 6.4.6.17(a) | 101 | TCKPort | Model | Equivalent input TCKs | — |
@@ -220,7 +220,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.20(i) | 104 | ToClockPort | Model | Divide source frequency | — |
 | 6.4.6.20(j) | 104 | ToClockPort | Model | Period denotes internal oscillator | — |
 | 6.4.6.21(a) | 105 | TRSTPort | Model | Active low TRST | — |
-| 6.4.6.21(b) | 105 | TRSTPort | Partial | Check direct data routes to TRSTPort for a two-input DataMux and the corresponding control arm | H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data |
+| 6.4.6.21(b) | 105 | TRSTPort | Partial | Require the two-input DataMux for data driving TRSTPort, including local aliases | H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data A04-trst-in A04-trst-in-join A04-trst-in-mux A04-trst-in-direct A04-trst-in-bad-arm |
 | 6.4.6.21(c) | 105 | TRSTPort | Runtime | Normal TRST path | — |
 | 6.4.6.21(d) | 105 | TRSTPort | Runtime | TRST assertion path | — |
 | 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Power-up circuit when no TRST input | — |
@@ -230,7 +230,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.22(e) | 106 | ToTRSTPort | Local | Explicit source with multiple TRST inputs | I116 I-explicit |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Propagate TRST assertion | — |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Active low TRST output | — |
-| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Check direct data routes to ToTRSTPort for a two-input DataMux and the corresponding control arm | H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data |
+| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Require the two-input DataMux for data driving ToTRSTPort, including local aliases | H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data A04-trst-out A04-trst-out-join A04-trst-out-mux A04-trst-out-direct A04-trst-out-bad-arm |
 | 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | Normal TRST path | — |
 | 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | TRST assertion path | — |
 | 6.4.6.23(a) | 107 | ToIRSelectPort | Local | Exactly one TMS input | I26 I-allports |

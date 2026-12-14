@@ -1705,7 +1705,10 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     ++uses[pos].outputs[role];
     --uses[pos + bits.Width()].outputs[role];
   }
-  if (kind == "Alias" && !child) {
+  // A legal local alias can name data, but cannot itself be the
+  // two-input DataMux required at a reset, TMS or TRST connection.
+  const bool alias = kind == "Alias" && !child;
+  if (alias && !RequiresControlMux(role)) {
     const Id m = decl_[id].module;
     if (!local) alias_uses_[m].emplace_back(id, at);
     if (role == "ScanInSource" || role == "ScanOutPort") {
@@ -1726,7 +1729,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
                     : (kind == "DataInPort" || kind == "SelectPort" ||
                        kind == "DataRegister" || kind == "ScanRegister" ||
                        kind == "LogicSignal" || kind == "DataMux" ||
-                       kind == "OneHotDataGroup");
+                       kind == "OneHotDataGroup" || alias);
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
   if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
