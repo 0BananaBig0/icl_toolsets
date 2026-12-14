@@ -2212,15 +2212,16 @@ void Document::ValidateLevelZero() {
       bindings = ProcedureBindings(words);
       if (bindings.empty()) continue;
       const auto& first = bindings.front();
-      dynamic_module =
-          first.module == "*" ||
-          std::any_of(bindings.begin(), bindings.end(),
-                      [&](const auto& b) { return b.module != first.module; });
+      dynamic_module = first.module == "*";
+      ns = first.ns;
+      for (const auto& candidate : bindings) {
+        if (candidate.module != first.module) dynamic_module = true;
+        if (candidate.ns != first.ns) ns = "*";
+      }
       // Declarations under one substituted module still share that module.
       // A later Tcl substitution need not evaluate to the same value.
       binding = dynamic_module ? "@" + std::to_string(top.range.begin)
                                : std::string(first.module);
-      ns = bindings.size() == 1 ? first.ns : "*";
       continue;
     }
     if (command != "iProc" || bindings.empty()) continue;

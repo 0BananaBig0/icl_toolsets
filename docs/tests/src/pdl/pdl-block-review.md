@@ -197,6 +197,14 @@ a procedure in M and namespace A. The 24 cases test those combinations
 and ensure an unrelated definition retains its argument checks.
 Run `python3 tests/src/test_ieee1687.py --build build --group Q05`.
 
+Q09 checks a namespace shared by multiple legal argument placements.
+In `iProcsForModule {*}$l $m {*}$r A`, any valid expansion uses A as
+the procedure namespace. Calls to `A::f` under the same module binding
+still have known argument counts and effects if the definition is
+otherwise literal. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q09` for
+19 cases covering counts, defaults, pending writes and clocks.
+
 ### Clock and queue checks after redefinition
 
 Q04 covers §§7.9.5(d), 7.9.8(h), 7.9.17(e,g) and 7.9.18(d,f,k).
