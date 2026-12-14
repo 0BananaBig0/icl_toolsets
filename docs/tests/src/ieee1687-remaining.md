@@ -320,7 +320,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Minimum spans and divisibility can rule out some widths. Resolve external definitions for exact equality, including constraints across lists. |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Each list must admit a width assignment. Resolve the actual external widths and constraints shared across lists or module instances. |
 | 6.4.14(b) | 128 | OneHotScanGroup | Partial | [Selected output slices](ieee1687-review.md#one-hot-group-forwarding) are traced locally. Follow scan muxes, parent inputs and missing modules in an assembled network. |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Determine the active scan sources at each operation and verify exactly one contributes. |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Evaluate competing scan sources and verify the model represents the indeterminate result. |
