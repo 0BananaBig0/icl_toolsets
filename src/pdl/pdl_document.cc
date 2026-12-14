@@ -2124,6 +2124,11 @@ struct ClockEffects {
   std::optional<ByteRange> need;
   bool supplied = false;
   size_t id = SIZE_MAX;
+  // A path used before its first declaration needs one entry clock,
+  // even when a later declaration supplies it on return.
+  size_t needs = left || right
+                     ? (left ? left->needs : 0) + (right ? right->needs : 0)
+                     : need.has_value();
 
   static Tree Branch(Tree left, Tree right) {
     auto need = left ? left->need : std::nullopt;
@@ -2143,6 +2148,24 @@ struct ClockEffects {
     return ((node->id >> depth) & 1) == right ? node : nullptr;
   }
 
+  // Appending a block can only add entry requirements. Skip subtrees
+  // whose requirements were already counted at an earlier call site.
+  static void CollectNames(const Tree& before, const Tree& after,
+                           const std::vector<std::string_view>& names,
+                           std::set<std::string_view>& seen, size_t depth = 0) {
+    if (!after || !after->need || (before && before->needs == after->needs)) {
+      return;
+    }
+    if (after->id != SIZE_MAX) {
+      seen.insert(names[after->id]);
+      return;
+    }
+    for (bool right : {false, true}) {
+      CollectNames(before ? Child(before, right, depth) : nullptr,
+                   Child(after, right, depth), names, seen, depth + 1);
+    }
+  }
+
   static bool SuppliesAny(const Tree& available, const Tree& choices,
                           size_t depth = 0) {
     if (!available || !choices) return false;
@@ -2158,9 +2181,14 @@ struct ClockEffects {
     return false;
   }
 
-  static Tree Append(const Tree& first, const Tree& second, size_t depth = 0) {
+  static Tree Append(const Tree& first, const Tree& second,
+                     bool needs_only = false, size_t depth = 0) {
+    // No later use can depend on a final block's declarations. Prune
+    // entire shared subtrees even if a sibling contains a requirement.
+    if (!second || first == second || (needs_only && !second->need)) {
+      return first;
+    }
     if (!first) return second;
-    if (!second || first == second) return first;
     if (first->id != SIZE_MAX && first->id == second->id) {
       // A later declaration cannot satisfy an earlier read.
       if (first->supplied || !second->supplied) return first;
@@ -2168,9 +2196,9 @@ struct ClockEffects {
           ClockEffects{{}, {}, first->need, true, first->id});
     }
     auto left = Append(Child(first, false, depth), Child(second, false, depth),
-                       depth + 1);
+                       needs_only, depth + 1);
     auto right = Append(Child(first, true, depth), Child(second, true, depth),
-                        depth + 1);
+                        needs_only, depth + 1);
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
@@ -2717,12 +2745,61 @@ void Document::ValidateLevelZero() {
     std::optional<bool> match;
   };
   std::map<std::string, ClockChoices> choices;
+  std::vector<std::string_view> clock_names(clock_ids.size());
+  for (const auto& [path, id] : clock_ids) {
+    clock_names[id] = std::string_view(path).substr(path.rfind('.') + 1);
+  }
+  auto shortage = [&](const Effects& effect) -> std::optional<ByteRange> {
+    // A symbolic declaration can match many paths individually, but can
+    // supply only one distinct clock in this invocation. Count literal
+    // needs before expanding each declaration into all its candidates.
+    auto literal = effect.clocks;
+    size_t declarations = 0;
+    ClockEffects::Tree counted;
+    std::set<std::string_view> operands, names;
+    for (const auto& arg : effect.clock_args) {
+      if (!arg.use) {
+        // Unresolved bindings can collapse several declarations into one.
+        if (arg.term.empty()) break;
+        ++declarations;
+        operands.insert(arg.term);
+      }
+      literal = ClockEffects::Append(literal, arg.following,
+                                     &arg == &effect.clock_args.back());
+      if (literal && literal->needs > declarations) return literal->need;
+      // Prefix changes can supply a second path, but cannot change the
+      // terminal port or index selected by the same argument.
+      if (literal && literal->needs > operands.size()) {
+        ClockEffects::CollectNames(counted, literal, clock_names, names);
+        if (names.size() > operands.size()) return literal->need;
+        counted = literal;
+      }
+    }
+    return {};
+  };
   auto missing_clock = [&](const Effects& effect) {
     auto clocks = effect.clocks;
+    // Even granting each scoped declaration every compatible path,
+    // the remaining paths still need distinct unprefixed arguments.
+    size_t unrestricted = 0;
     std::optional<ByteRange> missing;
     for (const auto& arg : effect.clock_args) {
       const auto path = scope(arg);
-      if (!arg.use && path.empty()) break;
+      auto advance = [&]() {
+        clocks = ClockEffects::Append(clocks, arg.following,
+                                      &arg == &effect.clock_args.back());
+      };
+      if (!arg.use && path.empty()) {
+        if (clocks && clocks->needs > unrestricted) break;
+        if (arg.term.empty()) break;
+        ++unrestricted;
+        advance();
+        continue;
+      }
+      if (arg.use && unrestricted) {
+        advance();
+        continue;
+      }
       auto& [candidates, previous, combined, match] = choices[path];
       if (!candidates) {
         // Only a port's own selections or descendants of a dotted prefix
@@ -2755,13 +2832,14 @@ void Document::ValidateLevelZero() {
           missing = arg.use;
         }
       }
-      clocks = ClockEffects::Append(clocks, arg.following);
+      advance();
     }
-    if (clocks && clocks->need &&
-        (!missing || clocks->need->begin < missing->begin)) {
+    if (clocks && clocks->needs > unrestricted &&
+        (!missing || (!unrestricted && clocks->need->begin < missing->begin))) {
       missing = clocks->need;
     }
-    return missing;
+    // Prefer a specific unserved path over a shortage among possible matches.
+    return missing ? missing : shortage(effect);
   };
   std::optional<ByteRange> earliest;
   for (const auto& [key, effect] : definitions) {
