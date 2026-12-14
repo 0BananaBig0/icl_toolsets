@@ -54,6 +54,19 @@ Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
 
+### Level-0 command terminators
+
+Under §7.6(k)(4–6) and the §7.9.5 production, a continued line cannot end
+a command. Strict mode requires an unescaped semicolon, LF or CRLF, even
+immediately before the closing brace of an `iProc` or at the end of a file.
+An odd number of backslashes escapes the delimiter. An even number leaves it
+intact. A body containing only spaces and continuations still needs at least
+one empty command, such as a blank line.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K03` to
+check the body and file boundaries. The default profile accepts fragments.
+Level-1 procedure bodies continue to use Tcl syntax.
+
 ### Continued scan data
 
 K02 covers §§7.6(k)(6), 7.9.8(h) and 7.9.12(c). A backslash followed by

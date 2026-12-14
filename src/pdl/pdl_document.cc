@@ -59,14 +59,18 @@ std::string Text(const std::string& source, ByteRange range) {
   return source.substr(range.begin, range.end - range.begin);
 }
 
+bool IsEscaped(std::string_view text, size_t offset) {
+  size_t begin = offset;
+  while (begin && text[begin - 1] == '\\') --begin;
+  return (offset - begin) % 2 != 0;
+}
+
 std::string NormalizeContinuations(std::string text) {
   size_t i = 0;
   while ((i = text.find("\\\r\n", i)) != std::string::npos) {
     // Tcl expects LF for a continuation. An escaped backslash leaves
     // the original CRLF intact, including both bytes of a comment terminator.
-    size_t begin = i;
-    while (begin && text[begin - 1] == '\\') --begin;
-    if ((i - begin) % 2 == 0) {
+    if (!IsEscaped(text, i)) {
       text[i + 1] = '\n';
       text[i + 2] = ' ';
     }
@@ -1158,9 +1162,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         if (!command.comment.empty()) {
           const auto end = command.range.end;
           const auto& text = command.comment;
-          size_t escape = text.size();
-          while (escape && text[escape - 1] == '\\') --escape;
-          if (source_[end - 1] != '\n' || (text.size() - escape) % 2) {
+          if (source_[end - 1] != '\n' || IsEscaped(text, text.size())) {
             Error(command.range, "missing newline after level-0 comment");
           }
           for (size_t i = command.range.begin; i < end; ++i) {
@@ -1193,8 +1195,12 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       if (name == "iPDLLevel" && words.size() != 4) {
         Error(words[0].range, "iPDLLevel requires -version STD_1687_2014");
       }
-      auto end = command.range.end;
-      if (!end || (source_[end - 1] != ';' && source_[end - 1] != '\n')) {
+      // A continued LF or CRLF is whitespace, even at the end of a body.
+      const auto end = command.range.end;
+      const bool crlf =
+          end >= 2 && source_[end - 1] == '\n' && source_[end - 2] == '\r';
+      if (!end || (source_[end - 1] != ';' && source_[end - 1] != '\n') ||
+          IsEscaped(source_, end - (crlf ? 2 : 1))) {
         Error(words[0].range, "missing command terminator for " + name);
       }
       for (size_t i = 0; i < words.size(); ++i) {
@@ -1278,9 +1284,8 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     if (name == "iProcsForModule") check_identifier(1, IsQualifiedScalar);
     if (name == "iProc") check_identifier(1, IsScalar);
     if (name == "iProc" && context.level == 0 && words.size() == 4) {
-      if (strict_ieee_ &&
-          Text(source_, words[3].content).find_first_not_of(" \t\r") ==
-              std::string::npos) {
+      if (strict_ieee_ && words[3].literal &&
+          words[3].value.find_first_not_of(" \t\r") == std::string::npos) {
         Error(words[3].range,
               "level-0 iProc requires a command or empty terminator");
       }
