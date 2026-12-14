@@ -239,7 +239,10 @@ def main(build):
     limited = 'register load and reset checks incomplete'
     addresses = 'group address checks incomplete'
     fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
-    active = json.loads(fixtures.read_text())['R06-adjacent']['source']
+    inputs = json.loads(fixtures.read_text())
+    active = inputs['R06-adjacent']['source']
+    split_scan = inputs['O05-scan']['source'].replace(
+        'AddressPort a[2:0];', 'AddressPort a[2:1]; AddressPort a[0];', 1)
     reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
     load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
     alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
@@ -250,6 +253,8 @@ def main(build):
     cases = [(address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),
+             (split_scan, ''),
+             (split_scan.replace('InputPort a=addr;', 'InputPort a=a;'), 'duplicate AddressValue'),
              (wide_addresses(500), ''),
              (disjoint_addresses(200, True), ''),
              (disjoint_addresses(500, False), ''),
