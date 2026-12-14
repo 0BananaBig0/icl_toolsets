@@ -186,6 +186,50 @@ def address_groups(count, grow=False):
     return '\n'.join(lines + ['}'])
 
 
+def wide_addresses(count):
+    low = '01' * 2000
+    lines = ['Module M { DataInPort d; AddressPort a[4000:0]; OneHotDataGroup g0 {',
+             f"DataRegister x {{ AddressValue 4001'b0{low}; }}",
+             f"DataRegister y {{ AddressValue 4001'b1{low}; }} }}"]
+    lines.extend(f'OneHotDataGroup g{i} {{ Port g{i-1}; }}' for i in range(1, count + 1))
+    return '\n'.join(lines + ['}'])
+
+
+def disjoint_addresses(count, shared):
+    low = '01' * 1000
+    lines = ['Module M { DataInPort d; AddressPort a[2015:0];',
+             f"Parameter P=2000'b{low}; Parameter A=2001'b0{low}; Parameter B=2001'b1{low};"]
+    for i in range(count):
+        value = f"16'd{i},$P" if shared else ('$B' if i else '$A')
+        lines.append(f'Parameter V{i}={value}; OneHotDataGroup g{i} {{ '
+                     f'DataRegister r{i} {{ AddressValue $V{i}; }} }}')
+    return '\n'.join(lines + ['}'])
+
+
+def repeated_address(depth):
+    ports = f'DataInPort d; AddressPort a[{(2 << depth) - 1}:0];'
+    lines = [f"Module Leaf {{ {ports} Parameter V0=2'b10;"]
+    lines.extend(f'Parameter V{i}=$V{i-1},$V{i-1};' for i in range(1, depth + 1))
+    lines.extend([f'OneHotDataGroup g {{ DataRegister r {{ AddressValue $V{depth}; }} }}',
+                  'DataOutPort q { Source g; } }',
+                  f'Module Top {{ {ports} OneHotDataGroup g {{',
+                  'Instance i Of Leaf { AddressValue 1; } } }'])
+    return '\n'.join(lines)
+
+
+def shared_addresses(depth):
+    lines = []
+    for i in range(depth + 1):
+        lines.append(f'Module L{i} {{ DataInPort d; AddressPort a[31:0]; OneHotDataGroup g {{')
+        if i:
+            lines.extend(f'Instance i{bit} Of L{i-1} {{ AddressValue {bit << (i-1)}; }}'
+                         for bit in (0, 1))
+        else:
+            lines.append('DataRegister r { AddressValue 0; }')
+        lines.append('} DataOutPort q { Source g; } }')
+    return '\n'.join(lines)
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -206,6 +250,14 @@ def main(build):
     cases = [(address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),
+             (wide_addresses(500), ''),
+             (disjoint_addresses(200, True), ''),
+             (disjoint_addresses(500, False), ''),
+             (wide_addresses(2).replace("4001'b1", "4001'b0"), 'duplicate AddressValue'),
+             (repeated_address(6), ''),
+             (repeated_address(25), addresses),
+             (shared_addresses(6), ''),
+             (shared_addresses(20), addresses),
              (shared, ''),
              (forwarded, ''),
              (forwarded.replace('u.q[0]', 'u.q[1]', 1), 'group port lacks Enable'),

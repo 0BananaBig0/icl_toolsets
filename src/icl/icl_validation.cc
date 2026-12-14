@@ -245,6 +245,9 @@ class BitPatterns {
     while (!pending.empty()) {
       auto [left, right, count] = pending.back();
       pending.pop_back();
+      // Shared parameter slices are equal in a total order. In a load
+      // comparison even identical slices still have to report X bits.
+      if (order_unknown && !(left < right) && !(right < left)) continue;
       if (count > left.period && count > right.period) {
         const auto common = std::gcd(left.period, right.period);
         if (order_unknown) {
@@ -654,11 +657,15 @@ class Validator {
     Range driven;
   };
   struct Addresses {
+    struct Address {
+      BitView bits;
+      Id code;
+    };
     size_t width = 0, data_required = 0;
     std::set<Id> separate_address, explicit_data;
     std::map<AddressSource, std::vector<Route>> routes;
     std::map<Id, std::vector<std::pair<Id, Range>>> outputs;
-    std::map<Id, BitView> registers;
+    std::map<Id, Address> registers;
   };
   std::map<AliasScope, Addresses> addresses_;
   void Addressable(Id m, const Binding* local);
@@ -3107,13 +3114,19 @@ void Validator::Addressable(Id m, const Binding* local) {
   const auto& env = local ? local->env : params_[m];
   // Use a common zero-extended width even if this fragment has no bus.
   const size_t width = addresses ? addresses : SIZE_MAX;
-  using Key = std::pair<Id, BitView>;
-  auto less = [&](const Key& a, const Key& b) {
-    if (a.first != b.first) return a.first < b.first;
-    return patterns_.Compare(a.second, b.second, width, true) ==
-           Comparison::kLess;
+  // Compare the actual bits only when assigning an address. A wide pair
+  // can travel together through many groups in the same binding.
+  auto less = [&](BitView a, BitView b) {
+    return patterns_.Compare(a, b, width, true) == Comparison::kLess;
   };
-  std::map<Key, Id, decltype(less)> seen(less);
+  std::map<BitView, Id, decltype(less)> codes(less);
+  std::map<BitView, Id> known;
+  auto remember = [&](Id reg, BitView bits) {
+    auto [it, added] = known.try_emplace(bits);
+    if (added) it->second = codes.try_emplace(bits, codes.size()).first->second;
+    summary.registers.emplace(reg, Addresses::Address{bits, it->second});
+  };
+  std::map<std::pair<Id, Id>, Id> seen;
   struct Transfer {
     AddressSource source;
     Range bits;
@@ -3125,8 +3138,9 @@ void Validator::Addressable(Id m, const Binding* local) {
       work.push_back({source, bits, reg, group});
     }
   };
-  auto contribute = [&](Id group, BitView bits, Id reg, size_t at) {
-    auto [it, added] = seen.emplace(Key{group, bits}, reg);
+  auto contribute = [&](Id group, Id reg, size_t at) {
+    auto key = std::make_pair(group, summary.registers.at(reg).code);
+    auto [it, added] = seen.emplace(key, reg);
     if (!added && it->second != reg) {
       Fail(at, "duplicate AddressValue in OneHotDataGroup");
     }
@@ -3163,7 +3177,7 @@ void Validator::Addressable(Id m, const Binding* local) {
         for (const auto& entry : source.registers) {
           if (!AddressBudget(group)) break;
           bool overflow = false;
-          auto sum = patterns_.Add({source.width, entry.second},
+          auto sum = patterns_.Add({source.width, entry.second.bits},
                                    {offset.width, offset.pattern}, width,
                                    address_budget_, overflow);
           if (!sum) {
@@ -3177,10 +3191,10 @@ void Validator::Addressable(Id m, const Binding* local) {
           // An unexported register must fit its effective address bus
           // but it does not compete for this parent's read group.
           const Id physical = forwarded++;
-          summary.registers.emplace(physical, *sum);
+          remember(physical, *sum);
           auto outputs = source.outputs.find(entry.first);
           if (outputs != source.outputs.end()) {
-            contribute(group, *sum, physical, address.begin);
+            contribute(group, physical, address.begin);
             for (const auto& [port, slice] : outputs->second) {
               if (!AddressBudget(group)) break;
               send({child, port}, slice, physical, group);
@@ -3203,8 +3217,8 @@ void Validator::Addressable(Id m, const Binding* local) {
         value.pattern =
             patterns_.Join({{value.width, value.pattern}, {width, {}}});
       }
-      contribute(group, value.pattern, child, address.begin);
-      summary.registers.emplace(child, value.pattern);
+      remember(child, value.pattern);
+      contribute(group, child, address.begin);
       send({SIZE_MAX, child}, BoundRange(child, local), child, group);
     }
   }
@@ -3221,8 +3235,7 @@ void Validator::Addressable(Id m, const Binding* local) {
       if (low > high) continue;
       const auto target = route.target;
       if (decl_[target].kind == "OneHotDataGroup") {
-        contribute(target, summary.registers.at(reg), reg,
-                   items_[target].head.begin);
+        contribute(target, reg, items_[target].head.begin);
         continue;
       }
       // Retain the selected interval across reversed slices and aliases.
