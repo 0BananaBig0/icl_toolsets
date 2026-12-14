@@ -656,6 +656,10 @@ class Validator {
     Id target;
     Range driven;
   };
+  struct Contribution {
+    Range bits;
+    bool moving = false;
+  };
   struct Addresses {
     struct Address {
       BitView bits;
@@ -667,7 +671,7 @@ class Validator {
     std::vector<Range> data_required;
     std::map<Id, std::vector<std::pair<Id, Range>>> explicit_data;
     std::map<AddressSource, std::vector<Route>> routes;
-    std::map<Id, std::vector<std::pair<Id, Range>>> outputs;
+    std::map<Id, std::vector<std::pair<Id, Contribution>>> outputs;
     std::map<Id, Address> registers;
   };
   std::map<AliasScope, Addresses> addresses_;
@@ -2004,7 +2008,7 @@ Validator::SignalLayout Validator::Signals(
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
-      if (trace && exact && part != SIZE_MAX) {
+      if (trace && part != SIZE_MAX) {
         const auto& kind = decl_[part].kind;
         if (kind == "OneHotDataGroup" || kind == "DataRegister" ||
             kind == "Alias" || kind == "DataOutPort") {
@@ -2017,8 +2021,8 @@ Validator::SignalLayout Validator::Signals(
           addresses_[{m, local}].routes[{instance, part}].push_back(
               {selected,
                receiver,
-               {destination.At(begin), destination.At(begin + bits.Width() - 1),
-                true}});
+               {destination.At(begin),
+                destination.At(begin + bits.Width() - 1 + shift), true}});
         }
       }
       if (trace && !forwards) return;
@@ -3170,11 +3174,11 @@ void Validator::Addressable(Id m, const Binding* local) {
   std::map<std::pair<Id, Id>, Id> seen;
   struct Transfer {
     AddressSource source;
-    Range bits;
+    Contribution contribution;
     Id reg, group;
   };
   std::vector<Transfer> work;
-  auto send = [&](AddressSource source, Range bits, Id reg, Id group) {
+  auto send = [&](AddressSource source, Contribution bits, Id reg, Id group) {
     if (summary.routes.count(source)) {
       work.push_back({source, bits, reg, group});
     }
@@ -3185,7 +3189,7 @@ void Validator::Addressable(Id m, const Binding* local) {
     if (!added && it->second != reg) {
       Fail(at, "duplicate AddressValue in OneHotDataGroup");
     }
-    if (added) send({SIZE_MAX, group}, BoundRange(group, local), reg, group);
+    if (added) send({SIZE_MAX, group}, {BoundRange(group, local)}, reg, group);
   };
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
@@ -3258,21 +3262,25 @@ void Validator::Addressable(Id m, const Binding* local) {
       }
       remember(child, value.pattern);
       contribute(group, child, address.begin);
-      send({SIZE_MAX, child}, BoundRange(child, local), child, group);
+      send({SIZE_MAX, child}, {BoundRange(child, local)}, child, group);
     }
   }
   Coalesce(summary.data_required);
   // Forward each distinct register once per group, even through diamonds
   // or cycles. A long chain can collect a new register at every level.
   while (!work.empty()) {
-    auto [source, bits, reg, group] = work.back();
+    auto [source, contribution, reg, group] = work.back();
     work.pop_back();
+    auto [bits, moving] = contribution;
     for (const auto& route : summary.routes.at(source)) {
       if (!AddressBudget(group)) return;
       const auto& from = route.selected;
       auto low = std::max(bits.Low(), from.Low());
       auto high = std::min(bits.High(), from.High());
       if (low > high) continue;
+      // An unresolved external width can shift the contributor. Only a
+      // selection covering every possible position is conclusive.
+      if (moving && (low != bits.Low() || high != bits.High())) continue;
       const auto target = route.target;
       if (decl_[target].kind == "OneHotDataGroup") {
         contribute(target, reg, items_[target].head.begin);
@@ -3281,8 +3289,10 @@ void Validator::Addressable(Id m, const Binding* local) {
       // Retain the selected interval across reversed slices and aliases.
       size_t begin =
           from.left < from.right ? low - from.left : from.left - high;
-      Range slice{route.driven.At(begin), route.driven.At(begin + high - low),
-                  true};
+      size_t shift = route.driven.Width() - from.Width();
+      Contribution slice{{route.driven.At(begin),
+                          route.driven.At(begin + (high - low) + shift), true},
+                         moving || shift != 0};
       if (decl_[target].kind == "Alias") {
         send({SIZE_MAX, target}, slice, reg, group);
       } else {
