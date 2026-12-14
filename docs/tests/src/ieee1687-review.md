@@ -16,6 +16,11 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
+The [integer checks](#integers-after-sizing-and-arithmetic) add 89 ICL
+inputs across 13 provisions. Compared with `b2ed2c0`, strict mode accepts
+52 more inputs and changes 23 diagnostics. Default output and diagnostics
+match for all 89. Both profiles preserve all 4,510 earlier CLI results.
+
 The [parameter and argument review](#parameter-overrides-and-procedure-arguments)
 at `cb2c1fa` found errors that appeared only after substituting values, as
 well as missed and incorrectly rejected logic expressions. B01–B10 add 103
@@ -122,8 +127,9 @@ permits IR selection on two-input scan muxes and traces alias end states
 through slices and inversions. Transitive selection fanout, accumulated
 parent addresses and full instance elaboration still require a model.
 The width of an integer expression and the number of bits in a register
-are separate limits. The validator uses signed 64-bit index arithmetic and
-compares resolved register values across their entire width.
+are separate limits. The validator checks signed 128-bit arithmetic,
+requires a final index through 2^63−1 and compares resolved register
+values across their entire width.
 
 ## PDL findings
 
@@ -281,7 +287,8 @@ document. The validator compares enum widths with data inputs (§6.4.6.6(b)),
 data outputs (§6.4.6.7(d)), scan registers (§6.4.8(f)) and aliases
 (§6.5.2(c)). It sizes alias end states (§6.5.2(d)) and resolves numeric
 and string attribute parameters (§6.5.5(b)). External definitions, the
-signed 64-bit expression limit and the resource limit below still apply.
+[integer limits](#integers-after-sizing-and-arithmetic) and the resource
+limit below still apply.
 
 The validator caches checks by module and parameter overrides. Each
 connection and set of end-state constraints retains its own instance
@@ -306,7 +313,11 @@ a branching example with distinct values, warning recovery and a
 zero-width attribute that only fails after 32 levels of forwarding.
 They also compare a 128-bit override with two concatenated 64-bit
 halves. Both paths must reach the same failing attribute even when
-13 branching levels repeat those alternatives.
+13 branching levels repeat those alternatives. The same check pairs
+a 129-bit literal with an inverted literal of equal value. Different
+low bits, high bits or X bits still require distinct bindings. Another
+test prepends one bit at a time for 8,192 levels and uses every inverted
+parameter as an index.
 
 The same test generates four more §6.4.10(b,h) inputs. Two slices of
 2^63 bits each overflow a 64-bit width when concatenated. Reducing
@@ -477,6 +488,32 @@ overlapping periods, their parts and the offsets visited. Exhaustion
 produces one warning naming the line of the first incomplete
 `DefaultLoadValue`. Normal comparisons continue and proven errors still
 take priority. These limits apply to §§6.4.8(s) and 6.4.9(j).
+
+## Integers after sizing and arithmetic
+
+Each group checks the CLI and live language server with and without
+`--strict-ieee`. Run `python3 tests/src/test_ieee1687.py --build build --group V01`
+and substitute `V02` or `V03` for the other groups.
+
+| Group | Inputs | Clauses and checks |
+|---|---:|---|
+| V01 | 19 | §§6.3.5(a), 6.3.8(b,g–l), 6.3.10.4, 6.3.11(a), 6.5.4(d). The value of `4'hX2` is 2. At width 5 one unknown bit survives. Discarding a set bit remains an error, even when the discarded digits also contain X. |
+| V02 | 20 | §§6.3.5(a), 6.3.8(b,g–j), 6.3.10.4, 6.3.11(a), 6.5.4(d). Inversion applies across the declared width. For example, `~65'h1fffffffffffffffe` yields 1. A double inversion and concatenation with a trillion-bit zero prefix also yield a usable index. |
+| V03 | 50 | §§6.3.5(a), 6.3.8(b,j,l), 6.3.10.4, 6.3.11(a), 6.4.7(q), 6.5.4(d). Resolve arithmetic before checking a width, index or endpoint. Cover local and inherited parameters, right grouping, negative intermediates, zero divisors, overflow and truncation. |
+
+The strict frontend uses checked signed 128-bit arithmetic. For example,
+`18446744073709551616%7` resolves to 2. A final index must be in 0 through
+2^63−1 and a literal width in 1 through 2^63−1. These implementation bounds
+keep the affected rules [partial](ieee1687-remaining.md#icl).
+An explicitly sized constant may be wider than 128 bits. The validator
+records which of the value and its complement fit in 128 unsigned bits.
+It combines these magnitudes during concatenation, so inversion can
+reuse them without walking the parameter chain. Unknown bits that
+survive sizing still prevent integer conversion.
+
+The generator still uses checked signed 64-bit expression operands and
+intermediates. The [expression tests](../../../tests/src/pattern/pattern_expression_test.cc)
+check that a later division or remainder cannot hide generator overflow.
 
 ## Wide values and indices
 
@@ -1129,12 +1166,12 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06 or V01–V03. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,403 ICL and 852 PDL sources × two modes = 4,510 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,492 ICL and 852 PDL sources × two modes = 4,688 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

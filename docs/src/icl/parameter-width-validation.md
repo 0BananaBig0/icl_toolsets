@@ -39,11 +39,18 @@ that scope. The driver defers instance binding, arithmetic, inversion,
 concatenations, unknown magnitudes and values beyond `size_t`.
 
 With `--strict-ieee`, the [document validator](../../../src/icl/icl_validation.cc)
-also evaluates local expressions using checked signed 64-bit arithmetic,
+also evaluates local expressions using checked signed 128-bit arithmetic,
 compares known enum widths and rechecks child ports, attributes and register
 properties using direct instance overrides. A sized reset must match the
 bound width even if it matches the module default.
 See [D02 and D04](../../tests/src/ieee1687-review.md#icl-findings) for examples.
+
+An integer expression can use a parameter larger than 2^63−1 and produce
+a small result. For example, `Parameter P=18446744073709551616;` gives
+`$P%7` the value 2. A final index must be in 0 through 2^63−1 and a
+literal width must be in 1 through 2^63−1. These are implementation
+limits. See [V01–V03](../../tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic)
+for unknown digits, wide complements and the generator's separate bounds.
 
 For a sized literal, only retained X bits count toward an unknown end state.
 For example, `4'hX0` keeps four zeros and `5'hX0` keeps one X and four zeros.

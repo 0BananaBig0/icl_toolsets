@@ -71,7 +71,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.8(b) | 64 | ICL numbers | Partial | Numeric widths and index arithmetic have implementation bounds. Exercise values outside the supported integer range with a wider reference evaluator. |
+| 6.3.8(b) | 64 | ICL numbers | Partial | A positive width above 2^63−1 still exceeds the local representation. Wider arithmetic alone cannot represent every resulting width. |
 | 6.3.8(g) | 64 | ICL numbers | Partial | Check unknown binary bits after assignment to a resolved destination, including values obtained through hierarchy. |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Compare partially retained hex digits after final sizing. An unresolved consumer leaves the surviving unknown bits undecided. |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Establish the destination width before deciding how many zeros or unknown bits to extend. |
@@ -82,8 +82,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Local index expressions are checked even on external paths. Expressions beyond signed 64-bit arithmetic need wider evaluation. |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Both endpoints use the local parameters, including on external paths. Wider expressions still exceed the supported integer range. |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Local expressions are checked even on external paths. Operands and intermediate results outside signed 128-bit arithmetic need a wider evaluator. Final indices stop at 2^63−1. |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Both endpoints now use checked signed 128-bit arithmetic. Larger intermediates and endpoints above 2^63−1 still exceed the implementation limits. |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Compare bit order through ascending and descending connections after resolving all endpoints. |
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Load every missing intermediate module before resolving the next component of a hierarchical path. |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Load the target module and check the terminal member against its actual port declarations and overrides. |
@@ -386,7 +386,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Verify parameter uses introduced by expanded references against their actual destinations and contexts. |
 | 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Determine the target width at each indirect use of an unsized parameter after all overrides. |
-| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Resolve indices under external overrides and check sized values beyond the supported integer domain. |
+| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Supply external overrides and evaluate integer operands above 2^127−1. A wide declaration alone does not exceed this bound if sizing or inversion leaves a small known magnitude. |
 | 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Check string versus numeric uses after transitive overrides and external references are bound. |
 
 ### 6.7 Inferring information in implicit ICL
