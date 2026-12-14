@@ -512,7 +512,7 @@ class Validator {
   };
   struct Driver {
     Output source;
-    size_t shift;
+    size_t shift, block;
   };
   // Key the slices by their exclusive end offset from the output's left bit.
   using Drivers = std::map<size_t, Driver>;
@@ -522,6 +522,19 @@ class Validator {
     size_t at, latest_start, earliest_end;
   };
   std::vector<GroupOutput> group_outputs_;
+  std::vector<Id> module_order_;
+  struct MovingDrivers {
+    struct Span {
+      size_t begin, end;
+    };
+    size_t shift = 0;
+    std::vector<Span> disabled;
+    std::vector<size_t> gaps;
+    void Index(const Drivers& drivers);
+    bool Blocks(size_t low, size_t end) const;
+  };
+  bool moving_outputs_ = false;
+  void NormalizeDrivers(Drivers& drivers);
   void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
@@ -659,6 +672,7 @@ class Validator {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
+    std::vector<Drivers*> outputs;
     std::map<std::string, SplitPort> split;
     size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
@@ -1186,7 +1200,7 @@ Validator::SignalLayout Validator::Signals(
     bool addressed, size_t arm) {
   struct Connection {
     Reference ref;
-    size_t at, offset;
+    size_t at, offset, block = 0;
     std::optional<BitView> literal = {};
   };
   std::vector<Connection> connections;
@@ -1194,6 +1208,7 @@ Validator::SignalLayout Validator::Signals(
                            !Property(receiver, "Enable").Size()
                        ? &output_sources_[{receiver, local}]
                        : nullptr;
+  if (forwards) scopes_[m].outputs.push_back(forwards);
   auto* mux = role == "DataMux" && items_[receiver].properties.size() == 2
                   ? &mux_uses_[{receiver, local}]
                   : nullptr;
@@ -1263,7 +1278,9 @@ Validator::SignalLayout Validator::Signals(
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, local, receiver);
-          if (forwards) connections.push_back({std::move(*ref), start, total});
+          if (forwards) {
+            connections.push_back({std::move(*ref), start, total, last_gap});
+          }
         }
       }
     } else {
@@ -1283,6 +1300,7 @@ Validator::SignalLayout Validator::Signals(
             {{SIZE_MAX, {0, width ? width - 1 : 0, true}, false, {}},
              start,
              total,
+             last_gap,
              v.pattern});
       } else if (AddressInput(role)) {
         Fail(start, role + " requires a direct parent port or ScanRegister");
@@ -1337,7 +1355,7 @@ Validator::SignalLayout Validator::Signals(
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
-  for (auto& [ref, at, offset, literal] : connections) {
+  for (auto& [ref, at, offset, block, literal] : connections) {
     bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
       if (forwards && deferred) {
@@ -1358,8 +1376,8 @@ Validator::SignalLayout Validator::Signals(
         literal = sized_pattern;
       }
     }
-    ref.Parts([&, at = at, offset = offset, &ref = ref, &literal = literal](
-                  Id part, Range bits) {
+    ref.Parts([&, at = at, offset = offset, block = block, &ref = ref,
+               &literal = literal](Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
@@ -1385,8 +1403,9 @@ Validator::SignalLayout Validator::Signals(
           }
         }
         if (ref.range.left > ref.range.right) std::swap(bits.left, bits.right);
-        (*forwards)[begin + bits.Width()] = {{port, ref.binding, bits},
-                                             exact ? 0 : *target - total};
+        if (!exact) moving_outputs_ = true;
+        (*forwards)[begin + bits.Width()] = {
+            {port, ref.binding, bits}, exact ? 0 : *target - total, block};
         return;
       }
       if (mux) {
@@ -1442,23 +1461,6 @@ Validator::SignalLayout Validator::Signals(
         if (it->first >= driven.High()) break;
       }
     });
-  }
-  if (forwards) {
-    // A selection can move between adjacent disabled terms and still
-    // require an enable. Treat such terms as a single disabled interval.
-    for (auto it = forwards->begin(); it != forwards->end();) {
-      auto next = std::next(it);
-      if (next != forwards->end() && it->second.source.port == SIZE_MAX &&
-          next->second.source.port == SIZE_MAX &&
-          it->second.shift == next->second.shift &&
-          next->first - it->first == next->second.source.bits.Width()) {
-        auto width =
-            it->second.source.bits.Width() + next->second.source.bits.Width();
-        next->second.source.bits = {0, width - 1, true};
-        forwards->erase(it);
-      }
-      it = next;
-    }
   }
   return layout;
 }
@@ -1677,6 +1679,7 @@ void Validator::Hierarchy() {
     }
   }
   for (auto& c : graph.Components()) {
+    module_order_.push_back(c.front());
     if (c.size() > 1 || graph.parents[c[0]].count(c[0])) {
       Fail(items_[c[0]].head.begin, "recursive module instantiation");
     }
@@ -2442,10 +2445,103 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
+// Resolve fully disabled child slices before joining adjacent terms. A
+// constant forwarded through another module is still a disabled driver.
+void Validator::NormalizeDrivers(Drivers& drivers) {
+  auto previous = drivers.end();
+  for (auto it = drivers.begin(); it != drivers.end(); ++it) {
+    auto& driver = it->second;
+    auto& source = driver.source;
+    auto width = source.bits.Width();
+    if (source.port != SIZE_MAX) {
+      const auto& child = output_sources_.at({source.port, source.binding});
+      auto full = BoundRange(source.port, source.binding);
+      auto pos = full.left < full.right ? source.bits.Low() - full.left
+                                        : full.left - source.bits.High();
+      auto part = child.upper_bound(pos);
+      if (part == child.end() || part->second.source.port != SIZE_MAX ||
+          part->first < pos + width ||
+          part->first - part->second.source.bits.Width() + part->second.shift >
+              pos) {
+        continue;
+      }
+      source.port = SIZE_MAX;
+    }
+    if (previous != drivers.end() && previous->second.shift == driver.shift &&
+        it->first - previous->first == width) {
+      width += previous->second.source.bits.Width();
+      source.bits = {0, width - 1, true};
+      drivers.erase(previous);
+    }
+    previous = it;
+  }
+}
+
+// A group may fit on either side of a moving disabled slice. Between
+// several such slices it must also fit in a gap. Store range maxima so
+// overlapping group queries cost logarithmic time, independent of bus width.
+void Validator::MovingDrivers::Index(const Drivers& drivers) {
+  size_t block = 0;
+  for (const auto& [end, driver] : drivers) {
+    if (!driver.shift || driver.source.port != SIZE_MAX) continue;
+    auto begin = end - driver.source.bits.Width();
+    shift = driver.shift;
+    // An unknown intervening port can expand. Leave that gap unresolved.
+    gaps.push_back(disabled.empty() || driver.block != block
+                       ? SIZE_MAX
+                       : begin - disabled.back().end);
+    disabled.push_back({begin, end});
+    block = driver.block;
+  }
+  size_t n = gaps.size();
+  gaps.insert(gaps.begin(), n, 0);
+  for (size_t i = n; i > 1; --i) {
+    gaps[i - 1] = std::max(gaps[2 * i - 2], gaps[2 * i - 1]);
+  }
+}
+
+bool Validator::MovingDrivers::Blocks(size_t low, size_t end) const {
+  if (low >= end || end <= shift) return false;
+  // The first obstacle at zero shift and the last one at maximum shift
+  // bound all candidate gaps. One unavoidable driver is checked separately.
+  auto right =
+      std::upper_bound(disabled.begin(), disabled.end(), low,
+                       [](size_t pos, Span span) { return pos < span.end; });
+  auto left =
+      std::lower_bound(disabled.begin(), disabled.end(), end - shift,
+                       [](Span span, size_t pos) { return span.begin < pos; });
+  if (right == disabled.end() || left == disabled.begin() || left > right) {
+    return false;
+  }
+  size_t i = disabled.size() + (left - disabled.begin());
+  size_t j = disabled.size() + (right - disabled.begin()) + 1;
+  while (i < j) {
+    if ((i & 1) && gaps[i++] >= end - low) return false;
+    if ((j & 1) && gaps[--j] >= end - low) return false;
+    i /= 2;
+    j /= 2;
+  }
+  return true;
+}
+
 // Follow just the selected slices after all parameter bindings have been
 // connected. A declaration may be used at different widths or with different
 // source indices. Sharing a check is safe only within the same binding.
 void Validator::CheckEnables() {
+  if (group_outputs_.empty()) return;
+  std::map<const Drivers*, MovingDrivers> moving;
+  if (moving_outputs_) {
+    for (auto m = module_order_.rbegin(); m != module_order_.rend(); ++m) {
+      for (Drivers* drivers : scopes_[*m].outputs) {
+        NormalizeDrivers(*drivers);
+        MovingDrivers index;
+        index.Index(*drivers);
+        if (index.disabled.size() > 1) {
+          moving.emplace(drivers, std::move(index));
+        }
+      }
+    }
+  }
   std::set<std::tuple<Id, const Binding*, size_t, size_t>> seen;
   while (!group_outputs_.empty()) {
     auto [use, at, latest_start, earliest_end] = group_outputs_.back();
@@ -2464,6 +2560,10 @@ void Validator::CheckEnables() {
     size_t end = offset + (reverse ? width - latest_start : earliest_end);
     if (!seen.emplace(use.port, use.binding, low, end).second) continue;
     auto& drivers = sources->second;
+    auto index = moving.find(&drivers);
+    if (index != moving.end() && index->second.Blocks(low, end)) {
+      Fail(at, "group port lacks Enable");
+    }
     // Every possible selection overlaps a driver if its earliest end is
     // past the driver's latest start and vice versa. The bounds can cross
     // when no individual bit is common to all selections.
