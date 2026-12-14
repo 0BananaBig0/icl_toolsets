@@ -2465,6 +2465,32 @@ void Validator::CheckEnables() {
   }
 }
 
+// Widening a whole external port adds its occurrence count to the scan
+// list. Find the least reachable width for each residue modulo the smallest
+// count. Any remaining multiple can be filled by widening that port.
+bool CanFillScanWidth(size_t remaining, const std::set<size_t>& counts) {
+  if (!remaining) return true;
+  if (counts.empty()) return false;
+  const auto step = *counts.begin();
+  if (remaining % step == 0) return true;
+  // At most step * counts.size() edges, bounded by the number of terms.
+  std::vector<bool> seen(step);
+  std::set<size_t> pending{0};
+  while (!pending.empty()) {
+    size_t width = *pending.begin();
+    pending.erase(pending.begin());
+    if (seen[width % step]) continue;
+    seen[width % step] = true;
+    for (size_t count : counts) {
+      if (count > remaining - width) break;
+      auto next = width + count;
+      if (next % step == remaining % step) return true;
+      if (!seen[next % step]) pending.insert(next);
+    }
+  }
+  return false;
+}
+
 void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -2521,7 +2547,7 @@ void Validator::Groups(Id m, const Binding* local) {
       }
       // An unindexed reference already contributes one bit. It must
       // also span all explicit selections of the same port (§6.3.12(a)).
-      size_t step = 0;
+      std::set<size_t> counts;
       for (const auto& entry : external_ports) {
         const auto& port = entry.second;
         if (!port.whole) continue;
@@ -2530,9 +2556,9 @@ void Validator::Groups(Id m, const Binding* local) {
           Fail(s.begin, "port exceeds group width");
         }
         total += extra * port.whole;
-        step = std::gcd(step, port.whole);
+        if (scan) counts.insert(port.whole);
       }
-      if (scan && total != width && (!step || (width - total) % step)) {
+      if (scan && !CanFillScanWidth(width - total, counts)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
