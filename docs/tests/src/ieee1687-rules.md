@@ -348,14 +348,14 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.10(i) | 123 | LogicSignal | Model | Zero or X extension | — |
 | 6.4.10(j) | 124 | LogicSignal | Open | Strict grammar omits the operator. [Tessent scalar conditionals](ieee1687-review.md#conditional-expressions) warn in compatibility mode | J01-compact J01-left J01-right J01-true J01-comments J01-compare J01-sized J01-unsized J01-wide J01-inverted J01-concat J01-unsized-value J01-missing J01-control J04-range-true J04-range-reversed J04-range-math J04-both-bitwise J04-bitwise-one J04-unsized-bitwise J05-unsized-invert J05-sized-invert J05-double-invert J05-boolean-not J05-bitand-invert J05-reverse |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Require a single unranged enum owner. A whole split port spans several declarations | I108 I-eq I-badlogic B02-ambiguous B02-single |
-| 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 N02-scan-code N02-scan-code-ok |
+| 6.4.11(a) | 124 | ScanMux | Partial | Check all codes against known selector widths, minimum widths and each other | I129 I-mux129 I-code129 N02-scan-code N02-scan-code-ok N09-scan-width N09-scan-width-ok N09-scan-range N09-scan-range-ok N09-scan-codes N09-scan-codes-ok N09-scan-before N09-scan-before-ok N09-scan-after N09-scan-after-ok N09-scan-free N09-scan-multi N09-scan-multi-ok N09-scan-literal N09-scan-literal-ok N09-scan-concat N09-scan-concat-ok |
 | 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |
 | 6.4.11(c) | 124 | ScanMux | Model | Preserve source order. Priority evaluation requires a model | — |
 | 6.4.11(d) permission | 125 | ScanMux | Local | Allow ToIRSelectPort as the selector of a two-input ScanMux | D09 D09-control |
-| 6.4.12(a) | 126 | DataMux | Partial | Opcode width against known data selector | I40 I-goodmux N02-data-code N02-data-code-ok N05-code N05-code-ok |
+| 6.4.12(a) | 126 | DataMux | Partial | Check all codes against known selector widths, minimum widths and each other | I40 I-goodmux N02-data-code N02-data-code-ok N05-code N05-code-ok N09-data-width N09-data-width-ok N09-data-range N09-data-range-ok N09-data-codes N09-data-codes-ok N09-data-before N09-data-before-ok N09-data-after N09-data-after-ok N09-data-free N09-data-multi N09-data-multi-ok N09-data-literal N09-data-literal-ok N09-data-concat N09-data-concat-ok |
 | 6.4.12(b) | 126 | DataMux | Partial | Data inputs against mux output width | I128 I-goodmux N02-arm N02-arm-ok N05-arm N05-arm-ok N06-mux N06-mux-ok |
 | 6.4.12(c) | 126 | DataMux | Model | Preserve source order. Priority evaluation requires a model | — |
-| 6.4.13(a) | 127 | ClockMux | Partial | Opcode width against known clock selector | I130 I-mux130 I-code130 N02-clock-code N02-clock-code-ok |
+| 6.4.13(a) | 127 | ClockMux | Partial | Check all codes against known selector widths, minimum widths and each other | I130 I-mux130 I-code130 N02-clock-code N02-clock-code-ok N09-clock-width N09-clock-width-ok N09-clock-range N09-clock-range-ok N09-clock-codes N09-clock-codes-ok N09-clock-before N09-clock-before-ok N09-clock-after N09-clock-after-ok N09-clock-free N09-clock-multi N09-clock-multi-ok N09-clock-literal N09-clock-literal-ok N09-clock-concat N09-clock-concat-ok |
 | 6.4.13(b) | 127 | ClockMux | Partial | Clock inputs against mux output width | I130 I-mux130 I-in130 |
 | 6.4.13(c) | 127 | ClockMux | Model | Preserve source order. Priority evaluation requires a model | — |
 

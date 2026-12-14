@@ -328,6 +328,15 @@ bit, but the two adjacent bits depend on the external widths. Strict
 mode rejects a literal on an address or enable bit whenever the overlap
 is certain, in either index direction.
 
+N09 adds 51 cases for §§6.4.11(a), 6.4.12(a) and 6.4.13(a).
+Scan, data and clock muxes use a common selector width across all
+codes, including alternatives separated by `|`. A selector containing
+`z.a, d` needs at least two bits when `d` is scalar. A one-bit code is
+therefore invalid even if the definition of `z` is absent. A sized code
+also constrains earlier unsized codes. When only external binding can
+supply the width, a concatenation with a single unsized term can wait
+for that binding.
+
 ## Wide values and indices
 
 Use the group ID with the [fixture runner](#verification). For example,
@@ -979,15 +988,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N08 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N09 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,257 ICL and 477 PDL sources × two modes = 3,468 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,308 ICL and 477 PDL sources × two modes = 3,570 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 206 for [N04–N08](#external-icl-selections), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 280 of 509 rows, covering all 116 Local and 162 Partial provisions,

@@ -467,6 +467,7 @@ class Validator {
     Width width;
     size_t first_gap, last_gap;
     Width extra;
+    size_t minimum;
     // Offsets include the minimum width of each term. Only bits
     // between two adjustable terms can move when extra bits are assigned.
     bool Locate(size_t at, size_t& offset) const {
@@ -1142,7 +1143,7 @@ Validator::SignalLayout Validator::Signals(
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
-    if (!target) return {};
+    if (!target) return {{}, first_gap, last_gap, {}, total};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
@@ -1151,7 +1152,7 @@ Validator::SignalLayout Validator::Signals(
   } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
-  SignalLayout layout{{}, first_gap, last_gap, {}};
+  SignalLayout layout{{}, first_gap, last_gap, {}, total};
   if (!deferred) layout.width = target.value_or(total);
   if (target) layout.extra = *target - total;
   if (first_gap != s.end && role != "selector") {
@@ -1793,23 +1794,43 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
 void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width =
-      Signals(m, {selector + 1, h.end}, {}, "selector", local, id).width;
+  auto select = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
+  auto width = select.width;
+  const auto& env = local ? local->env : params_[m];
+  // All codes share the selector width. If the selector is external, the
+  // first fully sized code constrains even the unsized codes preceding it.
+  std::vector<Slice> pending;
+  auto code = [&](Slice s) {
+    try {
+      auto value = Constant(s, env, width, !width);
+      if (!width) {
+        if (value.string) Fail(s.begin, "numeric value required");
+        if (!value.width) {
+          pending.push_back(s);
+        } else if (value.width < select.minimum) {
+          Fail(s.begin, "width below selector minimum");
+        } else {
+          width = value.width;
+        }
+      }
+    } catch (const std::runtime_error& error) {
+      Fail(s.begin, "mux code " + std::string(error.what()));
+    }
+  };
   auto& kind = decl_[id].kind;
   size_t arm = 0;
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
     for (size_t start = s.begin; start < colon;) {
       size_t last = Find({start, colon}, "|");
-      try {
-        Constant({start, last}, local ? local->env : params_[m], width);
-      } catch (const std::runtime_error& error) {
-        Fail(start, "mux code " + std::string(error.what()));
-      }
+      code({start, last});
       start = last + 1;
     }
     Signals(m, {colon + 1, s.end}, BoundRange(id, local).Width(), kind, local,
             id, {}, nullptr, nullptr, nullptr, false, arm++);
+  }
+  if (width) {
+    for (auto s : pending) code(s);
   }
 }
 

@@ -299,7 +299,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.11(a) | 124 | ScanMux | Partial | Load external scan selectors before comparing opcode widths. Nested parameter values are checked locally. |
+| 6.4.11(a) | 124 | ScanMux | Partial | Confirm the actual width of each unsliced external scan selector. The parser checks its lower bound and agreement among the codes. |
 | 6.4.11(b) | 124 | ScanMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.11(c) | 124 | ScanMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -307,7 +307,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.12(a) | 126 | DataMux | Partial | Load unsliced external data selectors before comparing opcode widths. Nested parameter values are checked locally. |
+| 6.4.12(a) | 126 | DataMux | Partial | Confirm the actual width of each unsliced external data selector. The parser checks its lower bound and agreement among the codes. |
 | 6.4.12(b) | 126 | DataMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.12(c) | 126 | DataMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -315,7 +315,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.13(a) | 127 | ClockMux | Partial | Load external clock selectors before comparing opcode widths. Nested parameter values are checked locally. |
+| 6.4.13(a) | 127 | ClockMux | Partial | Confirm the actual width of each unsliced external clock selector. The parser checks its lower bound and agreement among the codes. |
 | 6.4.13(b) | 127 | ClockMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.13(c) | 127 | ClockMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
