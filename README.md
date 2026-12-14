@@ -200,8 +200,11 @@ limit, a warning identifies the first affected `DefaultLoadValue`.
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
 If both range endpoints default to the same module parameter, the range
-selects one bit. The [PDL call checks](docs/tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
-also check one substitution for a direct self-call.
+selects one bit. For [direct self-calls](docs/tests/src/pdl/pdl-block-review.md#direct-self-calls),
+strict mode follows arguments through repeated substitutions and checks
+queued operations, merged resets and clock declarations. If the number or
+size of substitutions exceeds the work limit, the CLI and language server
+warn that some operand checks are incomplete.
 Each PDL procedure starts with unqualified calls in the
 [global procedure namespace](docs/tests/src/pdl/pdl-block-review.md#procedure-call-namespaces).
 If Tcl supplies a procedure name or argument list, strict mode checks

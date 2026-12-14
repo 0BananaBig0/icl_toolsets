@@ -78,11 +78,11 @@ width. A module parameter keeps its identity through a helper with a
 same-named argument. Verifying the separate name restriction in §7.9.5(c)
 requires the parameter declarations in the bound ICL module.
 
-**U02** checks a direct self-call against one copy of the complete
+**U02** tests the first substitution in a direct self-call against the complete
 procedure's operand requirements. For example, `iProc f {n} { iScan S $n -si 2; iCall f 1; }`
 supplies a length of one for a two-bit payload. This also works when
-the operand appears later in the body. Further recursive substitutions,
-queue effects, clock effects and termination still require execution.
+the operand appears later in the body. [M01–M06](#direct-self-calls)
+extend these checks to repeated substitutions and procedure entry.
 
 **U03 and U05** check §7.9.17(g) in command order. An earlier
 `iClock u.clk($i)` could supply `u.clk(1)`. It cannot supply
@@ -98,6 +98,58 @@ At size N, two procedures each declare N indexed clocks. N entry points
 call the first procedure, declare a symbolic selection of the other port
 and use that port's bit zero. The parser reuses the most recent match or
 combined set per scope only while the incoming clock tree is unchanged.
+
+### Direct self-calls
+
+Run `python3 tests/src/test_ieee1687.py --build build --group M03` or
+select another [group from M01 through M06](../ieee1687-review.md#direct-self-calls).
+The parser checks a level-0 procedure in the same module and resolved
+procedure namespace. It does not execute these examples.
+
+**M01–M03** follow operand types and width requirements through positional
+arguments and defaults. In `M03-write-pair`, both the high index and the
+value change from one invocation to the next.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc f {a b c d e g} { iWrite r($a:0) $d; iCall f $b $c $a $e $g $d; }
+iProc root {} { iCall f 2 1 0 4 2 2; }
+```
+
+The first two writes fit. They put 4 in three bits and 2 in two bits.
+The third would put 2 in one bit. Changing the last argument to 1
+makes all three pairs fit. Combining the narrowest slice with the largest
+value across calls would wrongly reject that control.
+
+**M04** checks the queue at re-entry. For example,
+`iProc f {} {iRunLoop 1; iWrite r 1; iCall f;}` reaches the loop again
+with a pending write. Inserting `iApply` before the call clears it.
+A queued scan alone is allowed at the loop but prevents `iMerge -begin`.
+**M05** checks the whole procedure for `iReset` when it calls itself
+inside a merge, including resets in known helpers after the merge block.
+
+**M06** follows clock operands in execution order up to the first call
+whose return state is unknown. When `iRunLoop 1 -sck $c` precedes
+`iCall f b` in `f`, an initial call with `a` needs a declaration for
+`a` on entry. Declaring `b` between the loop and the self-call supplies
+the next use. A declaration later in that second call would be too late.
+The checker keeps port names, indices and prefixes separate.
+
+The parser processes only new or tighter requirements on each subsequent
+pass. Independent rotations of both endpoints and a data argument can
+produce many distinct combinations. The per-document work limit is the
+larger of 4,194,304 units and 32 times the source byte count. A recursive
+substitution costs 128 units plus the operand bytes it processes. This
+includes substitutions by callers that inherit recursive checks. If the
+limit is reached, the strict CLI and language server report
+`recursive iCall operand checks incomplete` at the affected call. Formatting
+can still succeed. This implementation limit is independent of IEEE 1687.
+
+Run `python3 tests/src/pdl/test_pdl_tools.py Formatter.test_recursive_operand_budget`
+to check the warning, short callers with default arguments, and removal
+of the warning after an edit. The [remaining checks](../ieee1687-remaining.md#pdl)
+include termination, queues on actual return, external calls and Tcl execution.
 
 ### PDL level declarations
 

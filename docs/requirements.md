@@ -277,9 +277,15 @@ acceptance targets. The review records which ones still need work.
   For known level-0 calls, check operand types and explicit slice and scan
   widths using positional arguments and omitted defaults. Preserve scope when
   forwarding arguments. Compare repeated module parameters without binding
-  them to same-named caller arguments. Check the operands of a direct
-  self-call once against the complete body. Leave further recursive
-  execution to the runtime. Resolve clock names and indices in call order,
+  them to same-named caller arguments. For [direct local self-calls](tests/src/pdl/pdl-block-review.md#direct-self-calls),
+  propagate new operand requirements until they stabilize. Keep a target
+  or scan length paired with its data from the same invocation. Bound
+  repeated substitutions, including work inherited by callers, and warn
+  in the CLI and language server at the first call with incomplete checks.
+  Check pending operations on re-entry to a loop or merge. Check for
+  resets throughout a merged procedure, including known helpers. Leave
+  termination and actual return state to the runtime.
+  Resolve clock names and indices in call order,
   with the applicable prefix. A clock declaration must precede the use it
   satisfies. An unknown index preserves the port name. An unknown name
   preserves the prefix. See the [operand and clock cases](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks).
