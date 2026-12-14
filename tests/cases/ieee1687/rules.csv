@@ -54,7 +54,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output R05-range R05-overlap R05-sparse
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology,H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux
-6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
+6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Check direct scan sources and follow selected local alias bits to the underlying scan register,I145 I-register I29 A02-data A02-data-reg A02-data-out A02-mixed A02-mixed-ok A02-dual A02-input A02-input-ok A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok
 6.3.12(d),Generic ICL identifiers,70,Rule,Binding,Data source classes and mux-only exceptions,"Check DataMux consumer intervals per binding and split logic operands, including control destinations",I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data
 6.3.12(e),Generic ICL identifiers,71,Rule,Binding,Clock source class and differential restrictions,"Recognize direct clock sources, including inversion, and differential restrictions",H14-clock
 6.3.12(f),Generic ICL identifiers,71,Rule,Binding,TCK source class,Check direct TCK sources and reject inversion in a plain control position,H14-TCK
@@ -87,7 +87,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.5(l),Module statement,80,Rule,Binding,Target classification as handoff,Requires binding or elaboration,
 6.4.6.1(a),ScanInPort statement,82,Rule,Gap,Missing scan input I08,Strict document check,I08 I29
 6.4.6.2(a),ScanOutPort statement,83,Rule,Gap,Missing scan output I07,Strict document check,I07 I29
-6.4.6.2(b),ScanOutPort statement,83,Rule,Gap,Scan output takes wrong register end I30,Strict document check,I30 I-up I-down
+6.4.6.2(b),ScanOutPort statement,83,Rule,Gap,Scan output takes wrong register end I30,"Require the rightmost register bit on direct and locally aliased scan outputs, preserving data alternatives",I30 I-up I-down A02-output A02-output-ok A02-slice A02-slice-ok A02-multi A02-joined A02-joined-ok A02-override-out A02-override-out-ok A02-data-out
 6.4.6.2(c),ScanOutPort statement,83,Rule,Supported,Source and Enable singletons in port table,Existing parser check,H16-ScanOut D04-control
 6.4.6.2(d),ScanOutPort statement,83,Rule,Gap,Scan output width mismatch I80,Strict document check,I80 I-up
 6.4.6.3(a),ShiftEnPort statement,84,Rule,Hardware,Hold when shifting is paused,Requires hardware verification,
@@ -221,7 +221,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(x),Instance statement,112,Rule,Runtime,Broadcast extends across all chains,Requires execution,
 6.4.8(a),ScanRegister statement,114,Rule,Hardware,Shift along declaration from left to right,Requires hardware verification,
 6.4.8(b),ScanRegister statement,114,Rule,Gap,Missing ScanInSource I09 I143,Strict document check,I09 I143 I-register
-6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,Strict document check,I122 I-register N03-right N03-right-ok
+6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,"Check register taps through local aliases, direction changes and parameter overrides. See D06 for the bare register permission",I122 I-register N03-right N03-right-ok A02-input A02-input-ok A02-up A02-up-ok A02-bare A02-direct A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok A02-large A02-large-ok A02-data A02-data-reg A02-mixed A02-mixed-ok
 6.4.8(d),ScanRegister statement,114,Rule,Supported,Property singletons except Attribute I118,Existing parser check,I118
 6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,"Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved",I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok
 6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Match the enum width to the ScanRegister for each local binding,H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok

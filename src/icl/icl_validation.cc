@@ -478,12 +478,14 @@ class Validator {
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
+  enum class AliasRole { kAddress, kScanIn, kScanOut };
   struct AliasUse {
     Id id;
     Range bits;
     size_t at;
+    AliasRole role;
   };
-  std::map<AliasScope, std::vector<AliasUse>> address_aliases_;
+  std::map<AliasScope, std::vector<AliasUse>> alias_slices_;
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
@@ -1683,7 +1685,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
         decl_[id].kind == "Alias") {
       const Id m = decl_[id].module;
       if (!local) alias_uses_[m].emplace_back(id, at);
-      address_aliases_[{m, local}].push_back({id, bits, at});
+      alias_slices_[{m, local}].push_back({id, bits, at, AliasRole::kAddress});
       return {};
     }
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
@@ -1705,7 +1707,13 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   }
   if (role == "InputPort") return {};
   if (kind == "Alias" && !child) {
-    if (!local) alias_uses_[decl_[id].module].emplace_back(id, at);
+    const Id m = decl_[id].module;
+    if (!local) alias_uses_[m].emplace_back(id, at);
+    if (role == "ScanInSource" || role == "ScanOutPort") {
+      alias_slices_[{m, local}].push_back(
+          {id, bits, at,
+           role == "ScanInSource" ? AliasRole::kScanIn : AliasRole::kScanOut});
+    }
     return {};
   }
   bool scan = child ? kind == "ScanOutPort"
@@ -2518,31 +2526,41 @@ void Validator::Aliases(Id m, const Binding* local) {
       if (restricted_.count(parent)) restricted_.insert(id);
     }
   }
-  // Address and enable aliases must preserve the selected register bits.
-  // Visit each distinct slice once for shared or deeply nested aliases.
-  auto& pending = address_aliases_[{m, local}];
-  std::set<std::tuple<Id, size_t, size_t>> seen;
+  // A slice can be used as both a scan tap and a data or address source.
+  // Follow each distinct slice once per role, without expanding its bits.
+  auto& pending = alias_slices_[{m, local}];
+  std::set<std::tuple<Id, size_t, size_t, AliasRole>> seen;
   while (!pending.empty()) {
     const auto use = pending.back();
     pending.pop_back();
     const auto full = BoundRange(use.id, local);
     const auto pos = full.left < full.right ? full.right - use.bits.High()
                                             : use.bits.Low() - full.right;
-    if (!seen.emplace(use.id, pos, use.bits.Width()).second) continue;
+    if (!seen.emplace(use.id, pos, use.bits.Width(), use.role).second) continue;
     data.EachPart(
         use.id, pos, use.bits.Width(),
         [&](const AliasPart& part, size_t offset, size_t width, size_t) {
           const auto& kind = decl_[part.target].kind;
-          if (part.invert || (kind != "Alias" && kind != "ScanRegister")) {
+          if (use.role == AliasRole::kAddress &&
+              (part.invert || (kind != "Alias" && kind != "ScanRegister"))) {
             Fail(use.at,
                  "address or enable alias requires direct ScanRegister bits");
           }
-          if (kind == "Alias" && part.instances.empty()) {
-            const auto r = part.range;
-            pending.push_back({part.target,
-                               {r.At(r.Width() - offset - 1),
-                                r.At(r.Width() - offset - width), true},
-                               use.at});
+          if (!part.instances.empty()) return;
+          const auto r = part.range;
+          Range selected{r.At(r.Width() - offset - 1),
+                         r.At(r.Width() - offset - width), true};
+          if (kind == "Alias") {
+            pending.push_back({part.target, selected, use.at, use.role});
+          } else if (use.role != AliasRole::kAddress &&
+                     kind == "ScanRegister") {
+            if (width != 1 ||
+                selected.right != BoundRange(part.target, local).right) {
+              Fail(use.at,
+                   "scan alias requires the rightmost ScanRegister bit");
+            }
+          } else if (use.role == AliasRole::kScanIn) {
+            Fail(use.at, "invalid ScanInSource signal through alias");
           }
         });
   }

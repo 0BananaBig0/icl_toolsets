@@ -91,7 +91,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output R05-range R05-overlap R05-sparse |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology | H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux |
-| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
+| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Check direct scan sources and follow selected local alias bits to the underlying scan register | I145 I-register I29 A02-data A02-data-reg A02-data-out A02-mixed A02-mixed-ok A02-dual A02-input A02-input-ok A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check DataMux consumer intervals per binding and split logic operands, including control destinations | I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources, including inversion, and differential restrictions | H14-clock |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Check direct TCK sources and reject inversion in a plain control position | H14-TCK |
@@ -138,7 +138,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 |---|---:|---|---|---|---|
 | 6.4.6.1(a) | 82 | ScanInPort | Local | Scan output requires scan input | I08 I29 |
 | 6.4.6.2(a) | 83 | ScanOutPort | Local | Scan input requires scan output | I07 I29 |
-| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Direct scan register output must use the rightmost bit | I30 I-up I-down |
+| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Require the rightmost register bit on direct and locally aliased scan outputs, preserving data alternatives | I30 I-up I-down A02-output A02-output-ok A02-slice A02-slice-ok A02-multi A02-joined A02-joined-ok A02-override-out A02-override-out-ok A02-data-out |
 | 6.4.6.2(c) | 83 | ScanOutPort | Local | At most one Source and one Enable | H16-ScanOut D04-control |
 | 6.4.6.2(d) | 83 | ScanOutPort | Partial | Compare resolved scan output and source widths | I80 I-up |
 | 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Hold when shifting is paused | — |
@@ -286,7 +286,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 |---|---:|---|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Shift along declaration from left to right | — |
 | 6.4.8(b) | 114 | ScanRegister | Local | Require ScanInSource | I09 I143 I-register |
-| 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register N03-right N03-right-ok |
+| 6.4.8(c) | 114 | ScanRegister | Partial | Check register taps through local aliases, direction changes and parameter overrides. See D06 for the bare register permission | I122 I-register N03-right N03-right-ok A02-input A02-input-ok A02-up A02-up-ok A02-bare A02-direct A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok A02-large A02-large-ok A02-data A02-data-reg A02-mixed A02-mixed-ok |
 | 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
 | 6.4.8(e) | 114 | ScanRegister | Partial | Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved | I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok |
 | 6.4.8(f) | 114 | ScanRegister | Local | Match the enum width to the ScanRegister for each local binding | H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok |
