@@ -1240,8 +1240,10 @@ bool CanFillWidth(size_t remaining, const std::set<size_t>& counts) {
 struct ExternalWidths {
   struct Port {
     size_t whole = 0, low = SIZE_MAX, high = 0, seen = 0;
+    size_t forced = 0, step = 1;
     size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
     size_t Share(size_t spare, size_t count) const {
+      if (spare / whole < step) return 0;
       return __uint128_t{spare} * count / whole;
     }
   };
@@ -1268,6 +1270,36 @@ struct ExternalWidths {
       counts.insert(port.whole);
     }
     return total;
+  }
+
+  // Once feasibility is known, reserve growth common to all solutions.
+  // For 2*x + 3*y = 5, x must be 1 modulo 3 and y must be 1 modulo 2.
+  // Prefix and suffix GCDs give the divisor of all other counts per path.
+  size_t Reserve(size_t spare, Port* number) {
+    if (!spare) return 0;
+    std::vector<std::pair<Port*, size_t>> active;
+    size_t prefix = 0;
+    auto include = [&](Port& port) {
+      if (!port.whole || port.whole > spare) return;
+      active.emplace_back(&port, prefix);
+      prefix = std::gcd(prefix, port.whole);
+    };
+    if (number) include(*number);
+    for (auto& entry : ports) include(entry.second);
+    if (active.size() < 2) return spare;
+    size_t suffix = 0;
+    for (size_t i = active.size(); i-- > 0;) {
+      auto [port, before] = active[i];
+      size_t others = std::gcd(before, suffix);
+      suffix = std::gcd(suffix, port->whole);
+      port->step = others / std::gcd(others, port->whole);
+      // Fewer than step iterations, bounded by the next path's count.
+      while (spare % others) {
+        ++port->forced;
+        spare -= port->whole;
+      }
+    }
+    return spare;
   }
 };
 
@@ -1437,11 +1469,12 @@ Validator::SignalLayout Validator::Signals(
     // The largest fraction bounds their weighted average. For example,
     // in x,y,d,y,x exactly half the spare bits precede d. A reverse pass
     // bounds the suffix, giving the minimum prefix without a width search.
-    size_t spare = *target - total;
+    size_t spare =
+        external_ports.Reserve(*target - total, unsized ? &number : nullptr);
     size_t growth = 0, prefix = 0;
     layout.gaps.reserve(gaps.size());
     for (auto [at, port] : gaps) {
-      growth += port->Extra();
+      growth += port->Extra() + port->forced;
       ++port->seen;
       prefix = std::max(prefix, port->Share(spare, port->seen));
       layout.gaps.push_back({at, growth, prefix});
