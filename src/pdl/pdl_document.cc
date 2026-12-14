@@ -2378,7 +2378,10 @@ void Document::ValidateLevelZero() {
         // A single argument may feed many slices. Keep its tightest limit.
         auto [it, added] =
             effect.operands.limits.emplace(std::make_pair(name, data), width);
-        if (!added) it->second = std::min(it->second, width);
+        if (added || width < it->second) {
+          it->second = width;
+          if (changes) changes->limits[it->first] = width;
+        }
       } else if (minimum ? minimum > width : !DataFits(data, width)) {
         Error(at, name == "iScan"
                       ? "iScan data exceeds scan length in iCall"
@@ -2579,7 +2582,7 @@ void Document::ValidateLevelZero() {
         }
       }
       if (!self_calls.empty()) {
-        // Each newly required operand type can reach another argument on
+        // An operand type or tighter width can reach another argument on
         // the next substitution. Replay only new requirements. Identity
         // calls and permutations stop as soon as no slot gains a check.
         auto pending = effect.operands;
@@ -2589,6 +2592,7 @@ void Document::ValidateLevelZero() {
           for (auto call : self_calls) {
             check_operands(effect.widths, pending, *call);
           }
+          changes = nullptr;
           pending = std::move(next);
         }
       }
