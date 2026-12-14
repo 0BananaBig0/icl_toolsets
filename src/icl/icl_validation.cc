@@ -648,8 +648,8 @@ class Validator {
   void Link(Id m, Id id);
   using Consumers = std::map<Id, std::vector<Id>>;
   struct Addresses {
-    size_t width = 0;
-    std::set<Id> sources, explicit_address;
+    size_t width = 0, data_required = 0;
+    std::set<Id> sources, explicit_address, explicit_data;
     std::map<Id, BitView> outputs;
   };
   std::map<AliasScope, Addresses> addresses_;
@@ -2171,6 +2171,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       if (addressed && (role == "InputPort AddressPort" || destination)) {
         addresses_[{m, local}].explicit_address.insert(id);
       }
+      if (addressed && (role == "InputPort DataInPort" || destination)) {
+        addresses_[{m, local}].explicit_data.insert(id);
+      }
     } else if (r.indexed) {
       width = r.Width();
     }
@@ -3044,6 +3047,13 @@ void Validator::Addressable(Id m, const Binding* local,
   if (!scopes_[m].addressed) return;
   auto& summary = addresses_[{m, local}];
   summary.width = addresses;
+  auto require_data = [&](size_t bits, Id child) {
+    if (bits > data) {
+      Fail(items_[child].head.begin,
+           "register exceeds logical DataInPort width");
+    }
+    summary.data_required = std::max(summary.data_required, bits);
+  };
   Id forwarded = decl_.size();
   const auto& env = local ? local->env : params_[m];
   // Use a common zero-extended width even if this fragment has no bus.
@@ -3077,13 +3087,19 @@ void Validator::Addressable(Id m, const Binding* local,
         auto offset = Constant(rhs, env);
         if (offset.string) Fail(rhs.begin, "numeric value required");
         const auto* b = ChildBinding(child, local);
-        if (!b || !addresses || summary.explicit_address.count(child)) continue;
+        if (!b) continue;
         auto found = addresses_.find({b->module, b->env.empty() ? nullptr : b});
-        if (found == addresses_.end() || !found->second.width ||
-            found->second.outputs.empty()) {
+        if (found == addresses_.end()) continue;
+        const auto& source = found->second;
+        // The write path is implicit even for private registers that do
+        // not contribute to an output, and independent of the address.
+        if (!summary.explicit_data.count(child)) {
+          require_data(source.data_required, child);
+        }
+        if (!addresses || summary.explicit_address.count(child) ||
+            !source.width || source.outputs.empty()) {
           continue;
         }
-        const auto& source = found->second;
         if (!offset.width) offset = Constant(rhs, env, width);
         if (offset.unknown) continue;
         // Two instances of one binding are distinct addressable objects.
@@ -3107,10 +3123,7 @@ void Validator::Addressable(Id m, const Binding* local,
         continue;
       }
       if (decl_[child].kind != "DataRegister") continue;
-      if (BoundRange(child, local).Width() > data) {
-        Fail(items_[child].head.begin,
-             "register exceeds logical DataInPort width");
-      }
+      require_data(BoundRange(child, local).Width(), child);
       auto value = Constant(rhs, env);
       if (addresses &&
           (value.width > addresses ||
