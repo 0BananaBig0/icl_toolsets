@@ -229,9 +229,9 @@ The parser does not execute Tcl or infer physical clock connections.
 
 ## One-hot group forwarding
 
-Run the [IEEE runner](#verification) with `--group F01` through `--group F07`.
-The 231 cases include seven original inputs retained alongside explicit
-ascending variants. Compared with `90c2539`, strict mode rejects 115 more
+Run the [IEEE runner](#verification) with `--group F01` through `--group F08`.
+The 267 cases include seven original inputs retained alongside explicit
+ascending variants. Compared with `90c2539`, strict mode rejects 137 more
 inputs, accepts three more and changes five diagnostics in these groups.
 Compatibility results match for every input. Both profiles preserve exit
 status, output and diagnostics on all 2,566 ICL corpus files.
@@ -245,6 +245,7 @@ status, output and diagnostics on all 2,566 ICL corpus files.
 | F05 | 6.3.12(a), 6.4.5(g,h), 6.4.6.12(c), 6.4.7(i), 6.4.8(p) | 34 | Check the effect of whole-port order on enables, broadcast selects, clock connections and register reset bits. |
 | F06 | 6.4.14(a) | 13 | Two copies of one port and three of another can occupy five or seven bits. Six is impossible even though the occurrence counts have no common factor. |
 | F07 | 6.4.14(b), 6.4.15(d) | 40 | Reject an unavoidable disabled driver even when its selected index varies. Follow reversed ranges, adjacent disabled terms, and sized and unsized constants. |
+| F08 | 6.4.14(b), 6.4.15(d) | 36 | Trace constant-driven child outputs. When a block moves as a unit, a selection must fit between its disabled ranges or outside them. An external port between those ranges may expand. |
 
 After accounting for minimum spans, the scan check finds the smallest
 reachable width increment for each remainder modulo the smallest occurrence
@@ -256,7 +257,12 @@ For example, a six-bit output `z[5:0]` driven by `ext.p,v.q[2:0],ext.r`
 has two possible layouts when the external widths are unknown. Either
 `q[1]` or `q[2]` drives `z[3]`. If both belong to the same disabled
 output, the check fails. If one may be enabled, the answer depends on
-the external definition. The [nested tests](../../../tests/src/icl/test_icl_nested_bindings.py)
+the external definition. A two-bit selection cannot fit into a one-bit
+enabled gap. The validator checks the largest available gap between the
+relevant disabled ranges. It defers cases requiring a shared assignment
+across separate movable blocks or paths through other modules.
+
+The [nested tests](../../../tests/src/icl/test_icl_nested_bindings.py)
 exercise 2,000 forwarding levels and 1,000 readers. F03 and F04 also select
 individual bits of a 2³²-bit output without expanding it.
 
@@ -1322,7 +1328,7 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03, A01–A08 or F01–F07. The December 13–14, 2026 checks
+V01–V03, A01–A08 or F01–F08. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
