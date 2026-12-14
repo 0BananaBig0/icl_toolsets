@@ -517,7 +517,11 @@ class Validator {
   // Key the slices by their exclusive end offset from the output's left bit.
   using Drivers = std::map<size_t, Driver>;
   std::map<std::pair<Id, const Binding*>, Drivers> output_sources_;
-  std::vector<std::pair<Output, size_t>> group_outputs_;
+  struct GroupOutput {
+    Output output;
+    size_t at, latest_start, earliest_end;
+  };
+  std::vector<GroupOutput> group_outputs_;
   void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
@@ -1336,8 +1340,12 @@ Validator::SignalLayout Validator::Signals(
   for (auto& [ref, at, offset, literal] : connections) {
     bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (deferred && *target > total) {
-        if (!split && !forwards) continue;
+      if (forwards && deferred) {
+        // Even a moving literal contributes its minimum width. Keep the
+        // same offset uncertainty as for a sized term between two gaps.
+        ref.range.right = literal_min - 1;
+      } else if (deferred && *target > total) {
+        if (!split) continue;
         // Check just the destination bits occupied at every legal offset.
         // A middle literal can move by at most the available extra width.
         size_t shift = exact ? 0 : *target - total;
@@ -1367,7 +1375,8 @@ Validator::SignalLayout Validator::Signals(
                     .Size()) {
               return;
             }
-            port = part;
+            if (Property(part, "Enable").Size()) return;
+            if (Property(part, "Source").Size()) port = part;
           } else if (role == "ScanOutPort" &&
                      (kind == "OneHotScanGroup" || kind == "ScanMux" ||
                       kind == "ScanInPort")) {
@@ -1433,6 +1442,23 @@ Validator::SignalLayout Validator::Signals(
         if (it->first >= driven.High()) break;
       }
     });
+  }
+  if (forwards) {
+    // A selection can move between adjacent disabled terms and still
+    // require an enable. Treat such terms as a single disabled interval.
+    for (auto it = forwards->begin(); it != forwards->end();) {
+      auto next = std::next(it);
+      if (next != forwards->end() && it->second.source.port == SIZE_MAX &&
+          next->second.source.port == SIZE_MAX &&
+          it->second.shift == next->second.shift &&
+          next->first - it->first == next->second.source.bits.Width()) {
+        auto width =
+            it->second.source.bits.Width() + next->second.source.bits.Width();
+        next->second.source.bits = {0, width - 1, true};
+        forwards->erase(it);
+      }
+      it = next;
+    }
   }
   return layout;
 }
@@ -2422,41 +2448,35 @@ void Validator::Addressable(Id m, const Binding* local) {
 void Validator::CheckEnables() {
   std::set<std::tuple<Id, const Binding*, size_t, size_t>> seen;
   while (!group_outputs_.empty()) {
-    auto [use, at] = group_outputs_.back();
+    auto [use, at, latest_start, earliest_end] = group_outputs_.back();
     group_outputs_.pop_back();
     if (use.port == SIZE_MAX) Fail(at, "group port lacks Enable");
-    if (!seen.emplace(use.port, use.binding, use.bits.Low(), use.bits.High())
-             .second ||
-        Property(use.port, "Enable").Size()) {
-      continue;
-    }
+    if (Property(use.port, "Enable").Size()) continue;
     auto sources = output_sources_.find({use.port, use.binding});
     if (sources == output_sources_.end()) Fail(at, "group port lacks Enable");
     const auto full = BoundRange(use.port, use.binding);
-    size_t low = full.left < full.right ? use.bits.Low() - full.left
-                                        : full.left - use.bits.High();
-    size_t end = low + use.bits.Width();
+    const bool ascending = full.left < full.right;
+    const size_t offset =
+        ascending ? use.bits.Low() - full.left : full.left - use.bits.High();
+    const bool reverse = ascending != (use.bits.left < use.bits.right);
+    const size_t width = use.bits.Width();
+    size_t low = offset + (reverse ? width - earliest_end : latest_start);
+    size_t end = offset + (reverse ? width - latest_start : earliest_end);
+    if (!seen.emplace(use.port, use.binding, low, end).second) continue;
     auto& drivers = sources->second;
+    // Every possible selection overlaps a driver if its earliest end is
+    // past the driver's latest start and vice versa. The bounds can cross
+    // when no individual bit is common to all selections.
     for (auto it = drivers.upper_bound(low); it != drivers.end();) {
-      auto next = it->second.source;
-      const auto bits = next.bits;
-      size_t start = it->first - bits.Width();
-      if (start >= end) break;
-      // Between unresolved terms, a source can move to the right. Follow
-      // only source bits selected at every possible position.
-      size_t shift = it->second.shift;
-      if (start + shift >= end) {
-        ++it;
-        continue;
-      }
+      const auto& driver = it->second;
+      size_t span = driver.source.bits.Width();
+      size_t start = it->first - span;
+      if (start + driver.shift >= end) break;
       size_t first = std::max(start, low) - start;
-      size_t last = std::min(it->first, end - shift) - start;
-      if (first < last) {
-        next.bits = {bits.At(first), bits.At(last - 1), true};
-        group_outputs_.emplace_back(next, at);
-      }
+      size_t last = std::min(it->first, end - driver.shift) - start;
+      group_outputs_.push_back({driver.source, at, first, last});
       // Overlapping consumers need not traverse a fully queued slice again.
-      if (first == 0 && last == bits.Width()) {
+      if (first == 0 && last == span) {
         it = drivers.erase(it);
       } else {
         ++it;
@@ -2576,7 +2596,8 @@ void Validator::Groups(Id m, const Binding* local) {
                 Fail(start, "group requires enabled output port");
               }
               if (!addressed) {
-                group_outputs_.push_back({{part, binding, bits}, start});
+                group_outputs_.push_back(
+                    {{part, binding, bits}, start, 0, bits.Width()});
               }
             });
       }
