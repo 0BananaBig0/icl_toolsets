@@ -733,8 +733,9 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
         [](const Command& command) { return !command.words.empty(); });
     if (first == commands_.end() || first->words.size() != 4 ||
         first->words.front().value != "iPDLLevel" ||
-        !std::all_of(first->words.begin(), first->words.end(),
-                     [](const Word& word) { return word.literal; })) {
+        !std::all_of(
+            first->words.begin(), first->words.end(),
+            [](const Word& word) { return word.literal && !word.expanded; })) {
       Error(first == commands_.end() ? ByteRange{} : first->words.front().range,
             "expected initial iPDLLevel 0|1 -version STD_1687_2014");
     }
@@ -1222,7 +1223,13 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         }
       }
     }
-    if (HasExpandedArguments(command)) {
+    // After a level-1 header Tcl can fold a constant {*} list into literal
+    // words. A fully known level switch still governs the following commands.
+    const bool folded_level =
+        strict_ieee_ && context.level == 1 && name == "iPDLLevel" &&
+        std::all_of(words.begin(), words.end(),
+                    [](const Word& word) { return word.literal; });
+    if (HasExpandedArguments(command) && !folded_level) {
       if (context.level == 0) {
         Error(words[0].range,
               "argument expansion is not permitted in PDL level-0");

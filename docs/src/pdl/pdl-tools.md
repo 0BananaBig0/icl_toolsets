@@ -108,7 +108,10 @@ abbreviated `iPDLLevel 0` / `1` declarations are accepted. Full portable declara
 should include `-version STD_1687_2014`. `iProc` needs a preceding module binding.
 
 With `--strict-ieee`, start a PDL stream with a full declaration such as
-`iPDLLevel 0 -version STD_1687_2014`. End level-0 commands with a newline
+`iPDLLevel 0 -version STD_1687_2014`. Write this first declaration literally.
+Once level 1 is active, the parser can recognize a
+[level switch supplied by a constant Tcl list](../../tests/src/pdl/pdl-block-review.md#pdl-level-declarations).
+End level-0 commands with a newline
 or semicolon and put procedure bodies under the appropriate module binding.
 The validator checks local calls against preceding definitions and tracks
 pending operations, merge boundaries and earlier clock declarations through

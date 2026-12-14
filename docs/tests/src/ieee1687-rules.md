@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the AccessLink active signal range warning.
+Updated 2026-12-14 through the PDL level declaration checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -472,7 +472,7 @@ These provisions concern interpretation of the network and its physical ports.
 |---|---:|---|---|---|---|
 | 7.9.2(a) | 158 | Prefixes | Partial | Record static prefixes. Dynamic caller context deferred | P44 G06-prefix G06-prefix-bad |
 | 7.9.3(a) | 159 | iPDLLevel | Partial | Enforce declared level for known commands. Tcl control flow unresolved | P14 P15 P40 |
-| 7.9.3(b) | 159 | iPDLLevel | Local | Require a full initial level and version, check subsequent declarations | P01 P02 P03 P73 P69 P-utf P-header P-switch P-short |
+| 7.9.3(b) | 159 | iPDLLevel | Local | Require a literal initial declaration. Check known level switches including constant Tcl lists in level 1 | P01 P02 P03 P73 P69 P-utf P-header P-switch P-short K04-start K04-empty K04-level K04-flag K04-bad K04-drop K04-cmd K04-escape K04-one K04-dollar K04-known K04-two K04-normal0 K04-normal1 K04-late K04-note K04-var K04-tcl K04-hidden-action K04-bad-version K04-bad-level K04-after-zero K04-body K04-action K04-switch-empty |
 | 7.9.4(a) | 160 | iProcsForModule | Binding | Resolve ICL module in namespace | — |
 | 7.9.5(a) | 161 | iProc | Local | Required procedure arguments must precede defaulted ones | P41 |
 | 7.9.5(b) | 161 | iProc | Local | Procedure definition requires prior module binding | P42 |

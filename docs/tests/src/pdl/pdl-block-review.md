@@ -54,6 +54,33 @@ Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
 
+### PDL level declarations
+
+K04 checks §7.9.3(b), pp. 158–159. The first command must supply the
+level and version literally in strict mode. A Tcl `{*}` expansion cannot
+establish the initial level, even if it supplies an empty list. Otherwise
+Tcl can remove the expansion or turn it into four ordinary words before
+the parser checks the declaration.
+
+After a level-1 declaration, Tcl syntax applies (§8.2). For example, the
+second command below switches to level 0. A subsequent top-level `set`
+would fail the level-0 placement check.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iPDLLevel {*}{0 -version STD_1687_2014}
+iProcsForModule M
+iProc p {} { iApply; }
+```
+
+Strict mode checks the resulting words when Tcl supplies the full list
+as constants. It never evaluates a script to infer a level. Compatibility
+mode still accepts fragments and defers expanded commands. The Tessent
+Shell Reference Manual v2023.4 topic `iPDLLevel` permits omission of the
+version and documents that Tessent does not enforce the declared level
+on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
+to check the 25 examples in both modes.
+
 ### Level-0 command terminators
 
 Under §7.6(k)(4–6) and the §7.9.5 production, a continued line cannot end
