@@ -1515,15 +1515,29 @@ Validator::SignalLayout Validator::Signals(
     // complement. Bound them jointly. For eight bits, 3+5 and 4+4 can
     // give the same prefix even when the individual fractions differ.
     std::map<size_t, size_t> most;
-    // A unit step can take any leftover bits. For small remainders keep
-    // the exact maximum for each budget. Seeing a path again only increases
-    // its contribution, so previous maxima remain valid lower bounds.
-    // Cap work at 64 updates per term, independent of the declared width.
+    // For small remainders keep the exact maximum for each reachable
+    // budget. Seeing a path again only increases its contribution, so
+    // previous maxima remain valid lower bounds. Cap work at 64 updates
+    // per term, independent of the declared width.
     std::array<size_t, 65> best_prefix{};
-    bool bounded = spare < best_prefix.size() && (unsized || steps.count(1));
+    std::array<bool, 65> reachable{};
+    bool bounded = !pairs && spare < best_prefix.size();
+    if (bounded) {
+      if (unsized || steps.count(1)) {
+        reachable.fill(true);
+      } else {
+        reachable[0] = true;
+        for (auto step : steps) {
+          for (size_t n = step; n <= spare; ++n) {
+            if (reachable[n - step]) reachable[n] = true;
+          }
+        }
+      }
+    }
     auto share = [&](const ExternalWidths::Port& port, size_t count) {
       if (bounded) {
         for (size_t n = port.whole; n <= spare; ++n) {
+          if (!reachable[n - port.whole]) continue;
           best_prefix[n] =
               std::max(best_prefix[n], best_prefix[n - port.whole] + count);
         }
