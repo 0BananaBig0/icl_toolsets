@@ -2440,7 +2440,7 @@ void Validator::Groups(Id m, const Binding* local) {
     for (auto s : items_[id].properties) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
-      bool deferred = false;
+      std::map<std::pair<std::string, std::string>, size_t> whole;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
@@ -2449,13 +2449,17 @@ void Validator::Groups(Id m, const Binding* local) {
         Width external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref && !external) deferred = true;
+        if (scan && !ref && !external) ++whole[{T(start), T(start + 2)}];
         size_t w = ref ? ref->range.Width() : external.value_or(1);
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
       }
-      if (scan && !deferred && total != width) {
+      // Each additional bit of an external port contributes one bit
+      // per whole reference, even if some occurrences are inverted.
+      size_t step = 0;
+      for (const auto& entry : whole) step = std::gcd(step, entry.second);
+      if (scan && total != width && (!step || (width - total) % step)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {

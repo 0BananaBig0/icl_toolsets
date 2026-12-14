@@ -367,7 +367,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Require an exact scan group width for known port lists under defaults and nested overrides | I132 I-sgroup G04-scan-short G04-scan-exact N02-scan-group N02-scan-group-ok N05-scan N05-scan-ok N06-scan N06-scan-ok |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Check resolved scan group widths and the common width increment of repeated external ports under parameter overrides | I132 I-sgroup G04-scan-short G04-scan-exact N02-scan-group N02-scan-group-ok N05-scan N05-scan-ok N06-scan N06-scan-ok F01-pair F01-pair-fit F01-inverted F01-triple F01-triple-fit F01-two-buses F01-two-fit F01-separate F01-other-name F01-spare F01-fixed F01-fixed-fit F01-term F01-term-fit F01-wide F01-wide-fit F01-override F01-override-fit |
 | 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in | I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed R05-scan-group-direct R05-scan-group-forward R05-scan-group-enabled |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Exactly one active scan source | — |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Undefined on competing scan sources | — |
