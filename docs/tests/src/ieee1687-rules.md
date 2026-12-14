@@ -23,7 +23,7 @@ no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 V01–V03 cover [integer parameters and expressions](ieee1687-review.md#integers-after-sizing-and-arithmetic).
-A01–A06 cover [alias sources](ieee1687-review.md#alias-sources).
+A01–A08 cover [alias sources](ieee1687-review.md#alias-sources).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
 H01–H07 and H09–H17 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)

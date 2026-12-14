@@ -208,7 +208,9 @@ acceptance targets. The review records which ones still need work.
   when checking scan taps and selectable register write sources. Check
   direct and aliased write terms together. Require a two-input `DataMux`
   when an aliased data term drives reset, TMS or TRST. Flag unrelated
-  direct uses of an addressed module's logical data inputs.
+  uses of an addressed module's logical data inputs, including through
+  aliases. Allow an alias to name a local data output. Reject that output
+  as a local data source even when the reference goes through an alias.
   Infer widths only when the expression or its user supplies enough
   information. Apply right grouping to strict bitwise expressions. Enforce local
   source, selector, reset, address, interface and alias constraints. Compare

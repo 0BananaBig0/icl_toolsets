@@ -102,7 +102,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve complete vector extents and any implicit scan endpoint at the actual instance before expanding bare names. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Complete the fanout of each control-carrying data mux. An unseen consumer or alias can change whether the use is legal. |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Trace clock aliases to their drivers and check the differential pair after resolving external instances. |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Resolve every alias and child output on the TCK route before classifying the final driver. |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Trace capture-enable aliases and indirect drivers across the bound interface. |
@@ -271,7 +271,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(q) | 121 | DataRegister | Partial | Identify the reset controlling each register, including implicit ports and parent wiring. |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Decode a matching write and check the value loaded from the low-order data bits. |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Decode a matching read and verify which output group member actually contributes. |
-| 6.4.9(t) | 121 | DataRegister | Partial | Follow aliases and indirect fanout to ensure every downstream consumer of an addressed data bus is permitted. |
+| 6.4.9(t) | 121 | DataRegister | Partial | Verify the complete logical data bus mapping and downstream uses through implicit connections and unloaded modules. |
 | 6.4.9(u) | 121 | DataRegister | Partial | Accumulate ancestor offsets, check address uniqueness across direct and forwarded group members and compare the results with the logical address width. |
 | 6.4.9(v) | 121 | DataRegister | Partial | Include descendant register widths and inherited buses when computing the data capacity of the addressed hierarchy. |
 | 6.4.9(w) | 121 | DataRegister | Binding | Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |

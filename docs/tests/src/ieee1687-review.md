@@ -16,10 +16,12 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
-The [alias source checks](#alias-sources) add 147 ICL inputs across 13
-provisions. Compared with `0a78a61`, strict mode rejects 72 more inputs
+The [alias source checks](#alias-sources) add 193 ICL inputs across 15
+provisions. Compared with `0a78a61`, strict mode rejects 98 more inputs
 and clarifies two diagnostics. Default output and diagnostics match for
-all 147.
+all 193. All 4,688 earlier input and profile combinations retain their
+acceptance results. The strict diagnostic for `I-deep` now explains why
+even a second alias cannot use its target.
 
 The [integer checks](#integers-after-sizing-and-arithmetic) add 89 ICL
 inputs across 13 provisions. Compared with `b2ed2c0`, strict mode accepts
@@ -509,10 +511,13 @@ used together as write data from one register.
 | A04 | 30 | §§6.4.6.13(d), .14(g), .15(c), .16(d), .21(b), .22(h). Data driving reset, TMS or TRST must pass through a two-input `DataMux` with the matching control. An alias may feed the data arm. |
 | A05 | 32 | §6.4.9(k). Check direct and aliased terms together. Allow any combination of module data inputs or slices of one register. Follow only the selected part of a mixed alias. |
 | A06 | 23 | §6.5.2(f,g). If any target crosses two or more instances, no ICL construct may reference that alias, including another alias. Two separate single-level targets do not trigger (g). |
+| A07 | 21 | §6.4.9(t). An alias of an addressed module's logical data input cannot feed unrelated logic or a selectable register. A slice selecting only register bits remains legal. |
+| A08 | 25 | §6.3.12(d). An alias may name a local data output. That output cannot supply a local data signal. Check the selected bits in scan outputs, logic, muxes, captures, enables and instance inputs. |
 
 The validator follows each selected interval once per binding and source
-category, distinguishing address, scan input, scan output and
-write data. Writers that share a slice must agree on its source. The
+category. For example, a scan tap has a rightmost-bit constraint and a
+write can use the whole register. Writers that share a slice must agree
+on its source. The
 [hierarchy regression](../../../tests/src/icl/test_icl_nested_bindings.py)
 checks 5,000 aliases shared by 1,000 writers through the CLI and language
 server. The [remaining checks](ieee1687-remaining.md#icl) include tracing
@@ -542,6 +547,21 @@ the export. The default parser accepts this extension. Strict mode applies
 In both parent cases Tessent rejected the target type at binding. Strict
 mode permits the one-level alias chain under (f) and rejects the two-level
 one under (g). The probes did not execute PDL or verify retargeting.
+
+Nine further sessions tested `A08-out-*`, `A08-logic-*` and `A08-scan-*`.
+All passed import. Each source was a local data output `p`, the alias
+slice selecting `p`, or the adjacent slice selecting data input `d`.
+Tessent rejected all six uses of `p` at design binding. The data output
+and logic cases selecting `d` reached analysis. All three scan cases also
+reported an ambiguous implicit scan interface at binding.
+
+Four more runs supplied `ShiftEnPort se;` and
+`ScanInterface client { Port si; Port so; Port se; }`. The control with
+`Source si;` reached analysis. Tessent rejected both ways of selecting
+`p` and the slice selecting `d` at binding, now without the interface
+diagnostic. Strict parsing permits the data alternative in
+`concat_scan_signal` on printed p. 70. This does not establish a working
+scan path.
 
 ## Integers after sizing and arithmetic
 
@@ -1221,7 +1241,7 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03 or A01–A06. The December 13–14, 2026 checks
+V01–V03 or A01–A08. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
