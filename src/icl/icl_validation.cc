@@ -1412,7 +1412,11 @@ void Validator::CheckWidths() {
       if (next.Forced()) pending.push_back(i);
     }
   }
-  std::map<WidthCheck::Factors, __int128_t> totals;
+  struct Limits {
+    __int128_t low = std::numeric_limits<__int128_t>::min();
+    __int128_t high = std::numeric_limits<__int128_t>::max();
+  };
+  std::map<WidthCheck::Factors, Limits> totals;
   for (auto& check : width_checks_) {
     if (check.factors.empty()) {
       if (check.remaining) Fail(check.at, error);
@@ -1434,14 +1438,38 @@ void Validator::CheckWidths() {
         (delta < 0 || delta > SIZE_MAX || !ConstrainWidth(delta, counts))) {
       Fail(check.at, error);
     }
-    // Compare proportional sums even if none of their individual widths
-    // is known, such as x+y in one statement and 2*y+2*x in another.
-    for (auto& entry : check.factors) {
-      entry.second /= reverse ? -divisor : divisor;
+    // Terms used only here (such as spare group bits or an unsized
+    // literal) can grow independently. Removing a positive term gives an
+    // upper bound on the shared sum, a negative one gives a lower bound.
+    bool lower = true, upper = true;
+    divisor = 0;
+    for (auto it = check.factors.begin(); it != check.factors.end();) {
+      if (uses[it->first].size() == 1) {
+        if (it->second > 0) lower = false;
+        if (it->second < 0) upper = false;
+        it = check.factors.erase(it);
+      } else {
+        divisor = std::gcd(divisor, it->second);
+        ++it;
+      }
     }
-    auto [it, added] =
-        totals.emplace(std::move(check.factors), delta / divisor);
-    if (!added && it->second != delta / divisor) Fail(check.at, error);
+    if (!divisor || (!lower && !upper)) continue;
+    // Normalize proportional sums, rounding inward to whole bits.
+    delta = check.remaining;
+    if (check.factors.begin()->second < 0) {
+      divisor = -divisor;
+      std::swap(lower, upper);
+    }
+    for (auto& entry : check.factors) {
+      entry.second /= divisor;
+    }
+    auto& limits = totals[std::move(check.factors)];
+    auto whole = delta / divisor;
+    auto remainder = delta % divisor;
+    if (divisor < 0) remainder = -remainder;
+    if (lower) limits.low = std::max(limits.low, whole + (remainder > 0));
+    if (upper) limits.high = std::min(limits.high, whole - (remainder < 0));
+    if (limits.low > limits.high) Fail(check.at, error);
   }
 }
 
