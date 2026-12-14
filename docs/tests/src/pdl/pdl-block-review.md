@@ -132,8 +132,18 @@ Declaring `iClock $c` both at the root and under `iPrefix u` can supply
 Equivalent index spellings such as `a(1)` and `u.a[0b1]` share the same
 terminal name.
 
+**M10** checks the reported position. When `iClock u.a($i)` precedes
+loops on `u.a(0)` and `b`, strict mode points to `b`. The first loop
+has a possible declaration, while the second has none.
+
+Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
+to measure callers with a symbolic declaration between two shared
+procedures. The last procedure declares many clocks but uses only
+two. The parser skips subtrees that only declare clocks when there
+are no later uses.
+
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` and `M09`. Strict mode checks necessary counts. It can
+and repeat with `M08`, `M09` and `M10`. Strict mode checks necessary counts. It can
 still miss conflicts among overlapping prefixes or correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
