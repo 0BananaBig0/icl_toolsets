@@ -73,7 +73,7 @@ class IclDriver {
         "unspecified. For " +
         name + ", using the outer bounds and the first selection's direction.";
   }
-  void NestedParameterWarning(SourceSpan span) {
+  void NestedParameterWarning(SourceSpan span, const std::string& name) {
     if (warning_message_.empty()) {
       warning_span_ = span;
     } else {
@@ -81,7 +81,8 @@ class IclDriver {
     }
     warning_message_ +=
         "Too many distinct parameter bindings, nested parameter checks "
-        "incomplete.";
+        "incomplete starting at Module " +
+        name + " on line " + std::to_string(span.first_line) + ".";
   }
   const SourceSpan& warning_span() const { return warning_span_; }
   const std::string& warning_message() const { return warning_message_; }

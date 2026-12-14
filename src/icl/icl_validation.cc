@@ -9,6 +9,7 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include "icl/icl_integer.h"
@@ -198,8 +199,8 @@ struct Value {
   Width integer;
   bool string = false;
   bool unknown = false;
-  // Keep a token index for literals that cannot fit in integer,
-  // including X digits. A parameter can acquire its target width later.
+  // Unsized literals that do not fit in integer, including X digits,
+  // need their spelling when they acquire a target width later.
   size_t literal = SIZE_MAX;
   BitView pattern{};
 };
@@ -274,6 +275,7 @@ class Validator {
   std::map<Id, std::map<std::string, Member>> members_;
   size_t where_ = 0;
   BitPatterns patterns_;
+  std::map<std::string_view, Id> unsized_literals_;
   bool Conflict(const Value& a, const Value& b) const {
     const auto order = patterns_.Compare(a.pattern, b.pattern, a.width);
     return order == Comparison::kLess || order == Comparison::kGreater;
@@ -430,7 +432,7 @@ class Validator {
   // Limit extra work when distinct values multiply down both arms of a
   // hierarchy. Count the tokens of each additional module specialization.
   size_t nested_budget_ = std::max<size_t>(1'000'000, 4 * tokens_.size());
-  std::optional<size_t> incomplete_;
+  std::optional<Id> incomplete_;
   const Binding* ChildBinding(Id id, const Binding* parent);
   struct Reference {
     Id id;
@@ -574,7 +576,9 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     Fail(s.begin, "number truncates significant bits");
   }
   result.integer = LiteralInteger(digits, base);
-  if (!result.integer) result.literal = s.begin;
+  if (!result.integer && !result.width) {
+    result.literal = unsized_literals_.try_emplace(raw, s.begin).first->second;
+  }
   result.unknown = HasUnknown(digits, base, result.width);
   if (result.width) {
     result.pattern =
@@ -1324,8 +1328,10 @@ const Validator::Binding* Validator::Bind(Id id, Id child,
   }
   std::vector<OverrideKey> key;
   for (const auto& [name, value] : overrides) {
+    // Known integers can have different bit trees, e.g. 4'b1010 and
+    // 2'b10,2'b10. Only other sized values require the pattern identity.
     key.emplace_back(parameters_[child].at(name), value.width, value.integer,
-                     value.literal, value.pattern);
+                     value.literal, value.integer ? BitView{} : value.pattern);
   }
   auto [it, added] = variants_.try_emplace({child, std::move(key)});
   auto& binding = it->second;
@@ -1335,7 +1341,7 @@ const Validator::Binding* Validator::Bind(Id id, Id child,
     if (cost > nested_budget_) {
       // Defer the missing instance just like an external module. Keep
       // checking cached bindings and all remaining direct declarations.
-      if (!incomplete_) incomplete_ = items_[child].head.begin;
+      if (!incomplete_) incomplete_ = child;
       variants_.erase(it);
       return nullptr;
     }
@@ -2568,8 +2574,8 @@ void Validator::Run(IclDriver& driver) {
     Fail(*missing_client_load_, "black-box client requires DefaultLoadValue");
   }
   if (incomplete_) {
-    where_ = *incomplete_;
-    driver.NestedParameterWarning(Span());
+    where_ = items_[*incomplete_].head.begin;
+    driver.NestedParameterWarning(Span(), decl_[*incomplete_].name);
   }
 }
 }  // namespace

@@ -1,6 +1,8 @@
 """Exercise parameter sharing and resource diagnostics in strict ICL."""
 import argparse
+import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -22,13 +24,44 @@ def hierarchy(depth, distinct=False, value=1):
     return "\n".join(lines) + "\n"
 
 
+def repeated_literals(literal, right=None, depth=13, top_width=2):
+    # Each level rewrites one parameter with the same value at both sites.
+    lines = []
+    for i in range(depth + 1):
+        lines.append(f'Module M{i} {{ DataInPort d;')
+        lines.append(f'  Parameter W={top_width if i == depth else 2};')
+        if i == 0:
+            lines.append("  Attribute a=$W'b11;")
+        lines.extend(f'  Parameter P{j}={literal};' for j in range(depth))
+        if i:
+            for name in ('l', 'r'):
+                lines.append(f'  Instance {name} Of M{i-1} {{ InputPort d=d;')
+                lines.append('    Parameter W=$W;')
+                local = right if name == 'r' and right else literal
+                for j in range(depth):
+                    value = local if j == i - 1 else f'$P{j}'
+                    lines.append(f'    Parameter P{j}={value};')
+                lines.append('  }')
+        lines.append('}')
+    return '\n'.join(lines) + '\n'
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
     client = Client(build / 'icl-lsp', args=flags)
     uri = 'file:///nested-bindings.icl'
     warning = 'nested parameter checks incomplete'
+    fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
+    active = json.loads(fixtures.read_text())['R06-adjacent']['source']
     cases = [(hierarchy(20, distinct=True), warning),
+             (active + hierarchy(16, distinct=True), warning),
+             (repeated_literals("65'h10000000000000000"), ''),
+             (repeated_literals("65'h10000000000000000", top_width=1),
+              'truncates significant bits'),
+             (repeated_literals("'h10000000000000000"), ''),
+             (repeated_literals("4'bX001"), ''),
+             (repeated_literals("4'b1010", "2'b10,2'b10"), ''),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]
@@ -40,6 +73,11 @@ def main(build):
             assert result.returncode == (2 if error else 0), (version, result.stderr)
             if message:
                 assert result.stderr.count(message) == 1, (version, result.stderr)
+                if source.startswith(active):
+                    assert '6.4.17' in result.stderr, result.stderr
+                    match = re.search(r'Module (M\d+) on line (\d+)', result.stderr)
+                    assert match and source.splitlines()[int(match[2])-1].startswith(
+                        f'Module {match[1]} '), result.stderr
             else:
                 assert not result.stderr, (version, result.stderr)
             if not error:
@@ -58,7 +96,10 @@ def main(build):
             assert len(ds) == int(bool(message)), ds
             if message:
                 assert ds[0]['severity'] == (1 if error else 2) and message in ds[0]['message'], ds
-                if not error:
+                if source.startswith(active):
+                    assert match[0] in ds[0]['message'] and '6.4.17' in ds[0]['message'], ds
+                    assert ds[0]['range']['start'] == dict(line=4, character=35), ds
+                elif not error:
                     pos = ds[0]['range']['start']
                     assert source.splitlines()[pos['line']][pos['character']:].startswith('Module'), ds
     finally:

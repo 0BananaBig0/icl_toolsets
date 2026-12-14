@@ -269,9 +269,10 @@ overrides per level can create exponentially many distinct combinations.
 The strict parser budgets the greater of 1,000,000 tokens or four times
 the input token count for additional nested bindings. It charges the
 length of the target module before building a new environment. Direct
-bindings and reuse of a cached binding incur no charge. A warning at
-the first skipped module marks the result as incomplete. Diagnostics
-for proven errors still take priority.
+bindings and reuse of a cached binding incur no charge. A warning gives
+the name and line of the first skipped module. If an earlier warning
+already occupies the document's diagnostic span, the messages share that
+span. Diagnostics for proven errors still take priority.
 
 Run `python3 tests/src/icl/test_icl_nested_bindings.py --build build`
 for the [generated hierarchy checks](../../../tests/src/icl/test_icl_nested_bindings.py).
