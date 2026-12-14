@@ -646,14 +646,22 @@ class Validator {
   void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
-  using Consumers = std::map<Id, std::vector<Id>>;
+  // Key by instance and declaration. A local source has no instance.
+  using AddressSource = std::pair<Id, Id>;
+  struct Route {
+    Range selected;
+    Id target;
+    Range driven;
+  };
   struct Addresses {
     size_t width = 0, data_required = 0;
-    std::set<Id> sources, separate_address, explicit_data, outputs;
+    std::set<Id> separate_address, explicit_data;
+    std::map<AddressSource, std::vector<Route>> routes;
+    std::map<Id, std::vector<std::pair<Id, Range>>> outputs;
     std::map<Id, BitView> registers;
   };
   std::map<AliasScope, Addresses> addresses_;
-  void Addressable(Id m, const Binding* local, const Consumers& consumers);
+  void Addressable(Id m, const Binding* local);
   size_t address_budget_ = std::max<size_t>(65536, 4 * tokens_.size());
   std::optional<size_t> incomplete_address_;
   bool AddressBudget(Id group) {
@@ -1657,6 +1665,8 @@ Validator::SignalLayout Validator::Signals(
                        ? &output_sources_[{receiver, local}]
                        : nullptr;
   if (forwards) scopes_[m].outputs.push_back(forwards);
+  const bool trace =
+      (role == "DataOutPort" || role == "Alias") && scopes_[m].addressed;
   auto* mux = role == "DataMux" && items_[receiver].properties.size() == 2
                   ? &mux_uses_[{receiver, local}]
                   : nullptr;
@@ -1723,11 +1733,6 @@ Validator::SignalLayout Validator::Signals(
             if (decl_[part].kind != "AddressPort") parent_address = false;
           });
         }
-        if (role == "DataOutPort" && !ref->hierarchical &&
-            (decl_[ref->id].kind == "OneHotDataGroup" ||
-             decl_[ref->id].kind == "DataRegister")) {
-          addresses_[{m, local}].sources.insert(ref->id);
-        }
         if (writes && !ref->hierarchical) {
           ref->Parts([&](Id part, Range bits) {
             if (decl_[part].kind == "Alias") {
@@ -1750,7 +1755,7 @@ Validator::SignalLayout Validator::Signals(
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, local, receiver);
-          if (forwards) {
+          if (forwards || trace) {
             connections.push_back({std::move(*ref), start, total, last_gap});
           }
         }
@@ -1987,6 +1992,24 @@ Validator::SignalLayout Validator::Signals(
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
+      if (trace && exact && part != SIZE_MAX) {
+        const auto& kind = decl_[part].kind;
+        if (kind == "OneHotDataGroup" || kind == "DataRegister" ||
+            kind == "Alias" || kind == "DataOutPort") {
+          auto instance =
+              ref.hierarchical ? scopes_[m].instances.at(T(at)) : SIZE_MAX;
+          auto selected = bits;
+          if (ref.range.left > ref.range.right) {
+            std::swap(selected.left, selected.right);
+          }
+          addresses_[{m, local}].routes[{instance, part}].push_back(
+              {selected,
+               receiver,
+               {destination.At(begin), destination.At(begin + bits.Width() - 1),
+                true}});
+        }
+      }
+      if (trace && !forwards) return;
       if (forwards) {
         // Record a disallowed driver too. Only a group selecting those bits
         // requires the output to have an enabling condition.
@@ -3056,8 +3079,7 @@ void Validator::Link(Id m, Id id) {
     selected.insert(f->second);
   }
 }
-void Validator::Addressable(Id m, const Binding* local,
-                            const Consumers& consumers) {
+void Validator::Addressable(Id m, const Binding* local) {
   auto bus_width = [&](const std::string& kind) {
     size_t total = 0;
     for (Id port : scopes_[m].ports[kind]) {
@@ -3092,16 +3114,23 @@ void Validator::Addressable(Id m, const Binding* local,
            Comparison::kLess;
   };
   std::map<Key, Id, decltype(less)> seen(less);
-  std::vector<std::pair<Key, Id>> work;
+  struct Transfer {
+    AddressSource source;
+    Range bits;
+    Id reg, group;
+  };
+  std::vector<Transfer> work;
+  auto send = [&](AddressSource source, Range bits, Id reg, Id group) {
+    if (summary.routes.count(source)) {
+      work.push_back({source, bits, reg, group});
+    }
+  };
   auto contribute = [&](Id group, BitView bits, Id reg, size_t at) {
     auto [it, added] = seen.emplace(Key{group, bits}, reg);
     if (!added && it->second != reg) {
       Fail(at, "duplicate AddressValue in OneHotDataGroup");
     }
-    if (added && consumers.count(group)) work.push_back(*it);
-    if (added && summary.sources.count(group)) {
-      summary.outputs.insert(reg);
-    }
+    if (added) send({SIZE_MAX, group}, BoundRange(group, local), reg, group);
   };
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
@@ -3149,8 +3178,13 @@ void Validator::Addressable(Id m, const Binding* local,
           // but it does not compete for this parent's read group.
           const Id physical = forwarded++;
           summary.registers.emplace(physical, *sum);
-          if (source.outputs.count(entry.first)) {
+          auto outputs = source.outputs.find(entry.first);
+          if (outputs != source.outputs.end()) {
             contribute(group, *sum, physical, address.begin);
+            for (const auto& [port, slice] : outputs->second) {
+              if (!AddressBudget(group)) break;
+              send({child, port}, slice, physical, group);
+            }
           }
         }
         continue;
@@ -3171,19 +3205,36 @@ void Validator::Addressable(Id m, const Binding* local,
       }
       contribute(group, value.pattern, child, address.begin);
       summary.registers.emplace(child, value.pattern);
-      if (summary.sources.count(child)) {
-        summary.outputs.insert(child);
-      }
+      send({SIZE_MAX, child}, BoundRange(child, local), child, group);
     }
   }
   // Forward each distinct register once per group, even through diamonds
   // or cycles. A long chain can collect a new register at every level.
   while (!work.empty()) {
-    auto [key, reg] = work.back();
+    auto [source, bits, reg, group] = work.back();
     work.pop_back();
-    for (Id dest : consumers.at(key.first)) {
-      if (!AddressBudget(dest)) return;
-      contribute(dest, key.second, reg, items_[dest].head.begin);
+    for (const auto& route : summary.routes.at(source)) {
+      if (!AddressBudget(group)) return;
+      const auto& from = route.selected;
+      auto low = std::max(bits.Low(), from.Low());
+      auto high = std::min(bits.High(), from.High());
+      if (low > high) continue;
+      const auto target = route.target;
+      if (decl_[target].kind == "OneHotDataGroup") {
+        contribute(target, summary.registers.at(reg), reg,
+                   items_[target].head.begin);
+        continue;
+      }
+      // Retain the selected interval across reversed slices and aliases.
+      size_t begin =
+          from.left < from.right ? low - from.left : from.left - high;
+      Range slice{route.driven.At(begin), route.driven.At(begin + high - low),
+                  true};
+      if (decl_[target].kind == "Alias") {
+        send({SIZE_MAX, target}, slice, reg, group);
+      } else {
+        summary.outputs[reg].emplace_back(target, slice);
+      }
     }
   }
 }
@@ -3338,7 +3389,6 @@ void Validator::CheckEnables() {
 }
 
 void Validator::Groups(Id m, const Binding* local) {
-  Consumers consumers;
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
     if (!local && k == "ScanInterface") Interface(m, id);
@@ -3410,13 +3460,20 @@ void Validator::Groups(Id m, const Binding* local) {
         ref.Parts(
             [&, start = start, binding = ref.binding](Id part, Range bits) {
               if (decl_[part].kind == k) {
-                if (!scan) consumers[part].push_back(id);
+                if (!scan) {
+                  addresses_[{m, local}].routes[{SIZE_MAX, part}].push_back(
+                      {bits, id, {}});
+                }
                 return;
               }
               if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
                 Fail(start, "group requires enabled output port");
               }
-              if (!addressed) {
+              if (addressed) {
+                Id instance = scopes_[m].instances.at(T(start));
+                addresses_[{m, local}].routes[{instance, part}].push_back(
+                    {bits, id, {}});
+              } else {
                 group_outputs_.push_back(
                     {{part, binding, bits}, start, 0, bits.Width()});
               }
@@ -3424,7 +3481,6 @@ void Validator::Groups(Id m, const Binding* local) {
       }
     }
   }
-  Addressable(m, local, consumers);
 }
 
 // Within one binding, 6.4.9(k) allows any combination of data inputs
@@ -3449,7 +3505,8 @@ void Validator::Aliases(Id m, const Binding* local) {
     Slice h = items_[id].head;
     Slice rhs{Find(h, "=") + 1, h.end};
     auto width = BoundRange(id, local).Width();
-    const auto layout = Signals(m, rhs, width, "Alias", local);
+    const auto layout =
+        Signals(m, rhs, width, "Alias", local, id, BoundRange(id, local));
     std::optional<Value> end_state;
     for (auto s : items_[id].properties) {
       if (T(s.begin) == "iApplyEndState") {
@@ -3775,13 +3832,8 @@ void Validator::Run(IclDriver& driver) {
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
   for (const auto& [key, uses] : mux_uses_) CheckMux(key.first, uses);
-  // Compute each child summary once per binding before its parents use it.
-  std::map<Id, std::vector<const Binding*>> variants;
-  for (const auto* b : pending_) variants[b->module].push_back(b);
-  for (auto it = module_order_.rbegin(); it != module_order_.rend(); ++it) {
-    Groups(*it);
-    for (const auto* b : variants[*it]) Groups(*it, b);
-  }
+  for (const auto* b : pending_) Groups(b->module, b);
+  for (const auto& entry : modules_) Groups(entry.second);
   for (const auto* binding : pending_) {
     for (Id item : scopes_[binding->module].objects) {
       if (decl_[item].kind == "ScanInterface") {
@@ -3794,6 +3846,14 @@ void Validator::Run(IclDriver& driver) {
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto* binding : pending_) Aliases(binding->module, binding);
   EndStates();
+  // Alias and port ranges are known. Process each child binding before
+  // its parents so an exported register keeps its physical identity.
+  std::map<Id, std::vector<const Binding*>> variants;
+  for (const auto* b : pending_) variants[b->module].push_back(b);
+  for (auto it = module_order_.rbegin(); it != module_order_.rend(); ++it) {
+    Addressable(*it, nullptr);
+    for (const auto* b : variants[*it]) Addressable(*it, b);
+  }
   CheckWidths();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
