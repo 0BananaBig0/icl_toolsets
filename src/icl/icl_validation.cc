@@ -708,6 +708,14 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   }
   result.unknown = HasUnknown(digits, base, result.width);
   if (result.width) {
+    // FitsWidth ruled out a discarded one. If sizing removed every X,
+    // only the suffix after the last X contributes to the magnitude.
+    if (!result.integer && !result.unknown) {
+      const auto last = digits.find_last_of("xX");
+      if (last != std::string::npos) {
+        result.integer = LiteralInteger(digits.substr(last + 1), base);
+      }
+    }
     result.pattern =
         patterns_.Literal(result.width, result.integer, digits, base);
   }

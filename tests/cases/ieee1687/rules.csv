@@ -5,7 +5,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.3(b),ICL keywords,60,Permission,Supported,Keywords in name positions I48 and keywordcheck,Existing parser check,I48
 6.3.3(c),ICL keywords,60,Recommendation,Advisory,Avoid confusing keyword reuse,Recommendation,
 6.3.4(a),ICL grammar syntax convention,61,Rule,Partial,"Normative productions govern, see separate grammar findings",Limited static check,D06 D09 D09-one H16-missing-end
-6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok
+6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok V01-width V01-string
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
 6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
@@ -13,17 +13,17 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
 6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,H16-tokens
 6.3.8(a),ICL numbers,64,Rule,Supported,Base and optional size recognized I52,Existing parser check,I52 R02-spaced
-6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15 R02-zero R02-wide N01-zero N01-one
+6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15 R02-zero R02-wide N01-zero N01-one V01-zero
 6.3.8(c),ICL numbers,64,Rule,Supported,Apostrophe and base stay adjacent I100,Existing parser check,I100
 6.3.8(d),ICL numbers,64,Rule,Supported,Base digit sets I54,Existing parser check,I54
 6.3.8(e),ICL numbers,64,Rule,Supported,Hex case including X I50,Existing parser check,I50
 6.3.8(f),ICL numbers,64,Rule,Supported,Binary unknown case I52,Existing parser check,I52
-6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track each binary X as one unknown bit across resolved constant widths,W01-binary-x W01-scan-x W02-concat-x W02-concat
-6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Track each hexadecimal X as four unknown bits and retain partial digits after sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x
-6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16","Check significant truncation in sized values under nested overrides, including unused enums and attributes",I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok
-6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
-6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok
+6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track single unknown bits and recover the known magnitude when sizing discards every X,W01-binary-x W01-scan-x W02-concat-x W02-concat V01-binary V01-binary-x
+6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Preserve partial unknown nibbles and recover the magnitude when no unknown bits survive sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x V01-hex V01-hex-part
+6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known V01-pad
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16","Check significant truncation in sized values under nested overrides, including unused enums and attributes",I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok V01-loss V01-loss-hex V01-too-small V01-binary V01-hex V01-alias V01-nibble
+6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52 V01-alias
+6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok V01-target V01-unsized-x
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
 6.3.8(n),ICL numbers,64,Permission,Supported,Unbased decimal permitted I03,Existing parser check,I03
 6.3.8(o),ICL numbers,64,Permission,Supported,Parameter size token recognized I17,Existing parser check,I17
@@ -38,10 +38,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.10.3(a),ICL parameter identifiers,66,Rule,Supported,Dollar plus scalar identifier I17,Existing parser check,I17
 6.3.10.4.1(a),ICL single-indexed vector identifier,66,Rule,Model,Indexed element represents one bit,Requires value or network model,I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max N05-bit N05-bit-ok
 6.3.10.4.1(b),ICL single-indexed vector identifier,66,Rule,Supported,Bracketed single index I06,Existing parser check,I06
-6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok N04-port N04-port-ok N04-mux N04-mux-ok N04-group N04-group-ok N04-nested N04-nested-ok N04-missing N04-div N04-logic N04-logic-ok
+6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok N04-port N04-port-ok N04-mux N04-mux-ok N04-group N04-group-ok N04-nested N04-nested-ok N04-missing N04-div N04-logic N04-logic-ok V01-as-zero
 6.3.10.4.2(a),ICL range-indexed vector identifier,67,Rule,Model,Inclusive range width from endpoint difference,Requires value or network model,D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high N05-range N05-range-ok N05-sum N05-sum-ok N05-max N05-max-ok
 6.3.10.4.2(b),ICL range-indexed vector identifier,67,Rule,Supported,Two endpoints with colon I30,Existing parser check,I30
-6.3.10.4.2(c),ICL range-indexed vector identifier,67,Rule,Gap,String parameter as range endpoint I89,Strict document check,I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok N04-alias N04-alias-ok N04-input N04-input-ok N04-register N04-register-ok N04-string N04-indexed N04-whole
+6.3.10.4.2(c),ICL range-indexed vector identifier,67,Rule,Gap,String parameter as range endpoint I89,Strict document check,I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok N04-alias N04-alias-ok N04-input N04-input-ok N04-register N04-register-ok N04-string N04-indexed N04-whole V01-nibble
 6.3.10.4.2(d),ICL range-indexed vector identifier,67,Rule,Model,Contiguous expansion of interval,Requires value or network model,D10-slice W01-sparse W01-sparse-x
 6.3.10.4.2(e),ICL range-indexed vector identifier,67,Rule,Partial,"Text order preserved, no bit expansion",Limited static check,D10-slice D10-slice-wrong I-up I-down
 6.3.10.5(a),ICL hierarchical port identifiers,67,Rule,Gap,Gap before hierarchical index accepted I114 despite dot checks I45,Strict document check,I114 I45 I-signal I-gap I-index I-index-space
@@ -49,7 +49,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.10.5(c),ICL hierarchical port identifiers,67,Rule,Supported,Dot separates each instance I45,Existing parser check,I45
 6.3.10.5(d),ICL hierarchical port identifiers,68,Rule,Gap,Unresolved instance in path I46,Strict document check,I46 I-signal I-unknown
 6.3.10.5(e),ICL hierarchical port identifiers,68,Rule,Gap,Missing terminal port I113,Strict document check,I113 I-signal
-6.3.11(a),Inversion and concatenation,69,Rule,Model,Bitwise complement of selected bits,Requires value or network model,W01-inverse H04-capture-out-inverted
+6.3.11(a),Inversion and concatenation,69,Rule,Model,Bitwise complement of selected bits,Requires value or network model,W01-inverse H04-capture-out-inverted V01-inverted
 6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90 R02-mixed N12-string N12-string-ok
 6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output R05-range R05-overlap R05-sparse
@@ -336,7 +336,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.4(a),Parameter and LocalParameter statements,140,Rule,Supported,Parameter and local parameter collisions I87,Existing parser check,I87
 6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control R02-missing R02-first N12-negative N12-negative-ok N12-division N12-division-ok N12-unknown N12-unknown-ok
 6.5.4(c),Parameter and LocalParameter statements,140,Rule,Partial,"Local unsized concatenation checks I138, parameter consumers deferred",Limited static check,I138 R02-invert R02-invert-ok
-6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133 N01-sized-index N01-sized-index-ok
+6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133 N01-sized-index N01-sized-index-ok V01-override V01-override-x V01-as-zero V01-binary V01-hex V01-width
 6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad N12-number N12-number-ok N12-string-parent N12-string-sibling
 6.5.4(f),Parameter and LocalParameter statements,140,Rule,Supported,Local dependency cycles I37,Existing parser check,I37
 6.5.5(a),Attribute statement,140,Rule,Supported,Direct attribute uniqueness I38,Existing parser check,I38

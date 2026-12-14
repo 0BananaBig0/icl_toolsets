@@ -41,7 +41,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.3(b) permission | 60 | ICL keywords | Local | Keywords allowed in name positions, also covered by keywordcheck | I48 |
 | 6.3.3(c) recommendation | 60 | ICL keywords | Advisory | Avoid confusing keyword reuse | — |
 | 6.3.4(a) | 61 | ICL grammar syntax convention | Partial | Detailed grammar drives parsing. See the production differences in the review | D06 D09 D09-one H16-missing-end |
-| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok |
+| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok V01-width V01-string |
 | 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
 | 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
 | 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |
@@ -49,17 +49,17 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
 | 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | H16-tokens |
 | 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 R02-spaced |
-| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 R02-zero R02-wide N01-zero N01-one |
+| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 R02-zero R02-wide N01-zero N01-one V01-zero |
 | 6.3.8(c) | 64 | ICL numbers | Local | No whitespace between apostrophe and radix | I100 |
 | 6.3.8(d) | 64 | ICL numbers | Local | Radix-specific digit sets | I54 |
 | 6.3.8(e) | 64 | ICL numbers | Local | Uppercase and lowercase hex digits and X | I50 |
 | 6.3.8(f) | 64 | ICL numbers | Local | Uppercase and lowercase binary X | I52 |
-| 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
-| 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
-| 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Check significant truncation in sized values under nested overrides, including unused enums and attributes | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok |
-| 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
-| 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok |
+| 6.3.8(g) | 64 | ICL numbers | Partial | Track single unknown bits and recover the known magnitude when sizing discards every X | W01-binary-x W01-scan-x W02-concat-x W02-concat V01-binary V01-binary-x |
+| 6.3.8(h) | 64 | ICL numbers | Partial | Preserve partial unknown nibbles and recover the magnitude when no unknown bits survive sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x V01-hex V01-hex-part |
+| 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known V01-pad |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Check significant truncation in sized values under nested overrides, including unused enums and attributes | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok V01-loss V01-loss-hex V01-too-small V01-binary V01-hex V01-alias V01-nibble |
+| 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 V01-alias |
+| 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok V01-target V01-unsized-x |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
 | 6.3.8(n) permission | 64 | ICL numbers | Local | Plain decimal numbers | I03 |
 | 6.3.8(o) permission | 64 | ICL numbers | Local | Parameter references as sizes | I17 |
@@ -74,10 +74,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.3(a) | 66 | ICL parameter identifiers | Local | Dollar sign immediately before scalar identifier | I17 |
 | 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max N05-bit N05-bit-ok |
 | 6.3.10.4.1(b) | 66 | ICL single-indexed vector identifier | Local | Bracketed index production | I06 |
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok N04-port N04-port-ok N04-mux N04-mux-ok N04-group N04-group-ok N04-nested N04-nested-ok N04-missing N04-div N04-logic N04-logic-ok |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok N04-port N04-port-ok N04-mux N04-mux-ok N04-group N04-group-ok N04-nested N04-nested-ok N04-missing N04-div N04-logic N04-logic-ok V01-as-zero |
 | 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high N05-range N05-range-ok N05-sum N05-sum-ok N05-max N05-max-ok |
 | 6.3.10.4.2(b) | 67 | ICL range-indexed vector identifier | Local | Two endpoints separated by a colon | I30 |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok N04-alias N04-alias-ok N04-input N04-input-ok N04-register N04-register-ok N04-string N04-indexed N04-whole |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok N04-alias N04-alias-ok N04-input N04-input-ok N04-register N04-register-ok N04-string N04-indexed N04-whole V01-nibble |
 | 6.3.10.4.2(d) | 67 | ICL range-indexed vector identifier | Local | Contiguous interval without per-bit expansion | D10-slice W01-sparse W01-sparse-x |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Preserve endpoint order. Full bit routing needs a model | D10-slice D10-slice-wrong I-up I-down |
 | 6.3.10.5(a) | 67 | ICL hierarchical port identifiers | Local | Reject internal whitespace in hierarchical references | I114 I45 I-signal I-gap I-index I-index-space |
@@ -85,7 +85,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.5(c) | 67 | ICL hierarchical port identifiers | Local | Dot after each instance component | I45 |
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Check known instance paths. Stop at unresolved modules | I46 I-signal I-unknown |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Check terminal ports when the target module is available | I113 I-signal |
-| 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | W01-inverse H04-capture-out-inverted |
+| 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | W01-inverse H04-capture-out-inverted V01-inverted |
 | 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 R02-mixed N12-string N12-string-ok |
 | 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output R05-range R05-overlap R05-sparse |
@@ -421,7 +421,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
 | 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control R02-missing R02-first N12-negative N12-negative-ok N12-division N12-division-ok N12-unknown N12-unknown-ok |
 | 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 R02-invert R02-invert-ok |
-| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 N01-sized-index N01-sized-index-ok |
+| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 N01-sized-index N01-sized-index-ok V01-override V01-override-x V01-as-zero V01-binary V01-hex V01-width |
 | 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad N12-number N12-number-ok N12-string-parent N12-string-sibling |
 | 6.5.4(f) | 140 | Parameter and LocalParameter statements | Local | Reject parameter cycles | I37 |
 | 6.5.5(a) | 140 | Attribute | Local | Attribute name uniqueness within an owner | I38 |
