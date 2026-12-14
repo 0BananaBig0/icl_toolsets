@@ -562,6 +562,37 @@ Each has a `run.tcl` and `test_<case>/probe.icl`, with logs in
 attempts (`apply` and `apply_tied`) are excluded from the results because
 of a circular control and an unsaved-pattern exit prompt respectively.
 
+## Repeated ICL properties
+
+R01 covers the repeated items in §§6.4.6.16 and 6.4.16 (printed pages
+100 and 131–133). The IEEE productions allow multiple items of each kind.
+The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L371-L383)
+also allows repeated interface and chain items. The Tessent Shell Reference
+Manual v2023.4 topic `ToTMSPort` explicitly limits `Source` to one.
+
+On 2026-12-14, nine fresh Tessent Shell 2026.2 sessions in
+`patterns -ijtag` setup tested three declarations. The control specified
+one property. Each variant repeated it with the same or a different value.
+For each control, `read_icl`, `set_current_design Probe` and `write_icl`
+succeeded. All six repeats failed at `read_icl` with a duplicate diagnostic.
+
+| Declaration | Property | Single value | Identical repeat | Different repeat |
+|---|---|---|---|---|
+| `ToTMSPort b` | `Source` | `a` | `a`, `a` | `a`, `1'b1` |
+| `ScanInterface client` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
+| `Chain c` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
+
+Use `--strict-ieee` to parse and preserve the repeated items. Default
+mode enforces Tessent's limit per body. Strict acceptance assigns no
+priority to competing values. None of these tests establishes which value
+hardware would load. Separate chains can each have a default. Both modes
+reject a default outside the chains when chains exist.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R01` to
+check the nine inputs and three additional controls. Remote inputs and
+logs remain in `test_icl_toolsets/test_repeated_icl_properties/run_20261214_cardinality`
+with a shared `run.tcl` and one `test_<case>` directory per model.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -570,8 +601,8 @@ check. The modes have distinct acceptance sets. The
 [L3 conflict policy](../../requirements.md#language-conformance-and-references)
 ranks IEEE 1687-2014 first, then Tessent, Synopsys and open-source tools.
 The table records observed behavior. For example, strict mode follows the
-IEEE repeated-item grammar in I94 and I136. The default mode retains older
-singleton checks. Before changing these checks, exercise both modes under
+IEEE repeated-item grammar in I94 and I136. The default mode matches
+[Tessent 2026.2](#repeated-icl-properties). Before changing these checks, exercise both modes under
 [the A2 regression requirements](../../requirements.md#shared-architecture-and-code-quality).
 
 | Example | Default | Strict | Evidence |
@@ -583,14 +614,15 @@ singleton checks. Before changing these checks, exercise both modes under
 | `iRunLoop -tck 10` | Accept | Reject | [Observed Synopsys SLM input](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P19. The count-first form is portable |
 | `Instance u of C;` | Accept | Reject | [Origen extension](../../src/icl/icl-conformance-review.md), I142. Use `Of` for portable ICL |
 | Abbreviated `iPDLLevel 0` | Accept | Reject | Fragment support, P02. Use `iPDLLevel 0 -version STD_1687_2014` for a complete stream |
-| Repeated `ToTMSPort` sources in I94 or repeated interface defaults in I136 | Reject | Accept | Default singleton checks and strict repeated-item grammar |
+| Repeated `ToTMSPort` sources or interface and chain defaults | Reject | Accept | [Tessent 2026.2 import](#repeated-icl-properties), I94, I136 and R01 |
 | Significant scan overflow or required formal after a default | Reject | Reject | P61 and P41. Preserve the original vendor diagnostic cases |
 
 The [ICL corpus](../../../tests/cases/EDA_CORPUS.md) and
 [PDL corpus](../../../tests/cases/pdl_eda/README.md) identify input
 provenance. A vendor file can contain an extension or a genuine error.
 The conditional and K01 experiments exercised Tessent import and retargeting.
-The other rows report offline parser behavior. No hardware was exercised.
+R01 compared ICL import and export. The other rows report offline parser behavior.
+No hardware was exercised.
 
 ## Verification
 
@@ -608,15 +640,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, `K01`, `K02` or `K03`. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, `K01`, `K02`, `K03` or `R01`. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 346 PDL sources × two modes = 2,188 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 760 ICL and 346 PDL sources × two modes = 2,212 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), and 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators). The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators) and 12 for [R01](#repeated-icl-properties). The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 277 of 509 rows, covering all 109 Local and 167 Partial provisions and

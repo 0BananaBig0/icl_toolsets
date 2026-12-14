@@ -52,8 +52,9 @@ lowercase `of`. It also retains historical unsized lists in enum, mux and
 alias end-state fragments. Both modes reject unsized inversion and multiple
 unsized terms in ordinary signal concatenations. The block notes below
 describe the compatibility baseline. Strict uses the repeated-item grammar
-for `ToTMSPort` sources and `ScanInterface` defaults without the historical
-singleton restriction.
+for `ToTMSPort` sources and for `ScanInterface` and `Chain` defaults.
+The [R01 probes](../../tests/src/ieee1687-review.md#repeated-icl-properties)
+confirm that Tessent 2026.2 rejects repetitions even for identical values.
 
 For §6.3.9, strict accepts escaped quotes and backslashes per the string
 production on printed page 140. For §6.5.4(d), a sized parameter with a known

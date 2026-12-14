@@ -147,7 +147,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.15(b),TMSPort statement,99,Rule,Hardware,Declare actual TMS even for internal modules,Requires hardware verification,
 6.4.6.15(c),TMSPort statement,99,Rule,Binding,TMS data mux topology,Check direct data routes to TMSPort for a two-input DataMux and the corresponding control arm,H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data
 6.4.6.15(d),TMSPort statement,99,Rule,Runtime,TMS path during normal TAP operation,Requires execution,
-6.4.6.16(a),ToTMSPort statement,100,Rule,Gap,Missing TMS for ToTMS I28,Strict document check,I28 I94
+6.4.6.16(a),ToTMSPort statement,100,Rule,Gap,Missing TMS for ToTMS I28,Strict document check,I28 I94 R01-tms-control R01-tms-repeat R01-tms-conflict
 6.4.6.16(b),ToTMSPort statement,100,Rule,Gap,Ambiguous implicit TMS I93,Strict document check,I93 I-explicit
 6.4.6.16(c),ToTMSPort statement,100,Rule,Model,Implicit single TMS association,Requires value or network model,
 6.4.6.16(d),ToTMSPort statement,100,Rule,Binding,Outgoing TMS data mux topology,Check direct data routes to ToTMSPort for a two-input DataMux and the corresponding control arm,H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data
@@ -307,12 +307,12 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.16(i),ScanInterface statement,133,Rule,Model,Implicit client controls,Use an implicit shift input with client controls. Other implicit associations need binding,I-implicit G12-client-pair
 6.4.16(j),ScanInterface statement,133,Rule,Model,Implicit host controls,Infer an implicit outgoing shift control from host members or a single endpoint. Other implicit associations need binding,G12-host-pair G12-one-end
 6.4.16(k),ScanInterface statement,133,Rule,Binding,Separate chains for multiple client pairs,Requires binding or elaboration,H16-pairs G07-explicit-many
-6.4.16(l),ScanInterface statement,133,Rule,Partial,"Outer default checked, outer scan pins accepted I82",Limited static check,I82 I-default-chain
+6.4.16(l),ScanInterface statement,133,Rule,Partial,"Outer default checked, outer scan pins accepted I82",Limited static check,I82 I-default-chain R01-outer-default R01-separate
 6.4.16(m),ScanInterface statement,133,Rule,Binding,Unique selectability,Requires binding or elaboration,
 6.4.16(n),ScanInterface statement,133,Rule,Supported,Chain name uniqueness I83,Existing parser check,I83
 6.4.16(o),ScanInterface statement,133,Rule,Gap,Non-scan chain member I84,Require every part named in a chain to have a scan function,I84 I-chain G01-chain-ok G01-chain
 6.4.16(p),ScanInterface statement,133,Rule,Binding,Restrict chains to client types,Requires binding or elaboration,H16-host-chain G01-host-ok
-6.4.16(q),ScanInterface statement,133,Rule,Gap,Incomplete chain pair I81,"Require one scan pair per chain, account for split references and reject reuse",I81 I-chain G01-chain G01-chain-ok
+6.4.16(q),ScanInterface statement,133,Rule,Gap,Incomplete chain pair I81,"Require one scan pair per chain, account for split references and reject reuse",I81 I-chain G01-chain G01-chain-ok R01-chain-control R01-chain-repeat R01-chain-conflict R01-separate
 6.4.17(a),AccessLink statement,135,Rule,Binding,Top-level placement of standard TAP link,Local instance hierarchy only,I-link H16-link-child
 6.4.17(b),AccessLink statement,135,Rule,Partial,"Duplicate instruction check, BSDL opcode lookup deferred",Limited static check,I-link H16-link-instruction
 6.4.17(c),AccessLink statement,135,Rule,Partial,"One entity in grammar, device-wide count deferred",Limited static check,I-link H16-link-entity

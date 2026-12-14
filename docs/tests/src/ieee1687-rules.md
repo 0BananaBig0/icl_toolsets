@@ -197,7 +197,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.15(b) | 99 | TMSPort | Hardware | Declare actual TMS even for internal modules | — |
 | 6.4.6.15(c) | 99 | TMSPort | Partial | Check direct data routes to TMSPort for a two-input DataMux and the corresponding control arm | H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data |
 | 6.4.6.15(d) | 99 | TMSPort | Runtime | TMS path during normal TAP operation | — |
-| 6.4.6.16(a) | 100 | ToTMSPort | Local | ToTMSPort requires TMSPort | I28 I94 |
+| 6.4.6.16(a) | 100 | ToTMSPort | Local | ToTMSPort requires TMSPort | I28 I94 R01-tms-control R01-tms-repeat R01-tms-conflict |
 | 6.4.6.16(b) | 100 | ToTMSPort | Local | Explicit source with multiple TMS inputs | I93 I-explicit |
 | 6.4.6.16(c) | 100 | ToTMSPort | Model | Implicit single TMS association | — |
 | 6.4.6.16(d) | 100 | ToTMSPort | Partial | Check direct data routes to ToTMSPort for a two-input DataMux and the corresponding control arm | H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data |
@@ -385,12 +385,12 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.16(i) | 133 | ScanInterface | Partial | Use an implicit shift input with client controls. Other implicit associations need binding | I-implicit G12-client-pair |
 | 6.4.16(j) | 133 | ScanInterface | Partial | Infer an implicit outgoing shift control from host members or a single endpoint. Other implicit associations need binding | G12-host-pair G12-one-end |
 | 6.4.16(k) | 133 | ScanInterface | Local | Multiple scan pairs require chains | H16-pairs G07-explicit-many |
-| 6.4.16(l) | 133 | ScanInterface | Local | Reject outer scan ports and outer default when chains exist | I82 I-default-chain |
+| 6.4.16(l) | 133 | ScanInterface | Local | Reject outer scan ports and outer default when chains exist | I82 I-default-chain R01-outer-default R01-separate |
 | 6.4.16(m) | 133 | ScanInterface | Binding | Unique selectability | — |
 | 6.4.16(n) | 133 | ScanInterface | Local | Unique chain names within interface | I83 |
 | 6.4.16(o) | 133 | ScanInterface | Local | Require every part named in a chain to have a scan function | I84 I-chain G01-chain-ok G01-chain |
 | 6.4.16(p) | 133 | ScanInterface | Partial | Reject chains on inferred host interfaces | H16-host-chain G01-host-ok |
-| 6.4.16(q) | 133 | ScanInterface | Local | Require one scan pair per chain, account for split references and reject reuse | I81 I-chain G01-chain G01-chain-ok |
+| 6.4.16(q) | 133 | ScanInterface | Local | Require one scan pair per chain, account for split references and reject reuse | I81 I-chain G01-chain G01-chain-ok R01-chain-control R01-chain-repeat R01-chain-conflict R01-separate |
 | 6.4.17(a) | 135 | AccessLink | Partial | Standard AccessLink placement within the local instance graph | I-link H16-link-child |
 | 6.4.17(b) | 135 | AccessLink | Partial | Duplicate instructions checked. BSDL opcode lookup deferred | I-link H16-link-instruction |
 | 6.4.17(c) | 135 | AccessLink | Partial | Single entity per declaration. Device-wide counts deferred | I-link H16-link-entity |
