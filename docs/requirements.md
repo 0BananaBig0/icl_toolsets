@@ -174,7 +174,9 @@ acceptance targets. The review records which ones still need work.
   enables through simple output forwarding and require one scan chain on
   known IEEE 1149.1 AccessLink interface references. Validate each numeric
   `DefaultLoadValue` on `ScanInterface` and `Chain` with the applicable
-  parameter overrides. Defer checks that require the reset scan length.
+  parameter overrides. Require a [black-box client default](tests/src/ieee1687-review.md#black-box-client-defaults)
+  on the interface or on each declared chain when the module and client
+  type are known locally. Defer checks that require the reset scan length.
   See the
   [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
   Check direct address and enable inputs against matching parent ports or

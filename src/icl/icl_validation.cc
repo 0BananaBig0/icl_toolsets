@@ -355,6 +355,7 @@ class Validator {
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   using SelectInputs = std::vector<std::pair<Id, Range>>;
   std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
+  std::optional<size_t> missing_client_load_;
   const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
   std::set<Id> checked_outputs_;
   void CheckEnable(Id port, size_t at, bool scan);
@@ -454,7 +455,7 @@ class Validator {
     std::map<std::string, Id> instances, interfaces;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
-    bool top_only = false, addressed = false;
+    bool top_only = false, addressed = false, black_box = true;
   };
   std::map<Id, Scope> scopes_;
   Slice Property(Id id, const std::string& name) const {
@@ -706,6 +707,12 @@ void Validator::Module(Id m) {
     const auto& d = decl_[i];
     const auto& k = d.kind;
     auto at = items_[i].head.begin;
+    // §6.4.5 allows port metadata on a black box. Explicit wiring or
+    // internal components prevent us from inferring one here.
+    if (scope.black_box && k != "ScanInterface" && k != "Alias" &&
+        k != "Enum" && !Parameter(k)) {
+      scope.black_box = Port(k) && !Property(i, "Source").Size();
+    }
     if ((k == "DataRegister" || k == "Instance") &&
         Property(i, "AddressValue").Size()) {
       scope.addressed = true;
@@ -1815,10 +1822,13 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
   std::map<std::string, std::map<size_t, size_t>> used;
   auto at = items_[id].head.begin;
   const bool chains = !items_[id].children.empty();
+  std::optional<size_t> missing_load;
   auto collect = [&](Id group) {
     size_t in = 0, out = 0;
+    bool has_load = false;
     for (Slice s : items_[group].properties) {
       if (T(s.begin) == "DefaultLoadValue") {
+        has_load = true;
         // The reset scan length is unknown here. Still check every term
         // against this instance's parameters before deferring its sizing.
         const auto& env = local ? local->env : params_[m];
@@ -1874,6 +1884,9 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
       Fail(items_[group].head.begin,
            "chain requires one scan input and output");
     }
+    if (!has_load && !missing_load && (group != id || !chains)) {
+      missing_load = items_[group].head.begin;
+    }
   };
   collect(id);
   for (Id chain : items_[id].children) collect(chain);
@@ -1885,8 +1898,9 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
            count[prefix + "UpdateEnPort"] || count[prefix + "ResetPort"] ||
            count[prefix + "TCKPort"];
   };
-  // Explicit control direction determines which implicit shift port can
-  // apply. Without controls, only a host can have a single scan endpoint.
+  // Without explicit controls only a host can have a single endpoint.
+  // When both implicit shifts fit a pair, Tessent 2026.2 treats it as a
+  // client (R03). An explicit outgoing control selects a host instead.
   bool host = controls("To");
   if (!host && !controls("") && scope.ports["ToShiftEnPort"].size() == 1 &&
       (!in || !out || scope.ports["ShiftEnPort"].size() != 1)) {
@@ -1913,6 +1927,9 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
       continue;
     }
     Fail(at, "invalid ScanInterface control " + k);
+  }
+  if (scope.black_box && !host && !tap && !missing_client_load_) {
+    missing_client_load_ = missing_load;
   }
   return inputs;
 }
@@ -2462,6 +2479,10 @@ void Validator::Run() {
   for (const auto& [id, binding] : bindings_) {
     if (binding.env.empty()) continue;
     for (Slice value : attributes[binding.module]) Constant(value, binding.env);
+  }
+  // Diagnose the inferred black box only after checking explicit bindings.
+  if (missing_client_load_) {
+    Fail(*missing_client_load_, "black-box client requires DefaultLoadValue");
   }
 }
 }  // namespace

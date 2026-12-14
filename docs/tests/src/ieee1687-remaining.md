@@ -340,7 +340,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.4.16(a) | 132 | ScanInterface | Binding | Inspect the full set of interfaces at the handoff boundary. A source module alone does not identify that boundary. |
-| 6.4.16(b) | 132 | ScanInterface | Partial | [R02](ieee1687-review.md#interface-and-chain-load-values) checks supplied numbers. Identify black-box modules, verify that all required client interfaces and defaults are present and compare their widths with the scan lengths after global reset. |
+| 6.4.16(b) | 132 | ScanInterface | Partial | [R02](ieee1687-review.md#interface-and-chain-load-values) checks supplied numbers. [R03](ieee1687-review.md#black-box-client-defaults) requires defaults on identifiable clients. Resolve implicit or missing interfaces and mixed wiring in the complete design. Compare each default with the scan length after global reset. |
 | 6.4.16(c) | 132 | ScanInterface | Binding | Obtain the black-box path definition and verify its net inversion from the supplied design evidence. |
 | 6.4.16(d) | 132 | ScanInterface | Partial | Resolve implicit controls and scan endpoints supplied by parents before inferring every interface type. |
 | 6.4.16(e) | 132 | ScanInterface | Partial | Complete implicit associations and external endpoints, then validate the port counts and membership for the inferred interface type. |
