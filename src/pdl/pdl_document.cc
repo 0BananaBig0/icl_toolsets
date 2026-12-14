@@ -5,6 +5,7 @@
 #include <tcl.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <functional>
 #include <set>
@@ -517,6 +518,33 @@ std::string RecognizedCommand(const std::string& name) {
 bool HasExpandedArguments(const Command& command) {
   return std::any_of(command.words.begin(), command.words.end(),
                      [](const Word& word) { return word.expanded; });
+}
+
+// Tcl folds constant lists while parsing. In a valid fixed-arity command
+// the remaining {*} words must be empty if all slots are already filled.
+// Otherwise only the fixed prefix and suffix have certain positions.
+using DeclarationFields = std::array<const Word*, 3>;
+std::optional<DeclarationFields> FixedFields(const std::vector<Word>& words,
+                                             size_t count) {
+  DeclarationFields fields{};
+  size_t fixed = 0, prefix = count, suffix = 0;
+  for (size_t i = 1; i < words.size(); ++i) {
+    if (words[i].expanded) {
+      prefix = std::min(prefix, fixed);
+      suffix = fixed;
+    } else {
+      if (fixed == count) return {};
+      fields[fixed++] = &words[i];
+    }
+  }
+  if (fixed < count) {
+    if (prefix == count) return {};
+    std::move_backward(fields.begin() + suffix, fields.begin() + fixed,
+                       fields.begin() + count);
+    std::fill(fields.begin() + prefix,
+              fields.begin() + count - (fixed - suffix), nullptr);
+  }
+  return fields;
 }
 
 // Match the three arguments after Tcl has folded constant lists. An unresolved
@@ -1155,6 +1183,70 @@ void Document::Declare(Declaration declaration) {
   declarations_.push_back(std::move(declaration));
 }
 
+void Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
+                              int owner) {
+  bool valid = true;
+  const auto arguments = formals.literal ? SplitList(formals.value, &valid)
+                                         : std::vector<std::string>{};
+  if (!valid) Error(formals.range, "invalid procedure argument list");
+  bool had_default = false;
+  const auto argument_spans = ListSpans(source_, formals.content);
+  const auto content = [&](ByteRange range) {
+    if (range.end > range.begin &&
+        (source_[range.begin] == '{' || source_[range.begin] == '"')) {
+      ++range.begin;
+      --range.end;
+    }
+    return range;
+  };
+  std::set<std::string> names;
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    const auto parts = SplitList(arguments[i], &valid);
+    if (!valid || parts.empty() || parts.size() > 2) {
+      Error(formals.range, "invalid procedure argument");
+      continue;
+    }
+    if (pdl && (!IsScalar(parts[0]) ||
+                (level == 0 && parts.size() == 2 && !IsNumber(parts[1]) &&
+                 !IsHierSignal(parts[1])))) {
+      Error(formals.range, "invalid PDL procedure argument or default");
+    }
+    if (pdl && had_default && parts.size() == 1) {
+      Error(formals.range,
+            "required iProc argument follows a default argument");
+    }
+    had_default |= parts.size() == 2;
+    if (!names.insert(parts[0]).second) {
+      if (pdl) {
+        Error(formals.range, "duplicate procedure argument");
+      }
+      continue;
+    }
+    if (owner < 0 || i >= argument_spans.size()) continue;
+    const auto fields = ListSpans(source_, content(argument_spans[i]));
+    if (fields.empty()) continue;
+    if (strict_ieee_ && level == 0 && pdl) {
+      const auto span = argument_spans[i];
+      const bool pair = source_[span.begin] == '{';
+      if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
+          fields.size() != parts.size() ||
+          !std::equal(fields.begin(), fields.end(), parts.begin(),
+                      [&](ByteRange field, const std::string& decoded) {
+                        return Text(source_, field) == decoded;
+                      })) {
+        Error(span,
+              "level-0 iProc formal requires a bare name or a braced name "
+              "and default");
+      }
+    }
+    const auto name_range = content(fields.front());
+    // Decoded names need a source map; never guess another occurrence.
+    if (Text(source_, name_range) != parts[0]) continue;
+    Declare({parts[0], "Variable", "argument " + parts[0], "", "", name_range,
+             name_range, owner});
+  }
+}
+
 void Document::Analyze(std::vector<Command>* commands, Context context,
                        ByteRange scope) {
   contexts_.push_back({scope, context});
@@ -1284,7 +1376,24 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         AnalyzeWords(&words, before, before);
       }
     };
-    if (HasExpandedArguments(command)) {
+    const bool expanded = HasExpandedArguments(command);
+    if (strict_ieee_ && context.level != 0 && name == "iProc" &&
+        (expanded || (words.size() == 4 && !words[1].literal))) {
+      const auto fields = FixedFields(words, 3);
+      if (!fields) {
+        Error(words[0].range, "wrong number of arguments for iProc");
+      } else {
+        const auto* proc = (*fields)[0];
+        if (proc && proc->literal && !IsScalar(proc->value)) {
+          Error(proc->range, "invalid PDL identifier for iProc");
+        }
+        if (!context.has_binding) {
+          Error(words[0].range, "iProc requires a preceding iProcsForModule");
+        }
+        if ((*fields)[1]) AnalyzeFormals(*(*fields)[1], true, context.level);
+      }
+    }
+    if (expanded) {
       if (context.level == 0) {
         Error(words[0].range,
               "argument expansion is not permitted in PDL level-0");
@@ -1721,68 +1830,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                words[1].content, command.range, -1, "",
                name == "iProc" ? context.namespace_known
                                : child.tcl_namespace_known});
-      bool valid = true;
-      const auto arguments = words[2].literal
-                                 ? SplitList(words[2].value, &valid)
-                                 : std::vector<std::string>{};
-      if (!valid) Error(words[2].range, "invalid procedure argument list");
-      bool had_default = false;
-      const auto argument_spans = ListSpans(source_, words[2].content);
-      const auto content = [&](ByteRange range) {
-        if (range.end > range.begin &&
-            (source_[range.begin] == '{' || source_[range.begin] == '"')) {
-          ++range.begin;
-          --range.end;
-        }
-        return range;
-      };
-      std::set<std::string> names;
-      for (size_t i = 0; i < arguments.size(); ++i) {
-        const auto parts = SplitList(arguments[i], &valid);
-        if (!valid || parts.empty() || parts.size() > 2) {
-          Error(words[2].range, "invalid procedure argument");
-          continue;
-        }
-        if (name == "iProc" &&
-            (!IsScalar(parts[0]) ||
-             (context.level == 0 && parts.size() == 2 && !IsNumber(parts[1]) &&
-              !IsHierSignal(parts[1])))) {
-          Error(words[2].range, "invalid PDL procedure argument or default");
-        }
-        if (name == "iProc" && had_default && parts.size() == 1) {
-          Error(words[2].range,
-                "required iProc argument follows a default argument");
-        }
-        had_default |= parts.size() == 2;
-        if (!names.insert(parts[0]).second) {
-          if (name == "iProc") {
-            Error(words[2].range, "duplicate procedure argument");
-          }
-          continue;
-        }
-        if (i >= argument_spans.size()) continue;
-        const auto fields = ListSpans(source_, content(argument_spans[i]));
-        if (fields.empty()) continue;
-        if (strict_ieee_ && context.level == 0 && name == "iProc") {
-          const auto span = argument_spans[i];
-          const bool pair = source_[span.begin] == '{';
-          if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
-              fields.size() != parts.size() ||
-              !std::equal(fields.begin(), fields.end(), parts.begin(),
-                          [&](ByteRange field, const std::string& decoded) {
-                            return Text(source_, field) == decoded;
-                          })) {
-            Error(span,
-                  "level-0 iProc formal requires a bare name or a braced name "
-                  "and default");
-          }
-        }
-        const auto name_range = content(fields.front());
-        // Decoded names need a source map; never guess another occurrence.
-        if (Text(source_, name_range) != parts[0]) continue;
-        Declare({parts[0], "Variable", "argument " + parts[0], "", "",
-                 name_range, name_range, child.owner});
-      }
+      AnalyzeFormals(words[2], name == "iProc", context.level, child.owner);
     } else if (name == "namespace" && literal(1) == "eval") {
       // Namespace evaluation creates a variable frame outside procedure locals.
       child.owner = -1;
@@ -2067,14 +2115,20 @@ void Document::ValidateLevelZero() {
       initial_namespace = words[1].value == "-" ? "" : words[1].value;
       continue;
     }
-    if (command != "iProc" || words.size() != 4 || binding.empty() ||
-        !words[1].literal) {
-      continue;
-    }
-    const Key key{binding, ns, words[1].value};
+    if (command != "iProc" || binding.empty()) continue;
+    const auto fields = FixedFields(words, 3);
+    if (!fields) continue;
+    const auto [proc, formals, body] = *fields;
+    if (!proc || !proc->literal) continue;
+    const Key key{binding, ns, proc->value};
     Effects effect;
     bool valid = true;
-    for (const auto& formal : SplitList(words[2].value, &valid)) {
+    // A Tcl-supplied formal list can accept any argument count. A
+    // literal empty list still accepts exactly zero.
+    const bool known_formals = formals && formals->literal;
+    if (!known_formals) effect.total = SIZE_MAX;
+    for (const auto& formal : known_formals ? SplitList(formals->value, &valid)
+                                            : std::vector<std::string>{}) {
       auto parts = SplitList(formal, &valid);
       if (parts.size() == 1) ++effect.required;
       if (zero && !parts.empty()) {
@@ -2182,7 +2236,7 @@ void Document::ValidateLevelZero() {
       // Tcl control flow and substitutions are not evaluated.
       effect.unknown_clocks = effect.clears = true;
     } else {
-      for (const auto& action : words[3].script) {
+      for (const auto& action : body->script) {
         const auto& w = action.words;
         if (w.empty()) continue;
         auto at = w[0].range;

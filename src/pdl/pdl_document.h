@@ -120,6 +120,7 @@ class Document {
   const char* ParserData() const;
   std::vector<Command> Parse(size_t begin, size_t end, int depth);
   void ParseExpression(Word* word, int depth);
+  void AnalyzeFormals(const Word& formals, bool pdl, int level, int owner = -1);
   void Analyze(std::vector<Command>* commands, Context context,
                ByteRange scope);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,

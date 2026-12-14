@@ -97,6 +97,35 @@ version and documents that Tessent does not enforce the declared level
 on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
 to check the 67 examples in both modes.
 
+### Procedure declarations across levels
+
+Q01 checks §§7.9.5 and 7.9.8(d–f), printed pp. 160–163. A level-0
+call can target a procedure declared at level 1. For example, the call
+below can be valid if Tcl supplies a list with one formal.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule M
+iProc f $formals {iApply;}
+iPDLLevel 0 -version STD_1687_2014
+iProc entry {} {iCall f 3;}
+```
+
+Strict mode defers the count check for `$formals`. Replacing it with
+`{}` makes the call invalid. Replacing it with `{x}` makes the count
+valid. The same checks apply when Tcl supplies the procedure body.
+
+The Tcl parser folds constant list expansions. For other `{*}` words
+the validator uses the three required positions of `iProc`. In
+`iProc f {*}$extra {x} $body` any valid expansion of `$extra` is empty,
+so `x` is required. In `iProc f {*}$fields` the formal list is unknown.
+Known lists still require legal, distinct names and trailing defaults.
+The preceding module declaration remains mandatory. No Tcl code runs
+during these checks.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q01`.
+The 51 inputs compare the CLI and live server in both modes.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same
