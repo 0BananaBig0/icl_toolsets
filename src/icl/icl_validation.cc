@@ -459,6 +459,30 @@ class Validator {
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   struct Binding;
+  // Each term adds an unknown nonnegative number of bits to base. Whole
+  // ports share a term within a binding. Unsized numbers grow independently.
+  struct WidthSum {
+    size_t base = 1;
+    std::vector<Id> terms;
+    void Append(WidthSum&& other) {
+      base += other.base;
+      if (terms.size() < other.terms.size()) terms.swap(other.terms);
+      terms.insert(terms.end(), other.terms.begin(), other.terms.end());
+    }
+  };
+  struct Extent {
+    size_t low = SIZE_MAX, high = 0;
+    size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
+  };
+  std::map<std::tuple<Id, const Binding*, std::string_view>, Id> width_ids_;
+  std::vector<Extent> extents_;
+  Id External(Id m, const Binding* local, std::string_view path, Range range);
+  struct WidthCheck {
+    WidthSum sum;
+    size_t target, at;
+  };
+  std::vector<WidthCheck> width_checks_;
+  void CheckWidths();
   void Aliases(Id m, const Binding* local = nullptr);
   struct AliasPart {
     Id target;
@@ -1259,6 +1283,37 @@ bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
     }
   }
   return true;
+}
+
+Id Validator::External(Id m, const Binding* local, std::string_view path,
+                       Range range) {
+  auto [it, added] =
+      width_ids_.emplace(std::make_tuple(m, local, path), extents_.size());
+  if (added) extents_.emplace_back();
+  auto& extent = extents_[it->second];
+  if (range.indexed) {
+    extent.low = std::min(extent.low, range.Low());
+    extent.high = std::max(extent.high, range.High());
+  }
+  return it->second;
+}
+
+void Validator::CheckWidths() {
+  for (const auto& check : width_checks_) {
+    size_t remaining = check.target - check.sum.base;
+    std::map<Id, size_t> occurrences;
+    for (Id term : check.sum.terms) {
+      size_t extra = extents_[term].Extra();
+      if (extra > remaining) Fail(check.at, "inconsistent signal widths");
+      remaining -= extra;
+      ++occurrences[term];
+    }
+    std::set<size_t> counts;
+    for (const auto& entry : occurrences) counts.insert(entry.second);
+    if (!ConstrainWidth(remaining, counts)) {
+      Fail(check.at, "inconsistent signal widths");
+    }
+  }
 }
 
 // A whole external path has one positive width throughout this list.
@@ -2186,6 +2241,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     // per unsized number and unresolved port. Required also accounts
     // for significant literal bits, including inside bitwise subtrees.
     size_t width = 1, required = 1;
+    WidthSum sum;
     bool unsized = false, external = false, unknown = false;
     bool Fixed() const { return !unsized && !external; }
   };
@@ -2200,6 +2256,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       Fail(at, "logic operand width mismatch");
     }
     if (type.required > width) Fail(at, "number truncates significant bits");
+    if (type.external) width_checks_.push_back({type.sum, width, at});
   };
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
@@ -2228,6 +2285,8 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         } else {
           result.external = !external.indexed;
           result.width = external.Width();
+          Id term = External(m, local, SignalPath(s.begin, s.end), external);
+          if (result.external) result.sum.terms.push_back(term);
         }
         result.required = result.width;
       } else {
@@ -2237,10 +2296,16 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         result.required = v.width ? v.width : RequiredBits(v);
         result.unknown = v.unknown;
         result.unsized = !v.width;
+        if (result.unsized) {
+          result.sum.terms.push_back(extents_.size());
+          extents_.emplace_back();
+        }
       }
+      result.sum.base = result.required;
       continue;
     }
-    Type left = types[expr->left], right = types[expr->right];
+    auto& left = types[expr->left];
+    auto& right = types[expr->right];
     if (choice) {
       auto owner = Tokens(expr->left->span);
       if (expr->left->operation != "reference" ||
@@ -2265,13 +2330,15 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       result.required = left.required + right.required;
       result.external = left.external || right.external;
       result.unsized = left.unsized || right.unsized;
+      result.sum = std::move(left.sum);
+      result.sum.Append(std::move(right.sum));
     } else if (op == "&&" || op == "||" || op == "!") {
       fit(expr->left, 1, s.begin);
       fit(expr->right, 1, s.begin);
     } else if (!expr->right) {
       if (op == "~") {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
-        result = left;
+        result = std::move(left);
       } else {
         if (left.unsized) {
           Fail(s.begin, "cannot infer unsized reduction operand");
@@ -2292,7 +2359,9 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       result.required = std::max(left.required, right.required);
       result.unsized = left.unsized && right.unsized;
       result.external = left.external || right.external;
+      result.sum = std::move(left.external ? left.sum : right.sum);
     }
+    if (result.Fixed()) result.sum.base = result.required;
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
   fit(items_[id].logic, 1, items_[id].head.begin);
@@ -3311,6 +3380,7 @@ void Validator::Run(IclDriver& driver) {
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto* binding : pending_) Aliases(binding->module, binding);
   EndStates();
+  CheckWidths();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;
