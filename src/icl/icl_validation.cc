@@ -3,6 +3,7 @@
 #include "icl/icl_validation.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <iterator>
 #include <limits>
@@ -527,6 +528,21 @@ class Validator {
   // Key the slices by their exclusive end offset from the output's left bit.
   using Drivers = std::map<size_t, Driver>;
   std::map<std::pair<Id, const Binding*>, Drivers> output_sources_;
+  // A repeated port between two literals must cover the entire selection
+  // if it cannot lie before the first literal or after the second.
+  struct LiteralGap {
+    size_t latest_left, start, width, spare, before, after;
+    bool Blocks(size_t low, size_t end) const {
+      if (end <= latest_left || end - low <= width) return false;
+      size_t extra = end - low - width;
+      // Enlarging this occurrence also consumes bits on either side.
+      return extra > spare / (before + 1 + after) ||
+             start + extra * before > low ||
+             start + width + spare - extra * after < end;
+    }
+  };
+  // Key by the earliest end of the right literal.
+  std::map<const Drivers*, std::map<size_t, LiteralGap>> literal_gaps_;
   struct GroupOutput {
     Output output;
     size_t at, latest_start, earliest_end;
@@ -1353,7 +1369,12 @@ Validator::SignalLayout Validator::Signals(
   size_t last_gap = 0;
   ExternalWidths external_ports;
   ExternalWidths::Port number{1};
-  std::vector<std::pair<size_t, ExternalWidths::Port*>> gaps;
+  struct Variable {
+    size_t at;
+    ExternalWidths::Port* port;
+    size_t offset;
+  };
+  std::vector<Variable> gaps;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -1369,7 +1390,7 @@ Validator::SignalLayout Validator::Signals(
         if (external.indexed) {
           width = external.Width();
         } else {
-          gaps.emplace_back(start, &port);
+          gaps.push_back({start, &port, total});
           deferred = true;
         }
       } else {
@@ -1440,7 +1461,7 @@ Validator::SignalLayout Validator::Signals(
         if (unsized) Fail(i, "multiple unsized elements");
         unsized = Slice{start, end};
         literal_min = RequiredBits(v);
-        gaps.emplace_back(start, &number);
+        gaps.push_back({start, &number, total});
       }
     }
     if (!width) {
@@ -1494,7 +1515,20 @@ Validator::SignalLayout Validator::Signals(
     // complement. Bound them jointly. For eight bits, 3+5 and 4+4 can
     // give the same prefix even when the individual fractions differ.
     std::map<size_t, size_t> most;
+    // A unit step can take any leftover bits. For small remainders keep
+    // the exact maximum for each budget. Seeing a path again only increases
+    // its contribution, so previous maxima remain valid lower bounds.
+    // Cap work at 64 updates per term, independent of the declared width.
+    std::array<size_t, 65> best_prefix{};
+    bool bounded = spare < best_prefix.size() && (unsized || steps.count(1));
     auto share = [&](const ExternalWidths::Port& port, size_t count) {
+      if (bounded) {
+        for (size_t n = port.whole; n <= spare; ++n) {
+          best_prefix[n] =
+              std::max(best_prefix[n], best_prefix[n - port.whole] + count);
+        }
+        return best_prefix[spare];
+      }
       if (!pairs) return port.Share(spare, count);
       if (!steps.count(port.whole)) return size_t{0};
       auto& best = most[port.whole];
@@ -1503,7 +1537,7 @@ Validator::SignalLayout Validator::Signals(
     };
     size_t growth = 0, prefix = 0;
     layout.gaps.reserve(gaps.size());
-    for (auto [at, port] : gaps) {
+    for (auto [at, port, offset] : gaps) {
       growth += port->Extra() + port->forced;
       ++port->seen;
       prefix = std::max(prefix, share(*port, port->seen));
@@ -1511,13 +1545,63 @@ Validator::SignalLayout Validator::Signals(
     }
     size_t suffix = 0;
     most.clear();
+    best_prefix.fill(0);
     for (size_t i = gaps.size(); i-- > 0;) {
       auto& gap = layout.gaps[i];
       gap.growth += spare - suffix;
       gap.shift -= spare - suffix;
-      auto* port = gaps[i].second;
+      auto* port = gaps[i].port;
       --port->seen;
       suffix = std::max(suffix, share(*port, port->whole - port->seen));
+    }
+    if (forwards && connections.size() >= 2) {
+      auto right = connections.begin();
+      auto length = [&](const Connection& term) {
+        return unsized && term.at == unsized->begin ? literal_min
+                                                    : term.ref.range.Width();
+      };
+      growth = 0;
+      for (auto [at, port, offset] : gaps) {
+        auto start = offset + growth;
+        auto width = 1 + port->Extra() + port->forced;
+        growth += width - 1;
+        if (port->whole < 2) continue;
+        size_t before = port->seen++;
+        while (right != connections.end() && right->at < at) ++right;
+        if (right == connections.begin() || right == connections.end()) {
+          continue;
+        }
+        auto left = std::prev(right);
+        if (!left->literal || !right->literal ||
+            left->offset + length(*left) != offset ||
+            right->offset != offset + 1) {
+          continue;
+        }
+        // A contiguous run of literals is one obstacle. Each run can
+        // border at most two gaps.
+        while (left != connections.begin()) {
+          auto prev = std::prev(left);
+          if (!prev->literal || prev->offset + length(*prev) != left->offset) {
+            break;
+          }
+          left = prev;
+        }
+        while (std::next(right) != connections.end()) {
+          auto next = std::next(right);
+          if (!next->literal ||
+              right->offset + length(*right) != next->offset) {
+            break;
+          }
+          right = next;
+        }
+        size_t latest = left->offset;
+        auto shift = layout.Locate(left->at, latest);
+        size_t end = right->offset + length(*right);
+        layout.Locate(right->at + 1, end);
+        literal_gaps_[forwards][end] = {
+            latest + shift, start,  width,
+            spare,          before, port->whole - before - 1};
+      }
     }
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
@@ -2741,6 +2825,13 @@ void Validator::CheckEnables() {
     size_t end = offset + (reverse ? width - latest_start : earliest_end);
     if (!seen.emplace(use.port, use.binding, low, end).second) continue;
     auto& drivers = sources->second;
+    auto holes = literal_gaps_.find(&drivers);
+    if (holes != literal_gaps_.end() && low < end) {
+      auto gap = holes->second.upper_bound(low);
+      if (gap != holes->second.end() && gap->second.Blocks(low, end)) {
+        Fail(at, "group port lacks Enable");
+      }
+    }
     auto index = moving.find(&drivers);
     if (index != moving.end() && index->second.Blocks(low, end)) {
       Fail(at, "group port lacks Enable");
