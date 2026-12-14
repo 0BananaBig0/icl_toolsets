@@ -661,8 +661,11 @@ class Validator {
       BitView bits;
       Id code;
     };
-    size_t width = 0, data_required = 0;
-    std::set<Id> separate_address, explicit_data;
+    size_t width = 0;
+    std::set<Id> separate_address;
+    std::map<Id, size_t> data_offsets;
+    std::vector<Range> data_required;
+    std::map<Id, std::vector<std::pair<Id, Range>>> explicit_data;
     std::map<AddressSource, std::vector<Route>> routes;
     std::map<Id, std::vector<std::pair<Id, Range>>> outputs;
     std::map<Id, Address> registers;
@@ -777,6 +780,8 @@ class Validator {
   };
   void Hierarchy();
   void Connect(Id m, Id id, const Binding* local = nullptr);
+  void Coalesce(std::vector<Range>& list, Id id = SIZE_MAX,
+                const std::string& name = {});
   const Binding* Bind(Id id, Id child, const Parameters& parent, bool nested);
   Range BoundRange(Id id, const Binding* binding);
   SplitPort Split(const std::vector<Id>& group, const Parameters* env);
@@ -2114,6 +2119,28 @@ const Validator::Binding* Validator::ChildBinding(Id id,
   return it->second;
 }
 
+void Validator::Coalesce(std::vector<Range>& list, Id id,
+                         const std::string& name) {
+  std::sort(list.begin(), list.end(),
+            [](Range a, Range b) { return a.Low() < b.Low(); });
+  size_t count = 0;
+  for (auto r : list) {
+    if (count) {
+      auto& prev = list[count - 1];
+      if (!name.empty() &&
+          (!r.indexed || !prev.indexed || r.Low() <= prev.High())) {
+        Fail(items_[id].head.begin, "overlapping InputPort " + name);
+      }
+      if (r.Low() <= prev.High() + 1) {
+        prev = Range{prev.Low(), std::max(prev.High(), r.High()), true};
+        continue;
+      }
+    }
+    list[count++] = r;
+  }
+  list.resize(count);
+}
+
 void Validator::Connect(Id m, Id id, const Binding* local) {
   const auto* binding = ChildBinding(id, local);
   const auto* bound = binding && !binding->env.empty() ? binding : nullptr;
@@ -2133,27 +2160,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       }
     }
   }
-  auto coalesce = [&](auto& list, const std::string& name) {
-    std::sort(list.begin(), list.end(),
-              [](Range a, Range b) { return a.Low() < b.Low(); });
-    size_t count = 0;
-    for (auto r : list) {
-      if (count) {
-        auto& prev = list[count - 1];
-        if (!name.empty() &&
-            (!r.indexed || !prev.indexed || r.Low() <= prev.High())) {
-          Fail(items_[id].head.begin, "overlapping InputPort " + name);
-        }
-        if (r.Low() <= prev.High() + 1) {
-          prev = Range{prev.Low(), std::max(prev.High(), r.High()), true};
-          continue;
-        }
-      }
-      list[count++] = r;
-    }
-    list.resize(count);
-  };
-  for (auto& entry : broadcast) coalesce(entry.second, {});
+  for (auto& entry : broadcast) Coalesce(entry.second);
   // §6.4.17(f) supplies the selected scan inputs. Several instructions
   // can select the same bits, but an explicit driver cannot overlap them.
   auto linked = linked_interfaces_.find(id);
@@ -2172,7 +2179,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
         connected[decl_[port].name].push_back(bits);
       }
     }
-    for (auto& entry : connected) coalesce(entry.second, {});
+    for (auto& entry : connected) Coalesce(entry.second);
   }
   for (auto s : items_[id].properties) {
     // Bind checks the right-hand side in the instantiating module. The
@@ -2225,9 +2232,8 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
         if (kind == "AddressPort" && !source.parent_address) {
           addresses_[{m, local}].separate_address.insert(id);
         }
-        if (kind == "DataInPort") {
-          addresses_[{m, local}].explicit_data.insert(id);
-        }
+        if (kind == "DataInPort")
+          addresses_[{m, local}].explicit_data[id].emplace_back(port, r);
       };
       if (destination) {
         const auto& parts = destination->by_high;
@@ -2247,7 +2253,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       if (!r.indexed) EqualWidth(input, source.sum, s.begin + 1);
     }
   }
-  for (auto& [name, list] : connected) coalesce(list, name);
+  for (auto& [name, list] : connected) Coalesce(list, id, name);
   if (!binding) return;
   auto require = [&](const std::string& name, Range required) {
     const auto& intervals = connected[name];
@@ -3103,12 +3109,47 @@ void Validator::Addressable(Id m, const Binding* local) {
   if (!scopes_[m].addressed) return;
   auto& summary = addresses_[{m, local}];
   summary.width = addresses;
-  auto require_data = [&](size_t bits, Id child) {
-    if (bits > data) {
+  // §6.4.6.6(c) numbers the last bit of the last declaration zero.
+  size_t offset = data;
+  for (Id port : scopes_[m].ports["DataInPort"]) {
+    offset -= BoundRange(port, local).Width();
+    summary.data_offsets[port] = offset;
+  }
+  auto require_data = [&](size_t low, size_t high, Id child) {
+    if (high >= data) {
       Fail(items_[child].head.begin,
            "register exceeds logical DataInPort width");
     }
-    summary.data_required = std::max(summary.data_required, bits);
+    summary.data_required.push_back({low, high, true});
+  };
+  auto inherit = [&](Id group, Id child, const Addresses& source,
+                     const Binding* binding) {
+    if (source.data_required.empty()) return;
+    // Subtract only the explicitly supplied bits. Unconnected bits keep
+    // their logical positions across every level of the hierarchy.
+    std::vector<Range> wired;
+    for (auto [port, selected] : summary.explicit_data[child]) {
+      auto full = BoundRange(port, binding);
+      auto low = std::max(full.Low(), selected.Low());
+      auto high = std::min(full.High(), selected.High());
+      size_t first =
+          source.data_offsets.at(port) +
+          (full.left < full.right ? full.right - high : low - full.right);
+      wired.push_back({first, first + (high - low), true});
+    }
+    Coalesce(wired);
+    auto it = wired.begin();
+    for (auto bits : source.data_required) {
+      if (!AddressBudget(group)) break;
+      auto low = bits.Low();
+      while (it != wired.end() && it->Low() <= bits.High()) {
+        if (low < it->Low()) require_data(low, it->Low() - 1, child);
+        low = std::max(low, it->High() + 1);
+        if (low > bits.High()) break;
+        ++it;
+      }
+      if (low <= bits.High()) require_data(low, bits.High(), child);
+    }
   };
   Id forwarded = decl_.size();
   const auto& env = local ? local->env : params_[m];
@@ -3163,9 +3204,7 @@ void Validator::Addressable(Id m, const Binding* local) {
         const auto& source = found->second;
         // The write path is implicit even for private registers that do
         // not contribute to an output, and independent of the address.
-        if (!summary.explicit_data.count(child)) {
-          require_data(source.data_required, child);
-        }
+        inherit(group, child, source, b->env.empty() ? nullptr : b);
         if (!addresses || summary.separate_address.count(child) ||
             !source.width || source.registers.empty()) {
           continue;
@@ -3204,7 +3243,7 @@ void Validator::Addressable(Id m, const Binding* local) {
         continue;
       }
       if (decl_[child].kind != "DataRegister") continue;
-      require_data(BoundRange(child, local).Width(), child);
+      require_data(0, BoundRange(child, local).Width() - 1, child);
       auto value = Constant(rhs, env);
       if (addresses &&
           (value.width > addresses ||
@@ -3222,6 +3261,7 @@ void Validator::Addressable(Id m, const Binding* local) {
       send({SIZE_MAX, child}, BoundRange(child, local), child, group);
     }
   }
+  Coalesce(summary.data_required);
   // Forward each distinct register once per group, even through diamonds
   // or cycles. A long chain can collect a new register at every level.
   while (!work.empty()) {
