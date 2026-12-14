@@ -1391,6 +1391,19 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 for artifact in artifacts:
                     self.assertEqual(artifact.read_text(), "preserve " + artifact.name + "\n")
 
+    def test_tap_active_signal_range_warning(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/access_link"
+        source = (fixture / "simple.icl").read_text().replace("long_setup;", "long_setup[3];")
+        (self.root / "source.pdl").write_text("iProcsForModule AccessTop\niReset -sync\niWrite core.r 0x59\niApply\n")
+        for bit in [3, 5]:
+            model = source.replace("IJTAG_OFF {", f"IJTAG_OFF {{ ActiveSignals {{ long_setup[{bit}]; }}")
+            (self.root / "source.icl").write_text(model)
+            result = self.run_tool("--icl", "source.icl", "--bsdl", "AccessProbe", fixture / "simple.bsdl",
+                                   "--pdl", "source.pdl", "--output", "result.pdl")
+            self.assertEqual(result.stdout.count("6.4.17"), int(bit != 3), result.stdout)
+            if bit != 3:
+                self.assertIn("source.icl:26:33: warning:", result.stdout)
+
     def test_tap_round_trips(self):
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/access_link"
         for name in ("simple.icl", "simple.bsdl"):

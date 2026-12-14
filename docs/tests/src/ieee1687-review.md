@@ -796,6 +796,31 @@ Run `python3 tests/src/test_ieee1687.py --build build --group R05` for
 The static checks leave [§6.4.17(g)](ieee1687-remaining.md#6417-accesslink)
 as a runtime obligation.
 
+### Combining active signal indices
+
+R06 covers an interpretation of §6.4.17(g) that the tools above could
+not settle. When one link lists a signal with different index expressions,
+both modes warn at the first differing selection. The output spans the
+lowest through highest indices, following the first selection's direction.
+A single index in the first selection gives descending order. For example,
+`mode[5]` and `mode[7]` imply `mode[7:5]`. The generator keeps bit 6
+inactive unless another instruction asserts it.
+
+The check compares the index tokens within one link, ignoring whitespace
+and comments. Distinct expressions can warn even if a later parameter
+binding gives them the same value. Reusing the same expression, declaring
+a single indexed signal or using the same name on separate links stays
+quiet. A generic link has no such interpretation.
+
+The formatter, both language servers for ICL buffers and the generator
+share one warning per document. A conditional expression keeps its own
+diagnostic location when both messages appear together. Errors take
+precedence. Run `python3 tests/src/test_ieee1687.py --build build --group R06`
+and the [generator test](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+`Generator.test_tap_active_signal_range_warning` to check the warning,
+its location and the quiet controls. R05 also tests overlapping and
+sparse selections.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -843,15 +868,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K03 or R01–R05. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K03 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 932 ICL and 346 PDL sources × two modes = 2,556 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 346 PDL sources × two modes = 2,572 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs) and 54 for [R05](#accesslink-active-signals). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 280 of 509 rows, covering all 109 Local and 169 Partial provisions,

@@ -61,8 +61,9 @@ def check(case, strict, build, client, uri, version):
             assert len(diagnostics) == 1 and diagnostics[0]['severity'] == 2, diagnostics
             warning = diagnostics[0]
             line, character = case['position']
+            end = character + case.get('warning_length', 1)
             assert warning['range'] == dict(start=dict(line=line, character=character),
-                                            end=dict(line=line, character=character+1)), warning
+                                            end=dict(line=line, character=end)), warning
             assert case['warning'] in warning['message'], warning
             for attempt in (result, again, run(cli + ['--check'], result.stdout)):
                 assert not attempt.returncode and attempt.stderr.count('warning:') == 1, attempt
@@ -195,14 +196,15 @@ def main():
                     client.request('initialize', {'rootUri': folder.as_uri()})
                     if strict and args.group in (None, 'profile'):
                         strict_buffers(client, language, folder, cases, args.build)
-                    if language == 'pdl' and not strict and not args.group:
-                        uri = (folder / 'related.icl').as_uri()
-                        client.notify('textDocument/didOpen', dict(textDocument=dict(
-                            uri=uri, version=1, languageId='icl', text=cases['J01-left']['source'])))
-                        result = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
-                                             and m['params']['uri'] == uri, uri)
-                        warning, = result['params']['diagnostics']
-                        assert warning['severity'] == 2 and '6.4.10' in warning['message'], warning
+                    if language == 'pdl' and args.group is None:
+                        for key in (['R06-adjacent'] if strict else ['J01-left', 'R06-adjacent']):
+                            uri = (folder / (key + '.icl')).as_uri()
+                            client.notify('textDocument/didOpen', dict(textDocument=dict(
+                                uri=uri, version=1, languageId='icl', text=cases[key]['source'])))
+                            result = client.wait(lambda m: m.get('method') == 'textDocument/publishDiagnostics'
+                                                and m['params']['uri'] == uri, uri)
+                            warning, = result['params']['diagnostics']
+                            assert warning['severity'] == 2 and cases[key]['warning'] in warning['message'], warning
                     uri = (folder / ('live.' + language)).as_uri()
                     for version, (key, case) in enumerate(subset, 1):
                         count += 1

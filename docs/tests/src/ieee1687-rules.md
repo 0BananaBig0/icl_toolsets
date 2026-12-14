@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the AccessLink scan input and active signal checks.
+Updated 2026-12-14 through the AccessLink active signal range warning.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -397,7 +397,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.17(d) | 135 | AccessLink | Local | Unique link names | I85 |
 | 6.4.17(e) | 135 | AccessLink | Partial | Require one selected scan pair on known named or implicit interfaces. Defer unloaded children | R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one R05-probe-ambiguous |
 | 6.4.17(f) | 135 | AccessLink | Partial | Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution | R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit |
-| 6.4.17(g) | 135 | AccessLink | Runtime | Check qualified output names and ranges locally. Activation and deactivation depend on the selected BSDL instruction | R05-alias-path R05-multi-items R05-unused-mixed R05-same-name R05-scalar R05-missing R05-unknown R05-scope R05-deeper R05-scalar-index R05-shared R05-mixed R05-mixed-reverse R05-keyword R05-before R05-logic R05-mux-required R05-generic R05-generic-opaque R05-empty R05-namespaces R05-probe-baseline R05-probe-implicit R05-probe-no-decl R05-probe-chain R05-probe-repeated R05-probe-single-bit R05-probe-typo R05-probe-explicit |
+| 6.4.17(g) | 135 | AccessLink | Runtime | Check qualified outputs and warn on different index expressions for one output. Activation and deactivation depend on the selected BSDL instruction | R05-alias-path R05-multi-items R05-unused-mixed R05-same-name R05-scalar R05-missing R05-unknown R05-scope R05-deeper R05-scalar-index R05-shared R05-mixed R05-mixed-reverse R05-keyword R05-before R05-logic R05-mux-required R05-generic R05-generic-opaque R05-empty R05-namespaces R05-probe-baseline R05-probe-implicit R05-probe-no-decl R05-probe-chain R05-probe-repeated R05-probe-single-bit R05-probe-typo R05-probe-explicit R06-adjacent R06-same R06-different R06-case R06-parameter R06-within R06-links R06-both |
 
 ## Aliases, enums, parameters and attributes
 

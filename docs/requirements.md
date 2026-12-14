@@ -178,7 +178,9 @@ acceptance targets. The review records which ones still need work.
   every unselected bit and required data or broadcast input.
   Resolve [qualified active signals](tests/src/ieee1687-review.md#accesslink-active-signals)
   within the named standard link. Check indices and widths without
-  requiring an external BSDL file. Validate each numeric
+  requiring an external BSDL file. Warn when a link combines
+  [different index expressions for one active signal](tests/src/ieee1687-review.md#combining-active-signal-indices).
+  Validate each numeric
   `DefaultLoadValue` on `ScanInterface` and `Chain` with the applicable
   parameter overrides. Require a [black-box client default](tests/src/ieee1687-review.md#black-box-client-defaults)
   on the interface or on each declared chain when the module and client

@@ -59,6 +59,20 @@ class IclDriver {
           "An unknown selector yields X.";
     }
   }
+  void ActiveSignalWarning(SourceSpan span, const std::string& name) {
+    // The frontends share one warning per document. Keep the location of
+    // any conditional diagnostic already issued by the grammar.
+    if (warning_message_.empty()) {
+      warning_span_ = {span.first_line, span.first_line, span.first_column,
+                       span.first_column + static_cast<int>(name.size())};
+    } else {
+      warning_message_ += " ";
+    }
+    warning_message_ +=
+        "IEEE 1687-2014 6.4.17 leaves the combined range of ActiveSignals "
+        "unspecified. For " +
+        name + ", using the outer bounds and the first selection's direction.";
+  }
   const SourceSpan& warning_span() const { return warning_span_; }
   const std::string& warning_message() const { return warning_message_; }
 
