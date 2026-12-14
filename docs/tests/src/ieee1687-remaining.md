@@ -223,7 +223,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.7(m) | 112 | Instance | Partial | Bind inherited and external reset sources so their class and slice width are known for every destination. |
 | 6.4.7(n) | 112 | Instance | Partial | Resolve all TMS inputs and intermediate controls, including the selected bits of external instances. |
 | 6.4.7(o) | 112 | Instance | Partial | Resolve all TRST inputs and intermediate controls, including the selected bits of external instances. |
-| 6.4.7(q) | 112 | Instance | Partial | Load external target modules and any additional parent definitions before checking the remaining override names, types and consumers. |
+| 6.4.7(q) | 112 | Instance | Partial | The right-hand side uses the [parent scope](ieee1687-review.md#scope-of-instance-overrides). A missing child declaration still prevents matching the override name and type. |
 | 6.4.7(r) | 112 | Instance | Runtime | Determine which chains are active or broadcasting and inspect the controls actually applied to them. |
 | 6.4.7(s) | 112 | Instance | Model | Derive the omitted address connection from the assembled parent bus and verify its bit mapping. |
 | 6.4.7(t) | 112 | Instance | Model | Derive implicit write enables from the parent and check their effective sources in each child. |

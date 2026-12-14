@@ -1322,6 +1322,11 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     for (auto& entry : connected) coalesce(entry.second, {});
   }
   for (auto s : items_[id].properties) {
+    // Bind checks the right-hand side in the instantiating module. The
+    // same expression must be valid even without a child declaration.
+    if (!binding && T(s.begin) == "Parameter") {
+      Constant({s.begin + 3, s.end}, local ? local->env : params_[m]);
+    }
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
     size_t eq = Find(s, "=");

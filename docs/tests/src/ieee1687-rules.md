@@ -41,7 +41,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.3(b) permission | 60 | ICL keywords | Local | Keywords allowed in name positions, also covered by keywordcheck | I48 |
 | 6.3.3(c) recommendation | 60 | ICL keywords | Advisory | Avoid confusing keyword reuse | — |
 | 6.3.4(a) | 61 | ICL grammar syntax convention | Partial | Detailed grammar drives parsing. See the production differences in the review | D06 D09 D09-one H16-missing-end |
-| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one |
+| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok |
 | 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
 | 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
 | 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |
@@ -57,7 +57,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Check significant truncation in sized values under nested overrides, including unused enums and attributes | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Check significant truncation in sized values under nested overrides, including unused enums and attributes | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
 | 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
@@ -86,8 +86,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Check known instance paths. Stop at unresolved modules | I46 I-signal I-unknown |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Check terminal ports when the target module is available | I113 I-signal |
 | 6.3.11(a) | 69 | Inversion and concatenation | Partial | Complement known constant bits. Live signal values need a model | W01-inverse H04-capture-out-inverted |
-| 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 R02-mixed |
-| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok |
+| 6.3.11(b) | 69 | Inversion and concatenation | Local | Check string and numeric categories before concatenation | I90 R02-mixed N12-string N12-string-ok |
+| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output R05-range R05-overlap R05-sparse |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology | H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
@@ -100,7 +100,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.12(j) | 72 | Generic ICL identifiers | Partial | Check direct TMS sources and reject inversion in a plain control position | H14-TMS H14-TMS-mux |
 | 6.3.12(k) | 72 | Generic ICL identifiers | Partial | Check direct TRST sources and reject inversion in a plain control position | H14-TRST H14-TRST-mux |
 | 6.3.12(l) | 72 | Generic ICL identifiers | Partial | Require a positive remainder after reserving one bit for each unresolved port | I12 I14 I-sized I-resize N05-mixed N05-mixed-ok N06-zero N06-zero-ok N06-before N06-before-ok N06-wide N06-wide-ok |
-| 6.3.12(m) | 72 | Generic ICL identifiers | Local | Reject inversion of an unsized term | I13 I47 I91 I148 I149 I-block-0 I-block-1 I-block-3 |
+| 6.3.12(m) | 72 | Generic ICL identifiers | Local | Reject inversion of an unsized term | I13 I47 I91 I148 I149 I-block-0 I-block-1 I-block-3 N12-invert N12-invert-ok |
 
 ## Namespaces and modules
 
@@ -268,7 +268,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(n) | 112 | Instance | Partial | Known child TMS connection type and width | H03-tms-in-direct H03-tms-in |
 | 6.4.7(o) | 112 | Instance | Partial | Known child TRST connection type and width | H03-trst-in-direct H03-trst-in |
 | 6.4.7(p) | 112 | Instance | Local | Disallow overlapping InputPort connections | I23 I-slices |
-| 6.4.7(q) | 112 | Instance | Partial | Match names and types on known children. Recompute dependent constants through nested instance paths | I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream |
+| 6.4.7(q) | 112 | Instance | Partial | Resolve overrides in the parent scope even with a missing child. Match names and types on known children | I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream N12-constant N12-external-constant N12-parent N12-external-parent N12-sibling N12-external-sibling N12-sibling-default N12-external-sibling-default N12-shadow-parent N12-external-shadow-parent N12-shadow-sibling N12-external-shadow-sibling N12-undefined N12-external-undefined N12-literal N12-external-literal N12-string-parent N12-external-string-parent N12-string-sibling N12-external-string-sibling |
 | 6.4.7(r) | 112 | Instance | Runtime | Controls follow active and broadcast chains | — |
 | 6.4.7(s) | 112 | Instance | Model | Implicit parent address bus | — |
 | 6.4.7(t) | 112 | Instance | Model | Implicit parent write enable | — |
@@ -419,10 +419,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.3(b) | 138 | Enum (enumeration) | Local | Unique enum names within a module | I86 |
 | 6.5.3(c) | 138 | Enum (enumeration) | Local | Unique symbols within an enum | I36 |
 | 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
-| 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control R02-missing R02-first |
+| 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control R02-missing R02-first N12-negative N12-negative-ok N12-division N12-division-ok N12-unknown N12-unknown-ok |
 | 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 R02-invert R02-invert-ok |
 | 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 N01-sized-index N01-sized-index-ok |
-| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad |
+| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad N12-number N12-number-ok N12-string-parent N12-string-sibling |
 | 6.5.4(f) | 140 | Parameter and LocalParameter statements | Local | Reject parameter cycles | I37 |
 | 6.5.5(a) | 140 | Attribute | Local | Attribute name uniqueness within an owner | I38 |
 | 6.5.5(b) | 140 | Attribute | Local | Resolve numeric and string attribute parameters through known instance paths, including local parameters | I88 I-val N01-attribute N01-attribute-ok N01-local N01-local-ok |

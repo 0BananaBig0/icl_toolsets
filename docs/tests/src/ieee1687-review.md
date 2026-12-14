@@ -353,6 +353,36 @@ also constrains earlier unsized codes. When only external binding can
 supply the width, a concatenation with a single unsized term can wait
 for that binding.
 
+## Scope of instance overrides
+
+N12 covers 38 sources. Strict mode evaluates the right-hand side of
+`Parameter B = $A;` in the module containing the instance. Loading the
+child is only necessary to check the name and type of `B` against its
+declaration (§6.4.7(q)). Missing child definitions used to hide 13
+local errors, including division by zero, an undefined parameter and
+significant truncation. The default profile accepts all 38 sources.
+
+The string concatenation example in §6.5.4 on printed page 139 suggests
+that one override could supply a value to a sibling override. The rules
+leave lookup precedence unclear. On 2026-12-14 we ran ten fresh Tessent
+Shell 2026.2 sessions using `patterns -ijtag`, `read_icl`,
+`set_current_design Probe` and `write_icl`. The complete inputs in
+[validation.json](../../../tests/cases/ieee1687/validation.json) match
+the tested files by SHA-256.
+
+| N12 cases | Tessent result |
+|---|---|
+| `constant`, `literal`, `parent`, `string-parent` | Bound and exported numeric and string controls. |
+| `shadow-parent`, `shadow-sibling` | A parent value of 4 and an override of 2 produced a four-bit child port. Connecting four bits passed and two bits failed. |
+| `sibling`, `sibling-default`, `string-sibling`, `undefined` | Reported an unknown parameter. Neither another override nor the child default supplied the reference. |
+
+The controlled results support the existing parent lookup for resolved
+children. The parser now uses that same lookup when only the parent is
+available. The ten `N12-external-*` fixtures remove the child definition.
+The remote evidence is in
+`test_icl_toolsets/test_parameter_scope/run_20261214_override_sources`.
+Use the shared `run.tcl` from each case's `out/tessent` directory.
+
 ## Wide values and indices
 
 Use the group ID with the [fixture runner](#verification). For example,
@@ -1004,15 +1034,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N11 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N12 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,314 ICL and 537 PDL sources × two modes = 3,702 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,352 ICL and 537 PDL sources × two modes = 3,778 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 280 of 509 rows, covering all 116 Local and 162 Partial provisions,

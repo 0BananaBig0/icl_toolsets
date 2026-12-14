@@ -5,7 +5,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.3(b),ICL keywords,60,Permission,Supported,Keywords in name positions I48 and keywordcheck,Existing parser check,I48
 6.3.3(c),ICL keywords,60,Recommendation,Advisory,Avoid confusing keyword reuse,Recommendation,
 6.3.4(a),ICL grammar syntax convention,61,Rule,Partial,"Normative productions govern, see separate grammar findings",Limited static check,D06 D09 D09-one H16-missing-end
-6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one
+6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one N12-width N12-width-ok
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
 6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
@@ -21,7 +21,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track each binary X as one unknown bit across resolved constant widths,W01-binary-x W01-scan-x W02-concat-x W02-concat
 6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Track each hexadecimal X as four unknown bits and retain partial digits after sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x
 6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16","Check significant truncation in sized values under nested overrides, including unused enums and attributes",I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16","Check significant truncation in sized values under nested overrides, including unused enums and attributes",I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok N06-sized N06-sized-ok N07-below N07-below-ok N07-power N07-power-ok N07-above N07-above-ok N07-decimal N07-decimal-ok N07-hex N07-hex-ok N12-fit N12-fit-ok
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
 6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok N05-mixed N05-mixed-ok N06-between N06-between-ok
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
@@ -50,8 +50,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.10.5(d),ICL hierarchical port identifiers,68,Rule,Gap,Unresolved instance in path I46,Strict document check,I46 I-signal I-unknown
 6.3.10.5(e),ICL hierarchical port identifiers,68,Rule,Gap,Missing terminal port I113,Strict document check,I113 I-signal
 6.3.11(a),Inversion and concatenation,69,Rule,Model,Bitwise complement of selected bits,Requires value or network model,W01-inverse H04-capture-out-inverted
-6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90 R02-mixed
-6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok
+6.3.11(b),Inversion and concatenation,69,Rule,Partial,"Literal type mixing rejected I90, unresolved references deferred",Limited static check,I90 R02-mixed N12-string N12-string-ok
+6.3.11(c),Inversion and concatenation,69,Rule,Gap,Two unsized numbers I12 I147,Check unsized count and infer the remaining width from a known target or a sized enum peer,I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok
 6.3.12(a),Generic ICL identifiers,70,Rule,Model,"Whole vector when unindexed, subject to specific exceptions",Requires value or network model,D06 D06-ascending D06-output R05-range R05-overlap R05-sparse
 6.3.12(b),Generic ICL identifiers,70,Rule,Binding,Reset sources and aliases by object class,Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology,H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux
 6.3.12(c),Generic ICL identifiers,70,Rule,Gap,Data input used as ScanInSource I145,Strict document check,I145 I-register I29
@@ -64,7 +64,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.12(j),Generic ICL identifiers,72,Rule,Binding,TMS source class,Check direct TMS sources and reject inversion in a plain control position,H14-TMS H14-TMS-mux
 6.3.12(k),Generic ICL identifiers,72,Rule,Binding,TRST source class,Check direct TRST sources and reject inversion in a plain control position,H14-TRST H14-TRST-mux
 6.3.12(l),Generic ICL identifiers,72,Rule,Gap,Multiple unsized elements or no room for one I12 I14,Require a positive remainder after reserving one bit for each unresolved port,I12 I14 I-sized I-resize N05-mixed N05-mixed-ok N06-zero N06-zero-ok N06-before N06-before-ok N06-wide N06-wide-ok
-6.3.12(m),Generic ICL identifiers,72,Rule,Gap,"Unsized inversion accepted I13 I47 I91 I148, compare I149",Intrinsic check in both modes,I13 I47 I91 I148 I149 I-block-0 I-block-1 I-block-3
+6.3.12(m),Generic ICL identifiers,72,Rule,Gap,"Unsized inversion accepted I13 I47 I91 I148, compare I149",Intrinsic check in both modes,I13 I47 I91 I148 I149 I-block-0 I-block-1 I-block-3 N12-invert N12-invert-ok
 6.4.3(a),NameSpace statement,74,Rule,Supported,Empty definition namespace maps to root,Existing parser check,H16-namespace H16-file
 6.4.3(b),NameSpace statement,74,Rule,Supported,Definition namespace persists in document,Existing parser check,H16-namespace H16-file
 6.4.4(a),UseNameSpace statement,74,Rule,Supported,Later file use directive replaces earlier one,Existing parser check,H16-file H16-module-default
@@ -211,7 +211,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(n),Instance statement,112,Rule,Binding,TMS source type and width,Requires binding or elaboration,H03-tms-in-direct H03-tms-in
 6.4.7(o),Instance statement,112,Rule,Binding,TRST source type and width,Requires binding or elaboration,H03-trst-in-direct H03-trst-in
 6.4.7(p),Instance statement,112,Rule,Gap,Duplicate connection to same bit I23,Strict document check,I23 I-slices
-6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Match names and types on known children. Recompute dependent constants through nested instance paths,I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream
+6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Resolve overrides in the parent scope even with a missing child. Match names and types on known children,I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream N12-constant N12-external-constant N12-parent N12-external-parent N12-sibling N12-external-sibling N12-sibling-default N12-external-sibling-default N12-shadow-parent N12-external-shadow-parent N12-shadow-sibling N12-external-shadow-sibling N12-undefined N12-external-undefined N12-literal N12-external-literal N12-string-parent N12-external-string-parent N12-string-sibling N12-external-string-sibling
 6.4.7(r),Instance statement,112,Rule,Runtime,Controls follow active and broadcast chains,Requires execution,
 6.4.7(s),Instance statement,112,Rule,Model,Implicit parent address bus,Requires value or network model,
 6.4.7(t),Instance statement,112,Rule,Model,Implicit parent write enable,Requires value or network model,
@@ -334,10 +334,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.5.3(b),Enum (enumeration) statement,138,Rule,Supported,Module enum uniqueness I86,Existing parser check,I86
 6.5.3(c),Enum (enumeration) statement,138,Rule,Supported,Enum symbol uniqueness I36,Existing parser check,I36
 6.5.4(a),Parameter and LocalParameter statements,140,Rule,Supported,Parameter and local parameter collisions I87,Existing parser check,I87
-6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control R02-missing R02-first
+6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control R02-missing R02-first N12-negative N12-negative-ok N12-division N12-division-ok N12-unknown N12-unknown-ok
 6.5.4(c),Parameter and LocalParameter statements,140,Rule,Partial,"Local unsized concatenation checks I138, parameter consumers deferred",Limited static check,I138 R02-invert R02-invert-ok
 6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133 N01-sized-index N01-sized-index-ok
-6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad
+6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad N12-number N12-number-ok N12-string-parent N12-string-sibling
 6.5.4(f),Parameter and LocalParameter statements,140,Rule,Supported,Local dependency cycles I37,Existing parser check,I37
 6.5.5(a),Attribute statement,140,Rule,Supported,Direct attribute uniqueness I38,Existing parser check,I38
 6.5.5(b),Attribute statement,140,Rule,Gap,Unresolved attribute parameter I88,"Resolve numeric and string attribute parameters through known instance paths, including local parameters",I88 I-val N01-attribute N01-attribute-ok N01-local N01-local-ok
