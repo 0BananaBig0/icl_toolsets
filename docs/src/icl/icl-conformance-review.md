@@ -427,9 +427,15 @@ are corrected or retained as negative fixtures.
 AccessLink has separate standard 1149.1 and Generic entry points. The standard
 form requires one leading BSDLEntity, one or more named instructions, and nonempty
 ScanInterface/ActiveSignals lists. Interface references allow an instance with an
-optional single interface component. Strict mode checks the chain count
-when the interface is named or the known child has a single named interface.
-Active signals are local scalar/vector names.
+optional single interface component. Strict mode checks known children
+for one selected scan pair. A bare instance selects its sole interface.
+Without an interface declaration, the child needs a single scan pair.
+Only [the selected input ranges](../../tests/src/ieee1687-review.md#accesslink-scan-inputs)
+acquire an implicit connection from the link.
+Each standard link declares its own scalar or indexed active signals.
+Strict mode resolves [qualified outputs](../../tests/src/ieee1687-review.md#accesslink-active-signals)
+such as `tap.mode` as data sources and checks their ranges. An instruction
+can assert a subset of an output shared with another instruction.
 Duplicate instruction names and access-link names are rejected at their proper
 scopes. The grammar permits ActiveSignals-only instructions; the vendor's stronger
 ScanInterface requirement is not imposed on IEEE inputs.

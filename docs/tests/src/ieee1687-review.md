@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 140 | 0 | 14 | 33 | 35 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 104 | 141 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **168** | **0** | **45** | **35** | **128** | **18** | **5** | **1** | **509** |
+| **Total** | **109** | **169** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -688,6 +688,139 @@ groups. Only their strict expectations changed. The paired `-loaded`
 controls pass in both modes and retain the earlier checks for port
 membership, broadcast, reset selection and access links.
 
+## AccessLink scan inputs
+
+R04 covers §§6.4.7(d)–(e) and 6.4.17(e)–(f). The serial connection in
+§6.4.17(f) supplies the selected scan input. Annex E.29 and E.30 illustrate
+why that connection can be omitted from the instance. For example,
+`u.si` below receives its scan data through `tap`.
+
+```icl
+Module Cell {
+    ScanInPort si;
+    ScanOutPort so { Source si; }
+    ShiftEnPort shift;
+    ScanInterface client { Port si; Port so; }
+}
+Module Top {
+    Instance u Of Cell;
+    AccessLink tap Of STD_1149_1_2001 {
+        BSDLEntity Chip;
+        ON { ScanInterface { u.client; } }
+    }
+}
+```
+
+Strict mode resolves `u.client` and the shorthand `u` before checking
+connection coverage. A reference to an unloaded child still defers.
+For a known child without a declared interface, a bare instance requires
+one scan input and one scan output. A named interface must supply both
+endpoints and exactly one chain. Selecting the same bits in several
+instructions is legal. An explicit `InputPort` driver overlapping those
+bits conflicts with the serial connection. A disjoint slice, unrelated
+scan input, required data input or broadcast select still needs its own
+connection. Compatibility mode leaves these decisions to elaboration.
+
+The original `I-link` and four G07 single-chain controls explicitly drive
+the selected input. Their source text remains intact. Strict mode now
+reports the overlap first. The corresponding `R04-` controls remove that
+driver to isolate the previous checks, including missing black-box defaults.
+Run `python3 tests/src/test_ieee1687.py --build build --group R04`.
+
+On 2026-12-14, Tessent Shell 2026.2 in `patterns -ijtag` loaded the
+[maintained model](../../../tests/cases/ours/pattern_generation/access_link/simple.icl)
+with its [companion BSDL](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl).
+The named, shorthand, undeclared single-pair and explicit single-chain
+variants passed `read_icl`, `set_current_design AccessTop`, `write_icl` and
+`set_system_mode analysis`. An explicit scan input driver failed at
+`set_current_design` with ICL98. A variant with two indistinguishable
+interfaces failed with ICL137, which does not isolate shorthand lookup.
+See the [connection probes](../../src/pattern/pattern-retargeting-references.md#accesslink-connection-precedence-probes)
+and `test_icl_toolsets/test_access_link_validation/run_20261214_interfaces`
+on the EDA host. Actual opcode selection and serial order still require
+the BSDL and an executable model.
+
+## AccessLink active signals
+
+R05 covers the declarations used by §6.4.17(g), whole-vector references
+under §6.3.12(a) and data input widths under §6.4.7(g). Annex E.30
+illustrates the qualified name. In this example the `mode` output belongs
+to `tap`. The child receives a single bit.
+
+```icl
+Module Child { DataInPort enable; }
+Module Top {
+    Instance u Of Child { InputPort enable = tap.mode[2]; }
+    AccessLink tap Of STD_1149_1_2013 {
+        BSDLEntity Chip;
+        ON { ActiveSignals { mode[3:1]; } }
+    }
+}
+```
+
+Strict mode resolves declarations in any order. It rejects `tap.missing`,
+an index outside the declared extent and a scalar used as an indexed
+output. A reference to `tap.mode` without an index here has width three.
+Changing `enable` to `enable[2:0]` would accommodate that whole output.
+Generic link bodies remain opaque. No BSDL file is read during formatting.
+
+An active signal cannot serve directly as an enabled output in a
+`OneHotScanGroup` or `OneHotDataGroup` (§§6.4.14(b) and 6.4.15(d)).
+A port forwarding the signal into such a group needs its own `Enable`.
+The six `R05-*-group-*` examples check both groups and both kinds of
+reference, including the ports with an explicit enable.
+
+The [TAP model](../../../src/pattern/pattern_tap.cc) combines indexed
+selections of one output across instructions. The validator uses the same
+outer bounds and keeps the first range's direction. For example, selecting
+bits 5 and 7 gives a three-bit extent. The
+[TAP tests](../../../tests/src/pattern/pattern_tap_test.cc) check the
+inactive middle bit and overlapping ranges under different opcodes.
+Scalar and indexed declarations of the same output conflict. The parser
+does not calculate the activity of an instruction.
+
+The Tessent Shell Reference Manual v2023.4 `AccessLink` example connects
+`bsdl_tap.long_setup` to an instance input. In the [R04 experiment](#accesslink-scan-inputs),
+Tessent 2026.2 accepted the scalar output under one or both instructions
+through analysis and rejected `tap.unknown` at `set_current_design`
+(ICL56). It rejected an indexed declaration at `read_icl` (ICL1).
+The IEEE production on p. 134 permits vector identifiers. Both parser
+modes retain this syntax. The
+[Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L394-L402)
+also uses the scalar or vector production. The Synopsys TestMAX 2026.03
+`read_icl` manual describes the BSDL argument without specifying how to
+combine indexed selections.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group R05` for
+54 cases, including the nine `R05-probe-*` inputs used in Tessent.
+The static checks leave [§6.4.17(g)](ieee1687-remaining.md#6417-accesslink)
+as a runtime obligation.
+
+### Combining active signal indices
+
+R06 covers an interpretation of §6.4.17(g) that the tools above could
+not settle. When one link lists a signal with different index expressions,
+both modes warn at the first differing selection. The output spans the
+lowest through highest indices, following the first selection's direction.
+A single index in the first selection gives descending order. For example,
+`mode[5]` and `mode[7]` imply `mode[7:5]`. The generator keeps bit 6
+inactive unless another instruction asserts it.
+
+The check compares the index tokens within one link, ignoring whitespace
+and comments. Distinct expressions can warn even if a later parameter
+binding gives them the same value. Reusing the same expression, declaring
+a single indexed signal or using the same name on separate links stays
+quiet. A generic link has no such interpretation.
+
+The formatter, both language servers for ICL buffers and the generator
+share one warning per document. A conditional expression keeps its own
+diagnostic location when both messages appear together. Errors take
+precedence. Run `python3 tests/src/test_ieee1687.py --build build --group R06`
+and the [generator test](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+`Generator.test_tap_active_signal_range_warning` to check the warning,
+its location and the quiet controls. R05 also tests overlapping and
+sparse selections.
+
 ## Compatibility
 
 Use the default mode for the documented dialects. Use `--strict-ieee`
@@ -735,19 +868,19 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K03 or R01–R03. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K03 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 842 ICL and 346 PDL sources × two modes = 2,376 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 346 PDL sources × two modes = 2,572 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values) and 59 for [R03](#black-box-client-defaults). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-278 of 509 rows, covering all 109 Local and 168 Partial provisions and
-the open conditional rule.
+280 of 509 rows, covering all 109 Local and 169 Partial provisions,
+the open conditional rule and the declarations used by §6.4.17(g).
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).

@@ -353,10 +353,16 @@ class Validator {
   void EndStates();
   std::set<Id> restricted_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
-  using SelectInputs = std::vector<std::pair<Id, Range>>;
-  std::map<std::pair<const Binding*, Id>, SelectInputs> interface_inputs_;
+  struct InterfaceInputs {
+    std::vector<std::pair<Id, Range>> selects, scans;
+    bool scan_output = false;
+  };
+  std::map<std::pair<const Binding*, Id>, InterfaceInputs> interface_inputs_;
+  // A present but empty set denotes the sole implicit scan interface.
+  std::map<Id, std::set<Id>> linked_interfaces_;
+  std::map<Id, std::map<std::string, Range>> active_signals_;
   std::optional<size_t> missing_client_load_;
-  const SelectInputs& Interface(Id m, Id id, const Binding* local = nullptr);
+  const InterfaceInputs& Interface(Id m, Id id, const Binding* local = nullptr);
   std::set<Id> checked_outputs_;
   void CheckEnable(Id port, size_t at, bool scan);
   void Groups(Id m, const Binding* local = nullptr);
@@ -452,7 +458,7 @@ class Validator {
   void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
-    std::map<std::string, Id> instances, interfaces;
+    std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
     bool top_only = false, addressed = false, black_box = true;
@@ -724,8 +730,10 @@ void Validator::Module(Id m) {
       (k == "Instance" ? scope.instances : scope.interfaces)[d.name] = i;
     } else if (k == "AccessLink") {
       link = true;
-      scope.top_only |=
-          T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013";
+      if (T(at + 3) == "STD_1149_1_2001" || T(at + 3) == "STD_1149_1_2013") {
+        scope.top_only = true;
+        scope.links.emplace(d.name, i);
+      }
     } else if (!Parameter(k) && k != "Enum") {
       auto& group = scope.signals[d.name];
       if (!group.empty()) {
@@ -847,10 +855,30 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       }
     }
   }
+  auto select = [&](Range range) {
+    auto sub = Bounds({i + 1, s.end}, local ? local->env : params_[m]);
+    if (!sub.indexed) return range;
+    if (!range.indexed || sub.Low() < range.Low() ||
+        sub.High() > range.High()) {
+      Fail(i, "signal index outside declared range");
+    }
+    return sub;
+  };
   while (i + 1 < s.end && T(i + 1) == ".") {
-    const auto& instances = scopes_[owner].instances;
-    auto it = instances.find(T(i));
-    if (it == instances.end()) Fail(i, "undefined instance " + T(i));
+    const auto& scope = scopes_[owner];
+    auto it = scope.instances.find(T(i));
+    if (it == scope.instances.end()) {
+      auto link = scope.links.find(T(i));
+      if (link == scope.links.end()) Fail(i, "undefined instance " + T(i));
+      i += 2;
+      if (i + 1 < s.end && T(i + 1) == ".") {
+        Fail(i, "invalid AccessLink output path");
+      }
+      const auto& outputs = active_signals_.at(link->second);
+      auto output = outputs.find(T(i));
+      if (output == outputs.end()) Fail(i, "unknown AccessLink output " + T(i));
+      return Reference{link->second, select(output->second), true, {}};
+    }
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) return {};
     owner = b->second.module;
@@ -873,14 +901,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
   if (child && !alias && !Port(decl_[id].kind)) {
     Fail(i, "expected a child port");
   }
-  Range r = Extent(owner, T(i), binding);
-  auto sub = Bounds({i + 1, s.end}, local ? local->env : params_[m]);
-  if (sub.indexed) {
-    if (!r.indexed || sub.Low() < r.Low() || sub.High() > r.High()) {
-      Fail(i, "signal index outside declared range");
-    }
-    r = sub;
-  }
+  Range r = select(Extent(owner, T(i), binding));
   Reference ref{id, r, child, {}};
   if (it->second.size() > 1) {
     const auto& split = binding ? binding->split : scopes_[owner].split;
@@ -1165,7 +1186,7 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       if (it == table.end()) Fail(s.begin + 1, "unknown broadcast interface");
       if (!seen.insert(it->second).second) continue;
       for (const auto& [port, bits] :
-           Interface(binding->module, it->second, bound)) {
+           Interface(binding->module, it->second, bound).selects) {
         broadcast[decl_[port].name].push_back(bits);
       }
     }
@@ -1191,6 +1212,26 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     list.resize(count);
   };
   for (auto& entry : broadcast) coalesce(entry.second, {});
+  // §6.4.17(f) supplies the selected scan inputs. Several instructions
+  // can select the same bits, but an explicit driver cannot overlap them.
+  auto linked = linked_interfaces_.find(id);
+  if (binding && linked != linked_interfaces_.end()) {
+    if (linked->second.empty()) {
+      Id port = scopes_.at(binding->module).ports.at("ScanInPort").front();
+      connected[decl_[port].name].push_back(BoundRange(port, bound));
+    }
+    for (Id interface : linked->second) {
+      const auto& inputs = Interface(binding->module, interface, bound);
+      if (inputs.scans.empty() || !inputs.scan_output) {
+        Fail(items_[interface].head.begin,
+             "AccessLink requires a single scan pair");
+      }
+      for (const auto& [port, bits] : inputs.scans) {
+        connected[decl_[port].name].push_back(bits);
+      }
+    }
+    for (auto& entry : connected) coalesce(entry.second, {});
+  }
   for (auto s : items_[id].properties) {
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
@@ -1314,6 +1355,7 @@ void Validator::Hierarchy() {
     }
   }
   for (auto& [m, scope] : scopes_) {
+    for (const auto& link : scope.links) Link(m, link.second);
     for (auto& [name, id] : scope.instances) Connect(m, id);
   }
 }
@@ -1436,7 +1478,8 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
                        kind == "OneHotScanGroup" || kind == "ScanRegister");
-  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort")
+  bool data = child ? (kind == "DataOutPort" || kind == "ToSelectPort" ||
+                       kind == "AccessLink")
                     : (kind == "DataInPort" || kind == "SelectPort" ||
                        kind == "DataRegister" || kind == "ScanRegister" ||
                        kind == "LogicSignal" || kind == "DataMux" ||
@@ -1812,8 +1855,8 @@ void Validator::CheckSelections() {
   }
 }
 
-const Validator::SelectInputs& Validator::Interface(Id m, Id id,
-                                                    const Binding* local) {
+const Validator::InterfaceInputs& Validator::Interface(Id m, Id id,
+                                                       const Binding* local) {
   auto [entry, fresh] = interface_inputs_.try_emplace({local, id});
   auto& inputs = entry->second;
   if (!fresh) return inputs;
@@ -1851,11 +1894,13 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
       std::set<std::string> functions;
       ref->Parts([&](Id part, Range range) {
         const auto& k = decl_[part].kind;
+        if (k == "ScanInPort") inputs.scans.emplace_back(part, range);
+        if (k == "ScanOutPort") inputs.scan_output = true;
         if (k == "SelectPort" || k == "ToSelectPort") {
           auto low = range.Low();
           auto high = range.High();
           if (k == "SelectPort") {
-            inputs.emplace_back(part, Range{low, high, true});
+            inputs.selects.emplace_back(part, Range{low, high, true});
           }
           auto& intervals = interface_selects_[{local, SignalGroup(part)}];
           // Different interfaces may select overlapping pieces of one
@@ -1935,15 +1980,32 @@ const Validator::SelectInputs& Validator::Interface(Id m, Id id,
 }
 
 void Validator::Link(Id m, Id id) {
+  auto& outputs = active_signals_[id];
   bool interfaces = false;
   for (auto s : items_[id].properties) {
-    if (T(s.begin) == "BSDLEntity" && s.Size() > 1) continue;
     if ((T(s.begin) == "ScanInterface" || T(s.begin) == "ActiveSignals") &&
         s.end < tokens_.size() && T(s.end) == "{") {
       interfaces = T(s.begin) == "ScanInterface";
       continue;
     }
-    if (!interfaces || s.end == tokens_.size() || T(s.end) != ";") continue;
+    if (s.end == tokens_.size() || T(s.end) != ";") continue;
+    if (!interfaces) {
+      if (s.Size() == 2 && T(s.begin) == "BSDLEntity") continue;
+      auto bits = Bounds({s.begin + 1, s.end}, params_[m]);
+      auto [it, added] = outputs.emplace(T(s.begin), bits);
+      if (added) continue;
+      auto& range = it->second;
+      if (range.indexed != bits.indexed) {
+        Fail(s.begin, "scalar/indexed ActiveSignal conflict");
+      }
+      // Instructions can assert different bits of one output. Match the
+      // TAP model's full extent without allocating a per-bit mask.
+      const auto low = std::min(range.Low(), bits.Low());
+      const auto high = std::max(range.High(), bits.High());
+      range = range.left < range.right ? Range{low, high, range.indexed}
+                                       : Range{high, low, range.indexed};
+      continue;
+    }
     const auto& instances = scopes_[m].instances;
     auto it = instances.find(T(s.begin));
     if (it == instances.end()) {
@@ -1951,10 +2013,18 @@ void Validator::Link(Id m, Id id) {
     }
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) continue;
-    auto& table = scopes_[b->second.module].interfaces;
+    auto& child = scopes_[b->second.module];
+    const auto& table = child.interfaces;
+    auto& selected = linked_interfaces_[it->second];
     auto f = table.begin();
     if (s.Size() == 1) {
-      if (table.empty()) continue;
+      if (table.empty()) {
+        if (child.ports["ScanInPort"].size() != 1 ||
+            child.ports["ScanOutPort"].size() != 1) {
+          Fail(s.begin, "AccessLink requires a single scan pair");
+        }
+        continue;
+      }
       if (table.size() > 1) Fail(s.begin, "ambiguous AccessLink interface");
     } else {
       f = table.find(T(s.end - 1));
@@ -1962,6 +2032,7 @@ void Validator::Link(Id m, Id id) {
     if (f == table.end() || items_[f->second].children.size() > 1) {
       Fail(s.begin, "invalid AccessLink interface or chain count");
     }
+    selected.insert(f->second);
   }
 }
 void Validator::Addressable(Id m, const Binding* local) {
@@ -2044,9 +2115,11 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
       }
       Fail(at, "group port lacks Enable");
     }
-    auto instance = scope.instances.at(T(i));
-    if (!scan && Property(instance, "AddressValue").Size()) return;
-    auto child = bindings_.find(instance);
+    // A forwarded AccessLink output has no upstream port with an Enable.
+    auto instance = scope.instances.find(T(i));
+    if (instance == scope.instances.end()) Fail(at, "group port lacks Enable");
+    if (!scan && Property(instance->second, "AddressValue").Size()) return;
+    auto child = bindings_.find(instance->second);
     if (child == bindings_.end()) return;
     const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
     if (outputs.size() != 1) return;
@@ -2061,7 +2134,6 @@ void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
     if (!local && k == "ScanInterface") Interface(m, id);
-    if (!local && k == "AccessLink") Link(m, id);
     bool scan = k == "OneHotScanGroup";
     if (!scan && k != "OneHotDataGroup") continue;
     size_t width = BoundRange(id, local).Width();
@@ -2106,9 +2178,13 @@ void Validator::Groups(Id m, const Binding* local) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
-        bool addressed =
-            !scan && ref.hierarchical &&
-            Property(scopes_[m].instances.at(T(start)), "AddressValue").Size();
+        bool addressed = false;
+        if (!scan && ref.hierarchical) {
+          const auto& instances = scopes_[m].instances;
+          auto it = instances.find(T(start));
+          addressed = it != instances.end() &&
+                      Property(it->second, "AddressValue").Size();
+        }
         ref.Parts([&, start = start](Id part, Range) {
           if (decl_[part].kind == k) return;
           if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {

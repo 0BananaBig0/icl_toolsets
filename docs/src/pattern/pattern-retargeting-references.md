@@ -359,8 +359,11 @@ AccessLinks from opaque generic controllers. Standard links live at the top
 level, refer to an external BSDLEntity and its INSTRUCTION_OPCODE entries, and
 select ordered, single-chain child ScanInterfaces. ActiveSignals are named
 outputs in the link's namespace and are active only for instructions listing
-them. Generic-controller semantics are deliberately left unspecified; accepting
-its text is not enough to infer a hardware model.
+them. [Combining different index expressions on one active signal](../../tests/src/ieee1687-review.md#combining-active-signal-indices)
+uses the outer bounds and the first selection's direction. The tools
+warn because §6.4.17 does not specify this combination.
+The standard leaves generic-controller semantics open. Inferring a
+hardware model requires additional information from the provider.
 
 Annex E.29/E.30, pp.249–252, demonstrates implicit scan-interface attachment,
 serial concatenation and qualified `Tap1.toSWIR` connections. E.30 contains

@@ -204,6 +204,8 @@ void ParsedDocument::Build() {
   };
   std::string definition_ns;
   std::optional<std::string> file_use_ns;
+  std::map<std::string, std::string> active_ranges;
+  bool warned_active_range = false;
   std::function<void(const AstNode*, int, int, std::string&,
                      const std::string&)>
       walk;
@@ -224,6 +226,19 @@ void ParsedDocument::Build() {
         parent >= 0 ? declarations_[parent].kind : "";
     const bool enum_item = context == "Enum";
     const bool reference_body = context == "ReferenceBody";
+    // Only ActiveSignals in a standard link can use indexed names here.
+    // Compare the parsed tokens so whitespace and comments stay irrelevant.
+    if (!warned_active_range && reference_body && parent_kind == "AccessLink" &&
+        first + 1 < last && tokens[first + 1].text == "[") {
+      const auto& name = tokens[first].text;
+      std::string selection;
+      for (size_t j = first + 1; j < last; ++j) selection += tokens[j].text;
+      auto [it, added] = active_ranges.try_emplace(name, std::move(selection));
+      if (!added && it->second != selection) {
+        driver_.ActiveSignalWarning(node->span(), name);
+        warned_active_range = true;
+      }
+    }
     const bool expression = reference_body || context == "LogicSignal";
     const std::string kind = enum_item    ? "EnumMember"
                              : expression ? ""
@@ -308,7 +323,10 @@ void ParsedDocument::Build() {
         }
         ref_start = header_end;
       }
-      if (kind == "AccessLink") ref_start = header_end;
+      if (kind == "AccessLink") {
+        active_ranges.clear();
+        ref_start = header_end;
+      }
     }
     // The parser supplies the node boundaries and syntactic category. These are
     // lexical leaves of that AST, not a second grammar or text-search parser.
