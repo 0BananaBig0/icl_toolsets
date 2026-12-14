@@ -149,11 +149,17 @@ class BitPatterns {
     while (!pending.empty()) {
       auto [left, right, count] = pending.back();
       pending.pop_back();
-      // Every pair of positions recurs after one common cycle, including
-      // X bits. Check the product before multiplying to avoid overflow.
       if (count > left.period && count > right.period) {
-        const auto cycles = left.period / std::gcd(left.period, right.period);
-        if (cycles <= count / right.period) count = cycles * right.period;
+        const auto common = std::gcd(left.period, right.period);
+        if (order_unknown) {
+          // Fine–Wilf bounds exact equality by p + q - gcd(p, q).
+          // It does not apply when X can match either binary digit.
+          count = right.period +
+                  std::min(count - right.period, left.period - common);
+        } else {
+          const auto cycles = left.period / common;
+          if (cycles <= count / right.period) count = cycles * right.period;
+        }
       }
       if (!order_unknown &&
           (left.node == BitView::kX || right.node == BitView::kX)) {
@@ -168,8 +174,9 @@ class BitPatterns {
         // Split at either operand's next boundary. Repeated parameter
         // subexpressions need only one comparison per pair of slices.
         size_t n = count;
-        auto l = Child(left, n);
-        auto r = Child(right, n);
+        // Expose long blocks before splitting a shorter repeating operand.
+        auto l = left.period >= right.period ? Child(left, n) : left;
+        auto r = right.period >= left.period ? Child(right, n) : right;
         if (n < count) {
           pending.emplace_back(left.Skip(n), right.Skip(n), count - n);
         }
@@ -719,7 +726,13 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     result.literal = SIZE_MAX;
     result.unknown |= part.unknown;
     result.width += part.width;
-    if (result.width <= 64 && result.integer && part.integer) {
+    // A zero prefix does not prevent the magnitude from fitting in a
+    // machine integer, even when the concatenation itself is much wider.
+    if (result.integer && *result.integer == 0) {
+      result.integer = part.integer;
+    } else if (result.integer && part.integer &&
+               part.width < std::numeric_limits<size_t>::digits &&
+               *result.integer <= (SIZE_MAX >> part.width)) {
       result.integer = (*result.integer << part.width) | *part.integer;
     } else {
       result.integer.reset();

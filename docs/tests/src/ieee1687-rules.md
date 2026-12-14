@@ -41,7 +41,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.3(b) permission | 60 | ICL keywords | Local | Keywords allowed in name positions, also covered by keywordcheck | I48 |
 | 6.3.3(c) recommendation | 60 | ICL keywords | Advisory | Avoid confusing keyword reuse | — |
 | 6.3.4(a) | 61 | ICL grammar syntax convention | Partial | Detailed grammar drives parsing. See the production differences in the review | D06 D09 D09-one H16-missing-end |
-| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted |
+| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one |
 | 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
 | 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
 | 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |

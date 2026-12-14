@@ -46,6 +46,28 @@ def repeated_literals(literal, right=None, depth=13, top_width=2):
     return '\n'.join(lines) + '\n'
 
 
+def equivalent_periods(depth, short=False, reverse=False):
+    # Construct the same alternating bits from two different periods.
+    # Their least common multiple grows quadratically in 2**depth.
+    lines = ["Module C { DataInPort d; Parameter V=1'b0; }",
+             "Module T { DataInPort d; Parameter X0=2'b10; Parameter Y0=4'b1010;"]
+    for name, count in [('X', depth), ('Y', depth - 1)]:
+        for i in range(count):
+            lines.append(f'Parameter {name}{i+1}=${name}{i},${name}{i};')
+    if short:
+        left, right = f'$X{depth},$X0', f'$Y{depth-1},$X0'
+    else:
+        lines.extend([f'Parameter A0=$X{depth},$Y0;', f'Parameter B0=$Y{depth-1},$X0;'])
+        for i in range(depth):
+            lines.append(f'Parameter A{i+1}=$A{i},$A{i}; Parameter B{i+1}=$B{i},$B{i};')
+        left, right = f'$A{depth},$A0', f'$B{depth},$B1'
+    if reverse:
+        left, right = right, left
+    lines.extend([f'Instance l Of C {{ Parameter V={left}; InputPort d=d; }}',
+                  f'Instance r Of C {{ Parameter V={right}; InputPort d=d; }}', '}'])
+    return '\n'.join(lines) + '\n'
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -69,6 +91,11 @@ def main(build):
                                 top_width=1), 'truncates significant bits'),
              (repeated_literals("8'bX010X010", "4'bX010,4'bX010"), ''),
              (repeated_literals("8'bX010X010", "4'bX010,4'b1010"), warning),
+             (repeated_literals("128'h1", "64'h0,64'h1", top_width=1),
+              'truncates significant bits'),
+             (equivalent_periods(25), ''),
+             (equivalent_periods(25, short=True), ''),
+             (equivalent_periods(25, short=True, reverse=True), ''),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]

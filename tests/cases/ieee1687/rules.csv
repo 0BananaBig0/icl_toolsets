@@ -5,7 +5,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.3(b),ICL keywords,60,Permission,Supported,Keywords in name positions I48 and keywordcheck,Existing parser check,I48
 6.3.3(c),ICL keywords,60,Recommendation,Advisory,Avoid confusing keyword reuse,Recommendation,
 6.3.4(a),ICL grammar syntax convention,61,Rule,Partial,"Normative productions govern, see separate grammar findings",Limited static check,D06 D09 D09-one H16-missing-end
-6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted
+6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted N10-zero-prefix N10-zero-only N10-shift-fit N10-high-bit N10-unknown-bit N10-zero-one
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
 6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
