@@ -459,6 +459,7 @@ class Validator {
   struct AliasData {
     std::map<Id, std::map<size_t, AliasPart>> parts;
     std::map<Id, Value> states;
+    std::vector<Id> write_sources;
     template <typename Visit>
     void EachPart(Id alias, size_t pos, size_t width, Visit visit) const {
       auto found = this->parts.find(alias);
@@ -478,13 +479,17 @@ class Validator {
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
-  enum class AliasRole { kAddress, kScanIn, kScanOut };
+  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite };
   struct AliasUse {
     Id id;
     Range bits;
     size_t at;
     AliasRole role;
+    size_t writer = SIZE_MAX;
   };
+  static constexpr auto kWriteError =
+      "WriteDataSource requires data inputs or a single register";
+  void WriteSource(Id& origin, Id part, size_t at);
   std::map<AliasScope, std::vector<AliasUse>> alias_slices_;
   void EndStates();
   std::set<Id> restricted_;
@@ -1151,11 +1156,9 @@ Validator::SignalLayout Validator::Signals(
                   : nullptr;
   const auto& env = local ? local->env : params_[m];
   const size_t first_selection = selections_.size();
-  // A selectable register can take slices of one register or a collection
-  // of module inputs. The module ID groups the latter without a bit map.
-  std::optional<Id> write_source;
-  constexpr auto kWriteError =
-      "WriteDataSource requires data inputs or a single register";
+  auto* writes =
+      role == "WriteDataSource" ? &aliases_[{m, local}].write_sources : nullptr;
+  if (writes) writes->push_back(SIZE_MAX);
   size_t total = 0;
   std::optional<Slice> unsized;
   size_t literal_min = 1;
@@ -1192,19 +1195,14 @@ Validator::SignalLayout Validator::Signals(
           }
         }
         width = ref->range.Width();
-        if (role == "WriteDataSource" && !ref->hierarchical) {
-          ref->Parts([&](Id part, Range) {
-            const auto& kind = decl_[part].kind;
-            if (kind == "Alias") return;
-            if (kind != "DataInPort" && kind != "ScanRegister" &&
-                kind != "DataRegister") {
-              Fail(start, kWriteError);
+        if (writes && !ref->hierarchical) {
+          ref->Parts([&](Id part, Range bits) {
+            if (decl_[part].kind == "Alias") {
+              alias_slices_[{m, local}].push_back(
+                  {part, bits, start, AliasRole::kWrite, writes->size() - 1});
+            } else {
+              WriteSource(writes->back(), part, start);
             }
-            auto origin = kind == "DataInPort" ? m : part;
-            if (write_source && *write_source != origin) {
-              Fail(start, kWriteError);
-            }
-            write_source = origin;
           });
         }
         if (decl_[ref->id].kind == "ScanRegister" && receiver != SIZE_MAX &&
@@ -2459,6 +2457,19 @@ void Validator::Groups(Id m, const Binding* local) {
   }
 }
 
+// Within one binding, 6.4.9(k) allows any combination of data inputs
+// or slices of a single register. Retain one representative declaration.
+void Validator::WriteSource(Id& origin, Id part, size_t at) {
+  const auto& kind = decl_[part].kind;
+  if (kind == "DataInPort") {
+    if (origin != SIZE_MAX && decl_[origin].kind == kind) return;
+  } else if (kind != "ScanRegister" && kind != "DataRegister") {
+    Fail(at, kWriteError);
+  }
+  if (origin != SIZE_MAX && origin != part) Fail(at, kWriteError);
+  origin = part;
+}
+
 void Validator::Aliases(Id m, const Binding* local) {
   auto& data = aliases_[{m, local}];
   Graph graph;
@@ -2534,14 +2545,26 @@ void Validator::Aliases(Id m, const Binding* local) {
   // A slice can be used as both a scan tap and a data or address source.
   // Follow each distinct slice once per role, without expanding its bits.
   auto& pending = alias_slices_[{m, local}];
-  std::set<std::tuple<Id, size_t, size_t, AliasRole>> seen;
+  std::map<std::tuple<Id, size_t, size_t, AliasRole>, size_t> seen;
   while (!pending.empty()) {
     const auto use = pending.back();
     pending.pop_back();
     const auto full = BoundRange(use.id, local);
     const auto pos = full.left < full.right ? full.right - use.bits.High()
                                             : use.bits.Low() - full.right;
-    if (!seen.emplace(use.id, pos, use.bits.Width(), use.role).second) continue;
+    auto [it, fresh] = seen.emplace(
+        std::make_tuple(use.id, pos, use.bits.Width(), use.role), use.writer);
+    if (!fresh) {
+      // The stack finishes one root before the next. A shared write
+      // slice must agree with the first writer that reached it.
+      if (use.role == AliasRole::kWrite && it->second != use.writer) {
+        Id prior = data.write_sources[it->second];
+        if (prior != SIZE_MAX) {
+          WriteSource(data.write_sources[use.writer], prior, use.at);
+        }
+      }
+      continue;
+    }
     data.EachPart(
         use.id, pos, use.bits.Width(),
         [&](const AliasPart& part, size_t offset, size_t width, size_t) {
@@ -2556,7 +2579,10 @@ void Validator::Aliases(Id m, const Binding* local) {
           Range selected{r.At(r.Width() - offset - 1),
                          r.At(r.Width() - offset - width), true};
           if (kind == "Alias") {
-            pending.push_back({part.target, selected, use.at, use.role});
+            pending.push_back(
+                {part.target, selected, use.at, use.role, use.writer});
+          } else if (use.role == AliasRole::kWrite) {
+            WriteSource(data.write_sources[use.writer], part.target, use.at);
           } else if (use.role != AliasRole::kAddress &&
                      kind == "ScanRegister") {
             if (width != 1 ||
