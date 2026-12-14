@@ -485,10 +485,20 @@ class Validator {
   struct WidthCheck {
     size_t at;
     __int128_t remaining;
-    std::map<Id, int64_t> factors;
+    using Factors = std::map<Id, int64_t>;
+    Factors factors;
+    size_t negatives = 0;
+    bool Mixed() const { return negatives && negatives < factors.size(); }
+    bool Forced() const {
+      // A one-sided sum of nonnegative increments can only be zero
+      // when every increment is zero.
+      return factors.size() == 1 ||
+             (!factors.empty() && !remaining && !Mixed());
+    }
   };
   std::vector<WidthCheck> width_checks_;
   void EqualWidth(const WidthSum& left, const WidthSum& right, size_t at);
+  std::vector<size_t> WidthMinima();
   void CheckWidths();
   void Aliases(Id m, const Binding* local = nullptr);
   struct AliasPart {
@@ -1324,21 +1334,64 @@ void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
   width_checks_.push_back(std::move(check));
 }
 
+std::vector<size_t> Validator::WidthMinima() {
+  // Merge terms whose growth is equal, even when that equality appears
+  // after the sized use. Different signals can have different index origins,
+  // so combine their minimum widths, never their actual index ranges.
+  std::vector<Id> parents(extents_.size());
+  std::iota(parents.begin(), parents.end(), 0);
+  auto root = [&](Id term) {
+    while (term != parents[term]) {
+      parents[term] = parents[parents[term]];
+      term = parents[term];
+    }
+    return term;
+  };
+  bool merged = false;
+  for (const auto& check : width_checks_) {
+    if (check.remaining || check.factors.size() != 2) continue;
+    const auto& [a, x] = *check.factors.begin();
+    const auto& [b, y] = *check.factors.rbegin();
+    if (x == -y) {
+      parents[root(b)] = root(a);
+      merged = true;
+    }
+  }
+  std::vector<size_t> minimum(extents_.size());
+  for (Id term = 0; term < extents_.size(); ++term) {
+    auto& value = minimum[root(term)];
+    value = std::max(value, extents_[term].Extra());
+  }
+  if (merged) {
+    for (auto& check : width_checks_) {
+      WidthCheck::Factors combined;
+      for (auto [term, count] : check.factors) {
+        Id key = root(term);
+        if (!(combined[key] += count)) combined.erase(key);
+      }
+      check.factors = std::move(combined);
+    }
+  }
+  return minimum;
+}
+
 void Validator::CheckWidths() {
   if (width_checks_.empty()) return;
   constexpr auto error = "inconsistent signal widths";
   // Subtract all explicit extents first, even those seen in later statements.
-  // A row with just one unknown fixes it for all its uses. Each occurrence
+  // A row with a forced width fixes it for all its uses. Each occurrence
   // is visited once when its width becomes known, independent of bus size.
+  const auto minimum = WidthMinima();
   std::vector<std::vector<Id>> uses(extents_.size());
   std::vector<Id> pending;
   for (Id i = 0; i < width_checks_.size(); ++i) {
     auto& check = width_checks_[i];
     for (auto [term, count] : check.factors) {
-      check.remaining -= __int128_t{count} * extents_[term].Extra();
+      check.remaining -= __int128_t{count} * minimum[term];
+      check.negatives += count < 0;
       uses[term].push_back(i);
     }
-    if (check.factors.size() == 1) pending.push_back(i);
+    if (check.Forced()) pending.push_back(i);
   }
   while (!pending.empty()) {
     auto& check = width_checks_[pending.back()];
@@ -1347,37 +1400,48 @@ void Validator::CheckWidths() {
     auto [term, count] = *check.factors.begin();
     auto extra = check.remaining / count;
     if (check.remaining % count || extra < 0 ||
-        extra >= SIZE_MAX - extents_[term].Extra()) {
+        extra >= SIZE_MAX - minimum[term]) {
       Fail(check.at, error);
     }
     for (Id i : uses[term]) {
       auto& next = width_checks_[i];
       auto it = next.factors.find(term);
       next.remaining -= extra * it->second;
+      next.negatives -= it->second < 0;
       next.factors.erase(it);
-      if (next.factors.size() == 1) pending.push_back(i);
+      if (next.Forced()) pending.push_back(i);
     }
   }
-  for (const auto& check : width_checks_) {
-    bool positive = false, negative = false;
+  std::map<WidthCheck::Factors, __int128_t> totals;
+  for (auto& check : width_checks_) {
+    if (check.factors.empty()) {
+      if (check.remaining) Fail(check.at, error);
+      continue;
+    }
     std::set<size_t> counts;
-    size_t divisor = 0;
+    int64_t divisor = 0;
     for (auto [term, count] : check.factors) {
-      positive |= count > 0;
-      negative |= count < 0;
-      size_t step = count > 0 ? count : -count;
+      auto step = count > 0 ? count : -count;
       divisor = std::gcd(divisor, step);
       counts.insert(step);
     }
     // With growth on both sides, only a multiple of the GCD is reachable.
     // One-sided growth must also fit the nonnegative remainder exactly.
-    auto delta = negative ? -check.remaining : check.remaining;
-    if (positive && negative) {
-      if (delta % divisor) Fail(check.at, error);
-    } else if (delta < 0 || delta > SIZE_MAX ||
-               !ConstrainWidth(delta, counts)) {
+    bool reverse = check.factors.begin()->second < 0;
+    auto delta = reverse ? -check.remaining : check.remaining;
+    if (delta % divisor) Fail(check.at, error);
+    if (!check.Mixed() &&
+        (delta < 0 || delta > SIZE_MAX || !ConstrainWidth(delta, counts))) {
       Fail(check.at, error);
     }
+    // Compare proportional sums even if none of their individual widths
+    // is known, such as x+y in one statement and 2*y+2*x in another.
+    for (auto& entry : check.factors) {
+      entry.second /= reverse ? -divisor : divisor;
+    }
+    auto [it, added] =
+        totals.emplace(std::move(check.factors), delta / divisor);
+    if (!added && it->second != delta / divisor) Fail(check.at, error);
   }
 }
 
