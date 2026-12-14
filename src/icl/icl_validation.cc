@@ -1516,21 +1516,23 @@ Validator::SignalLayout Validator::Signals(
     auto original = offset;
     size_t shift = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
+      literal = sized_pattern;
       if (deferred && *target > total) {
-        if (!split && !forwards) continue;
         // A literal can grow at either end. Check the common bits between
         // its latest start and earliest end. For group queries also keep
         // the minimum span when no single bit is fixed.
         size_t latest = offset + shift;
         size_t end = original + literal_min;
-        layout.Locate(at + 1, end);
-        if (split && latest >= end) continue;
-        offset = split ? latest : std::min(latest, end - literal_min);
+        size_t end_shift = layout.Locate(at + 1, end);
+        // The mux compares values from the least significant bit. With
+        // a fixed right edge, every sizing has the same low bits.
+        if (mux && end_shift) continue;
+        if (!forwards && latest >= end) continue;
+        offset = forwards ? std::min(latest, end - literal_min) : latest;
         shift = latest - offset;
         ref.range.right = end - offset - 1;
       } else {
         ref.range.right = *target - total + literal_min - 1;
-        literal = sized_pattern;
       }
     }
     bool exact = !shift;
