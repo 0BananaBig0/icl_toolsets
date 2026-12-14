@@ -5,7 +5,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.3(b),ICL keywords,60,Permission,Supported,Keywords in name positions I48 and keywordcheck,Existing parser check,I48
 6.3.3(c),ICL keywords,60,Recommendation,Advisory,Avoid confusing keyword reuse,Recommendation,
 6.3.4(a),ICL grammar syntax convention,61,Rule,Partial,"Normative productions govern, see separate grammar findings",Limited static check,D06 D09 D09-one H16-missing-end
-6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Strict document check,I15 I-width
+6.3.5(a),Generic ICL tokens,61,Rule,Gap,String used as a literal width I15,Check positive parameter widths after forwarding and arithmetic,I15 I-width N01-zero-exp N01-adjusted
 6.3.6(a),ICL white space,61,Rule,Supported,Separators and numeric token gaps I103,Existing parser check,I103
 6.3.6(b),ICL white space,61,Rule,Supported,Quoted whitespace kept I55,Existing parser check,I55
 6.3.7(a),ICL comments,62,Rule,Partial,"Line comments recognized, EOF also accepted",Strict LF or CRLF termination,D01 D01-control
@@ -13,7 +13,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.7(c),ICL comments,62,Rule,Supported,Nested block opener rejected I49,Existing parser check,I49
 6.3.7(d),ICL comments,62,Rule,Supported,Line marker inert inside block comment,Existing parser check,H16-tokens
 6.3.8(a),ICL numbers,64,Rule,Supported,Base and optional size recognized I52,Existing parser check,I52 R02-spaced
-6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15 R02-zero R02-wide
+6.3.8(b),ICL numbers,64,Rule,Partial,"Literal zero rejected I53, unresolved widths deferred I15",Limited static check,I53 I15 R02-zero R02-wide N01-zero N01-one
 6.3.8(c),ICL numbers,64,Rule,Supported,Apostrophe and base stay adjacent I100,Existing parser check,I100
 6.3.8(d),ICL numbers,64,Rule,Supported,Base digit sets I54,Existing parser check,I54
 6.3.8(e),ICL numbers,64,Rule,Supported,Hex case including X I50,Existing parser check,I50
@@ -21,9 +21,9 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.8(g),ICL numbers,64,Rule,Model,Binary X denotes one unknown bit,Track each binary X as one unknown bit across resolved constant widths,W01-binary-x W01-scan-x W02-concat-x W02-concat
 6.3.8(h),ICL numbers,64,Rule,Model,Hex X represents four unknown bits,Track each hexadecimal X as four unknown bits and retain partial digits after sizing,W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x
 6.3.8(i),ICL numbers,64,Rule,Model,Zero or X extension according to leading digit,Pad resolved constants on the left with zero or X according to the leading digit,W01-hex-pad W01-sparse W01-sparse-x W02-known
-6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16",Check loss of set bits in sized constants including unused enums after direct overrides,I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok
+6.3.8(j),ICL numbers,64,Rule,Partial,"Significant overflow detected I17, arithmetic width missed I16","Check significant truncation in sized values under nested overrides, including unused enums and attributes",I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok
 6.3.8(k),ICL numbers,64,Rule,Supported,Digit separators ignored for numeric checks I52,Existing parser check,I52
-6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit
+6.3.8(l),ICL numbers,64,Rule,Model,Inherit consuming object width,"Size an unsized term from its known target, including enum peers and references",W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok
 6.3.8(m),ICL numbers,64,Permission,Supported,Unsized based literal recognized I91,Existing parser check,I91
 6.3.8(n),ICL numbers,64,Permission,Supported,Unbased decimal permitted I03,Existing parser check,I03
 6.3.8(o),ICL numbers,64,Permission,Supported,Parameter size token recognized I17,Existing parser check,I17
@@ -38,10 +38,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.3.10.3(a),ICL parameter identifiers,66,Rule,Supported,Dollar plus scalar identifier I17,Existing parser check,I17
 6.3.10.4.1(a),ICL single-indexed vector identifier,66,Rule,Model,Indexed element represents one bit,Requires value or network model,I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max
 6.3.10.4.1(b),ICL single-indexed vector identifier,66,Rule,Supported,Bracketed single index I06,Existing parser check,I06
-6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative
+6.3.10.4.1(c),ICL single-indexed vector identifier,66,Rule,Gap,Negative or undefined index expression I109 I110,Strict document check,I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok
 6.3.10.4.2(a),ICL range-indexed vector identifier,67,Rule,Model,Inclusive range width from endpoint difference,Requires value or network model,D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high
 6.3.10.4.2(b),ICL range-indexed vector identifier,67,Rule,Supported,Two endpoints with colon I30,Existing parser check,I30
-6.3.10.4.2(c),ICL range-indexed vector identifier,67,Rule,Gap,String parameter as range endpoint I89,Strict document check,I89 I133 I-huge I-overflow
+6.3.10.4.2(c),ICL range-indexed vector identifier,67,Rule,Gap,String parameter as range endpoint I89,Strict document check,I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok
 6.3.10.4.2(d),ICL range-indexed vector identifier,67,Rule,Model,Contiguous expansion of interval,Requires value or network model,D10-slice W01-sparse W01-sparse-x
 6.3.10.4.2(e),ICL range-indexed vector identifier,67,Rule,Partial,"Text order preserved, no bit expansion",Limited static check,D10-slice D10-slice-wrong I-up I-down
 6.3.10.5(a),ICL hierarchical port identifiers,67,Rule,Gap,Gap before hierarchical index accepted I114 despite dot checks I45,Strict document check,I114 I45 I-signal I-gap I-index I-index-space
@@ -80,7 +80,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.5(e),Module statement,79,Rule,Partial,"Input keyword set recognized, roles need binding",Limited static check,I-allports
 6.4.5(f),Module statement,79,Rule,Partial,"Output keyword set recognized, roles need binding",Limited static check,I-allports
 6.4.5(g),Module statement,80,Rule,Gap,Noncontiguous split input indices I06,Check contiguous input slices and range direction. Resolve each function in an interface or connection,I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed G01-client-controls-loaded G03-mixed-reverse
-6.4.5(h),Module statement,80,Rule,Gap,Noncontiguous split output indices I121,Check contiguous output slices and range direction. Match selected functions to destination ranges,I121 I-split I-split-gap G01-host-ok G03-mixed-loaded
+6.4.5(h),Module statement,80,Rule,Gap,Noncontiguous split output indices I121,Check contiguous output slices and range direction. Match selected functions to destination ranges,I121 I-split I-split-gap G01-host-ok G03-mixed-loaded N03-split N03-split-ok
 6.4.5(i),Module statement,80,Rule,Binding,Readable or writable scan path reachability,Scan path reachability deferred,
 6.4.5(j),Module statement,80,Rule,Binding,Handoff scan input requires shift enable,Requires binding or elaboration,
 6.4.5(k),Module statement,80,Rule,Hardware,Handoff port inventory and simulation correspondence,Requires hardware verification,
@@ -100,13 +100,13 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.6.5(b),UpdateEnPort statement,86,Rule,Runtime,Sensitize update path,Requires execution,
 6.4.6.5(c),UpdateEnPort statement,86,Permission,Supported,Internal omission accepted,Existing parser check,H16-internal
 6.4.6.6(a),DataInPort statement,87,Rule,Supported,Single enumeration reference I120,Existing parser check,I120
-6.4.6.6(b),DataInPort statement,87,Rule,Gap,Data input enum width mismatch I70,Strict document check,I70 I-enums
+6.4.6.6(b),DataInPort statement,87,Rule,Gap,Data input enum width mismatch I70,"Match each specialized DataInPort to its local enum, including unsized members",I70 I-enums N02-pin N02-pin-ok
 6.4.6.6(c),DataInPort statement,87,Rule,Model,Build logical input bus in declaration order,Requires value or network model,
 6.4.6.6(d),DataInPort statement,87,Rule,Runtime,Fill unspecified bits using history and defaults,Requires execution,
 6.4.6.7(a),DataOutPort statement,88,Rule,Supported,"Source, enable and enum singletons I33 I56",Existing parser check,I33 I56
-6.4.6.7(b),DataOutPort statement,88,Rule,Gap,Output source width I10 I107,Strict document check,I10 I107 I137 I-bound-source
-6.4.6.7(c),DataOutPort statement,88,Rule,Gap,Enable exceeds one bit I11,Strict document check,I11 I-enums
-6.4.6.7(d),DataOutPort statement,88,Rule,Gap,Output enum width mismatch I71,Strict document check,I71 I-enums
+6.4.6.7(b),DataOutPort statement,88,Rule,Gap,Output source width I10 I107,Strict document check,I10 I107 I137 I-bound-source N02-source N02-source-ok
+6.4.6.7(c),DataOutPort statement,88,Rule,Gap,Enable exceeds one bit I11,Strict document check,I11 I-enums N02-enable N02-enable-ok
+6.4.6.7(d),DataOutPort statement,88,Rule,Gap,Output enum width mismatch I71,"Match each specialized DataOutPort to its local enum, including unsized members",I71 I-enums N02-pout N02-pout-ok
 6.4.6.7(e),DataOutPort statement,89,Rule,Runtime,Enable output when read,Requires execution,
 6.4.6.7(f),DataOutPort statement,89,Rule,Model,Assemble addressed output bus in declaration order,Requires value or network model,
 6.4.6.8(a),ToShiftEnPort statement,90,Rule,Supported,One source,Existing parser check,H16-ToShiftEn I-allports
@@ -201,7 +201,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(d),Instance statement,111,Rule,Gap,Missing child input connection I111,Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink,I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic
 6.4.7(e),Instance statement,111,Rule,Binding,Broadcast selection connection completeness,Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules,G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok
 6.4.7(f),Instance statement,111,Rule,Binding,Scan input source type and width,Requires binding or elaboration,D04-control H16-internal
-6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under
+6.4.7(g),Instance statement,111,Rule,Binding,"Data, address, enables and select source type and width","Check data, address, enable and select widths and types per connected slice including the direct address bus rules",I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under N02-chain N02-chain-ok
 6.4.7(h),Instance statement,111,Rule,Binding,Clock source type and width,Requires binding or elaboration,H16-clock H16-clock-width
 6.4.7(i),Instance statement,112,Rule,Binding,TCK source type and width,"Check known child TCK types and widths, including split connections",G03-mixed-loaded G03-mixed-reverse
 6.4.7(j),Instance statement,112,Rule,Binding,Shift source type and width,Requires binding or elaboration,H16-shift
@@ -211,7 +211,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(n),Instance statement,112,Rule,Binding,TMS source type and width,Requires binding or elaboration,H03-tms-in-direct H03-tms-in
 6.4.7(o),Instance statement,112,Rule,Binding,TRST source type and width,Requires binding or elaboration,H03-trst-in-direct H03-trst-in
 6.4.7(p),Instance statement,112,Rule,Gap,Duplicate connection to same bit I23,Strict document check,I23 I-slices
-6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Strict document check,I112 I-parent I-nested-env I-nested-width
+6.4.7(q),Instance statement,112,Rule,Gap,Override changes declared type I112,Match names and types on known children. Recompute dependent constants through nested instance paths,I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream
 6.4.7(r),Instance statement,112,Rule,Runtime,Controls follow active and broadcast chains,Requires execution,
 6.4.7(s),Instance statement,112,Rule,Model,Implicit parent address bus,Requires value or network model,
 6.4.7(t),Instance statement,112,Rule,Model,Implicit parent write enable,Requires value or network model,
@@ -221,10 +221,10 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.7(x),Instance statement,112,Rule,Runtime,Broadcast extends across all chains,Requires execution,
 6.4.8(a),ScanRegister statement,114,Rule,Hardware,Shift along declaration from left to right,Requires hardware verification,
 6.4.8(b),ScanRegister statement,114,Rule,Gap,Missing ScanInSource I09 I143,Strict document check,I09 I143 I-register
-6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,Strict document check,I122 I-register
+6.4.8(c),ScanRegister statement,114,Rule,Gap,Upstream register uses wrong end I122,Strict document check,I122 I-register N03-right N03-right-ok
 6.4.8(d),ScanRegister statement,114,Rule,Supported,Property singletons except Attribute I118,Existing parser check,I118
-6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,Strict direct child register widths,I31 I-register D04 D04-control
-6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Requires binding or elaboration,H16-enum H16-enum-width
+6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,"Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved",I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok
+6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Match the enum width to the ScanRegister for each local binding,H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok
 6.4.8(g),ScanRegister statement,114,Rule,Gap,Missing reset enum member I124,Strict document check,I124 I-reset-member
 6.4.8(h),ScanRegister statement,114,Rule,Hardware,Describe reset-responsive storage,Requires hardware verification,
 6.4.8(i),ScanRegister statement,114,Rule,Gap,Ambiguous reset for scan register I123,Strict document check,I123 I-register
@@ -234,14 +234,14 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(m),ScanRegister statement,115,Rule,Runtime,First activation fill order,Requires execution,
 6.4.8(n),ScanRegister statement,115,Rule,Runtime,Post-reset fill order,Requires execution,
 6.4.8(o),ScanRegister statement,115,Rule,Runtime,Previously loaded bit preservation,Requires execution,
-6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,"Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout",D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded
+6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,"Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout",D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded N03-mux-reset N03-mux-reset-ok
 6.4.8(q),ScanRegister statement,115,Rule,Hardware,Reset affects update stage,Requires hardware verification,
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
-6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Compare known reset and default bits across the resolved scan register width,I32 I-mask W01-scan W01-scan-x
+6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Compare known reset and default bits across the resolved scan register width,I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok
 6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,H16-enum
 6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Resolve bare ScanInSource to the rightmost bit,D06 D06-control
 6.4.9(a),DataRegister statement,120,Rule,Supported,Property singletons except Attribute I119,Existing parser check,I119
-6.4.9(b),DataRegister statement,120,Rule,Gap,Write data width mismatch I125,Strict document check,I125 I-wr
+6.4.9(b),DataRegister statement,120,Rule,Gap,Write data width mismatch I125,"Check known register, data, load, reset and enum widths after nested overrides",I125 I-wr N02-data N02-data-ok N02-write N02-write-ok
 6.4.9(c),DataRegister statement,120,Rule,Gap,Write enable width I76,Strict document check,I76 I-wr
 6.4.9(d),DataRegister statement,120,Rule,Supported,Exclusive access categories I77,Existing parser check,I77
 6.4.9(e),DataRegister statement,120,Rule,Partial,"Explicit misplacement caught I79, missing address accepted I78",Limited static check,I79 I78
@@ -260,40 +260,40 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(r),DataRegister statement,121,Rule,Runtime,Matched write loads low data bits,Requires execution,
 6.4.9(s),DataRegister statement,121,Rule,Runtime,Matched read selects group contributor,Requires execution,
 6.4.9(t),DataRegister statement,121,Rule,Binding,Exclusivity of logical input bus,Detect direct use of an addressed module’s data inputs by unrelated consumers. Defer alias and transitive uses,H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child
-6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Check direct group address values at the combined AddressPort width. Parent address sums remain deferred,D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad
+6.4.9(u),DataRegister statement,121,Rule,Binding,Address uniqueness and fit,Check direct group address values at the combined AddressPort width. Parent address sums remain deferred,D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad N03-addr N03-addr-ok
 6.4.9(v),DataRegister statement,121,Rule,Binding,Register fits logical input bus,Direct addressable registers against combined DataInPort width,D08 D08-control
 6.4.9(w),DataRegister statement,121,Rule,Binding,Bind callback module and namespace,Requires binding or elaboration,
 6.4.9(x),DataRegister statement,121,Rule,Runtime,Read callback data substitution,Requires execution,
 6.4.9(y),DataRegister statement,121,Rule,Runtime,Write callback data substitution,Requires execution,
 6.4.9(z),DataRegister statement,121,Rule,Runtime,Callback register substitution,Requires execution,
-6.4.10(a),LogicSignal statement,123,Rule,Gap,Multibit LogicSignal name I19,Require one result bit under module defaults and direct overrides,I19 I-reduce I-logic-result B01-result B01-indexed
-6.4.10(b),LogicSignal statement,123,Rule,Gap,Comparison operands of different widths I39,Compare resolved widths after substituting parameters on either side,I39 I-logic B01-sized B01-widths
+6.4.10(a),LogicSignal statement,123,Rule,Gap,Multibit LogicSignal name I19,Require one result bit under defaults and nested overrides,I19 I-reduce I-logic-result B01-result B01-indexed N02-result N02-result-ok
+6.4.10(b),LogicSignal statement,123,Rule,Gap,Comparison operands of different widths I39,Compare resolved widths after substituting parameters on either side,I39 I-logic B01-sized B01-widths N02-cmp N02-cmp-ok
 6.4.10(c),LogicSignal statement,123,Rule,Gap,Missing RefEnum for comparison I108,Check the member in the single resolved RefEnum table,I108 I-eq B02-ambiguous B02-single
-6.4.10(d),LogicSignal statement,123,Rule,Model,Substitute parameters before evaluation,"Substitute direct instance values into numeric operands, signal bounds and indices",B01-inferred B01-index B01-indexed B01-widths
+6.4.10(d),LogicSignal statement,123,Rule,Model,Substitute parameters before evaluation,Substitute nested parameter values into numeric operands and locally resolved bounds and indices,B01-inferred B01-index B01-indexed B01-widths N02-logic N02-logic-ok
 6.4.10(e),LogicSignal statement,123,Rule,Model,Boolean and comparison result size,Requires value or network model,I-logic I-reduce B10-result
 6.4.10(f),LogicSignal statement,123,Rule,Binding,"Boolean operand widths, see ternary caveat",Check Boolean widths after substitution. The Tessent selector requires one bit in compatibility mode,I-bit I-reduce B01-boolean B01-boolean-ok J01-condition J01-compare J04-range-condition J04-range-bit
 6.4.10(g),LogicSignal statement,123,Rule,Partial,"Direct unknown restricted I59 I60, indirect values deferred",Restrict known X digits including overridden values to the comparison argument,I59 I60 B01-unknown B01-compare-x J01-unknown J01-compare
-6.4.10(h),LogicSignal statement,123,Rule,Gap,Multiple unsized expression elements I92,Infer widths after direct overrides and right grouping. Reject reductions whose operand width is ambiguous,I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over
+6.4.10(h),LogicSignal statement,123,Rule,Gap,Multiple unsized expression elements I92,Infer widths after nested overrides and right grouping. Reject reductions with unresolved all-unsized operands,I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over
 6.4.10(i),LogicSignal statement,123,Rule,Model,Zero or X extension,Requires value or network model,
 6.4.10(j),LogicSignal statement,124,Rule,Open,Ternary arms mentioned but no operator production on p. 123,Strict grammar omits the operator. Warn on Tessent scalar conditionals in compatibility mode,J01-compact J01-left J01-right J01-true J01-comments J01-compare J01-sized J01-unsized J01-wide J01-inverted J01-concat J01-unsized-value J01-missing J01-control J04-range-true J04-range-reversed J04-range-math J04-both-bitwise J04-bitwise-one J04-unsized-bitwise J05-unsized-invert J05-sized-invert J05-double-invert J05-boolean-not J05-bitand-invert J05-reverse
 6.4.10(k),LogicSignal statement,124,Rule,Gap,Unique unranged enum owner missing I108,Require a single unranged enum owner. A whole split port spans several declarations,I108 I-eq I-badlogic B02-ambiguous B02-single
-6.4.11(a),ScanMux statement,124,Rule,Gap,Scan mux code width I129,Strict document check,I129 I-mux129 I-code129
+6.4.11(a),ScanMux statement,124,Rule,Gap,Scan mux code width I129,Strict document check,I129 I-mux129 I-code129 N02-scan-code N02-scan-code-ok
 6.4.11(b),ScanMux statement,124,Rule,Gap,Scan mux input width I129,Strict document check,I129 I-mux129 I-in129
 6.4.11(c),ScanMux statement,124,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
 6.4.11(d),ScanMux statement,125,Permission,Supported,IR selector syntactically admitted,Allow ToIRSelectPort for two-input ScanMux,D09 D09-control
-6.4.12(a),DataMux statement,126,Rule,Gap,Data mux code wider than selector I40,Strict document check,I40 I-goodmux
-6.4.12(b),DataMux statement,126,Rule,Gap,Data mux input width I128,Strict document check,I128 I-goodmux
+6.4.12(a),DataMux statement,126,Rule,Gap,Data mux code wider than selector I40,Strict document check,I40 I-goodmux N02-data-code N02-data-code-ok
+6.4.12(b),DataMux statement,126,Rule,Gap,Data mux input width I128,Strict document check,I128 I-goodmux N02-arm N02-arm-ok
 6.4.12(c),DataMux statement,126,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
-6.4.13(a),ClockMux statement,127,Rule,Gap,Clock mux code width I130,Strict document check,I130 I-mux130 I-code130
+6.4.13(a),ClockMux statement,127,Rule,Gap,Clock mux code width I130,Strict document check,I130 I-mux130 I-code130 N02-clock-code N02-clock-code-ok
 6.4.13(b),ClockMux statement,127,Rule,Gap,Clock mux input width I130,Strict document check,I130 I-mux130 I-in130
 6.4.13(c),ClockMux statement,127,Rule,Partial,"Preserves order, priority evaluation deferred",Limited static check,
-6.4.14(a),OneHotScanGroup statement,128,Rule,Gap,Scan group input width I132,Require an exact scan group width for known port lists under defaults and direct overrides,I132 I-sgroup G04-scan-short G04-scan-exact
+6.4.14(a),OneHotScanGroup statement,128,Rule,Gap,Scan group input width I132,Require an exact scan group width for known port lists under defaults and nested overrides,I132 I-sgroup G04-scan-short G04-scan-exact N02-scan-group N02-scan-group-ok
 6.4.14(b),OneHotScanGroup statement,128,Rule,Binding,Enabled scan output or group upstream,"Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in",I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed R05-scan-group-direct R05-scan-group-forward R05-scan-group-enabled
 6.4.14(c),OneHotScanGroup statement,128,Rule,Runtime,Exactly one active scan source,Requires execution,
 6.4.14(d),OneHotScanGroup statement,128,Rule,Model,Undefined on competing scan sources,Requires value or network model,
-6.4.15(a),OneHotDataGroup statement,130,Rule,Gap,Data input exceeds group width I131,Bound the width of known port lists by group width after direct overrides and slice selection,I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice
-6.4.15(b),OneHotDataGroup statement,130,Rule,Binding,Addressed output fits group,Sum known child data output widths under group and forwarded child overrides. Defer external modules,G04-output-wide G04-output-fit
-6.4.15(c),OneHotDataGroup statement,130,Rule,Gap,Register exceeds group width I126,Bound member register widths by the group width under defaults and direct overrides,I126 I-addressable G04-register-wide G04-register-fit
+6.4.15(a),OneHotDataGroup statement,130,Rule,Gap,Data input exceeds group width I131,Bound the width of known port lists by group width after nested overrides and slice selection,I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice N02-data-group N02-data-group-ok
+6.4.15(b),OneHotDataGroup statement,130,Rule,Binding,Addressed output fits group,Sum known child data output widths under group and forwarded child overrides. Defer external modules,G04-output-wide G04-output-fit N03-nested-child N03-nested-child-ok
+6.4.15(c),OneHotDataGroup statement,130,Rule,Gap,Register exceeds group width I126,Check member register widths against the group under defaults and nested overrides,I126 I-addressable G04-register-wide G04-register-fit N03-nested-reg N03-nested-reg-ok
 6.4.15(d),OneHotDataGroup statement,130,Rule,Binding,Enabled source qualification,"Check selected output parts, direct forwarding, group references and addressed instances. Defer complex fan-in",I-group G05-split-disabled G05-split-enabled G05-split-slice G05-split-kind G05-forward G05-forward-enabled G05-inverted G05-external G05-data-group G05-address G05-data-concat R05-data-group-direct R05-data-group-forward R05-data-group-enabled
 6.4.15(e),OneHotDataGroup statement,130,Rule,Model,Unique contributor or unknown,Requires value or network model,
 6.4.16(a),ScanInterface statement,132,Rule,Binding,Handoff multiple-interface requirements,Requires binding or elaboration,
@@ -320,27 +320,27 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.17(e),AccessLink statement,135,Rule,Binding,Resolve child interface and single chain,Require one selected scan pair on known named or implicit interfaces. Defer unloaded children,R04-I-link I-link-missing G07-implicit-many G07-explicit-many R04-G07-implicit-one-loaded R04-G07-explicit-one-loaded G07-external R04-implicit R04-named-missing R04-no-scan R04-no-interface-many R04-chain R04-output-only R04-input-only R04-ambiguous R04-keyword R04-keyword-missing R04-unbound R04-order R04-G07-implicit-one R04-G07-explicit-one R05-probe-ambiguous
 6.4.17(f),AccessLink statement,135,Rule,Runtime,Opcode-selected chain order,Bind selected scan inputs and reject overlapping drivers. Ordering under each opcode requires execution,R04-named R04-sole R04-two R04-repeated R04-duplicate R04-shared R04-override-overlap I-link R04-I-link R04-chain R04-override R04-implicit
 6.4.17(g),AccessLink statement,135,Rule,Runtime,Active signal behavior by opcode,Check qualified outputs and warn on different index expressions for one output. Activation and deactivation depend on the selected BSDL instruction,R05-alias-path R05-multi-items R05-unused-mixed R05-same-name R05-scalar R05-missing R05-unknown R05-scope R05-deeper R05-scalar-index R05-shared R05-mixed R05-mixed-reverse R05-keyword R05-before R05-logic R05-mux-required R05-generic R05-generic-opaque R05-empty R05-namespaces R05-probe-baseline R05-probe-implicit R05-probe-no-decl R05-probe-chain R05-probe-repeated R05-probe-single-bit R05-probe-typo R05-probe-explicit R06-adjacent R06-same R06-different R06-case R06-parameter R06-within R06-links R06-both
-6.5.2(a),Alias statement,136,Rule,Gap,Alias width mismatch I34,Strict document check,I34 I-alias
+6.5.2(a),Alias statement,136,Rule,Gap,Alias width mismatch I34,Strict document check,I34 I-alias N02-alias N02-alias-ok
 6.5.2(b),Alias statement,136,Rule,Supported,Single RefEnum I75,Existing parser check,I75
-6.5.2(c),Alias statement,136,Rule,Gap,Alias enum width I127,Strict document check,I127 I-alias-enum
-6.5.2(d),Alias statement,136,Rule,Gap,End state width I72,Strict document check,I72 I-end
+6.5.2(c),Alias statement,136,Rule,Gap,Alias enum width I127,Match each alias width to the referenced enum after nested parameter substitution,I127 I-alias-enum N02-alias-enum N02-alias-enum-ok
+6.5.2(d),Alias statement,136,Rule,Gap,End state width I72,Fit each end-state constant to the specialized alias width,I72 I-end N02-alias-state N02-alias-state-ok
 6.5.2(e),Alias statement,136,Rule,Binding,Restrict local alias targets,Requires binding or elaboration,D10 D10-control D10-bound
-6.5.2(f),Alias statement,137,Rule,Binding,Restrict consumers of nonlocal aliases,Requires binding or elaboration,I-deep D10-bound
+6.5.2(f),Alias statement,137,Rule,Binding,Restrict consumers of nonlocal aliases,Requires binding or elaboration,I-deep D10-bound N03-alias-chain
 6.5.2(g),Alias statement,137,Rule,Binding,Restrict use of deep aliases,Requires binding or elaboration,I-deep
-6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred,I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64
+6.5.2(h),Alias statement,137,Rule,Partial,"Literal X rejected I73, conflicts accepted I74, binding and lifetime deferred",Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred,I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 N03-alias-reset N03-alias-reset-ok N03-wide N03-wide-ok N03-wide-concat N03-wide-concat-ok N03-siblings-ok N03-siblings-bad
 6.5.2(i),Alias statement,137,Rule,Runtime,Simultaneous access feasibility,Requires execution,
 6.5.2(j),Alias statement,137,Rule,Gap,Alias cycle I18,Strict document check,I18 I-alias
-6.5.3(a),Enum (enumeration) statement,138,Rule,Partial,"Known widths compared I35, parameter widths deferred",Compare widths per direct binding even for unused tables. Infer unsized members from peers or known users,I35 I-param-enum B03-unused B03-unused-fit B03-mixed B03-mixed-fit B03-concat-peer
+6.5.3(a),Enum (enumeration) statement,138,Rule,Partial,"Known widths compared I35, parameter widths deferred",Compare widths per nested binding even for unused tables. Infer unsized members from peers or known users,I35 I-param-enum B03-unused B03-unused-fit B03-mixed B03-mixed-fit B03-concat-peer N03-enum-bits N03-enum-bits-ok N02-enum N02-enum-ok
 6.5.3(b),Enum (enumeration) statement,138,Rule,Supported,Module enum uniqueness I86,Existing parser check,I86
 6.5.3(c),Enum (enumeration) statement,138,Rule,Supported,Enum symbol uniqueness I36,Existing parser check,I36
 6.5.4(a),Parameter and LocalParameter statements,140,Rule,Supported,Parameter and local parameter collisions I87,Existing parser check,I87
 6.5.4(b),Parameter and LocalParameter statements,140,Rule,Partial,"Syntactic reference positions, type checks incomplete",Limited static check,I-width B06-parameter-ok D04-control R02-missing R02-first
 6.5.4(c),Parameter and LocalParameter statements,140,Rule,Partial,"Local unsized concatenation checks I138, parameter consumers deferred",Limited static check,I138 R02-invert R02-invert-ok
-6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133
-6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last
+6.5.4(d),Parameter and LocalParameter statements,140,Rule,Open,"Sized index parameter accepted I133, conversion semantics unclear",Known unsigned index values accepted (I133),I133 N01-sized-index N01-sized-index-ok
+6.5.4(e),Parameter and LocalParameter statements,140,Rule,Gap,String used as index I89,Strict document check,I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad
 6.5.4(f),Parameter and LocalParameter statements,140,Rule,Supported,Local dependency cycles I37,Existing parser check,I37
 6.5.5(a),Attribute statement,140,Rule,Supported,Direct attribute uniqueness I38,Existing parser check,I38
-6.5.5(b),Attribute statement,140,Rule,Gap,Unresolved attribute parameter I88,Strict document check,I88 I-val
+6.5.5(b),Attribute statement,140,Rule,Gap,Unresolved attribute parameter I88,"Resolve numeric and string attribute parameters through known instance paths, including local parameters",I88 I-val N01-attribute N01-attribute-ok N01-local N01-local-ok
 6.7(a),Inferring information in implicit ICL,142,Rule,Model,Infer missing nonbroadcast controls,Requires value or network model,
 6.7(b),Inferring information in implicit ICL,142,Rule,Model,Infer broadcast controls with explicit selection,Requires value or network model,
 6.7(c),Inferring information in implicit ICL,142,Rule,Hardware,Actual TMS must be declared,Requires hardware verification,

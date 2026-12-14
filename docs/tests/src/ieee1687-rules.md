@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the iNote argument checks.
+Updated 2026-12-14 through nested ICL parameter checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -41,7 +41,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.3(b) permission | 60 | ICL keywords | Local | Keywords allowed in name positions, also covered by keywordcheck | I48 |
 | 6.3.3(c) recommendation | 60 | ICL keywords | Advisory | Avoid confusing keyword reuse | — |
 | 6.3.4(a) | 61 | ICL grammar syntax convention | Partial | Detailed grammar drives parsing. See the production differences in the review | D06 D09 D09-one H16-missing-end |
-| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Parameter width must resolve to a positive integer. See D02 for overrides | I15 I-width |
+| 6.3.5(a) | 61 | Generic ICL tokens | Partial | Check positive parameter widths after forwarding and arithmetic | I15 I-width N01-zero-exp N01-adjusted |
 | 6.3.6(a) | 61 | ICL white space | Local | Whitespace between tokens, subject to adjacency rules | I103 |
 | 6.3.6(b) | 61 | ICL white space | Local | Spaces and tabs within strings retained | I55 |
 | 6.3.7(a) | 62 | ICL comments | Local | Require LF or CRLF after a line comment. Default formatting still accepts EOF | D01 D01-control |
@@ -49,7 +49,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.7(c) | 62 | ICL comments | Local | Reject nested block openers | I49 |
 | 6.3.7(d) | 62 | ICL comments | Local | Line markers inside block comments have no effect | H16-tokens |
 | 6.3.8(a) | 64 | ICL numbers | Local | Size and base adjacency for checked literals | I52 R02-spaced |
-| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 R02-zero R02-wide |
+| 6.3.8(b) | 64 | ICL numbers | Partial | Nonzero width in the supported integer range | I53 I15 R02-zero R02-wide N01-zero N01-one |
 | 6.3.8(c) | 64 | ICL numbers | Local | No whitespace between apostrophe and radix | I100 |
 | 6.3.8(d) | 64 | ICL numbers | Local | Radix-specific digit sets | I54 |
 | 6.3.8(e) | 64 | ICL numbers | Local | Uppercase and lowercase hex digits and X | I50 |
@@ -57,9 +57,9 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Track each binary X as one unknown bit across resolved constant widths | W01-binary-x W01-scan-x W02-concat-x W02-concat |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Track each hexadecimal X as four unknown bits and retain partial digits after sizing | W01-hex-x W02-aligned W02-adjacent W03-hex-cut W03-partial-hex-x |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Pad resolved constants on the left with zero or X according to the leading digit | W01-hex-pad W01-sparse W01-sparse-x W02-known |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Check loss of set bits in sized constants including unused enums after direct overrides | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Check significant truncation in sized values under nested overrides, including unused enums and attributes | I17 I16 I-truncate I-big-truncate I-big-param I-big-fit I-big-x D02 D02-control W03-truncate-x W03-sized-by-param W03-sized-by-param-x B03-truncate B03-unused-fit R02-literal R02-trim R02-parameter R02-parameter-ok R02-chain-width R02-repeat R02-repeat-ok R02-nested R02-nested-ok N03-wide-size N03-wide-size-ok N01-deep N01-deep-ok N01-large N01-direct N01-direct-ok |
 | 6.3.8(k) | 64 | ICL numbers | Local | Skip separators in digit conversion | I52 |
-| 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit |
+| 6.3.8(l) | 64 | ICL numbers | Partial | Size an unsized term from its known target, including enum peers and references | W01-enum W01-enum-ok W03-sized-by-alias W03-sized-by-alias-x B03-unsized B03-child B03-child-ok B03-multiple B03-multiple-fit N02-unsized N02-unsized-ok |
 | 6.3.8(m) permission | 64 | ICL numbers | Local | Based numbers may omit size | I91 |
 | 6.3.8(n) permission | 64 | ICL numbers | Local | Plain decimal numbers | I03 |
 | 6.3.8(o) permission | 64 | ICL numbers | Local | Parameter references as sizes | I17 |
@@ -74,10 +74,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.10.3(a) | 66 | ICL parameter identifiers | Local | Dollar sign immediately before scalar identifier | I17 |
 | 6.3.10.4.1(a) | 66 | ICL single-indexed vector identifier | Local | Single index has width one | I-slices H11-bit R05-bit R05-bit-low R05-parameter R05-large R05-max |
 | 6.3.10.4.1(b) | 66 | ICL single-indexed vector identifier | Local | Bracketed index production | I06 |
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Nonnegative, resolved indices within checked arithmetic limits | I109 I110 I-val R05-parameter-missing R05-unused-index R05-negative N01-bit N01-bit-ok |
 | 6.3.10.4.2(a) | 67 | ICL range-indexed vector identifier | Local | Inclusive width for representable endpoints | D10-slice W01-sparse W01-sparse-x R05-slice R05-range-high |
 | 6.3.10.4.2(b) | 67 | ICL range-indexed vector identifier | Local | Two endpoints separated by a colon | I30 |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Resolve endpoint expressions within checked arithmetic limits | I89 I133 I-huge I-overflow N01-range N01-range-ok N01-desc N01-inner N01-inner-ok |
 | 6.3.10.4.2(d) | 67 | ICL range-indexed vector identifier | Local | Contiguous interval without per-bit expansion | D10-slice W01-sparse W01-sparse-x |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Preserve endpoint order. Full bit routing needs a model | D10-slice D10-slice-wrong I-up I-down |
 | 6.3.10.5(a) | 67 | ICL hierarchical port identifiers | Local | Reject internal whitespace in hierarchical references | I114 I45 I-signal I-gap I-index I-index-space |
@@ -123,7 +123,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.5(e) | 79 | Module | Local | Classify input port functions | I-allports |
 | 6.4.5(f) | 79 | Module | Local | Classify output port functions | I-allports |
 | 6.4.5(g) | 80 | Module | Local | Check contiguous input slices and range direction. Resolve each function in an interface or connection | I06 I-split I-dir I-split-overridden I-split-type I-split-tck I-split-mixed G01-client-controls-loaded G03-mixed-reverse |
-| 6.4.5(h) | 80 | Module | Local | Check contiguous output slices and range direction. Match selected functions to destination ranges | I121 I-split I-split-gap G01-host-ok G03-mixed-loaded |
+| 6.4.5(h) | 80 | Module | Local | Check contiguous output slices and range direction. Match selected functions to destination ranges | I121 I-split I-split-gap G01-host-ok G03-mixed-loaded N03-split N03-split-ok |
 | 6.4.5(i) | 80 | Module | Binding | Need scan-path reachability and knowledge of PDL targets | — |
 | 6.4.5(j) | 80 | Module | Binding | Handoff scan input requires shift enable | — |
 | 6.4.5(k) | 80 | Module | Hardware | Handoff port inventory and simulation correspondence | — |
@@ -150,13 +150,13 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Sensitize update path | — |
 | 6.4.6.5(c) permission | 86 | UpdateEnPort | Local | Internal omission allowed | H16-internal |
 | 6.4.6.6(a) | 87 | DataInPort | Local | Single enumeration reference | I120 |
-| 6.4.6.6(b) | 87 | DataInPort | Partial | Known input and enum widths at declaration | I70 I-enums |
+| 6.4.6.6(b) | 87 | DataInPort | Local | Match each specialized DataInPort to its local enum, including unsized members | I70 I-enums N02-pin N02-pin-ok |
 | 6.4.6.6(c) | 87 | DataInPort | Model | Build logical input bus in declaration order | — |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Fill unspecified bits using history and defaults | — |
 | 6.4.6.7(a) | 88 | DataOutPort | Local | Source, Enable and RefEnum cardinality | I33 I56 |
-| 6.4.6.7(b) | 88 | DataOutPort | Partial | Source width including known bound ports | I10 I107 I137 I-bound-source |
-| 6.4.6.7(c) | 88 | DataOutPort | Partial | Check resolved one-bit Enable | I11 I-enums |
-| 6.4.6.7(d) | 88 | DataOutPort | Partial | Known output and enum widths at declaration | I71 I-enums |
+| 6.4.6.7(b) | 88 | DataOutPort | Partial | Source width including known bound ports | I10 I107 I137 I-bound-source N02-source N02-source-ok |
+| 6.4.6.7(c) | 88 | DataOutPort | Partial | Check resolved one-bit Enable | I11 I-enums N02-enable N02-enable-ok |
+| 6.4.6.7(d) | 88 | DataOutPort | Local | Match each specialized DataOutPort to its local enum, including unsized members | I71 I-enums N02-pout N02-pout-ok |
 | 6.4.6.7(e) | 89 | DataOutPort | Runtime | Enable output when read | — |
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output bus in declaration order | — |
 | 6.4.6.8(a) | 90 | ToShiftEnPort | Local | Source cardinality | H16-ToShiftEn I-allports |
@@ -258,7 +258,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(d) | 111 | Instance | Partial | Check known scan and data inputs including addressed data and scan ranges supplied by a standard AccessLink | I111 I-slices I-split-required I-split-required-gap R04-unselected R04-other R04-data R04-data-ok R04-partial R04-complement R04-override R04-split R04-split-ok R04-generic |
 | 6.4.7(e) | 111 | Instance | Partial | Resolve named broadcast interfaces and require every associated SelectPort bit on known children. Defer missing modules | G02-missing G02-connected-loaded G02-unknown G02-external G02-not-listed-loaded G02-partial G02-parts-loaded G02-override G02-override-ok-loaded G02-split G02-split-ok-loaded G02-chain G02-chain-ok-loaded G02-two R04-broadcast R04-broadcast-ok |
 | 6.4.7(f) | 111 | Instance | Partial | Known child scan input type and width | D04-control H16-internal |
-| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under |
+| 6.4.7(g) | 111 | Instance | Partial | Check data, address, enable and select widths and types per connected slice including the direct address bus rules | I-child G03-mixed-sourced-loaded G03-mixed-loaded G09-type G09-split G09-split-ok-loaded H01-split-literal H01-split-ok H01-split H17-no-room R05-source-invert R05-two-links R05-range-over R05-range-under N02-chain N02-chain-ok |
 | 6.4.7(h) | 111 | Instance | Partial | Known child clock connection type and width | H16-clock H16-clock-width |
 | 6.4.7(i) | 112 | Instance | Partial | Check known child TCK types and widths, including split connections | G03-mixed-loaded G03-mixed-reverse |
 | 6.4.7(j) | 112 | Instance | Partial | Known child shift connection type and width | H16-shift |
@@ -268,7 +268,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.7(n) | 112 | Instance | Partial | Known child TMS connection type and width | H03-tms-in-direct H03-tms-in |
 | 6.4.7(o) | 112 | Instance | Partial | Known child TRST connection type and width | H03-trst-in-direct H03-trst-in |
 | 6.4.7(p) | 112 | Instance | Local | Disallow overlapping InputPort connections | I23 I-slices |
-| 6.4.7(q) | 112 | Instance | Partial | Override names and types for known children. See D02 and D04 for consumers | I112 I-parent I-nested-env I-nested-width |
+| 6.4.7(q) | 112 | Instance | Partial | Match names and types on known children. Recompute dependent constants through nested instance paths | I112 I-parent I-nested-env I-nested-width N03-branch N03-branch-ok N03-rebinding N03-rebinding-ok N01-sibling N01-sibling-ok N01-constant N01-default N01-type N01-upstream |
 | 6.4.7(r) | 112 | Instance | Runtime | Controls follow active and broadcast chains | — |
 | 6.4.7(s) | 112 | Instance | Model | Implicit parent address bus | — |
 | 6.4.7(t) | 112 | Instance | Model | Implicit parent write enable | — |
@@ -285,10 +285,10 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 |---|---:|---|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Shift along declaration from left to right | — |
 | 6.4.8(b) | 114 | ScanRegister | Local | Require ScanInSource | I09 I143 I-register |
-| 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register |
+| 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register N03-right N03-right-ok |
 | 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
-| 6.4.8(e) | 114 | ScanRegister | Partial | Check register values against the width of each directly bound child | I31 I-register D04 D04-control |
-| 6.4.8(f) | 114 | ScanRegister | Partial | Known enum width checked against the register declaration | H16-enum H16-enum-width |
+| 6.4.8(e) | 114 | ScanRegister | Partial | Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved | I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok |
+| 6.4.8(f) | 114 | ScanRegister | Local | Match the enum width to the ScanRegister for each local binding | H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok |
 | 6.4.8(g) | 114 | ScanRegister | Partial | Resolve enum names in local register properties | I124 I-reset-member |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Describe reset-responsive storage | — |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Reject multiple declared reset inputs when reset data is present | I123 I-register |
@@ -298,14 +298,14 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(m) | 115 | ScanRegister | Runtime | First activation fill order | — |
 | 6.4.8(n) | 115 | ScanRegister | Runtime | Post-reset fill order | — |
 | 6.4.8(o) | 115 | ScanRegister | Runtime | Previously loaded bit preservation | — |
-| 6.4.8(p) | 115 | ScanRegister | Partial | Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded |
+| 6.4.8(p) | 115 | ScanRegister | Partial | Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded N03-mux-reset N03-mux-reset-ok |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
-| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits across the resolved scan register width | I32 I-mask W01-scan W01-scan-x |
+| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits across the resolved scan register width | I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok |
 | 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | H16-enum |
 | 6.4.8(u) permission | 115 | ScanRegister | Local | Allow the bare ScanRegister name in ScanInSource and resolve the rightmost bit in either direction | D06 D06-control |
 | 6.4.9(a) | 120 | DataRegister | Local | Non-attribute property cardinality | I119 |
-| 6.4.9(b) | 120 | DataRegister | Partial | Known register, data, load, reset and enum widths at declaration | I125 I-wr |
+| 6.4.9(b) | 120 | DataRegister | Partial | Check known register, data, load, reset and enum widths after nested overrides | I125 I-wr N02-data N02-data-ok N02-write N02-write-ok |
 | 6.4.9(c) | 120 | DataRegister | Partial | Check resolved one-bit write enable | I76 I-wr |
 | 6.4.9(d) | 120 | DataRegister | Local | Reject conflicting access categories | I77 |
 | 6.4.9(e) | 120 | DataRegister | Local | Check placement and require AddressValue in the group | I79 I78 |
@@ -324,7 +324,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
 | 6.4.9(t) | 121 | DataRegister | Partial | Detect direct use of an addressed module’s data inputs by unrelated consumers. Defer alias and transitive uses | H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child |
-| 6.4.9(u) | 121 | DataRegister | Partial | Check direct group address values at the combined AddressPort width. Parent address sums remain deferred | D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad |
+| 6.4.9(u) | 121 | DataRegister | Partial | Check direct group address values at the combined AddressPort width. Parent address sums remain deferred | D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad N03-addr N03-addr-ok |
 | 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
 | 6.4.9(x) | 121 | DataRegister | Runtime | Read callback data substitution | — |
@@ -337,25 +337,25 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.4.10(a) | 123 | LogicSignal | Local | Require one result bit under module defaults and direct overrides | I19 I-reduce I-logic-result B01-result B01-indexed |
-| 6.4.10(b) | 123 | LogicSignal | Partial | Compare resolved widths after substituting parameters on either side | I39 I-logic B01-sized B01-widths |
+| 6.4.10(a) | 123 | LogicSignal | Local | Require one result bit under defaults and nested overrides | I19 I-reduce I-logic-result B01-result B01-indexed N02-result N02-result-ok |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Compare resolved widths after substituting parameters on either side | I39 I-logic B01-sized B01-widths N02-cmp N02-cmp-ok |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Check the member in the single resolved RefEnum table | I108 I-eq B02-ambiguous B02-single |
-| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute direct instance values into numeric operands, signal bounds and indices | B01-inferred B01-index B01-indexed B01-widths |
+| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute nested parameter values into numeric operands and locally resolved bounds and indices | B01-inferred B01-index B01-indexed B01-widths N02-logic N02-logic-ok |
 | 6.4.10(e) | 123 | LogicSignal | Partial | One-bit result type. Truth values need evaluation | I-logic I-reduce B10-result |
 | 6.4.10(f) | 123 | LogicSignal | Partial | Check Boolean widths after substitution. The Tessent selector requires one bit in compatibility mode | I-bit I-reduce B01-boolean B01-boolean-ok J01-condition J01-compare J04-range-condition J04-range-bit |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Restrict known X digits including overridden values to the comparison argument | I59 I60 B01-unknown B01-compare-x J01-unknown J01-compare |
-| 6.4.10(h) | 123 | LogicSignal | Partial | Infer widths after direct overrides and right grouping. Reject reductions whose operand width is ambiguous | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over |
+| 6.4.10(h) | 123 | LogicSignal | Partial | Infer widths after nested overrides and right grouping. Reject reductions with unresolved all-unsized operands | I92 I-logic I-logic-infer I-logic-infer-ok I-logic-fit B01-inferred B01-widths B06-parameter B06-parameter-ok B06-inferred B06-ambiguous B06-parenthesized B06-nested B09-and B09-or B09-grouped B09-nested B10-left B10-right B10-result B10-result-over B10-reduce B10-reduce-over B10-unconstrained B10-concat B10-concat-over |
 | 6.4.10(i) | 123 | LogicSignal | Model | Zero or X extension | — |
 | 6.4.10(j) | 124 | LogicSignal | Open | Strict grammar omits the operator. [Tessent scalar conditionals](ieee1687-review.md#conditional-expressions) warn in compatibility mode | J01-compact J01-left J01-right J01-true J01-comments J01-compare J01-sized J01-unsized J01-wide J01-inverted J01-concat J01-unsized-value J01-missing J01-control J04-range-true J04-range-reversed J04-range-math J04-both-bitwise J04-bitwise-one J04-unsized-bitwise J05-unsized-invert J05-sized-invert J05-double-invert J05-boolean-not J05-bitand-invert J05-reverse |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Require a single unranged enum owner. A whole split port spans several declarations | I108 I-eq I-badlogic B02-ambiguous B02-single |
-| 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 |
+| 6.4.11(a) | 124 | ScanMux | Partial | Opcode width against known scan selector | I129 I-mux129 I-code129 N02-scan-code N02-scan-code-ok |
 | 6.4.11(b) | 124 | ScanMux | Partial | Scan inputs against mux output width | I129 I-mux129 I-in129 |
 | 6.4.11(c) | 124 | ScanMux | Model | Preserve source order. Priority evaluation requires a model | — |
 | 6.4.11(d) permission | 125 | ScanMux | Local | Allow ToIRSelectPort as the selector of a two-input ScanMux | D09 D09-control |
-| 6.4.12(a) | 126 | DataMux | Partial | Opcode width against known data selector | I40 I-goodmux |
-| 6.4.12(b) | 126 | DataMux | Partial | Data inputs against mux output width | I128 I-goodmux |
+| 6.4.12(a) | 126 | DataMux | Partial | Opcode width against known data selector | I40 I-goodmux N02-data-code N02-data-code-ok |
+| 6.4.12(b) | 126 | DataMux | Partial | Data inputs against mux output width | I128 I-goodmux N02-arm N02-arm-ok |
 | 6.4.12(c) | 126 | DataMux | Model | Preserve source order. Priority evaluation requires a model | — |
-| 6.4.13(a) | 127 | ClockMux | Partial | Opcode width against known clock selector | I130 I-mux130 I-code130 |
+| 6.4.13(a) | 127 | ClockMux | Partial | Opcode width against known clock selector | I130 I-mux130 I-code130 N02-clock-code N02-clock-code-ok |
 | 6.4.13(b) | 127 | ClockMux | Partial | Clock inputs against mux output width | I130 I-mux130 I-in130 |
 | 6.4.13(c) | 127 | ClockMux | Model | Preserve source order. Priority evaluation requires a model | — |
 
@@ -365,13 +365,13 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Require an exact scan group width for known port lists under defaults and direct overrides | I132 I-sgroup G04-scan-short G04-scan-exact |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Require an exact scan group width for known port lists under defaults and nested overrides | I132 I-sgroup G04-scan-short G04-scan-exact N02-scan-group N02-scan-group-ok |
 | 6.4.14(b) | 128 | OneHotScanGroup | Partial | Check selected output parts, direct forwarding and scan groups. Defer parent wiring and complex fan-in | I-sgroup G05-scan-split G05-scan-forward G05-scan-forward-enabled G05-scan-group G10-through-input G10-inverted G10-disconnected G10-split-input G10-split-reversed R05-scan-group-direct R05-scan-group-forward R05-scan-group-enabled |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Exactly one active scan source | — |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Undefined on competing scan sources | — |
-| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bound the width of known port lists by group width after direct overrides and slice selection | I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice |
-| 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum known child data output widths under group and forwarded child overrides. Defer external modules | G04-output-wide G04-output-fit |
-| 6.4.15(c) | 130 | OneHotDataGroup | Local | Bound member register widths by the group width under defaults and direct overrides | I126 I-addressable G04-register-wide G04-register-fit |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bound the width of known port lists by group width after nested overrides and slice selection | I131 I-group G04-data-wide G04-data-fit G04-data-narrow G04-data-slice N02-data-group N02-data-group-ok |
+| 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum known child data output widths under group and forwarded child overrides. Defer external modules | G04-output-wide G04-output-fit N03-nested-child N03-nested-child-ok |
+| 6.4.15(c) | 130 | OneHotDataGroup | Local | Check member register widths against the group under defaults and nested overrides | I126 I-addressable G04-register-wide G04-register-fit N03-nested-reg N03-nested-reg-ok |
 | 6.4.15(d) | 130 | OneHotDataGroup | Partial | Check selected output parts, direct forwarding, group references and addressed instances. Defer complex fan-in | I-group G05-split-disabled G05-split-enabled G05-split-slice G05-split-kind G05-forward G05-forward-enabled G05-inverted G05-external G05-data-group G05-address G05-data-concat R05-data-group-direct R05-data-group-forward R05-data-group-enabled |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Unique contributor or unknown | — |
 | 6.4.16(a) | 132 | ScanInterface | Binding | Handoff multiple-interface requirements | — |
@@ -405,27 +405,27 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 
 | Clause | Page | Subject | Result | Scope or evidence needed | Cases |
 |---|---:|---|---|---|---|
-| 6.5.2(a) | 136 | Alias | Partial | Compare alias width with resolved targets | I34 I-alias |
+| 6.5.2(a) | 136 | Alias | Partial | Compare alias width with resolved targets | I34 I-alias N02-alias N02-alias-ok |
 | 6.5.2(b) | 136 | Alias | Local | At most one RefEnum | I75 |
-| 6.5.2(c) | 136 | Alias | Partial | Compare known enum and alias widths | I127 I-alias-enum |
-| 6.5.2(d) | 136 | Alias | Partial | Check declared end-state width | I72 I-end |
+| 6.5.2(c) | 136 | Alias | Local | Match each alias width to the referenced enum after nested parameter substitution | I127 I-alias-enum N02-alias-enum N02-alias-enum-ok |
+| 6.5.2(d) | 136 | Alias | Local | Fit each end-state constant to the specialized alias width | I72 I-end N02-alias-state N02-alias-state-ok |
 | 6.5.2(e) | 136 | Alias | Partial | Check target classes and follow statically resolved end-state bits through aliases | D10 D10-control D10-bound |
-| 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | I-deep D10-bound |
+| 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | I-deep D10-bound N03-alias-chain |
 | 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
-| 6.5.2(h) | 137 | Alias | Partial | Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred | I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 |
+| 6.5.2(h) | 137 | Alias | Partial | Check overlapping end states and register resets across split ports and resolved instance paths. Runtime overrides remain deferred | I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 N03-alias-reset N03-alias-reset-ok N03-wide N03-wide-ok N03-wide-concat N03-wide-concat-ok N03-siblings-ok N03-siblings-bad |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |
-| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare widths per direct binding even for unused tables. Infer unsized members from peers or known users | I35 I-param-enum B03-unused B03-unused-fit B03-mixed B03-mixed-fit B03-concat-peer |
+| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Compare widths per nested binding even for unused tables. Infer unsized members from peers or known users | I35 I-param-enum B03-unused B03-unused-fit B03-mixed B03-mixed-fit B03-concat-peer N03-enum-bits N03-enum-bits-ok N02-enum N02-enum-ok |
 | 6.5.3(b) | 138 | Enum (enumeration) | Local | Unique enum names within a module | I86 |
 | 6.5.3(c) | 138 | Enum (enumeration) | Local | Unique symbols within an enum | I36 |
 | 6.5.4(a) | 140 | Parameter and LocalParameter statements | Local | Unique names across parameters and local parameters | I87 |
 | 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Grammar limits parameter reference positions | I-width B06-parameter-ok D04-control R02-missing R02-first |
 | 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Enforce known unsized parameter uses | I138 R02-invert R02-invert-ok |
-| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 |
-| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last |
+| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Permit a sized value as an index if its unsigned value is known | I133 N01-sized-index N01-sized-index-ok |
+| 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Reject strings in numeric positions for resolved parameters | I89 I133 R02-string R02-number R02-string-override R02-last N01-string N01-string-bad |
 | 6.5.4(f) | 140 | Parameter and LocalParameter statements | Local | Reject parameter cycles | I37 |
 | 6.5.5(a) | 140 | Attribute | Local | Attribute name uniqueness within an owner | I38 |
-| 6.5.5(b) | 140 | Attribute | Partial | Resolve local parameter values in attributes | I88 I-val |
+| 6.5.5(b) | 140 | Attribute | Local | Resolve numeric and string attribute parameters through known instance paths, including local parameters | I88 I-val N01-attribute N01-attribute-ok N01-local N01-local-ok |
 
 ## Implicit connections and active values
 

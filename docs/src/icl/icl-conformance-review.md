@@ -36,7 +36,8 @@ formatter and language server with `python3 tests/src/test_ieee1687.py --build b
 Use `--strict-ieee` to check each complete document in isolation. The
 validator resolves local declarations, including forward ICL declarations,
 with checked integer arithmetic and interval bounds. It checks known child
-ports, attributes and register values using direct parameter overrides. It treats external modules
+ports, attributes and register values using [nested parameter overrides](../../tests/src/ieee1687-review.md#nested-icl-parameters).
+It warns if the number of distinct bindings exhausts the work budget. It treats external modules
 as unresolved. Cross-file navigation does not change the diagnostic.
 Only explicit vector declarations can be indexed. For a multi-bit register
 driving `ScanInSource`, the bare name denotes the rightmost bit under
@@ -64,7 +65,7 @@ rejects the Tessent spelling at `?`. The [PDL review](../../tests/src/pdl/pdl-bl
 covers all 24 command forms and level-0 call analysis.
 
 The [B01–B03, B06, B09 and B10 cases](../../tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments)
-cover strict logic and enum checks. The validator applies direct overrides
+cover strict logic and enum checks. The validator applies inherited overrides
 to signal bounds, indices, numeric operands and enum members. It checks each
 selected port function in a split source. A sized enum member fixes the
 table width. For an entirely unsized table, testing the narrowest known

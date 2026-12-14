@@ -51,10 +51,10 @@ production findings sit outside the row counts.
 
 | Clause | Local | Partial | Open reproductions | Binding | Model | Runtime | Hardware | Advisory | Open | Total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 6 · ICL | 104 | 141 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
+| 6 · ICL | 110 | 135 | 0 | 14 | 33 | 34 | 18 | 2 | 1 | 347 |
 | 7 · PDL | 5 | 28 | 0 | 25 | 2 | 73 | 0 | 3 | 0 | 136 |
 | 8 · PDL level 1 | 0 | 0 | 0 | 6 | 0 | 20 | 0 | 0 | 0 | 26 |
-| **Total** | **109** | **169** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
+| **Total** | **115** | **163** | **0** | **45** | **35** | **127** | **18** | **5** | **1** | **509** |
 
 - **Local** means the frontend implements the stated document check or
   permits the specified syntax. **Partial** identifies the part it checks
@@ -93,7 +93,7 @@ The observations in this table describe `85bf0f7`, before the fixes.
 
 The [lexer](../../../src/icl/icl_lexer.l) now checks line endings in strict mode.
 The [validator](../../../src/icl/icl_validation.cc) rechecks attributes and
-register properties for direct overrides. It maps mux outputs to split port
+register properties for direct and inherited overrides. It maps mux outputs to split port
 functions and checks just the bits used directly by scan selectors. It resolves
 implicit scan inputs, checks local group addresses and data input capacity,
 permits IR selection on two-input scan muxes and traces alias end states
@@ -211,12 +211,73 @@ include the complete inputs, diagnostics and accepted variants.
 | B09 | 6.4.10 grammar | In both profiles, formatting keeps the reduction tokens in `& &d` and `\| \|d` separate. Otherwise a second parse would see a Boolean operator. |
 | B10 | 6.4.10(h) | In `d & 1 & 0`, the width of `d` determines the width of both unsized operands. A final one-bit result can also supply a width. An unconstrained reduction cannot. |
 
-The strict checks use module defaults, direct instance bindings and known
-level-0 calls in one document. They leave deeper elaboration, external
+The strict checks use module defaults, nested instance bindings and known
+level-0 calls in one document. They leave external
 instances, recursive effects, unresolved arguments and runtime behavior to
 tools with that context. The four changes to Partial in Clause 7 concern
 substitution, omitted defaults, positional order and evaluation of local
 calls. They do not establish full procedure execution.
+
+## Nested ICL parameters
+
+At `834a9e4`, a direct override could trigger a width diagnostic that
+disappeared when an intervening module forwarded the same parameter.
+For example, the declaration below fits the defaults. The instance under
+`Root` needs two bits for the attribute but receives only one.
+
+```icl
+Module Leaf {
+  Parameter W = 2;
+  DataInPort d;
+  Attribute data = $W'b11;
+}
+Module Mid {
+  Parameter P = 2;
+  DataInPort d;
+  Instance u Of Leaf { Parameter W = $P; InputPort d = d; }
+}
+Module Root {
+  DataInPort x;
+  Instance outer Of Mid { Parameter P = 1; InputPort d = x; }
+}
+```
+
+Strict mode reports significant truncation on the attribute. Changing
+`P` in `Root` to 2 makes the file valid. The default profile accepts
+both inputs. The [111 cases](../../../tests/cases/ieee1687/validation.json)
+cover 40 lettered provisions. Strict mode now catches 51 additional errors.
+The other 60 strict outcomes and all 111 default outcomes are unchanged.
+
+| Group | Sources | Evidence |
+|---|---:|---|
+| N01 | 30 | Forwarded widths, arithmetic, local parameters, string versus numeric overrides, sized indices and attributes. See §§6.3.5, 6.3.8, 6.3.10, 6.4.7 and 6.5.4–5. |
+| N02 | 52 | Port sources, enables, register loads, resets, capture, data, logic comparisons, mux codes and arms, groups, aliases and enum users. See §§6.4.6–15 and 6.5.2–3. |
+| N03 | 29 | Split ports, scan taps, selector resets, addressed members, nested groups, wide and concatenated values, sibling overrides and isolated alias end states. See §§6.3.8, 6.4.5–9, 6.4.15 and 6.5.2–3. |
+
+Six provisions now have local checks for the full parameter path within the
+document. The validator compares enum widths with data inputs (§6.4.6.6(b)),
+data outputs (§6.4.6.7(d)), scan registers (§6.4.8(f)) and aliases
+(§6.5.2(c)). It sizes alias end states (§6.5.2(d)) and resolves numeric
+and string attribute parameters (§6.5.5(b)). External definitions, the
+signed 64-bit expression limit and the resource limit below still apply.
+
+The validator visits each distinct combination of module and override
+values once. Each connection and set of end-state constraints retains
+its own instance path. Equal values can share a check even when many
+paths lead to the same module. In contrast, two different arithmetic
+overrides per level can create exponentially many distinct combinations.
+The strict parser budgets the greater of 1,000,000 tokens or four times
+the input token count for additional nested bindings. It charges the
+length of the target module before building a new environment. Direct
+bindings and reuse of a cached binding incur no charge. A warning at
+the first skipped module marks the result as incomplete. Diagnostics
+for proven errors still take priority.
+
+Run `python3 tests/src/icl/test_icl_nested_bindings.py --build build`
+for the [generated hierarchy checks](../../../tests/src/icl/test_icl_nested_bindings.py).
+The CLI and live server exercise a shared hierarchy 1,024 levels deep,
+a branching example with distinct values, warning recovery and a
+zero-width attribute that only fails after 32 levels of forwarding.
 
 ## Wide values and indices
 
@@ -869,18 +930,18 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06 or R01–R06. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N03 or R01–R06. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 477 PDL sources × two modes = 2,834 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,051 ICL and 477 PDL sources × two modes = 3,056 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-280 of 509 rows, covering all 109 Local and 169 Partial provisions,
+280 of 509 rows, covering all 115 Local and 163 Partial provisions,
 the open conditional rule and the declarations used by §6.4.17(g).
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict

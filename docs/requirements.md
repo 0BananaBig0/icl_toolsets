@@ -168,7 +168,12 @@ acceptance targets. The review records which ones still need work.
   split ports and known instances in the document. Check each instance using its
   parameter overrides, including affected attributes, register properties,
   logic expressions and unused enums. Check each selected part of a split
-  signal against the bits it drives. For known broadcast interfaces, check
+  signal against the bits it drives. Propagate overrides through
+  [nested local instances](tests/src/ieee1687-review.md#nested-icl-parameters).
+  Reuse checks for equivalent parameter bindings while preserving separate
+  connections and end-state assignments for sibling instances. Bound the
+  work for distinct combinations and warn when checks remain incomplete.
+  For known broadcast interfaces, check
   select input coverage and require a source on directly connected
   `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check
   enables through simple output forwarding and require one scan chain on

@@ -245,7 +245,7 @@ class Validator {
         decl_(doc_.declarations()),
         items_(decl_.size()),
         ranges_(decl_.size()) {}
-  void Run();
+  void Run(IclDriver& driver);
   SourceSpan Span() const {
     const auto& starts = doc_.line_starts();
     const auto& token = tokens_[where_];
@@ -420,8 +420,17 @@ class Validator {
     Parameters env;
     std::map<std::string, SplitPort> split;
   };
-  std::map<Id, Binding> bindings_;
-  std::map<std::pair<const Binding*, Id>, Binding> nested_;
+  // The values of a module's overrides determine its local checks. Physical
+  // instance paths remain distinct for connections and alias assignments.
+  using OverrideKey = std::tuple<Id, size_t, Width, size_t, BitView>;
+  std::map<std::pair<Id, std::vector<OverrideKey>>, Binding> variants_;
+  std::map<Id, const Binding*> bindings_;
+  std::map<std::pair<const Binding*, Id>, const Binding*> nested_;
+  std::vector<const Binding*> pending_;
+  // Limit extra work when distinct values multiply down both arms of a
+  // hierarchy. Count the tokens of each additional module specialization.
+  size_t nested_budget_ = std::max<size_t>(1'000'000, 4 * tokens_.size());
+  std::optional<size_t> incomplete_;
   const Binding* ChildBinding(Id id, const Binding* parent);
   struct Reference {
     Id id;
@@ -443,7 +452,7 @@ class Validator {
   };
   void Hierarchy();
   void Connect(Id m, Id id, const Binding* local = nullptr);
-  Binding Bind(Id id, Id child, const Parameters& parent);
+  const Binding* Bind(Id id, Id child, const Parameters& parent, bool nested);
   Range BoundRange(Id id, const Binding* binding);
   SplitPort Split(const std::vector<Id>& group, const Parameters* env);
   Range Extent(Id m, const std::string& name, const Binding* binding);
@@ -461,6 +470,7 @@ class Validator {
     std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
     std::map<std::string, SplitPort> split;
+    size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
   };
   std::map<Id, Scope> scopes_;
@@ -478,6 +488,7 @@ void Validator::Index(const AstNode* node, int owner,
   if (dynamic_cast<const AstComment*>(node)) return;
   Slice s = Tokens(node->span());
   if (!s.Size()) return;
+  const size_t token_count = s.Size();
   const auto* block = dynamic_cast<const AstBlock*>(node);
   if (block) {
     s.end = Find(s, "{");
@@ -489,6 +500,7 @@ void Validator::Index(const AstNode* node, int owner,
   if (it != ids.end()) {
     Id id = it->second;
     items_[id].head = s;
+    if (decl_[id].kind == "Module") scopes_[id].tokens = token_count;
     if (owner >= 0) items_[owner].children.push_back(id);
     owner = id;
   } else if (owner >= 0) {
@@ -846,7 +858,6 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     Id m, Slice s, bool alias, const Binding* local) {
   size_t i = s.begin;
   const Binding* binding = local;
-  Binding nested;
   Id owner = m;
   if (i + 1 < s.end && T(i + 1) == ".") {
     for (size_t j = i + 1; j < s.end; ++j) {
@@ -879,16 +890,10 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       if (output == outputs.end()) Fail(i, "unknown AccessLink output " + T(i));
       return Reference{link->second, select(output->second), true, {}};
     }
-    auto b = bindings_.find(it->second);
-    if (b == bindings_.end()) return {};
-    owner = b->second.module;
-    if (binding && !b->second.env.empty()) {
-      // Overrides in a.b may depend on parameters supplied to a.
-      nested = Bind(it->second, owner, binding->env);
-      binding = &nested;
-    } else {
-      binding = b->second.env.empty() ? nullptr : &b->second;
-    }
+    const auto* child = ChildBinding(it->second, binding);
+    if (!child) return {};
+    owner = child->module;
+    binding = child->env.empty() ? nullptr : child;
     i += 2;
   }
   bool child = i != s.begin;
@@ -1165,11 +1170,11 @@ const Validator::Binding* Validator::ChildBinding(Id id,
                                                   const Binding* parent) {
   auto found = bindings_.find(id);
   if (found == bindings_.end()) return nullptr;
-  const auto& child = found->second;
-  if (!parent || child.env.empty()) return &child;
+  const auto* child = found->second;
+  if (!parent || child->env.empty()) return child;
   auto [it, added] = nested_.try_emplace({parent, id});
-  if (added) it->second = Bind(id, child.module, parent->env);
-  return &it->second;
+  if (added) it->second = Bind(id, child->module, parent->env, true);
+  return it->second;
 }
 
 void Validator::Connect(Id m, Id id, const Binding* local) {
@@ -1296,7 +1301,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
   }
 }
 
-Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
+const Validator::Binding* Validator::Bind(Id id, Id child,
+                                          const Parameters& parent,
+                                          bool nested) {
   Parameters overrides;
   for (Slice s : items_[id].properties) {
     if (T(s.begin) == "Parameter") {
@@ -1315,7 +1322,25 @@ Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
       overrides[key] = v;
     }
   }
-  Binding binding;
+  std::vector<OverrideKey> key;
+  for (const auto& [name, value] : overrides) {
+    key.emplace_back(parameters_[child].at(name), value.width, value.integer,
+                     value.literal, value.pattern);
+  }
+  auto [it, added] = variants_.try_emplace({child, std::move(key)});
+  auto& binding = it->second;
+  if (!added) return &binding;
+  if (nested) {
+    const auto cost = scopes_.at(child).tokens;
+    if (cost > nested_budget_) {
+      // Defer the missing instance just like an external module. Keep
+      // checking cached bindings and all remaining direct declarations.
+      if (!incomplete_) incomplete_ = items_[child].head.begin;
+      variants_.erase(it);
+      return nullptr;
+    }
+    nested_budget_ -= cost;
+  }
   binding.module = child;
   if (!overrides.empty()) {
     binding.env = Resolve(child, overrides);
@@ -1324,8 +1349,9 @@ Validator::Binding Validator::Bind(Id id, Id child, const Parameters& parent) {
       binding.split[item.first] =
           Split(scope.signals.at(item.first), &binding.env);
     }
+    pending_.push_back(&binding);
   }
-  return binding;
+  return &binding;
 }
 
 void Validator::Hierarchy() {
@@ -1346,7 +1372,7 @@ void Validator::Hierarchy() {
              "AccessLink is only allowed in a top module");
       }
       graph.Link(m, child);
-      bindings_[id] = Bind(id, child, params_[m]);
+      bindings_[id] = Bind(id, child, params_[m], false);
     }
   }
   for (auto& c : graph.Components()) {
@@ -1449,7 +1475,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
         decl_[id].kind == "Alias") {
       const Id m = decl_[id].module;
-      alias_uses_[m].emplace_back(id, at);
+      if (!local) alias_uses_[m].emplace_back(id, at);
       address_aliases_[{m, local}].push_back({id, bits, at});
       return {};
     }
@@ -1472,7 +1498,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
   }
   if (role == "InputPort") return {};
   if (kind == "Alias" && !child) {
-    alias_uses_[decl_[id].module].emplace_back(id, at);
+    if (!local) alias_uses_[decl_[id].module].emplace_back(id, at);
     return {};
   }
   bool scan = child ? kind == "ScanOutPort"
@@ -2013,7 +2039,7 @@ void Validator::Link(Id m, Id id) {
     }
     auto b = bindings_.find(it->second);
     if (b == bindings_.end()) continue;
-    auto& child = scopes_[b->second.module];
+    auto& child = scopes_[b->second->module];
     const auto& table = child.interfaces;
     auto& selected = linked_interfaces_[it->second];
     auto f = table.begin();
@@ -2121,7 +2147,8 @@ void Validator::CheckEnable(Id port, size_t at, bool scan) {
     if (!scan && Property(instance->second, "AddressValue").Size()) return;
     auto child = bindings_.find(instance->second);
     if (child == bindings_.end()) return;
-    const auto& outputs = scopes_.at(child->second.module).signals.at(T(i + 2));
+    const auto& outputs =
+        scopes_.at(child->second->module).signals.at(T(i + 2));
     if (outputs.size() != 1) return;
     port = outputs.front();
     if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
@@ -2249,8 +2276,7 @@ void Validator::Aliases(Id m, const Binding* local) {
       while (leaf + 1 < end && T(leaf + 1) == ".") {
         Id instance = scopes_[owner].instances.at(T(leaf));
         part.instances.push_back(instance);
-        const auto& child = bindings_.at(instance);
-        owner = child.module;
+        owner = bindings_.at(instance)->module;
         leaf += 2;
       }
       data.parts[id].emplace(remaining, std::move(part));
@@ -2294,6 +2320,8 @@ void Validator::Aliases(Id m, const Binding* local) {
           }
         });
   }
+  // The restriction is on a declaration, independent of parameter values.
+  if (local) return;
   for (auto [id, at] : alias_uses_[m]) {
     if (restricted_.count(id)) {
       Fail(at, "hierarchical alias may only be referenced by another alias");
@@ -2328,8 +2356,7 @@ void Validator::EndStates() {
   using Group = std::vector<Constraint>;
   using Work = std::pair<AliasScope, Group>;
   std::vector<Work> work;
-  using ParameterKey = std::tuple<size_t, Width, size_t, BitView>;
-  std::set<std::tuple<Id, std::vector<ParameterKey>, Group>> checked;
+  std::set<Work> checked;
   for (const auto& [scope, data] : aliases_) {
     if (!data.states.empty()) work.emplace_back(scope, Group{});
   }
@@ -2339,28 +2366,7 @@ void Validator::EndStates() {
     auto& pending = current.second;
     work.pop_back();
     const auto [module, binding] = scope;
-    if (!pending.empty()) {
-      // A forwarded parameter can give many instance paths the same
-      // environment. Parameter names and their order are fixed per module.
-      std::vector<ParameterKey> parameters;
-      if (binding) {
-        for (const auto& entry : binding->env) {
-          const auto& v = entry.second;
-          parameters.emplace_back(
-              v.width, v.integer, v.literal,
-              v.integer || v.literal != SIZE_MAX ? BitView{} : v.pattern);
-        }
-      }
-      if (!checked.emplace(module, std::move(parameters), pending).second) {
-        continue;
-      }
-    }
-    if (!aliases_.count(scope)) {
-      // Overrides in a.b can depend on parameters supplied to a. Build only
-      // the nested scopes actually reached by an end-state constraint.
-      Aliases(module, binding);
-      Primitives(module, binding);
-    }
+    if (!pending.empty() && !checked.insert(current).second) continue;
     const auto& data = aliases_.at(scope);
     std::map<Id, Group> children;
     std::map<Id, std::map<size_t, Assignment>> assigned;
@@ -2466,6 +2472,7 @@ void Validator::EndStates() {
     }
     for (auto& [instance, constraints] : children) {
       const auto* child = ChildBinding(instance, binding);
+      if (!child) continue;
       const auto* local = child->env.empty() ? nullptr : child;
       work.emplace_back(AliasScope{child->module, local},
                         std::move(constraints));
@@ -2473,7 +2480,7 @@ void Validator::EndStates() {
   }
 }
 
-void Validator::Run() {
+void Validator::Run(IclDriver& driver) {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl_.size(); ++i) {
     auto& d = decl_[i];
@@ -2501,15 +2508,19 @@ void Validator::Run() {
   for (const auto& entry : modules_) Module(entry.second);
   Hierarchy();
   for (const auto& entry : modules_) Ports(entry.second);
-  for (const auto& [id, binding] : bindings_) {
-    if (binding.env.empty()) continue;
-    Ports(binding.module, &binding);
-    for (const auto& instance : scopes_[binding.module].instances) {
-      Connect(binding.module, instance.second, &binding);
+  // Connect can discover new combinations of inherited parameter values.
+  // Iterate by index so that deep hierarchies never consume the call stack.
+  for (size_t i = 0; i < pending_.size(); ++i) {
+    const auto* binding = pending_[i];
+    const auto m = binding->module;
+    const auto& scope = scopes_.at(m);
+    Ports(m, binding);
+    for (const auto& instance : scope.instances) {
+      Connect(m, instance.second, binding);
     }
-    Primitives(binding.module, &binding);
-    Groups(binding.module, &binding);
-    Addressable(binding.module, &binding);
+    Primitives(m, binding);
+    Groups(m, binding);
+    Addressable(m, binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
@@ -2518,21 +2529,16 @@ void Validator::Run() {
     Groups(entry.second);
     Addressable(entry.second);
   }
-  auto interfaces = [&](const Binding& binding) {
-    if (binding.env.empty()) return;
-    for (Id item : scopes_[binding.module].objects) {
+  for (const auto* binding : pending_) {
+    for (Id item : scopes_[binding->module].objects) {
       if (decl_[item].kind == "ScanInterface") {
-        Interface(binding.module, item, &binding);
+        Interface(binding->module, item, binding);
       }
     }
-  };
-  for (const auto& entry : bindings_) interfaces(entry.second);
-  for (const auto& entry : nested_) interfaces(entry.second);
+  }
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
-  for (const auto& [id, binding] : bindings_) {
-    if (!binding.env.empty()) Aliases(binding.module, &binding);
-  }
+  for (const auto* binding : pending_) Aliases(binding->module, binding);
   EndStates();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
@@ -2552,20 +2558,25 @@ void Validator::Run() {
       }
     }
   }
-  for (const auto& [id, binding] : bindings_) {
-    if (binding.env.empty()) continue;
-    for (Slice value : attributes[binding.module]) Constant(value, binding.env);
+  for (const auto* binding : pending_) {
+    for (Slice value : attributes[binding->module]) {
+      Constant(value, binding->env);
+    }
   }
   // Diagnose the inferred black box only after checking explicit bindings.
   if (missing_client_load_) {
     Fail(*missing_client_load_, "black-box client requires DefaultLoadValue");
+  }
+  if (incomplete_) {
+    where_ = *incomplete_;
+    driver.NestedParameterWarning(Span());
   }
 }
 }  // namespace
 bool ValidateIcl(const ParsedDocument& document, IclDriver& driver) {
   Validator validator(document);
   try {
-    validator.Run();
+    validator.Run(driver);
   } catch (const std::runtime_error& error) {
     driver.SetParseDiagnostic(validator.Span(), error.what());
     return false;

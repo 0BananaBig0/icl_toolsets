@@ -1,11 +1,11 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 97 have a local check, **169 are partially checked** and **226
-need other evidence or a specification decision**. This file lists all 395
+Clauses 6–8, 103 have a local check, **163 are partially checked** and **226
+need other evidence or a specification decision**. This file lists all 389
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
-accepted locally. Its 109 Local entries include those permissions.
+accepted locally. Its 115 Local entries include those permissions.
 
 [ICL](#icl) · [PDL](#pdl) · [PDL level 1](#pdl-level-1) · [Recommendations](#recommendations)
 
@@ -18,9 +18,15 @@ check can catch real errors even though other cases remain unresolved.
 The [review](ieee1687-review.md) describes the test inputs and the differences
 between strict mode and the default Tessent and Synopsys compatibility profile.
 
+The [nested parameter checks](ieee1687-review.md#nested-icl-parameters)
+move six rules to Local. This assessment assumes a complete local hierarchy
+within the supported arithmetic and traversal limits. A warning about
+incomplete parameter checks means some instances in that input still need
+verification, including for rules classified as Local.
+
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 169 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Partial | 163 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
 | Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
 | Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
@@ -67,7 +73,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Check unknown binary bits after assignment to a resolved destination, including values obtained through hierarchy. |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Compare partially retained hex digits after final sizing. An unresolved consumer leaves the surviving unknown bits undecided. |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Establish the destination width before deciding how many zeros or unknown bits to extend. |
-| 6.3.8(j) | 64 | ICL numbers | Partial | A deeper override can change the number of significant bits that survive. Check each elaborated consumer, including enum users. |
+| 6.3.8(j) | 64 | ICL numbers | Partial | Known local consumers include inherited overrides. Check loss of significant bits for unresolved targets and values supplied by an external parent. |
 | 6.3.8(l) | 64 | ICL numbers | Partial | Resolve the final target or enum peer width for each unsized value. A missing consumer leaves the width undetermined. |
 
 ### 6.3.10 ICL identifiers
@@ -127,12 +133,10 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.4(b) | 84 | CaptureEnPort | Runtime | Check the selected mux path and propagated enable during actual capture cycles. |
 | 6.4.6.5(a) | 86 | UpdateEnPort | Partial | Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
 | 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
-| 6.4.6.6(b) | 87 | DataInPort | Partial | Resolve input width and the referenced enum under every parameter binding. |
 | 6.4.6.6(c) | 87 | DataInPort | Model | Construct the logical data input bus from all declared ports in order and verify the resulting bit mapping. |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Reconstruct earlier input values and applicable defaults to verify how unspecified bits were filled. |
 | 6.4.6.7(b) | 88 | DataOutPort | Partial | Complete the data output source list and resolve widths of external ports before comparing totals. |
 | 6.4.6.7(c) | 88 | DataOutPort | Partial | Resolve any external enable expression before verifying that it yields one bit. |
-| 6.4.6.7(d) | 88 | DataOutPort | Partial | Recheck the enum against every bound output range, including overrides inherited from enclosing instances. |
 | 6.4.6.7(e) | 89 | DataOutPort | Runtime | Observe the output enable during each scheduled read on the active path. |
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output ports in declaration order and compare the bit mapping with the network model. |
 | 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | Match the shift source width to the output after resolving the full source hierarchy. |
@@ -219,7 +223,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.7(m) | 112 | Instance | Partial | Bind inherited and external reset sources so their class and slice width are known for every destination. |
 | 6.4.7(n) | 112 | Instance | Partial | Resolve all TMS inputs and intermediate controls, including the selected bits of external instances. |
 | 6.4.7(o) | 112 | Instance | Partial | Resolve all TRST inputs and intermediate controls, including the selected bits of external instances. |
-| 6.4.7(q) | 112 | Instance | Partial | Check the type and use of each override after all ancestor parameters and imported definitions are known. |
+| 6.4.7(q) | 112 | Instance | Partial | Load external target modules and any additional parent definitions before checking the remaining override names, types and consumers. |
 | 6.4.7(r) | 112 | Instance | Runtime | Determine which chains are active or broadcasting and inspect the controls actually applied to them. |
 | 6.4.7(s) | 112 | Instance | Model | Derive the omitted address connection from the assembled parent bus and verify its bit mapping. |
 | 6.4.7(t) | 112 | Instance | Model | Derive implicit write enables from the parent and check their effective sources in each child. |
@@ -234,8 +238,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Observe the register’s implemented shift direction relative to the declared endpoints. |
 | 6.4.8(c) | 114 | ScanRegister | Partial | Trace scan taps through aliases and inherited scan paths. The rightmost bit depends on the bound register direction. |
-| 6.4.8(e) | 114 | ScanRegister | Partial | Recheck register constants at the width produced by every chain of nested parameter overrides. |
-| 6.4.8(f) | 114 | ScanRegister | Partial | Resolve register and enum widths together in deeply nested instances where their values can vary independently. |
+| 6.4.8(e) | 114 | ScanRegister | Partial | Nested load, reset and capture values are checked locally. Resolve external capture sources to finish the width comparison. |
 | 6.4.8(g) | 114 | ScanRegister | Partial | Validate enum uses after the register and referenced enumeration have been specialized for each instance. |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Compare the listed reset values and affected stages with reset-responsive storage in the real circuit. |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Resolve implicit reset associations and upstream routing. Counting local reset declarations alone cannot identify the effective reset. |
@@ -248,13 +251,13 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.8(p) | 115 | ScanRegister | Partial | Trace indirect selection through aliases, forwarding logic and external interfaces to find every register bit requiring a reset. |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Check the effect of the implemented reset on the update stage. |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Verify that data outputs change under the specified update conditions in the circuit. |
-| 6.4.8(s) | 115 | ScanRegister | Partial | Compare resets and defaults after binding all nested widths and resolving the remaining unknown bits. |
+| 6.4.8(s) | 115 | ScanRegister | Partial | Compare the remaining unknown bits of reset and default values after external bindings and state are available. |
 
 ### 6.4.9 DataRegister
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.9(b) | 120 | DataRegister | Partial | Recheck data, load, reset and enum widths after all ancestor overrides and external inputs are resolved. |
+| 6.4.9(b) | 120 | DataRegister | Partial | Resolve write data arriving through external modules. Known load, reset, enum and write data widths include inherited parameters. |
 | 6.4.9(c) | 120 | DataRegister | Partial | Confirm the write enable is a single bit even when its source width depends on an external instance. |
 | 6.4.9(f) | 120 | DataRegister | Runtime | Check the source of unspecified data bits on the first register selection. |
 | 6.4.9(g) | 120 | DataRegister | Runtime | Check the precedence of fill choices on the first register selection after reset. |
@@ -282,9 +285,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.10(b) | 123 | LogicSignal | Partial | Resolve remaining hierarchical operand widths and nested parameter values before comparing both sides. |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Resolve operands referencing missing external modules before comparing both sides of each expression. |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
-| 6.4.10(d) | 123 | LogicSignal | Partial | Substitute the complete ancestor override chain into every index, bound and numeric operand. |
+| 6.4.10(d) | 123 | LogicSignal | Partial | Resolve remaining indices on external paths and values supplied by parents outside the current input. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
 | 6.4.10(f) | 123 | LogicSignal | Partial | Resolve external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Recheck unknown digits introduced by further parameter specialization and their positions in comparisons. |
@@ -297,7 +300,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.11(a) | 124 | ScanMux | Partial | The selector can depend on external ports or nested overrides. Compare every opcode with its final width. |
+| 6.4.11(a) | 124 | ScanMux | Partial | Load external scan selectors before comparing opcode widths. Nested parameter values are checked locally. |
 | 6.4.11(b) | 124 | ScanMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.11(c) | 124 | ScanMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -305,7 +308,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.12(a) | 126 | DataMux | Partial | The selector can depend on external ports or nested overrides. Compare every opcode with its final width. |
+| 6.4.12(a) | 126 | DataMux | Partial | Load external data selectors before comparing opcode widths. Nested parameter values are checked locally. |
 | 6.4.12(b) | 126 | DataMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.12(c) | 126 | DataMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -313,7 +316,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.13(a) | 127 | ClockMux | Partial | The selector can depend on external ports or nested overrides. Compare every opcode with its final width. |
+| 6.4.13(a) | 127 | ClockMux | Partial | Load external clock selectors before comparing opcode widths. Nested parameter values are checked locally. |
 | 6.4.13(b) | 127 | ClockMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.13(c) | 127 | ClockMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -368,8 +371,6 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.5.2(a) | 136 | Alias | Partial | Resolve external targets and final slice widths before checking the complete alias width. |
-| 6.5.2(c) | 136 | Alias | Partial | Compare alias and enum widths after specialization of every nested instance. |
-| 6.5.2(d) | 136 | Alias | Partial | Determine the final alias width under all ancestor overrides before sizing each end state. |
 | 6.5.2(e) | 136 | Alias | Partial | Trace every unresolved alias target, including paths through unloaded modules, to its physical register or port. |
 | 6.5.2(f) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
 | 6.5.2(g) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
@@ -381,7 +382,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Infer final enum widths from all users, including consumers in other files and nested parameter bindings. |
+| 6.5.3(a) | 138 | Enum (enumeration) | Partial | Establish a target for entirely unsized tables with no known users and check any users supplied outside the input. |
 
 ### 6.5.4 Parameter and LocalParameter statements
 
@@ -389,14 +390,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.5.4(b) | 140 | Parameter and LocalParameter statements | Partial | Verify parameter uses introduced by expanded references against their actual destinations and contexts. |
 | 6.5.4(c) | 140 | Parameter and LocalParameter statements | Partial | Determine the target width at each indirect use of an unsized parameter after all overrides. |
-| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Resolve all parameterized indices to unsigned integers in each nested environment. |
+| 6.5.4(d) | 140 | Parameter and LocalParameter statements | Partial | Resolve indices under external overrides and check sized values beyond the supported integer domain. |
 | 6.5.4(e) | 140 | Parameter and LocalParameter statements | Partial | Check string versus numeric uses after transitive overrides and external references are bound. |
-
-### 6.5.5 Attribute
-
-| Provision | Page | Subject | Status | Remaining check and reason |
-|---|---:|---|---|---|
-| 6.5.5(b) | 140 | Attribute | Partial | Substitute inherited parameters into attribute values at each instantiated use. |
 
 ### 6.7 Inferring information in implicit ICL
 
