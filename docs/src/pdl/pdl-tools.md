@@ -121,6 +121,14 @@ can leave effects unknown. The server keeps standalone `.tcl` buffers in Tcl
 mode and uses the ICL validation policy for `.icl` navigation documents.
 The generator retains its own elaboration and apply-time diagnostics.
 
+In a level-0 procedure, the default formatter and server accept
+`iNote -comment "count [expr {1 + 2}]"` and `iNote {*}{-comment marker}`.
+They preserve the input expressions without evaluating them. Strict mode
+and the pattern generator reject both forms at level 0. For literal
+brackets use braces around the text or escape the brackets. Numeric
+vectors such as `bus[7:0]` work in both profiles. See the
+[Tessent comparison](../../tests/src/pdl/pdl-block-review.md#note-arguments).
+
 The LSP supplies syntax diagnostics, formatting, completion, definition,
 declaration, implementation, references, hover and symbols. For procedures,
 implementation navigation returns their source definition. Statically named

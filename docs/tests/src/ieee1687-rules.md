@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the level-0 comment checks.
+Updated 2026-12-14 through the iNote argument checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -599,7 +599,7 @@ below require additional context.
 | 7.9.20(d) | 179 | iRelease | Runtime | Permit retargeter changes | — |
 | 7.9.20(e) | 179 | iRelease | Runtime | Release visible to caller | — |
 | 7.9.20(f) | 179 | iRelease | Runtime | Enforce ownership | — |
-| 7.9.21(a) | 180 | iNote | Local | Tolerate malformed note parameters within Tcl lexical limits | P31 |
+| 7.9.21(a) | 180 | iNote | Local | Tolerate malformed note arguments. Accept Tcl substitution and list expansion in level-0 notes in the default parser only | P31 K06-probe-plain K06-probe-literal K06-probe-unknown K06-probe-expr K06-probe-escaped K06-probe-tag K06-probe-braced K06-probe-expand K06-probe-readback K06-multi K06-variable K06-logic K06-nested K06-defer K06-merge K06-follow K06-level-one K06-expr-error K06-malformed K06-outside K06-after K06-list K06-other-list K06-whole-list K06-no-list K06-ordinary K06-vector K06-scope K06-bad-nested K06-keywords K06-mixed-level |
 | 7.9.21(b) | 180 | iNote | Runtime | Carry note text to pattern in order | — |
 | 7.9.21(c) recommendation | 180 | iNote | Advisory | Detailed comments | — |
 | 7.9.21(d) recommendation | 180 | iNote | Advisory | Status milestones | — |

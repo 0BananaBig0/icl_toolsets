@@ -1939,6 +1939,7 @@ class Runtime::Impl {
     }
     pdl::ParseContext context{level_, binding_, definition_namespace_};
     context.widths = toolsets::WidthChecks::kDuringGeneration;
+    context.allow_note_tcl = false;
     std::vector<std::string> literal = words;
     if (words[0] == "iProc" && site && site->command->words.size() == 4) {
       const auto& body = site->command->words[3];

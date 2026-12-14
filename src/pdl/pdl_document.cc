@@ -687,6 +687,7 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
       utf16_index_(source_),
       is_icl_(is_icl),
       strict_ieee_(initial.strict_ieee),
+      allow_note_tcl_(initial.allow_note_tcl && !initial.strict_ieee),
       widths_(initial.widths) {
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);
@@ -1224,6 +1225,15 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           Error(words[i].range, "unexpected quoting in " + name);
         }
       }
+    }
+    if (context.level == 0 && allow_note_tcl_ && name == "iNote" &&
+        words[0].range.begin == command.range.begin) {
+      // Parse the note arguments as Tcl without changing the surrounding
+      // procedure's level. An expanded command name is still forbidden.
+      auto note = context;
+      note.level = 1;
+      AnalyzeWords(&words, note, note);
+      continue;
     }
     if (context.level == 0) {
       for (const auto& word : words) {

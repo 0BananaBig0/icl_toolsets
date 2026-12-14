@@ -1820,6 +1820,34 @@ void TestDynamicOptions() {
       "option");
 }
 
+void TestLevelZeroNoteArguments() {
+  const auto design = MakeDesign();
+  for (const auto* note : {"iNote -comment \"result [expr {1 + 2}]\"",
+                           "iNote -comment \"result [iWrite reg 1]\"",
+                           "iNote {*}{-comment marker}"}) {
+    pattern::Runtime runtime(design, "Top");
+    Fails(
+        [&] {
+          runtime.Execute("notes.pdl",
+                          std::string("iPDLLevel 0\niProcsForModule Top\n"
+                                      "iProc show {} {") +
+                              note + ";}\n");
+        },
+        "level-0");
+    Require(runtime.operations().empty(), "no operations during definition");
+  }
+  pattern::Runtime runtime(design, "Top");
+  runtime.Execute("literal.pdl", R"(iPDLLevel 0
+iProcsForModule Top
+iProc show {} {iNote -comment "payload bus[7:0]";}
+iCall show
+)");
+  runtime.Finish();
+  Require(runtime.operations().size() == 1 &&
+              runtime.operations()[0].arguments.at(1) == "payload bus[7:0]",
+          "keep a vector in a level-0 note");
+}
+
 void TestDynamicLevel() {
   const auto design = MakeDesign();
   pattern::Runtime levels(design, "Top");
@@ -2089,6 +2117,7 @@ int main() {
                           TestGeneratedBodies,
                           TestDynamicBinding,
                           TestDynamicOptions,
+                          TestLevelZeroNoteArguments,
                           TestDynamicLevel,
                           TestMergeScope,
                           TestAllTargetArguments,

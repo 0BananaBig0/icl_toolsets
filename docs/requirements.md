@@ -217,7 +217,11 @@ acceptance targets. The review records which ones still need work.
   the same rule when checking a scan length supplied through an argument.
   In both modes preserve the next command after a continued comment. Treat
   equal level-0 index arguments as a one-bit range, including known calls
-  and defaults.
+  and defaults. Tolerate malformed `iNote` arguments under §7.9.21(a).
+  In level 0, allow [Tessent note substitutions](tests/src/pdl/pdl-block-review.md#note-arguments)
+  and list expansion in the default formatter and language server. Parse
+  them without evaluation. Retain the level-0 restrictions on executing Tcl
+  in the generator and on accepting these forms in strict mode.
   In both modes check literal data against explicit slices even when the
   indices exceed 64 bits. Match static clock indices by value in strict mode.
   For known level-0 calls, check operand types and explicit slice and scan

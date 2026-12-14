@@ -469,7 +469,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.20(d),iRelease command,179,Rule,Runtime,Permit retargeter changes,Requires execution,
 7.9.20(e),iRelease command,179,Rule,Runtime,Release visible to caller,Requires execution,
 7.9.20(f),iRelease command,179,Rule,Runtime,Enforce ownership,Requires execution,
-7.9.21(a),iNote command,180,Rule,Supported,Malformed options tolerated P31 within lexical limits,Existing parser check,P31
+7.9.21(a),iNote command,180,Rule,Supported,Malformed options tolerated P31 within lexical limits,Tolerate malformed note arguments. Accept Tcl substitution and list expansion in level-0 notes in the default parser only,P31 K06-probe-plain K06-probe-literal K06-probe-unknown K06-probe-expr K06-probe-escaped K06-probe-tag K06-probe-braced K06-probe-expand K06-probe-readback K06-multi K06-variable K06-logic K06-nested K06-defer K06-merge K06-follow K06-level-one K06-expr-error K06-malformed K06-outside K06-after K06-list K06-other-list K06-whole-list K06-no-list K06-ordinary K06-vector K06-scope K06-bad-nested K06-keywords K06-mixed-level
 7.9.21(b),iNote command,180,Rule,Runtime,Carry note text to pattern in order,Requires execution,
 7.9.21(c),iNote command,180,Recommendation,Advisory,Detailed comments,Recommendation,
 7.9.21(d),iNote command,180,Recommendation,Advisory,Status milestones,Recommendation,
