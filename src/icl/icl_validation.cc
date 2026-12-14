@@ -196,6 +196,44 @@ class BitPatterns {
     return Compare(bits, bits, width) == Comparison::kEqual;
   }
 
+  // Add two known, zero-extended addresses from low to high. Within a
+  // pair of constant runs the carry stabilizes after the first bit.
+  std::optional<BitView> Add(Part a, Part b, size_t width, size_t& budget,
+                             bool& overflow) {
+    std::vector<Part> sum;
+    size_t pos = 0;
+    bool carry = false;
+    const auto end = std::max({width, a.end, b.end});
+    while (pos < end) {
+      size_t count = end - pos;
+      auto run = [&](Part part) {
+        if (pos >= part.end) return false;
+        count = std::min(count, part.end - pos);
+        auto bits = part.bits.Skip(pos);
+        while (bits.node > BitView::kX && budget) {
+          --budget;
+          bits = Child(bits, count);
+        }
+        return bits.invert;
+      };
+      const bool x = run(a), y = run(b);
+      if (!budget) return {};
+      --budget;
+      auto emit = [&](size_t n, bool bit) {
+        if (pos < width) {
+          Append(sum, std::min(width, pos + n), {BitView::kZero, 0, bit});
+        }
+        pos += n;
+        if (pos > width && bit) overflow = true;
+      };
+      emit(1, x ^ y ^ carry);
+      if (x == y) carry = x;
+      if (count > 1) emit(count - 1, x ^ y ^ carry);
+    }
+    overflow |= carry;
+    return Join(std::move(sum));
+  }
+
   Comparison Compare(BitView a, BitView b, size_t width,
                      bool order_unknown = false,
                      size_t* load_budget = nullptr) const {
@@ -609,6 +647,12 @@ class Validator {
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   using Consumers = std::map<Id, std::vector<Id>>;
+  struct Addresses {
+    size_t width = 0;
+    std::set<Id> sources, explicit_address;
+    std::map<Id, BitView> outputs;
+  };
+  std::map<AliasScope, Addresses> addresses_;
   void Addressable(Id m, const Binding* local, const Consumers& consumers);
   size_t address_budget_ = std::max<size_t>(65536, 4 * tokens_.size());
   std::optional<size_t> incomplete_address_;
@@ -1672,6 +1716,11 @@ Validator::SignalLayout Validator::Signals(
           }
         }
         width = ref->range.Width();
+        if (role == "DataOutPort" && !ref->hierarchical &&
+            (decl_[ref->id].kind == "OneHotDataGroup" ||
+             decl_[ref->id].kind == "DataRegister")) {
+          addresses_[{m, local}].sources.insert(ref->id);
+        }
         if (writes && !ref->hierarchical) {
           ref->Parts([&](Id part, Range bits) {
             if (decl_[part].kind == "Alias") {
@@ -2119,6 +2168,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
         selected = destination->by_high.lower_bound(r.Low())->second;
       }
       role += " " + decl_[selected].kind;
+      if (addressed && (role == "InputPort AddressPort" || destination)) {
+        addresses_[{m, local}].explicit_address.insert(id);
+      }
     } else if (r.indexed) {
       width = r.Width();
     }
@@ -2989,6 +3041,10 @@ void Validator::Addressable(Id m, const Binding* local,
   };
   size_t addresses = bus_width("AddressPort");
   size_t data = bus_width("DataInPort");
+  if (!scopes_[m].addressed) return;
+  auto& summary = addresses_[{m, local}];
+  summary.width = addresses;
+  Id forwarded = decl_.size();
   const auto& env = local ? local->env : params_[m];
   // Use a common zero-extended width even if this fragment has no bus.
   const size_t width = addresses ? addresses : SIZE_MAX;
@@ -3006,6 +3062,9 @@ void Validator::Addressable(Id m, const Binding* local,
       Fail(at, "duplicate AddressValue in OneHotDataGroup");
     }
     if (added && consumers.count(group)) work.push_back(*it);
+    if (added && summary.sources.count(group)) {
+      summary.outputs.emplace(reg, bits);
+    }
   };
   for (Id group : items_[m].children) {
     if (decl_[group].kind != "OneHotDataGroup") continue;
@@ -3015,8 +3074,36 @@ void Validator::Addressable(Id m, const Binding* local,
       Slice rhs{address.begin + 1, address.end};
       if (decl_[child].kind == "Instance") {
         // The offset belongs to the parent, even for an external child.
-        if (Constant(rhs, env).string)
-          Fail(rhs.begin, "numeric value required");
+        auto offset = Constant(rhs, env);
+        if (offset.string) Fail(rhs.begin, "numeric value required");
+        const auto* b = ChildBinding(child, local);
+        if (!b || !addresses || summary.explicit_address.count(child)) continue;
+        auto found = addresses_.find({b->module, b->env.empty() ? nullptr : b});
+        if (found == addresses_.end() || !found->second.width ||
+            found->second.outputs.empty()) {
+          continue;
+        }
+        const auto& source = found->second;
+        if (!offset.width) offset = Constant(rhs, env, width);
+        if (offset.unknown) continue;
+        // Two instances of one binding are distinct addressable objects.
+        // Multiple outputs of one physical register are a single contributor.
+        for (const auto& entry : source.outputs) {
+          if (!AddressBudget(group)) break;
+          bool overflow = false;
+          auto sum = patterns_.Add({source.width, entry.second},
+                                   {offset.width, offset.pattern}, width,
+                                   address_budget_, overflow);
+          if (!sum) {
+            AddressBudget(group);
+            break;
+          }
+          if (overflow) {
+            Fail(address.begin,
+                 "computed address exceeds logical AddressPort width");
+          }
+          contribute(group, *sum, forwarded++, address.begin);
+        }
         continue;
       }
       if (decl_[child].kind != "DataRegister") continue;
@@ -3037,6 +3124,9 @@ void Validator::Addressable(Id m, const Binding* local,
             patterns_.Join({{value.width, value.pattern}, {width, {}}});
       }
       contribute(group, value.pattern, child, address.begin);
+      if (summary.sources.count(child)) {
+        summary.outputs.emplace(child, value.pattern);
+      }
     }
   }
   // Forward each distinct register once per group, even through diamonds
@@ -3634,13 +3724,16 @@ void Validator::Run(IclDriver& driver) {
       Connect(m, instance.second, binding);
     }
     Primitives(m, binding);
-    Groups(m, binding);
   }
   for (const auto& entry : modules_) Primitives(entry.second);
   // Consumers can precede or follow the mux, including child input bindings.
   for (const auto& [key, uses] : mux_uses_) CheckMux(key.first, uses);
-  for (const auto& entry : modules_) {
-    Groups(entry.second);
+  // Compute each child summary once per binding before its parents use it.
+  std::map<Id, std::vector<const Binding*>> variants;
+  for (const auto* b : pending_) variants[b->module].push_back(b);
+  for (auto it = module_order_.rbegin(); it != module_order_.rend(); ++it) {
+    Groups(*it);
+    for (const auto* b : variants[*it]) Groups(*it, b);
   }
   for (const auto* binding : pending_) {
     for (Id item : scopes_[binding->module].objects) {
