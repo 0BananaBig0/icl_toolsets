@@ -12,6 +12,10 @@ D09 are legal and now pass. The other 13 inputs now get a diagnostic. All
 These results cover the [reproductions](#reproducing-the-differences) and
 their tested variants.
 
+The [one-hot group checks](#one-hot-group-forwarding) cover ten provisions.
+They follow selected output slices and detect impossible widths even when
+some child definitions are missing.
+
 A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-values-and-indices).
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
@@ -222,6 +226,89 @@ elaboration, transitive selection, complex enable paths and simultaneous
 activation require a network model. For PDL, an unresolved declaration
 may supply a later clock. It cannot repair a missing earlier declaration.
 The parser does not execute Tcl or infer physical clock connections.
+
+## One-hot group forwarding
+
+Run the [IEEE runner](#verification) with `--group F01` through `--group F08`.
+The 267 cases include seven original inputs retained alongside explicit
+ascending variants. Compared with `90c2539`, strict mode rejects 137 more
+inputs, accepts three more and changes five diagnostics in these groups.
+Compatibility results match for every input. Both profiles preserve exit
+status, output and diagnostics on all 2,566 ICL corpus files.
+
+| Group | IEEE 1687-2014 | Cases | What the tests establish |
+|---|---|---:|---|
+| F01 | 6.4.14(a) | 18 | Two copies of a whole external port cannot fill a three-bit scan group. Each additional bit of port width increases the total by two. With several ports, the remaining width must be divisible by the greatest common divisor of their occurrence counts. |
+| F02 | 6.4.14(a), 6.4.15(a) | 32 | In one list, `u.p[7:5]` proves that each whole `u.p` spans at least three bits. Other instances and port names are independent. A scan list must match exactly and a data list may be shorter. |
+| F03 | 6.4.15(d) | 47 | Trace a data output through child ports, split ranges and concatenations. An enable on the output or an address on the supplying instance qualifies its bits. A disabled neighbor matters only when selected. |
+| F04 | 6.4.14(b) | 47 | Trace scan outputs to enabled ports or another scan group. Stop at a parent input or mux whose upstream control requires the network. |
+| F05 | 6.3.12(a), 6.4.5(g,h), 6.4.6.12(c), 6.4.7(i), 6.4.8(p) | 34 | Check the effect of whole-port order on enables, broadcast selects, clock connections and register reset bits. |
+| F06 | 6.4.14(a) | 13 | Two copies of one port and three of another can occupy five or seven bits. Six is impossible even though the occurrence counts have no common factor. |
+| F07 | 6.4.14(b), 6.4.15(d) | 40 | Reject an unavoidable disabled driver even when its selected index varies. Follow reversed ranges, adjacent disabled terms, and sized and unsized constants. |
+| F08 | 6.4.14(b), 6.4.15(d) | 36 | Trace constant-driven child outputs. When a block moves as a unit, a selection must fit between its disabled ranges or outside them. An external port between those ranges may expand. |
+
+After accounting for minimum spans, the scan check finds the smallest
+reachable width increment for each remainder modulo the smallest occurrence
+count. Any remaining multiple can be filled by widening that port. This
+decides feasibility for one list with independent unknown ports. Different
+lists may still impose incompatible constraints on an external module.
+
+For example, a six-bit output `z[5:0]` driven by `ext.p,v.q[2:0],ext.r`
+has two possible layouts when the external widths are unknown. Either
+`q[1]` or `q[2]` drives `z[3]`. If both belong to the same disabled
+output, the check fails. If one may be enabled, the answer depends on
+the external definition. A two-bit selection cannot fit into a one-bit
+enabled gap. The validator checks the largest available gap between the
+relevant disabled ranges. It defers cases requiring a shared assignment
+across separate movable blocks or paths through other modules.
+
+The [nested tests](../../../tests/src/icl/test_icl_nested_bindings.py)
+exercise 2,000 forwarding levels and 1,000 readers. F03 and F04 also select
+individual bits of a 2³²-bit output without expanding it.
+
+### Tessent split port order
+
+IEEE 1687-2014 pp. 70 and 80 require the full range of an unindexed
+vector and a consistent direction across its pieces. Single-bit pieces
+give no direction. The Tessent Shell v2023.4 command reference describes
+`get_icl_fanins` with `-stop_on pin`. In Tessent 2026.2 we used
+`set_context patterns -ijtag`, `read_icl` and `set_current_design Probe`,
+queried each pin, then ran `write_icl` and `set_system_mode analysis`.
+For example, in a wrapper with `DataOutPort z[1:0]` driven by two
+separately declared bits of child output `u.q`, query the wrapper instance
+`w` from the top module.
+
+```tcl
+get_name_list [get_icl_fanins {w.z[0]} -stop_on pin]
+get_name_list [get_icl_fanins {w.z[1]} -stop_on pin]
+```
+
+| Wrapper source | Driver of `w.z[0]` | Driver of `w.z[1]` |
+|---|---|---|
+| `u.q` in either declaration order, or `u.q[1:0]` | `w.u.q[0]` | `w.u.q[1]` |
+| `u.q[0:1]` or `u.q[0],u.q[1]` | `w.u.q[1]` | `w.u.q[0]` |
+
+All five wrapper queries reached analysis. Four split input cases and
+four mixed `ToSelectPort` and `DataOutPort` cases gave the same ordering
+and reached analysis. For a mixed `SelectPort` and `CaptureEnPort` input,
+four binding diagnostics identified the actual driver of `s[1]`. It was
+`v.y[1]` for `InputPort s=v.y` and `v.y[0]` for `InputPort s[0:1]=v.y`.
+Those probes failed elaboration because the capture input was driven by
+a data output. We used only the reported mapping.
+
+Ten local-output group probes failed binding even with both enables.
+All twelve child-output group probes reached analysis even with both
+enables absent. The enable checks therefore follow §§6.4.14(b) and
+6.4.15(d). The Tessent evidence resolves only the implicit direction.
+Strict mode uses descending order when all pieces are single bits.
+A declared wider range supplies its direction, and a written selection
+keeps its own order.
+
+Seven previous selector, clock and broadcast tests now spell out `[0:1]` to
+preserve their ascending connections. F05 retains their original bare
+references. Two now expose an unknown selector reset or a missing
+broadcast source. Five report a different first error. The other 5,067 historical input and profile
+combinations have identical CLI responses.
 
 ## Parameter overrides and procedure arguments
 
@@ -1241,12 +1328,12 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03 or A01–A08. The December 13–14, 2026 checks
+V01–V03, A01–A08 or F01–F08. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,685 ICL and 852 PDL sources × two modes = 5,074 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,952 ICL and 852 PDL sources × two modes = 5,608 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

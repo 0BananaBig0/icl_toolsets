@@ -152,6 +152,31 @@ def shared_aliases(depth, writers):
     return '\n'.join(lines + ["}"])
 
 
+def forwarded_outputs(depth, readers):
+    lines = ["Module M0 { DataOutPort q[0] { Enable 1; } DataOutPort q[1]; }"]
+    lines.extend(f"Module M{i} {{ Instance v Of M{i-1}; "
+                 "DataOutPort q[1:0] { Source v.q[1],v.q[0]; } }"
+                 for i in range(1, depth + 1))
+    lines.append(f"Module Top {{ DataInPort d; Instance u Of M{depth};")
+    lines.extend(f"OneHotDataGroup g{i} {{ Port u.q[0]; }}" for i in range(readers))
+    return '\n'.join(lines + ["}"])
+
+
+def moving_outputs(count):
+    # Either external port can absorb the spare width. The widest valid
+    # prefix ends at the first enabled bit when every spare bit goes to p.
+    terms = ','.join(f'v.q[{i % 2}]' for i in range(count))
+    end = 2 * count + 1
+    lines = ["Module Leaf { DataOutPort q[0] { Enable 1; } DataOutPort q[1]; }",
+             "Module Wrap { Instance v Of Leaf; Instance ext Of Missing;",
+             f"DataOutPort z[0:{end}] {{ Source ext.p,{terms},ext.r; }} }}",
+             "Module Top { DataInPort d; Instance u Of Wrap;",
+             f"OneHotDataGroup tail {{ Port u.z[{end}]; }}"]
+    lines.extend(f"OneHotDataGroup g{i}[0:{i}] {{ Port u.z[0:{i}]; }}"
+                 for i in range(count + 2))
+    return '\n'.join(lines + ["}"])
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -166,7 +191,13 @@ def main(build):
     alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
     doubled = 'u.r[$P:0],u.r[$P:0]'
     shared = shared_aliases(5000, 1000)
+    forwarded = forwarded_outputs(2000, 1000)
+    moving = moving_outputs(4096)
     cases = [(shared, ''),
+             (forwarded, ''),
+             (forwarded.replace('u.q[0]', 'u.q[1]', 1), 'group port lacks Enable'),
+             (moving, ''),
+             (moving.replace('[0:4097]', '[0:4098]'), 'group port lacks Enable'),
              (shared.replace('a5000[0]', 'a5000[1]'), 'rightmost ScanRegister bit'),
              (shared.replace('a5000;', 'tap,a5000[0];', 1), 'WriteDataSource requires'),
              (hierarchy(20, distinct=True), warning),

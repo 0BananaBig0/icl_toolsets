@@ -195,6 +195,13 @@ acceptance targets. The review records which ones still need work.
   type are known locally. Defer checks that require the reset scan length.
   See the
   [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
+  Check each [one-hot group port list](tests/src/ieee1687-review.md#one-hot-group-forwarding)
+  against the exact scan width or maximum data width. Account for repeated
+  whole references and explicit slices of the same external port. Trace the
+  selected output bits through concatenations under their instance overrides.
+  Respect the written direction of each range. When all parts are single
+  bits and the reference omits the range, follow Tessent's descending order.
+  Defer conclusions that depend on unavailable drivers or network state.
   Check direct address and enable inputs against matching parent ports or
   scan register bits, including local alias slices. Reject tied-high bits on
   shift outputs and inverted plain control signals. Check each identified

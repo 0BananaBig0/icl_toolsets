@@ -324,6 +324,16 @@ accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
 
+The [F01–F08 one-hot group cases](../ieee1687-review.md#one-hot-group-forwarding)
+at `753c958` preserve the 2,566 corpus results in each profile compared
+with `90c2539`. The same 2,095 agreements, 306 formatter-only acceptances
+and 165 reference-only acceptances remain. All 165 match the rejection
+manifest. The reference grammar accepts 259 of 267 cases. Renaming the
+identifier `s` to `select_bus` in temporary copies makes the remaining
+eight parse. The default formatter accepts all 267 original inputs and
+strict mode rejects 142. The grammar alone cannot resolve output enables
+or the direction of a whole split port.
+
 The [A01–A08 alias checks](../ieee1687-review.md#alias-sources) at
 `3eb4e54` preserve all 2,566 existing ICL results in both profiles compared
 with `0a78a61`. The differential command still exits 1 with 2,095 agreements,

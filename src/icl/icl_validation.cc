@@ -505,8 +505,37 @@ class Validator {
   std::map<Id, std::map<std::string, Range>> active_signals_;
   std::optional<size_t> missing_client_load_;
   const InterfaceInputs& Interface(Id m, Id id, const Binding* local = nullptr);
-  std::set<Id> checked_outputs_;
-  void CheckEnable(Id port, size_t at, bool scan);
+  struct Output {
+    Id port;
+    const Binding* binding;
+    Range bits;
+  };
+  struct Driver {
+    Output source;
+    size_t shift, block;
+  };
+  // Key the slices by their exclusive end offset from the output's left bit.
+  using Drivers = std::map<size_t, Driver>;
+  std::map<std::pair<Id, const Binding*>, Drivers> output_sources_;
+  struct GroupOutput {
+    Output output;
+    size_t at, latest_start, earliest_end;
+  };
+  std::vector<GroupOutput> group_outputs_;
+  std::vector<Id> module_order_;
+  struct MovingDrivers {
+    struct Span {
+      size_t begin, end;
+    };
+    size_t shift = 0;
+    std::vector<Span> disabled;
+    std::vector<size_t> gaps;
+    void Index(const Drivers& drivers);
+    bool Blocks(size_t low, size_t end) const;
+  };
+  bool moving_outputs_ = false;
+  void NormalizeDrivers(Drivers& drivers);
+  void CheckEnables();
   void Groups(Id m, const Binding* local = nullptr);
   void Link(Id m, Id id);
   void Addressable(Id m, const Binding* local = nullptr);
@@ -593,6 +622,7 @@ class Validator {
     bool hierarchical;
     // Each additional declaration starts at the next higher index.
     std::vector<std::pair<Id, size_t>> additional;
+    const Binding* binding = nullptr;
     template <typename Visit>
     void Parts(Visit visit) const {
       auto current = id;
@@ -613,7 +643,7 @@ class Validator {
   Range Extent(Id m, const std::string& name, const Binding* binding);
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias,
                                          const Binding* local,
-                                         Width* external_width = nullptr);
+                                         Range* external_range = nullptr);
   struct SignalLayout {
     Width width;
     size_t first_gap, last_gap;
@@ -642,6 +672,7 @@ class Validator {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
+    std::vector<Drivers*> outputs;
     std::map<std::string, SplitPort> split;
     size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
@@ -1043,8 +1074,10 @@ Validator::SplitPort Validator::Split(const std::vector<Id>& group,
     }
     direction = sign;
   }
+  // Single-bit declarations give no direction. For a whole-port reference
+  // use descending order, as in Tessent, independent of declaration order.
   result.range =
-      direction < 0 ? Range{next - 1, low, true} : Range{low, next - 1, true};
+      direction > 0 ? Range{low, next - 1, true} : Range{next - 1, low, true};
   return result;
 }
 
@@ -1064,7 +1097,7 @@ Range Validator::Extent(Id m, const std::string& name, const Binding* binding) {
 }
 
 std::optional<Validator::Reference> Validator::ResolveSignal(
-    Id m, Slice s, bool alias, const Binding* local, Width* external_width) {
+    Id m, Slice s, bool alias, const Binding* local, Range* external_range) {
   size_t i = s.begin;
   const Binding* binding = local;
   Id owner = m;
@@ -1105,7 +1138,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       // definition is unavailable. An Alias can span several more hops.
       auto index = Find({i + 2, s.end}, "[");
       auto sub = Bounds({index, s.end}, local ? local->env : params_[m]);
-      if (external_width && sub.indexed) *external_width = sub.Width();
+      if (external_range) *external_range = sub;
       return {};
     }
     owner = child->module;
@@ -1126,7 +1159,7 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     Fail(i, "expected a child port");
   }
   Range r = select(Extent(owner, T(i), binding));
-  Reference ref{id, r, child, {}};
+  Reference ref{id, r, child, {}, binding};
   if (it->second.size() > 1) {
     const auto& split = binding ? binding->split : scopes_[owner].split;
     const auto& parts = split.at(T(i)).by_high;
@@ -1167,10 +1200,15 @@ Validator::SignalLayout Validator::Signals(
     bool addressed, size_t arm) {
   struct Connection {
     Reference ref;
-    size_t at, offset;
+    size_t at, offset, block = 0;
     std::optional<BitView> literal = {};
   };
   std::vector<Connection> connections;
+  auto* forwards = (role == "DataOutPort" || role == "ScanOutPort") &&
+                           !Property(receiver, "Enable").Size()
+                       ? &output_sources_[{receiver, local}]
+                       : nullptr;
+  if (forwards) scopes_[m].outputs.push_back(forwards);
   auto* mux = role == "DataMux" && items_[receiver].properties.size() == 2
                   ? &mux_uses_[{receiver, local}]
                   : nullptr;
@@ -1195,12 +1233,15 @@ Validator::SignalLayout Validator::Signals(
     while (start < end && T(start) == "~") ++start;
     size_t width = 0;
     if (Name(T(start))) {
-      Width external;
+      Range external;
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        width = external.value_or(0);
-        if (!external) deferred = true;
+        if (external.indexed) {
+          width = external.Width();
+        } else {
+          deferred = true;
+        }
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start, local);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -1237,6 +1278,9 @@ Validator::SignalLayout Validator::Signals(
           connections.push_back({std::move(*ref), start, total});
         } else {
           Source(*ref, start, role, local, receiver);
+          if (forwards) {
+            connections.push_back({std::move(*ref), start, total, last_gap});
+          }
         }
       }
     } else {
@@ -1249,13 +1293,14 @@ Validator::SignalLayout Validator::Signals(
       if (width && role == "ToShiftEnPort") {
         check_shift(start, v.pattern, width);
       }
-      if (split || mux) {
+      if (split || mux || forwards) {
         // A constant can drive the data part of a split bus, but cannot
         // replace a direct address or enable connection. Size it below.
         connections.push_back(
             {{SIZE_MAX, {0, width ? width - 1 : 0, true}, false, {}},
              start,
              total,
+             last_gap,
              v.pattern});
       } else if (AddressInput(role)) {
         Fail(start, role + " requires a direct parent port or ScanRegister");
@@ -1310,10 +1355,14 @@ Validator::SignalLayout Validator::Signals(
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
-  for (auto& [ref, at, offset, literal] : connections) {
+  for (auto& [ref, at, offset, block, literal] : connections) {
     bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (deferred && *target > total) {
+      if (forwards && deferred) {
+        // Even a moving literal contributes its minimum width. Keep the
+        // same offset uncertainty as for a sized term between two gaps.
+        ref.range.right = literal_min - 1;
+      } else if (deferred && *target > total) {
         if (!split) continue;
         // Check just the destination bits occupied at every legal offset.
         // A middle literal can move by at most the available extra width.
@@ -1327,11 +1376,38 @@ Validator::SignalLayout Validator::Signals(
         literal = sized_pattern;
       }
     }
-    ref.Parts([&, at = at, offset = offset, &ref = ref, &literal = literal](
-                  Id part, Range bits) {
+    ref.Parts([&, at = at, offset = offset, block = block, &ref = ref,
+               &literal = literal](Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
                                  ? bits.Low() - ref.range.left
                                  : ref.range.left - bits.High());
+      if (forwards) {
+        // Record a disallowed driver too. Only a group selecting those bits
+        // requires the output to have an enabling condition.
+        Id port = SIZE_MAX;
+        if (part != SIZE_MAX) {
+          const auto& kind = decl_[part].kind;
+          if (ref.hierarchical && kind == role) {
+            if (role == "DataOutPort" &&
+                Property(scopes_[m].instances.at(T(at)), "AddressValue")
+                    .Size()) {
+              return;
+            }
+            if (Property(part, "Enable").Size()) return;
+            if (Property(part, "Source").Size()) port = part;
+          } else if (role == "ScanOutPort" &&
+                     (kind == "OneHotScanGroup" || kind == "ScanMux" ||
+                      kind == "ScanInPort")) {
+            // An input or mux can have an enable farther upstream.
+            return;
+          }
+        }
+        if (ref.range.left > ref.range.right) std::swap(bits.left, bits.right);
+        if (!exact) moving_outputs_ = true;
+        (*forwards)[begin + bits.Width()] = {
+            {port, ref.binding, bits}, exact ? 0 : *target - total, block};
+        return;
+      }
       if (mux) {
         auto control =
             SourcePart(part, ref.hierarchical, at, role, local, bits, receiver);
@@ -1603,6 +1679,7 @@ void Validator::Hierarchy() {
     }
   }
   for (auto& c : graph.Components()) {
+    module_order_.push_back(c.front());
     if (c.size() > 1 || graph.parents[c[0]].count(c[0])) {
       Fail(items_[c[0]].head.begin, "recursive module instantiation");
     }
@@ -1868,15 +1945,15 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        Width external;
+        Range external;
         auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
           CheckDataBus(m, *ref, s.begin, local);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
         } else {
-          result.external = !external;
-          result.width = external.value_or(1);
+          result.external = !external.indexed;
+          result.width = external.Width();
         }
         result.required = result.width;
       } else {
@@ -2368,49 +2445,170 @@ void Validator::Addressable(Id m, const Binding* local) {
   }
 }
 
-// Follow direct port forwarding in the acyclic module hierarchy. Only
-// unsplit child outputs have the same declaration under every binding.
-// Leave complex fan-in and external modules for network elaboration.
-void Validator::CheckEnable(Id port, size_t at, bool scan) {
-  while (checked_outputs_.insert(port).second) {
-    if (Property(port, "Enable").Size()) return;
-    auto source = Property(port, "Source");
-    if (!source.Size()) Fail(at, "group port lacks Enable");
-    auto i = source.begin + 1;
-    if (T(i) == "~") ++i;
-    const auto& scope = scopes_.at(decl_[port].module);
-    if (Find(source, ",") != source.end) {
-      if (scan || Find(source, ".") != source.end) return;
-      Fail(at, "group port lacks Enable");
+// Resolve fully disabled child slices before joining adjacent terms. A
+// constant forwarded through another module is still a disabled driver.
+void Validator::NormalizeDrivers(Drivers& drivers) {
+  auto previous = drivers.end();
+  for (auto it = drivers.begin(); it != drivers.end(); ++it) {
+    auto& driver = it->second;
+    auto& source = driver.source;
+    auto width = source.bits.Width();
+    if (source.port != SIZE_MAX) {
+      const auto& child = output_sources_.at({source.port, source.binding});
+      auto full = BoundRange(source.port, source.binding);
+      auto pos = full.left < full.right ? source.bits.Low() - full.left
+                                        : full.left - source.bits.High();
+      auto part = child.upper_bound(pos);
+      if (part == child.end() || part->second.source.port != SIZE_MAX ||
+          part->first < pos + width ||
+          part->first - part->second.source.bits.Width() + part->second.shift >
+              pos) {
+        continue;
+      }
+      source.port = SIZE_MAX;
     }
-    if (i + 1 == source.end || T(i + 1) != ".") {
-      auto it = scope.signals.find(T(i));
-      if (scan && it != scope.signals.end()) {
-        // The selected input function of a split bus can vary by binding.
-        if (it->second.size() != 1) return;
-        const auto& kind = decl_[it->second.front()].kind;
-        // The controlling enable can be upstream of the module input.
-        if (kind == "OneHotScanGroup" || kind == "ScanMux" ||
-            kind == "ScanInPort") {
-          return;
+    if (previous != drivers.end() && previous->second.shift == driver.shift &&
+        it->first - previous->first == width) {
+      width += previous->second.source.bits.Width();
+      source.bits = {0, width - 1, true};
+      drivers.erase(previous);
+    }
+    previous = it;
+  }
+}
+
+// A group may fit on either side of a moving disabled slice. Between
+// several such slices it must also fit in a gap. Store range maxima so
+// overlapping group queries cost logarithmic time, independent of bus width.
+void Validator::MovingDrivers::Index(const Drivers& drivers) {
+  size_t block = 0;
+  for (const auto& [end, driver] : drivers) {
+    if (!driver.shift || driver.source.port != SIZE_MAX) continue;
+    auto begin = end - driver.source.bits.Width();
+    shift = driver.shift;
+    // An unknown intervening port can expand. Leave that gap unresolved.
+    gaps.push_back(disabled.empty() || driver.block != block
+                       ? SIZE_MAX
+                       : begin - disabled.back().end);
+    disabled.push_back({begin, end});
+    block = driver.block;
+  }
+  size_t n = gaps.size();
+  gaps.insert(gaps.begin(), n, 0);
+  for (size_t i = n; i > 1; --i) {
+    gaps[i - 1] = std::max(gaps[2 * i - 2], gaps[2 * i - 1]);
+  }
+}
+
+bool Validator::MovingDrivers::Blocks(size_t low, size_t end) const {
+  if (low >= end || end <= shift) return false;
+  // The first obstacle at zero shift and the last one at maximum shift
+  // bound all candidate gaps. One unavoidable driver is checked separately.
+  auto right =
+      std::upper_bound(disabled.begin(), disabled.end(), low,
+                       [](size_t pos, Span span) { return pos < span.end; });
+  auto left =
+      std::lower_bound(disabled.begin(), disabled.end(), end - shift,
+                       [](Span span, size_t pos) { return span.begin < pos; });
+  if (right == disabled.end() || left == disabled.begin() || left > right) {
+    return false;
+  }
+  size_t i = disabled.size() + (left - disabled.begin());
+  size_t j = disabled.size() + (right - disabled.begin()) + 1;
+  while (i < j) {
+    if ((i & 1) && gaps[i++] >= end - low) return false;
+    if ((j & 1) && gaps[--j] >= end - low) return false;
+    i /= 2;
+    j /= 2;
+  }
+  return true;
+}
+
+// Follow just the selected slices after all parameter bindings have been
+// connected. A declaration may be used at different widths or with different
+// source indices. Sharing a check is safe only within the same binding.
+void Validator::CheckEnables() {
+  if (group_outputs_.empty()) return;
+  std::map<const Drivers*, MovingDrivers> moving;
+  if (moving_outputs_) {
+    for (auto m = module_order_.rbegin(); m != module_order_.rend(); ++m) {
+      for (Drivers* drivers : scopes_[*m].outputs) {
+        NormalizeDrivers(*drivers);
+        MovingDrivers index;
+        index.Index(*drivers);
+        if (index.disabled.size() > 1) {
+          moving.emplace(drivers, std::move(index));
         }
       }
-      Fail(at, "group port lacks Enable");
-    }
-    // A forwarded AccessLink output has no upstream port with an Enable.
-    auto instance = scope.instances.find(T(i));
-    if (instance == scope.instances.end()) Fail(at, "group port lacks Enable");
-    if (!scan && Property(instance->second, "AddressValue").Size()) return;
-    auto child = bindings_.find(instance->second);
-    if (child == bindings_.end()) return;
-    const auto& outputs =
-        scopes_.at(child->second->module).signals.at(T(i + 2));
-    if (outputs.size() != 1) return;
-    port = outputs.front();
-    if (decl_[port].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-      Fail(at, "group port lacks Enable");
     }
   }
+  std::set<std::tuple<Id, const Binding*, size_t, size_t>> seen;
+  while (!group_outputs_.empty()) {
+    auto [use, at, latest_start, earliest_end] = group_outputs_.back();
+    group_outputs_.pop_back();
+    if (use.port == SIZE_MAX) Fail(at, "group port lacks Enable");
+    if (Property(use.port, "Enable").Size()) continue;
+    auto sources = output_sources_.find({use.port, use.binding});
+    if (sources == output_sources_.end()) Fail(at, "group port lacks Enable");
+    const auto full = BoundRange(use.port, use.binding);
+    const bool ascending = full.left < full.right;
+    const size_t offset =
+        ascending ? use.bits.Low() - full.left : full.left - use.bits.High();
+    const bool reverse = ascending != (use.bits.left < use.bits.right);
+    const size_t width = use.bits.Width();
+    size_t low = offset + (reverse ? width - earliest_end : latest_start);
+    size_t end = offset + (reverse ? width - latest_start : earliest_end);
+    if (!seen.emplace(use.port, use.binding, low, end).second) continue;
+    auto& drivers = sources->second;
+    auto index = moving.find(&drivers);
+    if (index != moving.end() && index->second.Blocks(low, end)) {
+      Fail(at, "group port lacks Enable");
+    }
+    // Every possible selection overlaps a driver if its earliest end is
+    // past the driver's latest start and vice versa. The bounds can cross
+    // when no individual bit is common to all selections.
+    for (auto it = drivers.upper_bound(low); it != drivers.end();) {
+      const auto& driver = it->second;
+      size_t span = driver.source.bits.Width();
+      size_t start = it->first - span;
+      if (start + driver.shift >= end) break;
+      size_t first = std::max(start, low) - start;
+      size_t last = std::min(it->first, end - driver.shift) - start;
+      group_outputs_.push_back({driver.source, at, first, last});
+      // Overlapping consumers need not traverse a fully queued slice again.
+      if (first == 0 && last == span) {
+        it = drivers.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+}
+
+// Widening a whole external port adds its occurrence count to the scan
+// list. Find the least reachable width for each residue modulo the smallest
+// count. Any remaining multiple can be filled by widening that port.
+bool CanFillScanWidth(size_t remaining, const std::set<size_t>& counts) {
+  if (!remaining) return true;
+  if (counts.empty()) return false;
+  const auto step = *counts.begin();
+  if (remaining % step == 0) return true;
+  // At most step * counts.size() edges, bounded by the number of terms.
+  std::vector<bool> seen(step);
+  std::set<size_t> pending{0};
+  while (!pending.empty()) {
+    size_t width = *pending.begin();
+    pending.erase(pending.begin());
+    if (seen[width % step]) continue;
+    seen[width % step] = true;
+    for (size_t count : counts) {
+      if (count > remaining - width) break;
+      auto next = width + count;
+      if (next % step == remaining % step) return true;
+      if (!seen[next % step]) pending.insert(next);
+    }
+  }
+  return false;
 }
 
 void Validator::Groups(Id m, const Binding* local) {
@@ -2440,22 +2638,47 @@ void Validator::Groups(Id m, const Binding* local) {
     for (auto s : items_[id].properties) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
-      bool deferred = false;
+      struct ExternalPort {
+        size_t whole = 0, low = SIZE_MAX, high = 0;
+      };
+      std::map<std::pair<std::string, std::string>, ExternalPort>
+          external_ports;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        Width external;
+        Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref && !external) deferred = true;
-        size_t w = ref ? ref->range.Width() : external.value_or(1);
+        if (!ref) {
+          auto& port = external_ports[{T(start), T(start + 2)}];
+          if (external.indexed) {
+            port.low = std::min(port.low, external.Low());
+            port.high = std::max(port.high, external.High());
+          } else {
+            ++port.whole;
+          }
+        }
+        size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
       }
-      if (scan && !deferred && total != width) {
+      // An unindexed reference already contributes one bit. It must
+      // also span all explicit selections of the same port (§6.3.12(a)).
+      std::set<size_t> counts;
+      for (const auto& entry : external_ports) {
+        const auto& port = entry.second;
+        if (!port.whole) continue;
+        auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
+        if (extra > (width - total) / port.whole) {
+          Fail(s.begin, "port exceeds group width");
+        }
+        total += extra * port.whole;
+        if (scan) counts.insert(port.whole);
+      }
+      if (scan && !CanFillScanWidth(width - total, counts)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
@@ -2466,13 +2689,17 @@ void Validator::Groups(Id m, const Binding* local) {
           addressed = it != instances.end() &&
                       Property(it->second, "AddressValue").Size();
         }
-        ref.Parts([&, start = start](Id part, Range) {
-          if (decl_[part].kind == k) return;
-          if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
-            Fail(start, "group requires enabled output port");
-          }
-          if (!addressed) CheckEnable(part, start, scan);
-        });
+        ref.Parts(
+            [&, start = start, binding = ref.binding](Id part, Range bits) {
+              if (decl_[part].kind == k) return;
+              if (decl_[part].kind != (scan ? "ScanOutPort" : "DataOutPort")) {
+                Fail(start, "group requires enabled output port");
+              }
+              if (!addressed) {
+                group_outputs_.push_back(
+                    {{part, binding, bits}, start, 0, bits.Width()});
+              }
+            });
       }
     }
   }
@@ -2521,11 +2748,11 @@ void Validator::Aliases(Id m, const Binding* local) {
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      Width external;
+      Range external;
       auto ref = ResolveSignal(m, {start, end}, true, local, &external);
       if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
-        used += external.value_or(1);
+        used += external.Width();
         continue;
       }
       Id target = ref->id;
@@ -2839,6 +3066,7 @@ void Validator::Run(IclDriver& driver) {
       }
     }
   }
+  CheckEnables();
   CheckSelections();
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto* binding : pending_) Aliases(binding->module, binding);

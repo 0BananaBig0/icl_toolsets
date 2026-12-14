@@ -405,12 +405,14 @@ AddressValue, extending the IEEE number-only form; the verifier exercises this e
 
 Strict mode compares the resolved scan port list width with the exact group
 width. A data port list, addressed register or logical child output must fit
-within its group. Direct overrides can change either side of the comparison.
-For each selected output declaration the validator checks local enables,
-addressed instances and simple forwarding through unsplit child outputs.
-A scan group may itself provide the control. Parent wiring, forwarding into
-split outputs and complex fan-in still require elaboration. See the
-[groups and clocks tests](../../tests/src/ieee1687-review.md#groups-and-clocks).
+within its group. Nested overrides can change either side of the comparison.
+For external ports the validator uses the span of explicit selections
+and the number of whole references to reject impossible widths.
+It follows the selected bits of split or concatenated outputs through
+child instances. A local enable, an addressed data instance or an upstream
+scan group can supply the required control. Unknown drivers, scan muxes
+and parent wiring can still require elaboration. See the
+[one-hot group tests and Tessent ordering probes](../../tests/src/ieee1687-review.md#one-hot-group-forwarding).
 
 ScanInterface and Chain have distinct, nonempty bodies. Their Port statement
 requires a local scalar/vector name, without hierarchical paths, inversion or
