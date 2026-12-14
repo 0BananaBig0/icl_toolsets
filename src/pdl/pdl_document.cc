@@ -2040,12 +2040,8 @@ namespace {
 struct CallWidths {
   std::map<std::string, size_t> slots;
   std::vector<std::string> defaults;
-  std::map<std::pair<std::string, std::string>, size_t> limits;
   // Track a module parameter hidden by a formal at either endpoint.
   using Shadowed = std::pair<bool, bool>;
-  // An empty data slot holds the largest literal requirement for this target.
-  std::map<std::tuple<std::string, std::string, std::string, Shadowed>, size_t>
-      pending;
 
   std::string Bind(const std::string& term, const std::vector<Word>& call,
                    const std::string& source) const {
@@ -2195,6 +2191,18 @@ void Document::ValidateLevelZero() {
     std::optional<ByteRange> use;
     ClockEffects::Tree following;
   };
+  struct Operands {
+    std::map<std::string, std::set<ArgumentCheck>> checks;
+    std::map<std::pair<std::string, std::string>, size_t> limits;
+    // An empty data slot holds the largest literal requirement for this target.
+    std::map<
+        std::tuple<std::string, std::string, std::string, CallWidths::Shadowed>,
+        size_t>
+        pending;
+    bool Empty() const {
+      return checks.empty() && limits.empty() && pending.empty();
+    }
+  };
   struct Effects {
     size_t position = 0;
     size_t required = 0, total = 0;
@@ -2202,11 +2210,14 @@ void Document::ValidateLevelZero() {
     bool called = false, clears = false, data = false, scan = false,
          reset = false;
     bool unknown_clocks = false;
+    // A short caller can inherit many requirements from a recursive
+    // helper. Include subsequent substitutions in the same work limit.
+    bool recursive = false;
     std::optional<ByteRange> needs_applied, needs_empty;
     ClockEffects::Tree clocks;
     std::vector<ClockArgument> clock_args;
     CallWidths widths;
-    std::map<std::string, std::set<ArgumentCheck>> checks;
+    Operands operands;
   };
   // A long forwarding chain need only retain live argument summaries.
   // Using the bare name is conservative across namespaces and redefinitions.
@@ -2244,6 +2255,10 @@ void Document::ValidateLevelZero() {
     return false;
   };
   std::map<std::string, size_t> clock_ids;
+  // Independent rotations of a range's endpoints and its data argument
+  // can generate a product of periods. Charge the document for each
+  // recursive substitution and the lengths of the operands it carries.
+  size_t self_budget = std::max<size_t>(4 * 1024 * 1024, 32 * source_.size());
   std::vector<ProcedureBinding> bindings;
   std::string binding, ns;
   bool dynamic_module = false;
@@ -2348,12 +2363,14 @@ void Document::ValidateLevelZero() {
           clock_ids.emplace(prefix + *key, clock_ids.size()).first->second;
       append_clocks(ClockEffects::Single(id, use));
     };
+    Operands* changes = nullptr;
     auto check_argument = [&](const std::string& value, ArgumentCheck check,
                               ByteRange at) {
       if (value.empty()) return;
       if (value.front() == '$') {
-        if (effect.widths.slots.count(value)) {
-          effect.checks[value].insert(check);
+        if (effect.widths.slots.count(value) &&
+            effect.operands.checks[value].insert(check).second && changes) {
+          changes->checks[value].insert(check);
         }
       } else if (!check(value)) {
         Error(at, "invalid iCall argument for level-0 operand");
@@ -2367,8 +2384,11 @@ void Document::ValidateLevelZero() {
         if (!effect.widths.slots.count(data)) return;
         // A single argument may feed many slices. Keep its tightest limit.
         auto [it, added] =
-            effect.widths.limits.emplace(std::make_pair(name, data), width);
-        if (!added) it->second = std::min(it->second, width);
+            effect.operands.limits.emplace(std::make_pair(name, data), width);
+        if (added || width < it->second) {
+          it->second = width;
+          if (changes) changes->limits[it->first] = width;
+        }
       } else if (minimum ? minimum > width : !DataFits(data, width)) {
         Error(at, name == "iScan"
                       ? "iScan data exceeds scan length in iCall"
@@ -2385,42 +2405,72 @@ void Document::ValidateLevelZero() {
       if (width) {
         check_width(name, *width, data, at, minimum);
       } else if (target.find('$') != std::string::npos) {
+        std::string slot;
         if (!minimum) {
           if (!IsNumber(data)) return;
           if (data.front() == '$') {
-            if (effect.widths.slots.count(data)) {
-              effect.widths.pending[{name, target, data, shadowed}] = 0;
-            }
-            return;
+            if (!effect.widths.slots.count(data)) return;
+            slot = data;
+          } else {
+            auto radix = Radix(data);
+            minimum =
+                icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
+            if (!minimum) return;
           }
-          auto radix = Radix(data);
-          minimum =
-              icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
-          if (!minimum) return;
         }
-        auto& required = effect.widths.pending[{name, target, "", shadowed}];
-        required = std::max(required, minimum);
+        // Carry the target and data together. Ranges and values from
+        // different substitutions must never be paired independently.
+        auto [it, added] = effect.operands.pending.emplace(
+            std::make_tuple(name, target, slot, shadowed), minimum);
+        if (added || minimum > it->second) {
+          it->second = minimum;
+          if (changes) changes->pending[it->first] = minimum;
+        }
       }
     };
-    const auto check_operands = [&](const CallWidths& widths,
-                                    const auto& checks,
+    auto within_budget = [&](ByteRange at, size_t bytes) {
+      const size_t cost = 128 + bytes;
+      if (cost < self_budget) {
+        self_budget -= cost;
+        return true;
+      }
+      if (self_budget) {
+        self_budget = 0;
+        warning_range_ = at;
+        warning_message_ = "recursive iCall operand checks incomplete";
+      }
+      return false;
+    };
+    const auto check_operands = [&](const Effects& callee,
+                                    const Operands& operands,
                                     const std::vector<Word>& call) {
+      if (callee.recursive && !self_budget) return;
+      const auto& widths = callee.widths;
       const auto at = call[1].range;
-      for (const auto& [formal, rules] : checks) {
+      auto charge = [&](size_t bytes) {
+        return !callee.recursive || within_budget(at, bytes);
+      };
+      for (const auto& [formal, rules] : operands.checks) {
         auto value = widths.Bind(formal, call, source_);
+        if (!charge(formal.size() + value.size())) return;
         for (auto check : rules) check_argument(value, check, at);
       }
-      for (const auto& [use, width] : widths.limits) {
-        check_width(use.first, width, widths.Bind(use.second, call, source_),
-                    at);
+      for (const auto& [use, width] : operands.limits) {
+        auto value = widths.Bind(use.second, call, source_);
+        if (!charge(use.second.size() + value.size())) return;
+        check_width(use.first, width, value, at);
       }
-      for (const auto& [use, minimum] : widths.pending) {
+      for (const auto& [use, minimum] : operands.pending) {
         const auto& [op, target, data, scope] = use;
         auto shadowed = scope;
         auto resolved = widths.Target(target, call, source_, effect.widths,
                                       nullptr, &shadowed);
-        check_target(op, resolved, widths.Bind(data, call, source_), at,
-                     minimum, shadowed);
+        auto value = widths.Bind(data, call, source_);
+        if (!charge(target.size() + data.size() + resolved.size() +
+                    value.size())) {
+          return;
+        }
+        check_target(op, resolved, value, at, minimum, shadowed);
       }
     };
     bool merging = false;
@@ -2432,6 +2482,7 @@ void Document::ValidateLevelZero() {
       effect.unknown_clocks = effect.clears = true;
     } else {
       std::vector<const std::vector<Word>*> self_calls;
+      std::optional<ByteRange> merged_self;
       for (const auto& action : body->script) {
         const auto& w = action.words;
         if (w.empty()) continue;
@@ -2530,21 +2581,50 @@ void Document::ValidateLevelZero() {
             Error(w[1].range,
                   "wrong number of iCall arguments for " + w[1].value);
           }
+          auto require_entry = [&]() {
+            if (next.needs_applied) require(*next.needs_applied, false);
+            if (next.needs_empty) require(*next.needs_empty, true);
+          };
+          auto bind_clock = [&](const ClockArgument& arg) {
+            if (next.recursive && !self_budget) return false;
+            auto path = arg.prefix;
+            auto term =
+                next.widths.Target(arg.term, w, source_, effect.widths, &path);
+            if (next.recursive &&
+                !within_budget(w[1].range,
+                               arg.term.size() + path.size() + term.size())) {
+              return false;
+            }
+            clock(path, term, arg.use);
+            return true;
+          };
           if (target == key) {
+            // Re-entry runs the known prefix before any unknown return.
+            require_entry();
+            effect.recursive = true;
             self_calls.push_back(&w);
+            if (merging && !merged_self) merged_self = at;
+            // Literal declarations persist across re-entry. Rebind only
+            // symbolic events in order. clock() appends each new event
+            // once, so visit by index and discard the reference on append.
+            for (size_t i = 0;
+                 !effect.unknown_clocks && i < effect.clock_args.size(); ++i) {
+              if (!bind_clock(effect.clock_args[i])) break;
+            }
             clear();
             effect.unknown_clocks = true;
             continue;
           }
           next.called = true;
-          check_operands(next.widths, next.checks, w);
+          effect.recursive |= next.recursive;
+          check_operands(next, next.operands, w);
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
-            auto path = arg.prefix;
-            auto term =
-                next.widths.Target(arg.term, w, source_, effect.widths, &path);
-            clock(path, term, arg.use);
+            if (!bind_clock(arg)) {
+              effect.unknown_clocks = true;
+              break;
+            }
             append_clocks(arg.following);
           }
           effect.unknown_clocks |= next.unknown_clocks;
@@ -2552,10 +2632,9 @@ void Document::ValidateLevelZero() {
             next.clock_args = {};
             next.clocks.reset();
             next.widths = {};
-            next.checks.clear();
+            next.operands = {};
           }
-          if (next.needs_applied) require(*next.needs_applied, false);
-          if (next.needs_empty) require(*next.needs_empty, true);
+          require_entry();
           if (merging && next.reset) {
             Error(at, "iReset in procedure called from iMerge");
           }
@@ -2568,12 +2647,25 @@ void Document::ValidateLevelZero() {
           effect.scan |= next.scan;
         }
       }
-      if (!self_calls.empty()) {
-        // Check one substitution against the whole body. A snapshot keeps
-        // forwarded arguments from feeding back into the same traversal.
-        const auto widths = effect.widths;
-        const auto checks = effect.checks;
-        for (auto call : self_calls) check_operands(widths, checks, *call);
+      // §7.9.18(k) applies to the whole merged procedure, including
+      // resets in helpers encountered after the recursive call.
+      if (merged_self && effect.reset) {
+        Error(*merged_self, "iReset in procedure called from iMerge");
+      }
+      if (!self_calls.empty() && self_budget) {
+        // Replay only new or tighter requirements. Identity calls and
+        // permutations stop as soon as no slot or range gains a check.
+        auto pending = effect.operands;
+        while (!pending.Empty() && ok() && self_budget) {
+          Operands next;
+          changes = &next;
+          for (auto call : self_calls) {
+            check_operands(effect, pending, *call);
+            if (!self_budget || !ok()) break;
+          }
+          changes = nullptr;
+          pending = std::move(next);
+        }
       }
     }
     if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
@@ -2998,6 +3090,14 @@ FormatOutcome FormatParsedDocument(const Document& document,
   } else {
     result.text = document.Format(request.indent_width);
     if (request.with_ast_dump) result.ast_dump = document.Dump();
+    if (!document.warning_message().empty()) {
+      const auto& starts = document.line_starts();
+      auto line = std::upper_bound(starts.begin(), starts.end(),
+                                   document.WarningRange().begin) -
+                  starts.begin();
+      result.warning = "line " + std::to_string(line) +
+                       ": warning: " + document.warning_message();
+    }
   }
   return result;
 }

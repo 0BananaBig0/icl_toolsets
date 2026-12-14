@@ -499,7 +499,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 7.9.8(d) | 163 | iCall | Partial | Determine the callee’s required formals and the expanded argument count for dynamic or external calls. |
 | 7.9.8(e) | 163 | iCall | Partial | Determine the callee’s total formals and the expanded argument count for dynamic or external calls. |
 | 7.9.8(f) | 163 | iCall | Partial | Equal parameter defaults can prove a one-bit range. Resolve other symbolic defaults against the module and the active procedure. |
-| 7.9.8(g) | 163 | iCall | Partial | The [direct self-call check](pdl/pdl-block-review.md#level-0-operands-and-clocks) covers one substitution. Follow further recursion, expanded lists and runtime argument mappings during execution. |
+| 7.9.8(g) | 163 | iCall | Partial | [M01–M03](pdl/pdl-block-review.md#direct-self-calls) follow repeated positional substitutions. Resolve expanded lists, dynamic argument mappings and substitutions beyond the reported work limit. |
 | 7.9.8(h) | 163 | iCall | Partial | Resolve dynamic callees, verify actuals against the bound ICL objects and check the restored context after each return. |
 | 7.9.8(i) | 163 | iCall | Runtime | Inspect the expanded procedure with its effective caller prefix and verify the resulting target paths. |
 | 7.9.8(j) | 164 | iCall | Runtime | Verify initialization of the execution context on entry to each procedure. |
@@ -611,7 +611,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Compare elapsed time in the generated pattern with the requested minimum duration. |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Track pending reads and writes across dynamic calls and conditional execution before the loop. |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Check that later operations start only after the required wait has elapsed. |
-| 7.9.17(g) | 176 | iRunLoop | Partial | [U03](pdl/pdl-block-review.md#level-0-operands-and-clocks) excludes incompatible ports and prefixes. Resolve possible matches against actual indices, dynamic calls and the connected clock network. |
+| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks earlier declarations on re-entry. Resolve possible matches against actual indices, dynamic calls and the connected clock network. |
 
 ### 7.9.18 iMerge
 
@@ -622,7 +622,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.18(c) | 177 | iMerge | Runtime | Inspect independent expansion of each merged call before the scheduler interleaves operations. |
 | 7.9.18(d) | 177 | iMerge | Partial | Track queue state at merge entry along every executed path, including external calls. |
 | 7.9.18(e) | 177 | iMerge | Runtime | Inspect how the participating calls share control and expected state during execution. |
-| 7.9.18(f) | 177 | iMerge | Partial | Check that each merged procedure returns with no pending operations on all executed paths. |
+| 7.9.18(f) | 177 | iMerge | Partial | Check the queue at each actual return. A recursive call alone establishes neither termination nor the queue state on return. |
 | 7.9.18(g) | 178 | iMerge | Runtime | Compare the combined state after the merge with the effects of all participating calls. |
 | 7.9.18(h) | 178 | iMerge | Runtime | Trace resource ownership through the interleaved schedule to detect conflicting accesses. |
 | 7.9.18(i) | 178 | iMerge | Runtime | Compare the operation order within each original call with the interleaved schedule. |

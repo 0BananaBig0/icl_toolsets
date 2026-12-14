@@ -249,6 +249,28 @@ the checks stop at the boundaries described in the [remaining PDL checks](ieee16
 | U04 | 7.6(b), 7.8(c), 7.9.8(f,h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | 30 | 18 | A helper's same-named argument cannot change which parameter supplies a slice endpoint in another procedure. |
 | U05 | 7.9.17(g) | 14 | 10 | Callers sharing a clock setup can reuse a match. An intervening change to that setup requires a fresh comparison. |
 
+## Direct self-calls
+
+The [M01–M06 cases](pdl/pdl-block-review.md#direct-self-calls) cover 14
+lettered provisions. Compared with `7517b72`, strict mode rejects 83
+additional invalid inputs. The other 93 controls pass. Compatibility mode
+retains identical results for all 176 inputs. Comparing the old and new
+CLIs also gave identical status, output and diagnostics on the previous
+4,052 fixtures and all 463 PDL files under `tests/cases` in both modes.
+
+| Group | IEEE 1687-2014 provisions | Inputs | New strict errors | What the parser can prove |
+|---|---|---:|---:|---|
+| M01 | 7.6(b), 7.9.8(f–h) | 28 | 12 | Repeated substitutions can put a name in a numeric operand or a number in a name operand. |
+| M02 | 7.8(c), 7.9.5(d), 7.9.8(f–h), 7.9.10(b), 7.9.11(b), 7.9.12(c), 7.9.22(b) | 32 | 15 | A value exceeds the tightest fixed width required by a repeated call. |
+| M03 | 7.8(c), 7.9.8(f–h), 7.9.10(b), 7.9.11(b), 7.9.12(c), 7.9.22(b) | 46 | 24 | A value overflows the particular slice or scan length supplied with it. |
+| M04 | 7.9.17(e), 7.9.18(d) | 24 | 11 | A read or write remains queued at loop entry, or a scan, read or write remains queued at merge entry. |
+| M05 | 7.9.18(k) | 14 | 7 | A merged self-call includes a reset directly or through a known local helper. |
+| M06 | 7.9.17(g) | 32 | 14 | The next clock operand lacks a possible earlier declaration under the applicable prefix. |
+
+All 14 provisions remain partial. The parser can warn when substitution
+stops early. External bindings, dynamic calls and actual return state
+still require [further evidence](ieee1687-remaining.md#pdl).
+
 ## Repeated external ports
 
 IEEE 1687-2014 §6.3.12(a), printed page 70, makes a bare vector name
@@ -467,7 +489,7 @@ include the complete inputs, diagnostics and accepted variants.
 
 The strict checks use module defaults, nested instance bindings and known
 level-0 calls in one document. They leave external
-instances, recursive effects, unresolved arguments and runtime behavior to
+instances, unknown return states, unresolved arguments and runtime behavior to
 tools with that context. The four changes to Partial in Clause 7 concern
 substitution, omitted defaults, positional order and evaluation of local
 calls. They do not establish full procedure execution.
@@ -1461,13 +1483,13 @@ Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
-[L01–L09](#shared-widths-across-statements) or
+[L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 2,985 ICL and 1,067 PDL sources × two modes = 8,104 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 2,985 ICL and 1,243 PDL sources × two modes = 8,456 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
