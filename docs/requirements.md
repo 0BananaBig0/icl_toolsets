@@ -195,6 +195,14 @@ acceptance targets. The review records which ones still need work.
   type are known locally. Defer checks that require the reset scan length.
   See the
   [groups and clocks cases](tests/src/ieee1687-review.md#groups-and-clocks).
+  Within one signal list, assign the same positive width to every whole
+  occurrence of a [repeated external path](tests/src/ieee1687-review.md#repeated-external-ports).
+  Include the span of its explicitly selected indices. Require a feasible
+  total for fixed targets and sized mux codes. Allow a single unsized
+  number to take the remaining width when all significant bits fit.
+  Use proven bit positions when checking split inputs, register resets,
+  alias end states, suppression muxes and group enables. Keep different
+  instance paths independent. Defer checks that require external bindings.
   Check each [one-hot group port list](tests/src/ieee1687-review.md#one-hot-group-forwarding)
   against the exact scan width or maximum data width. Account for repeated
   whole references and explicit slices of the same external port. Trace the
