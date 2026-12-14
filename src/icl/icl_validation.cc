@@ -80,8 +80,9 @@ __uint128_t Mask(size_t width) {
 Number Concatenate(Number prefix, Number suffix, size_t suffix_width) {
   if (prefix && !*prefix) return suffix;
   if (!prefix || !suffix || suffix_width >= kMagnitudeBits ||
-      *prefix > (~__uint128_t{0} >> suffix_width))
+      *prefix > (~__uint128_t{0} >> suffix_width)) {
     return {};
+  }
   return (*prefix << suffix_width) | *suffix;
 }
 
