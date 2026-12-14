@@ -54,6 +54,31 @@ Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
 
+### Continued scan data
+
+K02 covers §§7.6(k)(6), 7.9.8(h) and 7.9.12(c). A backslash followed by
+LF or CRLF acts as whitespace. Grouped scan data permits that space before
+the radix prefix. For example, this call fits one bit.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc p {n} {
+    iScan s $n -si {\
+        0b1}
+    iApply
+}
+iProc q {} { iCall p 1; }
+```
+
+Previously the strict level-0 call check read the raw continuation again
+and aborted. It now uses the same literal as the initial command check.
+Change `0b1` to `0b10` and strict mode reports overflow at the call.
+Default mode defers the argument-dependent width check. The
+[K02 cases](../../../../tests/cases/ieee1687/validation.json) cover both
+`-si` and `-so`, braces and quotes, omitted defaults and forwarded arguments.
+Run `python3 tests/src/test_ieee1687.py --build build --group K02`.
+
 ### Branching call benchmark
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --argument-chain --sizes 24 48 72 144 288 576 --repeat 3`

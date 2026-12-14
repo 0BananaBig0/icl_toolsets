@@ -601,15 +601,15 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional` or `K01`. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, `K01` or `K02`. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 323 PDL sources × two modes = 2,142 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 748 ICL and 331 PDL sources × two modes = 2,158 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, and 8 for K01. The original 385 sources retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, and 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data). The original 385 sources retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 277 of 509 rows, covering all 109 Local and 167 Partial provisions and

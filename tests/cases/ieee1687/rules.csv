@@ -359,7 +359,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.6(h),PDL general rules,153,Rule,Runtime,Asynchronous port assumptions,Requires execution,
 7.6(i),PDL general rules,153,Rule,Runtime,"Required stimulation, measurement and scan actions",Requires execution,
 7.6(j),PDL general rules,153,Rule,Binding,Reset confined to target procedure,Requires binding or elaboration,
-7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Check level-0 command and formal separators and comment line endings on the original source,P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr
+7.6(k),PDL general rules,153,Rule,Partial,"Lexical handling P29 P30 P52 P53 P90, terminator omitted P66, execution deferred",Check level-0 command and formal separators and comment line endings on the original source,P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both
 7.6(l),PDL general rules,153,Recommendation,Advisory,Avoid unrequested boundary resets,Recommendation,
 7.8(a),PDL numbers,156,Rule,Binding,Implicit full vector and bit order,Requires binding or elaboration,
 7.8(b),PDL numbers,156,Rule,Model,Low-bit alignment and padding,Requires value or network model,
@@ -383,7 +383,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.8(e),iCall command,163,Rule,Gap,Extra actual argument P13,Static level-0 check in strict,P13 P70
 7.9.8(f),iCall command,163,Rule,Binding,Bind omitted trailing defaults,"Use omitted trailing defaults in static level-0 width and clock checks, including repeated range endpoints",B04-default B04-override H07-default
 7.9.8(g),iCall command,163,Rule,Binding,Positional correspondence to formal parameters,Map actuals to formal positions for static level-0 width checks through forwarded calls,B04-forward B04-forward-ok
-7.9.8(h),iCall command,163,Rule,Runtime,Evaluate procedure and restore caller context,"Substitute known level-0 arguments in width and clock checks, preserving scopes and equal symbolic endpoints",B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok G06-forward-index G06-default-index G06-formal-pair G06-formal-mismatch H07-forwarded
+7.9.8(h),iCall command,163,Rule,Runtime,Evaluate procedure and restore caller context,"Substitute known level-0 arguments in width and clock checks, preserving scopes and equal symbolic endpoints",B04-default B04-override B04-unresolved B04-external B05-forward B07-index-default B07-index-ok G06-forward-index G06-default-index G06-formal-pair G06-formal-mismatch H07-forwarded K02-default K02-forward K02-argument
 7.9.8(i),iCall command,163,Rule,Runtime,Flatten call with effective prefix,Requires execution,
 7.9.8(j),iCall command,164,Rule,Runtime,Initialize entry context,Requires execution,
 7.9.9(a),iReset command,164,Rule,Runtime,Reset both state models,Requires execution,
@@ -405,7 +405,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 7.9.11(f),iWrite command,168,Rule,Runtime,Write only active broadcast path,Requires execution,
 7.9.12(a),iScan command,170,Rule,Binding,Client interface binding,Requires binding or elaboration,
 7.9.12(b),iScan command,170,Rule,Binding,Parallel subchain lookup,Requires binding or elaboration,
-7.9.12(c),iScan command,170,Rule,Gap,"Significant scan overflow P61 P62 P92 P93, compare P63 P91",Check both payloads against literal or statically bound lengths. Active chain length needs execution,P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok
+7.9.12(c),iScan command,170,Rule,Gap,"Significant scan overflow P61 P62 P92 P93, compare P63 P91",Check both payloads against literal or statically bound lengths after folding continuations. Active chain length needs execution,P61 P62 P92 P93 P63 P91 P07 P-chain P-dec P-huge P-dynamic P-spaced P-utf16 B05-input B05-output B05-length B05-default B05-forward B05-tight B05-trim B05-length-ok B05-defer B05-no-data B08-maximum B08-maximum-ok B08-wide B08-wide-ok K02-braces K02-overflow K02-quotes K02-default K02-forward K02-argument K02-both
 7.9.12(d),iScan command,170,Rule,Model,Scan orientation and bit ordering,Requires value or network model,
 7.9.12(e),iScan command,170,Rule,Runtime,Maintain separate scan input and expectation state,Requires execution,
 7.9.12(f),iScan command,170,Rule,Runtime,Nonstable shift and next access,Requires execution,

@@ -2155,8 +2155,11 @@ void Document::ValidateLevelZero() {
               if (w[j].value != "-si" && w[j].value != "-so") continue;
               ++j;
               if (w[length].literal && w[j].literal) continue;
-              check_target(name, Text(source_, w[length].content),
-                           NormalizeScanData(Text(source_, w[j].content)), at);
+              // Use the same folded continuations as the initial scan check.
+              // A bare argument reference still needs its source spelling.
+              const auto data = w[j].literal ? NormalizeScanData(w[j].value)
+                                             : Text(source_, w[j].content);
+              check_target(name, Text(source_, w[length].content), data, at);
             }
           }
         } else if (name == "iApply" || name == "iReset") {
