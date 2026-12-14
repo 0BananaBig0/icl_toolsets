@@ -2987,14 +2987,20 @@ void Validator::Addressable(Id m, const Binding* local) {
     };
     std::set<BitView, decltype(less)> seen(less);
     for (Id child : items_[group].children) {
-      if (decl_[child].kind != "DataRegister") continue;
       Slice address = Property(child, "AddressValue");
       if (!address.Size()) continue;
+      Slice rhs{address.begin + 1, address.end};
+      if (decl_[child].kind == "Instance") {
+        // The offset belongs to the parent, even for an external child.
+        if (Constant(rhs, env).string)
+          Fail(rhs.begin, "numeric value required");
+        continue;
+      }
+      if (decl_[child].kind != "DataRegister") continue;
       if (BoundRange(child, local).Width() > data) {
         Fail(items_[child].head.begin,
              "register exceeds logical DataInPort width");
       }
-      Slice rhs{address.begin + 1, address.end};
       auto value = Constant(rhs, env);
       if (addresses &&
           (value.width > addresses ||
