@@ -135,8 +135,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
 | 6.4.6.6(c) | 87 | DataInPort | Model | Construct the logical data input bus from all declared ports in order and verify the resulting bit mapping. |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Reconstruct earlier input values and applicable defaults to verify how unspecified bits were filled. |
-| 6.4.6.7(b) | 88 | DataOutPort | Partial | Complete the data output source list and resolve widths of external ports before comparing totals. |
-| 6.4.6.7(c) | 88 | DataOutPort | Partial | Resolve any external enable expression before verifying that it yields one bit. |
+| 6.4.6.7(b) | 88 | DataOutPort | Partial | Complete the data output source list and resolve widths of unsliced external ports before comparing totals. |
+| 6.4.6.7(c) | 88 | DataOutPort | Partial | Resolve unsliced external enable sources before verifying that it yields one bit. |
 | 6.4.6.7(e) | 89 | DataOutPort | Runtime | Observe the output enable during each scheduled read on the active path. |
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output ports in declaration order and compare the bit mapping with the network model. |
 | 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | Match the shift source width to the output after resolving the full source hierarchy. |
@@ -285,10 +285,10 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.10(b) | 123 | LogicSignal | Partial | Resolve operands referencing missing external modules before comparing both sides of each expression. |
+| 6.4.10(b) | 123 | LogicSignal | Partial | Resolve whole operands referencing missing external modules before comparing both sides of each expression. |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Resolve external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
+| 6.4.10(f) | 123 | LogicSignal | Partial | Resolve unsliced external Boolean operands. The Tessent selector check depends on the vendor syntax described in (j). |
 | 6.4.10(g) | 123 | LogicSignal | Partial | Recheck unknown digits introduced by further parameter specialization and their positions in comparisons. |
 | 6.4.10(h) | 123 | LogicSignal | Partial | Propagate widths from unresolved sources and the final enclosing expression to each reduction. |
 | 6.4.10(i) | 123 | LogicSignal | Model | Evaluate the expression with final operand widths and check zero or unknown-bit extension. |
@@ -307,7 +307,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.12(a) | 126 | DataMux | Partial | Load external data selectors before comparing opcode widths. Nested parameter values are checked locally. |
+| 6.4.12(a) | 126 | DataMux | Partial | Load unsliced external data selectors before comparing opcode widths. Nested parameter values are checked locally. |
 | 6.4.12(b) | 126 | DataMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.12(c) | 126 | DataMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -323,7 +323,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Bind all scan ports in each list, including external ones, to establish exact equality with the group width. |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Bind all scan ports in each list, including unsliced external ports, to establish exact equality with the group width. |
 | 6.4.14(b) | 128 | OneHotScanGroup | Partial | Trace scan group fan-in through parents and intermediate logic. Local forwarding checks cannot identify every shared source. |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Determine the active scan sources at each operation and verify exactly one contributes. |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Evaluate competing scan sources and verify the model represents the indeterminate result. |
@@ -332,7 +332,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bind each external port list to check its total width against the data group limit. |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Bind unsliced external ports to check its total width against the data group limit. |
 | 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum the data outputs of all addressed children, including modules absent from this document. |
 | 6.4.15(d) | 130 | OneHotDataGroup | Partial | Trace indirect fan-in and parent wiring to identify every data group and addressed output sharing a driver. |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Evaluate the enabling conditions to identify a unique contributor or produce the required unknown result. |
@@ -369,7 +369,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.5.2(a) | 136 | Alias | Partial | Resolve external targets and final slice widths before checking the complete alias width. |
+| 6.5.2(a) | 136 | Alias | Partial | Resolve whole external targets before checking the complete alias width. |
 | 6.5.2(e) | 136 | Alias | Partial | Trace every unresolved alias target, including paths through unloaded modules, to its physical register or port. |
 | 6.5.2(f) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
 | 6.5.2(g) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |

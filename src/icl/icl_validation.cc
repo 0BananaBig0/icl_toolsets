@@ -458,8 +458,9 @@ class Validator {
   Range BoundRange(Id id, const Binding* binding);
   SplitPort Split(const std::vector<Id>& group, const Parameters* env);
   Range Extent(Id m, const std::string& name, const Binding* binding);
-  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias = false,
-                                         const Binding* local = nullptr);
+  std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias,
+                                         const Binding* local,
+                                         Width* external_width = nullptr);
   Width Signals(Id m, Slice s, Width target, const std::string& role,
                 const Binding* local = nullptr, Id receiver = SIZE_MAX,
                 Range destination = {}, const SplitPort* split = nullptr,
@@ -859,7 +860,7 @@ Range Validator::Extent(Id m, const std::string& name, const Binding* binding) {
 }
 
 std::optional<Validator::Reference> Validator::ResolveSignal(
-    Id m, Slice s, bool alias, const Binding* local) {
+    Id m, Slice s, bool alias, const Binding* local, Width* external_width) {
   size_t i = s.begin;
   const Binding* binding = local;
   Id owner = m;
@@ -899,7 +900,8 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
       // The caller owns the index expression even if a descendant's
       // definition is unavailable. An Alias can span several more hops.
       auto index = Find({i + 2, s.end}, "[");
-      Bounds({index, s.end}, local ? local->env : params_[m]);
+      auto sub = Bounds({index, s.end}, local ? local->env : params_[m]);
+      if (external_width && sub.indexed) *external_width = sub.Width();
       return {};
     }
     owner = child->module;
@@ -985,9 +987,12 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     while (start < end && T(start) == "~") ++start;
     size_t width = 0;
     if (Name(T(start))) {
-      auto ref = ResolveSignal(m, {start, end}, role == "Alias", local);
+      Width external;
+      auto ref =
+          ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        deferred = true;
+        width = external.value_or(0);
+        if (!width) deferred = true;
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -1656,7 +1661,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     auto& result = types[expr];
     if (!expr->left) {
       if (op == "reference") {
-        auto ref = ResolveSignal(m, s, false, local);
+        auto ref = ResolveSignal(m, s, false, local, &result.width);
         if (ref) {
           CheckDataBus(m, *ref, s.begin);
           Source(*ref, s.begin, "LogicSignal", local);
@@ -2202,16 +2207,17 @@ void Validator::Groups(Id m, const Binding* local) {
         size_t end = Find({i, s.end}, ",");
         auto start = i + (T(i) == "~");
         if (!Name(T(start))) Fail(start, "expected enabled group port");
-        auto ref = ResolveSignal(m, {start, end}, false, local);
+        Width external;
+        auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) {
+        if (!ref && !external) {
           deferred = true;
           continue;
         }
-        size_t w = ref->range.Width();
+        size_t w = ref ? ref->range.Width() : *external;
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
-        ports.emplace_back(start, std::move(*ref));
+        if (ref) ports.emplace_back(start, std::move(*ref));
       }
       if (scan && !deferred && total != width) {
         Fail(s.begin, "scan group width mismatch");
@@ -2265,11 +2271,14 @@ void Validator::Aliases(Id m, const Binding* local) {
       size_t start = i + invert;
       i = end + 1;
       size_t leaf = start;
-      auto ref = ResolveSignal(m, {start, end}, true, local);
+      Width external;
+      auto ref = ResolveSignal(m, {start, end}, true, local, &external);
       if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
-        end_state.reset();
-        remaining = 0;
+        // A selected external slice still locates later local alias bits.
+        // An earlier unsliced gap may already have invalidated the offset.
+        remaining =
+            external && *external <= remaining ? remaining - *external : 0;
         continue;
       }
       Id target = ref->id;
