@@ -874,10 +874,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 435 PDL sources × two modes = 2,750 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 940 ICL and 477 PDL sources × two modes = 2,834 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 25 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 280 of 509 rows, covering all 109 Local and 169 Partial provisions,

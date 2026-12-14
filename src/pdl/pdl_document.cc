@@ -519,6 +519,35 @@ bool HasExpandedArguments(const Command& command) {
                      [](const Word& word) { return word.expanded; });
 }
 
+// Match the three arguments after Tcl has folded constant lists. An unresolved
+// {*} can supply zero or more fields, while a scalar supplies exactly one.
+std::optional<int> ExpandedLevel(const std::vector<Word>& words) {
+  const auto matches = [&](std::string_view level) {
+    const std::string_view fields[] = {level, "-version", "STD_1687_2014"};
+    // possible[n] tracks whether the words so far can supply n fields.
+    bool possible[] = {true, false, false, false};
+    for (size_t i = 1; i < words.size(); ++i) {
+      const auto& word = words[i];
+      if (word.expanded) {
+        for (int n = 1; n <= 3; ++n) {
+          possible[n] = possible[n] || possible[n - 1];
+        }
+      } else {
+        for (int n = 3; n > 0; --n) {
+          possible[n] =
+              possible[n - 1] && (!word.literal || word.value == fields[n - 1]);
+        }
+        possible[0] = false;
+      }
+    }
+    return possible[3];
+  };
+  const bool zero = matches("0"), one = matches("1");
+  if (!zero && !one) return {};
+  if (zero && one) return -1;
+  return zero ? 0 : 1;
+}
+
 std::set<size_t> BodyWords(const Command& command,
                            std::set<size_t>* expressions, std::string* error) {
   if (HasExpandedArguments(command)) return {};
@@ -1156,6 +1185,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     }
   };
   size_t previous_end = scope.begin;
+  bool initial_header = commands == &commands_;
   for (auto& command : *commands) {
     size_t gap = previous_end;
     previous_end = command.range.end;
@@ -1190,7 +1220,10 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     auto& words = command.words;
     const auto name = RecognizedCommand(words[0].value);
     const auto spec = Specs().find(name);
-    if (strict_ieee_ && (context.level == 0 || name == "iPDLLevel")) {
+    // The initial declaration precedes Tcl. Later switches use the lexical
+    // rules of the preceding level and always require a valid version.
+    if (strict_ieee_ && (context.level == 0 || initial_header)) {
+      initial_header = false;
       for (const auto& word : words) {
         separators({gap, word.range.begin}, true, name);
         gap = word.range.end;
@@ -1203,9 +1236,6 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
           name != "iProc" && name != "iProcsForModule" &&
           name != "iUseProcNameSpace") {
         Error(words[0].range, "action outside a level-0 iProc: " + name);
-      }
-      if (name == "iPDLLevel" && words.size() != 4) {
-        Error(words[0].range, "iPDLLevel requires -version STD_1687_2014");
       }
       // A continued LF or CRLF is whitespace, even at the end of a body.
       const auto end = command.range.end;
@@ -1243,13 +1273,18 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         }
       }
     }
-    // After a level-1 header Tcl can fold a constant {*} list into literal
-    // words. A fully known level switch still governs the following commands.
-    const bool folded_level =
-        strict_ieee_ && context.level == 1 && name == "iPDLLevel" &&
-        std::all_of(words.begin(), words.end(),
-                    [](const Word& word) { return word.literal; });
-    if (HasExpandedArguments(command) && !folded_level) {
+    // A level switch takes effect after Tcl has supplied its arguments.
+    const auto analyze_words = [&,
+                                level = context.level](const Context& child) {
+      if (context.level == level) {
+        AnalyzeWords(&words, context, child);
+      } else {
+        auto before = context;
+        before.level = level;
+        AnalyzeWords(&words, before, before);
+      }
+    };
+    if (HasExpandedArguments(command)) {
       if (context.level == 0) {
         Error(words[0].range,
               "argument expansion is not permitted in PDL level-0");
@@ -1264,9 +1299,17 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         context.call_namespace_known = false;
       } else if (name == "iPDLLevel") {
         context.level = -1;
+        if (strict_ieee_) {
+          const auto level = ExpandedLevel(words);
+          if (!level) {
+            Error(words[0].range,
+                  "expected iPDLLevel 0|1 -version STD_1687_2014");
+          }
+          context.level = level.value_or(-1);
+        }
       }
       contexts_.push_back({{command.range.begin, scope.end}, context});
-      AnalyzeWords(&words, context, context);
+      analyze_words(context);
       continue;
     }
     if (context.level == 0 &&
@@ -1340,6 +1383,9 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       check_identifier(1, IsScalar);
     }
     if (name == "iPDLLevel") {
+      if (strict_ieee_ && words.size() != 4) {
+        Error(words[0].range, "iPDLLevel requires -version STD_1687_2014");
+      }
       if (words.size() < 2 ||
           ((words[1].literal || context.level == 0) && literal(1) != "0" &&
            literal(1) != "1") ||
@@ -1856,7 +1902,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
       }
       contexts_.push_back({body, child});
     }
-    AnalyzeWords(&words, context, child);
+    analyze_words(child);
   }
   if (strict_ieee_ && context.level == 0) {
     separators({previous_end, scope.end}, true, "command list");
@@ -2022,7 +2068,8 @@ void Document::ValidateLevelZero() {
     if (words.empty()) continue;
     const auto& command = words[0].value;
     if (command == "iPDLLevel" && words.size() >= 2) {
-      zero = words[1].value == "0";
+      zero = HasExpandedArguments(top) ? ExpandedLevel(words) == 0
+                                       : words[1].value == "0";
       continue;
     }
     if (command == "iProcsForModule" && words.size() >= 2) {

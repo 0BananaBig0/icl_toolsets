@@ -73,13 +73,29 @@ iProcsForModule M
 iProc p {} { iApply; }
 ```
 
-Strict mode checks the resulting words when Tcl supplies the full list
-as constants. It never evaluates a script to infer a level. Compatibility
+Tcl can also supply quoted or braced list elements. The strict parser
+checks whether the arguments can supply `0` or `1`, then `-version`, then
+`STD_1687_2014`. A scalar occupies one position. An unresolved `{*}`
+list can occupy zero or more. The parser tests both levels against
+those three positions in linear time and constant extra space.
+
+* `iPDLLevel {*}$args WRONG` fails because no possible list can give
+  the required last word.
+* `iPDLLevel 0 {*}$options` establishes level 0 for every valid
+  expansion. The parser checks substitutions in the preceding Tcl
+  context and applies level 0 to the following commands and local calls.
+* `iPDLLevel $n -version STD_1687_2014` leaves the level unknown.
+  The next fully specified declaration establishes the level again,
+  including when Tcl supplies its words from a constant list.
+
+The parser never runs Tcl to infer values. Each unknown expansion is
+considered independently. Only execution can establish the actual values
+or dependencies between repeated references. Compatibility
 mode still accepts fragments and defers expanded commands. The Tessent
 Shell Reference Manual v2023.4 topic `iPDLLevel` permits omission of the
 version and documents that Tessent does not enforce the declared level
 on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
-to check the 25 examples in both modes.
+to check the 67 examples in both modes.
 
 ### Leading level-0 comments
 

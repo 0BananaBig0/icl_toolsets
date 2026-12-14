@@ -110,7 +110,10 @@ should include `-version STD_1687_2014`. `iProc` needs a preceding module bindin
 With `--strict-ieee`, start a PDL stream with a full declaration such as
 `iPDLLevel 0 -version STD_1687_2014`. Write this first declaration literally.
 Once level 1 is active, the parser can recognize a
-[level switch supplied by a constant Tcl list](../../tests/src/pdl/pdl-block-review.md#pdl-level-declarations).
+[level switch supplied by a Tcl list](../../tests/src/pdl/pdl-block-review.md#pdl-level-declarations).
+For example, `iPDLLevel 0 {*}$options` selects level 0 for subsequent
+commands if the options are valid. The tools never execute Tcl to
+determine the list contents.
 End level-0 commands with a newline
 or semicolon and put procedure bodies under the appropriate module binding.
 The validator checks local calls against preceding definitions and tracks

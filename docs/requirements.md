@@ -204,8 +204,9 @@ acceptance targets. The review records which ones still need work.
   [ICL findings](tests/src/ieee1687-review.md#icl-findings).
 - **L7 — PDL validation.** Apply Clauses 7 and 8 to the declared level. Require
   a complete literal [initial level and version](tests/src/pdl/pdl-block-review.md#pdl-level-declarations)
-  in strict mode. Apply later level switches when the Tcl parser supplies
-  all arguments as constants. Check level-0 command
+  in strict mode. Check substitutions under the preceding level. Apply
+  a later level switch when every possible valid expansion of its Tcl
+  arguments selects that level. Check level-0 command
   placement, separators, arguments, options and literal widths. Track module and
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
