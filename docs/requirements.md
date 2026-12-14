@@ -210,7 +210,9 @@ acceptance targets. The review records which ones still need work.
   namespace bindings, preceding local procedures, argument counts, outstanding
   requests, clocks and merge restrictions through statically resolvable calls.
   In strict mode require an unescaped semicolon, LF or CRLF to end a level-0
-  command and an unescaped LF or CRLF after a comment. A continued newline
+  command and an unescaped LF or CRLF after a comment. Check separators
+  before and between [leading comments](tests/src/pdl/pdl-block-review.md#leading-level-0-comments),
+  including those grouped by Tcl. A continued newline
   counts as whitespace, including before a grouped scan data prefix. Apply
   the same rule when checking a scan length supplied through an argument.
   In both modes preserve the next command after a continued comment. Treat

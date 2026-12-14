@@ -81,6 +81,23 @@ version and documents that Tessent does not enforce the declared level
 on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
 to check the 25 examples in both modes.
 
+### Leading level-0 comments
+
+K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same
+separator rules apply before the initial level-0 declaration, between
+consecutive comments and inside procedure bodies. The Tcl parser can
+return consecutive comments as one span. Strict mode checks the space
+between those comments even when Tcl groups them.
+
+For example, a vertical tab before the next `#` fails. Inside the comment
+itself a vertical tab is text. A continued newline keeps it inside the
+comment. Two backslashes before a newline leave the newline unescaped.
+The check also rejects an isolated carriage return and accepts CRLF.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group K05` for
+33 examples covering these distinctions, the default profile, level-1
+Tcl and diagnostic positions after a supplementary Unicode character.
+
 ### Level-0 command terminators
 
 Under §7.6(k)(4–6) and the §7.9.5 production, a continued line cannot end

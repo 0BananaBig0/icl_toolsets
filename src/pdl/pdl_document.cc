@@ -727,6 +727,8 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   }
   commands_ = Parse(0, source_.size(), 0);
   if (!initial.analyze) return;
+  Context context;
+  context.level = initial.level;
   if (strict_ieee_) {
     const auto first = std::find_if(
         commands_.begin(), commands_.end(),
@@ -738,10 +740,11 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
             [](const Word& word) { return word.literal && !word.expanded; })) {
       Error(first == commands_.end() ? ByteRange{} : first->words.front().range,
             "expected initial iPDLLevel 0|1 -version STD_1687_2014");
+    } else if (first->words[1].value == "0") {
+      // Leading comments and separators are part of the level-0 source.
+      context.level = 0;
     }
   }
-  Context context;
-  context.level = initial.level;
   context.binding = initial.binding;
   context.has_binding = !initial.binding.empty();
   context.name_space = initial.procedure_namespace;
@@ -1171,6 +1174,13 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                 (i + 1 == end || source_[i + 1] != '\n')) {
               Error({i, i + 1}, "invalid carriage return in level-0 comment");
             }
+            if (source_[i] != '\n' || i + 1 == end) continue;
+            const size_t eol = source_[i - 1] == '\r' ? i - 1 : i;
+            if (IsEscaped(source_, eol)) continue;
+            // Tcl includes the separators between comments in this span.
+            const size_t start = i + 1;
+            while (i + 1 < end && source_[i + 1] != '#') ++i;
+            separators({start, i + 1}, true, "command list");
           }
         }
       }

@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through the PDL level declaration checks.
+Updated 2026-12-14 through the level-0 comment checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -458,7 +458,7 @@ These provisions concern interpretation of the network and its physical ports.
 | 7.6(h) | 153 | PDL general rules | Runtime | Asynchronous port assumptions | — |
 | 7.6(i) | 153 | PDL general rules | Runtime | Required stimulation, measurement and scan actions | — |
 | 7.6(j) | 153 | PDL general rules | Binding | Reset confined to target procedure | — |
-| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 separators and unescaped command and comment terminators. Fold continuations in procedure bodies | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both K03-lf K03-crlf K03-line K03-semicolon K03-body K03-body-crlf K03-empty-line K03-empty-command K03-top K03-top-end K03-escaped K03-even K03-even-crlf K03-odd-crlf K03-level-one |
+| 7.6(k) | 153 | PDL general rules | Partial | Check level-0 separators before and between comments and unescaped terminators. Fold continuations in bodies | P29 P30 P52 P53 P90 P66 D11 D11-control H06-body H06-newline H06-carriage H06-crlf H06-multi H06-hash H06-only H06-continued H06-eof H06-level-one H06-adjacent H10-lf H10-crlf H10-escaped H10-even H10-escaped-cr H15-even-cr H15-odd-cr K02-literal K02-braces K02-quotes K02-both K03-lf K03-crlf K03-line K03-semicolon K03-body K03-body-crlf K03-empty-line K03-empty-command K03-top K03-top-end K03-escaped K03-even K03-even-crlf K03-odd-crlf K03-level-one K05-comment K05-empty K05-text K05-continued K05-tclLF K05-cont K05-emptyCR K05-blank K05-levelone K05-inside K05-firstNormal K05-vt K05-ff K05-start K05-afterEmpty K05-mult K05-form K05-returns K05-post K05-double K05-slashes K05-late K05-body K05-emptyComment K05-emptyvt K05-preNoComment K05-cr K05-utf16 K05-tcl-between K05-space-body K05-cont-body K05-cont-gap K05-cont-gap-ff |
 | 7.6(l) recommendation | 153 | PDL general rules | Advisory | Avoid unrequested boundary resets | — |
 | 7.8(a) | 156 | PDL numbers | Binding | Implicit full vector and bit order | — |
 | 7.8(b) | 156 | PDL numbers | Model | Low-bit alignment and padding | — |
