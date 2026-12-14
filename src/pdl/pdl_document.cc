@@ -2041,8 +2041,11 @@ struct CallWidths {
   std::map<std::string, size_t> slots;
   std::vector<std::string> defaults;
   std::map<std::pair<std::string, std::string>, size_t> limits;
+  // Track a module parameter hidden by a formal at either endpoint.
+  using Shadowed = std::pair<bool, bool>;
   // An empty data slot holds the largest literal requirement for this target.
-  std::map<std::tuple<std::string, std::string, std::string>, size_t> pending;
+  std::map<std::tuple<std::string, std::string, std::string, Shadowed>, size_t>
+      pending;
 
   std::string Bind(const std::string& term, const std::vector<Word>& call,
                    const std::string& source) const {
@@ -2059,7 +2062,8 @@ struct CallWidths {
 
   std::string Target(const std::string& target, const std::vector<Word>& call,
                      const std::string& source, const CallWidths& caller,
-                     std::string* clock_path = nullptr) const {
+                     std::string* clock_path,
+                     Shadowed* shadowed = nullptr) const {
     // An unresolved clock selection still identifies a port. Retain that
     // path separately so its indices cannot bind in a later caller.
     auto unresolved = [&](const std::string& name) {
@@ -2090,17 +2094,22 @@ struct CallWidths {
     }
     // Local calls share a module. A parameter can prove equality even
     // without its value, but must never bind to a same-named caller slot.
-    auto endpoint = [&](const std::string& term) {
-      auto value = Bind(term, call, source);
-      if (!value.empty() || clock_path) return std::make_pair(value, false);
+    auto endpoint = [&](const std::string& term, bool& hidden) {
+      if (!hidden) {
+        auto value = Bind(term, call, source);
+        if (!value.empty() || clock_path) return value;
+      }
       auto it = slots.find(term);
-      value = it == slots.end() ? term : defaults[it->second];
-      return std::make_pair(value, caller.slots.count(value) != 0);
+      const auto& value =
+          hidden || it == slots.end() ? term : defaults[it->second];
+      hidden = caller.slots.count(value) != 0;
+      return value;
     };
-    auto [a, shadow_a] = endpoint(indices.substr(0, colon));
-    auto [b, shadow_b] = endpoint(indices.substr(colon + 1));
-    if (shadow_a != shadow_b || (shadow_a && a != b) || !IsNumber(a) ||
-        !IsNumber(b)) {
+    Shadowed local{};
+    auto& [left, right] = shadowed ? *shadowed : local;
+    auto a = endpoint(indices.substr(0, colon), left);
+    auto b = endpoint(indices.substr(colon + 1), right);
+    if (!IsNumber(a) || !IsNumber(b)) {
       return unresolved(target);
     }
     return target.substr(0, start + 1) + a + ":" + b + target.back();
@@ -2368,8 +2377,11 @@ void Document::ValidateLevelZero() {
     };
     auto check_target = [&](const std::string& name, const std::string& target,
                             const std::string& data, ByteRange at,
-                            size_t minimum = 0) {
-      auto width = name == "iScan" ? Number(target) : SliceWidth(target, true);
+                            size_t minimum = 0,
+                            CallWidths::Shadowed shadowed = {}) {
+      auto width = name == "iScan"
+                       ? Number(target)
+                       : SliceWidth(target, shadowed.first == shadowed.second);
       if (width) {
         check_width(name, *width, data, at, minimum);
       } else if (target.find('$') != std::string::npos) {
@@ -2377,7 +2389,7 @@ void Document::ValidateLevelZero() {
           if (!IsNumber(data)) return;
           if (data.front() == '$') {
             if (effect.widths.slots.count(data)) {
-              effect.widths.pending[{name, target, data}] = 0;
+              effect.widths.pending[{name, target, data, shadowed}] = 0;
             }
             return;
           }
@@ -2386,7 +2398,7 @@ void Document::ValidateLevelZero() {
               icl::SignificantBits(data.substr(radix == 'd' ? 0 : 2), radix);
           if (!minimum) return;
         }
-        auto& required = effect.widths.pending[{name, target, ""}];
+        auto& required = effect.widths.pending[{name, target, "", shadowed}];
         required = std::max(required, minimum);
       }
     };
@@ -2403,9 +2415,12 @@ void Document::ValidateLevelZero() {
                     at);
       }
       for (const auto& [use, minimum] : widths.pending) {
-        const auto& [op, target, data] = use;
-        check_target(op, widths.Target(target, call, source_, effect.widths),
-                     widths.Bind(data, call, source_), at, minimum);
+        const auto& [op, target, data, scope] = use;
+        auto shadowed = scope;
+        auto resolved = widths.Target(target, call, source_, effect.widths,
+                                      nullptr, &shadowed);
+        check_target(op, resolved, widths.Bind(data, call, source_), at,
+                     minimum, shadowed);
       }
     };
     bool merging = false;
