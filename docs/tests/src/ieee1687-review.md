@@ -224,8 +224,24 @@ The four newly partial checks cover select association and direct broadcast
 wiring in §§6.4.6.11(a), 6.4.6.12(a,c) and 6.4.7(e). Full hierarchy
 elaboration, transitive selection, complex enable paths and simultaneous
 activation require a network model. For PDL, an unresolved declaration
-may supply a later clock. It cannot repair a missing earlier declaration.
+may supply a later clock within its known scope. It cannot repair a missing earlier declaration.
 The parser does not execute Tcl or infer physical clock connections.
+
+## Level-0 operands and clocks
+
+The [U01–U05 cases](pdl/pdl-block-review.md#level-0-operands-and-clocks)
+exercise ten lettered provisions. Compared with `0d2b98c`, strict mode
+rejects 111 additional invalid inputs. All 215 inputs retain the same
+compatibility results. The rule classifications remain partial because
+the checks stop at the boundaries described in the [remaining PDL checks](ieee1687-remaining.md#pdl).
+
+| Group | IEEE 1687-2014 provisions | Inputs | New strict errors | What the parser can prove |
+|---|---|---:|---:|---|
+| U01 | 7.6(b), 7.8(c), 7.9.8(f–h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | 48 | 24 | Repeated module parameters select a single bit across defaulted or forwarded range endpoints. |
+| U02 | 7.6(b), 7.8(c), 7.9.8(f–h), 7.9.10(b), 7.9.11(b), 7.9.12(c), 7.9.22(b) | 39 | 19 | A direct self-call can violate an operand type, an explicit slice width or a scan length. |
+| U03 | 7.6(b), 7.9.8(f,h), 7.9.17(g) | 84 | 40 | The known port or hierarchy can rule out a clock match even when an operand is unresolved. |
+| U04 | 7.6(b), 7.8(c), 7.9.8(f,h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | 30 | 18 | A helper's same-named argument cannot change which parameter supplies a slice endpoint in another procedure. |
+| U05 | 7.9.17(g) | 14 | 10 | Callers sharing a clock setup can reuse a match. An intervening change to that setup requires a fresh comparison. |
 
 ## One-hot group forwarding
 
@@ -1328,7 +1344,7 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03, A01–A08 or F01–F08. The December 13–14, 2026 checks
+V01–V03, A01–A08, F01–F08 or [U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |

@@ -263,9 +263,14 @@ acceptance targets. The review records which ones still need work.
   indices exceed 64 bits. Match static clock indices by value in strict mode.
   For known level-0 calls, check operand types and explicit slice and scan
   widths using positional arguments and omitted defaults. Preserve scope when
-  forwarding arguments. Resolve clock names and indices in call order, with
-  the applicable prefix. A clock declaration must precede the use it
-  satisfies. Keep distinct paths separate even when substitution produces
+  forwarding arguments. Compare repeated module parameters without binding
+  them to same-named caller arguments. Check the operands of a direct
+  self-call once against the complete body. Leave further recursive
+  execution to the runtime. Resolve clock names and indices in call order,
+  with the applicable prefix. A clock declaration must precede the use it
+  satisfies. An unknown index preserves the port name. An unknown name
+  preserves the prefix. See the [operand and clock cases](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks).
+  Keep distinct paths separate even when substitution produces
   more paths than source bytes. Combine repeated requirements without expanding the
   call tree. Check level-1 command forms without running Tcl. See the
   [PDL findings](tests/src/ieee1687-review.md#pdl-findings).

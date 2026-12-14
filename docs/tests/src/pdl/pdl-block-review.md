@@ -48,11 +48,56 @@ the commands leaves the use unsatisfied. The parser retains the order of
 symbolic clock operands and the literal declarations and uses between them.
 It resolves operands at each known call, keeping the prefix at the point of
 use. A default containing an external parameter cannot capture a caller's
-formal. An unknown declaration leaves later matches unresolved.
+formal. An unknown index leaves open only matches on the same port.
 
 Each clock has a distinct path ID. The parser shares unchanged parts of
 the clock tree across calls. It tracks distinct paths, which can outnumber
 source bytes when many arguments are combined with many prefixes.
+
+### Level-0 operands and clocks
+
+Run `python3 tests/src/test_ieee1687.py --build build --group U01`,
+substituting U02 through U05 for the other groups. The
+[rule summary](../ieee1687-review.md#level-0-operands-and-clocks)
+lists the clauses and the number of strict errors in each group.
+
+**U01 and U04** check whether both ends of a range refer to the same
+module parameter. In this example the two defaults select a single bit
+for every possible value of `P`. The call would discard a set bit.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc load {{high $P} {low $P}} { iWrite r($high:$low) 2; }
+iProc main {} { iCall load; }
+```
+
+Calling `iCall load 1 0` instead selects two bits. If the defaults use
+different parameters, the checker needs their values to decide the
+width. A module parameter keeps its identity through a helper with a
+same-named argument. Verifying the separate name restriction in §7.9.5(c)
+requires the parameter declarations in the bound ICL module.
+
+**U02** checks a direct self-call against one copy of the complete
+procedure's operand requirements. For example, `iProc f {n} { iScan S $n -si 2; iCall f 1; }`
+supplies a length of one for a two-bit payload. This also works when
+the operand appears later in the body. Further recursive substitutions,
+queue effects, clock effects and termination still require execution.
+
+**U03 and U05** check §7.9.17(g) in command order. An earlier
+`iClock u.clk($i)` could supply `u.clk(1)`. It cannot supply
+`v.clk(1)`. Likewise, after `iPrefix u`, the declaration `iClock $c`
+can select a clock under `u`. A subsequent `iPrefix -` does not widen the
+scope of that declaration. Even a symbolic `-sck` operand requires a
+possible earlier declaration. The parser defers matches that depend on
+the actual index or a dynamic call.
+
+For repeated setups, run
+`python3 tests/src/pdl/benchmark_pdl.py --shared-clocks --sizes 300 600 1200 2400 --repeat 3`.
+At size N, two procedures each declare N indexed clocks. N entry points
+call the first procedure, declare a symbolic selection of the other port
+and use that port's bit zero. The parser reuses the most recent match or
+combined set per scope only while the incoming clock tree is unchanged.
 
 ### PDL level declarations
 

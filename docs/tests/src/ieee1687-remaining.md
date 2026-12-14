@@ -490,9 +490,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 7.9.8(c) | 163 | iCall | Partial | Follow namespace changes through dynamically selected calls and imported definitions. |
 | 7.9.8(d) | 163 | iCall | Partial | Determine the callee’s required formals and the expanded argument count for dynamic or external calls. |
 | 7.9.8(e) | 163 | iCall | Partial | Determine the callee’s total formals and the expanded argument count for dynamic or external calls. |
-| 7.9.8(f) | 163 | iCall | Partial | Evaluate nonliteral defaults and apply them to the omitted arguments of the actual callee. |
-| 7.9.8(g) | 163 | iCall | Partial | Map expanded and runtime arguments to formal positions after resolving the active procedure definition. |
-| 7.9.8(h) | 163 | iCall | Partial | Propagate actual arguments through dynamically selected callees and verify their meaning against the bound ICL objects. |
+| 7.9.8(f) | 163 | iCall | Partial | Equal parameter defaults can prove a one-bit range. Resolve other symbolic defaults against the module and the active procedure. |
+| 7.9.8(g) | 163 | iCall | Partial | The [direct self-call check](pdl/pdl-block-review.md#level-0-operands-and-clocks) covers one substitution. Follow further recursion, expanded lists and runtime argument mappings during execution. |
+| 7.9.8(h) | 163 | iCall | Partial | Resolve dynamic callees, verify actuals against the bound ICL objects and check the restored context after each return. |
 | 7.9.8(i) | 163 | iCall | Runtime | Inspect the expanded procedure with its effective caller prefix and verify the resulting target paths. |
 | 7.9.8(j) | 164 | iCall | Runtime | Verify initialization of the execution context on entry to each procedure. |
 
@@ -603,7 +603,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Compare elapsed time in the generated pattern with the requested minimum duration. |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Track pending reads and writes across dynamic calls and conditional execution before the loop. |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Check that later operations start only after the required wait has elapsed. |
-| 7.9.17(g) | 176 | iRunLoop | Partial | Match clocks across unresolved paths, physical connections and dynamic calls. Literal names alone cannot prove clock identity. |
+| 7.9.17(g) | 176 | iRunLoop | Partial | [U03](pdl/pdl-block-review.md#level-0-operands-and-clocks) excludes incompatible ports and prefixes. Resolve possible matches against actual indices, dynamic calls and the connected clock network. |
 
 ### 7.9.18 iMerge
 
