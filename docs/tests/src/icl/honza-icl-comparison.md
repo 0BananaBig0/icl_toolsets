@@ -324,6 +324,19 @@ accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
 
+The [E01–E11 repeated port cases](../ieee1687-review.md#repeated-external-ports)
+at `6d1634d` preserve both profiles on all 2,566 corpus files compared
+with `3f4e03a`. The comparison still exits 1 with 2,095 agreements, 306
+formatter-only acceptances and 165 reference-only acceptances. All 165
+match the rejection manifest.
+
+Honza accepted 698 of 788 new inputs. Renaming the identifier `s` to
+`select_bus` in temporary copies raised that to 780. The other eight
+stop at a comma in a `ToCaptureEnPort` or `ToUpdateEnPort` source.
+IEEE 1687-2014 §§6.4.6.9–10 (printed pages 90–92) allow concatenation
+for both. The width check distinguishes the four errors from the four
+valid examples. The reference grammar alone cannot make that distinction.
+
 The [F01–F08 one-hot group cases](../ieee1687-review.md#one-hot-group-forwarding)
 at `753c958` preserve the 2,566 corpus results in each profile compared
 with `90c2539`. The same 2,095 agreements, 306 formatter-only acceptances

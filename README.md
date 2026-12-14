@@ -172,8 +172,11 @@ pdl-lsp --strict-ieee
 Strict mode checks each file or buffer independently against IEEE 1687-2014.
 Supply complete modules and a versioned PDL stream. It checks local declarations,
 connections, widths and statically known level-0 calls. It cannot certify external
-bindings, runtime behavior or hardware. For [one-hot groups](docs/tests/src/ieee1687-review.md#one-hot-group-forwarding),
-strict ICL checks repeated external port widths and follows selected bits
+bindings, runtime behavior or hardware. In one concatenation, strict ICL
+uses [one width for each repeated external path](docs/tests/src/ieee1687-review.md#repeated-external-ports).
+For example, `u.x,d,u.x` can fill seven bits with a scalar `d` at bit 3.
+It cannot fill six. For [one-hot groups](docs/tests/src/ieee1687-review.md#one-hot-group-forwarding),
+strict ICL follows selected bits
 through split and concatenated outputs to their enables. A whole split port
 with only single-bit declarations defaults to descending index order.
 Strict ICL follows [local alias slices](docs/tests/src/ieee1687-review.md#alias-sources)

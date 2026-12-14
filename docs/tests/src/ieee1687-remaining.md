@@ -26,6 +26,13 @@ incomplete parameter or register checks identify inputs that still need
 verification, including for rules classified as Local. The register
 comparison limit applies to §§6.4.8(s) and 6.4.9(j).
 
+The [repeated external port tests](ieee1687-review.md#repeated-external-ports)
+extend 40 partial rules. They check whether one concatenation can fit.
+The expected width in another statement can still contradict a locally
+possible assignment. A missing definition can also change which bits
+reach an address port, register control or one-hot group. For these
+reasons the 40 rules retain their partial status.
+
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
 | Partial | 158 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
@@ -99,7 +106,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | [Split ports](ieee1687-review.md#one-hot-group-forwarding) have a local direction. Missing definitions still leave whole vector extents or implicit scan endpoints unknown. |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve the actual bounds of whole vectors and implicit scan endpoints. The [same-list check](ieee1687-review.md#repeated-external-ports) cannot confirm a common assignment across lists. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
@@ -216,7 +223,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.7(d) | 111 | Instance | Partial | Derive implicit and inherited connections for all instances. A locally absent port can acquire a connection when the hierarchy is bound. |
 | 6.4.7(e) | 111 | Instance | Partial | Map each broadcast interface to all selected child bits, including those in externally defined modules. |
 | 6.4.7(f) | 111 | Instance | Partial | Resolve the external scan input declarations and trace aliases to check each scan source and width. |
-| 6.4.7(g) | 111 | Instance | Partial | Resolve indirect address, enable, select and data connections. Unknown port widths can move a term between functions on a split bus. |
+| 6.4.7(g) | 111 | Instance | Partial | Resolve indirect address, enable, select and data connections. A term can still move between functions on a split bus when several assignments fit or the computed bounds leave its position uncertain. |
 | 6.4.7(h) | 111 | Instance | Partial | Bind each external clock source and differential pair to its destination before comparing function and width. |
 | 6.4.7(i) | 112 | Instance | Partial | Expand the complete TCK path, including external instances and inherited connections, then verify its type and width. |
 | 6.4.7(j) | 112 | Instance | Partial | Trace forwarded shift enables through all parents. A local width check cannot determine the origin of an inherited input. |
@@ -296,7 +303,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.11(a) | 124 | ScanMux | Partial | Confirm the actual width of each unsliced external scan selector. The parser checks its lower bound and agreement among the codes. |
+| 6.4.11(a) | 124 | ScanMux | Partial | Confirm that the actual external scan selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
 | 6.4.11(b) | 124 | ScanMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.11(c) | 124 | ScanMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -304,7 +311,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.12(a) | 126 | DataMux | Partial | Confirm the actual width of each unsliced external data selector. The parser checks its lower bound and agreement among the codes. |
+| 6.4.12(a) | 126 | DataMux | Partial | Confirm that the actual external data selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
 | 6.4.12(b) | 126 | DataMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.12(c) | 126 | DataMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -312,7 +319,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.13(a) | 127 | ClockMux | Partial | Confirm the actual width of each unsliced external clock selector. The parser checks its lower bound and agreement among the codes. |
+| 6.4.13(a) | 127 | ClockMux | Partial | Confirm that the actual external clock selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
 | 6.4.13(b) | 127 | ClockMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.13(c) | 127 | ClockMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
@@ -366,7 +373,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.5.2(a) | 136 | Alias | Partial | Resolve the actual width of each whole external target when the minimum widths fit the alias. |
+| 6.5.2(a) | 136 | Alias | Partial | Resolve the actual width of each whole external target when a possible assignment fits the alias. |
 | 6.5.2(e) | 136 | Alias | Partial | Resolve target declarations and selected port functions along paths through unloaded modules. |
 | 6.5.2(f) | 137 | Alias | Partial | Resolve references in other files and check where aliases of nonlocal targets are consumed. |
 | 6.5.2(g) | 137 | Alias | Partial | Follow aliases across files to check indirect uses of deep hierarchical targets. |

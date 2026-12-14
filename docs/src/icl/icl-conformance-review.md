@@ -41,10 +41,12 @@ It warns if the number of distinct bindings exhausts the work budget
 or if [repeated register values containing X](../../tests/src/ieee1687-review.md#register-enums-and-reset-values)
 exhaust the comparison budget.
 For [external paths](../../tests/src/ieee1687-review.md#external-icl-selections)
-it checks the local index expression, counts the bits in each explicit
-selection and reserves one bit for each port of unknown width. It defers
-checks that require the missing declaration. Cross-file navigation does
-not change the diagnostic.
+it checks the local index expression and counts each selected bit. In a
+single list, [each whole path](../../tests/src/ieee1687-review.md#repeated-external-ports)
+has one positive width covering every index used for that path. Strict
+mode checks the resulting total against the target or a sized mux code.
+It defers checks that require the missing declaration. Cross-file
+navigation leaves the diagnostic unchanged.
 Only explicit vector declarations can be indexed. For a multi-bit register
 driving `ScanInSource`, the bare name denotes the rightmost bit under
 §6.4.8(u). For `r[3:0]` that bit is `r[0]`. For `r[0:3]` it is `r[3]`.

@@ -3,12 +3,15 @@
 #include "icl/icl_validation.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include "icl/icl_integer.h"
@@ -422,6 +425,14 @@ class Validator {
     while (s.begin < s.end && T(s.begin) != token) ++s.begin;
     return s.begin;
   }
+  std::string_view SignalPath(size_t start, size_t end) const {
+    // ResolveSignal has verified that the path is contiguous. Keep all
+    // instance names, including descendants of an external alias target.
+    auto last = Find({start, end}, "[") - 1;
+    auto begin = tokens_[start].begin;
+    return std::string_view(doc_.source())
+        .substr(begin, tokens_[last].end - begin);
+  }
   Slice Tokens(SourceSpan span) const {
     auto index = [&](size_t byte) {
       return static_cast<size_t>(
@@ -517,6 +528,21 @@ class Validator {
   // Key the slices by their exclusive end offset from the output's left bit.
   using Drivers = std::map<size_t, Driver>;
   std::map<std::pair<Id, const Binding*>, Drivers> output_sources_;
+  // A repeated port between two literals must cover the entire selection
+  // if it cannot lie before the first literal or after the second.
+  struct LiteralGap {
+    size_t latest_left, start, width, spare, before, after;
+    bool Blocks(size_t low, size_t end) const {
+      if (end <= latest_left || end - low <= width) return false;
+      size_t extra = end - low - width;
+      // Enlarging this occurrence also consumes bits on either side.
+      return extra > spare / (before + 1 + after) ||
+             start + extra * before > low ||
+             start + width + spare - extra * after < end;
+    }
+  };
+  // Key by the earliest end of the right literal.
+  std::map<const Drivers*, std::map<size_t, LiteralGap>> literal_gaps_;
   struct GroupOutput {
     Output output;
     size_t at, latest_start, earliest_end;
@@ -646,16 +672,21 @@ class Validator {
                                          Range* external_range = nullptr);
   struct SignalLayout {
     Width width;
-    size_t first_gap, last_gap;
-    Width extra;
     size_t minimum;
-    // Offsets include the minimum width of each term. Only bits
-    // between two adjustable terms can move when extra bits are assigned.
-    bool Locate(size_t at, size_t& offset) const {
-      if (at <= first_gap || extra == 0) return true;
-      if (at < last_gap || !extra) return false;
-      offset += *extra;
-      return true;
+    std::set<size_t> increments;
+    struct Gap {
+      size_t at, growth, shift;
+    };
+    std::vector<Gap> gaps = {};
+    // Move to the earliest possible offset and return its uncertainty.
+    size_t Locate(size_t at, size_t& offset) const {
+      auto it =
+          std::lower_bound(gaps.begin(), gaps.end(), at,
+                           [](const Gap& g, size_t pos) { return g.at < pos; });
+      if (it == gaps.begin()) return 0;
+      const auto& gap = *std::prev(it);
+      offset += gap.growth;
+      return gap.shift;
     }
   };
   SignalLayout Signals(Id m, Slice s, Width target, const std::string& role,
@@ -1193,6 +1224,116 @@ bool AddressInput(const std::string& role) {
          role == "InputPort ReadEnPort";
 }
 
+// Widening a whole external port adds its occurrence count to a
+// concatenation. Find the least reachable width for each residue modulo the
+// smallest count. Keep only counts that can participate in a solution.
+bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
+  if (!remaining) return true;
+  counts.erase(counts.upper_bound(remaining), counts.end());
+  if (counts.empty()) return false;
+  const auto step = *counts.begin();
+  if (step == 1 || counts.size() == 1) return remaining % step == 0;
+  // At most step * counts.size() edges, bounded by the number of terms.
+  std::vector<size_t> least(step, SIZE_MAX);
+  std::set<size_t> pending{0};
+  while (!pending.empty()) {
+    size_t width = *pending.begin();
+    pending.erase(pending.begin());
+    if (least[width % step] <= width) continue;
+    least[width % step] = width;
+    for (size_t count : counts) {
+      if (count > remaining - width) break;
+      auto next = width + count;
+      if (least[next % step] > next) pending.insert(next);
+    }
+  }
+  // A path can grow by one bit iff the other increments can fill the
+  // remainder. Any multiple of step above the minimum is reachable.
+  auto fits = [&](size_t width) { return least[width % step] <= width; };
+  if (!fits(remaining)) return false;
+  for (auto it = counts.begin(); it != counts.end();) {
+    if (fits(remaining - *it)) {
+      ++it;
+    } else {
+      it = counts.erase(it);
+    }
+  }
+  return true;
+}
+
+// A whole external path has one positive width throughout this list.
+// Each occurrence already accounts for one bit. Explicit selections of
+// that path establish a lower bound on the rest (§6.3.12(a)).
+struct ExternalWidths {
+  struct Port {
+    size_t whole = 0, low = SIZE_MAX, high = 0, seen = 0;
+    size_t forced = 0, step = 1;
+    size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
+    size_t Share(size_t spare, size_t count) const {
+      if (!step || spare / whole < step) return 0;
+      return __uint128_t{spare} * count / whole;
+    }
+  };
+  std::map<std::string_view, Port> ports;
+
+  Port& Add(std::string_view path, Range range) {
+    auto& port = ports[path];
+    if (range.indexed) {
+      port.low = std::min(port.low, range.Low());
+      port.high = std::max(port.high, range.High());
+    } else {
+      ++port.whole;
+    }
+    return port;
+  }
+
+  Width Minimum(size_t total, std::set<size_t>& counts) const {
+    for (const auto& entry : ports) {
+      const auto& port = entry.second;
+      if (!port.whole) continue;
+      auto extra = port.Extra();
+      if (extra > (SIZE_MAX - total) / port.whole) return {};
+      total += extra * port.whole;
+      counts.insert(port.whole);
+    }
+    return total;
+  }
+
+  // Once feasibility is known, reserve growth common to all solutions.
+  // For 2*x + 3*y = 5, x must be 1 modulo 3 and y must be 1 modulo 2.
+  // Prefix and suffix GCDs give the divisor of all other counts per path.
+  size_t Reserve(size_t spare, Port* number, const std::set<size_t>& counts) {
+    if (!spare) return 0;
+    std::vector<std::pair<Port*, size_t>> active;
+    size_t prefix = 0;
+    auto include = [&](Port& port) {
+      if (!port.whole || port.whole > spare) return;
+      if (!number && !counts.count(port.whole)) {
+        port.step = 0;
+        return;
+      }
+      active.emplace_back(&port, prefix);
+      prefix = std::gcd(prefix, port.whole);
+    };
+    if (number) include(*number);
+    for (auto& entry : ports) include(entry.second);
+    if (active.size() < 2) return spare;
+    size_t suffix = 0;
+    for (size_t i = active.size(); i-- > 0;) {
+      auto [port, before] = active[i];
+      size_t others = std::gcd(before, suffix);
+      suffix = std::gcd(suffix, port->whole);
+      port->step = others / std::gcd(others, port->whole);
+      // Fewer than step iterations, bounded by the next path's count.
+      while (spare % others) {
+        ++port->forced;
+        spare -= port->whole;
+      }
+    }
+    return spare;
+  }
+};
+
 Validator::SignalLayout Validator::Signals(
     Id m, Slice s, Width target, const std::string& role, const Binding* local,
     Id receiver, Range destination, const SplitPort* split,
@@ -1225,7 +1366,15 @@ Validator::SignalLayout Validator::Signals(
       Fail(at, "ToShiftEnPort tied high");
     }
   };
-  size_t first_gap = s.end, last_gap = 0;
+  size_t last_gap = 0;
+  ExternalWidths external_ports;
+  ExternalWidths::Port number{1};
+  struct Variable {
+    size_t at;
+    ExternalWidths::Port* port;
+    size_t offset;
+  };
+  std::vector<Variable> gaps;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -1237,9 +1386,11 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
+        auto& port = external_ports.Add(SignalPath(start, end), external);
         if (external.indexed) {
           width = external.Width();
         } else {
+          gaps.push_back({start, &port, total});
           deferred = true;
         }
       } else {
@@ -1310,10 +1461,10 @@ Validator::SignalLayout Validator::Signals(
         if (unsized) Fail(i, "multiple unsized elements");
         unsized = Slice{start, end};
         literal_min = RequiredBits(v);
+        gaps.push_back({start, &number, total});
       }
     }
     if (!width) {
-      first_gap = std::min(first_gap, start);
       last_gap = start;
       width = unsized && unsized->begin == start ? literal_min : 1;
     }
@@ -1321,61 +1472,186 @@ Validator::SignalLayout Validator::Signals(
     total += width;
     i = end + 1;
   }
-  if (target && total > *target) {
+  std::set<size_t> counts;
+  auto minimum = external_ports.Minimum(total, counts);
+  if (!minimum) Fail(s.begin, "signal width overflow");
+  if (target && *minimum > *target) {
     if (unsized) {
-      Fail(unsized->begin, total - literal_min >= *target
+      Fail(unsized->begin, *minimum - literal_min >= *target
                                ? "no width for unsized element"
                                : "number truncates significant bits");
     }
     Fail(s.begin, role + " width exceeds target");
   }
+  total = *minimum;
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
-    if (!target) return {{}, first_gap, last_gap, {}, total};
+    // An unsized selector term can absorb any nonnegative remainder.
+    if (!target) return {{}, *minimum, {1}};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
     }
-  } else if (!deferred && target && total != *target) {
+  } else if (target && !ConstrainWidth(*target - *minimum, counts)) {
     Fail(s.begin, role + " width does not match target");
   }
-  SignalLayout layout{{}, first_gap, last_gap, {}, total};
+  SignalLayout layout{{}, *minimum, std::move(counts)};
   if (!deferred) layout.width = target.value_or(total);
-  if (target) layout.extra = *target - total;
-  if (first_gap != s.end && role != "selector") {
+  if (target && !gaps.empty()) {
+    // Each path contributes its own fraction of spare bits before a cut.
+    // The largest fraction bounds their weighted average. For example,
+    // in x,y,d,y,x exactly half the spare bits precede d. A reverse pass
+    // bounds the suffix, giving the minimum prefix without a width search.
+    size_t spare = *target - total;
+    const auto& steps = layout.increments;
+    bool pairs = !unsized && steps.size() > 1 && spare / *steps.begin() == 2;
+    if (!pairs) {
+      spare = external_ports.Reserve(spare, unsized ? &number : nullptr, steps);
+    }
+    // If at most two increments fit, each eligible count has just one
+    // complement. Bound them jointly. For eight bits, 3+5 and 4+4 can
+    // give the same prefix even when the individual fractions differ.
+    std::map<size_t, size_t> most;
+    // For small remainders keep the exact maximum for each reachable
+    // budget. Seeing a path again only increases its contribution, so
+    // previous maxima remain valid lower bounds. Cap work at 64 updates
+    // per term, independent of the declared width.
+    std::array<size_t, 65> best_prefix{};
+    std::array<bool, 65> reachable{};
+    bool bounded = !pairs && spare < best_prefix.size();
+    if (bounded) {
+      if (unsized || steps.count(1)) {
+        reachable.fill(true);
+      } else {
+        reachable[0] = true;
+        for (auto step : steps) {
+          for (size_t n = step; n <= spare; ++n) {
+            if (reachable[n - step]) reachable[n] = true;
+          }
+        }
+      }
+    }
+    auto share = [&](const ExternalWidths::Port& port, size_t count) {
+      if (bounded) {
+        for (size_t n = port.whole; n <= spare; ++n) {
+          if (!reachable[n - port.whole]) continue;
+          best_prefix[n] =
+              std::max(best_prefix[n], best_prefix[n - port.whole] + count);
+        }
+        return best_prefix[spare];
+      }
+      if (!pairs) return port.Share(spare, count);
+      if (!steps.count(port.whole)) return size_t{0};
+      auto& best = most[port.whole];
+      best = std::max(best, count);
+      return best + most[spare - port.whole];
+    };
+    size_t growth = 0, prefix = 0;
+    layout.gaps.reserve(gaps.size());
+    for (auto [at, port, offset] : gaps) {
+      growth += port->Extra() + port->forced;
+      ++port->seen;
+      prefix = std::max(prefix, share(*port, port->seen));
+      layout.gaps.push_back({at, growth, prefix});
+    }
+    size_t suffix = 0;
+    most.clear();
+    best_prefix.fill(0);
+    for (size_t i = gaps.size(); i-- > 0;) {
+      auto& gap = layout.gaps[i];
+      gap.growth += spare - suffix;
+      gap.shift -= spare - suffix;
+      auto* port = gaps[i].port;
+      --port->seen;
+      suffix = std::max(suffix, share(*port, port->whole - port->seen));
+    }
+    if (forwards && connections.size() >= 2) {
+      auto right = connections.begin();
+      auto length = [&](const Connection& term) {
+        return unsized && term.at == unsized->begin ? literal_min
+                                                    : term.ref.range.Width();
+      };
+      growth = 0;
+      for (auto [at, port, offset] : gaps) {
+        auto start = offset + growth;
+        auto width = 1 + port->Extra() + port->forced;
+        growth += width - 1;
+        if (port->whole < 2) continue;
+        size_t before = port->seen++;
+        while (right != connections.end() && right->at < at) ++right;
+        if (right == connections.begin() || right == connections.end()) {
+          continue;
+        }
+        auto left = std::prev(right);
+        if (!left->literal || !right->literal ||
+            left->offset + length(*left) != offset ||
+            right->offset != offset + 1) {
+          continue;
+        }
+        // A contiguous run of literals is one obstacle. Each run can
+        // border at most two gaps.
+        while (left != connections.begin()) {
+          auto prev = std::prev(left);
+          if (!prev->literal || prev->offset + length(*prev) != left->offset) {
+            break;
+          }
+          left = prev;
+        }
+        while (std::next(right) != connections.end()) {
+          auto next = std::next(right);
+          if (!next->literal ||
+              right->offset + length(*right) != next->offset) {
+            break;
+          }
+          right = next;
+        }
+        size_t latest = left->offset;
+        auto shift = layout.Locate(left->at, latest);
+        size_t end = right->offset + length(*right);
+        layout.Locate(right->at + 1, end);
+        literal_gaps_[forwards][end] = {
+            latest + shift, start,  width,
+            spare,          before, port->whole - before - 1};
+      }
+    }
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
       auto& sel = selections_[j];
-      if (layout.Locate(sel.at, sel.offset)) selections_[keep++] = sel;
+      if (!layout.Locate(sel.at, sel.offset)) selections_[keep++] = sel;
     }
     selections_.resize(keep);
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset, block, literal] : connections) {
-    bool exact = layout.Locate(at, offset);
+    auto original = offset;
+    size_t shift = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (forwards && deferred) {
-        // Even a moving literal contributes its minimum width. Keep the
-        // same offset uncertainty as for a sized term between two gaps.
-        ref.range.right = literal_min - 1;
-      } else if (deferred && *target > total) {
-        if (!split) continue;
-        // Check just the destination bits occupied at every legal offset.
-        // A middle literal can move by at most the available extra width.
-        size_t shift = exact ? 0 : *target - total;
-        if (shift >= literal_min) continue;
-        offset += shift;
-        ref.range.right = literal_min - shift - 1;
-        exact = true;
+      literal = sized_pattern;
+      if (deferred && *target > total) {
+        // A literal can grow at either end. Check the common bits between
+        // its latest start and earliest end. Keep both bounds for groups
+        // so adjacent disabled terms can be joined even if their cut moves.
+        size_t latest = offset + shift;
+        size_t end = original + literal_min;
+        size_t end_shift = layout.Locate(at + 1, end);
+        // The mux compares values from the least significant bit. With
+        // a fixed right edge, every sizing has the same low bits.
+        if (mux && end_shift) continue;
+        if (!forwards && latest >= end) continue;
+        if (!forwards) {
+          offset = latest;
+          shift = 0;
+        }
+        ref.range.right = end - offset - 1;
       } else {
         ref.range.right = *target - total + literal_min - 1;
-        literal = sized_pattern;
       }
     }
+    bool exact = !shift;
     ref.Parts([&, at = at, offset = offset, block = block, &ref = ref,
                &literal = literal](Id part, Range bits) {
       auto begin = offset + (ref.range.left < ref.range.right
@@ -1405,7 +1681,7 @@ Validator::SignalLayout Validator::Signals(
         if (ref.range.left > ref.range.right) std::swap(bits.left, bits.right);
         if (!exact) moving_outputs_ = true;
         (*forwards)[begin + bits.Width()] = {
-            {port, ref.binding, bits}, exact ? 0 : *target - total, block};
+            {port, ref.binding, bits}, shift, block};
         return;
       }
       if (mux) {
@@ -1420,9 +1696,7 @@ Validator::SignalLayout Validator::Signals(
         return;
       }
       Range driven{destination.At(begin),
-                   destination.At(begin + bits.Width() - 1 +
-                                  (exact ? 0 : *target - total)),
-                   true};
+                   destination.At(begin + bits.Width() - 1 + shift), true};
       if (broadcast && part != SIZE_MAX && decl_[part].kind == "ToSelectPort" &&
           !Property(part, "Source").Size()) {
         auto hit = std::lower_bound(
@@ -2045,6 +2319,9 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
           pending.push_back(s);
         } else if (value.width < select.minimum) {
           Fail(s.begin, "width below selector minimum");
+        } else if (!ConstrainWidth(value.width - select.minimum,
+                                   select.increments)) {
+          Fail(s.begin, "width incompatible with repeated selector signals");
         } else {
           width = value.width;
         }
@@ -2467,8 +2744,10 @@ void Validator::NormalizeDrivers(Drivers& drivers) {
       }
       source.port = SIZE_MAX;
     }
-    if (previous != drivers.end() && previous->second.shift == driver.shift &&
-        it->first - previous->first == width) {
+    if (previous != drivers.end() && it->first - previous->first == width) {
+      // A moving boundary inside one disabled run cannot expose an enabled
+      // bit. Keep the first driver's latest start and the last one's end.
+      driver.shift = previous->second.shift;
       width += previous->second.source.bits.Width();
       source.bits = {0, width - 1, true};
       drivers.erase(previous);
@@ -2485,7 +2764,7 @@ void Validator::MovingDrivers::Index(const Drivers& drivers) {
   for (const auto& [end, driver] : drivers) {
     if (!driver.shift || driver.source.port != SIZE_MAX) continue;
     auto begin = end - driver.source.bits.Width();
-    shift = driver.shift;
+    shift = std::max(shift, driver.shift);
     // An unknown intervening port can expand. Leave that gap unresolved.
     gaps.push_back(disabled.empty() || driver.block != block
                        ? SIZE_MAX
@@ -2560,6 +2839,13 @@ void Validator::CheckEnables() {
     size_t end = offset + (reverse ? width - latest_start : earliest_end);
     if (!seen.emplace(use.port, use.binding, low, end).second) continue;
     auto& drivers = sources->second;
+    auto holes = literal_gaps_.find(&drivers);
+    if (holes != literal_gaps_.end() && low < end) {
+      auto gap = holes->second.upper_bound(low);
+      if (gap != holes->second.end() && gap->second.Blocks(low, end)) {
+        Fail(at, "group port lacks Enable");
+      }
+    }
     auto index = moving.find(&drivers);
     if (index != moving.end() && index->second.Blocks(low, end)) {
       Fail(at, "group port lacks Enable");
@@ -2583,32 +2869,6 @@ void Validator::CheckEnables() {
       }
     }
   }
-}
-
-// Widening a whole external port adds its occurrence count to the scan
-// list. Find the least reachable width for each residue modulo the smallest
-// count. Any remaining multiple can be filled by widening that port.
-bool CanFillScanWidth(size_t remaining, const std::set<size_t>& counts) {
-  if (!remaining) return true;
-  if (counts.empty()) return false;
-  const auto step = *counts.begin();
-  if (remaining % step == 0) return true;
-  // At most step * counts.size() edges, bounded by the number of terms.
-  std::vector<bool> seen(step);
-  std::set<size_t> pending{0};
-  while (!pending.empty()) {
-    size_t width = *pending.begin();
-    pending.erase(pending.begin());
-    if (seen[width % step]) continue;
-    seen[width % step] = true;
-    for (size_t count : counts) {
-      if (count > remaining - width) break;
-      auto next = width + count;
-      if (next % step == remaining % step) return true;
-      if (!seen[next % step]) pending.insert(next);
-    }
-  }
-  return false;
 }
 
 void Validator::Groups(Id m, const Binding* local) {
@@ -2638,11 +2898,7 @@ void Validator::Groups(Id m, const Binding* local) {
     for (auto s : items_[id].properties) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
-      struct ExternalPort {
-        size_t whole = 0, low = SIZE_MAX, high = 0;
-      };
-      std::map<std::pair<std::string, std::string>, ExternalPort>
-          external_ports;
+      ExternalWidths external_ports;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
@@ -2651,34 +2907,18 @@ void Validator::Groups(Id m, const Binding* local) {
         Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) {
-          auto& port = external_ports[{T(start), T(start + 2)}];
-          if (external.indexed) {
-            port.low = std::min(port.low, external.Low());
-            port.high = std::max(port.high, external.High());
-          } else {
-            ++port.whole;
-          }
-        }
+        if (!ref) external_ports.Add(SignalPath(start, end), external);
         size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
       }
-      // An unindexed reference already contributes one bit. It must
-      // also span all explicit selections of the same port (§6.3.12(a)).
       std::set<size_t> counts;
-      for (const auto& entry : external_ports) {
-        const auto& port = entry.second;
-        if (!port.whole) continue;
-        auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
-        if (extra > (width - total) / port.whole) {
-          Fail(s.begin, "port exceeds group width");
-        }
-        total += extra * port.whole;
-        if (scan) counts.insert(port.whole);
+      auto minimum = external_ports.Minimum(total, counts);
+      if (!minimum || *minimum > width) {
+        Fail(s.begin, "port exceeds group width");
       }
-      if (scan && !CanFillScanWidth(width - total, counts)) {
+      if (scan && !ConstrainWidth(width - *minimum, counts)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
@@ -2768,7 +3008,7 @@ void Validator::Aliases(Id m, const Binding* local) {
       auto r = ref->range;
       used += r.Width();
       size_t end_offset = used;
-      if (!layout.Locate(start, end_offset)) continue;
+      if (layout.Locate(start, end_offset)) continue;
       AliasPart part{target, r, invert, start, {}};
       Id owner = m;
       while (leaf + 1 < end && T(leaf + 1) == ".") {

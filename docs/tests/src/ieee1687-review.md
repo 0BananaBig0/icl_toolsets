@@ -15,6 +15,9 @@ their tested variants.
 The [one-hot group checks](#one-hot-group-forwarding) cover ten provisions.
 They follow selected output slices and detect impossible widths even when
 some child definitions are missing.
+The [repeated port checks](#repeated-external-ports) extend the same width
+constraints to fixed targets and mux selectors and use them to locate
+individual bits. They add examples for 40 partial provisions.
 
 A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-values-and-indices).
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
@@ -242,6 +245,60 @@ the checks stop at the boundaries described in the [remaining PDL checks](ieee16
 | U03 | 7.6(b), 7.9.8(f,h), 7.9.17(g) | 84 | 40 | The known port or hierarchy can rule out a clock match even when an operand is unresolved. |
 | U04 | 7.6(b), 7.8(c), 7.9.8(f,h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | 30 | 18 | A helper's same-named argument cannot change which parameter supplies a slice endpoint in another procedure. |
 | U05 | 7.9.17(g) | 14 | 10 | Callers sharing a clock setup can reuse a match. An intervening change to that setup requires a fresh comparison. |
+
+## Repeated external ports
+
+IEEE 1687-2014 §6.3.12(a), printed page 70, makes a bare vector name
+refer to the whole vector, subject to the specific exceptions for its
+use. Even without a child definition, two copies of the same whole path
+in one list must have the same positive width. If `u.x[7]` and `u.x[3]`
+also occur, each whole `u.x` occupies at least five bits. The explicit
+selections still contribute one bit each. A different instance or leaf
+is independent.
+
+For example, in a seven-bit alias `u.x,d,u.x`, a scalar `d` occupies
+bit 3. A six-bit alias is impossible. In `u.x,u.y,d,u.y,u.x`, the two
+ports can have different widths, yet `d` still occupies the middle bit.
+These conclusions let the validator check end states and the destination
+of a known signal even when other parts of the list remain unbound.
+
+Run the [IEEE tests](#verification) with `--group E01` through
+`--group E11`. Of 788 distinct inputs, strict mode rejects 334 and
+accepts 454. Compared with `3f4e03a`, 315 previously missed errors now
+produce diagnostics. In default mode all 788 inputs preserve the same
+output and diagnostics. Both modes preserve the results for all 2,566
+ICL corpus files and all 6,038 earlier ICL and PDL checks.
+The [Honza comparison](icl/honza-icl-comparison.md#differential-procedure)
+records the syntax differences for identifiers and enable sources.
+
+| Group | Cases | New errors detected | Rule and behavior |
+|---|---:|---:|---|
+| E01 | 118 | 58 | §§6.3.8(j,l), 6.3.12(a,l), 6.4.6–9, 6.4.11–13(b), 6.5.2(a). Check the total width of a port source, connection, register input, mux arm or alias. |
+| E02 | 69 | 33 | §§6.4.11–13(a). Check sized mux codes against achievable selector widths in either code order. An unsized term can absorb spare bits. |
+| E03 | 70 | 25 | §§6.4.6.24(b), 6.4.7(g), 6.4.8(p), 6.4.14(b), 6.4.15(d), 6.5.2(h). Check address connections, reset values, group enables and alias states at forced offsets. |
+| E04 | 111 | 39 | Bound the positions in E03 from both ends of the list. Preserve the known end of an unsized number. |
+| E05 | 80 | 30 | Reserve growth required by the other occurrence counts. Two copies of one path and three of another need one extra bit per copy to consume five spare bits. |
+| E06 | 52 | 21 | With counts 3, 4 and 5, only the first path can grow when six bits remain. |
+| E07 | 60 | 20 | §§6.4.6.9(c), 6.4.6.10(c), 6.4.12(b). Require zero on the suppression arm at known capture and update control bits. |
+| E08 | 60 | 20 | Check positions shared by different pairs of increments, such as 3 + 5 and 4 + 4. |
+| E09 | 52 | 16 | §§6.4.14(b), 6.4.15(d). Adjacent constants form one disabled span even if the boundary moves. |
+| E10 | 56 | 28 | Bound the space available between disabled spans. A repeated port must also fit at its other occurrences. |
+| E11 | 60 | 25 | Ignore unreachable intermediate widths when computing prefix and suffix bounds. Test nine spare bits for counts 3, 4 and 5 and the 64-bit calculation limit. |
+
+The [width check](#one-hot-group-forwarding) tests whether a single list
+can fill the target. The separate position check uses counts of whole
+references before and after each term. It calculates the largest attainable
+growth on each side for up to 64 remaining bits using a fixed table. Larger
+remainders use divisibility, complementary pairs and bounds on how much of
+each path precedes the term. This limits work on wide buses. The 64-bit
+threshold applies to the position calculation only.
+
+These checks leave the [remaining obligations](ieee1687-remaining.md#icl)
+open. The bounds can miss a fixed position in larger lists. Multiple moving
+spans can require a common assignment, and different statements can impose
+incompatible widths on the same path. Final validation still needs the
+missing declarations and bindings. No vendor-specific interpretation was
+needed for this width rule.
 
 ## One-hot group forwarding
 
@@ -1344,12 +1401,13 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
-V01–V03, A01–A08, F01–F08 or [U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
+V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports) or
+[U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,952 ICL and 1,067 PDL sources × two modes = 6,038 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 2,740 ICL and 1,067 PDL sources × two modes = 7,614 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
