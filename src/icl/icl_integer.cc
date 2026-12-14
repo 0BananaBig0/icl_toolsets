@@ -3,25 +3,35 @@
 #include "icl/icl_integer.h"
 
 #include <cctype>
-#include <charconv>
 #include <limits>
 #include <stdexcept>
 namespace icl {
 // Width metadata is bounded; an unrepresentable/unknown value stays deferred.
-std::optional<size_t> LiteralInteger(const std::string& digits, char base) {
+template <typename Integer>
+static std::optional<Integer> ParseMagnitude(const std::string& digits,
+                                             char base) {
   const size_t radix = base == 'd' ? 10 : base == 'b' ? 2 : 16;
-  size_t value = 0;
+  Integer value = 0;
   for (unsigned char raw : digits) {
     if (raw == '_') continue;
     const char ch = static_cast<char>(std::tolower(raw));
     if (ch == 'x') return std::nullopt;
     const size_t digit = ch <= '9' ? ch - '0' : ch - 'a' + 10;
-    if (value > (std::numeric_limits<size_t>::max() - digit) / radix) {
+    if (__builtin_mul_overflow(value, radix, &value) ||
+        __builtin_add_overflow(value, digit, &value)) {
       return std::nullopt;
     }
-    value = value * radix + digit;
   }
   return value;
+}
+
+std::optional<size_t> LiteralInteger(const std::string& digits, char base) {
+  return ParseMagnitude<size_t>(digits, base);
+}
+
+std::optional<__uint128_t> WideLiteralInteger(const std::string& digits,
+                                              char base) {
+  return ParseMagnitude<__uint128_t>(digits, base);
 }
 
 static std::vector<uint32_t> DecimalWords(const std::string& digits,
@@ -45,7 +55,7 @@ static std::vector<uint32_t> DecimalWords(const std::string& digits,
   return limbs;
 }
 
-size_t BitLength(size_t n) {
+size_t BitLength(__uint128_t n) {
   size_t width = 0;
   for (; n; n >>= 1) ++width;
   return width;
@@ -141,8 +151,9 @@ int Precedence(char op) {
   return 0;
 }
 
-int64_t Calculate(int64_t left, char op, int64_t right) {
-  int64_t result = 0;
+template <typename Integer>
+Integer Calculate(Integer left, char op, Integer right) {
+  Integer result = 0;
   bool overflow = false;
   switch (op) {
     case '+':
@@ -157,26 +168,28 @@ int64_t Calculate(int64_t left, char op, int64_t right) {
     case '/':
     case '%':
       if (!right) throw std::runtime_error("division or remainder by zero");
-      overflow = left == std::numeric_limits<int64_t>::min() && right == -1;
+      overflow = left == std::numeric_limits<Integer>::min() && right == -1;
       if (!overflow) result = op == '/' ? left / right : left % right;
       break;
     default:
       throw std::runtime_error("invalid ICL integer operator");
   }
   if (overflow) {
-    throw std::runtime_error("ICL integer evaluation exceeds 64-bit limit");
+    throw std::runtime_error(
+        sizeof(Integer) == 8 ? "ICL integer evaluation exceeds 64-bit limit"
+                             : "ICL integer evaluation exceeds 128-bit limit");
   }
   return result;
 }
-}  // namespace
 
-int64_t EvaluateInteger(
-    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
-    const std::function<int64_t(const std::string&)>& parameter) {
+template <typename Integer>
+Integer Evaluate(const std::vector<icl::SourceToken>& tokens, size_t begin,
+                 size_t end,
+                 const std::function<Integer(const std::string&)>& parameter) {
   if (begin >= end || end > tokens.size()) {
     throw std::runtime_error("empty or invalid ICL integer expression");
   }
-  std::vector<int64_t> values;
+  std::vector<Integer> values;
   std::vector<char> operators;
   const auto reduce = [&] {
     if (values.size() < 2 || operators.empty()) {
@@ -198,22 +211,19 @@ int64_t EvaluateInteger(
       if (!token.empty() && token[0] == '$') {
         values.push_back(parameter(token.substr(1)));
       } else {
-        std::string digits;
-        for (char c : token) {
-          if (c != '_') digits += c;
-        }
-        int64_t value = 0;
-        const auto parsed = std::from_chars(
-            digits.data(), digits.data() + digits.size(), value);
-        if (parsed.ec == std::errc::result_out_of_range) {
-          throw std::runtime_error("ICL integer literal exceeds 64-bit limit");
-        }
-        if (parsed.ec != std::errc{} ||
-            parsed.ptr != digits.data() + digits.size() || value < 0) {
+        if (token.find_first_not_of('_') == std::string::npos ||
+            token.find_first_not_of("0123456789_") != std::string::npos) {
           throw std::runtime_error(
               "expected ICL decimal integer or parameter: " + token);
         }
-        values.push_back(value);
+        auto value = ParseMagnitude<Integer>(token, 'd');
+        if (!value) {
+          throw std::runtime_error(
+              sizeof(Integer) == 8
+                  ? "ICL integer literal exceeds 64-bit limit"
+                  : "ICL integer literal exceeds 128-bit limit");
+        }
+        values.push_back(*value);
       }
       need_value = false;
     } else if (token == ")") {
@@ -243,5 +253,18 @@ int64_t EvaluateInteger(
   }
   if (values[0] < 0) throw std::runtime_error("negative ICL integer result");
   return values[0];
+}
+}  // namespace
+
+int64_t EvaluateInteger(
+    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
+    const std::function<int64_t(const std::string&)>& parameter) {
+  return Evaluate(tokens, begin, end, parameter);
+}
+
+__int128_t EvaluateWideInteger(
+    const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
+    const std::function<__int128_t(const std::string&)>& parameter) {
+  return Evaluate(tokens, begin, end, parameter);
 }
 }  // namespace icl

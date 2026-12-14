@@ -19,6 +19,8 @@ namespace icl {
 namespace {
 using Id = size_t;
 using Width = std::optional<size_t>;
+using Number = std::optional<__uint128_t>;
+constexpr size_t kMagnitudeBits = std::numeric_limits<__uint128_t>::digits;
 struct Slice {
   size_t begin = 0, end = 0;
   size_t Size() const { return end - begin; }
@@ -101,7 +103,7 @@ class BitPatterns {
     return {it->second, 0, false, false, width};
   }
 
-  BitView Literal(size_t width, Width integer, const std::string& digits,
+  BitView Literal(size_t width, Number integer, const std::string& digits,
                   char base) {
     std::vector<Part> parts;
     size_t pos = 0;
@@ -110,14 +112,14 @@ class BitPatterns {
       pos += std::min(count, width - pos);
       Append(parts, pos, bits);
     };
-    auto binary = [&](uint64_t value, size_t count) {
+    auto binary = [&](__uint128_t value, size_t count) {
       for (size_t i = 0; i < count && pos < width; ++i) {
         append(1, {BitView::kZero, 0, (value & 1) != 0});
         value >>= 1;
       }
     };
     if (integer) {
-      binary(*integer, 64);
+      binary(*integer, BitLength(*integer));
     } else if (base == 'd') {
       for (auto word : LiteralWords(digits, base)) binary(word, 32);
     } else {
@@ -142,23 +144,23 @@ class BitPatterns {
     return Compare(bits, bits, width) == Comparison::kEqual;
   }
 
-  // Inversion can turn a wide pattern into a small integer. Inspect at most
-  // one machine word and compare any higher bits as compressed patterns.
-  Width Magnitude(BitView bits, size_t width) {
+  // Inversion can turn a wide pattern into a small integer. Compare the
+  // high bits with compressed zeros before reading the low bits.
+  Number Magnitude(BitView bits, size_t width) {
     auto [it, added] = magnitudes_.try_emplace(std::make_pair(bits, width));
     if (!added) return it->second;
-    constexpr size_t limit = std::numeric_limits<size_t>::digits;
-    if (width > limit && Compare(bits.Skip(limit), {}, width - limit, true) !=
-                             Comparison::kEqual) {
+    if (width > kMagnitudeBits &&
+        Compare(bits.Skip(kMagnitudeBits), {}, width - kMagnitudeBits, true) !=
+            Comparison::kEqual) {
       return {};
     }
-    size_t value = 0;
-    for (size_t i = 0; i < std::min(width, limit); ++i) {
+    __uint128_t value = 0;
+    for (size_t i = 0; i < std::min(width, kMagnitudeBits); ++i) {
       auto bit = bits.Skip(i);
       size_t count = 1;
       while (bit.node > BitView::kX) bit = Child(bit, count);
       if (bit.node == BitView::kX) return {};
-      if (bit.invert) value |= size_t{1} << i;
+      if (bit.invert) value |= __uint128_t{1} << i;
     }
     it->second = value;
     return value;
@@ -294,7 +296,7 @@ class BitPatterns {
 
   // Map keys have stable addresses for the lifetime of the validator.
   std::map<std::vector<Part>, Id> patterns_;
-  std::map<std::pair<BitView, size_t>, Width> magnitudes_;
+  std::map<std::pair<BitView, size_t>, Number> magnitudes_;
   std::vector<const std::vector<Part>*> nodes_{nullptr, nullptr};
   BitView Child(BitView v, size_t& count) const {
     if (v.node <= BitView::kX) return v;
@@ -313,7 +315,7 @@ class BitPatterns {
 };
 struct Value {
   size_t width = 0;  // Zero denotes an unsized number.
-  Width integer;
+  Number integer;
   bool string = false;
   bool unknown = false;
   // Unsized literals that do not fit in integer, including X digits,
@@ -321,8 +323,9 @@ struct Value {
   size_t literal = SIZE_MAX;
   BitView pattern{};
 };
-uint64_t Mask(size_t width) {
-  return width >= 64 || !width ? UINT64_MAX : (uint64_t{1} << width) - 1;
+__uint128_t Mask(size_t width) {
+  return width >= kMagnitudeBits || !width ? ~__uint128_t{0}
+                                           : (__uint128_t{1} << width) - 1;
 }
 using Parameters = std::map<std::string, Value>;
 
@@ -425,11 +428,11 @@ class Validator {
     if (it == env.end()) Fail(at, "undefined parameter $" + name);
     return it->second;
   }
-  Width Magnitude(const Value& value) {
-    if (value.integer || !value.width || value.unknown) return value.integer;
+  Number Magnitude(const Value& value) {
+    if (value.integer || !value.width) return value.integer;
     return patterns_.Magnitude(value.pattern, value.width);
   }
-  size_t Integer(Slice s, const Parameters& env);
+  __int128_t Integer(Slice s, const Parameters& env);
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
   Value Constant(Slice s, const Parameters& env, Width target = {},
@@ -665,13 +668,19 @@ void Validator::Index(const AstNode* node, int owner,
   }
 }
 
-size_t Validator::Integer(Slice s, const Parameters& env) {
+__int128_t Validator::Integer(Slice s, const Parameters& env) {
   where_ = s.begin;
-  return EvaluateInteger(
-      tokens_, s.begin, s.end, [&](const std::string& name) -> int64_t {
-        auto value = Magnitude(Lookup(env, name, s.begin));
-        if (!value || *value > INT64_MAX) {
+  return EvaluateWideInteger(
+      tokens_, s.begin, s.end, [&](const std::string& name) -> __int128_t {
+        const auto& parameter = Lookup(env, name, s.begin);
+        if (parameter.string || parameter.unknown) {
           Fail(s.begin, "unsigned integer parameter required");
+        }
+        auto value = Magnitude(parameter);
+        if (!value || *value > std::numeric_limits<__int128_t>::max()) {
+          Fail(s.begin,
+               "unsigned integer parameter required within signed 128-bit "
+               "limit");
         }
         return *value;
       });
@@ -679,8 +688,15 @@ size_t Validator::Integer(Slice s, const Parameters& env) {
 Range Validator::Bounds(Slice s, const Parameters& env) {
   if (!s.Size() || T(s.begin) != "[") return {};
   size_t end = Find(s, "]"), colon = Find({s.begin, end}, ":");
-  size_t left = Integer({s.begin + 1, colon}, env);
-  return {left, colon < end ? Integer({colon + 1, end}, env) : left, true};
+  auto index = [&](Slice expression) -> size_t {
+    const auto value = Integer(expression, env);
+    if (value > INT64_MAX) {
+      Fail(expression.begin, "ICL integer evaluation exceeds 64-bit limit");
+    }
+    return value;
+  };
+  size_t left = index({s.begin + 1, colon});
+  return {left, colon < end ? index({colon + 1, end}) : left, true};
 }
 std::string Digits(const std::string& raw, size_t begin) {
   std::string digits;
@@ -711,7 +727,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     }
     auto width = raw[0] == '$'
                      ? Magnitude(Lookup(env, raw.substr(1, quote - 1), s.begin))
-                     : LiteralInteger(raw.substr(0, quote), 'd');
+                     : WideLiteralInteger(raw.substr(0, quote), 'd');
     if (!width || !*width || *width > INT64_MAX) {
       Fail(s.begin, "positive integer width required");
     }
@@ -724,7 +740,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
   if (result.width && !FitsWidth(digits, base, result.width)) {
     Fail(s.begin, "number truncates significant bits");
   }
-  result.integer = LiteralInteger(digits, base);
+  result.integer = WideLiteralInteger(digits, base);
   if (!result.integer && !result.width) {
     std::string key(1, base);
     for (unsigned char c : digits) {
@@ -740,7 +756,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
     if (!result.integer && !result.unknown) {
       const auto last = digits.find_last_of("xX");
       if (last != std::string::npos) {
-        result.integer = LiteralInteger(digits.substr(last + 1), base);
+        result.integer = WideLiteralInteger(digits.substr(last + 1), base);
       }
     }
     result.pattern =
@@ -777,7 +793,7 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
       if (!part.width) Fail(i, "cannot invert unsized value");
       part.literal = SIZE_MAX;
       part.pattern.invert = !part.pattern.invert;
-      if (part.integer && part.width <= 64) {
+      if (part.integer && part.width <= kMagnitudeBits) {
         *part.integer = ~*part.integer & Mask(part.width);
       } else {
         part.integer.reset();
@@ -846,9 +862,8 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     // machine integer, even when the concatenation itself is much wider.
     if (result.integer && *result.integer == 0) {
       result.integer = part.integer;
-    } else if (result.integer && part.integer &&
-               part.width < std::numeric_limits<size_t>::digits &&
-               *result.integer <= (SIZE_MAX >> part.width)) {
+    } else if (result.integer && part.integer && part.width < kMagnitudeBits &&
+               *result.integer <= (~__uint128_t{0} >> part.width)) {
       result.integer = (*result.integer << part.width) | *part.integer;
     } else {
       result.integer.reset();

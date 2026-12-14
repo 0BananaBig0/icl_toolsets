@@ -349,6 +349,9 @@ int main(int argc, char** argv) {
     Fails("9223372036854775807 + 1", "limit");
     Fails("9223372036854775807 * 2", "limit");
     Fails("9223372036854775808", "limit");
+    // The generator still requires each intermediate to fit in int64_t.
+    Fails("(9223372036854775807 + 1) / 2", "64-bit limit");
+    Fails("18446744073709551616 % 7", "64-bit limit");
     Expect("(0 - 3) * (0 - 2)", 6);
     Expect("(((0 - 9223372036854775807) - 1) + 9223372036854775807) + 1", 0);
     Fails("(0 - 9223372036854775807) - 2", "limit");

@@ -26,7 +26,8 @@ The generator is available with a [serial and single-TAP backend](#generate-pdl-
 
 On Linux, the build requires:
 
-- A C++17 compiler and standard library with `std::filesystem` support.
+- A C++17 compiler with 128-bit integer support and a standard library
+  with `std::filesystem` support.
 - GNU Make 4.3+, Bison 3.8+, and Flex 2.6+.
 - For PDL: `pkg-config` and Tcl development headers/libraries, version 8.6 or
   newer. A Tcl stub library alone is insufficient.
@@ -172,7 +173,10 @@ Strict mode checks each file or buffer independently against IEEE 1687-2014.
 Supply complete modules and a versioned PDL stream. It checks local declarations,
 connections, widths and statically known level-0 calls. It cannot certify external
 bindings, runtime behavior or hardware. Strict ICL comparisons include
-register and alias bits above bit 63. Both modes reject significant PDL
+register and alias bits above bit 63. Strict ICL uses checked signed
+128-bit arithmetic for [parameter expressions and indices](docs/tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic).
+Final indices and explicit widths are limited to 2^63−1. Pattern generation
+still uses checked signed 64-bit integer expressions. Both modes reject significant PDL
 overflow for literal scan lengths and explicit slices, including
 [large indices](docs/tests/src/ieee1687-review.md#wide-values-and-indices).
 Strict mode also checks [parameter overrides and procedure arguments](docs/tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments).
