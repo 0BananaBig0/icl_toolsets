@@ -1338,44 +1338,66 @@ void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
 }
 
 std::vector<size_t> Validator::ReduceWidths() {
-  // A relation x - y = k gives both widths the same freedom to grow.
-  // Keep their difference even when a fixed use precedes the relation.
+  // A difference x-y=k makes both widths grow together. For a fixed sum
+  // x+y=k one must shrink when the other grows. In either case the next
+  // width is a constant plus or minus the current width.
   const size_t n = extents_.size();
-  std::vector<std::vector<std::pair<Id, __int128_t>>> edges(n);
+  struct Edge {
+    Id next, at;
+    bool sum;
+    __int128_t constant;
+  };
+  std::vector<std::vector<Edge>> edges(n);
   for (const auto& check : width_checks_) {
     if (check.factors.size() != 2) continue;
     const auto& [a, x] = *check.factors.begin();
     const auto& [b, y] = *check.factors.rbegin();
-    if (x != -y || check.remaining % x) continue;
-    auto difference = check.remaining / x;
-    edges[a].emplace_back(b, -difference);
-    edges[b].emplace_back(a, difference);
+    if ((x != -y && x != y) || check.remaining % x) continue;
+    edges[a].push_back({b, check.at, x == y, check.remaining / y});
+    edges[b].push_back({a, check.at, x == y, check.remaining / x});
   }
 
-  // Find the smallest assignment in each connected component. Index
-  // origins can differ, so use each signal's own span as its lower bound.
+  // Retain one variable for each direction of growth in a component.
+  // Compute their lower bounds separately. The original sums below still
+  // determine how many bits the two sides can share between them.
   std::vector<Id> root(n, SIZE_MAX), group;
   std::vector<__int128_t> offset(n);
   for (Id start = 0; start < n; ++start) {
     if (root[start] != SIZE_MAX) continue;
     root[start] = start;
     group.assign(1, start);
-    __int128_t minimum = 0;
+    Id opposite = SIZE_MAX;
+    bool fixed = false;
+    __int128_t minimum[2] = {0, std::numeric_limits<__int128_t>::min()};
     for (size_t i = 0; i < group.size(); ++i) {
       Id term = group[i];
-      minimum = std::max(minimum, extents_[term].Extra() - offset[term]);
-      for (auto [next, difference] : edges[term]) {
-        if (root[next] != SIZE_MAX) continue;
-        root[next] = start;
-        offset[next] = offset[term] + difference;
+      bool reverse = root[term] != start;
+      auto& bound = minimum[reverse];
+      bound = std::max(bound, extents_[term].Extra() - offset[term]);
+      for (auto [next, at, sum, constant] : edges[term]) {
+        bool inverted = reverse != sum;
+        auto value = constant + (sum ? -offset[term] : offset[term]);
+        if (root[next] != SIZE_MAX) {
+          // Reaching the same term as both x+a and b-x fixes 2*x=b-a.
+          // One such equation suffices. Substitution checks all others.
+          if (!fixed && inverted != (root[next] != start)) {
+            auto twice = inverted ? value - offset[next] : offset[next] - value;
+            width_checks_.push_back({at, twice, {{start, 2}}});
+            fixed = true;
+          }
+          continue;
+        }
+        if (inverted && opposite == SIZE_MAX) opposite = next;
+        root[next] = inverted ? opposite : start;
+        offset[next] = value;
         group.push_back(next);
       }
     }
-    for (Id term : group) offset[term] += minimum;
+    for (Id term : group) offset[term] += minimum[root[term] != start];
   }
 
   // Substitute into every original row. This also checks edges skipped
-  // during traversal, including conflicting differences around a cycle.
+  // during traversal, including inconsistent differences around a cycle.
   std::vector<size_t> available(n, SIZE_MAX - 1);
   for (auto& check : width_checks_) {
     WidthCheck::Factors combined;
