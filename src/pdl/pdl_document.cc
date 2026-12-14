@@ -2058,7 +2058,8 @@ struct CallWidths {
   }
 
   std::string Target(const std::string& target, const std::vector<Word>& call,
-                     const std::string& source, bool need_index = false) const {
+                     const std::string& source, const CallWidths& caller,
+                     bool need_index = false) const {
     if (target.front() == '$') {
       auto value = Bind(target, call, source);
       // A single index fixes the width even if its value is unknown.
@@ -2074,14 +2075,27 @@ struct CallWidths {
     if (start == std::string::npos) return {};
     auto indices = target.substr(start + 1, target.size() - start - 2);
     auto colon = indices.find(':');
-    auto a = Bind(indices.substr(0, colon), call, source);
     if (colon == std::string::npos) {
       if (!need_index) return target;
+      auto a = Bind(indices, call, source);
       if (!IsNumber(a)) return {};
       return target.substr(0, start + 1) + a + target.back();
     }
-    auto b = Bind(indices.substr(colon + 1), call, source);
-    if (!IsNumber(a) || !IsNumber(b)) return {};
+    // Local calls share a module. A parameter can prove equality even
+    // without its value, but must never bind to a same-named caller slot.
+    auto endpoint = [&](const std::string& term) {
+      auto value = Bind(term, call, source);
+      if (!value.empty() || need_index) return std::make_pair(value, false);
+      auto it = slots.find(term);
+      value = it == slots.end() ? term : defaults[it->second];
+      return std::make_pair(value, caller.slots.count(value) != 0);
+    };
+    auto [a, shadow_a] = endpoint(indices.substr(0, colon));
+    auto [b, shadow_b] = endpoint(indices.substr(colon + 1));
+    if (shadow_a != shadow_b || (shadow_a && a != b) || !IsNumber(a) ||
+        !IsNumber(b)) {
+      return {};
+    }
     return target.substr(0, start + 1) + a + ":" + b + target.back();
   }
 };
@@ -2474,14 +2488,15 @@ void Document::ValidateLevelZero() {
           }
           for (const auto& [use, minimum] : next.widths.pending) {
             const auto& [op, target, data] = use;
-            check_target(op, next.widths.Target(target, w, source_),
-                         next.widths.Bind(data, w, source_), w[1].range,
-                         minimum);
+            check_target(
+                op, next.widths.Target(target, w, source_, effect.widths),
+                next.widths.Bind(data, w, source_), w[1].range, minimum);
           }
           append_clocks(next.clocks);
           for (const auto& arg : next.clock_args) {
             if (effect.unknown_clocks) break;
-            clock(arg.prefix, next.widths.Target(arg.term, w, source_, true),
+            clock(arg.prefix,
+                  next.widths.Target(arg.term, w, source_, effect.widths, true),
                   arg.use);
             append_clocks(arg.following);
           }
