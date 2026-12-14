@@ -294,6 +294,11 @@ They also compare a 128-bit override with two concatenated 64-bit
 halves. Both paths must reach the same failing attribute even when
 13 branching levels repeat those alternatives.
 
+The same test generates four more §6.4.10(b,h) inputs. Two slices of
+2^63 bits each overflow a 64-bit width when concatenated. Reducing
+each slice by one bit fits. Two unsized comparison operands have no
+width to infer from, but sizing one operand resolves the other.
+
 N10 checks §6.3.5(a) with six wide parameter expressions. For example,
 `64'h0,64'h1` and `128'h1` have the same magnitude. Both can supply a
 literal width of one. Zero, unknown or unrepresentable widths still fail.
@@ -438,7 +443,9 @@ interface controls and are excluded. The compatibility profile accepts
 all 29 N14 fixtures.
 
 The [generated tests](../../../tests/src/icl/test_icl_nested_bindings.py)
-also exercise two long repeating values with different periods. In one
+compare all 243 pairs of two-bit and three-bit words over `0`, `1` and
+`X` against a six-bit expansion. They also exercise two long repeating
+values with different periods. In one
 complete cycle, positions can meet exactly when their indices have the
 same remainder modulo the greatest common divisor of the periods. Strict
 mode compares the ranges of remainders for known zeros on one side and

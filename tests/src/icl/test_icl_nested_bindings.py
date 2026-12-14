@@ -1,5 +1,6 @@
 """Exercise parameter sharing and resource diagnostics in strict ICL."""
 import argparse
+from itertools import product
 import json
 from pathlib import Path
 import re
@@ -112,6 +113,25 @@ def sparse_patterns(depth, same, scale=1, partial=False, tail=False):
     return '\n'.join(lines) + '\n'
 
 
+def small_patterns():
+    # Expand the six bits independently of the compressed comparison.
+    for digits in product('01X', repeat=5):
+        a, b = ''.join(digits[:2]), ''.join(digits[2:])
+        conflict = any(x != y and 'X' not in (x, y) for x, y in zip(a*3, b*2))
+        source = (f"Module T {{ DataInPort d; Parameter A=2'b{a}; Parameter B=3'b{b}; "
+                  "DataRegister r[5:0] { ResetValue $A,$A,$A; DefaultLoadValue $B,$B; } }\n")
+        yield source, 'DefaultLoadValue conflicts with ResetValue' if conflict else ''
+
+
+def logic_limit(lhs, rhs='0', high=0):
+    return ("Module Leaf { DataInPort d; Instance u Of Missing {} Parameter P=0; "
+            f"LogicSignal b {{ {lhs} == {rhs}; }} }}\n"
+            "Module Mid { DataInPort d; Parameter P=0; "
+            "Instance i Of Leaf { Parameter P=$P; InputPort d=d; } }\n"
+            f"Module Root {{ DataInPort d; Instance m Of Mid {{ Parameter P={high}; "
+            "InputPort d=d; } }\n")
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -124,6 +144,7 @@ def main(build):
     reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
     load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
     alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
+    doubled = 'u.r[$P:0],u.r[$P:0]'
     cases = [(hierarchy(20, distinct=True), warning),
              (active + hierarchy(16, distinct=True), warning),
              (repeated_literals("65'h10000000000000000"), ''),
@@ -165,9 +186,14 @@ def main(build):
               "Module U { DataInPort d; DataRegister r[1:0] { "
               "ResetValue 2'bX1; DefaultLoadValue 2'bX0; } }",
               'DefaultLoadValue conflicts with ResetValue'),
+             (logic_limit(doubled, high=(1 << 63)-1), 'logic width overflow'),
+             (logic_limit(doubled, high=(1 << 63)-2), ''),
+             (logic_limit('$P'), 'cannot infer unsized operand widths'),
+             (logic_limit('$P', "1'b0"), ''),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]
+    cases.extend(small_patterns())
     try:
         client.request('initialize', {'capabilities': {}})
         for version, (source, message) in enumerate(cases, 1):
