@@ -180,6 +180,14 @@ ten newly fail and three receive a more specific diagnostic. The other
 dynamic case says only that its known fields are consistent. The ICL
 module lookup in §7.9.4(a) requires the loaded design.
 
+Q05 adds 24 cases for list expansions on both sides of a literal.
+For example, in `iProcsForModule {*}$left N {*}$right`, the word N can
+be the module or the procedure namespace. The resulting definition
+could match M and namespace N, or N and namespace A. It cannot define
+a procedure in M and namespace A. The 24 cases test those combinations
+and ensure an unrelated definition retains its argument checks.
+Run `python3 tests/src/test_ieee1687.py --build build --group Q05`.
+
 ### Clock and queue checks after redefinition
 
 Q04 covers §§7.9.5(d), 7.9.8(h), 7.9.17(e,g) and 7.9.18(d,f,k).

@@ -547,53 +547,54 @@ std::optional<DeclarationFields> FixedFields(const std::vector<Word>& words,
   return fields;
 }
 
-// A valid iProcsForModule has either one or three arguments. Keep these
-// alternatives separate: an unknown *named* namespace cannot be global.
-// '*' is outside the identifier grammar. Views refer to the original words.
+// Enumerate at most three placements of the fixed words in one or three
+// slots. Collapse adjacent expansions before descending. Recursion consumes
+// a fixed slot at each step, regardless of the number of {*} words.
+template <class Accept>
+void VisitDeclarationFields(const std::vector<Word>& words, size_t count,
+                            Accept accept) {
+  DeclarationFields fields{};
+  auto visit = [&](auto& self, size_t i, size_t filled) -> void {
+    const size_t begin = i;
+    while (i < words.size() && words[i].expanded) ++i;
+    const bool expanded = begin != i;
+    if (i == words.size()) {
+      if (expanded || filled == count) accept(fields);
+      return;
+    }
+    for (size_t slot = filled; slot < count; ++slot) {
+      fields[slot] = &words[i];
+      self(self, i + 1, slot + 1);
+      fields[slot] = nullptr;
+      if (!expanded) break;
+    }
+  };
+  visit(visit, 1, 0);
+}
+
+// Keep module and namespace paired for each possible argument placement.
+// '*' is outside the identifier grammar. In the namespace slot it matches
+// only named namespaces. Views refer to the original words.
 struct ProcedureBinding {
   std::string_view module, ns;
 };
 std::vector<ProcedureBinding> ProcedureBindings(
     const std::vector<Word>& words) {
-  // At each argument count remember what all valid expansions agree on.
-  std::array<std::optional<ProcedureBinding>, 4> states{};
-  states[0] = ProcedureBinding{};
-  for (size_t i = 1; i < words.size(); ++i) {
-    const auto& word = words[i];
-    const bool known = word.literal && !word.expanded;
-    const std::string_view value = known ? std::string_view(word.value) : "*";
-    auto advance = [&](size_t n) {
-      if (!states[n - 1]) return;
-      auto binding = *states[n - 1];
-      if (n == 1) {
-        if (known && !IsQualifiedScalar(word.value)) return;
-        binding.module = value;
-      } else if (n == 2) {
-        if (known && value != "-iProcNameSpace") return;
-      } else {
-        if (known && !IsScalar(word.value)) return;
-        binding.ns = value;
-      }
-      if (states[n]) {
-        if (states[n]->module != binding.module) binding.module = "*";
-        if (states[n]->ns != binding.ns) binding.ns = "*";
-      }
-      states[n] = binding;
-    };
-    if (word.expanded) {
-      // An expansion can fill zero or more remaining positions.
-      for (size_t n = 1; n <= 3; ++n) advance(n);
-    } else {
-      for (size_t n = 3; n > 0; --n) {
-        states[n].reset();
-        advance(n);
-      }
-      states[0].reset();
-    }
-  }
   std::vector<ProcedureBinding> result;
-  for (size_t n : {1, 3}) {
-    if (states[n]) result.push_back(*states[n]);
+  for (size_t count : {1, 3}) {
+    VisitDeclarationFields(words, count, [&](const DeclarationFields& fields) {
+      const auto [module, option, ns] = fields;
+      if (module && module->literal && !IsQualifiedScalar(module->value))
+        return;
+      if (option && option->literal && option->value != "-iProcNameSpace")
+        return;
+      if (ns && ns->literal && !IsScalar(ns->value)) return;
+      auto value = [](const Word* field) -> std::string_view {
+        if (field && field->literal) return field->value;
+        return "*";
+      };
+      result.push_back({value(module), count == 1 ? "" : value(ns)});
+    });
   }
   return result;
 }
@@ -2190,7 +2191,9 @@ void Document::ValidateLevelZero() {
       if (bindings.empty()) continue;
       const auto& first = bindings.front();
       dynamic_module =
-          first.module == "*" || first.module != bindings.back().module;
+          first.module == "*" ||
+          std::any_of(bindings.begin(), bindings.end(),
+                      [&](const auto& b) { return b.module != first.module; });
       // Declarations under one substituted module still share that module.
       // A later Tcl substitution need not evaluate to the same value.
       binding = dynamic_module ? "@" + std::to_string(top.range.begin)
