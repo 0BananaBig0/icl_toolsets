@@ -461,12 +461,25 @@ class Validator {
   std::optional<Reference> ResolveSignal(Id m, Slice s, bool alias,
                                          const Binding* local,
                                          Width* external_width = nullptr);
-  Width Signals(Id m, Slice s, Width target, const std::string& role,
-                const Binding* local = nullptr, Id receiver = SIZE_MAX,
-                Range destination = {}, const SplitPort* split = nullptr,
-                const Binding* destination_binding = nullptr,
-                const std::vector<Range>* broadcast = nullptr,
-                bool addressed = false, size_t arm = 0);
+  struct SignalLayout {
+    Width width;
+    size_t first_gap, last_gap;
+    Width extra;
+    // Offsets include one bit per unresolved port or unsized term. Only bits
+    // between two adjustable terms can move when extra bits are assigned.
+    bool Locate(size_t at, size_t& offset) const {
+      if (at <= first_gap || extra == 0) return true;
+      if (at < last_gap || !extra) return false;
+      offset += *extra;
+      return true;
+    }
+  };
+  SignalLayout Signals(Id m, Slice s, Width target, const std::string& role,
+                       const Binding* local = nullptr, Id receiver = SIZE_MAX,
+                       Range destination = {}, const SplitPort* split = nullptr,
+                       const Binding* destination_binding = nullptr,
+                       const std::vector<Range>* broadcast = nullptr,
+                       bool addressed = false, size_t arm = 0);
   void CheckDataBus(Id m, const Reference& ref, size_t at);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
@@ -950,12 +963,11 @@ bool AddressInput(const std::string& role) {
          role == "InputPort ReadEnPort";
 }
 
-Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
-                         const Binding* local, Id receiver, Range destination,
-                         const SplitPort* split,
-                         const Binding* destination_binding,
-                         const std::vector<Range>* broadcast, bool addressed,
-                         size_t arm) {
+Validator::SignalLayout Validator::Signals(
+    Id m, Slice s, Width target, const std::string& role, const Binding* local,
+    Id receiver, Range destination, const SplitPort* split,
+    const Binding* destination_binding, const std::vector<Range>* broadcast,
+    bool addressed, size_t arm) {
   struct Connection {
     Reference ref;
     size_t at, offset;
@@ -992,7 +1004,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
         width = external.value_or(0);
-        if (!width) deferred = true;
+        if (!external) deferred = true;
       } else {
         if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
         if (decl_[ref->id].kind == "ScanRegister" &&
@@ -1066,19 +1078,22 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
     if (!width) {
       first_gap = std::min(first_gap, start);
       last_gap = start;
+      width = 1;
     }
     if (width > SIZE_MAX - total) Fail(start, "signal width overflow");
     total += width;
     i = end + 1;
   }
-  if (target && total > *target) Fail(s.begin, role + " width exceeds target");
+  if (target && total > *target) {
+    if (unsized) Fail(unsized->begin, "no width for unsized element");
+    Fail(s.begin, role + " width exceeds target");
+  }
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
-  if (unsized && (!deferred || role == "ToShiftEnPort")) {
+  if (unsized) {
     if (!target) return {};
-    if (total >= *target) Fail(unsized->begin, "no width for unsized element");
-    auto value = Constant(*unsized, env, *target - total);
+    auto value = Constant(*unsized, env, *target - total + 1);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
@@ -1086,35 +1101,28 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
   } else if (!deferred && target && total != *target) {
     Fail(s.begin, role + " width does not match target");
   }
-  // Unknown terms cannot move a known prefix or suffix. Only the bits
-  // between gaps may shift as the available width is distributed.
-  auto locate = [&](size_t at, size_t& offset) {
-    if (at <= first_gap) return true;
-    if (at < last_gap || !target) return false;
-    offset += *target - total;
-    return true;
-  };
+  SignalLayout layout{{}, first_gap, last_gap, {}};
+  if (!deferred) layout.width = target.value_or(total);
+  if (target) layout.extra = *target - total;
   if (first_gap != s.end && role != "selector") {
     auto keep = first_selection;
     for (auto j = first_selection; j < selections_.size(); ++j) {
       auto& sel = selections_[j];
-      if (locate(sel.at, sel.offset)) selections_[keep++] = sel;
+      if (layout.Locate(sel.at, sel.offset)) selections_[keep++] = sel;
     }
     selections_.resize(keep);
   }
   // A split input may combine distinct port functions (§6.4.5). Match each
   // source term to its destinations after any unsized term has acquired width.
   for (auto& [ref, at, offset, literal] : connections) {
-    const bool exact = locate(at, offset);
+    const bool exact = layout.Locate(at, offset);
     if (ref.id == SIZE_MAX && unsized && at == unsized->begin) {
-      if (deferred) {
+      if (deferred && *target > total) {
         // A leading or trailing gap still occupies at least one known
-        // destination bit. For the last gap locate() points just past it.
+        // destination bit. Locate() gives the last bit of a trailing gap.
         if (!split || !exact) continue;
-        if (total >= *target) Fail(at, "no width for unsized element");
-        if (at == last_gap) --offset;
       } else {
-        ref.range.right = *target - total - 1;
+        ref.range.right = *target - total;
         literal = sized_pattern;
       }
     }
@@ -1177,8 +1185,7 @@ Width Validator::Signals(Id m, Slice s, Width target, const std::string& role,
       }
     });
   }
-  if (deferred) return {};
-  return target.value_or(total);
+  return layout;
 }
 
 const Validator::Binding* Validator::ChildBinding(Id id,
@@ -1742,7 +1749,8 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
 void Validator::Mux(Id m, Id id, const Binding* local) {
   Slice h = items_[id].head;
   auto selector = Find({h.begin + 2, h.end}, "SelectedBy");
-  auto width = Signals(m, {selector + 1, h.end}, {}, "selector", local, id);
+  auto width =
+      Signals(m, {selector + 1, h.end}, {}, "selector", local, id).width;
   auto& kind = decl_[id].kind;
   size_t arm = 0;
   for (auto s : items_[id].properties) {
@@ -2210,11 +2218,8 @@ void Validator::Groups(Id m, const Binding* local) {
         Width external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref && !external) {
-          deferred = true;
-          continue;
-        }
-        size_t w = ref ? ref->range.Width() : *external;
+        if (!ref && !external) deferred = true;
+        size_t w = ref ? ref->range.Width() : external.value_or(1);
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
@@ -2251,7 +2256,7 @@ void Validator::Aliases(Id m, const Binding* local) {
     Slice h = items_[id].head;
     Slice rhs{Find(h, "=") + 1, h.end};
     auto width = BoundRange(id, local).Width();
-    Signals(m, rhs, width, "Alias", local);
+    const auto layout = Signals(m, rhs, width, "Alias", local);
     std::optional<Value> end_state;
     for (auto s : items_[id].properties) {
       if (T(s.begin) == "iApplyEndState") {
@@ -2264,7 +2269,7 @@ void Validator::Aliases(Id m, const Binding* local) {
         end_state = value;
       }
     }
-    size_t remaining = width;
+    size_t used = 0;
     for (size_t i = rhs.begin; i < rhs.end;) {
       size_t end = Find({i, rhs.end}, ",");
       bool invert = T(i) == "~";
@@ -2275,10 +2280,7 @@ void Validator::Aliases(Id m, const Binding* local) {
       auto ref = ResolveSignal(m, {start, end}, true, local, &external);
       if (leaf + 1 < end && T(leaf + 1) == ".") restricted_.insert(id);
       if (!ref) {
-        // A selected external slice still locates later local alias bits.
-        // An earlier unsliced gap may already have invalidated the offset.
-        remaining =
-            external && *external <= remaining ? remaining - *external : 0;
+        used += external.value_or(1);
         continue;
       }
       Id target = ref->id;
@@ -2290,8 +2292,9 @@ void Validator::Aliases(Id m, const Binding* local) {
         Fail(start, "invalid alias target " + k);
       }
       auto r = ref->range;
-      if (r.Width() > remaining) continue;
-      remaining -= r.Width();
+      used += r.Width();
+      size_t end_offset = used;
+      if (!layout.Locate(start, end_offset)) continue;
       AliasPart part{target, r, invert, start, {}};
       Id owner = m;
       while (leaf + 1 < end && T(leaf + 1) == ".") {
@@ -2300,7 +2303,7 @@ void Validator::Aliases(Id m, const Binding* local) {
         owner = bindings_.at(instance)->module;
         leaf += 2;
       }
-      data.parts[id].emplace(remaining, std::move(part));
+      data.parts[id].emplace(width - end_offset, std::move(part));
       if (end_state) data.states[id] = *end_state;
     }
   }

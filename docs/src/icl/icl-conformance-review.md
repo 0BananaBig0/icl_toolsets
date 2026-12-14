@@ -37,8 +37,12 @@ Use `--strict-ieee` to check each complete document in isolation. The
 validator resolves local declarations, including forward ICL declarations,
 with checked integer arithmetic and interval bounds. It checks known child
 ports, attributes and register values using [nested parameter overrides](../../tests/src/ieee1687-review.md#nested-icl-parameters).
-It warns if the number of distinct bindings exhausts the work budget. It treats external modules
-as unresolved. Cross-file navigation does not change the diagnostic.
+It warns if the number of distinct bindings exhausts the work budget.
+For [external paths](../../tests/src/ieee1687-review.md#external-icl-selections)
+it checks the local index expression, counts the bits in each explicit
+selection and reserves one bit for each port of unknown width. It defers
+checks that require the missing declaration. Cross-file navigation does
+not change the diagnostic.
 Only explicit vector declarations can be indexed. For a multi-bit register
 driving `ScanInSource`, the bare name denotes the rightmost bit under
 §6.4.8(u). For `r[3:0]` that bit is `r[0]`. For `r[0:3]` it is `r[3]`.

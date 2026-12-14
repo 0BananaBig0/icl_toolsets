@@ -108,7 +108,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.12(i) | 72 | Generic ICL identifiers | Partial | Resolve the update-enable path through aliases and external instances. |
 | 6.3.12(j) | 72 | Generic ICL identifiers | Partial | Establish the TMS source behind each alias and bound child port. |
 | 6.3.12(k) | 72 | Generic ICL identifiers | Partial | Establish the TRST source behind each alias and bound child port. |
-| 6.3.12(l) | 72 | Generic ICL identifiers | Partial | Resolve external concatenation terms before checking that enough bits remain for an unsized operand. |
+| 6.3.12(l) | 72 | Generic ICL identifiers | Partial | Each unresolved port reserves one bit. Its actual width can further reduce the remainder for an unsized number. |
 
 ### 6.4.5 Module
 
@@ -369,7 +369,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.5.2(a) | 136 | Alias | Partial | Resolve whole external targets before checking the complete alias width. |
+| 6.5.2(a) | 136 | Alias | Partial | Resolve the actual width of each whole external target when the minimum widths fit the alias. |
 | 6.5.2(e) | 136 | Alias | Partial | Trace every unresolved alias target, including paths through unloaded modules, to its physical register or port. |
 | 6.5.2(f) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
 | 6.5.2(g) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
