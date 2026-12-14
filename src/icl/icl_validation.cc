@@ -142,6 +142,28 @@ class BitPatterns {
     return Compare(bits, bits, width) == Comparison::kEqual;
   }
 
+  // Inversion can turn a wide pattern into a small integer. Inspect at most
+  // one machine word and compare any higher bits as compressed patterns.
+  Width Magnitude(BitView bits, size_t width) {
+    auto [it, added] = magnitudes_.try_emplace(std::make_pair(bits, width));
+    if (!added) return it->second;
+    constexpr size_t limit = std::numeric_limits<size_t>::digits;
+    if (width > limit && Compare(bits.Skip(limit), {}, width - limit, true) !=
+                             Comparison::kEqual) {
+      return {};
+    }
+    size_t value = 0;
+    for (size_t i = 0; i < std::min(width, limit); ++i) {
+      auto bit = bits.Skip(i);
+      size_t count = 1;
+      while (bit.node > BitView::kX) bit = Child(bit, count);
+      if (bit.node == BitView::kX) return {};
+      if (bit.invert) value |= size_t{1} << i;
+    }
+    it->second = value;
+    return value;
+  }
+
   Comparison Compare(BitView a, BitView b, size_t width,
                      bool order_unknown = false,
                      size_t* load_budget = nullptr) const {
@@ -272,6 +294,7 @@ class BitPatterns {
 
   // Map keys have stable addresses for the lifetime of the validator.
   std::map<std::vector<Part>, Id> patterns_;
+  std::map<std::pair<BitView, size_t>, Width> magnitudes_;
   std::vector<const std::vector<Part>*> nodes_{nullptr, nullptr};
   BitView Child(BitView v, size_t& count) const {
     if (v.node <= BitView::kX) return v;
@@ -401,6 +424,10 @@ class Validator {
     auto it = env.find(name);
     if (it == env.end()) Fail(at, "undefined parameter $" + name);
     return it->second;
+  }
+  Width Magnitude(const Value& value) {
+    if (value.integer || !value.width || value.unknown) return value.integer;
+    return patterns_.Magnitude(value.pattern, value.width);
   }
   size_t Integer(Slice s, const Parameters& env);
   Range Bounds(Slice s, const Parameters& env);
@@ -642,11 +669,11 @@ size_t Validator::Integer(Slice s, const Parameters& env) {
   where_ = s.begin;
   return EvaluateInteger(
       tokens_, s.begin, s.end, [&](const std::string& name) -> int64_t {
-        const auto& value = Lookup(env, name, s.begin);
-        if (!value.integer || *value.integer > INT64_MAX) {
+        auto value = Magnitude(Lookup(env, name, s.begin));
+        if (!value || *value > INT64_MAX) {
           Fail(s.begin, "unsigned integer parameter required");
         }
-        return *value.integer;
+        return *value;
       });
 }
 Range Validator::Bounds(Slice s, const Parameters& env) {
@@ -683,7 +710,7 @@ Value Validator::Atom(Slice s, const Parameters& env) {
       Fail(s.begin, "number width must be adjacent to base");
     }
     auto width = raw[0] == '$'
-                     ? Lookup(env, raw.substr(1, quote - 1), s.begin).integer
+                     ? Magnitude(Lookup(env, raw.substr(1, quote - 1), s.begin))
                      : LiteralInteger(raw.substr(0, quote), 'd');
     if (!width || !*width || *width > INT64_MAX) {
       Fail(s.begin, "positive integer width required");
