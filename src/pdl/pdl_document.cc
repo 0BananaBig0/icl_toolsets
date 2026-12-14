@@ -5,6 +5,7 @@
 #include <tcl.h>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <functional>
 #include <set>
@@ -517,6 +518,62 @@ std::string RecognizedCommand(const std::string& name) {
 bool HasExpandedArguments(const Command& command) {
   return std::any_of(command.words.begin(), command.words.end(),
                      [](const Word& word) { return word.expanded; });
+}
+
+using DeclarationFields = std::array<const Word*, 3>;
+
+// Enumerate at most three placements of the fixed words in one or three
+// slots. Collapse adjacent expansions before descending. Recursion consumes
+// a fixed slot at each step, regardless of the number of {*} words.
+template <class Accept>
+void VisitDeclarationFields(const std::vector<Word>& words, size_t count,
+                            Accept accept) {
+  DeclarationFields fields{};
+  auto visit = [&](auto& self, size_t i, size_t filled) -> void {
+    const size_t begin = i;
+    while (i < words.size() && words[i].expanded) ++i;
+    const bool expanded = begin != i;
+    if (i == words.size()) {
+      if (expanded || filled == count) accept(fields);
+      return;
+    }
+    for (size_t slot = filled; slot < count; ++slot) {
+      fields[slot] = &words[i];
+      self(self, i + 1, slot + 1);
+      fields[slot] = nullptr;
+      if (!expanded) break;
+    }
+  };
+  visit(visit, 1, 0);
+}
+
+// Keep module and namespace paired for each possible argument placement.
+// '*' is outside the identifier grammar. In the namespace slot it matches
+// only named namespaces. Views refer to the original words.
+struct ProcedureBinding {
+  std::string_view module, ns;
+};
+std::vector<ProcedureBinding> ProcedureBindings(
+    const std::vector<Word>& words) {
+  std::vector<ProcedureBinding> result;
+  for (size_t count : {1, 3}) {
+    VisitDeclarationFields(words, count, [&](const DeclarationFields& fields) {
+      const auto [module, option, ns] = fields;
+      if (module && module->literal && !IsQualifiedScalar(module->value)) {
+        return;
+      }
+      if (option && option->literal && option->value != "-iProcNameSpace") {
+        return;
+      }
+      if (ns && ns->literal && !IsScalar(ns->value)) return;
+      auto value = [](const Word* field) -> std::string_view {
+        if (field && field->literal) return field->value;
+        return "*";
+      };
+      result.push_back({value(module), count == 1 ? "" : value(ns)});
+    });
+  }
+  return result;
 }
 
 // Match the three arguments after Tcl has folded constant lists. An unresolved
@@ -1155,6 +1212,121 @@ void Document::Declare(Declaration declaration) {
   declarations_.push_back(std::move(declaration));
 }
 
+const char* Document::AnalyzeFormals(const Word& formals, bool pdl, int level,
+                                     int owner) {
+  // With no owner, test a possible Tcl expansion without publishing
+  // diagnostics or declaring variables from a speculative argument list.
+  const char* failure = nullptr;
+  auto report = [&](const char* message) {
+    if (!failure) failure = message;
+    if (owner >= 0) Error(formals.range, message);
+  };
+  bool valid = true;
+  const auto arguments = formals.literal ? SplitList(formals.value, &valid)
+                                         : std::vector<std::string>{};
+  if (!valid) report("invalid procedure argument list");
+  bool had_default = false;
+  const auto argument_spans = owner >= 0 ? ListSpans(source_, formals.content)
+                                         : std::vector<ByteRange>{};
+  const auto content = [&](ByteRange range) {
+    if (range.end > range.begin &&
+        (source_[range.begin] == '{' || source_[range.begin] == '"')) {
+      ++range.begin;
+      --range.end;
+    }
+    return range;
+  };
+  std::set<std::string> names;
+  for (size_t i = 0; i < arguments.size(); ++i) {
+    const auto parts = SplitList(arguments[i], &valid);
+    if (!valid || parts.empty() || parts.size() > 2) {
+      report("invalid procedure argument");
+      continue;
+    }
+    if (pdl && (!IsScalar(parts[0]) ||
+                (level == 0 && parts.size() == 2 && !IsNumber(parts[1]) &&
+                 !IsHierSignal(parts[1])))) {
+      report("invalid PDL procedure argument or default");
+    }
+    if (pdl && had_default && parts.size() == 1) {
+      report("required iProc argument follows a default argument");
+    }
+    had_default |= parts.size() == 2;
+    if (!names.insert(parts[0]).second) {
+      if (pdl) {
+        report("duplicate procedure argument");
+      }
+      continue;
+    }
+    if (owner < 0 || i >= argument_spans.size()) continue;
+    const auto fields = ListSpans(source_, content(argument_spans[i]));
+    if (fields.empty()) continue;
+    if (strict_ieee_ && level == 0 && pdl) {
+      const auto span = argument_spans[i];
+      const bool pair = source_[span.begin] == '{';
+      if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
+          fields.size() != parts.size() ||
+          !std::equal(fields.begin(), fields.end(), parts.begin(),
+                      [&](ByteRange field, const std::string& decoded) {
+                        return Text(source_, field) == decoded;
+                      })) {
+        Error(span,
+              "level-0 iProc formal requires a bare name or a braced name "
+              "and default");
+      }
+    }
+    const auto name_range = content(fields.front());
+    // Decoded names need a source map; never guess another occurrence.
+    if (Text(source_, name_range) != parts[0]) continue;
+    Declare({parts[0], "Variable", "argument " + parts[0], "", "", name_range,
+             name_range, owner});
+  }
+  return failure;
+}
+
+DeclarationFields Document::ExpandedProcedure(const std::vector<Word>& words) {
+  // Report a bad field only if every placement fails. Keep just the
+  // positions on which all viable placements agree for later iCall checks.
+  DeclarationFields common{};
+  size_t attempts = 0;
+  bool found = false;
+  ByteRange where = words.front().range;
+  const char* reason = "wrong number of arguments for iProc";
+  VisitDeclarationFields(words, 3, [&](const DeclarationFields& fields) {
+    ++attempts;
+    const auto* proc = fields[0];
+    if (proc && proc->literal && !IsScalar(proc->value)) {
+      where = proc->range;
+      reason = "invalid PDL identifier for iProc";
+      return;
+    }
+    if (fields[1]) {
+      if (const auto* error = AnalyzeFormals(*fields[1], true, 1, -1)) {
+        where = fields[1]->range;
+        reason = error;
+        return;
+      }
+    }
+    if (!found) {
+      common = fields;
+      found = true;
+    } else {
+      for (size_t i = 0; i < fields.size(); ++i) {
+        if (common[i] != fields[i]) common[i] = nullptr;
+      }
+    }
+  });
+  if (!found) {
+    if (attempts > 1) {
+      Error(words.front().range,
+            "no valid expansion for iProc name and argument list");
+    } else {
+      Error(where, reason);
+    }
+  }
+  return common;
+}
+
 void Document::Analyze(std::vector<Command>* commands, Context context,
                        ByteRange scope) {
   contexts_.push_back({scope, context});
@@ -1284,12 +1456,25 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         AnalyzeWords(&words, before, before);
       }
     };
-    if (HasExpandedArguments(command)) {
+    const bool expanded = HasExpandedArguments(command);
+    if (strict_ieee_ && context.level != 0 && name == "iProc" &&
+        (expanded || (words.size() == 4 && !words[1].literal))) {
+      ExpandedProcedure(words);
+      if (!context.has_binding) {
+        Error(words[0].range, "iProc requires a preceding iProcsForModule");
+      }
+    }
+    if (expanded) {
       if (context.level == 0) {
         Error(words[0].range,
               "argument expansion is not permitted in PDL level-0");
       }
       if (name == "iProcsForModule") {
+        if (strict_ieee_ && context.level != 0 &&
+            ProcedureBindings(words).empty()) {
+          Error(words[0].range,
+                "expected iProcsForModule module [-iProcNameSpace namespace]");
+        }
         context.has_binding = true;
         context.binding.clear();
         context.namespace_known = false;
@@ -1721,68 +1906,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
                words[1].content, command.range, -1, "",
                name == "iProc" ? context.namespace_known
                                : child.tcl_namespace_known});
-      bool valid = true;
-      const auto arguments = words[2].literal
-                                 ? SplitList(words[2].value, &valid)
-                                 : std::vector<std::string>{};
-      if (!valid) Error(words[2].range, "invalid procedure argument list");
-      bool had_default = false;
-      const auto argument_spans = ListSpans(source_, words[2].content);
-      const auto content = [&](ByteRange range) {
-        if (range.end > range.begin &&
-            (source_[range.begin] == '{' || source_[range.begin] == '"')) {
-          ++range.begin;
-          --range.end;
-        }
-        return range;
-      };
-      std::set<std::string> names;
-      for (size_t i = 0; i < arguments.size(); ++i) {
-        const auto parts = SplitList(arguments[i], &valid);
-        if (!valid || parts.empty() || parts.size() > 2) {
-          Error(words[2].range, "invalid procedure argument");
-          continue;
-        }
-        if (name == "iProc" &&
-            (!IsScalar(parts[0]) ||
-             (context.level == 0 && parts.size() == 2 && !IsNumber(parts[1]) &&
-              !IsHierSignal(parts[1])))) {
-          Error(words[2].range, "invalid PDL procedure argument or default");
-        }
-        if (name == "iProc" && had_default && parts.size() == 1) {
-          Error(words[2].range,
-                "required iProc argument follows a default argument");
-        }
-        had_default |= parts.size() == 2;
-        if (!names.insert(parts[0]).second) {
-          if (name == "iProc") {
-            Error(words[2].range, "duplicate procedure argument");
-          }
-          continue;
-        }
-        if (i >= argument_spans.size()) continue;
-        const auto fields = ListSpans(source_, content(argument_spans[i]));
-        if (fields.empty()) continue;
-        if (strict_ieee_ && context.level == 0 && name == "iProc") {
-          const auto span = argument_spans[i];
-          const bool pair = source_[span.begin] == '{';
-          if (pair != (parts.size() == 2) || source_[span.begin] == '"' ||
-              fields.size() != parts.size() ||
-              !std::equal(fields.begin(), fields.end(), parts.begin(),
-                          [&](ByteRange field, const std::string& decoded) {
-                            return Text(source_, field) == decoded;
-                          })) {
-            Error(span,
-                  "level-0 iProc formal requires a bare name or a braced name "
-                  "and default");
-          }
-        }
-        const auto name_range = content(fields.front());
-        // Decoded names need a source map; never guess another occurrence.
-        if (Text(source_, name_range) != parts[0]) continue;
-        Declare({parts[0], "Variable", "argument " + parts[0], "", "",
-                 name_range, name_range, child.owner});
-      }
+      AnalyzeFormals(words[2], name == "iProc", context.level, child.owner);
     } else if (name == "namespace" && literal(1) == "eval") {
       // Namespace evaluation creates a variable frame outside procedure locals.
       child.owner = -1;
@@ -2023,7 +2147,9 @@ void Document::ValidateLevelZero() {
     ClockEffects::Tree following;
   };
   struct Effects {
+    size_t position = 0;
     size_t required = 0, total = 0;
+    bool dynamic_binding = false;
     bool called = false, clears = false, data = false, scan = false,
          reset = false;
     bool unknown_clocks = false;
@@ -2046,8 +2172,32 @@ void Document::ValidateLevelZero() {
     }
   }
   std::map<Key, Effects> definitions;
+  // Index only declarations with a dynamic identity. At a call, look up
+  // the matching patterns instead of scanning all preceding declarations.
+  using Pattern =
+      std::tuple<std::string_view, std::string_view, std::string_view>;
+  std::map<Pattern, size_t> possible;
+  std::map<Key, size_t> deferred_calls;
+  std::map<size_t, std::vector<ProcedureBinding>> dynamic_roots;
+  auto matches_later = [](const auto& index, Pattern target, size_t position) {
+    if (index.empty()) return false;
+    constexpr std::string_view kAny = "*";
+    const auto [module, space, name] = target;
+    for (auto m : {module, kAny}) {
+      for (auto s : {space, kAny}) {
+        if (space.empty() && s == kAny) continue;
+        for (auto p : {name, kAny}) {
+          auto it = index.find({m, s, p});
+          if (it != index.end() && it->second > position) return true;
+        }
+      }
+    }
+    return false;
+  };
   std::map<std::string, size_t> clock_ids;
-  std::string binding, ns, initial_namespace;
+  std::vector<ProcedureBinding> bindings;
+  std::string binding, ns;
+  bool dynamic_module = false;
   bool zero = false;
   for (const auto& top : commands_) {
     const auto& words = top.words;
@@ -2059,22 +2209,48 @@ void Document::ValidateLevelZero() {
       continue;
     }
     if (command == "iProcsForModule" && words.size() >= 2) {
-      binding = words[1].value;
-      ns = words.size() == 4 ? words[3].value : "";
+      bindings = ProcedureBindings(words);
+      if (bindings.empty()) continue;
+      const auto& first = bindings.front();
+      dynamic_module = first.module == "*";
+      ns = first.ns;
+      for (const auto& candidate : bindings) {
+        if (candidate.module != first.module) dynamic_module = true;
+        if (candidate.ns != first.ns) ns = "*";
+      }
+      // Declarations under one substituted module still share that module.
+      // A later Tcl substitution need not evaluate to the same value.
+      binding = dynamic_module ? "@" + std::to_string(top.range.begin)
+                               : std::string(first.module);
       continue;
     }
-    if (command == "iUseProcNameSpace" && words.size() == 2) {
-      initial_namespace = words[1].value == "-" ? "" : words[1].value;
-      continue;
+    if (command != "iProc" || bindings.empty()) continue;
+    const auto [proc, formals, body] =
+        HasExpandedArguments(top)
+            ? ExpandedProcedure(words)
+            : DeclarationFields{&words[1], &words[2], &words[3]};
+    const bool named = proc && proc->literal;
+    const bool dynamic_binding = dynamic_module || ns == "*";
+    if (!named || dynamic_binding) {
+      const std::string_view name = named ? std::string_view(proc->value) : "*";
+      for (const auto& b : bindings) {
+        possible[{b.module, b.ns, name}] = top.range.begin;
+      }
+      if (!named) continue;
     }
-    if (command != "iProc" || words.size() != 4 || binding.empty() ||
-        !words[1].literal) {
-      continue;
-    }
-    const Key key{binding, ns, words[1].value};
+    const Key key{binding,
+                  ns == "*" ? "@" + std::to_string(top.range.begin) : ns,
+                  proc->value};
     Effects effect;
+    effect.position = top.range.begin;
+    effect.dynamic_binding = dynamic_binding;
     bool valid = true;
-    for (const auto& formal : SplitList(words[2].value, &valid)) {
+    // A Tcl-supplied formal list can accept any argument count. A
+    // literal empty list still accepts exactly zero.
+    const bool known_formals = formals && formals->literal;
+    if (!known_formals) effect.total = SIZE_MAX;
+    for (const auto& formal : known_formals ? SplitList(formals->value, &valid)
+                                            : std::vector<std::string>{}) {
       auto parts = SplitList(formal, &valid);
       if (parts.size() == 1) ++effect.required;
       if (zero && !parts.empty()) {
@@ -2177,12 +2353,14 @@ void Document::ValidateLevelZero() {
       }
     };
     bool merging = false;
-    std::string prefix, call_ns = initial_namespace;
+    // Each iProc starts in the global call namespace (§§7.9.6, 7.9.8).
+    // Its definition namespace only identifies the procedure itself.
+    std::string prefix, call_ns;
     if (!zero) {
       // Tcl control flow and substitutions are not evaluated.
       effect.unknown_clocks = effect.clears = true;
     } else {
-      for (const auto& action : words[3].script) {
+      for (const auto& action : body->script) {
         const auto& w = action.words;
         if (w.empty()) continue;
         auto at = w[0].range;
@@ -2256,6 +2434,21 @@ void Document::ValidateLevelZero() {
             continue;
           }
           auto found = definitions.find(target);
+          if (target != key &&
+              ((dynamic_module && found == definitions.end()) ||
+               matches_later(
+                   possible, target,
+                   found == definitions.end() ? 0 : found->second.position))) {
+            // Only a distinct later caller can supply an entry clock.
+            // A possible self-call cannot satisfy an earlier use in its body.
+            for (const auto& b : bindings) {
+              deferred_calls[{std::string(b.module), callee.first,
+                              callee.second}] = effect.position;
+            }
+            clear();
+            effect.unknown_clocks = true;
+            continue;
+          }
           if (target != key && found == definitions.end()) {
             Error(w[1].range, "undefined local iCall procedure " + w[1].value);
             return;
@@ -2314,7 +2507,37 @@ void Document::ValidateLevelZero() {
         }
       }
     }
+    if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
+      dynamic_roots[effect.position] = bindings;
+    }
     definitions[key] = std::move(effect);
+  }
+  // A possible caller can supply a clock but cannot define a procedure.
+  // Only incorporate those calls after all availability checks are done.
+  for (const auto& [target, at] : deferred_calls) {
+    auto& last = possible[target];
+    last = std::max(last, at);
+  }
+  // Also support the reverse lookup: an entry point with an unknown
+  // module or namespace may be replaced by a later *literal* definition.
+  // '?' indexes all modules or all named namespaces. Keep global separate.
+  std::map<Pattern, size_t> changes;
+  if (!dynamic_roots.empty()) {
+    auto record = [&](Pattern target, size_t at) {
+      constexpr std::string_view kAll = "?";
+      const auto [module, space, name] = target;
+      for (auto m : {module, kAll}) {
+        for (auto s : {space, kAll}) {
+          if (space.empty() && s == kAll) continue;
+          auto& last = changes[{m, s, name}];
+          last = std::max(last, at);
+        }
+      }
+    };
+    for (const auto& [target, at] : possible) record(target, at);
+    for (const auto& [key, effect] : definitions) {
+      if (!effect.dynamic_binding) record(key, effect.position);
+    }
   }
   std::optional<ByteRange> earliest;
   for (auto& [key, effect] : definitions) {
@@ -2326,6 +2549,22 @@ void Document::ValidateLevelZero() {
       effect.clocks = ClockEffects::Append(effect.clocks, arg.following);
     }
     if (effect.clocks && effect.clocks->need) {
+      // A possible later definition can remove this entry point. Clock
+      // requirements already propagated to definite callers stay there.
+      const auto root = dynamic_roots.find(effect.position);
+      if (root == dynamic_roots.end()) {
+        if (matches_later(possible, key, effect.position)) continue;
+      } else {
+        const auto uncertain = [&](ProcedureBinding b) {
+          return matches_later(changes,
+                               {b.module == "*" ? "?" : b.module,
+                                b.ns == "*" ? "?" : b.ns, std::get<2>(key)},
+                               effect.position);
+        };
+        if (std::any_of(root->second.begin(), root->second.end(), uncertain)) {
+          continue;
+        }
+      }
       auto at = *effect.clocks->need;
       if (!earliest || at.begin < earliest->begin) earliest = at;
     }

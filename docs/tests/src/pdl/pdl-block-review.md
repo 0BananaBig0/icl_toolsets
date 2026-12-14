@@ -97,6 +97,149 @@ version and documents that Tessent does not enforce the declared level
 on later commands. Use `python3 tests/src/test_ieee1687.py --build build --group K04`
 to check the 67 examples in both modes.
 
+### Procedure declarations across levels
+
+Q01 checks §§7.9.5 and 7.9.8(d–f), printed pp. 160–163. A level-0
+call can target a procedure declared at level 1. For example, the call
+below can be valid if Tcl supplies a list with one formal.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule M
+iProc f $formals {iApply;}
+iPDLLevel 0 -version STD_1687_2014
+iProc entry {} {iCall f 3;}
+```
+
+Strict mode defers the count check for `$formals`. Replacing it with
+`{}` makes the call invalid. Replacing it with `{x}` makes the count
+valid. The same checks apply when Tcl supplies the procedure body.
+
+The Tcl parser folds constant list expansions. For other `{*}` words
+the validator uses the three required positions of `iProc`. In
+`iProc f {*}$extra {x} $body` any valid expansion of `$extra` is empty,
+so `x` is required. In `iProc f {*}$fields` the formal list is unknown.
+Known lists still require legal, distinct names and trailing defaults.
+The preceding module declaration remains mandatory. No Tcl code runs
+during these checks.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q01`.
+The 51 inputs compare the CLI and live server in both modes.
+
+Q07 tests the placement of an `iProc` name and formal list together.
+For `iProc {*}$l {x x} {y y} {*}$r` every three-argument expansion
+either makes `{x x}` an invalid procedure name or uses it as a list
+with duplicate formals. Replacing the first pair with `{x z}` leaves
+one valid placement. The parser keeps the fields shared by all valid
+placements and never evaluates a list variable. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q07`
+for 28 inputs including argument counts after a level change.
+
+### Procedure call namespaces
+
+Q02 checks §§7.9.6(a) and 7.9.8(a,c), printed pp. 161 and 163.
+The command table on p. 155 permits a top-level `iUseProcNameSpace`.
+Its selection does not carry into an `iProc`. Each procedure starts
+with unqualified calls in the global procedure namespace. A selection
+inside the procedure lasts until changed or cleared with `-`. A call
+such as `iCall A::f` selects A explicitly. The namespace in
+`iProcsForModule` determines where a procedure is defined.
+
+The Tessent Shell Reference Manual v2023.4 entry for `iUseProcNameSpace`
+describes the same scope and reset. On 2026-12-14, Tessent Shell 2026.2
+loaded the ten `Q02-vendor-*` sources separately against `OverrideProbe`
+in IJTAG pattern mode. Each run called `Root::entry` in an open pattern
+set. The input SHA-256 hashes matched the checked-in fixtures.
+
+| Probe | Observed result |
+|---|---|
+| plain, clear, top, top_after, top_global | The export contains `CHOSE_GLOBAL` and writes 0 to `u.value`. |
+| local, qualified, local_named | The export contains `CHOSE_A` and writes 1 to `u.value`. |
+| local_global, top_named | The call lacks an argument required by A's procedure and the global procedure respectively. |
+
+The EDA host retains the runs under
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_pdl_namespace/run_20261214_calls`.
+Each `test_<probe>` has `probe.pdl`, `logs/tessent/tessent.log` and,
+on success, `out/tessent/result.pdl`. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q02`
+for all 38 local cases in both profiles. Instance and external library
+resolution still require the target design and loaded procedure set.
+
+### Procedure bindings supplied by Tcl
+
+Q03 checks §§7.9.4–5 and 7.9.8(a–e), printed pp. 159–163.
+Suppose level 1 declares `iProc f {x} {iApply;}` and then
+`iProc $name {} {iApply;}` for module M. A later level-0 `iCall f`
+can be valid if the second definition replaced the first. In strict
+mode the parser defers the argument count until the target is known.
+Moving the second declaration to module N or placing it before the
+literal definition leaves the required argument in force.
+
+A substituted `-iProcNameSpace $ns` can select a named namespace only.
+In contrast, `iProcsForModule M {*}$options` can also select the global
+namespace when the list is empty. The parser checks both command forms
+and rejects an expansion if neither can be valid. Declarations under
+one `iProcsForModule $module` share a module until the binding changes.
+Separate substitutions may yield different values.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q03`.
+Of 65 cases, 24 formerly rejected inputs now pass strict validation,
+ten newly fail and three receive a more specific diagnostic. The other
+28 strict results and all default results match `dc09af5`. Passing a
+dynamic case says only that its known fields are consistent. The ICL
+module lookup in §7.9.4(a) requires the loaded design.
+
+Q05 adds 24 cases for list expansions on both sides of a literal.
+For example, in `iProcsForModule {*}$left N {*}$right`, the word N can
+be the module or the procedure namespace. The resulting definition
+could match M and namespace N, or N and namespace A. It cannot define
+a procedure in M and namespace A. The 24 cases test those combinations
+and ensure an unrelated definition retains its argument checks.
+Run `python3 tests/src/test_ieee1687.py --build build --group Q05`.
+
+Q09 checks a namespace shared by multiple legal argument placements.
+In `iProcsForModule {*}$l $m {*}$r A`, any valid expansion uses A as
+the procedure namespace. Calls to `A::f` under the same module binding
+still have known argument counts and effects if the definition is
+otherwise literal. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q09` for
+19 cases covering counts, defaults, pending writes and clocks.
+
+### Clock and queue checks after redefinition
+
+Q04 covers §§7.9.5(d), 7.9.8(h), 7.9.17(e,g) and 7.9.18(d,f,k).
+For example, let `f` run a loop on clock `c`. The caller declares
+`iClock c` before `iCall f`. If a Tcl declaration could have replaced
+`f` before the call, the old procedure cannot be assumed to run on its
+own. The final check for a missing clock in an entry point skips that
+uncertain definition. It still checks definite callers and procedures
+in other modules and namespaces.
+
+The same call lookup controls which writes, reads, scans and resets
+can reach a loop or merge. A call to a possible replacement can apply
+pending operations. A write after that call still needs an `iApply`
+before `iRunLoop`. A later definite definition restores checks on
+the callee, including slice widths and resets inside merged calls.
+
+Run `python3 tests/src/test_ieee1687.py --build build --group Q04`
+for 44 inputs in both profiles. Nine strict rejections are removed
+and six new errors are diagnosed compared with `dc09af5`.
+
+Q06 covers the opposite declaration order. A procedure bound with
+`iProcsForModule $module` can be called or replaced later in a known
+module. A caller whose module comes from Tcl can likewise supply a
+clock to a procedure in M. The entry check considers only compatible
+names, modules and namespaces in order. A possible caller cannot make
+an earlier missing definition valid. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q06`
+for 32 cases including controls in unrelated scopes.
+
+Q08 adds 14 tests for a possible recursive call. If `f` is defined in
+a namespace supplied by Tcl, `iCall A::f` inside its body might refer to
+itself. The call cannot supply a clock to an earlier loop in that body.
+A separate caller can still supply the clock. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q08`.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

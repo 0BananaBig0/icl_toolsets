@@ -69,6 +69,10 @@ unsigned integer value is usable in an index. The ternary reference in
 §6.4.10(j) has no corresponding grammar on printed page 123. Strict mode
 rejects the Tessent spelling at `?`. The [PDL review](../../tests/src/pdl/pdl-block-review.md)
 covers all 24 command forms and level-0 call analysis.
+The [procedure namespace probes](../../tests/src/pdl/pdl-block-review.md#procedure-call-namespaces)
+distinguish the ICL module binding from the procedure namespace used
+by a call. The PDL parser can check local definitions without loading ICL.
+Confirming the module exists under §7.9.4(a) still requires the design.
 
 The [B01–B03, B06, B09 and B10 cases](../../tests/src/ieee1687-review.md#parameter-overrides-and-procedure-arguments)
 cover strict logic and enum checks. The validator applies inherited overrides
