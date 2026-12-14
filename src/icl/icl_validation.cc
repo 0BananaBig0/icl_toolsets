@@ -1705,7 +1705,6 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     ++uses[pos].outputs[role];
     --uses[pos + bits.Width()].outputs[role];
   }
-  if (role == "InputPort") return {};
   if (kind == "Alias" && !child) {
     const Id m = decl_[id].module;
     if (!local) alias_uses_[m].emplace_back(id, at);
@@ -1716,6 +1715,9 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     }
     return {};
   }
+  // Even when the destination function is unknown, the alias above is
+  // still an ICL use subject to the hierarchy restrictions of 6.5.2.
+  if (role == "InputPort") return {};
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
                        kind == "OneHotScanGroup" || kind == "ScanRegister");
