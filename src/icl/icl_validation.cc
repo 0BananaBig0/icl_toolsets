@@ -9,6 +9,7 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 
 #include "icl/icl_integer.h"
@@ -421,6 +422,14 @@ class Validator {
   size_t Find(Slice s, const std::string& token) const {
     while (s.begin < s.end && T(s.begin) != token) ++s.begin;
     return s.begin;
+  }
+  std::string_view SignalPath(size_t start, size_t end) const {
+    // ResolveSignal has verified that the path is contiguous. Keep all
+    // instance names, including descendants of an external alias target.
+    auto last = Find({start, end}, "[") - 1;
+    auto begin = tokens_[start].begin;
+    return std::string_view(doc_.source())
+        .substr(begin, tokens_[last].end - begin);
   }
   Slice Tokens(SourceSpan span) const {
     auto index = [&](size_t byte) {
@@ -1193,6 +1202,64 @@ bool AddressInput(const std::string& role) {
          role == "InputPort ReadEnPort";
 }
 
+// Widening a whole external port adds its occurrence count to a
+// concatenation. Find the least reachable width for each residue modulo the
+// smallest count. Any remaining multiple can be filled by widening that port.
+bool CanFillWidth(size_t remaining, const std::set<size_t>& counts) {
+  if (!remaining) return true;
+  if (counts.empty()) return false;
+  const auto step = *counts.begin();
+  if (remaining % step == 0) return true;
+  // At most step * counts.size() edges, bounded by the number of terms.
+  std::vector<bool> seen(step);
+  std::set<size_t> pending{0};
+  while (!pending.empty()) {
+    size_t width = *pending.begin();
+    pending.erase(pending.begin());
+    if (seen[width % step]) continue;
+    seen[width % step] = true;
+    for (size_t count : counts) {
+      if (count > remaining - width) break;
+      auto next = width + count;
+      if (next % step == remaining % step) return true;
+      if (!seen[next % step]) pending.insert(next);
+    }
+  }
+  return false;
+}
+
+// A whole external path has one positive width throughout this list.
+// Each occurrence already accounts for one bit. Explicit selections of
+// that path establish a lower bound on the rest (§6.3.12(a)).
+struct ExternalWidths {
+  struct Port {
+    size_t whole = 0, low = SIZE_MAX, high = 0;
+  };
+  std::map<std::string_view, Port> ports;
+
+  void Add(std::string_view path, Range range) {
+    auto& port = ports[path];
+    if (range.indexed) {
+      port.low = std::min(port.low, range.Low());
+      port.high = std::max(port.high, range.High());
+    } else {
+      ++port.whole;
+    }
+  }
+
+  Width Minimum(size_t total, std::set<size_t>& counts) const {
+    for (const auto& entry : ports) {
+      const auto& port = entry.second;
+      if (!port.whole) continue;
+      auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
+      if (extra > (SIZE_MAX - total) / port.whole) return {};
+      total += extra * port.whole;
+      counts.insert(port.whole);
+    }
+    return total;
+  }
+};
+
 Validator::SignalLayout Validator::Signals(
     Id m, Slice s, Width target, const std::string& role, const Binding* local,
     Id receiver, Range destination, const SplitPort* split,
@@ -1226,6 +1293,7 @@ Validator::SignalLayout Validator::Signals(
     }
   };
   size_t first_gap = s.end, last_gap = 0;
+  ExternalWidths external_ports;
   bool deferred = false;
   for (size_t i = s.begin; i < s.end;) {
     size_t end = Find({i, s.end}, ",");
@@ -1237,6 +1305,7 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
+        external_ports.Add(SignalPath(start, end), external);
         if (external.indexed) {
           width = external.Width();
         } else {
@@ -1321,9 +1390,12 @@ Validator::SignalLayout Validator::Signals(
     total += width;
     i = end + 1;
   }
-  if (target && total > *target) {
+  std::set<size_t> counts;
+  auto minimum = external_ports.Minimum(total, counts);
+  if (!minimum) Fail(s.begin, "signal width overflow");
+  if (target && *minimum > *target) {
     if (unsized) {
-      Fail(unsized->begin, total - literal_min >= *target
+      Fail(unsized->begin, *minimum - literal_min >= *target
                                ? "no width for unsized element"
                                : "number truncates significant bits");
     }
@@ -1339,7 +1411,7 @@ Validator::SignalLayout Validator::Signals(
     if (role == "ToShiftEnPort") {
       check_shift(unsized->begin, value.pattern, value.width);
     }
-  } else if (!deferred && target && total != *target) {
+  } else if (target && !CanFillWidth(*target - *minimum, counts)) {
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, first_gap, last_gap, {}, total};
@@ -2585,32 +2657,6 @@ void Validator::CheckEnables() {
   }
 }
 
-// Widening a whole external port adds its occurrence count to the scan
-// list. Find the least reachable width for each residue modulo the smallest
-// count. Any remaining multiple can be filled by widening that port.
-bool CanFillScanWidth(size_t remaining, const std::set<size_t>& counts) {
-  if (!remaining) return true;
-  if (counts.empty()) return false;
-  const auto step = *counts.begin();
-  if (remaining % step == 0) return true;
-  // At most step * counts.size() edges, bounded by the number of terms.
-  std::vector<bool> seen(step);
-  std::set<size_t> pending{0};
-  while (!pending.empty()) {
-    size_t width = *pending.begin();
-    pending.erase(pending.begin());
-    if (seen[width % step]) continue;
-    seen[width % step] = true;
-    for (size_t count : counts) {
-      if (count > remaining - width) break;
-      auto next = width + count;
-      if (next % step == remaining % step) return true;
-      if (!seen[next % step]) pending.insert(next);
-    }
-  }
-  return false;
-}
-
 void Validator::Groups(Id m, const Binding* local) {
   for (Id id : scopes_[m].objects) {
     auto& k = decl_[id].kind;
@@ -2638,11 +2684,7 @@ void Validator::Groups(Id m, const Binding* local) {
     for (auto s : items_[id].properties) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
-      struct ExternalPort {
-        size_t whole = 0, low = SIZE_MAX, high = 0;
-      };
-      std::map<std::pair<std::string, std::string>, ExternalPort>
-          external_ports;
+      ExternalWidths external_ports;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
@@ -2651,34 +2693,17 @@ void Validator::Groups(Id m, const Binding* local) {
         Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) {
-          auto& port = external_ports[{T(start), T(start + 2)}];
-          if (external.indexed) {
-            port.low = std::min(port.low, external.Low());
-            port.high = std::max(port.high, external.High());
-          } else {
-            ++port.whole;
-          }
-        }
+        if (!ref) external_ports.Add(SignalPath(start, end), external);
         size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
         if (ref) ports.emplace_back(start, std::move(*ref));
       }
-      // An unindexed reference already contributes one bit. It must
-      // also span all explicit selections of the same port (§6.3.12(a)).
       std::set<size_t> counts;
-      for (const auto& entry : external_ports) {
-        const auto& port = entry.second;
-        if (!port.whole) continue;
-        auto extra = port.low == SIZE_MAX ? 0 : port.high - port.low;
-        if (extra > (width - total) / port.whole) {
-          Fail(s.begin, "port exceeds group width");
-        }
-        total += extra * port.whole;
-        if (scan) counts.insert(port.whole);
-      }
-      if (scan && !CanFillScanWidth(width - total, counts)) {
+      auto minimum = external_ports.Minimum(total, counts);
+      if (!minimum || *minimum > width)
+        Fail(s.begin, "port exceeds group width");
+      if (scan && !CanFillWidth(width - *minimum, counts)) {
         Fail(s.begin, "scan group width mismatch");
       }
       for (const auto& [start, ref] : ports) {
