@@ -256,6 +256,7 @@ def main(build):
              (wide_addresses(2).replace("4001'b1", "4001'b0"), 'duplicate AddressValue'),
              (repeated_address(6), ''),
              (repeated_address(25), addresses),
+             (active + repeated_address(25), addresses),
              (shared_addresses(6), ''),
              (shared_addresses(20), addresses),
              (shared, ''),

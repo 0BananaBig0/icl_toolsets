@@ -658,7 +658,7 @@ class Validator {
   };
   struct Contribution {
     Range bits;
-    bool moving = false;
+    size_t guaranteed = bits.Width();
   };
   struct Addresses {
     struct Address {
@@ -2236,8 +2236,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
         if (kind == "AddressPort" && !source.parent_address) {
           addresses_[{m, local}].separate_address.insert(id);
         }
-        if (kind == "DataInPort")
+        if (kind == "DataInPort") {
           addresses_[{m, local}].explicit_data[id].emplace_back(port, r);
+        }
       };
       if (destination) {
         const auto& parts = destination->by_high;
@@ -3271,16 +3272,17 @@ void Validator::Addressable(Id m, const Binding* local) {
   while (!work.empty()) {
     auto [source, contribution, reg, group] = work.back();
     work.pop_back();
-    auto [bits, moving] = contribution;
+    auto [bits, guaranteed] = contribution;
     for (const auto& route : summary.routes.at(source)) {
       if (!AddressBudget(group)) return;
       const auto& from = route.selected;
       auto low = std::max(bits.Low(), from.Low());
       auto high = std::min(bits.High(), from.High());
       if (low > high) continue;
-      // An unresolved external width can shift the contributor. Only a
-      // selection covering every possible position is conclusive.
-      if (moving && (low != bits.Low() || high != bits.High())) continue;
+      // A contiguous source can shift within this span. Its smallest
+      // overlap with the selection occurs at one of the two extremes.
+      size_t lost = std::max(low - bits.Low(), bits.High() - high);
+      if (lost >= guaranteed) continue;
       const auto target = route.target;
       if (decl_[target].kind == "OneHotDataGroup") {
         contribute(target, reg, items_[target].head.begin);
@@ -3292,7 +3294,7 @@ void Validator::Addressable(Id m, const Binding* local) {
       size_t shift = route.driven.Width() - from.Width();
       Contribution slice{{route.driven.At(begin),
                           route.driven.At(begin + (high - low) + shift), true},
-                         moving || shift != 0};
+                         std::min(guaranteed - lost, high - low + 1)};
       if (decl_[target].kind == "Alias") {
         send({SIZE_MAX, target}, slice, reg, group);
       } else {
