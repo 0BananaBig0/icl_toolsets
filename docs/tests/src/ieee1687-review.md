@@ -16,6 +16,13 @@ A follow-up at `cdeaaf5` found further gaps in [wide values and indices](#wide-v
 The W01–W06 tests cover 15 lettered provisions. Each remains partial
 where the check needs a known target, binding or prior command.
 
+The [alias source checks](#alias-sources) add 193 ICL inputs across 15
+provisions. Compared with `0a78a61`, strict mode rejects 98 more inputs
+and clarifies two diagnostics. Default output and diagnostics match for
+all 193. All 4,688 earlier input and profile combinations retain their
+acceptance results. The strict diagnostic for `I-deep` now explains why
+even a second alias cannot use its target.
+
 The [integer checks](#integers-after-sizing-and-arithmetic) add 89 ICL
 inputs across 13 provisions. Compared with `b2ed2c0`, strict mode accepts
 52 more inputs and changes 23 diagnostics. Default output and diagnostics
@@ -488,6 +495,73 @@ overlapping periods, their parts and the offsets visited. Exhaustion
 produces one warning naming the line of the first incomplete
 `DefaultLoadValue`. Normal comparisons continue and proven errors still
 take priority. These limits apply to §§6.4.8(s) and 6.4.9(j).
+
+## Alias sources
+
+For a register declared as `s[0:7]`, the rightmost bit is `s[7]`. If
+`Alias a[7:0]=s;` names that register, `ScanInSource a[0];` selects the
+correct tap. Selecting `a[7]` reaches `s[0]` instead. Both bits may be
+used together as write data from one register.
+
+| Group | Inputs | Strict checks |
+|---|---:|---|
+| A01 | 16 | §6.5.2(e). Validate each declaration in a split alias target, including child ports. A slice confined to a legal port remains legal. |
+| A02 | 29 | §§6.3.12(c), 6.4.6.2(b), 6.4.8(c). Trace scan taps through local aliases. A data input may contribute to a scan output concatenation but cannot supply a register's `ScanInSource`. The bare register permission in §6.4.8(u) applies to a direct register name. |
+| A03 | 17 | §6.5.2(f,g). An alias of a direct child port may feed another alias. Reject an instance input that uses it as a signal, including when the receiver's definition or the exact destination bit is unavailable. |
+| A04 | 30 | §§6.4.6.13(d), .14(g), .15(c), .16(d), .21(b), .22(h). Data driving reset, TMS or TRST must pass through a two-input `DataMux` with the matching control. An alias may feed the data arm. |
+| A05 | 32 | §6.4.9(k). Check direct and aliased terms together. Allow any combination of module data inputs or slices of one register. Follow only the selected part of a mixed alias. |
+| A06 | 23 | §6.5.2(f,g). If any target crosses two or more instances, no ICL construct may reference that alias, including another alias. Two separate single-level targets do not trigger (g). |
+| A07 | 21 | §6.4.9(t). An alias of an addressed module's logical data input cannot feed unrelated logic or a selectable register. A slice selecting only register bits remains legal. |
+| A08 | 25 | §6.3.12(d). An alias may name a local data output. That output cannot supply a local data signal. Check the selected bits in scan outputs, logic, muxes, captures, enables and instance inputs. |
+
+The validator follows each selected interval once per binding and source
+category. For example, a scan tap has a rightmost-bit constraint and a
+write can use the whole register. Writers that share a slice must agree
+on its source. The
+[hierarchy regression](../../../tests/src/icl/test_icl_nested_bindings.py)
+checks 5,000 aliases shared by 1,000 writers through the CLI and language
+server. The [remaining checks](ieee1687-remaining.md#icl) include tracing
+module inputs back to top-level ports and checking the actual mux behavior.
+
+### Tessent alias probes
+
+The Tessent Shell Reference Manual v2023.4 `Alias` topic describes alias
+chains and restricts hierarchical targets to PDL use. On December 14,
+2026, 15 fresh Tessent Shell 2026.2 sessions in `patterns -ijtag` tested
+the first 15 A06 [fixtures](../../../tests/cases/ieee1687/validation.json).
+Each run attempted `read_icl`, `set_current_design Probe`, `write_icl` and
+`set_system_mode analysis` in order.
+
+| A06 suffix | Local input `d` | Direct child `u.o` | Grandchild `u.v.o` |
+|---|---|---|---|
+| `base` declares the alias | Analysis | Analysis | Analysis |
+| `chain` declares another alias of it | Analysis | Analysis | Rejected at import |
+| `drive` sources a data output | Analysis | Analysis | Rejected at import |
+| `forward` or `sliced` references it before declaration | — | Analysis | Rejected at import |
+| `parent` references the alias from a parent module | — | Rejected at design binding | Rejected at design binding |
+
+The two-level chain result confirms that §6.5.2(g) includes another
+alias declaration. In `A06-one-drive`, Tessent retained `Source a` in
+the export. The default parser accepts this extension. Strict mode applies
+§6.5.2(f) to a port declared in another module and rejects the signal use.
+In both parent cases Tessent rejected the target type at binding. Strict
+mode permits the one-level alias chain under (f) and rejects the two-level
+one under (g). The probes did not execute PDL or verify retargeting.
+
+Nine further sessions tested `A08-out-*`, `A08-logic-*` and `A08-scan-*`.
+All passed import. Each source was a local data output `p`, the alias
+slice selecting `p`, or the adjacent slice selecting data input `d`.
+Tessent rejected all six uses of `p` at design binding. The data output
+and logic cases selecting `d` reached analysis. All three scan cases also
+reported an ambiguous implicit scan interface at binding.
+
+Four more runs supplied `ShiftEnPort se;` and
+`ScanInterface client { Port si; Port so; Port se; }`. The control with
+`Source si;` reached analysis. Tessent rejected both ways of selecting
+`p` and the slice selecting `d` at binding, now without the interface
+diagnostic. Strict parsing permits the data alternative in
+`concat_scan_signal` on printed p. 70. This does not establish a working
+scan path.
 
 ## Integers after sizing and arithmetic
 
@@ -1166,12 +1240,13 @@ make syntaxcheck keywordcheck pdlcheck corpuscheck BISON=/usr/bin/bison
 
 Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group D05`
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
-H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06 or V01–V03. The December 13–14, 2026 checks
+H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
+V01–V03 or A01–A08. The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,492 ICL and 852 PDL sources × two modes = 4,688 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 1,685 ICL and 852 PDL sources × two modes = 5,074 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

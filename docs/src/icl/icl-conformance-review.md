@@ -86,6 +86,16 @@ Strict mode also infers the width of a bitwise chain from either side or
 from its result. The compatibility parser keeps the grouping used for
 pattern generation. Both formatters keep adjacent reduction tokens separate.
 
+The [alias source checks](../../tests/src/ieee1687-review.md#alias-sources)
+follow selected intervals through concatenations, reversals and instance
+overrides. A scan tap must reach the rightmost bit of a scan register.
+When the same slice also supplies write data, the register may contribute
+any of its bits. Each write must still select one register or data inputs.
+An alias cannot replace a required reset, TMS or TRST data mux, turn a
+local output into a data source or expose an addressed data input to
+unrelated logic. [Tessent probes](../../tests/src/ieee1687-review.md#tessent-alias-probes)
+cover hierarchical uses and output references.
+
 The parser cannot establish full IEEE compliance. Scan-path reachability
 (§6.4.5(i)), transitive selection fanout (§6.4.8(p)), complete elaboration,
 external bindings and hardware behavior require additional context. Generic
@@ -124,6 +134,29 @@ instance connections (213814 bytes) took 52 ms and 25632 KiB. A chain of
 took 79 ms and 36000 KiB. A level-0 chain of 5,000 procedures each calling
 its predecessor twice (221750 bytes) took 40 ms and 27464 KiB. These exercise
 sparse widths and shared calls without expanding the declared bus or call tree.
+
+### Shared alias sources
+
+The `shared_aliases(10000, 5000)` input from the
+[hierarchy regression](../../../tests/src/icl/test_icl_nested_bindings.py)
+uses a 10,000-step alias chain for a scan tap and 5,000 writers. On Linux
+x86-64 under WSL2, GCC 16.2.1 with `-O2`, seven alternating runs measured
+the following median wall time and peak RSS. Other regressions were running
+on the same machine. Use `/usr/bin/time -f '%e %M' build/icl-format` with
+input on stdin and output redirected to `/dev/null`. Add `--strict-ieee`
+for the shared aliases. Wall times include process startup.
+
+| Input | Bytes | 0a78a61 ms / KiB | 3eb4e54 ms / KiB |
+|---|---:|---:|---:|
+| Merged Tessent ICL | 141671 | 15.8 / 7748 | 15.1 / 7692 |
+| Merged Tessent ICL × 16 | 2266736 | 181.5 / 56852 | 181.2 / 56760 |
+| Advanced_FlexScan.icl | 689451 | 113.4 / 35464 | 120.0 / 35408 |
+| Shared aliases in strict mode | 496820 | 140.8 / 40576 | 160.0 / 41472 |
+
+The strict check now follows the selected intervals and compares their
+origins across writers. Traversal reuses a checked interval for later
+writers in the same parameter binding. It does not allocate a table
+indexed by the declared bus width.
 
 ### Alias end-state checks
 

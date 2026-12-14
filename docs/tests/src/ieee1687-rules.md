@@ -1,6 +1,6 @@
 # IEEE 1687-2014 rule-by-rule parser assessment
 
-Updated 2026-12-14 through mixed-level PDL procedure checks.
+Updated 2026-12-14 through the ICL alias source checks.
 See the [verdict, status definitions and tests](ieee1687-review.md),
 the [remaining checks and reasons](ieee1687-remaining.md)
 and the [requirements](../../requirements.md#ieee-1687-2014-parser-requirements).
@@ -23,6 +23,7 @@ no linked case in that matrix. Cases may exercise only part of a provision.
 D01–D15 are [regression inputs](ieee1687-review.md#reproducing-the-differences).
 W01–W06 cover [wide values and indices](ieee1687-review.md#wide-values-and-indices).
 V01–V03 cover [integer parameters and expressions](ieee1687-review.md#integers-after-sizing-and-arithmetic).
+A01–A08 cover [alias sources](ieee1687-review.md#alias-sources).
 B01–B10 cover [parameter overrides and procedure arguments](ieee1687-review.md#parameter-overrides-and-procedure-arguments).
 G01–G12 cover [groups and clocks](ieee1687-review.md#groups-and-clocks).
 H01–H07 and H09–H17 cover [direct sources and PDL syntax](ieee1687-review.md#direct-sources-and-pdl-syntax)
@@ -91,8 +92,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.11(c) | 69 | Inversion and concatenation | Partial | Check unsized count and infer the remaining width from a known target or a sized enum peer | I12 I147 I-sized I-enum-legacy I-block-2 B03-concat-ref B03-concat-peer B03-concat-over B06-concat B06-sized R02-unsized R02-defer N06-before N06-before-ok N12-concat N12-concat-ok |
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vectors except special scan uses. See D06 | D06 D06-ascending D06-output R05-range R05-overlap R05-sparse |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Check direct reset classes including a child ToTRSTPort and local reset muxes. Defer aliases and full topology | H03-reset-in H03-reset-out H03-reset-out-mux H03-trst-reset H14-Reset H14-Reset-mux |
-| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Scan source classes and explicit register taps. See D06 | I145 I-register I29 |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check DataMux consumer intervals per binding and split logic operands, including control destinations | I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data |
+| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Check direct scan sources and follow selected local alias bits to the underlying scan register | I145 I-register I29 A02-data A02-data-reg A02-data-out A02-mixed A02-mixed-ok A02-dual A02-input A02-input-ok A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Check DataMux consumers per binding, split logic operands and local data source aliases. Reject local output bits as data sources | I-type D03 D03-control B02-mixed B02-mixed-slice B02-data-slice B02-all-data H12-swapped H12-lost H12-mixed H12-split H14-data A08-out-direct A08-out-alias A08-out-input A08-scan-direct A08-scan-alias A08-scan-input A08-logic-direct A08-logic-alias A08-logic-input A08-declaration A08-full A08-child-0 A08-capture-0 A08-mux-0 A08-selector-0 A08-enable-0 A08-binding-0 A08-child-1 A08-capture-1 A08-mux-1 A08-selector-1 A08-enable-1 A08-binding-1 A08-whole-register A08-child-output |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Recognize direct clock sources, including inversion, and differential restrictions | H14-clock |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Check direct TCK sources and reject inversion in a plain control position | H14-TCK |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Check direct capture-enable sources and reject inversion in a plain control position | H14-CaptureEn H14-CaptureEn-mux |
@@ -138,7 +139,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 |---|---:|---|---|---|---|
 | 6.4.6.1(a) | 82 | ScanInPort | Local | Scan output requires scan input | I08 I29 |
 | 6.4.6.2(a) | 83 | ScanOutPort | Local | Scan input requires scan output | I07 I29 |
-| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Direct scan register output must use the rightmost bit | I30 I-up I-down |
+| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Require the rightmost register bit on direct and locally aliased scan outputs, preserving data alternatives | I30 I-up I-down A02-output A02-output-ok A02-slice A02-slice-ok A02-multi A02-joined A02-joined-ok A02-override-out A02-override-out-ok A02-data-out |
 | 6.4.6.2(c) | 83 | ScanOutPort | Local | At most one Source and one Enable | H16-ScanOut D04-control |
 | 6.4.6.2(d) | 83 | ScanOutPort | Partial | Compare resolved scan output and source widths | I80 I-up |
 | 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Hold when shifting is paused | — |
@@ -182,7 +183,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.13(a) | 96 | ResetPort | Model | Inherit reset polarity from driver | — |
 | 6.4.6.13(b) | 96 | ResetPort | Model | Default active high | — |
 | 6.4.6.13(c) | 96 | ResetPort | Hardware | Response to driving ToTRST | — |
-| 6.4.6.13(d) | 96 | ResetPort | Partial | Check direct data routes to ResetPort for a two-input DataMux and the corresponding control arm | H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data |
+| 6.4.6.13(d) | 96 | ResetPort | Partial | Require the two-input DataMux for data driving ResetPort, including local aliases | H03-reset-in H03-reset-in-direct H03-reset-in-mux H03-reset-in-data A04-reset-in A04-reset-in-join A04-reset-in-mux A04-reset-in-direct A04-reset-in-bad-arm |
 | 6.4.6.13(e) | 96 | ResetPort | Runtime | Normal-operation reset mux selection | — |
 | 6.4.6.13(f) | 96 | ResetPort | Runtime | Reset selection during TRST | — |
 | 6.4.6.14(a) | 97 | ToResetPort | Local | Source and ActivePolarity cardinality | H16-ToReset H03-reset-out-direct |
@@ -191,17 +192,17 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.14(d) | 97 | ToResetPort | Local | Explicit source with multiple reset inputs | I115 I-explicit |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Propagate active reset | — |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Default active high | — |
-| 6.4.6.14(g) | 97 | ToResetPort | Partial | Check direct data routes to ToResetPort for a two-input DataMux and the corresponding control arm | H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split |
+| 6.4.6.14(g) | 97 | ToResetPort | Partial | Require the two-input DataMux for data driving ToResetPort, including local aliases | H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split A04-reset-out A04-reset-out-join A04-reset-out-mux A04-reset-out-direct A04-reset-out-bad-arm |
 | 6.4.6.14(h) | 98 | ToResetPort | Runtime | Normal reset path selection | — |
 | 6.4.6.14(i) | 98 | ToResetPort | Runtime | Reset selection during TRST | — |
 | 6.4.6.15(a) | 99 | TMSPort | Local | Exactly one TMS input with ToIRSelectPort | I26 I-allports |
 | 6.4.6.15(b) | 99 | TMSPort | Hardware | Declare actual TMS even for internal modules | — |
-| 6.4.6.15(c) | 99 | TMSPort | Partial | Check direct data routes to TMSPort for a two-input DataMux and the corresponding control arm | H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data |
+| 6.4.6.15(c) | 99 | TMSPort | Partial | Require the two-input DataMux for data driving TMSPort, including local aliases | H03-tms-in H03-tms-in-direct H03-tms-in-mux H03-tms-in-data A04-tms-in A04-tms-in-join A04-tms-in-mux A04-tms-in-direct A04-tms-in-bad-arm |
 | 6.4.6.15(d) | 99 | TMSPort | Runtime | TMS path during normal TAP operation | — |
 | 6.4.6.16(a) | 100 | ToTMSPort | Local | ToTMSPort requires TMSPort | I28 I94 R01-tms-control R01-tms-repeat R01-tms-conflict |
 | 6.4.6.16(b) | 100 | ToTMSPort | Local | Explicit source with multiple TMS inputs | I93 I-explicit |
 | 6.4.6.16(c) | 100 | ToTMSPort | Model | Implicit single TMS association | — |
-| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Check direct data routes to ToTMSPort for a two-input DataMux and the corresponding control arm | H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data |
+| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Require the two-input DataMux for data driving ToTMSPort, including local aliases | H03-tms-out H03-tms-out-direct H03-tms-out-mux H03-tms-out-data A04-tms-out A04-tms-out-join A04-tms-out-mux A04-tms-out-direct A04-tms-out-bad-arm |
 | 6.4.6.16(e) | 100 | ToTMSPort | Runtime | Sensitize TMS path | — |
 | 6.4.6.16(f) | 100 | ToTMSPort | Hardware | Declare actual ToTMS port | — |
 | 6.4.6.17(a) | 101 | TCKPort | Model | Equivalent input TCKs | — |
@@ -220,7 +221,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.20(i) | 104 | ToClockPort | Model | Divide source frequency | — |
 | 6.4.6.20(j) | 104 | ToClockPort | Model | Period denotes internal oscillator | — |
 | 6.4.6.21(a) | 105 | TRSTPort | Model | Active low TRST | — |
-| 6.4.6.21(b) | 105 | TRSTPort | Partial | Check direct data routes to TRSTPort for a two-input DataMux and the corresponding control arm | H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data |
+| 6.4.6.21(b) | 105 | TRSTPort | Partial | Require the two-input DataMux for data driving TRSTPort, including local aliases | H03-trst-in H03-trst-in-direct H03-trst-in-mux H03-trst-in-data A04-trst-in A04-trst-in-join A04-trst-in-mux A04-trst-in-direct A04-trst-in-bad-arm |
 | 6.4.6.21(c) | 105 | TRSTPort | Runtime | Normal TRST path | — |
 | 6.4.6.21(d) | 105 | TRSTPort | Runtime | TRST assertion path | — |
 | 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Power-up circuit when no TRST input | — |
@@ -230,7 +231,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.22(e) | 106 | ToTRSTPort | Local | Explicit source with multiple TRST inputs | I116 I-explicit |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Propagate TRST assertion | — |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Active low TRST output | — |
-| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Check direct data routes to ToTRSTPort for a two-input DataMux and the corresponding control arm | H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data |
+| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Require the two-input DataMux for data driving ToTRSTPort, including local aliases | H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data A04-trst-out A04-trst-out-join A04-trst-out-mux A04-trst-out-direct A04-trst-out-bad-arm |
 | 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | Normal TRST path | — |
 | 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | TRST assertion path | — |
 | 6.4.6.23(a) | 107 | ToIRSelectPort | Local | Exactly one TMS input | I26 I-allports |
@@ -286,7 +287,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 |---|---:|---|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Shift along declaration from left to right | — |
 | 6.4.8(b) | 114 | ScanRegister | Local | Require ScanInSource | I09 I143 I-register |
-| 6.4.8(c) | 114 | ScanRegister | Partial | Explicit rightmost taps checked. See D06 for omitted index | I122 I-register N03-right N03-right-ok |
+| 6.4.8(c) | 114 | ScanRegister | Partial | Check register taps through local aliases, direction changes and parameter overrides. See D06 for the bare register permission | I122 I-register N03-right N03-right-ok A02-input A02-input-ok A02-up A02-up-ok A02-bare A02-direct A02-chain A02-chain-ok A02-reversed A02-reversed-ok A02-override A02-override-ok A02-large A02-large-ok A02-data A02-data-reg A02-mixed A02-mixed-ok |
 | 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
 | 6.4.8(e) | 114 | ScanRegister | Partial | Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved | I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok |
 | 6.4.8(f) | 114 | ScanRegister | Local | Match the enum width to the ScanRegister for each local binding | H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok |
@@ -315,7 +316,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(h) | 120 | DataRegister | Runtime | Later selection fill order | — |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Reset response | — |
 | 6.4.9(j) | 120 | DataRegister | Local | Compare all known reset and default bits across the specialized data register width | I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad N14-data-indirect N14-data-indirect-ok N14-data-match N14-data-conflict N14-data-load-x N14-data-reset-x N14-data-both-x N14-data-mixed |
-| 6.4.9(k) | 120 | DataRegister | Partial | Check local selectable write data for input-only or single-register sources. Defer aliases and remote origins | H05-same-register H05-two-registers H05-data-registers H05-register H05-ports H05-mixed H05-literal H05-select H05-logic H05-external |
+| 6.4.9(k) | 120 | DataRegister | Partial | Require module data inputs or one register across direct terms and selected local alias slices. Top-level connectivity remains external | H05-same-register H05-two-registers H05-data-registers H05-register H05-ports H05-mixed H05-literal H05-select H05-logic H05-external A05-ports A05-same A05-regs A05-mix A05-reverse A05-with-lhs A05-with-rhs A05-with-same A05-with-both A05-with-repeat A05-high A05-low A05-mid A05-slice A05-reversed A05-scan-full A05-scan-valid A05-scan-bad A05-scan-mix A05-shared-invalid A05-shared-direct A05-shared-equal A05-shared-nested A05-shared-alias-only A05-split A05-out A05-external A05-wide A05-binding-0 A05-binding-1 A05-selected-regs A05-selected-mix |
 | 6.4.9(l) | 120 | DataRegister | Binding | Address and enable source grouping | — |
 | 6.4.9(m) | 120 | DataRegister | Partial | Check direct address drivers on known child ports including register slices | H01-address H01-inverted H01-data H01-bits |
 | 6.4.9(n) | 120 | DataRegister | Binding | Direct write data driver | — |
@@ -324,7 +325,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(q) | 121 | DataRegister | Partial | Multiple declared reset inputs with reset data | I-wr H16-data-reset |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
-| 6.4.9(t) | 121 | DataRegister | Partial | Detect direct use of an addressed module’s data inputs by unrelated consumers. Defer alias and transitive uses | H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child |
+| 6.4.9(t) | 121 | DataRegister | Partial | Check direct consumers and local alias slices of addressed data inputs. Allow addressed instances and unrelated register bits | H09-logic H09-out H09-selectable H09-addressed H09-ordinary H09-address-instance H09-split H09-split-ok H09-child-data H09-address-child A07-logic A07-logic-select A07-out A07-enable A07-write A07-instance A07-select A07-mux A07-decl A07-indirect A07-child A07-addr-child A07-addr-extra A07-group A07-slice A07-other A07-both A07-scan A07-port A07-override-0 A07-override-1 |
 | 6.4.9(u) | 121 | DataRegister | Partial | Check direct group address values at the combined AddressPort width. Parent address sums remain deferred | D07 D07-control W06-trim W06-distinct W06-high W06-parameter W06-parameter-ok W06-inverse W06-pad N03-addr N03-addr-ok |
 | 6.4.9(v) | 121 | DataRegister | Partial | Compare direct addressable registers with total DataInPort width. An absent bus has zero capacity | D08 D08-control |
 | 6.4.9(w) | 121 | DataRegister | Binding | Bind callback module and namespace | — |
@@ -410,9 +411,9 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.5.2(b) | 136 | Alias | Local | At most one RefEnum | I75 |
 | 6.5.2(c) | 136 | Alias | Local | Match each alias width to the referenced enum after nested parameter substitution | I127 I-alias-enum N02-alias-enum N02-alias-enum-ok |
 | 6.5.2(d) | 136 | Alias | Local | Fit each end-state constant to the specialized alias width | I72 I-end N02-alias-state N02-alias-state-ok |
-| 6.5.2(e) | 136 | Alias | Partial | Check target classes and follow statically resolved end-state bits through aliases | D10 D10-control D10-bound |
-| 6.5.2(f) | 137 | Alias | Partial | Restrict nonlocal aliases in direct signal uses | I-deep D10-bound N03-alias-chain |
-| 6.5.2(g) | 137 | Alias | Partial | Restrict deep aliases in non-alias uses. Alias chains need separate review | I-deep |
+| 6.5.2(e) | 136 | Alias | Partial | Check each selected port function or register in a resolved alias, including split child ports and overridden slices | D10 D10-control D10-bound A01-input A01-select A01-output A01-permuted A01-middle A01-slices A01-equal A01-reversed A01-low A01-high A01-child A01-child-ok A01-override A01-override-ok A01-partial A01-large |
+| 6.5.2(f) | 137 | Alias | Partial | Allow one-level port aliases in other aliases. Reject signal uses even at unresolved instance inputs | I-deep D10-bound N03-alias-chain A03-external A03-inverted A03-local A03-indexed A03-chain A03-chain-local A03-source A03-source-local A03-mix A03-deferred A03-deferred-local A03-alias-only A06-local-base A06-local-chain A06-local-drive A06-one-base A06-one-chain A06-one-drive A06-1-parent A06-1-sliced A06-1-forward |
+| 6.5.2(g) | 137 | Alias | Partial | Reject any resolved ICL reference to an alias containing a path of at least two instances, including another alias declaration | I-deep A03-nested A03-nested-index A03-deep-only A03-known A03-direct A06-two-base A06-two-chain A06-two-drive A06-2-parent A06-2-sliced A06-2-forward A06-deep-index A06-joined A06-separate A06-later A06-multi A06-multi-alone A06-chain A06-local |
 | 6.5.2(h) | 137 | Alias | Partial | Check local end-state assignments at fixed offsets, including positions on either side of external alias terms | I73 I74 I75 I-end I-conflict I-reset D10 D10-control W03-bit W03-bit-ok W03-bit-x W03-wide W03-wide-ok W03-mirror W03-mirror-ok W03-overlap W03-overlap-ok W03-intermediate W03-intermediate-ok W03-split-0 W03-split-1 W03-child-0 W03-child-1 W03-nested-a-0 W03-nested-a-1 W03-repeated W03-repeated-conflict W03-shared-binding W03-enable-0 W03-enable-64 N03-alias-reset N03-alias-reset-ok N03-wide N03-wide-ok N03-wide-concat N03-wide-concat-ok N03-siblings-ok N03-siblings-bad N05-end N05-end-ok N06-alias-suffix N06-alias-suffix-ok N06-alias-many N06-alias-many-ok N06-alias-slice N06-alias-slice-ok N06-alias-prefix N06-alias-prefix-ok N06-alias-tight N06-alias-tight-ok N06-alias-middle N06-alias-inner |
 | 6.5.2(i) | 137 | Alias | Runtime | Simultaneous access feasibility | — |
 | 6.5.2(j) | 137 | Alias | Partial | Detect cycles among local aliases | I18 I-alias |

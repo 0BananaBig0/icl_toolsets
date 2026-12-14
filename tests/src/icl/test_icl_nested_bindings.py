@@ -142,6 +142,16 @@ def logic_limit(lhs, rhs='0', high=0):
             "InputPort d=d; } }\n")
 
 
+def shared_aliases(depth, writers):
+    lines = ["Module W { ScanInPort si; ScanOutPort so;",
+             "ScanRegister s[1:0] { ScanInSource si; }", "Alias a0[1:0]=s;"]
+    lines.extend(f"Alias a{i}[1:0]=a{i-1};" for i in range(1, depth + 1))
+    lines.append(f"ScanRegister tap {{ ScanInSource a{depth}[0]; }}")
+    lines.extend(f"DataRegister w{i}[1:0] {{ WriteDataSource a{depth}; }}"
+                 for i in range(writers))
+    return '\n'.join(lines + ["}"])
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -155,7 +165,11 @@ def main(build):
     load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
     alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
     doubled = 'u.r[$P:0],u.r[$P:0]'
-    cases = [(hierarchy(20, distinct=True), warning),
+    shared = shared_aliases(5000, 1000)
+    cases = [(shared, ''),
+             (shared.replace('a5000[0]', 'a5000[1]'), 'rightmost ScanRegister bit'),
+             (shared.replace('a5000;', 'tap,a5000[0];', 1), 'WriteDataSource requires'),
+             (hierarchy(20, distinct=True), warning),
              (active + hierarchy(16, distinct=True), warning),
              (repeated_literals("65'h10000000000000000"), ''),
              (repeated_literals("65'h10000000000000000", top_width=1),

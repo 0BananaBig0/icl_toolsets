@@ -459,6 +459,7 @@ class Validator {
   struct AliasData {
     std::map<Id, std::map<size_t, AliasPart>> parts;
     std::map<Id, Value> states;
+    std::vector<Id> write_sources;
     template <typename Visit>
     void EachPart(Id alias, size_t pos, size_t width, Visit visit) const {
       auto found = this->parts.find(alias);
@@ -478,14 +479,21 @@ class Validator {
   };
   using AliasScope = std::pair<Id, const Binding*>;
   std::map<AliasScope, AliasData> aliases_;
+  enum class AliasRole { kAddress, kScanIn, kScanOut, kWrite, kDataBus, kData };
   struct AliasUse {
     Id id;
     Range bits;
     size_t at;
+    AliasRole role;
+    size_t writer = SIZE_MAX;
   };
-  std::map<AliasScope, std::vector<AliasUse>> address_aliases_;
+  static constexpr auto kWriteError =
+      "WriteDataSource requires data inputs or a single register";
+  void WriteSource(Id& origin, Id part, size_t at);
+  std::map<AliasScope, std::vector<AliasUse>> alias_slices_;
   void EndStates();
   std::set<Id> restricted_;
+  std::set<Id> deep_aliases_;
   std::map<Id, std::vector<std::pair<Id, size_t>>> alias_uses_;
   struct InterfaceInputs {
     std::vector<std::pair<Id, Range>> selects, scans;
@@ -626,7 +634,10 @@ class Validator {
                        const Binding* destination_binding = nullptr,
                        const std::vector<Range>* broadcast = nullptr,
                        bool addressed = false, size_t arm = 0);
-  void CheckDataBus(Id m, const Reference& ref, size_t at);
+  static constexpr auto kDataBusError =
+      "addressable data input used outside addressable objects";
+  void CheckDataBus(Id m, const Reference& ref, size_t at,
+                    const Binding* local);
   struct Scope {
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
@@ -923,6 +934,16 @@ void Validator::Module(Id m) {
         Property(i, "AddressValue").Size()) {
       scope.addressed = true;
     }
+    // Index the syntactic depth before resolving forward references.
+    // Two dots in one path trigger 6.5.2(g), even for an unloaded child.
+    if (k == "Alias") {
+      for (size_t j = at; j + 2 < items_[i].head.end; ++j) {
+        if (T(j) == "." && T(j + 2) == ".") {
+          deep_aliases_.insert(i);
+          break;
+        }
+      }
+    }
     if (k == "Instance" || k == "ScanInterface") {
       if (scope.instances.count(d.name) || scope.interfaces.count(d.name)) {
         Fail(at, "duplicate instance or interface " + d.name);
@@ -1098,6 +1119,9 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
     Fail(i, (child ? "unknown child port " : "undefined signal ") + T(i));
   }
   Id id = it->second.front();
+  if (decl_[id].kind == "Alias" && deep_aliases_.count(id)) {
+    Fail(i, "deep hierarchical alias cannot be referenced in ICL");
+  }
   if (child && !alias && !Port(decl_[id].kind)) {
     Fail(i, "expected a child port");
   }
@@ -1119,11 +1143,14 @@ std::optional<Validator::Reference> Validator::ResolveSignal(
 bool Name(const std::string& s) {
   return std::isalpha(static_cast<unsigned char>(s[0]));
 }
-void Validator::CheckDataBus(Id m, const Reference& ref, size_t at) {
+void Validator::CheckDataBus(Id m, const Reference& ref, size_t at,
+                             const Binding* local) {
   if (ref.hierarchical || !scopes_.at(m).addressed) return;
-  ref.Parts([&](Id part, Range) {
-    if (decl_[part].kind == "DataInPort") {
-      Fail(at, "addressable data input used outside addressable objects");
+  ref.Parts([&](Id part, Range bits) {
+    if (decl_[part].kind == "DataInPort") Fail(at, kDataBusError);
+    if (decl_[part].kind == "Alias") {
+      alias_slices_[{m, local}].push_back(
+          {part, bits, at, AliasRole::kDataBus});
     }
   });
 }
@@ -1149,11 +1176,9 @@ Validator::SignalLayout Validator::Signals(
                   : nullptr;
   const auto& env = local ? local->env : params_[m];
   const size_t first_selection = selections_.size();
-  // A selectable register can take slices of one register or a collection
-  // of module inputs. The module ID groups the latter without a bit map.
-  std::optional<Id> write_source;
-  constexpr auto kWriteError =
-      "WriteDataSource requires data inputs or a single register";
+  auto* writes =
+      role == "WriteDataSource" ? &aliases_[{m, local}].write_sources : nullptr;
+  if (writes) writes->push_back(SIZE_MAX);
   size_t total = 0;
   std::optional<Slice> unsized;
   size_t literal_min = 1;
@@ -1177,7 +1202,7 @@ Validator::SignalLayout Validator::Signals(
         width = external.value_or(0);
         if (!external) deferred = true;
       } else {
-        if (!addressed && role != "Alias") CheckDataBus(m, *ref, start);
+        if (!addressed && role != "Alias") CheckDataBus(m, *ref, start, local);
         if (decl_[ref->id].kind == "ScanRegister" &&
             (role == "ScanInSource" || role == "ScanOutPort")) {
           // §6.4.8(u) permits the scalar identifier only for ScanInSource.
@@ -1190,19 +1215,14 @@ Validator::SignalLayout Validator::Signals(
           }
         }
         width = ref->range.Width();
-        if (role == "WriteDataSource" && !ref->hierarchical) {
-          ref->Parts([&](Id part, Range) {
-            const auto& kind = decl_[part].kind;
-            if (kind == "Alias") return;
-            if (kind != "DataInPort" && kind != "ScanRegister" &&
-                kind != "DataRegister") {
-              Fail(start, kWriteError);
+        if (writes && !ref->hierarchical) {
+          ref->Parts([&](Id part, Range bits) {
+            if (decl_[part].kind == "Alias") {
+              alias_slices_[{m, local}].push_back(
+                  {part, bits, start, AliasRole::kWrite, writes->size() - 1});
+            } else {
+              WriteSource(writes->back(), part, start);
             }
-            auto origin = kind == "DataInPort" ? m : part;
-            if (write_source && *write_source != origin) {
-              Fail(start, kWriteError);
-            }
-            write_source = origin;
           });
         }
         if (decl_[ref->id].kind == "ScanRegister" && receiver != SIZE_MAX &&
@@ -1683,7 +1703,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
         decl_[id].kind == "Alias") {
       const Id m = decl_[id].module;
       if (!local) alias_uses_[m].emplace_back(id, at);
-      address_aliases_[{m, local}].push_back({id, bits, at});
+      alias_slices_[{m, local}].push_back({id, bits, at, AliasRole::kAddress});
       return {};
     }
     if (id != SIZE_MAX && !child && T(at - 1) != "~" &&
@@ -1703,11 +1723,23 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
     ++uses[pos].outputs[role];
     --uses[pos + bits.Width()].outputs[role];
   }
-  if (role == "InputPort") return {};
-  if (kind == "Alias" && !child) {
-    if (!local) alias_uses_[decl_[id].module].emplace_back(id, at);
+  // A legal local alias can name data, but cannot itself be the
+  // two-input DataMux required at a reset, TMS or TRST connection.
+  const bool alias = kind == "Alias" && !child;
+  if (alias && !RequiresControlMux(role)) {
+    const Id m = decl_[id].module;
+    if (!local) alias_uses_[m].emplace_back(id, at);
+    if (role != "WriteDataSource" && role != "InputPort") {
+      auto use = AliasRole::kData;
+      if (role == "ScanInSource") use = AliasRole::kScanIn;
+      if (role == "ScanOutPort") use = AliasRole::kScanOut;
+      alias_slices_[{m, local}].push_back({id, bits, at, use});
+    }
     return {};
   }
+  // Even when the destination function is unknown, the alias above is
+  // still an ICL use subject to the hierarchy restrictions of 6.5.2.
+  if (role == "InputPort") return {};
   bool scan = child ? kind == "ScanOutPort"
                     : (kind == "ScanInPort" || kind == "ScanMux" ||
                        kind == "OneHotScanGroup" || kind == "ScanRegister");
@@ -1716,7 +1748,7 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
                     : (kind == "DataInPort" || kind == "SelectPort" ||
                        kind == "DataRegister" || kind == "ScanRegister" ||
                        kind == "LogicSignal" || kind == "DataMux" ||
-                       kind == "OneHotDataGroup");
+                       kind == "OneHotDataGroup" || alias);
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
   if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
@@ -1839,7 +1871,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         Width external;
         auto ref = ResolveSignal(m, s, false, local, &external);
         if (ref) {
-          CheckDataBus(m, *ref, s.begin);
+          CheckDataBus(m, *ref, s.begin, local);
           Source(*ref, s.begin, "LogicSignal", local);
           result.width = ref->range.Width();
         } else {
@@ -2446,6 +2478,19 @@ void Validator::Groups(Id m, const Binding* local) {
   }
 }
 
+// Within one binding, 6.4.9(k) allows any combination of data inputs
+// or slices of a single register. Retain one representative declaration.
+void Validator::WriteSource(Id& origin, Id part, size_t at) {
+  const auto& kind = decl_[part].kind;
+  if (kind == "DataInPort") {
+    if (origin != SIZE_MAX && decl_[origin].kind == kind) return;
+  } else if (kind != "ScanRegister" && kind != "DataRegister") {
+    Fail(at, kWriteError);
+  }
+  if (origin != SIZE_MAX && origin != part) Fail(at, kWriteError);
+  origin = part;
+}
+
 void Validator::Aliases(Id m, const Binding* local) {
   auto& data = aliases_[{m, local}];
   Graph graph;
@@ -2484,13 +2529,15 @@ void Validator::Aliases(Id m, const Binding* local) {
         continue;
       }
       Id target = ref->id;
-      const auto& k = decl_[target].kind;
-      if (k == "Alias" && !ref->hierarchical) {
-        graph.Link(target, id);
-      } else if (k != "DataInPort" && k != "DataOutPort" &&
-                 k != "ScanRegister" && k != "DataRegister" && k != "Alias") {
-        Fail(start, "invalid alias target " + k);
-      }
+      ref->Parts([&](Id part, Range) {
+        const auto& kind = decl_[part].kind;
+        if (kind == "Alias") {
+          if (!ref->hierarchical) graph.Link(part, id);
+        } else if (kind != "DataInPort" && kind != "DataOutPort" &&
+                   kind != "ScanRegister" && kind != "DataRegister") {
+          Fail(start, "invalid alias target " + kind);
+        }
+      });
       auto r = ref->range;
       used += r.Width();
       size_t end_offset = used;
@@ -2516,31 +2563,63 @@ void Validator::Aliases(Id m, const Binding* local) {
       if (restricted_.count(parent)) restricted_.insert(id);
     }
   }
-  // Address and enable aliases must preserve the selected register bits.
-  // Visit each distinct slice once for shared or deeply nested aliases.
-  auto& pending = address_aliases_[{m, local}];
-  std::set<std::tuple<Id, size_t, size_t>> seen;
+  // A slice can be used as both a scan tap and a data or address source.
+  // Follow each distinct slice once per role, without expanding its bits.
+  auto& pending = alias_slices_[{m, local}];
+  std::map<std::tuple<Id, size_t, size_t, AliasRole>, size_t> seen;
   while (!pending.empty()) {
     const auto use = pending.back();
     pending.pop_back();
     const auto full = BoundRange(use.id, local);
     const auto pos = full.left < full.right ? full.right - use.bits.High()
                                             : use.bits.Low() - full.right;
-    if (!seen.emplace(use.id, pos, use.bits.Width()).second) continue;
+    auto [it, fresh] = seen.emplace(
+        std::make_tuple(use.id, pos, use.bits.Width(), use.role), use.writer);
+    if (!fresh) {
+      // The stack finishes one root before the next. A shared write
+      // slice must agree with the first writer that reached it.
+      if (use.role == AliasRole::kWrite && it->second != use.writer) {
+        Id prior = data.write_sources[it->second];
+        if (prior != SIZE_MAX) {
+          WriteSource(data.write_sources[use.writer], prior, use.at);
+        }
+      }
+      continue;
+    }
     data.EachPart(
         use.id, pos, use.bits.Width(),
         [&](const AliasPart& part, size_t offset, size_t width, size_t) {
           const auto& kind = decl_[part.target].kind;
-          if (part.invert || (kind != "Alias" && kind != "ScanRegister")) {
+          if (use.role == AliasRole::kAddress &&
+              (part.invert || (kind != "Alias" && kind != "ScanRegister"))) {
             Fail(use.at,
                  "address or enable alias requires direct ScanRegister bits");
           }
-          if (kind == "Alias" && part.instances.empty()) {
-            const auto r = part.range;
-            pending.push_back({part.target,
-                               {r.At(r.Width() - offset - 1),
-                                r.At(r.Width() - offset - width), true},
-                               use.at});
+          if (!part.instances.empty()) return;
+          const auto r = part.range;
+          Range selected{r.At(r.Width() - offset - 1),
+                         r.At(r.Width() - offset - width), true};
+          if (kind == "Alias") {
+            pending.push_back(
+                {part.target, selected, use.at, use.role, use.writer});
+          } else if (use.role == AliasRole::kWrite) {
+            WriteSource(data.write_sources[use.writer], part.target, use.at);
+          } else if (use.role == AliasRole::kDataBus) {
+            if (kind == "DataInPort") Fail(use.at, kDataBusError);
+          } else if ((use.role == AliasRole::kScanIn ||
+                      use.role == AliasRole::kScanOut) &&
+                     kind == "ScanRegister") {
+            if (width != 1 ||
+                selected.right != BoundRange(part.target, local).right) {
+              Fail(use.at,
+                   "scan alias requires the rightmost ScanRegister bit");
+            }
+          } else if (use.role == AliasRole::kScanIn) {
+            Fail(use.at, "invalid ScanInSource signal through alias");
+          } else if (kind == "DataOutPort") {
+            // A data source can reference an output of a child instance,
+            // but an alias of this module's output is only a name for it.
+            Fail(use.at, "invalid local DataOutPort source through alias");
           }
         });
   }

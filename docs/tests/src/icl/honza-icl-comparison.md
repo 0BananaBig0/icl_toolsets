@@ -324,6 +324,20 @@ accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
 
+The [A01–A08 alias checks](../ieee1687-review.md#alias-sources) at
+`3eb4e54` preserve all 2,566 existing ICL results in both profiles compared
+with `0a78a61`. The differential command still exits 1 with 2,095 agreements,
+306 formatter-only acceptances and 165 reference-only acceptances. The last
+set exactly matches the rejection manifest.
+
+The reference grammar accepted 171 of the 193 new examples. It tokenized
+`s` in 20 inputs and the module name `Source` in two inputs as reserved
+tokens. Substituting `ival` and `UnitSrc` for those identifiers in temporary
+copies made all 193 parse. The original examples use legal identifiers
+in context. The default parser accepts all 193. Strict mode accepts 81
+and rejects 112 during validation. The grammar comparison alone cannot
+check which register bit an alias selects.
+
 The [V01–V03 review](../ieee1687-review.md#integers-after-sizing-and-arithmetic)
 at `1b92cb6` compared 2,566 ICL files. Both parsers agreed on 2,095.
 Only the formatter accepted 306 and only the reference accepted 165.

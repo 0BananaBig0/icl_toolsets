@@ -101,8 +101,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve complete vector extents and any implicit scan endpoint at the actual instance before expanding bare names. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
-| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Resolve scan aliases to their ultimate sources and check register taps against the bound range direction. |
-| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Complete the fanout of each control-carrying data mux. An unseen consumer or alias can change whether the use is legal. |
+| 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
+| 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
 | 6.3.12(e) | 71 | Generic ICL identifiers | Partial | Trace clock aliases to their drivers and check the differential pair after resolving external instances. |
 | 6.3.12(f) | 71 | Generic ICL identifiers | Partial | Resolve every alias and child output on the TCK route before classifying the final driver. |
 | 6.3.12(g) | 72 | Generic ICL identifiers | Partial | Trace capture-enable aliases and indirect drivers across the bound interface. |
@@ -127,7 +127,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Follow indirect scan-register taps through aliases and module boundaries to the actual rightmost bit. |
+| 6.4.6.2(b) | 83 | ScanOutPort | Partial | Verify the register tap behind a forwarded scan output when the driving module or its wiring is unavailable. |
 | 6.4.6.2(d) | 83 | ScanOutPort | Partial | Match the output and effective scan source widths after resolving all child declarations. |
 | 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Observe storage during a paused shift to prove that the implementation holds its value. |
 | 6.4.6.3(b) | 84 | ShiftEnPort | Hardware | Verify arbitrary pause lengths in the design, for example with a hold property independent of cycle count. |
@@ -159,21 +159,21 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.13(a) | 96 | ResetPort | Model | Derive reset polarity from the resolved upstream driver and any intervening inversion. |
 | 6.4.6.13(b) | 96 | ResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
 | 6.4.6.13(c) | 96 | ResetPort | Hardware | Compare the implemented reset response with the signal delivered from the driving ToTRSTPort. |
-| 6.4.6.13(d) | 96 | ResetPort | Partial | Follow reset data paths through aliases and external modules. Verify the control arm of each mux for every bound slice. |
+| 6.4.6.13(d) | 96 | ResetPort | Partial | Resolve external reset wiring and verify that the mux selects the reset arm under the required conditions. |
 | 6.4.6.13(e) | 96 | ResetPort | Runtime | Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
 | 6.4.6.13(f) | 96 | ResetPort | Runtime | Observe mux choices during TRST assertion and confirm the required reset path is active. |
 | 6.4.6.14(b) | 97 | ToResetPort | Partial | Compare the final reset source and output widths after external connections and ranges are known. |
 | 6.4.6.14(c) | 97 | ToResetPort | Model | Derive the source of each implicit outgoing reset from its module’s bound reset inputs. |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Verify that the circuit propagates active reset to the output under the required conditions. |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
-| 6.4.6.14(g) | 97 | ToResetPort | Partial | Follow reset data paths through aliases and external modules. Verify the control arm of each mux for every bound slice. |
+| 6.4.6.14(g) | 97 | ToResetPort | Partial | Resolve external reset wiring and verify that the mux selects the reset arm under the required conditions. |
 | 6.4.6.14(h) | 98 | ToResetPort | Runtime | Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
 | 6.4.6.14(i) | 98 | ToResetPort | Runtime | Observe mux choices during TRST assertion and confirm the required reset path is active. |
 | 6.4.6.15(b) | 99 | TMSPort | Hardware | Compare all TMS connections with the physical port inventory, including internal modules. |
-| 6.4.6.15(c) | 99 | TMSPort | Partial | Trace indirect TMS paths to verify the data and TMS arms for every driven bit. |
+| 6.4.6.15(c) | 99 | TMSPort | Partial | Resolve external TMS wiring and verify that the mux selects the TMS arm under the required conditions. |
 | 6.4.6.15(d) | 99 | TMSPort | Runtime | Observe the selected TMS route through the active TAP during retargeted operation. |
 | 6.4.6.16(c) | 100 | ToTMSPort | Model | Materialize the implicit TMS connection when one eligible source exists in the bound module. |
-| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Trace indirect TMS paths to verify the data and TMS arms for every driven bit. |
+| 6.4.6.16(d) | 100 | ToTMSPort | Partial | Resolve external TMS wiring and verify that the mux selects the TMS arm under the required conditions. |
 | 6.4.6.16(e) | 100 | ToTMSPort | Runtime | Observe the selected TMS route through the active TAP during retargeted operation. |
 | 6.4.6.16(f) | 100 | ToTMSPort | Hardware | Compare all TMS connections with the physical port inventory, including internal modules. |
 | 6.4.6.17(a) | 101 | TCKPort | Model | Establish TCK equivalence in the assembled clock network, including ports without explicit wiring. |
@@ -187,7 +187,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.20(i) | 104 | ToClockPort | Model | Compute the output frequency from the bound source and divisor and verify propagation downstream. |
 | 6.4.6.20(j) | 104 | ToClockPort | Model | Check that the model treats a period-defined clock as an internal oscillator with its own time base. |
 | 6.4.6.21(a) | 105 | TRSTPort | Model | Verify active-low TRST interpretation at the relevant endpoint in the model. |
-| 6.4.6.21(b) | 105 | TRSTPort | Partial | Trace indirect TRST routes and verify the control arm where only part of the source network is visible. |
+| 6.4.6.21(b) | 105 | TRSTPort | Partial | Resolve external TRST wiring and verify that the mux selects the TRST arm under the required conditions. |
 | 6.4.6.21(c) | 105 | TRSTPort | Runtime | Trace the selected TRST path during normal operation, including any data-controlled mux. |
 | 6.4.6.21(d) | 105 | TRSTPort | Runtime | Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
 | 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Inspect the power-up circuitry and its behavior in the absence of an external TRST input. |
@@ -195,7 +195,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.22(d) | 106 | ToTRSTPort | Model | Resolve whether the implicit TRST source is an input or the device reset mechanism. |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Observe TRST propagation through the implementation during assertion. |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Verify active-low TRST interpretation at the relevant endpoint in the model. |
-| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Trace indirect TRST routes and verify the control arm where only part of the source network is visible. |
+| 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Resolve external TRST wiring and verify that the mux selects the TRST arm under the required conditions. |
 | 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | Trace the selected TRST path during normal operation, including any data-controlled mux. |
 | 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | Compare active chain membership in IR and non-IR modes. The selected path depends on control state. |
@@ -239,7 +239,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Observe the register’s implemented shift direction relative to the declared endpoints. |
-| 6.4.8(c) | 114 | ScanRegister | Partial | Trace scan taps through aliases and inherited scan paths. The rightmost bit depends on the bound register direction. |
+| 6.4.8(c) | 114 | ScanRegister | Partial | Trace inherited paths through external scan ports to the driving register and establish its actual shift direction. |
 | 6.4.8(e) | 114 | ScanRegister | Partial | Nested load, reset and capture values are checked locally. Resolve external capture sources to finish the width comparison. |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Compare the listed reset values and affected stages with reset-responsive storage in the real circuit. |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Resolve implicit reset associations and upstream routing. Counting local reset declarations alone cannot identify the effective reset. |
@@ -263,7 +263,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(g) | 120 | DataRegister | Runtime | Check the precedence of fill choices on the first register selection after reset. |
 | 6.4.9(h) | 120 | DataRegister | Runtime | Retain the prior register value to validate fill choices on subsequent selections. |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Compare the register’s implemented reset response with the ICL description. |
-| 6.4.9(k) | 120 | DataRegister | Partial | Follow aliases and forwarded ports to verify the final sources are top-level data inputs, one data register or one scan register. |
+| 6.4.9(k) | 120 | DataRegister | Partial | Trace module data inputs and forwarded ports to the top level. Verify that the resolved write uses only those inputs or one register. |
 | 6.4.9(l) | 120 | DataRegister | Binding | Trace address and enable drivers together to verify they all originate at top-level data inputs or at one scan register. |
 | 6.4.9(m) | 120 | DataRegister | Partial | Expand implicit parent address buses and resolve external instances. Verify the final address drivers and absence of intervening logic. |
 | 6.4.9(n) | 120 | DataRegister | Binding | Trace write data to the parent’s logical data inputs or scan register bits and exclude intervening logic over the full route. |
@@ -271,7 +271,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(q) | 121 | DataRegister | Partial | Identify the reset controlling each register, including implicit ports and parent wiring. |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Decode a matching write and check the value loaded from the low-order data bits. |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Decode a matching read and verify which output group member actually contributes. |
-| 6.4.9(t) | 121 | DataRegister | Partial | Follow aliases and indirect fanout to ensure every downstream consumer of an addressed data bus is permitted. |
+| 6.4.9(t) | 121 | DataRegister | Partial | Verify the complete logical data bus mapping and downstream uses through implicit connections and unloaded modules. |
 | 6.4.9(u) | 121 | DataRegister | Partial | Accumulate ancestor offsets, check address uniqueness across direct and forwarded group members and compare the results with the logical address width. |
 | 6.4.9(v) | 121 | DataRegister | Partial | Include descendant register widths and inherited buses when computing the data capacity of the addressed hierarchy. |
 | 6.4.9(w) | 121 | DataRegister | Binding | Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |
@@ -367,9 +367,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.5.2(a) | 136 | Alias | Partial | Resolve the actual width of each whole external target when the minimum widths fit the alias. |
-| 6.5.2(e) | 136 | Alias | Partial | Trace every unresolved alias target, including paths through unloaded modules, to its physical register or port. |
-| 6.5.2(f) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
-| 6.5.2(g) | 137 | Alias | Partial | Resolve cross-file alias chains to identify all indirect nonlocal references and check their permitted uses. |
+| 6.5.2(e) | 136 | Alias | Partial | Resolve target declarations and selected port functions along paths through unloaded modules. |
+| 6.5.2(f) | 137 | Alias | Partial | Resolve references in other files and check where aliases of nonlocal targets are consumed. |
+| 6.5.2(g) | 137 | Alias | Partial | Follow aliases across files to check indirect uses of deep hierarchical targets. |
 | 6.5.2(h) | 137 | Alias | Partial | Include runtime end-state changes and unresolved destinations when comparing overlapping assignments with reset values. |
 | 6.5.2(i) | 137 | Alias | Runtime | Resolve the entire alias and show a feasible schedule for simultaneous access to all required bits. |
 | 6.5.2(j) | 137 | Alias | Partial | Add all external alias edges before concluding that the combined reference graph has no cycle. |

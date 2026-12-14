@@ -172,7 +172,9 @@ pdl-lsp --strict-ieee
 Strict mode checks each file or buffer independently against IEEE 1687-2014.
 Supply complete modules and a versioned PDL stream. It checks local declarations,
 connections, widths and statically known level-0 calls. It cannot certify external
-bindings, runtime behavior or hardware. Strict ICL comparisons include
+bindings, runtime behavior or hardware. Strict ICL follows [local alias slices](docs/tests/src/ieee1687-review.md#alias-sources)
+when checking scan taps and register write sources. It also checks split
+alias targets and data paths into reset, TMS and TRST. Comparisons include
 register and alias bits above bit 63. Strict ICL uses checked signed
 128-bit arithmetic for [parameter expressions and indices](docs/tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic).
 Final indices and explicit widths are limited to 2^63−1. Pattern generation
