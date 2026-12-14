@@ -343,6 +343,9 @@ class BitPatterns {
   }
 };
 using Parameters = std::map<std::string, Value>;
+// Keep the first instance separate so InputPort p inside u and a reference
+// to u.p have the same key, without building a dotted name for each use.
+using PortPath = std::pair<std::string_view, std::string_view>;
 
 struct Item {
   Slice head;
@@ -425,13 +428,13 @@ class Validator {
     while (s.begin < s.end && T(s.begin) != token) ++s.begin;
     return s.begin;
   }
-  std::string_view SignalPath(size_t start, size_t end) const {
+  PortPath SignalPath(size_t start, size_t end) const {
     // ResolveSignal has verified that the path is contiguous. Keep all
     // instance names, including descendants of an external alias target.
     auto last = Find({start, end}, "[") - 1;
-    auto begin = tokens_[start].begin;
-    return std::string_view(doc_.source())
-        .substr(begin, tokens_[last].end - begin);
+    auto begin = tokens_[start + 2].begin;
+    return {T(start), std::string_view(doc_.source())
+                          .substr(begin, tokens_[last].end - begin)};
   }
   Slice Tokens(SourceSpan span) const {
     auto index = [&](size_t byte) {
@@ -455,10 +458,51 @@ class Validator {
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
   Value Constant(Slice s, const Parameters& env, Width target = {},
-                 bool defer_unsized = false);
+                 bool defer_unsized = false, size_t* minimum = nullptr);
   Parameters Resolve(Id module, const Parameters& overrides);
   void Values(Id m);
   struct Binding;
+  // Each term adds an unknown nonnegative number of bits to base. Whole
+  // ports share a term within a binding. Unsized numbers grow independently.
+  struct WidthSum {
+    size_t base = 1;
+    std::vector<Id> terms;
+    void Append(WidthSum&& other) {
+      base += other.base;
+      if (terms.size() < other.terms.size()) terms.swap(other.terms);
+      terms.insert(terms.end(), other.terms.begin(), other.terms.end());
+    }
+  };
+  struct WidthExtent {
+    size_t low = SIZE_MAX, high = 0;
+    size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
+  };
+  std::map<std::tuple<Id, const Binding*, PortPath>, Id> width_ids_;
+  std::vector<WidthExtent> extents_;
+  void External(WidthSum& sum, Id m, const Binding* local, PortPath path,
+                Range range);
+  void AllowGrowth(WidthSum& sum) {
+    sum.terms.push_back(extents_.size());
+    extents_.emplace_back();
+  }
+  struct WidthCheck {
+    size_t at;
+    __int128_t remaining;
+    using Factors = std::map<Id, int64_t>;
+    Factors factors;
+    size_t negatives = 0;
+    bool Mixed() const { return negatives && negatives < factors.size(); }
+    bool Forced() const {
+      // A one-sided sum of nonnegative increments can only be zero
+      // when every increment is zero.
+      return factors.size() == 1 ||
+             (!factors.empty() && !remaining && !Mixed());
+    }
+  };
+  std::vector<WidthCheck> width_checks_;
+  void EqualWidth(const WidthSum& left, const WidthSum& right, size_t at);
+  std::vector<size_t> ReduceWidths();
+  void CheckWidths();
   void Aliases(Id m, const Binding* local = nullptr);
   struct AliasPart {
     Id target;
@@ -674,6 +718,7 @@ class Validator {
     Width width;
     size_t minimum;
     std::set<size_t> increments;
+    WidthSum sum = {};
     struct Gap {
       size_t at, growth, shift;
     };
@@ -849,7 +894,7 @@ size_t Validator::RequiredBits(const Value& value) {
 }
 
 Value Validator::Constant(Slice s, const Parameters& env, Width target,
-                          bool defer_unsized) {
+                          bool defer_unsized, size_t* minimum) {
   // Resolve the remainder before shifting any part. An unsized term can
   // occur at either end or between two explicitly sized operands.
   std::vector<Value> parts;
@@ -878,7 +923,14 @@ Value Validator::Constant(Slice s, const Parameters& env, Width target,
     i = end + 1;
   }
   if (parts.empty()) Fail(s.begin, "empty constant");
-  if (defer_unsized && unsized) return {};
+  if (defer_unsized && unsized) {
+    if (minimum) {
+      auto bits = RequiredBits(parts[*unsized]);
+      if (bits > SIZE_MAX - fixed) Fail(s.begin, "width overflow");
+      *minimum = std::max(*minimum, fixed + bits);
+    }
+    return {};
+  }
   if (target) {
     if (parts.front().string) Fail(s.begin, "numeric value required");
     if (unsized) {
@@ -1261,6 +1313,205 @@ bool ConstrainWidth(size_t remaining, std::set<size_t>& counts) {
   return true;
 }
 
+void Validator::External(WidthSum& sum, Id m, const Binding* local,
+                         PortPath path, Range range) {
+  auto [it, added] =
+      width_ids_.emplace(std::make_tuple(m, local, path), extents_.size());
+  if (added) extents_.emplace_back();
+  auto& extent = extents_[it->second];
+  if (range.indexed) {
+    extent.low = std::min(extent.low, range.Low());
+    extent.high = std::max(extent.high, range.High());
+  } else {
+    sum.terms.push_back(it->second);
+  }
+}
+
+void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
+                           size_t at) {
+  WidthCheck check{at, __int128_t{right.base} - left.base, {}};
+  for (Id term : left.terms) ++check.factors[term];
+  for (Id term : right.terms) {
+    if (!--check.factors[term]) check.factors.erase(term);
+  }
+  width_checks_.push_back(std::move(check));
+}
+
+std::vector<size_t> Validator::ReduceWidths() {
+  // A difference x-y=k makes both widths grow together. For a fixed sum
+  // x+y=k one must shrink when the other grows. In either case the next
+  // width is a constant plus or minus the current width.
+  const size_t n = extents_.size();
+  struct Edge {
+    Id next, at;
+    bool sum;
+    __int128_t constant;
+  };
+  std::vector<std::vector<Edge>> edges(n);
+  for (const auto& check : width_checks_) {
+    if (check.factors.size() != 2) continue;
+    const auto& [a, x] = *check.factors.begin();
+    const auto& [b, y] = *check.factors.rbegin();
+    if ((x != -y && x != y) || check.remaining % x) continue;
+    edges[a].push_back({b, check.at, x == y, check.remaining / y});
+    edges[b].push_back({a, check.at, x == y, check.remaining / x});
+  }
+
+  // Retain one variable for each direction of growth in a component.
+  // Compute their lower bounds separately. The original sums below still
+  // determine how many bits the two sides can share between them.
+  std::vector<Id> root(n, SIZE_MAX), group;
+  std::vector<__int128_t> offset(n);
+  for (Id start = 0; start < n; ++start) {
+    if (root[start] != SIZE_MAX) continue;
+    root[start] = start;
+    group.assign(1, start);
+    Id opposite = SIZE_MAX;
+    bool fixed = false;
+    __int128_t minimum[2] = {0, std::numeric_limits<__int128_t>::min()};
+    for (size_t i = 0; i < group.size(); ++i) {
+      Id term = group[i];
+      bool reverse = root[term] != start;
+      auto& bound = minimum[reverse];
+      bound = std::max(bound, extents_[term].Extra() - offset[term]);
+      for (auto [next, at, sum, constant] : edges[term]) {
+        bool inverted = reverse != sum;
+        auto value = constant + (sum ? -offset[term] : offset[term]);
+        if (root[next] != SIZE_MAX) {
+          // Reaching the same term as both x+a and b-x fixes 2*x=b-a.
+          // One such equation suffices. Substitution checks all others.
+          if (!fixed && inverted != (root[next] != start)) {
+            auto twice = inverted ? value - offset[next] : offset[next] - value;
+            width_checks_.push_back({at, twice, {{start, 2}}});
+            fixed = true;
+          }
+          continue;
+        }
+        if (inverted && opposite == SIZE_MAX) opposite = next;
+        root[next] = inverted ? opposite : start;
+        offset[next] = value;
+        group.push_back(next);
+      }
+    }
+    for (Id term : group) offset[term] += minimum[root[term] != start];
+  }
+
+  // Substitute into every original row. This also checks edges skipped
+  // during traversal, including inconsistent differences around a cycle.
+  std::vector<size_t> available(n, SIZE_MAX - 1);
+  for (auto& check : width_checks_) {
+    WidthCheck::Factors combined;
+    for (auto [term, count] : check.factors) {
+      Id key = root[term];
+      if (offset[term] >= SIZE_MAX) {
+        Fail(check.at, "inconsistent signal widths");
+      }
+      size_t room = SIZE_MAX - 1 - offset[term];
+      available[key] = std::min(available[key], room);
+      check.remaining -= offset[term] * count;
+      if (!(combined[key] += count)) combined.erase(key);
+    }
+    check.factors = std::move(combined);
+  }
+  return available;
+}
+
+void Validator::CheckWidths() {
+  if (width_checks_.empty()) return;
+  constexpr auto kError = "inconsistent signal widths";
+  // Subtract all explicit extents first, even those seen in later statements.
+  // A row with a forced width fixes it for all its uses. Each occurrence
+  // is visited once when its width becomes known, independent of bus size.
+  const auto available = ReduceWidths();
+  std::vector<std::vector<Id>> uses(extents_.size());
+  std::vector<Id> pending;
+  for (Id i = 0; i < width_checks_.size(); ++i) {
+    auto& check = width_checks_[i];
+    for (auto [term, count] : check.factors) {
+      check.negatives += count < 0;
+      uses[term].push_back(i);
+    }
+    if (check.Forced()) pending.push_back(i);
+  }
+  while (!pending.empty()) {
+    auto& check = width_checks_[pending.back()];
+    pending.pop_back();
+    if (check.factors.empty()) continue;
+    auto [term, count] = *check.factors.begin();
+    auto extra = check.remaining / count;
+    if (check.remaining % count || extra < 0 || extra > available[term]) {
+      Fail(check.at, kError);
+    }
+    for (Id i : uses[term]) {
+      auto& next = width_checks_[i];
+      auto it = next.factors.find(term);
+      next.remaining -= extra * it->second;
+      next.negatives -= it->second < 0;
+      next.factors.erase(it);
+      if (next.Forced()) pending.push_back(i);
+    }
+  }
+  struct Limits {
+    __int128_t low = std::numeric_limits<__int128_t>::min();
+    __int128_t high = std::numeric_limits<__int128_t>::max();
+  };
+  std::map<WidthCheck::Factors, Limits> totals;
+  for (auto& check : width_checks_) {
+    if (check.factors.empty()) {
+      if (check.remaining) Fail(check.at, kError);
+      continue;
+    }
+    std::set<size_t> counts;
+    int64_t divisor = 0;
+    for (auto [term, count] : check.factors) {
+      auto step = count > 0 ? count : -count;
+      divisor = std::gcd(divisor, step);
+      counts.insert(step);
+    }
+    // With growth on both sides, only a multiple of the GCD is reachable.
+    // One-sided growth must also fit the nonnegative remainder exactly.
+    bool reverse = check.factors.begin()->second < 0;
+    auto delta = reverse ? -check.remaining : check.remaining;
+    if (delta % divisor) Fail(check.at, kError);
+    if (!check.Mixed() &&
+        (delta < 0 || delta > SIZE_MAX || !ConstrainWidth(delta, counts))) {
+      Fail(check.at, kError);
+    }
+    // Terms used only here (such as spare group bits or an unsized
+    // literal) can grow independently. Removing a positive term gives an
+    // upper bound on the shared sum, a negative one gives a lower bound.
+    bool lower = true, upper = true;
+    divisor = 0;
+    for (auto it = check.factors.begin(); it != check.factors.end();) {
+      if (uses[it->first].size() == 1) {
+        if (it->second > 0) lower = false;
+        if (it->second < 0) upper = false;
+        it = check.factors.erase(it);
+      } else {
+        divisor = std::gcd(divisor, it->second);
+        ++it;
+      }
+    }
+    if (!divisor || (!lower && !upper)) continue;
+    // Normalize proportional sums, rounding inward to whole bits.
+    delta = check.remaining;
+    if (check.factors.begin()->second < 0) {
+      divisor = -divisor;
+      std::swap(lower, upper);
+    }
+    for (auto& entry : check.factors) {
+      entry.second /= divisor;
+    }
+    auto& limits = totals[std::move(check.factors)];
+    auto whole = delta / divisor;
+    auto remainder = delta % divisor;
+    if (divisor < 0) remainder = -remainder;
+    if (lower) limits.low = std::max(limits.low, whole + (remainder > 0));
+    if (upper) limits.high = std::min(limits.high, whole - (remainder < 0));
+    if (limits.low > limits.high) Fail(check.at, kError);
+  }
+}
+
 // A whole external path has one positive width throughout this list.
 // Each occurrence already accounts for one bit. Explicit selections of
 // that path establish a lower bound on the rest (§6.3.12(a)).
@@ -1274,9 +1525,9 @@ struct ExternalWidths {
       return __uint128_t{spare} * count / whole;
     }
   };
-  std::map<std::string_view, Port> ports;
+  std::map<PortPath, Port> ports;
 
-  Port& Add(std::string_view path, Range range) {
+  Port& Add(PortPath path, Range range) {
     auto& port = ports[path];
     if (range.indexed) {
       port.low = std::min(port.low, range.Low());
@@ -1368,6 +1619,7 @@ Validator::SignalLayout Validator::Signals(
   };
   size_t last_gap = 0;
   ExternalWidths external_ports;
+  WidthSum sum;
   ExternalWidths::Port number{1};
   struct Variable {
     size_t at;
@@ -1386,7 +1638,9 @@ Validator::SignalLayout Validator::Signals(
       auto ref =
           ResolveSignal(m, {start, end}, role == "Alias", local, &external);
       if (!ref) {
-        auto& port = external_ports.Add(SignalPath(start, end), external);
+        auto path = SignalPath(start, end);
+        External(sum, m, local, path, external);
+        auto& port = external_ports.Add(path, external);
         if (external.indexed) {
           width = external.Width();
         } else {
@@ -1483,13 +1737,20 @@ Validator::SignalLayout Validator::Signals(
     }
     Fail(s.begin, role + " width exceeds target");
   }
+  // Use the raw total here. CheckWidths applies the span of all selections
+  // once per occurrence, including any already present in this list.
+  if (deferred || !target) {
+    sum.base = total;
+    if (unsized) AllowGrowth(sum);
+    if (target) EqualWidth(sum, {*target, {}}, s.begin);
+  }
   total = *minimum;
   BitView sized_pattern;
   // Even beside an external reference, any set bit must survive sizing
   // without truncation. The remaining width is an upper bound in that case.
   if (unsized) {
-    // An unsized selector term can absorb any nonnegative remainder.
-    if (!target) return {{}, *minimum, {1}};
+    // An unsized term can absorb any nonnegative remainder.
+    if (!target) return {{}, *minimum, {1}, std::move(sum)};
     auto value = Constant(*unsized, env, *target - total + literal_min);
     sized_pattern = value.pattern;
     if (role == "ToShiftEnPort") {
@@ -1499,6 +1760,7 @@ Validator::SignalLayout Validator::Signals(
     Fail(s.begin, role + " width does not match target");
   }
   SignalLayout layout{{}, *minimum, std::move(counts)};
+  if (!target) layout.sum = std::move(sum);
   if (!deferred) layout.width = target.value_or(total);
   if (target && !gaps.empty()) {
     // Each path contributes its own fraction of spare bits before a cut.
@@ -1851,9 +2113,16 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     }
     connected[name].push_back(r);
     auto active = broadcast.find(name);
-    Signals(m, {eq + 1, s.end}, width, role, local, selected, r, destination,
-            bound, active == broadcast.end() ? nullptr : &active->second,
-            addressed);
+    auto source = Signals(
+        m, {eq + 1, s.end}, width, role, local, selected, r, destination, bound,
+        active == broadcast.end() ? nullptr : &active->second, addressed);
+    if (!binding) {
+      // A selected destination already fixed the source width above. Its
+      // indices still constrain any reference to the whole child input.
+      WidthSum input;
+      External(input, m, local, {decl_[id].name, name}, r);
+      if (!r.indexed) EqualWidth(input, source.sum, s.begin + 1);
+    }
   }
   for (auto& [name, list] : connected) coalesce(list, name);
   if (!binding) return;
@@ -2186,6 +2455,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
     // per unsized number and unresolved port. Required also accounts
     // for significant literal bits, including inside bitwise subtrees.
     size_t width = 1, required = 1;
+    WidthSum sum;
     bool unsized = false, external = false, unknown = false;
     bool Fixed() const { return !unsized && !external; }
   };
@@ -2200,6 +2470,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       Fail(at, "logic operand width mismatch");
     }
     if (type.required > width) Fail(at, "number truncates significant bits");
+    if (type.external) EqualWidth(type.sum, {width, {}}, at);
   };
   std::vector<std::pair<Expr, bool>> stack{{items_[id].logic, false}};
   while (!stack.empty()) {
@@ -2228,6 +2499,7 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         } else {
           result.external = !external.indexed;
           result.width = external.Width();
+          External(result.sum, m, local, SignalPath(s.begin, s.end), external);
         }
         result.required = result.width;
       } else {
@@ -2237,10 +2509,13 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         result.required = v.width ? v.width : RequiredBits(v);
         result.unknown = v.unknown;
         result.unsized = !v.width;
+        if (result.unsized) AllowGrowth(result.sum);
       }
+      result.sum.base = result.required;
       continue;
     }
-    Type left = types[expr->left], right = types[expr->right];
+    auto& left = types[expr->left];
+    auto& right = types[expr->right];
     if (choice) {
       auto owner = Tokens(expr->left->span);
       if (expr->left->operation != "reference" ||
@@ -2265,13 +2540,15 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       result.required = left.required + right.required;
       result.external = left.external || right.external;
       result.unsized = left.unsized || right.unsized;
+      result.sum = std::move(left.sum);
+      result.sum.Append(std::move(right.sum));
     } else if (op == "&&" || op == "||" || op == "!") {
       fit(expr->left, 1, s.begin);
       fit(expr->right, 1, s.begin);
     } else if (!expr->right) {
       if (op == "~") {
         if (left.unsized) Fail(s.begin, "unsized logic inversion");
-        result = left;
+        result = std::move(left);
       } else {
         if (left.unsized) {
           Fail(s.begin, "cannot infer unsized reduction operand");
@@ -2281,18 +2558,24 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
       const auto width = left.Fixed() ? left.width : right.width;
       fit(left.Fixed() ? expr->right : expr->left, width, s.begin);
       if (!comparison) result.width = result.required = width;
-    } else if (comparison) {
-      if (left.unsized && right.unsized) {
+    } else {
+      if (comparison && left.unsized && right.unsized) {
         Fail(s.begin, "cannot infer unsized operand widths");
       }
-    } else {
-      // Neither side fixes the width yet. Either side can still force a
-      // wider result when a later comparison or Boolean operator sizes it.
-      result.width = std::max(left.width, right.width);
-      result.required = std::max(left.required, right.required);
-      result.unsized = left.unsized && right.unsized;
-      result.external = left.external || right.external;
+      EqualWidth(left.sum, right.sum, s.begin);
+      if (!comparison) {
+        // Both sides describe the same result. Carry the shorter sum up
+        // the tree so a long chain never recopies a large operand.
+        result.width = std::max(left.width, right.width);
+        result.required = std::max(left.required, right.required);
+        result.unsized = left.unsized && right.unsized;
+        result.external = left.external || right.external;
+        result.sum = std::move(left.sum.terms.size() <= right.sum.terms.size()
+                                   ? left.sum
+                                   : right.sum);
+      }
     }
+    if (result.Fixed()) result.sum.base = result.required;
     result.unknown = left.unknown || (!comparison && right.unknown);
   }
   fit(items_[id].logic, 1, items_[id].head.begin);
@@ -2310,9 +2593,10 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   // All codes share the selector width. If the selector is external, the
   // first fully sized code constrains even the unsized codes preceding it.
   std::vector<Slice> pending;
+  size_t minimum = 0;
   auto code = [&](Slice s) {
     try {
-      auto value = Constant(s, env, width, !width);
+      auto value = Constant(s, env, width, !width, &minimum);
       if (!width) {
         if (value.string) Fail(s.begin, "numeric value required");
         if (!value.width) {
@@ -2344,6 +2628,14 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   }
   if (width) {
     for (auto s : pending) code(s);
+    if (!select.sum.terms.empty()) {
+      EqualWidth(select.sum, {*width, {}}, selector + 1);
+    }
+  } else if (!select.sum.terms.empty() && minimum > select.minimum) {
+    // Without a sized code the selector must still fit the largest code.
+    WidthSum required{minimum, {}};
+    AllowGrowth(required);
+    EqualWidth(select.sum, required, selector + 1);
   }
 }
 
@@ -2899,6 +3191,7 @@ void Validator::Groups(Id m, const Binding* local) {
       if (T(s.begin) != "Port") continue;
       size_t total = 0;
       ExternalWidths external_ports;
+      WidthSum sum;
       std::vector<std::pair<size_t, Reference>> ports;
       for (size_t i = s.begin + 1; i < s.end;) {
         size_t end = Find({i, s.end}, ",");
@@ -2907,7 +3200,11 @@ void Validator::Groups(Id m, const Binding* local) {
         Range external;
         auto ref = ResolveSignal(m, {start, end}, false, local, &external);
         i = end + 1;
-        if (!ref) external_ports.Add(SignalPath(start, end), external);
+        if (!ref) {
+          auto path = SignalPath(start, end);
+          External(sum, m, local, path, external);
+          external_ports.Add(path, external);
+        }
         size_t w = ref ? ref->range.Width() : external.Width();
         if (w > width - total) Fail(start, "port exceeds group width");
         total += w;
@@ -2920,6 +3217,12 @@ void Validator::Groups(Id m, const Binding* local) {
       }
       if (scan && !ConstrainWidth(width - *minimum, counts)) {
         Fail(s.begin, "scan group width mismatch");
+      }
+      if (!sum.terms.empty()) {
+        sum.base = total;
+        // A data group may have unused bits. A scan group must be filled.
+        if (!scan) AllowGrowth(sum);
+        EqualWidth(sum, {width, {}}, s.begin);
       }
       for (const auto& [start, ref] : ports) {
         bool addressed = false;
@@ -3311,6 +3614,7 @@ void Validator::Run(IclDriver& driver) {
   for (const auto& entry : modules_) Aliases(entry.second);
   for (const auto* binding : pending_) Aliases(binding->module, binding);
   EndStates();
+  CheckWidths();
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;

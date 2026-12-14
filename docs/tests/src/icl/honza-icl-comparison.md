@@ -324,6 +324,14 @@ accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
 
+The [L01–L09 shared width cases](../ieee1687-review.md#shared-widths-across-statements)
+at `a5f2480` add 245 sources. Honza parses 241 of them. The four
+exceptions are the two capture and two update source lists in L03.
+As in E01 below, the reference grammar stops at a comma. Each pair
+contains one valid width and one contradiction. Only the latter fails
+in strict mode. The 2,566-file comparison still reports 2,095 agreements,
+306 formatter-only acceptances and 165 reference-only acceptances.
+
 The [E01–E11 repeated port cases](../ieee1687-review.md#repeated-external-ports)
 at `6d1634d` preserve both profiles on all 2,566 corpus files compared
 with `3f4e03a`. The comparison still exits 1 with 2,095 agreements, 306
