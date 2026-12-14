@@ -95,6 +95,17 @@ class IclDriver {
         "incomplete starting at DefaultLoadValue on line " +
         std::to_string(span.first_line) + ".";
   }
+  void GroupAddressWarning(SourceSpan span) {
+    if (warning_message_.empty()) {
+      warning_span_ = span;
+    } else {
+      warning_message_ += " ";
+    }
+    warning_message_ +=
+        "Work limit reached, group address checks incomplete starting at "
+        "OneHotDataGroup on line " +
+        std::to_string(span.first_line) + ".";
+  }
   const SourceSpan& warning_span() const { return warning_span_; }
   const std::string& warning_message() const { return warning_message_; }
 

@@ -177,6 +177,59 @@ def moving_outputs(count):
     return '\n'.join(lines + ["}"])
 
 
+def address_groups(count, grow=False):
+    lines = ['Module M { DataInPort d; AddressPort a[31:0];']
+    for i in range(count):
+        source = f'Port g{i-1};' if i else ''
+        reg = f'DataRegister r{i} {{ AddressValue {i}; }}' if grow or not i else ''
+        lines.append(f'OneHotDataGroup g{i} {{ {source} {reg} }}')
+    return '\n'.join(lines + ['}'])
+
+
+def wide_addresses(count):
+    low = '01' * 2000
+    lines = ['Module M { DataInPort d; AddressPort a[4000:0]; OneHotDataGroup g0 {',
+             f"DataRegister x {{ AddressValue 4001'b0{low}; }}",
+             f"DataRegister y {{ AddressValue 4001'b1{low}; }} }}"]
+    lines.extend(f'OneHotDataGroup g{i} {{ Port g{i-1}; }}' for i in range(1, count + 1))
+    return '\n'.join(lines + ['}'])
+
+
+def disjoint_addresses(count, shared):
+    low = '01' * 1000
+    lines = ['Module M { DataInPort d; AddressPort a[2015:0];',
+             f"Parameter P=2000'b{low}; Parameter A=2001'b0{low}; Parameter B=2001'b1{low};"]
+    for i in range(count):
+        value = f"16'd{i},$P" if shared else ('$B' if i else '$A')
+        lines.append(f'Parameter V{i}={value}; OneHotDataGroup g{i} {{ '
+                     f'DataRegister r{i} {{ AddressValue $V{i}; }} }}')
+    return '\n'.join(lines + ['}'])
+
+
+def repeated_address(depth):
+    ports = f'DataInPort d; AddressPort a[{(2 << depth) - 1}:0];'
+    lines = [f"Module Leaf {{ {ports} Parameter V0=2'b10;"]
+    lines.extend(f'Parameter V{i}=$V{i-1},$V{i-1};' for i in range(1, depth + 1))
+    lines.extend([f'OneHotDataGroup g {{ DataRegister r {{ AddressValue $V{depth}; }} }}',
+                  'DataOutPort q { Source g; } }',
+                  f'Module Top {{ {ports} OneHotDataGroup g {{',
+                  'Instance i Of Leaf { AddressValue 1; } } }'])
+    return '\n'.join(lines)
+
+
+def shared_addresses(depth):
+    lines = []
+    for i in range(depth + 1):
+        lines.append(f'Module L{i} {{ DataInPort d; AddressPort a[31:0]; OneHotDataGroup g {{')
+        if i:
+            lines.extend(f'Instance i{bit} Of L{i-1} {{ AddressValue {bit << (i-1)}; }}'
+                         for bit in (0, 1))
+        else:
+            lines.append('DataRegister r { AddressValue 0; }')
+        lines.append('} DataOutPort q { Source g; } }')
+    return '\n'.join(lines)
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -184,8 +237,12 @@ def main(build):
     uri = 'file:///nested-bindings.icl'
     warning = 'nested parameter checks incomplete'
     limited = 'register load and reset checks incomplete'
+    addresses = 'group address checks incomplete'
     fixtures = Path(__file__).resolve().parents[2] / 'cases/ieee1687/validation.json'
-    active = json.loads(fixtures.read_text())['R06-adjacent']['source']
+    inputs = json.loads(fixtures.read_text())
+    active = inputs['R06-adjacent']['source']
+    split_scan = inputs['O05-scan']['source'].replace(
+        'AddressPort a[2:0];', 'AddressPort a[2:1]; AddressPort a[0];', 1)
     reset_x = inherited_patterns(25, register=True).replace("2'b10", "2'b1X")
     load_x = inherited_patterns(25, register=True).replace("4'b1010", "4'b1X10")
     alias_x = inherited_patterns(25, alias_reset=True).replace("2'b10", "2'b1X")
@@ -193,7 +250,21 @@ def main(build):
     shared = shared_aliases(5000, 1000)
     forwarded = forwarded_outputs(2000, 1000)
     moving = moving_outputs(4096)
-    cases = [(shared, ''),
+    cases = [(address_groups(600, grow=True), addresses),
+             (address_groups(100, grow=True), ''),
+             (address_groups(5000), ''),
+             (split_scan, ''),
+             (split_scan.replace('InputPort a=addr;', 'InputPort a=a;'), 'duplicate AddressValue'),
+             (wide_addresses(500), ''),
+             (disjoint_addresses(200, True), ''),
+             (disjoint_addresses(500, False), ''),
+             (wide_addresses(2).replace("4001'b1", "4001'b0"), 'duplicate AddressValue'),
+             (repeated_address(6), ''),
+             (repeated_address(25), addresses),
+             (active + repeated_address(25), addresses),
+             (shared_addresses(6), ''),
+             (shared_addresses(20), addresses),
+             (shared, ''),
              (forwarded, ''),
              (forwarded.replace('u.q[0]', 'u.q[1]', 1), 'group port lacks Enable'),
              (moving, ''),
@@ -273,7 +344,7 @@ def main(build):
         client.request('initialize', {'capabilities': {}})
         for version, (source, message) in enumerate(cases, 1):
             result = subprocess.run(cli, input=source, text=True, capture_output=True, timeout=30)
-            error = message not in ('', warning, limited)
+            error = message not in ('', warning, limited, addresses)
             assert result.returncode == (2 if error else 0), (version, result.stderr)
             if message:
                 assert result.stderr.count(message) == 1, (version, result.stderr)
@@ -308,7 +379,8 @@ def main(build):
                     assert ds[0]['range']['start'] == dict(line=4, character=35), ds
                 elif not error:
                     pos = ds[0]['range']['start']
-                    token = 'Module' if message == warning else 'DefaultLoadValue'
+                    token = {warning: 'Module', addresses: 'OneHotDataGroup',
+                             limited: 'DefaultLoadValue'}[message]
                     assert source.splitlines()[pos['line']][pos['character']:].startswith(token), ds
     finally:
         client.stop()

@@ -15,6 +15,9 @@ their tested variants.
 The [one-hot group checks](#one-hot-group-forwarding) cover ten provisions.
 They follow selected output slices and detect impossible widths even when
 some child definitions are missing.
+The [addressable data group checks](#addressable-data-groups) add 221
+examples for 19 provisions. They catch 98 additional errors in strict
+mode and preserve default behavior on every new input.
 The [repeated port checks](#repeated-external-ports) extend the same width
 constraints to fixed targets and mux selectors and use them to locate
 individual bits. They add examples for 40 partial provisions.
@@ -248,6 +251,54 @@ the checks stop at the boundaries described in the [remaining PDL checks](ieee16
 | U03 | 7.6(b), 7.9.8(f,h), 7.9.17(g) | 84 | 40 | The known port or hierarchy can rule out a clock match even when an operand is unresolved. |
 | U04 | 7.6(b), 7.8(c), 7.9.8(f,h), 7.9.10(b), 7.9.11(b), 7.9.22(b) | 30 | 18 | A helper's same-named argument cannot change which parameter supplies a slice endpoint in another procedure. |
 | U05 | 7.9.17(g) | 14 | 10 | Callers sharing a clock setup can reuse a match. An intervening change to that setup requires a fresh comparison. |
+
+## Addressable data groups
+
+Strict ICL checks each locally resolved module and parameter binding.
+For example, in `O06-port-bad`, register `r` has address 1. Instance `x`
+adds 2. The group that selects `x.q` already contains a different
+register at 3, so the formatter and language server report a duplicate.
+Reaching `r` twice through different paths still counts as one register.
+Two instances of the same module contain separate registers.
+
+The table counts differences from `11baa3a` for each fixture set. The
+group numbers describe regression sets. The [rule assessment](ieee1687-rules.md)
+links each input to its applicable provisions.
+
+| Set | Inputs | New strict rejections | Checks and controls |
+|---|---:|---:|---|
+| O01 | 22 | 9 | §§6.3.8, 6.4.7(b), 6.5.4. Evaluate an instance offset in the declaring module even when the child definition is missing. Check numeric type, sizing and overrides. |
+| O02 | 23 | 10 | §6.4.9(u). Follow local group references. Distinguish shared paths from two registers at the same address. |
+| O03 | 54 | 23 | §§6.4.7(s), 6.4.9(r,s,u). Add successive offsets, retain carry bits and check the effective address against the supplying bus. Compare known read contributors. |
+| O04 | 22 | 9 | §§6.4.6.6(c), 6.4.7(v), 6.4.9(v). Check inherited data capacity even for registers without a read output. |
+| O05 | 21 | 10 | §§6.4.6.24, 6.4.7(g,s), 6.4.9(m,u,v). Distinguish parent address connections from independent scan sources. Check address fit for private registers. |
+| O06 | 24 | 12 | §§6.4.9(u), 6.4.15(d). Track individual outputs, aliases, concatenations and reversed selections. |
+| O08 | 25 | 9 | §§6.4.6.6(c), 6.4.7(v), 6.4.9(v). Subtract explicit input slices in declaration order. Check the remaining logical positions through each parent. |
+| O09 | 18 | 9 | §§6.4.6.7(f), 6.4.9(s,u). A selected range containing every possible location of a moving source always receives that source. |
+| O10 | 12 | 7 | §6.4.9(u). Check partial selections that must overlap the source at both extremes. A two-bit source occupying either [3:2] or [2:1] must contribute to bit 2. |
+| **Total** | **221** | **98** | **All 221 default results are unchanged.** |
+
+The [nested binding tests](../../../tests/src/icl/test_icl_nested_bindings.py)
+also generate O07 stress cases. These include 5,000 forwarded groups,
+two 4,001-bit addresses with a shared suffix, repeated parameters and a
+hierarchy with two instances per level. The validator reuses comparisons
+within a binding. It limits address arithmetic, inherited intervals and
+forwarding to a shared budget of the larger of 65,536 units or four times
+the token count. On exhaustion it reports `group address checks incomplete`
+and identifies the first affected group. Tests check the CLI, formatted
+round trip and live diagnostics, including a prior AccessLink warning.
+
+Both profiles retain the same status, output and diagnostics for the
+4,228 earlier fixtures. All 2,566 ICL corpus paths retain their default
+results. In strict mode the example [addressable.icl](../../../tests/cases/standard/data_register/addressable.icl)
+still fails. The first error now concerns the instance offset on line 9,
+which needs more than the declared 12 address bits. The earlier diagnostic
+concerned the direct register on line 11.
+
+Missing children, unknown address bits, independent address sources and
+unresolved selections can prevent a comparison. The checks do not run a
+read or write, prove decoder behavior, or establish the mapping in an
+external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Direct self-calls
 
@@ -1473,6 +1524,7 @@ The corpus audit also builds model tools that require Z3.
 ```sh
 make -j4 icl-dynamic pdl-dynamic BISON=/usr/bin/bison
 python3 tests/src/test_ieee1687.py --build build
+python3 tests/src/icl/test_icl_nested_bindings.py --build build
 python3 tests/src/icl/test_icl_conformance.py --binary build/icl-format
 python3 tests/block_review.py --binary build/icl-format
 python3 tests/src/icl/test_icl_diagnostics.py --binary build/icl-lsp
@@ -1483,21 +1535,23 @@ Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
-[L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls) or
+[L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
+[O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 2,985 ICL and 1,243 PDL sources × two modes = 8,456 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,243 PDL sources × two modes = 8,898 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
 | Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 22 for [N13](#nested-icl-parameters), 29 for [N14](#register-enums-and-reset-values), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-281 of 509 rows, covering all 121 Local and 158 Partial provisions,
-the open conditional rule and the declarations used by §6.4.17(g).
+288 of 509 rows, covering all 121 Local and 158 Partial provisions,
+the open conditional rule, the declarations used by §6.4.17(g) and
+seven Model or Runtime provisions for addressable groups.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).

@@ -176,6 +176,15 @@ acceptance targets. The review records which ones still need work.
   When X can match either bit, compare complete repeating register values
   without expanding the joint cycle. Bound the work on partial repetitions
   and warn if a load and reset comparison remains undecided.
+  For [addressable data groups](tests/src/ieee1687-review.md#addressable-data-groups),
+  resolve instance offsets in the declaring scope. Check computed addresses
+  against the supplying address bus and require distinct addresses for
+  different registers contributing to the same group. Follow selected
+  child outputs and aliases without counting repeated paths to one register
+  twice. Check the capacity for inherited write data in declaration order,
+  excluding only explicitly supplied bits. Preserve independent scan-driven
+  address paths. Bound the work on shared hierarchies and wide sums. Report
+  incomplete checks in both the formatter and language server.
   For known broadcast interfaces, check
   select input coverage and require a source on directly connected
   `ToSelectPort` drivers. Apply overrides to one-hot group widths. Check

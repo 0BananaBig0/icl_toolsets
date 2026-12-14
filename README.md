@@ -197,6 +197,13 @@ in the same input. If a hierarchy produces too many distinct parameter
 combinations, a warning identifies the first module with incomplete checks.
 If a comparison of repeating register values containing X reaches its own
 limit, a warning identifies the first affected `DefaultLoadValue`.
+For [addressable data groups](docs/tests/src/ieee1687-review.md#addressable-data-groups),
+strict ICL adds known instance offsets to register addresses. For example,
+a child register at 1 under an instance at 2 conflicts with a different
+register at 3 in the same read group. Strict mode also checks the data
+bits each parent must supply. If the work limit interrupts these checks,
+the formatter and language server report the first affected `OneHotDataGroup`.
+
 For example, a local level-0 call that passes 2 to a one-bit write gets
 a diagnostic even when the procedure receives the value through a default.
 If both range endpoints default to the same module parameter, the range
