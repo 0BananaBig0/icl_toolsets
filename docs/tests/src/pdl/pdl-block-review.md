@@ -208,6 +208,15 @@ Run `python3 tests/src/test_ieee1687.py --build build --group Q04`
 for 44 inputs in both profiles. Nine strict rejections are removed
 and six new errors are diagnosed compared with `dc09af5`.
 
+Q06 covers the opposite declaration order. A procedure bound with
+`iProcsForModule $module` can be called or replaced later in a known
+module. A caller whose module comes from Tcl can likewise supply a
+clock to a procedure in M. The entry check considers only compatible
+names, modules and namespaces in order. A possible caller cannot make
+an earlier missing definition valid. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q06`
+for 32 cases including controls in unrelated scopes.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

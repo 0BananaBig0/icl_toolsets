@@ -2130,6 +2130,7 @@ void Document::ValidateLevelZero() {
   struct Effects {
     size_t position = 0;
     size_t required = 0, total = 0;
+    bool dynamic_binding = false;
     bool called = false, clears = false, data = false, scan = false,
          reset = false;
     bool unknown_clocks = false;
@@ -2157,16 +2158,18 @@ void Document::ValidateLevelZero() {
   using Pattern =
       std::tuple<std::string_view, std::string_view, std::string_view>;
   std::map<Pattern, size_t> possible;
-  auto may_replace = [&](const Key& target, size_t position) {
-    if (possible.empty()) return false;
+  std::map<Key, size_t> deferred_calls;
+  std::map<size_t, std::vector<ProcedureBinding>> dynamic_roots;
+  auto matches_later = [](const auto& index, Pattern target, size_t position) {
+    if (index.empty()) return false;
     constexpr std::string_view kAny = "*";
-    const auto [module, space, name] = Pattern(target);
+    const auto [module, space, name] = target;
     for (auto m : {module, kAny}) {
       for (auto s : {space, kAny}) {
         if (space.empty() && s == kAny) continue;
         for (auto p : {name, kAny}) {
-          auto it = possible.find({m, s, p});
-          if (it != possible.end() && it->second > position) return true;
+          auto it = index.find({m, s, p});
+          if (it != index.end() && it->second > position) return true;
         }
       }
     }
@@ -2206,16 +2209,20 @@ void Document::ValidateLevelZero() {
     if (!fields) continue;
     const auto [proc, formals, body] = *fields;
     const bool named = proc && proc->literal;
-    if (!named || dynamic_module || ns == "*") {
+    const bool dynamic_binding = dynamic_module || ns == "*";
+    if (!named || dynamic_binding) {
       const std::string_view name = named ? std::string_view(proc->value) : "*";
       for (const auto& b : bindings) {
         possible[{b.module, b.ns, name}] = top.range.begin;
       }
       if (!named) continue;
     }
-    const Key key{binding, ns, proc->value};
+    const Key key{binding,
+                  ns == "*" ? "@" + std::to_string(top.range.begin) : ns,
+                  proc->value};
     Effects effect;
     effect.position = top.range.begin;
+    effect.dynamic_binding = dynamic_binding;
     bool valid = true;
     // A Tcl-supplied formal list can accept any argument count. A
     // literal empty list still accepts exactly zero.
@@ -2408,9 +2415,13 @@ void Document::ValidateLevelZero() {
           auto found = definitions.find(target);
           if (target != key &&
               ((dynamic_module && found == definitions.end()) ||
-               may_replace(target, found == definitions.end()
-                                       ? 0
-                                       : found->second.position))) {
+               matches_later(
+                   possible, target,
+                   found == definitions.end() ? 0 : found->second.position))) {
+            for (const auto& b : bindings) {
+              deferred_calls[{std::string(b.module), callee.first,
+                              callee.second}] = at.begin;
+            }
             clear();
             effect.unknown_clocks = true;
             continue;
@@ -2473,7 +2484,37 @@ void Document::ValidateLevelZero() {
         }
       }
     }
+    if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
+      dynamic_roots[effect.position] = bindings;
+    }
     definitions[key] = std::move(effect);
+  }
+  // A possible caller can supply a clock but cannot define a procedure.
+  // Only incorporate those calls after all availability checks are done.
+  for (const auto& [target, at] : deferred_calls) {
+    auto& last = possible[target];
+    last = std::max(last, at);
+  }
+  // Also support the reverse lookup: an entry point with an unknown
+  // module or namespace may be replaced by a later *literal* definition.
+  // '?' indexes all modules or all named namespaces. Keep global separate.
+  std::map<Pattern, size_t> changes;
+  if (!dynamic_roots.empty()) {
+    auto record = [&](Pattern target, size_t at) {
+      constexpr std::string_view kAll = "?";
+      const auto [module, space, name] = target;
+      for (auto m : {module, kAll}) {
+        for (auto s : {space, kAll}) {
+          if (space.empty() && s == kAll) continue;
+          auto& last = changes[{m, s, name}];
+          last = std::max(last, at);
+        }
+      }
+    };
+    for (const auto& [target, at] : possible) record(target, at);
+    for (const auto& [key, effect] : definitions) {
+      if (!effect.dynamic_binding) record(key, effect.position);
+    }
   }
   std::optional<ByteRange> earliest;
   for (auto& [key, effect] : definitions) {
@@ -2487,7 +2528,19 @@ void Document::ValidateLevelZero() {
     if (effect.clocks && effect.clocks->need) {
       // A possible later definition can remove this entry point. Clock
       // requirements already propagated to definite callers stay there.
-      if (may_replace(key, effect.position)) continue;
+      const auto root = dynamic_roots.find(effect.position);
+      if (root == dynamic_roots.end()) {
+        if (matches_later(possible, key, effect.position)) continue;
+      } else {
+        const auto uncertain = [&](ProcedureBinding b) {
+          return matches_later(changes,
+                               {b.module == "*" ? "?" : b.module,
+                                b.ns == "*" ? "?" : b.ns, std::get<2>(key)},
+                               effect.position);
+        };
+        if (std::any_of(root->second.begin(), root->second.end(), uncertain))
+          continue;
+      }
       auto at = *effect.clocks->need;
       if (!earliest || at.begin < earliest->begin) earliest = at;
     }
