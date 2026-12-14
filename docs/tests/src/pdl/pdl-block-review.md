@@ -226,6 +226,12 @@ an earlier missing definition valid. Run
 `python3 tests/src/test_ieee1687.py --build build --group Q06`
 for 32 cases including controls in unrelated scopes.
 
+Q08 adds 14 tests for a possible recursive call. If `f` is defined in
+a namespace supplied by Tcl, `iCall A::f` inside its body might refer to
+itself. The call cannot supply a clock to an earlier loop in that body.
+A separate caller can still supply the clock. Run
+`python3 tests/src/test_ieee1687.py --build build --group Q08`.
+
 ### Leading level-0 comments
 
 K05 checks §7.6(k)(3–6) and the source grammar on p. 155. The same

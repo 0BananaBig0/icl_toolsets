@@ -2438,9 +2438,11 @@ void Document::ValidateLevelZero() {
                matches_later(
                    possible, target,
                    found == definitions.end() ? 0 : found->second.position))) {
+            // Only a distinct later caller can supply an entry clock.
+            // A possible self-call cannot satisfy an earlier use in its body.
             for (const auto& b : bindings) {
               deferred_calls[{std::string(b.module), callee.first,
-                              callee.second}] = at.begin;
+                              callee.second}] = effect.position;
             }
             clear();
             effect.unknown_clocks = true;
