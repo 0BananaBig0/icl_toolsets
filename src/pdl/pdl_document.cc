@@ -2571,7 +2571,13 @@ void Document::ValidateLevelZero() {
             Error(w[1].range,
                   "wrong number of iCall arguments for " + w[1].value);
           }
+          auto require_entry = [&]() {
+            if (next.needs_applied) require(*next.needs_applied, false);
+            if (next.needs_empty) require(*next.needs_empty, true);
+          };
           if (target == key) {
+            // Re-entry runs the known prefix before any unknown return.
+            require_entry();
             self_calls.push_back(&w);
             clear();
             effect.unknown_clocks = true;
@@ -2595,8 +2601,7 @@ void Document::ValidateLevelZero() {
             next.widths = {};
             next.operands = {};
           }
-          if (next.needs_applied) require(*next.needs_applied, false);
-          if (next.needs_empty) require(*next.needs_empty, true);
+          require_entry();
           if (merging && next.reset) {
             Error(at, "iReset in procedure called from iMerge");
           }
