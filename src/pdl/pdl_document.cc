@@ -2620,14 +2620,18 @@ void Document::ValidateLevelZero() {
       clock_ids.emplace(scope(arg), clock_ids.size());
     }
   }
-  std::map<std::string, ClockEffects::Tree> choices;
+  struct ClockChoices {
+    ClockEffects::Tree candidates, previous, combined;
+    std::optional<bool> match;
+  };
+  std::map<std::string, ClockChoices> choices;
   auto missing_clock = [&](const Effects& effect) {
     auto clocks = effect.clocks;
     std::optional<ByteRange> missing;
     for (const auto& arg : effect.clock_args) {
       const auto path = scope(arg);
       if (!arg.use && path.empty()) break;
-      auto& candidates = choices[path];
+      auto& [candidates, previous, combined, match] = choices[path];
       if (!candidates) {
         // Only a port's own selections or descendants of a dotted prefix
         // can match. Cache this set across callers sharing the same scope.
@@ -2643,11 +2647,21 @@ void Document::ValidateLevelZero() {
               candidates, ClockEffects::Single(it->second, {}));
         }
       }
+      // Many entry points share a clock setup. Reuse only the most
+      // recent result per scope, keyed by the immutable incoming tree.
+      if (previous != clocks) {
+        previous = clocks;
+        combined.reset();
+        match.reset();
+      }
       if (!arg.use) {
-        clocks = ClockEffects::Append(clocks, candidates);
-      } else if (!ClockEffects::SuppliesAny(clocks, candidates) &&
-                 (!missing || arg.use->begin < missing->begin)) {
-        missing = arg.use;
+        if (!combined) combined = ClockEffects::Append(clocks, candidates);
+        clocks = combined;
+      } else {
+        if (!match) match = ClockEffects::SuppliesAny(clocks, candidates);
+        if (!*match && (!missing || arg.use->begin < missing->begin)) {
+          missing = arg.use;
+        }
       }
       clocks = ClockEffects::Append(clocks, arg.following);
     }

@@ -20,11 +20,14 @@ def main():
                         help='test strict level-0 calls with overlapping range and data arguments')
     inputs.add_argument('--clock-chain', action='store_true',
                         help='use strict mode and interpret sizes as procedure counts')
+    inputs.add_argument('--shared-clocks', action='store_true',
+                        help='reuse each indexed clock setup across many level-0 callers')
     args = parser.parse_args()
     if args.sizes is None and args.argument_chain:
         args.sizes = [24, 48, 72, 144]
     if args.sizes is None:
-        args.sizes = [500, 1000, 2000, 5000] if args.clock_chain else [100_000, 1_000_000]
+        args.sizes = ([500, 1000, 2000, 5000] if args.clock_chain or args.shared_clocks
+                      else [100_000, 1_000_000])
     if args.repeat < 1 or any(size < 1 for size in args.sizes):
         parser.error('sizes and repeat must be positive')
     binary = str(Path(args.binary).resolve())
@@ -43,6 +46,16 @@ def main():
                 source = (header + ''.join(
                     f'iProc f{i} {{}} {{ iClock c{i}; iCall f{i-1}; }}\n'
                     for i in range(1, size))).encode()
+            if args.shared_clocks:
+                command_line.append('--strict-ieee')
+                header = 'iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
+                setup = ''.join('iProc ' + port + ' {} { ' +
+                                ''.join(f'iClock {port}({i});' for i in range(size)) +
+                                ' }\n' for port in ('a', 'b'))
+                calls = ''.join(
+                    f'iProc f{i} {{k}} {{ iCall a; iClock b($k); iRunLoop 1 -sck b(0); }}\n'
+                    for i in range(size))
+                source = (header + setup + calls).encode()
             if args.argument_chain:
                 command_line.append('--strict-ieee')
                 header = ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
