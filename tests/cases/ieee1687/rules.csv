@@ -225,7 +225,7 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(d),ScanRegister statement,114,Rule,Supported,Property singletons except Attribute I118,Existing parser check,I118
 6.4.8(e),ScanRegister statement,114,Rule,Gap,Register reset width mismatch I31,"Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved",I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok
 6.4.8(f),ScanRegister statement,114,Rule,Binding,Match enum width to scan register,Match the enum width to the ScanRegister for each local binding,H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok
-6.4.8(g),ScanRegister statement,114,Rule,Gap,Missing reset enum member I124,Strict document check,I124 I-reset-member
+6.4.8(g),ScanRegister statement,114,Rule,Gap,Missing reset enum member I124,"Resolve scan register load, capture and reset symbols in the specialized local enumeration",I124 I-reset-member N14-scan-reset N14-scan-reset-ok N14-scan-load N14-scan-load-ok N14-scan-capture N14-scan-capture-ok N14-other N14-scan-indirect N14-scan-indirect-ok N14-collapse
 6.4.8(h),ScanRegister statement,114,Rule,Hardware,Describe reset-responsive storage,Requires hardware verification,
 6.4.8(i),ScanRegister statement,114,Rule,Gap,Ambiguous reset for scan register I123,Strict document check,I123 I-register
 6.4.8(j),ScanRegister statement,114,Rule,Binding,Identify capture source for predictable reads,Requires binding or elaboration,
@@ -237,8 +237,8 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.8(p),ScanRegister statement,115,Rule,Binding,Require known reset bits on selection paths,"Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout",D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded N03-mux-reset N03-mux-reset-ok
 6.4.8(q),ScanRegister statement,115,Rule,Hardware,Reset affects update stage,Requires hardware verification,
 6.4.8(r),ScanRegister statement,115,Rule,Hardware,Data outputs need qualified update behavior,Requires hardware verification,
-6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,Compare known reset and default bits across the resolved scan register width,I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok
-6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,H16-enum
+6.4.8(s),ScanRegister statement,115,Rule,Gap,Reset and default disagree I32,"Check every known bit pair in the specialized scan register load and reset, including enum values",I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok N14-scan-indirect N14-scan-indirect-ok N14-scan-match N14-scan-conflict N14-scan-load-x N14-scan-reset-x N14-scan-both-x N14-scan-mixed
+6.4.8(t),ScanRegister statement,115,Rule,Supported,CaptureSource lookup prefers enum over signal,Existing parser check,H16-enum N14-collapse N14-signal
 6.4.8(u),ScanRegister statement,115,Permission,Partial,"Bare register accepted, rightmost resolution deferred",Resolve bare ScanInSource to the rightmost bit,D06 D06-control
 6.4.9(a),DataRegister statement,120,Rule,Supported,Property singletons except Attribute I119,Existing parser check,I119
 6.4.9(b),DataRegister statement,120,Rule,Gap,Write data width mismatch I125,"Check known register, data, load, reset and enum widths after nested overrides",I125 I-wr N02-data N02-data-ok N02-write N02-write-ok
@@ -249,13 +249,13 @@ clause,subject,page,kind,audit,audit_note,disposition,examples
 6.4.9(g),DataRegister statement,120,Rule,Runtime,First post-reset fill order,Requires execution,
 6.4.9(h),DataRegister statement,120,Rule,Runtime,Later selection fill order,Requires execution,
 6.4.9(i),DataRegister statement,120,Rule,Hardware,Reset response,Requires hardware verification,
-6.4.9(j),DataRegister statement,120,Rule,Gap,Inconsistent reset and default I105,Compare known reset and default bits across the resolved data register width,I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad
+6.4.9(j),DataRegister statement,120,Rule,Gap,Inconsistent reset and default I105,Compare all known reset and default bits across the specialized data register width,I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad N14-data-indirect N14-data-indirect-ok N14-data-match N14-data-conflict N14-data-load-x N14-data-reset-x N14-data-both-x N14-data-mixed
 6.4.9(k),DataRegister statement,120,Rule,Binding,Check eligible source groups for selectable register,Check local selectable write data for input-only or single-register sources. Defer aliases and remote origins,H05-same-register H05-two-registers H05-data-registers H05-register H05-ports H05-mixed H05-literal H05-select H05-logic H05-external
 6.4.9(l),DataRegister statement,120,Rule,Binding,Address and enable source grouping,Requires binding or elaboration,
 6.4.9(m),DataRegister statement,120,Rule,Binding,Direct address driver,Check direct address drivers on known child ports including register slices,H01-address H01-inverted H01-data H01-bits
 6.4.9(n),DataRegister statement,120,Rule,Binding,Direct write data driver,Requires binding or elaboration,
 6.4.9(o),DataRegister statement,120,Rule,Binding,Independent selection,Requires binding or elaboration,
-6.4.9(p),DataRegister statement,121,Rule,Binding,Enum membership for defaults and resets,Requires binding or elaboration,H16-data-enum H16-data-enum-bad
+6.4.9(p),DataRegister statement,121,Rule,Binding,Enum membership for defaults and resets,Resolve named data register load and reset values in the specialized local enumeration,H16-data-enum H16-data-enum-bad N14-data-reset N14-data-reset-ok N14-data-load N14-data-load-ok N14-data-indirect N14-data-indirect-ok
 6.4.9(q),DataRegister statement,121,Rule,Binding,Unambiguous reset,Requires binding or elaboration,I-wr H16-data-reset
 6.4.9(r),DataRegister statement,121,Rule,Runtime,Matched write loads low data bits,Requires execution,
 6.4.9(s),DataRegister statement,121,Rule,Runtime,Matched read selects group contributor,Requires execution,

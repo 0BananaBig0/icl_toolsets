@@ -1,11 +1,11 @@
 # IEEE 1687-2014 parser checks that remain incomplete
 
 **Full compliance has not been established.** Of the 492 lettered rules in
-Clauses 6–8, 105 have a local check, **161 are partially checked** and **226
-need other evidence or a specification decision**. This file lists all 387
+Clauses 6–8, 109 have a local check, **157 are partially checked** and **226
+need other evidence or a specification decision**. This file lists all 383
 rules with unfinished verification and the five recommendations separately.
 The [complete assessment](ieee1687-rules.md) also covers the 12 permissions
-accepted locally. Its 117 Local entries include those permissions.
+accepted locally. Its 121 Local entries include those permissions.
 
 [ICL](#icl) · [PDL](#pdl) · [PDL level 1](#pdl-level-1) · [Recommendations](#recommendations)
 
@@ -19,14 +19,15 @@ The [review](ieee1687-review.md) describes the test inputs and the differences
 between strict mode and the default Tessent and Synopsys compatibility profile.
 
 The [nested parameter checks](ieee1687-review.md#nested-icl-parameters)
-move eight rules to Local. This assessment assumes a complete local hierarchy
+and [register cases](ieee1687-review.md#register-enums-and-reset-values)
+move twelve rules to Local. This assessment assumes a complete local hierarchy
 within the supported arithmetic and traversal limits. A warning about
 incomplete parameter checks means some instances in that input still need
 verification, including for rules classified as Local.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
-| Partial | 161 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
+| Partial | 157 | The frontend checks a subset. Some cases still need parser work, others depend on the resolved design or calls. |
 | Binding | 45 | The required module, port, value, procedure or relationship may only be known after linking inputs. |
 | Model | 35 | Check interpretations such as inferred connections, priority and bit order in an elaborated model. |
 | Runtime | 127 | Observe execution state, returned values, retargeting decisions or generated cycles. |
@@ -239,7 +240,6 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Observe the register’s implemented shift direction relative to the declared endpoints. |
 | 6.4.8(c) | 114 | ScanRegister | Partial | Trace scan taps through aliases and inherited scan paths. The rightmost bit depends on the bound register direction. |
 | 6.4.8(e) | 114 | ScanRegister | Partial | Nested load, reset and capture values are checked locally. Resolve external capture sources to finish the width comparison. |
-| 6.4.8(g) | 114 | ScanRegister | Partial | Validate enum uses after the register and referenced enumeration have been specialized for each instance. |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Compare the listed reset values and affected stages with reset-responsive storage in the real circuit. |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Resolve implicit reset associations and upstream routing. Counting local reset declarations alone cannot identify the effective reset. |
 | 6.4.8(j) | 114 | ScanRegister | Binding | Determine the active capture source and predictability of its value at read time from the selected scan path. |
@@ -251,7 +251,6 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.8(p) | 115 | ScanRegister | Partial | Trace indirect selection through aliases, forwarding logic and external interfaces to find every register bit requiring a reset. |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Check the effect of the implemented reset on the update stage. |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Verify that data outputs change under the specified update conditions in the circuit. |
-| 6.4.8(s) | 115 | ScanRegister | Partial | Compare the remaining unknown bits of reset and default values after external bindings and state are available. |
 
 ### 6.4.9 DataRegister
 
@@ -263,13 +262,11 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(g) | 120 | DataRegister | Runtime | Check the precedence of fill choices on the first register selection after reset. |
 | 6.4.9(h) | 120 | DataRegister | Runtime | Retain the prior register value to validate fill choices on subsequent selections. |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Compare the register’s implemented reset response with the ICL description. |
-| 6.4.9(j) | 120 | DataRegister | Partial | Compare register defaults and resets in each final parameter environment, including unresolved bits. |
 | 6.4.9(k) | 120 | DataRegister | Partial | Follow aliases and forwarded ports to verify the final sources are top-level data inputs, one data register or one scan register. |
 | 6.4.9(l) | 120 | DataRegister | Binding | Trace address and enable drivers together to verify they all originate at top-level data inputs or at one scan register. |
 | 6.4.9(m) | 120 | DataRegister | Partial | Expand implicit parent address buses and resolve external instances. Verify the final address drivers and absence of intervening logic. |
 | 6.4.9(n) | 120 | DataRegister | Binding | Trace write data to the parent’s logical data inputs or scan register bits and exclude intervening logic over the full route. |
 | 6.4.9(o) | 120 | DataRegister | Binding | Determine whether each register can be selected independently under the actual address decoding and enable constraints. |
-| 6.4.9(p) | 121 | DataRegister | Partial | Resolve named reset and default values in the final specialized enum before comparing their bit patterns. |
 | 6.4.9(q) | 121 | DataRegister | Partial | Identify the reset controlling each register, including implicit ports and parent wiring. |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Decode a matching write and check the value loaded from the low-order data bits. |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Decode a matching read and verify which output group member actually contributes. |

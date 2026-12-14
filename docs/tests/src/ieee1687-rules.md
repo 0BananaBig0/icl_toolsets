@@ -289,7 +289,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(d) | 114 | ScanRegister | Local | Non-attribute property cardinality | I118 |
 | 6.4.8(e) | 114 | ScanRegister | Partial | Check loads, resets and capture widths per nested binding. External capture sources may remain unresolved | I31 I-register D04 D04-control N02-reset N02-reset-ok N02-capture N02-capture-ok N02-default N02-default-ok |
 | 6.4.8(f) | 114 | ScanRegister | Local | Match the enum width to the ScanRegister for each local binding | H16-enum H16-enum-width N02-reg-enum N02-reg-enum-ok |
-| 6.4.8(g) | 114 | ScanRegister | Partial | Resolve enum names in local register properties | I124 I-reset-member |
+| 6.4.8(g) | 114 | ScanRegister | Local | Resolve scan register load, capture and reset symbols in the specialized local enumeration | I124 I-reset-member N14-scan-reset N14-scan-reset-ok N14-scan-load N14-scan-load-ok N14-scan-capture N14-scan-capture-ok N14-other N14-scan-indirect N14-scan-indirect-ok N14-collapse |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Describe reset-responsive storage | — |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Reject multiple declared reset inputs when reset data is present | I123 I-register |
 | 6.4.8(j) | 114 | ScanRegister | Binding | Identify capture source for predictable reads | — |
@@ -301,8 +301,8 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.8(p) | 115 | ScanRegister | Partial | Check direct scan mux and interface select resets, including overlapping selections and fixed ends of partial connections. Defer indirect fanout | D05 D05-control W02-scan W02-asc W02-known W02-interface-64 W02-interface-0 W02-sparse W02-binding-0 W02-binding-64 W02-outer-source W02-outer-index G01-selected-x G01-selected-known-loaded G09-reset-hit G09-reset-miss-loaded G11-nested G11-reverse G11-outside-loaded G11-known-loaded N03-mux-reset N03-mux-reset-ok |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Reset affects update stage | — |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Data outputs need qualified update behavior | — |
-| 6.4.8(s) | 115 | ScanRegister | Partial | Compare known reset and default bits across the resolved scan register width | I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok |
-| 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | H16-enum |
+| 6.4.8(s) | 115 | ScanRegister | Local | Check every known bit pair in the specialized scan register load and reset, including enum values | I32 I-mask W01-scan W01-scan-x N02-conflict N02-conflict-ok N14-scan-indirect N14-scan-indirect-ok N14-scan-match N14-scan-conflict N14-scan-load-x N14-scan-reset-x N14-scan-both-x N14-scan-mixed |
+| 6.4.8(t) | 115 | ScanRegister | Local | Prefer enum symbol during capture lookup | H16-enum N14-collapse N14-signal |
 | 6.4.8(u) permission | 115 | ScanRegister | Local | Allow the bare ScanRegister name in ScanInSource and resolve the rightmost bit in either direction | D06 D06-control |
 | 6.4.9(a) | 120 | DataRegister | Local | Non-attribute property cardinality | I119 |
 | 6.4.9(b) | 120 | DataRegister | Partial | Check known register, data, load, reset and enum widths after nested overrides | I125 I-wr N02-data N02-data-ok N02-write N02-write-ok |
@@ -313,13 +313,13 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.9(g) | 120 | DataRegister | Runtime | First post-reset fill order | — |
 | 6.4.9(h) | 120 | DataRegister | Runtime | Later selection fill order | — |
 | 6.4.9(i) | 120 | DataRegister | Hardware | Reset response | — |
-| 6.4.9(j) | 120 | DataRegister | Partial | Compare known reset and default bits across the resolved data register width | I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad |
+| 6.4.9(j) | 120 | DataRegister | Local | Compare all known reset and default bits across the specialized data register width | I105 I-wr I-mask-conflict I-xconcat I-mask-bit W01-decimal W01-agree W01-inverse W01-param W01-concat-bad W01-concat W01-shared W01-partial-x W01-period W01-period-bad W01-unequal W01-unequal-bad W01-unequal-x W01-unequal-xbad N14-data-indirect N14-data-indirect-ok N14-data-match N14-data-conflict N14-data-load-x N14-data-reset-x N14-data-both-x N14-data-mixed |
 | 6.4.9(k) | 120 | DataRegister | Partial | Check local selectable write data for input-only or single-register sources. Defer aliases and remote origins | H05-same-register H05-two-registers H05-data-registers H05-register H05-ports H05-mixed H05-literal H05-select H05-logic H05-external |
 | 6.4.9(l) | 120 | DataRegister | Binding | Address and enable source grouping | — |
 | 6.4.9(m) | 120 | DataRegister | Partial | Check direct address drivers on known child ports including register slices | H01-address H01-inverted H01-data H01-bits |
 | 6.4.9(n) | 120 | DataRegister | Binding | Direct write data driver | — |
 | 6.4.9(o) | 120 | DataRegister | Binding | Independent selection | — |
-| 6.4.9(p) | 121 | DataRegister | Partial | Lookup of named enum defaults and resets | H16-data-enum H16-data-enum-bad |
+| 6.4.9(p) | 121 | DataRegister | Local | Resolve named data register load and reset values in the specialized local enumeration | H16-data-enum H16-data-enum-bad N14-data-reset N14-data-reset-ok N14-data-load N14-data-load-ok N14-data-indirect N14-data-indirect-ok |
 | 6.4.9(q) | 121 | DataRegister | Partial | Multiple declared reset inputs with reset data | I-wr H16-data-reset |
 | 6.4.9(r) | 121 | DataRegister | Runtime | Matched write loads low data bits | — |
 | 6.4.9(s) | 121 | DataRegister | Runtime | Matched read selects group contributor | — |
