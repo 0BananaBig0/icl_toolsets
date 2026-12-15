@@ -24,13 +24,15 @@ def main():
                         help='reuse each indexed clock setup across many level-0 callers')
     inputs.add_argument('--split-clocks', action='store_true',
                         help='put a symbolic declaration between two shared clock procedures')
+    inputs.add_argument('--clock-alternatives', action='store_true',
+                        help='reuse a long clock argument across many ambiguous loops')
     args = parser.parse_args()
     if args.sizes is None and args.argument_chain:
         args.sizes = [24, 48, 72, 144]
     if args.sizes is None:
-        args.sizes = ([500, 1000, 2000, 5000]
-                      if args.clock_chain or args.shared_clocks or args.split_clocks
-                      else [100_000, 1_000_000])
+        clocks = (args.clock_chain or args.shared_clocks or
+                  args.split_clocks or args.clock_alternatives)
+        args.sizes = [500, 1000, 2000, 5000] if clocks else [100_000, 1_000_000]
     if args.repeat < 1 or any(size < 1 for size in args.sizes):
         parser.error('sizes and repeat must be positive')
     binary = str(Path(args.binary).resolve())
@@ -61,6 +63,13 @@ def main():
                         'iClock b($k); iRunLoop 1 -sck b(0);')
                 calls = ''.join(f'iProc f{i} {{k}} {{ iCall a; {body} }}\n' for i in range(size))
                 source = (header + setup + calls).encode()
+            if args.clock_alternatives:
+                command_line.append('--strict-ieee')
+                name = 'x' * (20 * size)
+                setup = ''.join(f'iPrefix p{i}; iClock $y; ' for i in range(size))
+                loops = ''.join(f'iRunLoop 1 -sck p{i}.a; ' for i in range(size))
+                source = ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'
+                          f'iProc f {{{name} y}} {{ iClock ${name}; {setup}iPrefix -; {loops}}}\n').encode()
             if args.argument_chain:
                 command_line.append('--strict-ieee')
                 header = ('iPDLLevel 0 -version STD_1687_2014\niProcsForModule M\n'

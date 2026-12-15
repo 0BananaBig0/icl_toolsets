@@ -302,7 +302,11 @@ acceptance targets. The review records which ones still need work.
   of one path can share a declaration. If only one declaration can
   supply a literal clock, keep the required relative path for that
   argument throughout the invocation. A prefix change preserves the
-  full relative path, including any index. See the
+  full relative path, including any index. For a loop with at most
+  16 possible argument and path pairs, retain the choices available
+  at first use. Exclude values ruled out by other loops. Reject a set
+  of uses if even the best single value for each argument cannot
+  cover enough distinct paths. See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
   Keep distinct paths separate even when substitution produces
