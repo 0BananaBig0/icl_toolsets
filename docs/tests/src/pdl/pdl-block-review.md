@@ -136,6 +136,31 @@ terminal name.
 loops on `u.a(0)` and `b`, strict mode points to `b`. The first loop
 has a possible declaration, while the second has none.
 
+**M11** checks what a loop implies about a clock argument. In this
+example the first loop requires `y` to be `a`. The declaration of
+`$x` under `u` cannot supply the root clock `b`, so the second loop
+fails in strict mode.
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule M
+iProc f {x y} {
+  iPrefix u
+  iClock $y
+  iRunLoop 1 -sck a
+  iClock $x
+  iPrefix -
+  iClock $y
+  iRunLoop 1 -sck b
+}
+```
+
+Moving `iClock $x` ahead of the first loop allows `x = a` and
+`y = b`. An earlier literal declaration of `u.a` also leaves `y`
+free. A later declaration cannot change the first loop's requirement.
+Forwarding an argument through a helper preserves the requirement
+within that call chain. Separate entry points can choose different values.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -143,8 +168,9 @@ two. The parser skips subtrees that only declare clocks when there
 are no later uses.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08`, `M09` and `M10`. Strict mode checks necessary counts. It can
-still miss conflicts among overlapping prefixes or correlated indices.
+and repeat with `M08` through `M11`. Strict mode leaves ambiguous
+choices open. It can still miss conflicts among overlapping prefixes
+or correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
 continues to accept these examples.

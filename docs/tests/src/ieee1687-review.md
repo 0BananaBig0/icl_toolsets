@@ -302,11 +302,11 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M10 examples](pdl/pdl-block-review.md#distinct-clock-paths)
-exercise §7.9.17(g), p. 176, in both profiles. Compared with `f9861eb`,
-strict mode rejects 31 more inputs. All 27 controls still pass. Default
-mode retains the same output for all 60 cases. The two M10 cases
-check positions for errors that the earlier version also reported.
+The [M07–M11 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
+errors compared with `f9861eb`. M10 checks two existing error positions.
+M11 adds ten strict errors compared with `9fd4a3c`. All 13 M11 controls
+pass and default mode retains the same output for all 23 new cases.
 
 | Group | Inputs | New strict errors | What the parser checks |
 |---|---:|---:|---|
@@ -314,12 +314,11 @@ check positions for errors that the earlier version also reported.
 | M08 | 15 | 7 | Paths outside all declared scopes need separate unprefixed arguments. |
 | M09 | 16 | 9 | Reusing an argument under another prefix preserves the terminal name and index. |
 | M10 | 2 | 0 | A definite missing declaration takes priority over a count failure. |
+| M11 | 23 | 10 | A unique earlier declaration fixes the argument's relative path for the invocation. |
 
-This rule remains partial. For example, declare `$y` under prefix `u`
-and use `u.a`. Then declare `$x` under `u`, clear the prefix, declare
-`$y` and use `b`. The first loop requires `y` to be `a`. The second
-requires it to be `b`, since the declaration under `u` cannot supply a root clock.
-The counts pass even though the bindings conflict.
+This rule remains partial. When several earlier declarations can
+supply a clock, the parser leaves the choice open. It does not search
+combinations of arguments or solve constraints on symbolic indices.
 
 ## Direct self-calls
 
@@ -1557,14 +1556,14 @@ or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M10](#distinct-clock-paths),
+[M07–M11](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
-[U01–U05](#level-0-operands-and-clocks). The December 13–14, 2026 checks
+[U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,303 PDL sources × two modes = 9,018 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,326 PDL sources × two modes = 9,064 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

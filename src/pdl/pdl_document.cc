@@ -2150,19 +2150,19 @@ struct ClockEffects {
 
   // Appending a block can only add entry requirements. Skip subtrees
   // whose requirements were already counted at an earlier call site.
-  static void CollectNames(const Tree& before, const Tree& after,
-                           const std::vector<std::string_view>& names,
-                           std::set<std::string_view>& seen, size_t depth = 0) {
+  template <typename Visitor>
+  static void VisitNewNeeds(const Tree& before, const Tree& after,
+                            const Visitor& visit, size_t depth = 0) {
     if (!after || !after->need || (before && before->needs == after->needs)) {
       return;
     }
     if (after->id != SIZE_MAX) {
-      seen.insert(names[after->id]);
+      visit(after->id, *after->need);
       return;
     }
     for (bool right : {false, true}) {
-      CollectNames(before ? Child(before, right, depth) : nullptr,
-                   Child(after, right, depth), names, seen, depth + 1);
+      VisitNewNeeds(before ? Child(before, right, depth) : nullptr,
+                    Child(after, right, depth), visit, depth + 1);
     }
   }
 
@@ -2202,6 +2202,63 @@ struct ClockEffects {
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
+  }
+};
+
+// A whole clock argument has one relative path per invocation. Index
+// declarations by prefix so a use never has to scan all the arguments.
+struct ClockBindings {
+  struct Scope {
+    std::set<std::string_view> unbound, supplied;
+  };
+  struct Binding {
+    std::string_view value;
+    std::vector<Scope*> scopes;
+  };
+  std::map<std::string_view, Scope> scopes;
+  std::map<std::string_view, Binding> bindings;
+  std::set<std::string, std::less<>> indexed;
+
+  void Declare(std::string_view prefix, std::string_view term) {
+    auto& scope = scopes[prefix];
+    auto& binding = bindings[term];
+    if (binding.value.empty()) {
+      scope.unbound.insert(term);
+      binding.scopes.push_back(&scope);
+    } else {
+      scope.supplied.insert(binding.value);
+    }
+  }
+
+  bool CanSupply(std::string_view path) {
+    // An unresolved selection on this port may already supply the use.
+    if (indexed.count(path.substr(0, path.find('(')))) return true;
+    std::string_view term, value;
+    for (size_t start = 0;;) {
+      auto it = scopes.find(path.substr(0, start));
+      if (it != scopes.end()) {
+        const auto& scope = it->second;
+        const auto suffix = path.substr(start);
+        if (scope.supplied.count(suffix)) return true;
+        if (!scope.unbound.empty()) {
+          // Multiple possible declarations leave the choice open.
+          if (!term.empty() || scope.unbound.size() > 1) return true;
+          term = *scope.unbound.begin();
+          value = suffix;
+        }
+      }
+      const auto dot = path.find('.', start);
+      if (dot == path.npos) break;
+      start = dot + 1;
+    }
+    if (term.empty()) return false;
+    auto& binding = bindings.at(term);
+    binding.value = value;
+    for (auto* scope : binding.scopes) {
+      scope->unbound.erase(term);
+      scope->supplied.insert(value);
+    }
+    return true;
   }
 };
 
@@ -2745,9 +2802,9 @@ void Document::ValidateLevelZero() {
     std::optional<bool> match;
   };
   std::map<std::string, ClockChoices> choices;
-  std::vector<std::string_view> clock_names(clock_ids.size());
+  std::vector<std::string_view> clock_paths(clock_ids.size());
   for (const auto& [path, id] : clock_ids) {
-    clock_names[id] = std::string_view(path).substr(path.rfind('.') + 1);
+    clock_paths[id] = path;
   }
   auto shortage = [&](const Effects& effect) -> std::optional<ByteRange> {
     // A symbolic declaration can match many paths individually, but can
@@ -2755,7 +2812,7 @@ void Document::ValidateLevelZero() {
     // needs before expanding each declaration into all its candidates.
     auto literal = effect.clocks;
     size_t declarations = 0;
-    ClockEffects::Tree counted;
+    ClockBindings bindings;
     std::set<std::string_view> operands, names;
     for (const auto& arg : effect.clock_args) {
       if (!arg.use) {
@@ -2763,17 +2820,30 @@ void Document::ValidateLevelZero() {
         if (arg.term.empty()) break;
         ++declarations;
         operands.insert(arg.term);
+        if (arg.term.front() == '$') {
+          bindings.Declare(arg.prefix, arg.term);
+        } else {
+          bindings.indexed.insert(scope(arg));
+        }
       }
+      const auto before = literal;
       literal = ClockEffects::Append(literal, arg.following,
                                      &arg == &effect.clock_args.back());
       if (literal && literal->needs > declarations) return literal->need;
+      std::optional<ByteRange> conflict;
+      ClockEffects::VisitNewNeeds(
+          before, literal, [&](size_t id, ByteRange at) {
+            const auto path = clock_paths[id];
+            names.insert(path.substr(path.rfind('.') + 1));
+            if (!bindings.CanSupply(path) &&
+                (!conflict || at.begin < conflict->begin)) {
+              conflict = at;
+            }
+          });
+      if (conflict) return conflict;
       // Prefix changes can supply a second path, but cannot change the
       // terminal port or index selected by the same argument.
-      if (literal && literal->needs > operands.size()) {
-        ClockEffects::CollectNames(counted, literal, clock_names, names);
-        if (names.size() > operands.size()) return literal->need;
-        counted = literal;
-      }
+      if (names.size() > operands.size()) return literal->need;
     }
     return {};
   };
