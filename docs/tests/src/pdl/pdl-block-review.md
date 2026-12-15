@@ -20,7 +20,15 @@ a helper containing `iWrite r 0` leaves work pending when it returns.
 A caller must apply it before `iRunLoop` under §7.9.17(e), p. 176.
 A merged call cannot return with that pending write under §7.9.18(f),
 p. 177. A top-level `iReset` lacks the required procedure context
-under §7.9.9(b), p. 164.
+under §7.9.9(b), p. 164, even with a dynamic argument list.
+
+In a stream of declarations, a level-1 caller can name a helper declared
+later. The last definition determines the argument count (§7.9.5, pp.
+160–161). The parser checks the count after reading a forward definition
+and defers the queue and clock effects of those calls. A hierarchical call
+such as `iCall u.h` may supply clocks to `h` through instance `u`. Until
+ICL identifies that instance's module, a matching procedure in the same
+PDL namespace may inherit its clock. Unrelated names remain independent.
 
 Tcl control flow, substitutions, additional level changes and Tcl-only
 argument forms such as lists keep the level-1 effects unresolved. The

@@ -91,19 +91,28 @@ IDs for each rule. The count describes the scope of the examples. A single
 parser correction can affect many rules, and a syntax check on a command
 cannot establish its effect on the device.
 
-Against 42afb63, strict mode accepted all 176 negative examples. It now
-rejects them. All 207 controls remain accepted. Every counted letter has
-both outcomes. The 150 rows include 22 Local, 62 Partial, 26 Binding, one
-Model and 39 Runtime entries. The classifications retain their original
-scope. In particular, the option checks in S02 establish only a prerequisite
-for an operation. The 383 rules with unfinished verification remain listed
-in the [backlog](ieee1687-remaining.md).
+Compared with 42afb63, strict mode now rejects 181 more inputs. All 216
+controls still pass. Every linked letter has both outcomes. For counting
+parser corrections, separate the 84 Local or Partial entries from the
+66 entries where the parser only checks a prerequisite.
+
+| Batch | Local | Partial | Binding | Model | Runtime | Linked letters |
+|---|---:|---:|---:|---:|---:|---:|
+| S01–S04 | 4 | 46 | 25 | 1 | 24 | 100 |
+| S05–S07 | 18 | 16 | 1 | 0 | 15 | 50 |
+
+For example, reversing two conflicting readback options exercises the same
+check in S02. Neither order establishes which prefix the tool returns under
+§8.4.2(f) or (g). The parser cannot establish those 66 provisions from a
+single input. Even for the 62 Partial entries, cases outside the tested
+conditions remain. The [backlog](ieee1687-remaining.md) retains all 383
+rules with unfinished verification.
 
 | Group | Inputs | New rejections | What the parser can establish |
 |---|---:|---:|---|
 | S01 | 36 | 16 | A scalar shift output is tied high through one-bit logic, a literal mux choice or an immediate child input. Mixed Boolean operators group from the right under §6.4.10 on p. 123. |
 | S02 | 115 | 57 | [Tcl supplies a known list of arguments](pdl/pdl-block-review.md#literal-level-1-commands). Check the resulting operand names, value widths, option combinations and command placement, including results commands in Clause 8. |
-| S03 | 48 | 21 | In a stream of literal level-1 procedures, check definitions, prefixes, argument counts, queued work and merge restrictions. S02 and S03 both exercise §§7.9.6(a) and 7.9.8(a). Count those letters once. |
+| S03 | 62 | 26 | In a stream of literal level-1 procedures, check definitions, prefixes, argument counts, queued work and merge restrictions. S02 and S03 both exercise §§7.9.6(a) and 7.9.8(a). Count those letters once. |
 | S04 | 57 | 26 | A qualified module has one direction for each port name and a consistent type for each parameter. Intersect possible output functions only where selected bits overlap on one instance in one binding. |
 | S05 | 40 | 18 | An external name cannot denote both an instance and a scan interface in one module. Import an inner port's local index span and directly constrained width into a deep alias, respecting overrides. |
 | S06 | 45 | 22 | Callback argument boundaries come from the grammar on p. 118. Check parameterized names, numeric arguments, arithmetic and the read data source for `<D>`. Concatenated strings need only a classification of their spelling. |
@@ -113,7 +122,11 @@ For example, a child can bind a data input to a constant while another
 instance of the same module binds it to a different value. S01 checks
 the two inputs separately. It follows at most 64 evaluation steps along a
 path and shares a work budget of the larger of 65,536 or four times the
-token count with literal mux comparisons. Cycles, missing drivers and
+token count with literal mux comparisons. Comparing each pair of slices
+costs one step, including repeated references to wide parameters. The
+[nested binding test](../../../tests/src/icl/test_icl_nested_bindings.py)
+uses a 20,000-bit code repeated 20,000 times. When the budget runs out,
+the parser leaves the mux choice unresolved. Cycles, missing drivers and
 unknown selectors do not prove a high output. A next gap is an input
 passed through two successive instance bindings before it reaches a shift
 output. A direct child can be checked today. Carrying an environment
@@ -1749,7 +1762,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,538 ICL and 1,940 PDL sources × two modes = 10,956 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,538 ICL and 1,954 PDL sources × two modes = 10,984 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

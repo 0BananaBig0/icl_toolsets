@@ -1469,6 +1469,10 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     };
     const bool expanded =
         HasExpandedArguments(command) || (context.level == 0 && command.folded);
+    if (strict_ieee_ && context.level == 1 && commands == &commands_ &&
+        name == "iReset") {
+      Error(words[0].range, "iReset requires an iProc");
+    }
     if (strict_ieee_ && context.level != 0 && name == "iProc" &&
         (expanded || (words.size() == 4 && !words[1].literal))) {
       ExpandedProcedure(words);
@@ -1543,10 +1547,6 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
         }
       }
     };
-    if (strict_ieee_ && context.level == 1 && commands == &commands_ &&
-        name == "iReset") {
-      Error(words[0].range, "iReset requires an iProc");
-    }
     if (context.level == 0 && context.owner >= 0 &&
         (name == "iProc" || name == "iProcsForModule" || name == "iPDLLevel")) {
       Error(words[0].range,
@@ -2793,12 +2793,15 @@ static bool LiteralProcedures(const std::vector<Command>& commands) {
     if (!literal(top)) return false;
     const auto& name = top.words[0].value;
     if (!header) {
-      if (name != "iPDLLevel" || top.words[1].value != "1") return false;
+      if (name != "iPDLLevel" || top.words.size() != 4 ||
+          top.words[1].value != "1") {
+        return false;
+      }
       header = true;
       continue;
     }
     if (name == "iProcsForModule") continue;
-    if (name != "iProc") return false;
+    if (name != "iProc" || top.words.size() != 4) return false;
     for (const auto& action : top.words[3].script) {
       if (action.words.empty()) continue;
       const auto& verb = action.words[0].value;
@@ -2871,6 +2874,23 @@ void Document::ValidateProcedures() {
     }
   }
   std::map<Key, Effects> definitions;
+  // In a literal level-1 stream no procedure runs during declaration.
+  // Only the final definition survives (§7.9.5). A call to a later
+  // definition can check arity once its signature is available.
+  std::map<Key, size_t> last_definition;
+  std::vector<std::pair<Key, const std::vector<Word>*>> forward_calls;
+  if (literal_procedures) {
+    for (const auto& d : declarations_) {
+      if (d.kind == "iProc") {
+        last_definition[{d.binding, d.name_space, d.name}] = d.range.begin;
+      }
+    }
+  }
+  auto check_arity = [&](const std::vector<Word>& w, const Effects& next) {
+    if (w.size() - 2 < next.required || w.size() - 2 > next.total) {
+      Error(w[1].range, "wrong number of iCall arguments for " + w[1].value);
+    }
+  };
   // Index only declarations with a dynamic identity. At a call, look up
   // the matching patterns instead of scanning all preceding declarations.
   using Pattern =
@@ -2945,6 +2965,9 @@ void Document::ValidateProcedures() {
     const Key key{binding,
                   ns == "*" ? "@" + std::to_string(top.range.begin) : ns,
                   proc->value};
+    if (literal_procedures && last_definition.at(key) != top.range.begin) {
+      continue;
+    }
     Effects effect;
     effect.position = top.range.begin;
     effect.dynamic_binding = dynamic_binding;
@@ -3187,11 +3210,16 @@ void Document::ValidateProcedures() {
           merging = w[1].value == "-begin";
           if (merging) require(at, true);
         } else if (name == "iCall") {
-          auto callee = SplitQualified(w[1].value);
+          const auto dot = w[1].value.rfind('.');
+          auto callee = SplitQualified(w[1].value.substr(dot + 1));
           if (callee.first.empty()) callee.first = call_ns;
           Key target{binding, callee.first, callee.second};
-          if (!prefix.empty() || !w[1].literal ||
-              w[1].value.find('.') != std::string::npos) {
+          if (!prefix.empty() || !w[1].literal || dot != std::string::npos) {
+            // Only the ICL hierarchy can identify the target module.
+            // A matching helper may inherit clocks from this caller.
+            if (literal_procedures) {
+              deferred_calls[{"*", callee.first, callee.second}] = SIZE_MAX;
+            }
             clear();
             effect.unknown_clocks = true;
             continue;
@@ -3213,14 +3241,18 @@ void Document::ValidateProcedures() {
             continue;
           }
           if (target != key && found == definitions.end()) {
+            if (last_definition.count(target)) {
+              // Defer effects across forward edges, including cycles.
+              forward_calls.emplace_back(target, &w);
+              clear();
+              effect.unknown_clocks = true;
+              continue;
+            }
             Error(w[1].range, "undefined local iCall procedure " + w[1].value);
             return;
           }
           auto& next = target == key ? effect : found->second;
-          if (w.size() - 2 < next.required || w.size() - 2 > next.total) {
-            Error(w[1].range,
-                  "wrong number of iCall arguments for " + w[1].value);
-          }
+          check_arity(w, next);
           auto require_entry = [&]() {
             if (next.needs_applied) require(*next.needs_applied, false);
             if (next.needs_empty) require(*next.needs_empty, true);
@@ -3312,6 +3344,11 @@ void Document::ValidateProcedures() {
       dynamic_roots[effect.position] = bindings;
     }
     definitions[key] = std::move(effect);
+  }
+  for (const auto& [target, words] : forward_calls) {
+    auto& next = definitions.at(target);
+    check_arity(*words, next);
+    next.called = true;
   }
   // A possible caller can supply a clock but cannot define a procedure.
   // Only incorporate those calls after all availability checks are done.

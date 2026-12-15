@@ -241,14 +241,20 @@ class BitPatterns {
   }
 
   Comparison Compare(BitView a, BitView b, size_t width,
-                     bool order_unknown = false,
-                     size_t* load_budget = nullptr) const {
+                     bool order_unknown = false, size_t* load_budget = nullptr,
+                     size_t* mux_budget = nullptr) const {
     if (order_unknown && !(a < b) && !(b < a)) return Comparison::kEqual;
     using Pair = std::tuple<BitView, BitView, size_t>;
     std::vector<Pair> pending{{a, b, width}};
     std::set<Pair> seen;
     auto result = Comparison::kEqual;
     while (!pending.empty()) {
+      // A long parameter may appear in every mux code. Charge even
+      // ordinary slices, independently of periodic load projections.
+      if (mux_budget) {
+        if (!*mux_budget) return Comparison::kIncomplete;
+        --*mux_budget;
+      }
       auto [left, right, count] = pending.back();
       pending.pop_back();
       // Shared parameter slices are equal in a total order. In a load
@@ -3051,7 +3057,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
       auto value = Constant(s, env, width, !width, &minimum);
       if (literal) {
         const auto match = patterns_.Compare(*literal, value.pattern, *width,
-                                             false, &constant_budget_);
+                                             false, nullptr, &constant_budget_);
         if (match == Comparison::kIncomplete) literal.reset();
         if (match == Comparison::kEqual || match == Comparison::kUnknown) {
           selected_arms_[{id, local}] = current;
