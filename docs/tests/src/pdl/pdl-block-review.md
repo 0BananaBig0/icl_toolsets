@@ -253,6 +253,22 @@ distinct candidate values before its paths can be set aside. This
 test uses the existing choice counts and keeps the same joint
 check limits.
 
+**M17** checks paths that depend on a single group of arguments.
+In `M17-subset`, the declaration of `$k` under `p0` is missing.
+That separates `h` and `k` into different groups. Each surrounding
+loop has choices from more than one group, including the root
+arguments. Only the group containing `x`, `y` and `z` can supply
+the five middle loops. Those loops alone prove the conflict at
+`v.a`, regardless of which choices the surrounding loops use.
+Changing the last middle loop to `u.b` makes the example valid.
+
+When more than 12 contested paths remain and the first and last
+checks pass, select up to 12 paths in call order. Each selected
+path must have all its available arguments in one group. Different
+paths may depend on different groups. Check the selected paths
+together using the same storage as the earlier checks. If only
+one group exists, the first check already covered this set.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -266,8 +282,8 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M16`. Strict mode can still miss
-conflicts that require paths outside either set of 12, uses with
+and repeat with `M08` through `M17`. Strict mode can still miss
+conflicts that span the three sets of 12, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode

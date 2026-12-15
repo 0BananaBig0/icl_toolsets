@@ -2384,30 +2384,50 @@ struct ClockBindings {
     if (required > uses.size()) {
       for (const auto& entry : coverage) ++copies[entry.second.group];
     }
-    auto covered = [&](const Need& need) {
-      if (need.Satisfied()) return true;
+    auto contested = [&](const Need& need, bool single_group = false) {
+      if (need.Satisfied()) return false;
+      size_t group = 0;
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
         const auto& entry = coverage.at(binding);
+        if (single_group && group && group != entry.group) return false;
+        group = entry.group;
         const auto available = copies.empty() ? 1 : copies.at(entry.group);
-        if (entry.counts.size() <= available) return true;
+        if (entry.counts.size() <= available) return false;
       }
-      return false;
+      return true;
     };
 
     size_t count = 0;
+    bool more = false;
     for (const auto& need : ambiguous) {
-      if (covered(need)) continue;
+      if (!contested(need)) continue;
       if (count == uses.size()) {
-        if (auto missing = JointShortage(uses, count)) return missing;
-        // More than one window. Check the last paths in call order too.
-        size_t start = count;
-        for (auto it = ambiguous.rbegin(); start; ++it) {
-          if (!covered(*it)) uses[--start] = &*it;
-        }
+        more = true;
         break;
       }
       uses[count++] = &need;
+    }
+    if (auto missing = JointShortage(uses, count); missing || !more) {
+      return missing;
+    }
+
+    // Check the last paths in call order too.
+    size_t start = count;
+    for (auto it = ambiguous.rbegin(); start; ++it) {
+      if (contested(*it)) uses[--start] = &*it;
+    }
+    if (auto missing = JointShortage(uses, count)) return missing;
+    if (copies.size() == 1) return {};
+
+    // A path restricted to one group cannot borrow an argument from
+    // another group. Check these paths together even if more flexible
+    // paths separated them in call order.
+    count = 0;
+    for (const auto& need : ambiguous) {
+      if (!contested(need, true)) continue;
+      uses[count++] = &need;
+      if (count == uses.size()) break;
     }
     return JointShortage(uses, count);
   }
