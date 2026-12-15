@@ -338,7 +338,10 @@ acceptance targets. The review records which ones still need work.
   coverage checks once. When more paths than available arguments
   share exactly the same set of reusable choices, at least one of
   those choices must supply them. Check this requirement once with
-  the other paths, retaining every alternative in the set.
+  the other paths, retaining every alternative in the set. For smaller
+  sets of paths, count only the distinct arguments that can cover
+  a path in the set with a single-use choice. Check in first-use
+  order. An argument shared by several sets still has one value.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).

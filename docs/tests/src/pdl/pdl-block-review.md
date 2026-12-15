@@ -324,12 +324,30 @@ choices still matter. The `p` and `q` paths together require `a`,
 and the four `t` paths require `b`. Only one argument remains for
 `w.a` and `v.a`. Changing `v.a` to `a` makes the procedure valid.
 
-Group paths only when their reusable argument and value pairs
-match exactly. A pair that occurs no more often than the number
-of available arguments rules out a large enough group. Preserve
-the earlier checks, including the M19 recheck, before combining
-paths. [Overlapping sets of choices](../ieee1687-review.md#distinct-clock-paths)
-can still hide a conflict.
+**M21** counts the arguments that can actually help with a set
+of paths. In `M21-cycle`, the clock declarations under `t0` through
+`t11` cycle through `x y`, `x z` and `y z`. Each pair occurs four
+times. If neither member has value `b`, the four paths need four
+distinct root arguments. Only `x`, `y` and `z` have root declarations.
+The other two arguments, `h` and `k`, can help only under the `p`
+and `q` prefixes.
+
+Each pair therefore needs a member with value `b`. Meeting all
+three requirements takes at least two of the three root arguments.
+The last one can supply `a` and `u.a` together, but it cannot also
+supply `u.u.a`. Strict mode points to that loop. In
+`M21-two-values-ok`, the pairs all contain `x`. Choosing `x = b`
+leaves `y = a` and `z = u.a` available.
+
+Keep the M19 and M20 checks and their diagnostic positions. For
+smaller sets with identical reusable pairs, accumulate the distinct
+unbound arguments offering a single-use alternative at each first
+use. When the path count exceeds that total, retain the shared pairs
+at that use and check them together with the other requirements.
+In `M21-different`, six separate arguments can each supply one path.
+Counting the alternatives at only one use would miss this valid
+assignment. [Conflicts across more than 12 paths](../ieee1687-review.md#distinct-clock-paths)
+can still escape the joint check.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -344,7 +362,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M20`. Strict mode can still miss
+and repeat with `M08` through `M21`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser

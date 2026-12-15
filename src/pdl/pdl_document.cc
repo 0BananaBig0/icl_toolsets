@@ -2488,11 +2488,6 @@ struct ClockBindings {
         if (!binding->value.empty()) continue;
         auto& option = coverage.at(binding).counts.at(value);
         if (option.paths == 1) continue;
-        // The full set can occur no more often than its rarest member.
-        if (option.paths <= coverage.size()) {
-          ids.clear();
-          break;
-        }
         if (!option.id) option.id = ++next_id;
         ids.push_back(option.id);
         shared = {binding, value};
@@ -2513,21 +2508,38 @@ struct ClockBindings {
     }
     if (forced && !forced->empty()) return {};
 
-    // A required set need not fix any one argument. Keep its alternatives
-    // together at the first use that proves the requirement. Each of them
-    // covers every member. Recheck once with these shorter requirements.
+    // Keep the original proof position for sets that already exceed
+    // the global argument count. Smaller sets can have fewer alternatives.
+    auto single_use = [&](const Choice& choice) {
+      return coverage.at(choice.first).counts.at(choice.second).paths == 1;
+    };
     for (auto& [options, members] : families) {
-      if (members.size() <= coverage.size()) continue;
+      if (members.size() == 1) continue;
+      size_t at = coverage.size();
+      if (members.size() <= at) {
+        // Only arguments offering a single-use alternative here can
+        // replace the shared choices. Take their union across first uses.
+        std::set<Binding*> alternatives;
+        for (at = 0; at < members.size(); ++at) {
+          for (const auto& choice : members[at]->choices) {
+            if (choice.first->value.empty() && single_use(choice)) {
+              alternatives.insert(choice.first);
+            }
+          }
+          if (alternatives.size() <= at) break;
+        }
+        if (at == members.size()) continue;
+      }
+      // Every reusable choice covers every member. Retain them together
+      // at the use proving that at least one is needed, then recheck once.
       *reduced = true;
-      auto* keep = members[coverage.size()];
+      auto* keep = members[at];
       for (auto* member : members) {
         if (member != keep) member->choices.clear();
       }
       auto& choices = keep->choices;
       auto discard = [&](const Choice& choice) {
-        const auto& [binding, value] = choice;
-        return !binding->value.empty() ||
-               coverage.at(binding).counts.at(value).paths == 1;
+        return !choice.first->value.empty() || single_use(choice);
       };
       choices.erase(std::remove_if(choices.begin(), choices.end(), discard),
                     choices.end());
