@@ -474,7 +474,8 @@ bool IclDriver::Parse(const std::string& text, std::string* error) {
     if (warning_message_.empty()) {
       warning_span_ = repeated_property_;
     } else {
-      warning_message_ += " ";
+      warning_message_ += " Repeated property (first repeat on line " +
+                          std::to_string(repeated_property_.first_line) + "). ";
     }
     warning_message_ +=
         "Tessent 2026.2 rejects repeated ToTMSPort Source and repeated "

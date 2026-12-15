@@ -1296,8 +1296,9 @@ succeeded. All six repeats failed at `read_icl` with a duplicate diagnostic.
 
 Both modes preserve repeated items in source order. The first repeated
 keyword triggers a portability warning even for identical values.
-The tool reports it once per document, sharing the existing warning
-if another interpretation also needs explanation. Separate chains can
+The tool reports it once per document. If a conditional expression
+already has a warning, the combined message stays at the first `?`
+and includes the first repeat's line number. Separate chains can
 each have a default. Both modes reject a default outside the chains
 when chains exist (§6.4.16(l)). The generator rejects repeats in the
 selected hierarchy because it cannot infer a unique source or load.

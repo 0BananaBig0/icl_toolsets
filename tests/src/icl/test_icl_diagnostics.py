@@ -109,7 +109,7 @@ class Diagnostics(unittest.TestCase):
         self.assertTrue(reopened['diagnostics'])
 
     def test_repeated_properties_share_one_warning(self):
-        text = ("Module M { TMSPort a; ToTMSPort b { Source a; /* 😀 */ Source a; Source a; } "
+        text = ("Module M { TMSPort a; ToTMSPort b { Source a;\n /* 😀 */ Source a; Source a; } "
                 "ScanInterface s { DefaultLoadValue 0; DefaultLoadValue 1; } }")
         offset = text.index("Source", text.index("😀"))
         warning, = self.open(text)['diagnostics']
@@ -117,10 +117,12 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(warning['range'], dict(start=position(text, offset),
                                                 end=position(text, offset + len("Source"))))
         self.assertEqual(warning['message'].count("Tessent 2026.2"), 1)
-        both = text + " Module N { LogicSignal x { a ? b : c; } }"
+        both = text + "\nModule N { LogicSignal x { a ? b : c; } }"
         warning, = self.change(both, 2)['diagnostics']
+        self.assertEqual(warning['range']['start'], position(both, both.index('?')))
         self.assertIn("6.4.10", warning['message'])
         self.assertIn("Tessent 2026.2", warning['message'])
+        self.assertIn("first repeat on line 2", warning['message'])
         self.assertEqual(self.change(fixture("valid"), 3)['diagnostics'], [])
 
     def test_all_conformance_expectations_through_live_edits(self):
