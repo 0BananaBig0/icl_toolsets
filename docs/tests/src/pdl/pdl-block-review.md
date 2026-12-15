@@ -161,6 +161,12 @@ free. A later declaration cannot change the first loop's requirement.
 Forwarding an argument through a helper preserves the requirement
 within that call chain. Separate entry points can choose different values.
 
+The order of the loops matters. With `$x` declared at the root and
+`$y` under `u`, a loop on `a` requires `x = a`. A subsequent loop on
+`u.b` must then use `y = b`. This holds when the second loop is in a
+helper defined before its caller. Adding a declaration for an unrelated
+clock leaves the result unchanged.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only

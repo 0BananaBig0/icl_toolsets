@@ -2148,22 +2148,12 @@ struct ClockEffects {
     return ((node->id >> depth) & 1) == right ? node : nullptr;
   }
 
-  // Appending a block can only add entry requirements. Skip subtrees
-  // whose requirements were already counted at an earlier call site.
-  template <typename Visitor>
-  static void VisitNewNeeds(const Tree& before, const Tree& after,
-                            const Visitor& visit, size_t depth = 0) {
-    if (!after || !after->need || (before && before->needs == after->needs)) {
-      return;
+  std::optional<ByteRange> FirstUse(size_t key) const {
+    const auto* node = this;
+    for (size_t depth = 0; node && node->id == SIZE_MAX; ++depth) {
+      node = ((key >> depth) & 1 ? node->right : node->left).get();
     }
-    if (after->id != SIZE_MAX) {
-      visit(after->id, *after->need);
-      return;
-    }
-    for (bool right : {false, true}) {
-      VisitNewNeeds(before ? Child(before, right, depth) : nullptr,
-                    Child(after, right, depth), visit, depth + 1);
-    }
+    return node && node->id == key ? node->need : std::nullopt;
   }
 
   static bool SuppliesAny(const Tree& available, const Tree& choices,
@@ -2202,6 +2192,40 @@ struct ClockEffects {
     if (first->left == left && first->right == right) return first;
     if (second->left == left && second->right == right) return second;
     return Branch(left, right);
+  }
+};
+
+// The path tree is ordered by ID, not by execution. Keep the order of
+// first uses separately. Joining two blocks adds at most one link and
+// shares both call histories, even in a branching graph of helpers.
+struct ClockBlock {
+  ClockEffects::Tree tree;
+  size_t order = SIZE_MAX;
+};
+
+struct ClockOrder {
+  // A leaf holds (SIZE_MAX, path ID). A join holds two earlier links.
+  std::vector<std::pair<size_t, size_t>> links;
+
+  ClockBlock Single(size_t id, std::optional<ByteRange> use) {
+    ClockBlock block{ClockEffects::Single(id, use)};
+    if (use) {
+      block.order = links.size();
+      links.emplace_back(SIZE_MAX, id);
+    }
+    return block;
+  }
+
+  void Append(ClockBlock& tail, const ClockBlock& block) {
+    const auto previous = tail.tree ? tail.tree->needs : 0;
+    tail.tree = ClockEffects::Append(tail.tree, block.tree);
+    if (!tail.tree || tail.tree->needs == previous) return;
+    if (!previous) {
+      tail.order = block.order;
+    } else {
+      links.emplace_back(tail.order, block.order);
+      tail.order = links.size() - 1;
+    }
   }
 };
 
@@ -2274,7 +2298,7 @@ void Document::ValidateLevelZero() {
   struct ClockArgument {
     std::string prefix, term;
     std::optional<ByteRange> use;
-    ClockEffects::Tree following;
+    ClockBlock following;
   };
   struct Operands {
     std::map<std::string, std::set<ArgumentCheck>> checks;
@@ -2299,7 +2323,7 @@ void Document::ValidateLevelZero() {
     // helper. Include subsequent substitutions in the same work limit.
     bool recursive = false;
     std::optional<ByteRange> needs_applied, needs_empty;
-    ClockEffects::Tree clocks;
+    ClockBlock clocks;
     std::vector<ClockArgument> clock_args;
     CallWidths widths;
     Operands operands;
@@ -2340,6 +2364,7 @@ void Document::ValidateLevelZero() {
     return false;
   };
   std::map<std::string, size_t> clock_ids;
+  ClockOrder clock_order;
   // Independent rotations of a range's endpoints and its data argument
   // can generate a product of periods. Charge the document for each
   // recursive substitution and the lengths of the operands it carries.
@@ -2422,12 +2447,12 @@ void Document::ValidateLevelZero() {
         if (!need) need = at;
       }
     };
-    auto append_clocks = [&](const ClockEffects::Tree& block) {
-      if (effect.unknown_clocks || !block) return;
+    auto append_clocks = [&](const ClockBlock& block) {
+      if (effect.unknown_clocks || !block.tree) return;
       auto& tail = effect.clock_args.empty()
                        ? effect.clocks
                        : effect.clock_args.back().following;
-      tail = ClockEffects::Append(tail, block);
+      clock_order.Append(tail, block);
     };
     std::set<std::tuple<std::string, std::string, bool>> seen_clocks;
     auto clock = [&](const std::string& prefix, const std::string& term,
@@ -2446,7 +2471,7 @@ void Document::ValidateLevelZero() {
       }
       auto id =
           clock_ids.emplace(prefix + *key, clock_ids.size()).first->second;
-      append_clocks(ClockEffects::Single(id, use));
+      append_clocks(clock_order.Single(id, use));
     };
     Operands* changes = nullptr;
     auto check_argument = [&](const std::string& value, ArgumentCheck check,
@@ -2715,7 +2740,7 @@ void Document::ValidateLevelZero() {
           effect.unknown_clocks |= next.unknown_clocks;
           if (last_call.at(callee.second) == at.begin) {
             next.clock_args = {};
-            next.clocks.reset();
+            next.clocks = {};
             next.widths = {};
             next.operands = {};
           }
@@ -2753,7 +2778,7 @@ void Document::ValidateLevelZero() {
         }
       }
     }
-    if (dynamic_binding && (effect.clocks || !effect.clock_args.empty())) {
+    if (dynamic_binding && (effect.clocks.tree || !effect.clock_args.empty())) {
       dynamic_roots[effect.position] = bindings;
     }
     definitions[key] = std::move(effect);
@@ -2810,10 +2835,12 @@ void Document::ValidateLevelZero() {
     // A symbolic declaration can match many paths individually, but can
     // supply only one distinct clock in this invocation. Count literal
     // needs before expanding each declaration into all its candidates.
-    auto literal = effect.clocks;
+    auto literal = effect.clocks.tree;
     size_t declarations = 0;
     ClockBindings bindings;
     std::set<std::string_view> operands, names;
+    std::set<size_t> visited, checked;
+    std::vector<size_t> pending;
     for (const auto& arg : effect.clock_args) {
       if (!arg.use) {
         // Unresolved bindings can collapse several declarations into one.
@@ -2826,21 +2853,31 @@ void Document::ValidateLevelZero() {
           bindings.indexed.insert(scope(arg));
         }
       }
-      const auto before = literal;
-      literal = ClockEffects::Append(literal, arg.following,
+      const auto previous = literal ? literal->needs : 0;
+      literal = ClockEffects::Append(literal, arg.following.tree,
                                      &arg == &effect.clock_args.back());
-      if (literal && literal->needs > declarations) return literal->need;
-      std::optional<ByteRange> conflict;
-      ClockEffects::VisitNewNeeds(
-          before, literal, [&](size_t id, ByteRange at) {
-            const auto path = clock_paths[id];
-            names.insert(path.substr(path.rfind('.') + 1));
-            if (!bindings.CanSupply(path) &&
-                (!conflict || at.begin < conflict->begin)) {
-              conflict = at;
-            }
-          });
-      if (conflict) return conflict;
+      if (!literal || literal->needs == previous) continue;
+      if (literal->needs > declarations) return literal->need;
+      // A path already supplied or checked cannot introduce another
+      // requirement. Visit each shared block at most once per entry.
+      pending.push_back(arg.following.order);
+      while (!pending.empty()) {
+        const auto link = pending.back();
+        pending.pop_back();
+        if (!visited.insert(link).second) continue;
+        const auto [left, right] = clock_order.links[link];
+        if (left != SIZE_MAX) {
+          pending.push_back(right);
+          pending.push_back(left);
+          continue;
+        }
+        if (!checked.insert(right).second) continue;
+        const auto at = literal->FirstUse(right);
+        if (!at) continue;
+        const auto path = clock_paths[right];
+        names.insert(path.substr(path.rfind('.') + 1));
+        if (!bindings.CanSupply(path)) return at;
+      }
       // Prefix changes can supply a second path, but cannot change the
       // terminal port or index selected by the same argument.
       if (names.size() > operands.size()) return literal->need;
@@ -2848,7 +2885,7 @@ void Document::ValidateLevelZero() {
     return {};
   };
   auto missing_clock = [&](const Effects& effect) {
-    auto clocks = effect.clocks;
+    auto clocks = effect.clocks.tree;
     // Even granting each scoped declaration every compatible path,
     // the remaining paths still need distinct unprefixed arguments.
     size_t unrestricted = 0;
@@ -2856,7 +2893,7 @@ void Document::ValidateLevelZero() {
     for (const auto& arg : effect.clock_args) {
       const auto path = scope(arg);
       auto advance = [&]() {
-        clocks = ClockEffects::Append(clocks, arg.following,
+        clocks = ClockEffects::Append(clocks, arg.following.tree,
                                       &arg == &effect.clock_args.back());
       };
       if (!arg.use && path.empty()) {

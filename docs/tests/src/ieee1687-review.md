@@ -305,8 +305,8 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 The [M07–M11 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
-M11 adds ten strict errors compared with `9fd4a3c`. All 13 M11 controls
-pass and default mode retains the same output for all 23 new cases.
+M11 adds 14 strict errors compared with `9fd4a3c`. All 15 M11 controls
+pass and default mode retains the same output for all 29 new cases.
 
 | Group | Inputs | New strict errors | What the parser checks |
 |---|---:|---:|---|
@@ -314,11 +314,15 @@ pass and default mode retains the same output for all 23 new cases.
 | M08 | 15 | 7 | Paths outside all declared scopes need separate unprefixed arguments. |
 | M09 | 16 | 9 | Reusing an argument under another prefix preserves the terminal name and index. |
 | M10 | 2 | 0 | A definite missing declaration takes priority over a count failure. |
-| M11 | 23 | 10 | A unique earlier declaration fixes the argument's relative path for the invocation. |
+| M11 | 29 | 14 | Process loops in call order. A unique earlier declaration fixes the argument's relative path for the invocation. |
 
 This rule remains partial. When several earlier declarations can
-supply a clock, the parser leaves the choice open. It does not search
-combinations of arguments or solve constraints on symbolic indices.
+supply a clock, the parser leaves the choice open. For example,
+declare `$x` both at the root and under `u`, and `$y` only under
+`v`. A loop on `u.b` could use `x = u.b` or `x = b`. Neither choice
+also supplies `u.a`, but strict mode accepts the two loops together.
+The parser does not search combinations of arguments or solve
+constraints on symbolic indices.
 
 ## Direct self-calls
 
@@ -1563,7 +1567,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,326 PDL sources × two modes = 9,064 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,332 PDL sources × two modes = 9,076 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
