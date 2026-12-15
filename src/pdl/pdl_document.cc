@@ -2443,35 +2443,36 @@ struct ClockBindings {
       if (group_count(*it)) uses[--start] = &*it;
     }
     if (auto missing = JointShortage(uses, count)) return missing;
-    if (copies.size() == 1) return {};
-
-    // Keep the paths with the fewest groups. All pointers refer to the
-    // same vector, so later uses lose ties and sort back into call order.
-    std::priority_queue<std::pair<size_t, const Need*>> selected;
-    for (const auto& need : ambiguous) {
-      const auto groups = group_count(need);
-      if (!groups) continue;
-      if (selected.size() == uses.size()) {
-        if (groups >= selected.top().first) continue;
+    // With one group, ranking would select the first paths again.
+    // Shared choices can still constrain paths outside that selection.
+    if (copies.size() > 1) {
+      // Keep the paths with the fewest groups. All pointers refer to the
+      // same vector, so later uses lose ties and sort back into call order.
+      std::priority_queue<std::pair<size_t, const Need*>> selected;
+      for (const auto& need : ambiguous) {
+        const auto groups = group_count(need);
+        if (!groups) continue;
+        if (selected.size() == uses.size()) {
+          if (groups >= selected.top().first) continue;
+          selected.pop();
+        }
+        selected.emplace(groups, &need);
+        if (selected.size() == uses.size() && selected.top().first == 1) break;
+      }
+      size_t single = 0;
+      while (!selected.empty()) {
+        if (selected.top().first == 1) ++single;
+        uses[selected.size() - 1] = selected.top().second;
         selected.pop();
       }
-      selected.emplace(groups, &need);
-      if (selected.size() == uses.size() && selected.top().first == 1) break;
+      // Preserve the earlier diagnostic for paths restricted to one group.
+      if (single > 1 && single < count) {
+        if (auto missing = JointShortage(uses, single)) return missing;
+      }
+      std::sort(uses.begin(), uses.end());
+      if (auto missing = JointShortage(uses, count)) return missing;
     }
-    size_t single = 0;
-    while (!selected.empty()) {
-      if (selected.top().first == 1) ++single;
-      uses[selected.size() - 1] = selected.top().second;
-      selected.pop();
-    }
-    // Preserve the earlier diagnostic for paths restricted to one group.
-    if (single > 1 && single < count) {
-      if (auto missing = JointShortage(uses, single)) return missing;
-    }
-    std::sort(uses.begin(), uses.end());
-    if (auto missing = JointShortage(uses, count); missing || !reduced) {
-      return missing;
-    }
+    if (!reduced) return {};
 
     // Group paths by the exact set of choices that can cover another
     // path. Without one of those choices each argument covers at most

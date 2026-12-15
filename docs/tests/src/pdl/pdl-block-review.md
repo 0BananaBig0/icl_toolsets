@@ -318,6 +318,12 @@ needs at least three relative values, none of which can cover the
 loops under the twelve `t` prefixes. Replacing `v.a` with `u.b`
 works with `x = a`, `y = b` and `z = u.a`.
 
+In `M20-equal`, all three arguments have identical declarations.
+Ranking the paths would repeat the first check, but the shared
+choices still matter. The `p` and `q` paths together require `a`,
+and the four `t` paths require `b`. Only one argument remains for
+`w.a` and `v.a`. Changing `v.a` to `a` makes the procedure valid.
+
 Group paths only when their reusable argument and value pairs
 match exactly. A pair that occurs no more often than the number
 of available arguments rules out a large enough group. Preserve

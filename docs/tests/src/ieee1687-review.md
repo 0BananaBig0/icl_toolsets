@@ -313,9 +313,9 @@ strict errors compared with `49000c3`. M17 added 11 strict errors
 compared with `9f9f428`. M18 added 14 strict errors compared with
 `fc9d444`. M19 added nine strict errors compared with `f7504aa`
 and preserved two earlier errors and their positions. M20 adds
-11 strict errors compared with `fe1451d`. The earlier error in
-`M20-six` keeps its position. All 12 positive controls pass.
-Default output is unchanged on all 24 cases. Both modes preserve
+12 strict errors compared with `fe1451d`. The earlier error in
+`M20-six` keeps its position. All 13 positive controls pass.
+Default output is unchanged on all 26 cases. Both modes preserve
 CLI status, output and diagnostics on all 1,560 earlier PDL fixtures
 and all 463 PDL files under `tests/cases`.
 
@@ -334,7 +334,7 @@ and all 463 PDL files under `tests/cases`.
 | M17 | 26 | 11 | Check up to 12 paths that each depend on a single argument group, even when other loops separate them. |
 | M18 | 30 | 14 | Fill the remaining places with paths that have the fewest available groups. Break ties by first use and check in call order. |
 | M19 | 28 | 9 | Require a value when more paths than available arguments depend on it as their only reusable choice. Check coverage again once. |
-| M20 | 24 | 11 | When more paths than arguments share the same reusable choices, require at least one of them. Keep the alternatives together when checking the other paths. |
+| M20 | 26 | 12 | When more paths than arguments share the same reusable choices, require at least one of them. Keep the alternatives together when checking the other paths. |
 
 This rule remains partial. To reproduce a missed conflict, start
 with `M20-either`. Under `t0` through `t11`, cycle through the pairs
@@ -1629,7 +1629,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,584 PDL sources × two modes = 9,580 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,586 PDL sources × two modes = 9,584 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
