@@ -351,8 +351,44 @@ use. When the path count exceeds that total, retain the shared pairs
 at that use and check them together with the other requirements.
 In `M21-different`, six separate arguments can each supply one path.
 Counting the alternatives at only one use would miss this valid
-assignment. [Conflicts across more than 12 paths](../ieee1687-review.md#distinct-clock-paths)
-can still escape the joint check.
+assignment.
+
+**M22** checks the first and last 12 remaining paths together
+after the earlier checks and reductions. In `M22-thirteen`, declare
+each clock argument with `iClock` at the prefixes shown.
+
+| Prefix | Clock arguments |
+|---|---|
+| Root | `x y z` |
+| `u`, `t0` | `x y` |
+| `v` | `y z` |
+| `v.u` | `y` |
+| `u.v`, `t2`, `t3`, `t4` | `z` |
+| `t1` | `x z` |
+
+Restore the root prefix and run `iRunLoop 1 -sck` once per path in
+this order.
+
+```text
+t0.b t1.b t2.b t3.b t4.b u.v.b v.u.a u.a a b v.b v.a u.v.a
+```
+
+The first 12 paths work with `x = b`, `y = a` and `z = b`.
+The last 12 work with `x = u.v.a`, `y = a` and `z = b`.
+Without `z = b`, the paths under `t2`, `t3` and `t4` consume all
+three arguments. With `z = b`, one of `x` or `y` must supply `t0.b`.
+The other cannot cover both `a` and `u.v.a`. Strict mode points to
+`u.v.a`, the first use that rules out every assignment.
+
+Combine the paths in first-use order and include each shared path
+once. A coverage mask records which paths an assignment can supply.
+Process the arguments in declaration order. Combine each value only
+with masks from earlier arguments. The last argument only needs to
+extend the longest prefix, so its results need no storage. If the
+check needs more than 4,096 stored masks, defer the decision. The
+[remaining example](../ieee1687-review.md#distinct-clock-paths)
+shows this limit. `M22-budget` and `M22-budget-reverse` are valid
+procedures that must still pass when the check runs out of space.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -367,7 +403,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M21`. Strict mode can still miss
+and repeat with `M08` through `M22`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
