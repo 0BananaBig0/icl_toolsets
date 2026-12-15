@@ -1268,7 +1268,16 @@ of a circular control and an unsaved-pattern exit prompt respectively.
 ## Repeated ICL properties
 
 R01 covers the repeated items in §§6.4.6.16 and 6.4.16 (printed pages
-100 and 131–133). The IEEE productions allow multiple items of each kind.
+100 and 131–133). Table 4 on p. 81 marks `Attribute` as repeatable
+and shows `Source` without that marker for `ToTMSPort`. The introduction
+to §6.4.6 directs readers to the detailed port definitions. Under
+§6.3.4(a), both profiles use the grammar on p. 100. It allows repeated
+items including `Source`, and the port rules give no explicit limit.
+For comparison, §6.4.6.9(a) explicitly limits `ToCaptureEnPort` to
+one `Source`. Both modes enforce that limit.
+
+The interface and chain productions each allow repeated
+`DefaultLoadValue` items in the same body.
 The [Honza255 grammar](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/src/icl_parser/icl.g4#L371-L383)
 also allows repeated interface and chain items. The Tessent Shell Reference
 Manual v2023.4 topic `ToTMSPort` explicitly limits `Source` to one.
@@ -1285,11 +1294,22 @@ succeeded. All six repeats failed at `read_icl` with a duplicate diagnostic.
 | `ScanInterface client` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
 | `Chain c` | `DefaultLoadValue` | `1'b0` | `1'b0`, `1'b0` | `1'b0`, `1'b1` |
 
-Use `--strict-ieee` to parse and preserve the repeated items. Default
-mode enforces Tessent's limit per body. Strict acceptance assigns no
-priority to competing values. None of these tests establishes which value
-hardware would load. Separate chains can each have a default. Both modes
-reject a default outside the chains when chains exist.
+Both modes preserve repeated items in source order. The first repeated
+keyword triggers a portability warning even for identical values.
+The tool reports it once per document. If a conditional expression
+already has a warning, the combined message stays at the first `?`
+and includes the first repeat's line number. Separate chains can
+each have a default. Both modes reject a default outside the chains
+when chains exist (§6.4.16(l)). The generator rejects repeats in the
+selected hierarchy because it cannot infer a unique source or load.
+
+Compared with `08a8684`, nine strict successes now also parse by default.
+Four more fragments parse by default while strict mode still reports
+the missing signal, invalid interface or parameter errors in
+`R01-invalid-source`, `I95`, `R02-first` and `R02-last`. Both modes
+report significant truncation in `R02-repeat`. The IEEE runner requires every strict
+success to parse in compatibility mode. This covers 1,569 ICL and 739
+PDL successes in the current fixture set.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group R01` to
 check the nine inputs and three additional controls. Remote inputs and
@@ -1531,10 +1551,32 @@ on the formatter or in the server launch arguments for a portability
 check. The modes have distinct acceptance sets. The
 [L3 conflict policy](../../requirements.md#language-conformance-and-references)
 ranks IEEE 1687-2014 first, then Tessent, Synopsys and open-source tools.
-The table records observed behavior. For example, strict mode follows the
-IEEE repeated-item grammar in I94 and I136. The default mode matches
-[Tessent 2026.2](#repeated-icl-properties). Before changing these checks, exercise both modes under
+An extension adds a form to the default language. A subset describes a
+tool that supports fewer IEEE forms. Both parser modes retain those forms.
+Before changing these checks, exercise both modes under
 [the A2 regression requirements](../../requirements.md#shared-architecture-and-code-quality).
+
+**Tool subsets.** The Tessent IJTAG User’s Manual v2023.4, “ICL and PDL
+Limitations”, lists ICL namespaces, callback data registers, alias
+`AccessTogether`, `iApply -together` and `iScan -stable` among its
+limitations. These restrictions apply to that release. They do not
+override IEEE syntax. The [pinned open-source grammar](icl/honza-icl-comparison.md#differential-procedure)
+restricts capture and update sources to single signals. Both local modes
+allow the concatenations in §§6.4.6.9–10. The Synopsys examples establish
+observed spellings only. They cannot establish a missing feature.
+
+| IEEE form | Default | Strict | Evidence |
+|---|---|---|---|
+| Repeated `ToTMSPort` sources | Accept and warn | Accept and warn | [Table 4 ambiguity and Tessent 2026.2 import](#repeated-icl-properties), I94 and R01 |
+| Repeated interface or chain defaults | Accept and warn | Accept and warn | [Tessent 2026.2 import](#repeated-icl-properties), I136, R01 and R02 |
+| ICL `NameSpace` and `UseNameSpace` | Accept | Accept | H16-namespace |
+| Separate read and write callback registers | Accept | Accept | [IEEE callback example](../../../tests/cases/standard/data_register/callback.icl) |
+| `iApply -together`, `iScan -stable`, `iState -LastReadValue` | Accept | Accept | P49, P33 and P35 |
+| Concatenated capture or update source | Accept | Accept | L03-capture-2 and L03-update-2 |
+
+**Extensions and other differences.** The conditional expression has
+conflicting IEEE text. The abbreviated header is an editing fragment.
+The remaining vendor additions apply only in compatibility mode.
 
 | Example | Default | Strict | Evidence |
 |---|---|---|---|
@@ -1546,7 +1588,6 @@ IEEE repeated-item grammar in I94 and I136. The default mode matches
 | `iRunLoop -tck 10` | Accept | Reject | [Observed Synopsys SLM input](../../../tests/cases/pdl_eda/README.md#compatibility-evidence), P19. The count-first form is portable |
 | `Instance u of C;` | Accept | Reject | [Origen extension](../../src/icl/icl-conformance-review.md), I142. Use `Of` for portable ICL |
 | Abbreviated `iPDLLevel 0` | Accept | Reject | Fragment support, P02. Use `iPDLLevel 0 -version STD_1687_2014` for a complete stream |
-| Repeated `ToTMSPort` sources or interface and chain defaults | Reject | Accept | [Tessent 2026.2 import](#repeated-icl-properties), I94, I136 and R01 |
 | Significant scan overflow or required formal after a default | Reject | Reject | P61 and P41. Preserve the original vendor diagnostic cases |
 
 The [ICL corpus](../../../tests/cases/EDA_CORPUS.md) and
@@ -1584,10 +1625,10 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 | Check | Evidence after the fixes |
 |---|---|
 | [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,560 PDL sources × two modes = 9,532 checks, each comparing CLI and LSP |
-| ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
+| ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
-| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 22 for [N13](#nested-icl-parameters), 29 for [N14](#register-enums-and-reset-values), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their expectations |
+| Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 22 for [N13](#nested-icl-parameters), 29 for [N14](#register-enums-and-reset-values), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their strict acceptance results. See [R01](#repeated-icl-properties) for the changed default expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
 288 of 509 rows, covering all 121 Local and 158 Partial provisions,

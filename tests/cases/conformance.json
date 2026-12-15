@@ -2690,8 +2690,9 @@
   {
     "path": "cases/ours/to_tms_port/duplicate_Source.icl",
     "block": "to_tms_port",
-    "accept": false,
-    "source": "Tessent Shell Reference v2023.4 Command_Totmsport_id112d7e41.html: at most one Source"
+    "accept": true,
+    "warning": "Tessent 2026.2 rejects repeated",
+    "source": "IEEE 1687-2014 section 6.4.6.16 grammar permits repeated items. Tessent 2026.2 rejects repeats at import."
   },
   {
     "path": "cases/standard/to_tms_port/example.icl",
@@ -7335,8 +7336,9 @@
   {
     "path": "cases/ours/scan_interface/duplicate_default.icl",
     "block": "scan_interface",
-    "accept": false,
-    "source": "IEEE 1687-2014 section 6.4.16; ours"
+    "accept": true,
+    "warning": "Tessent 2026.2 rejects repeated",
+    "source": "IEEE 1687-2014 section 6.4.16 grammar permits repeated items. Tessent 2026.2 rejects repeats at import."
   },
   {
     "path": "cases/ours/scan_interface/default_and_chain.icl",
@@ -7413,8 +7415,9 @@
   {
     "path": "cases/ours/scan_interface/chain_repeat_default.icl",
     "block": "scan_interface",
-    "accept": false,
-    "source": "IEEE 1687-2014 section 6.4.16; ours"
+    "accept": true,
+    "warning": "Tessent 2026.2 rejects repeated",
+    "source": "IEEE 1687-2014 section 6.4.16 grammar permits repeated items. Tessent 2026.2 rejects repeats at import."
   },
   {
     "path": "cases/ours/scan_interface/attribute_signal.icl",

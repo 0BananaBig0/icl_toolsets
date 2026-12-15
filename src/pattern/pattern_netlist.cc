@@ -1454,7 +1454,12 @@ class Elaborator {
                 continue;
               }
               if (tokens[property.end - 1].text == ";") --property.end;
-              node.properties.emplace(key, property);
+              if (!node.properties.emplace(key, property).second &&
+                  node.kind == "ToTMSPort" && key == "Source") {
+                throw std::runtime_error(
+                    "cannot generate patterns with repeated Source in "
+                    "ToTMSPort");
+              }
             }
           }
           const auto base = node.name;
@@ -1582,6 +1587,11 @@ class Elaborator {
         const auto bits = netlist_.Resolve(expression);
         result.ports.insert(result.ports.end(), bits.begin(), bits.end());
       } else if (keyword == "DefaultLoadValue") {
+        if (result.default_load) {
+          throw std::runtime_error(
+              "cannot generate patterns with repeated DefaultLoadValue in " +
+              node.name);
+        }
         result.default_load = netlist_.Value(expression);
       }
     }

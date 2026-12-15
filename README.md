@@ -151,6 +151,11 @@ arguments. The current tools offer these two modes.
 
 The [conflict policy](docs/requirements.md#language-conformance-and-references)
 is **IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
+Both modes keep IEEE syntax that a tool supports only in part. For example,
+repeated `Source` items in a `ToTMSPort` and repeated `DefaultLoadValue` items
+in a `ScanInterface` or `Chain` produce a Tessent portability warning.
+The formatter keeps their order. Pattern generation stops if the selected
+hierarchy needs a single value for one of these repeated properties.
 See the [compatibility examples](docs/tests/src/ieee1687-review.md#compatibility)
 for differences between modes. Before removing or refactoring parser behavior,
 [test the behavior to retain](docs/requirements.md#shared-architecture-and-code-quality)

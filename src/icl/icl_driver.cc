@@ -259,8 +259,8 @@ void IclDriver::CheckBlockItems(const std::string& kind,
       {"ToResetPort",
        {{"Source", true}, {"ActivePolarity", true}}},  // §6.4.6.14
       {"TMSPort", {}},                                 // §6.4.6.15
-      {"ToTMSPort", {{"Source", true}}},  // §6.4.6.16; Tessent singleton Source
-      {"TCKPort", {}},                    // §6.4.6.17
+      {"ToTMSPort", {{"Source", false}}},              // §6.4.6.16
+      {"TCKPort", {}},                                 // §6.4.6.17
       {"ToTCKPort", {{"Source", true}}},  // §6.4.6.18; Tessent Source extension
       {"ClockPort", {{"DifferentialInvOf", false}}},  // §6.4.6.19
       {"ToClockPort",
@@ -284,8 +284,8 @@ void IclDriver::CheckBlockItems(const std::string& kind,
         {"Parameter", false},
         {"AllowBroadcastOnScanInterface", false},
         {"AddressValue", true}}},
-      {"ScanInterface", {{"Port", false}, {"DefaultLoadValue", true}}},
-      {"Chain", {{"Port", false}, {"DefaultLoadValue", true}}},
+      {"ScanInterface", {{"Port", false}, {"DefaultLoadValue", false}}},
+      {"Chain", {{"Port", false}, {"DefaultLoadValue", false}}},
       {"ScanRegister",
        {{"ScanInSource", true},
         {"CaptureSource", true},
@@ -313,10 +313,16 @@ void IclDriver::CheckBlockItems(const std::string& kind,
     const auto& text = statement->text();
     const std::string keyword = text.substr(0, text.find_first_of(" \t\n;"));
     if (keyword == "Attribute") continue;
-    if (strict_ieee_ && ((kind == "ToTMSPort" && keyword == "Source") ||
-                         ((kind == "ScanInterface" || kind == "Chain") &&
-                          keyword == "DefaultLoadValue"))) {
-      seen.insert(keyword);
+    // §§6.4.6.16 and 6.4.16 allow repeated items. Keep every occurrence.
+    if ((kind == "ToTMSPort" && keyword == "Source") ||
+        ((kind == "ScanInterface" || kind == "Chain") &&
+         keyword == "DefaultLoadValue")) {
+      if (!seen.insert(keyword).second && !repeated_property_.first_line) {
+        const auto span = node->span();
+        repeated_property_ = {
+            span.first_line, span.first_line, span.first_column,
+            span.first_column + static_cast<int>(keyword.size())};
+      }
       continue;
     }
     if (keyword == "LaunchEdge" ||
@@ -463,6 +469,18 @@ bool IclDriver::Parse(const std::string& text, std::string* error) {
   if (has_error_) {
     *error = "line " + std::to_string(error_line()) + ": " + error_message_;
     return false;
+  }
+  if (repeated_property_.first_line) {
+    if (warning_message_.empty()) {
+      warning_span_ = repeated_property_;
+    } else {
+      warning_message_ += " Repeated property (first repeat on line " +
+                          std::to_string(repeated_property_.first_line) + "). ";
+    }
+    warning_message_ +=
+        "Tessent 2026.2 rejects repeated ToTMSPort Source and repeated "
+        "ScanInterface or Chain DefaultLoadValue. Preserving all occurrences "
+        "without assigning priority.";
   }
   return true;
 }

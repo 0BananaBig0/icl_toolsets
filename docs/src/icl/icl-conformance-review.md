@@ -62,8 +62,8 @@ vendor groups, mux attributes, parameterized clock factors and legacy
 lowercase `of`. It also retains historical unsized lists in enum, mux and
 alias end-state fragments. Both modes reject unsized inversion and multiple
 unsized terms in ordinary signal concatenations. The block notes below
-describe the compatibility baseline. Strict uses the repeated-item grammar
-for `ToTMSPort` sources and for `ScanInterface` and `Chain` defaults.
+describe the compatibility baseline. Both modes accept and preserve repeated
+`ToTMSPort` sources and `ScanInterface` or `Chain` defaults with a warning.
 The [R01 probes](../../tests/src/ieee1687-review.md#repeated-icl-properties)
 confirm that Tessent 2026.2 rejects repetitions even for identical values.
 
@@ -274,10 +274,11 @@ Evidence-backed compatibility rules:
 - Parameterized FreqMultiplier/FreqDivider: Tessent v2023.4
   `Command_Toclockport_ide389c67c.html`, clockGen example. Arbitrary expressions
   and parameterized Period are not admitted without supporting evidence.
-- ToTMSPort Source singleton: Tessent v2023.4
-  `Command_Totmsport_id112d7e41.html`. The IEEE clause does not explicitly state
-  that cardinality. ResetPort ActivePolarity and ClockPort DifferentialInvOf
-  remain repeatable because their clauses give no singleton restriction.
+- The one-source limit on ToTMSPort is a Tessent v2023.4 restriction
+  (`Command_Totmsport_id112d7e41.html`). IEEE Table 4 marks only Attribute
+  as repeatable. Both modes follow the detailed grammar and rules on
+  p. 100, which omit a singleton limit. ResetPort ActivePolarity and
+  ClockPort DifferentialInvOf remain repeatable for the same reason.
 
 Honza `icl.g4` at 333f8bc7a54964138ac14a34fde9e942c496436d defines all
 26 port keywords; all are matched here. Its ToCaptureEnPort and ToUpdateEnPort
@@ -425,8 +426,9 @@ ScanInterface and Chain have distinct, nonempty bodies. Their Port statement
 requires a local scalar/vector name, without hierarchical paths, inversion or
 concatenation. Attribute and numeric DefaultLoadValue properties are shared;
 Chain cannot nest. Duplicate chain names are rejected within one interface,
-while separate interfaces may reuse names. Compatibility mode limits
-`DefaultLoadValue` to one per body. Strict mode allows repeated items. When
+while separate interfaces may reuse names. Both modes warn on repeated
+`DefaultLoadValue` within one body. Separate defaults in different chains
+do not trigger this warning. When
 chains are declared, both modes reject an outer default (§6.4.16(l)).
 Strict mode checks every [interface and chain default](../../tests/src/ieee1687-review.md#interface-and-chain-load-values)
 for numeric operands and explicit widths after known parameter overrides.
