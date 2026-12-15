@@ -414,8 +414,8 @@ Keep one argument in the search to score the final assignment.
 In `M23-stagger`, the declarations start after different loops.
 In `M23-hole`, `s` can supply only `t2.b`. In `M23-reuse`, one
 value of `s` supplies both `w0.d` and `w1.d`. The latter two cases
-keep `s` in the search. The valid `M23-dense` reaches the storage
-limit and `M23-dense-caller` checks its assignment separately.
+keep `s` in the search. The valid `M23-dense` now fits within the
+budget and `M23-dense-caller` checks its assignment separately.
 
 **M24** uses the result of the first 12-path check. The combined
 selection starts with those same 12 paths, so only assignments
@@ -429,7 +429,7 @@ assignment before storing its mask. Keep the first 12 paths as
 the known prefix when reporting the first conflict.
 
 In `M24-reuse`, both `s` and `d` can supply `b` and `t2.b` together.
-After assigning `x`, `y` and `z`, the two remaining arguments can
+After committing `x`, `y` and `z`, the two remaining arguments can
 cover at most four of the first 13 paths. A mask covering fewer
 than nine of those paths can therefore be skipped. Strict mode
 reports `u.v.a`. In `M24-spare`, removing the loop on `w1.d`
@@ -437,6 +437,27 @@ allows the same valid assignment as in the M23 example.
 In `M24-five`, five extra arguments can each supply two paths with
 one value. The five paths from `w0.d` through `w4.d` still need five
 distinct arguments, leaving the original conflict.
+
+**M25** defers one-path choices when an argument can supply any
+selected path. In `M25-five`, the first five arguments declared
+at the root can each fill any one gap. For example, assigning
+`s = b` supplies both `b` and `t2.b` and leaves four of those
+arguments free. Leaving `s` unassigned keeps all five available.
+Count free arguments when checking capacity and when locating
+the first gap that no assignment can fill.
+
+For each set of covered paths, keep the smallest number of these
+arguments committed to values. The remaining ones can fill any
+gaps, so only their count matters. When evaluating an argument,
+use the counts from before it was considered. Otherwise two of its
+values could contribute to the same assignment. `M25-snapshot`
+checks this case. The last argument still tries each value directly.
+
+In `M25-cost`, keeping only the first assignment for a repeated
+mask would reject a valid procedure. `M25-cost-caller` supplies
+`x = w0.d`, `y = a`, `z = b`, `s = u.v.a` and `d = t0.b`.
+The valid `M25-dense` reaches the storage limit and
+`M25-dense-caller` verifies the assignment separately.
 The [remaining example](../ieee1687-review.md#distinct-clock-paths)
 shows a conflict that still reaches the limit.
 
@@ -453,7 +474,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M24`. Strict mode can still miss
+and repeat with `M08` through `M25`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
