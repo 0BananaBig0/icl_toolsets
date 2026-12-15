@@ -416,6 +416,27 @@ In `M23-hole`, `s` can supply only `t2.b`. In `M23-reuse`, one
 value of `s` supplies both `w0.d` and `w1.d`. The latter two cases
 keep `s` in the search. The valid `M23-dense` reaches the storage
 limit and `M23-dense-caller` checks its assignment separately.
+
+**M24** uses the result of the first 12-path check. The combined
+selection starts with those same 12 paths, so only assignments
+covering at least the first 13 can improve the known result.
+For each remaining argument, count the most paths among those 13
+that one value can supply. Add the single-use arguments available
+by the thirteenth path. This sum can overestimate the number of
+gaps the arguments can fill because their choices may overlap.
+If the sum is smaller than the number of gaps, skip that partial
+assignment before storing its mask. Keep the first 12 paths as
+the known prefix when reporting the first conflict.
+
+In `M24-reuse`, both `s` and `d` can supply `b` and `t2.b` together.
+After assigning `x`, `y` and `z`, the two remaining arguments can
+cover at most four of the first 13 paths. A mask covering fewer
+than nine of those paths can therefore be skipped. Strict mode
+reports `u.v.a`. In `M24-spare`, removing the loop on `w1.d`
+allows the same valid assignment as in the M23 example.
+In `M24-five`, five extra arguments can each supply two paths with
+one value. The five paths from `w0.d` through `w4.d` still need five
+distinct arguments, leaving the original conflict.
 The [remaining example](../ieee1687-review.md#distinct-clock-paths)
 shows a conflict that still reaches the limit.
 
@@ -432,7 +453,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M23`. Strict mode can still miss
+and repeat with `M08` through `M24`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser

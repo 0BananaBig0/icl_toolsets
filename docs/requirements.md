@@ -349,8 +349,11 @@ acceptance targets. The review records which ones still need work.
   in first-use order. Store at most 4,096 coverage masks, including
   the empty mask. If an argument can supply any one path from its
   first available path onward and no value covers two paths, count
-  it toward one uncovered path at or after that point. Defer if the
-  remaining check needs more storage.
+  it toward one uncovered path at or after that point. The first
+  12 paths have already passed. Skip a partial assignment if even
+  the best contribution from each remaining argument cannot cover
+  the first 13 paths together. Defer if the remaining check needs
+  more storage.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
