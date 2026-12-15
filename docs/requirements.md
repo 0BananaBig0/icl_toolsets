@@ -335,7 +335,10 @@ acceptance targets. The review records which ones still need work.
   paths where only one argument and value pair can cover another
   unresolved path. When more paths than available arguments share
   that same sole reusable choice, require its value and repeat the
-  coverage checks once.
+  coverage checks once. When more paths than available arguments
+  share exactly the same set of reusable choices, at least one of
+  those choices must supply them. Check this requirement once with
+  the other paths, retaining every alternative in the set.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).

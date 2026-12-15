@@ -2313,22 +2313,27 @@ struct ClockBindings {
 
   std::optional<ByteRange> Shortage() {
     std::vector<Choice> forced;
-    auto missing = CheckCoverage(&forced);
-    if (missing || forced.empty()) return missing;
+    bool reduced = false;
+    auto missing = CheckCoverage(&forced, &reduced);
     // All first uses have been collected. Recheck once with the values
     // proved necessary by those uses, preserving earlier diagnostics.
-    for (const auto& [binding, value] : forced) binding->value = value;
-    return CheckCoverage(nullptr);
+    if (!missing && !forced.empty()) {
+      for (const auto& [binding, value] : forced) binding->value = value;
+      missing = CheckCoverage(nullptr, &reduced);
+    }
+    if (missing || !reduced) return missing;
+    return CheckCoverage(nullptr, nullptr);
   }
 
   // A later forced value can rule out an earlier alternative. For each
   // remaining argument, even its best single value can cover only the
   // paths that listed that value at first use. Overlap makes the sum an
   // upper bound, so only a shortfall proves a conflict.
-  std::optional<ByteRange> CheckCoverage(std::vector<Choice>* forced) const {
+  std::optional<ByteRange> CheckCoverage(std::vector<Choice>* forced,
+                                         bool* reduced) {
     struct Uses {
       size_t paths = 0;
-      size_t sole = 0;
+      size_t id = 0;
     };
     struct Coverage {
       std::map<std::string_view, Uses> counts;
@@ -2438,61 +2443,100 @@ struct ClockBindings {
       if (group_count(*it)) uses[--start] = &*it;
     }
     if (auto missing = JointShortage(uses, count)) return missing;
-    if (copies.size() == 1) return {};
-
-    // Keep the paths with the fewest groups. All pointers refer to the
-    // same vector, so later uses lose ties and sort back into call order.
-    std::priority_queue<std::pair<size_t, const Need*>> selected;
-    for (const auto& need : ambiguous) {
-      const auto groups = group_count(need);
-      if (!groups) continue;
-      if (selected.size() == uses.size()) {
-        if (groups >= selected.top().first) continue;
+    // With one group, ranking would select the first paths again.
+    // Shared choices can still constrain paths outside that selection.
+    if (copies.size() > 1) {
+      // Keep the paths with the fewest groups. All pointers refer to the
+      // same vector, so later uses lose ties and sort back into call order.
+      std::priority_queue<std::pair<size_t, const Need*>> selected;
+      for (const auto& need : ambiguous) {
+        const auto groups = group_count(need);
+        if (!groups) continue;
+        if (selected.size() == uses.size()) {
+          if (groups >= selected.top().first) continue;
+          selected.pop();
+        }
+        selected.emplace(groups, &need);
+        if (selected.size() == uses.size() && selected.top().first == 1) break;
+      }
+      size_t single = 0;
+      while (!selected.empty()) {
+        if (selected.top().first == 1) ++single;
+        uses[selected.size() - 1] = selected.top().second;
         selected.pop();
       }
-      selected.emplace(groups, &need);
-      if (selected.size() == uses.size() && selected.top().first == 1) break;
+      // Preserve the earlier diagnostic for paths restricted to one group.
+      if (single > 1 && single < count) {
+        if (auto missing = JointShortage(uses, single)) return missing;
+      }
+      std::sort(uses.begin(), uses.end());
+      if (auto missing = JointShortage(uses, count)) return missing;
     }
-    size_t single = 0;
-    while (!selected.empty()) {
-      if (selected.top().first == 1) ++single;
-      uses[selected.size() - 1] = selected.top().second;
-      selected.pop();
-    }
-    // Preserve the earlier diagnostic for paths restricted to one group.
-    if (single > 1 && single < count) {
-      if (auto missing = JointShortage(uses, single)) return missing;
-    }
-    std::sort(uses.begin(), uses.end());
-    if (auto missing = JointShortage(uses, count); missing || !forced) {
-      return missing;
-    }
+    if (!reduced) return {};
 
-    // Without a path's only reusable choice, every alternative covers
-    // just one path. If more paths share that choice than there are
-    // arguments, at least one must use it, fixing the argument's value.
-    for (const auto& need : ambiguous) {
+    // Group paths by the exact set of choices that can cover another
+    // path. Without one of those choices each argument covers at most
+    // one member, so a set shared by more paths than arguments is required.
+    std::map<std::vector<size_t>, std::vector<Need*>> families;
+    std::vector<size_t> ids;
+    size_t next_id = 0;
+    for (auto& need : ambiguous) {
       if (need.Satisfied()) continue;
-      Uses* only = nullptr;
+      ids.clear();
       Choice shared;
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
         auto& option = coverage.at(binding).counts.at(value);
         if (option.paths == 1) continue;
-        if (only) {
-          only = nullptr;
+        // The full set can occur no more often than its rarest member.
+        if (option.paths <= coverage.size()) {
+          ids.clear();
           break;
         }
-        only = &option;
+        if (!option.id) option.id = ++next_id;
+        ids.push_back(option.id);
         shared = {binding, value};
       }
-      if (!only || ++only->sole != coverage.size() + 1) continue;
+      if (ids.empty()) continue;
+      std::sort(ids.begin(), ids.end());
+      auto& members = families[ids];
+      members.push_back(&need);
+      if (!forced || ids.size() != 1 || members.size() != coverage.size() + 1) {
+        continue;
+      }
       auto& required_value = coverage.at(shared.first).required_value;
       if (!required_value.empty() && required_value != shared.second) {
         return need.at;
       }
       required_value = shared.second;
       forced->push_back(shared);
+    }
+    if (forced && !forced->empty()) return {};
+
+    // A required set need not fix any one argument. Keep its alternatives
+    // together at the first use that proves the requirement. Each of them
+    // covers every member. Recheck once with these shorter requirements.
+    for (auto& [options, members] : families) {
+      if (members.size() <= coverage.size()) continue;
+      *reduced = true;
+      auto* keep = members[coverage.size()];
+      for (auto* member : members) {
+        if (member != keep) member->choices.clear();
+      }
+      auto& choices = keep->choices;
+      auto discard = [&](const Choice& choice) {
+        const auto& [binding, value] = choice;
+        return !binding->value.empty() ||
+               coverage.at(binding).counts.at(value).paths == 1;
+      };
+      choices.erase(std::remove_if(choices.begin(), choices.end(), discard),
+                    choices.end());
+    }
+    if (*reduced) {
+      ambiguous.erase(
+          std::remove_if(ambiguous.begin(), ambiguous.end(),
+                         [](const Need& n) { return n.choices.empty(); }),
+          ambiguous.end());
     }
     return {};
   }
