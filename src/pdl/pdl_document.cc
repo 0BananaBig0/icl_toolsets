@@ -8,6 +8,7 @@
 #include <array>
 #include <climits>
 #include <functional>
+#include <queue>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -2271,6 +2272,8 @@ struct ClockBindings {
     }
   }
 
+  static constexpr size_t kMaxChoices = 16;
+
   bool CanSupply(std::string_view path, ByteRange at) {
     // An unresolved selection on this port may already supply the use.
     if (indexed.count(path.substr(0, path.find('(')))) return true;
@@ -2283,7 +2286,6 @@ struct ClockBindings {
         if (scope.supplied.count(suffix)) return true;
         // Defer wide choices instead of expanding every declaration at
         // every loop. Never retain a partial list as if it were complete.
-        constexpr size_t kMaxChoices = 16;
         if (scope.unbound.size() > kMaxChoices - choices.size()) return true;
         for (auto* binding : scope.unbound) {
           choices.emplace_back(binding, suffix);
@@ -2384,24 +2386,28 @@ struct ClockBindings {
     if (required > uses.size()) {
       for (const auto& entry : coverage) ++copies[entry.second.group];
     }
-    auto contested = [&](const Need& need, bool single_group = false) {
-      if (need.Satisfied()) return false;
-      size_t group = 0;
+    // A group can offer several relative values for the same path.
+    // Count it once, keeping all of its choices for the joint check.
+    auto group_count = [&](const Need& need) -> size_t {
+      if (need.Satisfied()) return 0;
+      std::array<size_t, kMaxChoices> groups;
+      auto end = groups.begin();
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
         const auto& entry = coverage.at(binding);
-        if (single_group && group && group != entry.group) return false;
-        group = entry.group;
         const auto available = copies.empty() ? 1 : copies.at(entry.group);
-        if (entry.counts.size() <= available) return false;
+        if (entry.counts.size() <= available) return 0;
+        if (std::find(groups.begin(), end, entry.group) == end) {
+          *end++ = entry.group;
+        }
       }
-      return true;
+      return end - groups.begin();
     };
 
     size_t count = 0;
     bool more = false;
     for (const auto& need : ambiguous) {
-      if (!contested(need)) continue;
+      if (!group_count(need)) continue;
       if (count == uses.size()) {
         more = true;
         break;
@@ -2415,20 +2421,35 @@ struct ClockBindings {
     // Check the last paths in call order too.
     size_t start = count;
     for (auto it = ambiguous.rbegin(); start; ++it) {
-      if (contested(*it)) uses[--start] = &*it;
+      if (group_count(*it)) uses[--start] = &*it;
     }
     if (auto missing = JointShortage(uses, count)) return missing;
     if (copies.size() == 1) return {};
 
-    // A path restricted to one group cannot borrow an argument from
-    // another group. Check these paths together even if more flexible
-    // paths separated them in call order.
-    count = 0;
+    // Keep the paths with the fewest groups. All pointers refer to the
+    // same vector, so later uses lose ties and sort back into call order.
+    std::priority_queue<std::pair<size_t, const Need*>> selected;
     for (const auto& need : ambiguous) {
-      if (!contested(need, true)) continue;
-      uses[count++] = &need;
-      if (count == uses.size()) break;
+      const auto groups = group_count(need);
+      if (!groups) continue;
+      if (selected.size() == uses.size()) {
+        if (groups >= selected.top().first) continue;
+        selected.pop();
+      }
+      selected.emplace(groups, &need);
+      if (selected.size() == uses.size() && selected.top().first == 1) break;
     }
+    size_t single = 0;
+    while (!selected.empty()) {
+      if (selected.top().first == 1) ++single;
+      uses[selected.size() - 1] = selected.top().second;
+      selected.pop();
+    }
+    // Preserve the earlier diagnostic for paths restricted to one group.
+    if (single > 1 && single < count) {
+      if (auto missing = JointShortage(uses, single)) return missing;
+    }
+    std::sort(uses.begin(), uses.end());
     return JointShortage(uses, count);
   }
 

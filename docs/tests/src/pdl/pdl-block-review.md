@@ -269,6 +269,22 @@ paths may depend on different groups. Check the selected paths
 together using the same storage as the earlier checks. If only
 one group exists, the first check already covered this set.
 
+**M18** handles paths with choices from several groups. In
+`M18-split`, an extra `iClock $x` under `p0` gives `x` a choice
+that `y` and `z` lack. The five middle loops still depend on the
+same three root arguments, but those arguments now form two groups.
+The surrounding loops can each use at least three groups. Checking
+the paths with the fewest groups together reveals the conflict
+at `v.a`.
+
+Count each available group once per path, even when a prefix lets
+the group supply several different values. Retain at most 12 paths.
+Earlier uses win ties. Check the paths limited to one group first
+to preserve earlier diagnostics. Then check the enlarged set in
+call order, with all original choices still available. In
+`M18-order`, this puts `v.c` before the paths with only one group
+and identifies `a` as the first impossible use.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -282,8 +298,8 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M17`. Strict mode can still miss
-conflicts that span the three sets of 12, uses with
+and repeat with `M08` through `M18`. Strict mode can still miss
+conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
