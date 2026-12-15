@@ -317,8 +317,11 @@ acceptance targets. The review records which ones still need work.
   Set aside the paths they cover if the group has at least one argument
   per distinct candidate value. Check the first 12 and last 12 remaining
   paths separately. If both checks pass, also check the first 12 paths
-  whose available arguments all belong to one group per path. Within
-  each set, one value per argument must supply all the paths together.
+  whose available arguments all belong to one group per path. If fewer
+  than 12 qualify, fill the remaining places with paths having the
+  fewest available groups. Prefer earlier uses for ties. Check the
+  enlarged set in call order. Within each set, one value per argument
+  must supply all the paths together.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
