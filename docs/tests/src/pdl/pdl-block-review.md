@@ -202,6 +202,22 @@ also take a different required value. If several surviving choices
 all need the same relative path, at least one argument must take
 that value. Count distinct required values across the loops.
 
+**M14** checks whether the choices work together. Declare `$x`, `$y`
+and `$z` at the root and under `u`. Loops on `a`, `u.a`, `u.u.a` and
+`b` can use the values `a`, `u.a` and `b`. A fifth loop on `v.a`
+forces the three root values to be `a`, `b` and `v.a`. None can supply
+`u.u.a`, so strict mode points to `v.a`. Changing the fifth loop to
+`u.b` works with the original values.
+
+After the earlier checks, take the first 12 retained paths still
+unresolved in call order. If each can use a different argument,
+they can all be supplied. Otherwise, for each argument, group the
+paths it could supply at first use by relative value. Combine each
+group only with path sets from earlier arguments. This keeps one
+value per argument and at most 4,096 distinct sets. If no set covers
+all the paths, report the first use after the longest prefix that
+one set covers.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -215,8 +231,9 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M13`. Strict mode can still miss
-conflicts among overlapping prefixes or correlated indices.
+and repeat with `M08` through `M14`. Strict mode can still miss
+conflicts beyond the 12-path check, uses with more than 16 choices
+or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
 continues to accept these examples.

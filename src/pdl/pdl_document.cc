@@ -2366,7 +2366,58 @@ struct ClockBindings {
       if (!common.empty()) required_values.insert(common);
       if (required_values.size() > coverage.size()) return need.at;
     }
+    if (required > 1) return JointShortage();
     return {};
+  }
+
+  // Earlier checks cover all retained uses. Check a bounded prefix together
+  // when overlapping choices may have counted the same path more than once.
+  std::optional<ByteRange> JointShortage() const {
+    constexpr size_t kMaxPaths = 12;
+    std::array<const Need*, kMaxPaths> uses;
+    std::set<Binding*> distinct;
+    size_t count = 0;
+    for (const auto& need : ambiguous) {
+      if (need.Satisfied()) continue;
+      // A different argument for each path proves coverage immediately.
+      for (const auto& [binding, value] : need.choices) {
+        if (binding->value.empty() && distinct.insert(binding).second) break;
+      }
+      uses[count++] = &need;
+      if (count == kMaxPaths) break;
+    }
+    if (distinct.size() == count) return {};
+
+    std::map<Binding*, std::map<std::string_view, unsigned>> masks;
+    for (size_t i = 0; i < count; ++i) {
+      for (const auto& [binding, value] : uses[i]->choices) {
+        if (binding->value.empty()) masks[binding][value] |= 1u << i;
+      }
+    }
+    const unsigned target = (1u << count) - 1;
+    std::vector<unsigned> covered{0};
+    std::vector<bool> seen(target + 1);
+    for (const auto& entry : masks) {
+      // Combine each value only with sets from previous arguments. One
+      // argument can supply several paths, but only through a single value.
+      const auto prior = covered.size();
+      for (const auto& value : entry.second) {
+        for (size_t i = 0; i < prior; ++i) {
+          const unsigned next = covered[i] | value.second;
+          if (next == target) return {};
+          if (seen[next]) continue;
+          seen[next] = true;
+          covered.push_back(next);
+        }
+      }
+    }
+    size_t longest = 0;
+    for (unsigned mask : covered) {
+      size_t prefix = 0;
+      while (mask & (1u << prefix)) ++prefix;
+      longest = std::max(longest, prefix);
+    }
+    return uses[longest]->at;
   }
 };
 
