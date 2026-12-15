@@ -458,8 +458,28 @@ mask would reject a valid procedure. `M25-cost-caller` supplies
 `x = w0.d`, `y = a`, `z = b`, `s = u.v.a` and `d = t0.b`.
 The valid `M25-dense` reaches the storage limit and
 `M25-dense-caller` verifies the assignment separately.
-The [remaining example](../ieee1687-review.md#distinct-clock-paths)
-shows a conflict that still reaches the limit.
+
+**M26** retries once when the M25 search exceeds its storage limit
+and some reusable arguments miss only the first path. Release all
+masks before retrying. The order matters because explicit first-use
+choices can double the number of masks. In `M26-budget-last`,
+the original search finds the first conflict at `pc.c0` on line 51.
+In `M26-budget-early`, it finds `pb.c1` on line 58. Both prefixes
+ending just before these loops have valid assignments.
+
+The retry keeps a single count of unused arguments if they can each
+supply any one path from the second selected use onward. When an
+argument misses only the first use, try every first-use choice explicitly,
+including choices from earlier arguments. Also try every value that
+supplies several paths. Only the later single-path choices can wait.
+Both the capacity check and the final score exclude the first path from
+that pool. A hole later in the sequence keeps that argument in the search.
+
+In `M26-first`, only the earlier arguments can supply `first.d`.
+Moving the root declaration of `s` one line earlier makes the assignment
+possible. In `M26-late`, delaying eight declarations prevents the earlier
+optimization from applying. The common suffix now exposes the conflict
+on `u.v.a`. See the [remaining two-loop delay](../ieee1687-review.md#distinct-clock-paths).
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -474,7 +494,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M25`. Strict mode can still miss
+and repeat with `M08` through `M26`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser

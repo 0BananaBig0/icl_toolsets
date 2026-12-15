@@ -2579,6 +2579,14 @@ struct ClockBindings {
     return {};
   }
 
+  struct ArgumentMasks {
+    std::map<std::string_view, unsigned> values;
+    size_t minimum = 0;
+    bool flexible = false, suffix = false;
+  };
+  using SingleCounts = std::array<size_t, 2 * kWindow>;
+  using Prefix = std::bitset<kWindow + 1>;
+
   // Earlier checks cover all retained uses. Check a bounded set together
   // when overlapping choices may have counted the same path more than once.
   static std::optional<ByteRange> JointShortage(const Need* const* uses,
@@ -2594,11 +2602,6 @@ struct ClockBindings {
     if (distinct.size() == count) return {};
 
     // Use declaration order so the state budget never depends on addresses.
-    struct ArgumentMasks {
-      std::map<std::string_view, unsigned> values;
-      size_t minimum = 0;
-      bool flexible = false;
-    };
     std::map<size_t, ArgumentMasks> masks;
     for (size_t i = 0; i < count; ++i) {
       for (const auto& [binding, value] : uses[i]->choices) {
@@ -2610,9 +2613,8 @@ struct ClockBindings {
     const unsigned target = (1u << count) - 1;
     // Count an argument separately if it can fill any one gap from
     // some first use onward. Leave one argument for the final scoring.
-    std::array<size_t, 2 * kWindow> singles{};
-    bool track_cost = false;
-    using Prefix = std::bitset<kWindow + 1>;
+    SingleCounts singles{};
+    bool track_cost = false, retry = false;
     if (count > kWindow) {
       for (auto it = masks.begin(); it != masks.end() && masks.size() > 1;) {
         unsigned paths = 0;
@@ -2622,11 +2624,12 @@ struct ClockBindings {
           paths |= bits;
         }
         if (reusable) {
-          // An argument available everywhere can fill any one gap if
-          // we do not spend it on a value that covers several paths.
           if (paths == target) {
             it->second.flexible = true;
             track_cost = true;
+          } else if ((paths | 1u) == target) {
+            it->second.suffix = true;
+            retry = true;
           }
           ++it;
           continue;
@@ -2656,6 +2659,21 @@ struct ClockBindings {
         capacity += best;
       }
     }
+    // Explicit first-use choices can exhaust the budget on cases the
+    // all-path pool solves. Retry only an incomplete search, after its
+    // masks have been released, pooling from the second use instead.
+    auto longest = SearchMasks(masks, singles, count, track_cost, false);
+    if (!longest && retry) {
+      longest = SearchMasks(masks, singles, count, true, true);
+    }
+    if (!longest || *longest == count) return {};
+    return uses[*longest]->at;
+  }
+
+  static std::optional<size_t> SearchMasks(
+      const std::map<size_t, ArgumentMasks>& masks, const SingleCounts& singles,
+      size_t count, bool track_cost, bool late) {
+    const unsigned target = (1u << count) - 1;
     std::vector<unsigned> covered{0};
     // Use a bitmap when a yes/no lookup suffices and it fits in the
     // space of one full window's coverage masks.
@@ -2675,7 +2693,8 @@ struct ClockBindings {
       // argument can supply several paths, but only through a single value.
       const auto prior = covered.size();
       const bool last = entry.first == masks.rbegin()->first;
-      const bool defer = !last && entry.second.flexible;
+      const bool defer =
+          !last && (entry.second.flexible || (late && entry.second.suffix));
       // Cost improvements from this argument must not be used again
       // for a different value of the same argument.
       if (flexible) {
@@ -2683,10 +2702,13 @@ struct ClockBindings {
         for (unsigned mask : covered) spent.push_back(sparse.at(mask));
       }
       for (const auto& value : entry.second.values) {
-        if (defer && !(value.second & (value.second - 1))) continue;
+        if (defer && !(late && (value.second & 1u)) &&
+            !(value.second & (value.second - 1))) {
+          continue;
+        }
         for (size_t i = 0; i < prior; ++i) {
           const unsigned next = covered[i] | value.second;
-          if (next == target) return {};
+          if (next == target) return count;
           const size_t used = flexible ? spent[i] : 0;
           const size_t available = flexible - used;
           // No later argument needs these masks. Adding a last choice
@@ -2695,11 +2717,12 @@ struct ClockBindings {
             size_t prefix = 0, gaps = 0;
             for (; prefix < count; ++prefix) {
               if (!(next & (1u << prefix)) &&
-                  ++gaps > singles[prefix] + available) {
+                  ++gaps >
+                      singles[prefix] + (late && !prefix ? 0 : available)) {
                 break;
               }
             }
-            if (prefix == count) return {};
+            if (prefix == count) return count;
             longest = std::max(longest, prefix);
             continue;
           }
@@ -2712,9 +2735,12 @@ struct ClockBindings {
           } else if (seen[next]) {
             continue;
           }
-          if (entry.second.minimum &&
-              Prefix(next).count() + available < entry.second.minimum) {
-            continue;
+          if (entry.second.minimum) {
+            const auto filled = Prefix(next).count();
+            const auto eligible = kWindow + 1 - filled - (late && !(next & 1u));
+            if (filled + std::min(eligible, available) < entry.second.minimum) {
+              continue;
+            }
           }
           // A partial search cannot establish a shortage.
           if (covered.size() == kMaxStates) return {};
@@ -2728,7 +2754,7 @@ struct ClockBindings {
       }
       if (defer) ++flexible;
     }
-    return uses[longest]->at;
+    return longest;
   }
 };
 

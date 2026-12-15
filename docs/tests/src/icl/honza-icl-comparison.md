@@ -332,6 +332,14 @@ accepted 165. The comparison exited 1 as specified below. These counts compare
 acceptance including local checks and compatibility syntax. For strict mode
 use the separate [rule cases](../../../../tests/cases/ieee1687/validation.json).
 
+The [L10–L11 cases](../ieee1687-review.md#paired-widths-and-bit-positions)
+add 112 inputs. The pinned Honza grammar at `333f8bc` parses 106.
+It stops at the comma for both `L10-capture` and `L10-update` and
+their controls, and at identifier `s` for `L11-selection-bit` and
+its control. These are grammar restrictions in the reference.
+Default mode accepts all six. Strict mode rejects the three semantic
+errors and accepts the controls. This comparison covers parsing only.
+
 The [L01–L09 shared width cases](../ieee1687-review.md#shared-widths-across-statements)
 at `a5f2480` add 245 sources. Honza parses 241 of them. The four
 exceptions are the two capture and two update source lists in L03.

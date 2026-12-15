@@ -224,6 +224,11 @@ acceptance targets. The review records which ones still need work.
   to fit exactly. Preserve significant bits in unsized codes even if no code
   has an explicit size. Allow an unsized number to occupy the remainder
   independently of unsized numbers in other expressions.
+  For [paired widths](tests/src/ieee1687-review.md#paired-widths-and-bit-positions),
+  check the range and divisibility of repeated uses against the shared sum.
+  Use a direct alias or output whose sole source is a whole external port
+  to fix its width in this binding. When the target then fixes every
+  remaining width, use the resulting positions even for forward references.
   Use proven bit positions when checking split inputs, register resets,
   alias end states, suppression muxes and group enables. Keep different
   instance paths independent. Defer checks that require external bindings.
@@ -351,8 +356,12 @@ acceptance targets. The review records which ones still need work.
   first available path onward and no value covers two paths, count
   it toward one uncovered path at or after that point. An argument
   available on every selected path can fill any one gap unless
-  committed to a value covering several paths. For equal coverage
-  keep the assignment with the most such arguments still free.
+  committed to a value covering several paths. If this search runs
+  out of space and some reusable arguments miss only the first path,
+  release the masks and retry once. Check first-path choices explicitly
+  and allow the unused arguments to fill gaps only from the second
+  selected path onward. For equal coverage keep the assignment with
+  the most such arguments still free.
   The first 12 paths have already passed. Skip a partial assignment if even
   the best contribution from each remaining argument cannot cover
   the first 13 paths together. Defer if the remaining check needs

@@ -516,6 +516,7 @@ class Validator {
   };
   struct WidthExtent {
     size_t low = SIZE_MAX, high = 0;
+    size_t fixed = 0;
     size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
   };
   std::map<std::tuple<Id, const Binding*, PortPath>, Id> width_ids_;
@@ -825,6 +826,7 @@ class Validator {
   void CheckDataBus(Id m, const Reference& ref, size_t at,
                     const Binding* local);
   struct Scope {
+    std::map<PortPath, Id> whole_sources;
     std::map<std::string, std::vector<Id>> signals, ports;
     std::map<std::string, Id> instances, interfaces, links;
     std::vector<Id> objects;
@@ -1135,6 +1137,19 @@ void Validator::Module(Id m) {
         if (T(j) == "." && T(j + 2) == ".") {
           deep_aliases_.insert(i);
           break;
+        }
+      }
+    }
+    // A sole whole source has the width of its destination, even if
+    // another concatenation uses it before this declaration.
+    if (k == "Alias" || Port(k)) {
+      auto rhs = k == "Alias" ? items_[i].head : Property(i, "Source");
+      if (rhs.Size()) {
+        rhs.begin = k == "Alias" ? Find(rhs, "=") + 1 : rhs.begin + 1;
+        if (T(rhs.begin) == "~") ++rhs.begin;
+        if (rhs.Size() == 3 && T(rhs.begin + 1) == ".") {
+          scope.whole_sources.emplace(PortPath{T(rhs.begin), T(rhs.begin + 2)},
+                                      i);
         }
       }
     }
@@ -1531,6 +1546,26 @@ void Validator::CheckWidths() {
       if (next.Forced()) pending.push_back(i);
     }
   }
+  // After reduction, opposite directions in a component share a fixed
+  // budget. If x+y=4, then 2*x+y can only be 5 through 7 (positive
+  // widths). Here factors count extra bits above the known minima.
+  struct Pair {
+    Id other = SIZE_MAX;
+    size_t spare = 0;
+  };
+  std::vector<Pair> pairs;
+  for (const auto& check : width_checks_) {
+    if (check.factors.size() != 2 || check.Mixed()) continue;
+    const auto [a, x] = *check.factors.begin();
+    const auto [b, y] = *check.factors.rbegin();
+    if (x != y || check.remaining % x) continue;
+    auto spare = check.remaining / x;
+    if (spare < 0 || spare > SIZE_MAX) Fail(check.at, kError);
+    if (pairs.empty()) pairs.resize(extents_.size());
+    if (pairs[a].other != SIZE_MAX || pairs[b].other != SIZE_MAX) continue;
+    pairs[a] = {b, static_cast<size_t>(spare)};
+    pairs[b] = {a, static_cast<size_t>(spare)};
+  }
   struct Limits {
     __int128_t low = std::numeric_limits<__int128_t>::min();
     __int128_t high = std::numeric_limits<__int128_t>::max();
@@ -1543,16 +1578,35 @@ void Validator::CheckWidths() {
     }
     std::set<size_t> counts;
     int64_t divisor = 0;
+    __int128_t minimum = 0, maximum = 0;
+    bool bounded_below = true, bounded_above = true;
     for (auto [term, count] : check.factors) {
       auto step = count > 0 ? count : -count;
-      divisor = std::gcd(divisor, step);
       counts.insert(step);
+      if (pairs.empty() || pairs[term].other == SIZE_MAX) {
+        divisor = std::gcd(divisor, step);
+        if (count < 0) bounded_below = false;
+        if (count > 0) bounded_above = false;
+        continue;
+      }
+      const auto [other, spare] = pairs[term];
+      auto it = check.factors.find(other);
+      if (it != check.factors.end() && other < term) continue;
+      const int64_t peer = it == check.factors.end() ? 0 : it->second;
+      // Moving one spare bit between the two ports changes this sum
+      // by the difference of their occurrence counts.
+      divisor = std::gcd(divisor, count - peer);
+      minimum += __int128_t{spare} * std::min(count, peer);
+      maximum += __int128_t{spare} * std::max(count, peer);
     }
-    // With growth on both sides, only a multiple of the GCD is reachable.
+    if ((bounded_below && check.remaining < minimum) ||
+        (bounded_above && check.remaining > maximum) ||
+        (divisor && (check.remaining - minimum) % divisor)) {
+      Fail(check.at, kError);
+    }
     // One-sided growth must also fit the nonnegative remainder exactly.
     bool reverse = check.factors.begin()->second < 0;
     auto delta = reverse ? -check.remaining : check.remaining;
-    if (delta % divisor) Fail(check.at, kError);
     if (!check.Mixed() &&
         (delta < 0 || delta > SIZE_MAX || !ConstrainWidth(delta, counts))) {
       Fail(check.at, kError);
@@ -1598,6 +1652,7 @@ void Validator::CheckWidths() {
 struct ExternalWidths {
   struct Port {
     size_t whole = 0, low = SIZE_MAX, high = 0, seen = 0;
+    size_t fixed = 0;
     size_t forced = 0, step = 1;
     size_t Extra() const { return low == SIZE_MAX ? 0 : high - low; }
     size_t Share(size_t spare, size_t count) const {
@@ -1606,6 +1661,30 @@ struct ExternalWidths {
     }
   };
   std::map<PortPath, Port> ports;
+
+  // With at most one unknown (including an unsized number), the
+  // destination fixes every position. Leave inconsistent widths to
+  // the shared equations so existing diagnostics retain priority.
+  bool Fix(size_t spare, Port* unknown) {
+    for (auto& [path, port] : ports) {
+      if (!port.whole) continue;
+      if (!port.fixed) {
+        if (unknown) return false;
+        unknown = &port;
+        continue;
+      }
+      if (port.fixed <= port.Extra()) return false;
+      auto extra = port.fixed - 1 - port.Extra();
+      if (extra > spare / port.whole) return false;
+      spare -= extra * port.whole;
+    }
+    if (unknown ? spare % unknown->whole : spare) return false;
+    if (unknown) unknown->forced = spare / unknown->whole;
+    for (auto& [path, port] : ports) {
+      if (port.whole && port.fixed) port.forced = port.fixed - 1 - port.Extra();
+    }
+    return true;
+  }
 
   Port& Add(PortPath path, Range range) {
     auto& port = ports[path];
@@ -1727,6 +1806,15 @@ Validator::SignalLayout Validator::Signals(
         if (external.indexed) {
           width = external.Width();
         } else {
+          auto& fixed = extents_[sum.terms.back()].fixed;
+          if (!fixed) {
+            const auto& sources = scopes_[m].whole_sources;
+            auto source = sources.find(path);
+            if (source != sources.end()) {
+              fixed = BoundRange(source->second, local).Width();
+            }
+          }
+          port.fixed = fixed;
           gaps.push_back({start, &port, total});
           deferred = true;
         }
@@ -1857,6 +1945,10 @@ Validator::SignalLayout Validator::Signals(
     // in x,y,d,y,x exactly half the spare bits precede d. A reverse pass
     // bounds the suffix, giving the minimum prefix without a width search.
     size_t spare = *target - total;
+    if (spare && gaps.size() > 1 &&
+        external_ports.Fix(spare, unsized ? &number : nullptr)) {
+      spare = 0;
+    }
     const auto& steps = layout.increments;
     bool pairs = !unsized && steps.size() > 1 && spare / *steps.begin() == 2;
     if (!pairs) {

@@ -302,7 +302,7 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M25 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+The [M07–M26 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
 M11 added 14 strict errors compared with `9fd4a3c` and M12 added 12
@@ -344,6 +344,7 @@ output and diagnostics on all 1,721 earlier PDL fixtures and all
 | M23 | 38 | 15 | Count arguments that can fill any one gap from a particular path onward. Check availability at each first use. |
 | M24 | 39 | 19 | Skip partial assignments that cannot cover the first 13 paths even if every remaining argument supplies its maximum. |
 | M25 | 37 | 17 | Defer one-path choices for arguments available everywhere in the combined selection. Keep the most free arguments for each set of covered paths. |
+| M26 | 19 | 5 | Account for arguments available from the second selected path. A later declaration cannot fill the first gap. |
 
 Strict mode now rejects `M22-thirteen` at `u.v.a`. Each group of
 12 paths is possible on its own. Combining the groups exposes the
@@ -367,13 +368,18 @@ those for `s`, `d`, `e`, `f` and `g`. The same choices are available
 as in `M24-five`. Strict mode now rejects both 18-path procedures
 at `u.v.a`.
 
-The rule remains partial. In `M25-extra8`, move the eight root
-declarations for `s`, `d`, `e`, `f`, `g`, `h`, `i` and `j` just after
-the loop on `t0.b`. Keep the declarations under `t2`, `t3` and
-`t4` in place. Delaying declarations cannot make the original
-conflict feasible. However, the eight arguments can no longer
-fill a gap at the first loop. The combined check reaches its
-4,096-mask limit and strict mode accepts this 21-path variant.
+In `M26-late`, the eight root declarations in `M25-extra8` move after
+the first loop on `t0.b`. All 20 earlier uses can be supplied. Strict
+mode reports `u.v.a` at line 74, zero-based LSP position [73, 18].
+Removing `w0.d` admits the assignment in `M26-caller`. Default behavior
+is unchanged on all 19 examples. Compared with `6b91cf1`, five new
+errors and five preserved errors leave nine valid controls.
+
+The rule remains Partial. Move the same eight declarations one loop
+later, just after `t1.b`. Enumeration still finds the first conflict
+at `u.v.a`, but strict mode accepts it. Those arguments miss both
+initial uses and do not qualify for the new reduction. Resolving all
+such cases needs further work within the storage bound.
 
 ## Direct self-calls
 
@@ -447,6 +453,48 @@ threshold applies to the position calculation only.
 The bounds can miss a fixed position in larger lists. Multiple moving
 spans can require a common assignment. The shared width checks below
 can reject incompatible totals, but they do not recompute positions.
+
+## Paired widths and bit positions
+
+The L10 and L11 groups extend 49 distinct Partial rules. Together with
+M26 they cover 50 rules. Compared with `6b91cf1`, all 131 new inputs
+retain their default behavior. The two CLI profiles preserve exit codes,
+formatted output and diagnostics on the previous 4,964 fixtures and
+3,029 ICL and PDL files under `tests/cases`.
+
+| Group | Inputs | New strict errors | Checks |
+|---|---:|---:|---|
+| L10 | 89 | 43 | Positive widths, scalar enables, literal fit, instance inputs, mux codes and arms, registers, aliases and group limits across 40 rules |
+| L11 | 23 | 11 | Split address and enables, selected reset bits, suppression muxes, group enables and overlapping alias end states across nine rules |
+
+Under §6.3.12(a), p. 70, a whole vector has one width in a binding.
+For example, `L10-data` requires four bits for `u.p,u.r` and also four
+for `u.p,u.p,u.r`. The second source needs at least five bits because
+`u.p` occurs twice. In `L10-data-ok`, the first total is three bits.
+Widths of one and two then satisfy both declarations.
+
+When two ports share a fixed amount of extra space, put it all on
+one side or the other to obtain bounds for another expression.
+Moving one bit changes that expression by the difference between
+the two occurrence counts. In `L10-odd`, three copies of one port
+and one of its partner can occupy six, eight or ten bits, never seven.
+The check uses the greatest common divisor of those changes and
+the other terms' increments. It works without expanding vectors.
+
+A direct alias or output with a single whole source fixes that source's
+width within the effective parameter binding. With at most one remaining
+unknown width, including an unsized number, a known target fixes the
+positions of the other terms. In `L11-address`, `u.x` takes three bits
+of a seven-bit input, so the next bit drives the address. A constant
+there violates §6.4.6.24(b), p. 108. A direct register bit passes.
+`L11-sliced` shows why a slice alone cannot fix the whole width.
+
+These checks leave general systems of simultaneous sums unresolved.
+For example, replace `u.p,u.r` and `u.p,u.p,u.r` in `L10-data` with
+`u.p,u.r,u.s` and `u.p,u.p,u.r,u.s` and make both targets six bits.
+This still requires a zero-width port, but the three-term equation
+does not provide a pair. Unknown external port functions, network
+state and other positions can also need additional evidence.
 
 ## Shared widths across statements
 
@@ -1651,15 +1699,15 @@ Run a single rule with `python3 tests/src/test_ieee1687.py --build build --group
 or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
-[L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M25](#distinct-clock-paths),
+[L01–L09](#shared-widths-across-statements), [L10–L11](#paired-widths-and-bit-positions), [M01–M06](#direct-self-calls),
+[M07–M26](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,758 PDL sources × two modes = 9,928 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,318 ICL and 1,777 PDL sources × two modes = 10,190 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
