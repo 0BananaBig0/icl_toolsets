@@ -186,6 +186,22 @@ across arguments. If the sum falls short, some loop lacks a clock.
 Two arguments can cover the same path, so a sufficient sum alone
 does not establish that all the loops can run.
 
+**M13** checks how much coverage each choice would give up. Declare
+both `$x` and `$y` at the root and under `u`. Consider loops on
+`a`, `u.a`, `u.u.a` and `v.a`. Each argument can cover two paths.
+For instance, the value `a` covers the first two. But supplying
+`v.a` requires one argument to cover only that path. The other
+argument cannot cover the three remaining paths. Strict mode points
+to `v.a`. Removing the loop on `u.u.a` allows `x = a` and `y = v.a`.
+
+For each choice, compare the number of paths it covers with the
+best count for that argument. The difference must fit within the
+spare coverage from M12. A choice that uses all the spare coverage
+is still possible. If only one choice survives, its argument cannot
+also take a different required value. If several surviving choices
+all need the same relative path, at least one argument must take
+that value. Count distinct required values across the loops.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -199,7 +215,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M12`. Strict mode can still miss
+and repeat with `M08` through `M13`. Strict mode can still miss
 conflicts among overlapping prefixes or correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
