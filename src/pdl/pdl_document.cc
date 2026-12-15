@@ -2239,9 +2239,15 @@ struct ClockBindings {
     std::string_view value;
     std::vector<Scope*> scopes;
   };
+  using Choice = std::pair<std::string_view, std::string_view>;
+  struct Need {
+    ByteRange at;
+    std::vector<Choice> choices;
+  };
   std::map<std::string_view, Scope> scopes;
   std::map<std::string_view, Binding> bindings;
   std::set<std::string, std::less<>> indexed;
+  std::vector<Need> ambiguous;
 
   void Declare(std::string_view prefix, std::string_view term) {
     auto& scope = scopes[prefix];
@@ -2254,28 +2260,32 @@ struct ClockBindings {
     }
   }
 
-  bool CanSupply(std::string_view path) {
+  bool CanSupply(std::string_view path, ByteRange at) {
     // An unresolved selection on this port may already supply the use.
     if (indexed.count(path.substr(0, path.find('(')))) return true;
-    std::string_view term, value;
+    std::vector<Choice> choices;
     for (size_t start = 0;;) {
       auto it = scopes.find(path.substr(0, start));
       if (it != scopes.end()) {
         const auto& scope = it->second;
         const auto suffix = path.substr(start);
         if (scope.supplied.count(suffix)) return true;
-        if (!scope.unbound.empty()) {
-          // Multiple possible declarations leave the choice open.
-          if (!term.empty() || scope.unbound.size() > 1) return true;
-          term = *scope.unbound.begin();
-          value = suffix;
-        }
+        // Defer wide choices instead of expanding every declaration at
+        // every loop. Never retain a partial list as if it were complete.
+        constexpr size_t kMaxChoices = 16;
+        if (scope.unbound.size() > kMaxChoices - choices.size()) return true;
+        for (auto term : scope.unbound) choices.emplace_back(term, suffix);
       }
       const auto dot = path.find('.', start);
       if (dot == path.npos) break;
       start = dot + 1;
     }
-    if (term.empty()) return false;
+    if (choices.empty()) return false;
+    if (choices.size() > 1) {
+      ambiguous.push_back({at, std::move(choices)});
+      return true;
+    }
+    const auto [term, value] = choices.front();
     auto& binding = bindings.at(term);
     binding.value = value;
     for (auto* scope : binding.scopes) {
@@ -2283,6 +2293,36 @@ struct ClockBindings {
       scope->supplied.insert(value);
     }
     return true;
+  }
+
+  // A later forced value can rule out an earlier alternative. For each
+  // remaining argument, even its best single value can cover only the
+  // paths that listed that value at first use. Overlap makes the sum an
+  // upper bound, so only a shortfall proves a conflict.
+  std::optional<ByteRange> Shortage() const {
+    std::map<Choice, size_t> counts;
+    std::map<std::string_view, size_t> best;
+    size_t required = 0, capacity = 0;
+    for (const auto& need : ambiguous) {
+      if (std::any_of(need.choices.begin(), need.choices.end(),
+                      [&](const Choice& choice) {
+                        return bindings.at(choice.first).value == choice.second;
+                      })) {
+        continue;
+      }
+      bool possible = false;
+      for (const auto& choice : need.choices) {
+        if (!bindings.at(choice.first).value.empty()) continue;
+        possible = true;
+        auto& maximum = best[choice.first];
+        if (++counts[choice] > maximum) {
+          ++maximum;
+          ++capacity;
+        }
+      }
+      if (!possible || ++required > capacity) return need.at;
+    }
+    return {};
   }
 };
 
@@ -2876,13 +2916,13 @@ void Document::ValidateLevelZero() {
         if (!at) continue;
         const auto path = clock_paths[right];
         names.insert(path.substr(path.rfind('.') + 1));
-        if (!bindings.CanSupply(path)) return at;
+        if (!bindings.CanSupply(path, *at)) return at;
       }
       // Prefix changes can supply a second path, but cannot change the
       // terminal port or index selected by the same argument.
       if (names.size() > operands.size()) return literal->need;
     }
-    return {};
+    return bindings.Shortage();
   };
   auto missing_clock = [&](const Effects& effect) {
     auto clocks = effect.clocks.tree;

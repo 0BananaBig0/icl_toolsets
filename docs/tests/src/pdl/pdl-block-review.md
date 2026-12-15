@@ -167,6 +167,25 @@ The order of the loops matters. With `$x` declared at the root and
 helper defined before its caller. Adding a declaration for an unrelated
 clock leaves the result unchanged.
 
+**M12** checks whether the alternatives available at first use can
+cover enough paths. Declare `$x` at the root and under `u`, and
+`$y` only under `v`. A loop on `u.b` needs `x = u.b` or `x = b`.
+Neither value can supply `u.a`. Moving the declaration of `$y` to
+the root before the second loop allows `y = u.a`.
+
+For each distinct path, the parser keeps up to 16 pairs of argument
+and relative path. If a use has more choices, the parser leaves that
+use out of this calculation and still applies M07–M11. A later loop
+can fix an argument's value. The parser removes incompatible choices
+and counts paths already covered by a fixed value only once.
+
+For each remaining argument, count how many paths its most useful
+single value could cover. For example, `x = a` can supply both `a`
+and `u.a` if both declarations precede the uses. Add these counts
+across arguments. If the sum falls short, some loop lacks a clock.
+Two arguments can cover the same path, so a sufficient sum alone
+does not establish that all the loops can run.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -174,9 +193,8 @@ two. The parser skips subtrees that only declare clocks when there
 are no later uses.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M11`. Strict mode leaves ambiguous
-choices open. It can still miss conflicts among overlapping prefixes
-or correlated indices.
+and repeat with `M08` through `M12`. Strict mode can still miss
+conflicts among overlapping prefixes or correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
 continues to accept these examples.
