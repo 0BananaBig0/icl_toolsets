@@ -2247,6 +2247,13 @@ struct ClockBindings {
   struct Need {
     ByteRange at;
     std::vector<Choice> choices;
+
+    bool Satisfied() const {
+      return std::any_of(choices.begin(), choices.end(),
+                         [](const Choice& choice) {
+                           return choice.first->value == choice.second;
+                         });
+    }
   };
   std::map<std::string_view, Scope> scopes;
   std::map<std::string_view, Binding> bindings;
@@ -2308,16 +2315,12 @@ struct ClockBindings {
     struct Coverage {
       std::map<std::string_view, size_t> counts;
       size_t best = 0;
+      std::string_view required_value;
     };
     std::map<Binding*, Coverage> coverage;
     size_t required = 0, capacity = 0;
     for (const auto& need : ambiguous) {
-      if (std::any_of(need.choices.begin(), need.choices.end(),
-                      [](const Choice& choice) {
-                        return choice.first->value == choice.second;
-                      })) {
-        continue;
-      }
+      if (need.Satisfied()) continue;
       bool possible = false;
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
@@ -2329,6 +2332,39 @@ struct ClockBindings {
         }
       }
       if (!possible || ++required > capacity) return need.at;
+    }
+    // Each path needs at least one choice that leaves enough capacity
+    // for all the others, even granting every other argument its best value.
+    const auto spare = capacity - required;
+    std::set<std::string_view> required_values;
+    for (const auto& need : ambiguous) {
+      if (need.Satisfied()) continue;
+      size_t viable = 0;
+      std::string_view common;
+      Coverage* only = nullptr;
+      for (const auto& [binding, value] : need.choices) {
+        if (!binding->value.empty()) continue;
+        auto& entry = coverage.at(binding);
+        if (entry.best - entry.counts.at(value) > spare) continue;
+        if (++viable == 1) {
+          common = value;
+          only = &entry;
+        } else if (value != common) {
+          common = {};
+          break;
+        }
+      }
+      if (!viable) return need.at;
+      // One viable choice fixes its argument. Several choices can still
+      // require the same relative path, consuming at least one argument.
+      if (viable == 1) {
+        if (!only->required_value.empty() && only->required_value != common) {
+          return need.at;
+        }
+        only->required_value = common;
+      }
+      if (!common.empty()) required_values.insert(common);
+      if (required_values.size() > coverage.size()) return need.at;
     }
     return {};
   }

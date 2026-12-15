@@ -306,7 +306,11 @@ acceptance targets. The review records which ones still need work.
   16 possible argument and path pairs, retain the choices available
   at first use. Exclude values ruled out by other loops. Reject a set
   of uses if even the best single value for each argument cannot
-  cover enough distinct paths. See the
+  cover enough distinct paths. For each path, exclude choices that
+  would leave too few clocks for the other paths. If the remaining
+  choices require a particular relative path, count that value once.
+  Reject incompatible values for one argument or more required values
+  than available arguments. See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
   Keep distinct paths separate even when substitution produces
