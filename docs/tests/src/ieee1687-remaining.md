@@ -618,7 +618,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Compare elapsed time in the generated pattern with the requested minimum duration. |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Track pending reads and writes across dynamic calls and conditional execution before the loop. |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Check that later operations start only after the required wait has elapsed. |
-| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry. [M07–M18](pdl/pdl-block-review.md#distinct-clock-paths) count paths and group arguments for up to 16 choices per use. Check the first and last 12 contested paths and up to 12 paths with the fewest available groups. Resolve conflicts across those sets, wider choices, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
+| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry. [M07–M19](pdl/pdl-block-review.md#distinct-clock-paths) count paths and group arguments for up to 16 choices per use. Check sets of up to 12 paths together and recheck once after inferring required values from repeated choices. Resolve conflicts across sets, competing reusable choices, wider choices, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
 
 ### 7.9.18 iMerge
 

@@ -2311,13 +2311,27 @@ struct ClockBindings {
 
   using JointPaths = std::array<const Need*, 12>;
 
+  std::optional<ByteRange> Shortage() {
+    std::vector<Choice> forced;
+    auto missing = CheckCoverage(&forced);
+    if (missing || forced.empty()) return missing;
+    // All first uses have been collected. Recheck once with the values
+    // proved necessary by those uses, preserving earlier diagnostics.
+    for (const auto& [binding, value] : forced) binding->value = value;
+    return CheckCoverage(nullptr);
+  }
+
   // A later forced value can rule out an earlier alternative. For each
   // remaining argument, even its best single value can cover only the
   // paths that listed that value at first use. Overlap makes the sum an
   // upper bound, so only a shortfall proves a conflict.
-  std::optional<ByteRange> Shortage() const {
+  std::optional<ByteRange> CheckCoverage(std::vector<Choice>* forced) const {
+    struct Uses {
+      size_t paths = 0;
+      size_t sole = 0;
+    };
     struct Coverage {
-      std::map<std::string_view, size_t> counts;
+      std::map<std::string_view, Uses> counts;
       size_t best = 0;
       std::string_view required_value;
       size_t group = 0;
@@ -2339,7 +2353,7 @@ struct ClockBindings {
           const auto key = std::make_pair(entry.group, value);
           entry.group = groups.try_emplace(key, ++next_group).first->second;
         }
-        if (++entry.counts[value] > entry.best) {
+        if (++entry.counts[value].paths > entry.best) {
           ++entry.best;
           ++capacity;
         }
@@ -2358,7 +2372,7 @@ struct ClockBindings {
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
         auto& entry = coverage.at(binding);
-        if (entry.best - entry.counts.at(value) > spare) continue;
+        if (entry.best - entry.counts.at(value).paths > spare) continue;
         if (++viable == 1) {
           common = value;
           only = &entry;
@@ -2450,7 +2464,37 @@ struct ClockBindings {
       if (auto missing = JointShortage(uses, single)) return missing;
     }
     std::sort(uses.begin(), uses.end());
-    return JointShortage(uses, count);
+    if (auto missing = JointShortage(uses, count); missing || !forced) {
+      return missing;
+    }
+
+    // Without a path's only reusable choice, every alternative covers
+    // just one path. If more paths share that choice than there are
+    // arguments, at least one must use it, fixing the argument's value.
+    for (const auto& need : ambiguous) {
+      if (need.Satisfied()) continue;
+      Uses* only = nullptr;
+      Choice shared;
+      for (const auto& [binding, value] : need.choices) {
+        if (!binding->value.empty()) continue;
+        auto& option = coverage.at(binding).counts.at(value);
+        if (option.paths == 1) continue;
+        if (only) {
+          only = nullptr;
+          break;
+        }
+        only = &option;
+        shared = {binding, value};
+      }
+      if (!only || ++only->sole != coverage.size() + 1) continue;
+      auto& required_value = coverage.at(shared.first).required_value;
+      if (!required_value.empty() && required_value != shared.second) {
+        return need.at;
+      }
+      required_value = shared.second;
+      forced->push_back(shared);
+    }
+    return {};
   }
 
   // Earlier checks cover all retained uses. Check a bounded set together
