@@ -14,7 +14,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
-#include <unordered_set>
+#include <unordered_map>
 
 #include "icl/icl_integer.h"
 #include "icl/icl_semantics.h"
@@ -2597,6 +2597,7 @@ struct ClockBindings {
     struct ArgumentMasks {
       std::map<std::string_view, unsigned> values;
       size_t minimum = 0;
+      bool flexible = false;
     };
     std::map<size_t, ArgumentMasks> masks;
     for (size_t i = 0; i < count; ++i) {
@@ -2610,16 +2611,25 @@ struct ClockBindings {
     // Count an argument separately if it can fill any one gap from
     // some first use onward. Leave one argument for the final scoring.
     std::array<size_t, 2 * kWindow> singles{};
+    bool track_cost = false;
     using Prefix = std::bitset<kWindow + 1>;
     if (count > kWindow) {
       for (auto it = masks.begin(); it != masks.end() && masks.size() > 1;) {
         unsigned paths = 0;
+        bool reusable = false;
         for (const auto& [value, bits] : it->second.values) {
-          if (bits & (bits - 1)) {
-            paths = 0;
-            break;
-          }
+          if (bits & (bits - 1)) reusable = true;
           paths |= bits;
+        }
+        if (reusable) {
+          // An argument available everywhere can fill any one gap if
+          // we do not spend it on a value that covers several paths.
+          if (paths == target) {
+            it->second.flexible = true;
+            track_cost = true;
+          }
+          ++it;
+          continue;
         }
         // Subtracting one fills the low bits before the first available
         // path. Any hole after that path must stay in the joint search.
@@ -2647,48 +2657,76 @@ struct ClockBindings {
       }
     }
     std::vector<unsigned> covered{0};
-    // Use a bitmap while it fits in the space of one full window's
-    // coverage masks. Larger unions only index the masks we reach.
+    // Use a bitmap when a yes/no lookup suffices and it fits in the
+    // space of one full window's coverage masks.
     constexpr size_t kMaxStates = 1u << kWindow;
     constexpr size_t kBitmapBits = kMaxStates * sizeof(unsigned) * CHAR_BIT;
-    std::vector<bool> seen(target < kBitmapBits ? target + 1 : 0);
-    std::unordered_set<unsigned> sparse;
+    const bool bitmap = !track_cost && target < kBitmapBits;
+    std::vector<bool> seen(bitmap ? target + 1 : 0);
+    // For equal masks keep the lowest cost: the number of flexible
+    // arguments already committed to specific values.
+    std::unordered_map<unsigned, size_t> sparse;
+    if (seen.empty()) sparse.emplace(0, 0);
+    std::vector<size_t> spent;
+    size_t flexible = 0;
     size_t longest = count > kWindow ? kWindow : 0;
     for (const auto& entry : masks) {
       // Combine each value only with sets from previous arguments. One
       // argument can supply several paths, but only through a single value.
       const auto prior = covered.size();
       const bool last = entry.first == masks.rbegin()->first;
+      const bool defer = !last && entry.second.flexible;
+      // Cost improvements from this argument must not be used again
+      // for a different value of the same argument.
+      if (flexible) {
+        spent.clear();
+        for (unsigned mask : covered) spent.push_back(sparse.at(mask));
+      }
       for (const auto& value : entry.second.values) {
+        if (defer && !(value.second & (value.second - 1))) continue;
         for (size_t i = 0; i < prior; ++i) {
           const unsigned next = covered[i] | value.second;
           if (next == target) return {};
+          const size_t used = flexible ? spent[i] : 0;
+          const size_t available = flexible - used;
           // No later argument needs these masks. Adding a last choice
           // can only extend the prefix, so score it without storing it.
           if (last) {
             size_t prefix = 0, gaps = 0;
             for (; prefix < count; ++prefix) {
-              if (!(next & (1u << prefix)) && ++gaps > singles[prefix]) break;
+              if (!(next & (1u << prefix)) &&
+                  ++gaps > singles[prefix] + available) {
+                break;
+              }
             }
             if (prefix == count) return {};
             longest = std::max(longest, prefix);
             continue;
           }
-          if (seen.empty() ? sparse.count(next) != 0 : seen[next]) continue;
+          if (seen.empty()) {
+            auto found = sparse.find(next);
+            if (found != sparse.end()) {
+              found->second = std::min(found->second, used + defer);
+              continue;
+            }
+          } else if (seen[next]) {
+            continue;
+          }
           if (entry.second.minimum &&
-              Prefix(next).count() < entry.second.minimum) {
+              Prefix(next).count() + available < entry.second.minimum) {
             continue;
           }
           // A partial search cannot establish a shortage.
           if (covered.size() == kMaxStates) return {};
           if (seen.empty()) {
-            sparse.insert(next);
+            sparse.emplace(next, used + defer);
           } else {
             seen[next] = true;
           }
           covered.push_back(next);
         }
       }
+      if (defer) ++flexible;
     }
     return uses[longest]->at;
   }

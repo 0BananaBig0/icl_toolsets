@@ -302,7 +302,7 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M24 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+The [M07–M25 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
 M11 added 14 strict errors compared with `9fd4a3c` and M12 added 12
@@ -316,10 +316,11 @@ and preserved two earlier errors and their positions. M20 added
 12 strict errors compared with `fe1451d`. M21 added ten strict errors
 compared with `01c2277`. M22 added 12 strict errors compared
 with `0ab8ec3`. M23 added 15 strict errors compared with `5e44d59`.
-M24 adds 19 strict errors compared with `94571df`. Two earlier errors
-retain their locations and all 18 positive controls pass. Default
-output is unchanged on all 39 cases. Both modes preserve CLI status,
-output and diagnostics on all 1,682 earlier PDL fixtures and all
+M24 added 19 strict errors compared with `94571df`. M25 adds 17
+strict errors compared with `117aa69`. One earlier error retains
+its location and all 19 positive controls pass. Default output
+is unchanged on all 37 cases. Both modes preserve CLI status,
+output and diagnostics on all 1,721 earlier PDL fixtures and all
 463 PDL files under `tests/cases`.
 
 | Group | Inputs | New strict errors | What the parser checks |
@@ -342,6 +343,7 @@ output and diagnostics on all 1,682 earlier PDL fixtures and all
 | M22 | 35 | 12 | Check whether the first and last 12 remaining paths can use the same argument values. Defer if more than 4,096 stored coverage masks would be needed. |
 | M23 | 38 | 15 | Count arguments that can fill any one gap from a particular path onward. Check availability at each first use. |
 | M24 | 39 | 19 | Skip partial assignments that cannot cover the first 13 paths even if every remaining argument supplies its maximum. |
+| M25 | 37 | 17 | Defer one-path choices for arguments available everywhere in the combined selection. Keep the most free arguments for each set of covered paths. |
 
 Strict mode now rejects `M22-thirteen` at `u.v.a`. Each group of
 12 paths is possible on its own. Combining the groups exposes the
@@ -360,13 +362,18 @@ and `t4.b` separately, leaving `a` uncovered. With `z = b`, both
 extra declarations under `t2` are redundant and the original
 conflict remains. Strict mode now rejects the loop on `u.v.a`.
 
-The rule remains partial. In `M24-five`, move the three root
-declarations for `x`, `y` and `z` after those for `s`, `d`, `e`,
-`f` and `g`, keeping all declarations before the first loop.
-This changes the search order without changing any available
-choice. Strict mode rejects the original 18-path procedure but
-accepts this reordered version when the search reaches 4,096
-stored masks.
+In `M25-five`, the root declarations for `x`, `y` and `z` follow
+those for `s`, `d`, `e`, `f` and `g`. The same choices are available
+as in `M24-five`. Strict mode now rejects both 18-path procedures
+at `u.v.a`.
+
+The rule remains partial. In `M25-extra8`, move the eight root
+declarations for `s`, `d`, `e`, `f`, `g`, `h`, `i` and `j` just after
+the loop on `t0.b`. Keep the declarations under `t2`, `t3` and
+`t4` in place. Delaying declarations cannot make the original
+conflict feasible. However, the eight arguments can no longer
+fill a gap at the first loop. The combined check reaches its
+4,096-mask limit and strict mode accepts this 21-path variant.
 
 ## Direct self-calls
 
@@ -1645,14 +1652,14 @@ or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M24](#distinct-clock-paths),
+[M07–M25](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,721 PDL sources × two modes = 9,854 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,758 PDL sources × two modes = 9,928 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
