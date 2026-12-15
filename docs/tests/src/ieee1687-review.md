@@ -344,7 +344,7 @@ output and diagnostics on all 1,721 earlier PDL fixtures and all
 | M23 | 38 | 15 | Count arguments that can fill any one gap from a particular path onward. Check availability at each first use. |
 | M24 | 39 | 19 | Skip partial assignments that cannot cover the first 13 paths even if every remaining argument supplies its maximum. |
 | M25 | 37 | 17 | Defer one-path choices for arguments available everywhere in the combined selection. Keep the most free arguments for each set of covered paths. |
-| M26 | 15 | 5 | Account for arguments available from the second selected path. A later declaration cannot fill the first gap. |
+| M26 | 19 | 5 | Account for arguments available from the second selected path. A later declaration cannot fill the first gap. |
 
 Strict mode now rejects `M22-thirteen` at `u.v.a`. Each group of
 12 paths is possible on its own. Combining the groups exposes the
@@ -372,8 +372,8 @@ In `M26-late`, the eight root declarations in `M25-extra8` move after
 the first loop on `t0.b`. All 20 earlier uses can be supplied. Strict
 mode reports `u.v.a` at line 74, zero-based LSP position [73, 18].
 Removing `w0.d` admits the assignment in `M26-caller`. Default behavior
-is unchanged on all 15 examples. Compared with `6b91cf1`, five new
-errors and three preserved errors leave seven valid controls.
+is unchanged on all 19 examples. Compared with `6b91cf1`, five new
+errors and five preserved errors leave nine valid controls.
 
 The rule remains Partial. Move the same eight declarations one loop
 later, just after `t1.b`. Enumeration still finds the first conflict
@@ -457,7 +457,7 @@ can reject incompatible totals, but they do not recompute positions.
 ## Paired widths and bit positions
 
 The L10 and L11 groups extend 49 distinct Partial rules. Together with
-M26 they cover 50 rules. Compared with `6b91cf1`, all 127 new inputs
+M26 they cover 50 rules. Compared with `6b91cf1`, all 131 new inputs
 retain their default behavior. The two CLI profiles preserve exit codes,
 formatted output and diagnostics on the previous 4,964 fixtures and
 3,029 ICL and PDL files under `tests/cases`.
@@ -1707,7 +1707,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,318 ICL and 1,773 PDL sources × two modes = 10,182 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,318 ICL and 1,777 PDL sources × two modes = 10,190 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

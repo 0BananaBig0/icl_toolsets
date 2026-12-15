@@ -356,11 +356,12 @@ acceptance targets. The review records which ones still need work.
   first available path onward and no value covers two paths, count
   it toward one uncovered path at or after that point. An argument
   available on every selected path can fill any one gap unless
-  committed to a value covering several paths. When some reusable
-  arguments miss only the first path, check first-path choices explicitly
+  committed to a value covering several paths. If this search runs
+  out of space and some reusable arguments miss only the first path,
+  release the masks and retry once. Check first-path choices explicitly
   and allow the unused arguments to fill gaps only from the second
-  selected path onward. For equal coverage
-  keep the assignment with the most such arguments still free.
+  selected path onward. For equal coverage keep the assignment with
+  the most such arguments still free.
   The first 12 paths have already passed. Skip a partial assignment if even
   the best contribution from each remaining argument cannot cover
   the first 13 paths together. Defer if the remaining check needs

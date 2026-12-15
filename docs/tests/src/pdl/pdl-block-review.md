@@ -459,7 +459,15 @@ mask would reject a valid procedure. `M25-cost-caller` supplies
 The valid `M25-dense` reaches the storage limit and
 `M25-dense-caller` verifies the assignment separately.
 
-**M26** keeps a single count of unused arguments if they can each
+**M26** retries once when the M25 search exceeds its storage limit
+and some reusable arguments miss only the first path. Release all
+masks before retrying. The order matters because explicit first-use
+choices can double the number of masks. In `M26-budget-last`,
+the original search finds the first conflict at `pc.c0` on line 51.
+In `M26-budget-early`, it finds `pb.c1` on line 58. Both prefixes
+ending just before these loops have valid assignments.
+
+The retry keeps a single count of unused arguments if they can each
 supply any one path from the second selected use onward. When an
 argument misses only the first use, try every first-use choice explicitly,
 including choices from earlier arguments. Also try every value that
