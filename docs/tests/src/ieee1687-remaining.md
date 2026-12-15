@@ -37,9 +37,11 @@ The [repeated external port tests](ieee1687-review.md#repeated-external-ports)
 extend 40 partial rules. The [shared width tests](ieee1687-review.md#shared-widths-across-statements)
 cover 35 partial and two local rules, with some overlap. They check
 contradictions across statements in one module and parameter binding.
-They leave some combinations of several unknown widths unresolved. They
-also leave bit positions that depend on other statements or the missing
-child definition unresolved. The rule classifications remain unchanged.
+[L10 and L11](ieee1687-review.md#paired-widths-and-bit-positions) extend
+49 rules using paired sums and direct width evidence. Some larger sums
+and bit positions still require additional constraints. Together with
+[M26](pdl/pdl-block-review.md#distinct-clock-paths), these changes
+extend 50 rules without changing their classifications.
 
 | Status | Count | Why parsing alone leaves work |
 |---|---:|---|
@@ -90,8 +92,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.8(g) | 64 | ICL numbers | Partial | Check unknown binary bits after assignment to a resolved destination, including values obtained through hierarchy. |
 | 6.3.8(h) | 64 | ICL numbers | Partial | Compare partially retained hex digits after final sizing. An unresolved consumer leaves the surviving unknown bits undecided. |
 | 6.3.8(i) | 64 | ICL numbers | Partial | Establish the destination width before deciding how many zeros or unknown bits to extend. |
-| 6.3.8(j) | 64 | ICL numbers | Partial | Known local consumers include inherited overrides. Check loss of significant bits for unresolved targets and values supplied by an external parent. |
-| 6.3.8(l) | 64 | ICL numbers | Partial | Resolve the final target or enum peer width for each unsized value. A missing consumer leaves the width undetermined. |
+| 6.3.8(j) | 64 | ICL numbers | Partial | [L10-truncate](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Known local consumers include inherited overrides. Check loss of significant bits for unresolved targets and values supplied by an external parent. |
+| 6.3.8(l) | 64 | ICL numbers | Partial | [L10-inherit](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve the final target or enum peer width for each unsized value. A missing consumer leaves the width undetermined. |
 
 ### 6.3.10 ICL identifiers
 
@@ -108,13 +110,13 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.3.11(a) | 69 | Inversion and concatenation | Partial | An inverted live signal needs its value at the relevant operation. Compare each selected bit after inversion. |
-| 6.3.11(c) | 69 | Inversion and concatenation | Partial | Determine the width of all referenced terms and the target before assigning the remaining width to an unsized term. |
+| 6.3.11(c) | 69 | Inversion and concatenation | Partial | [L10-remainder](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine the width of all referenced terms and the target before assigning the remaining width to an unsized term. |
 
 ### 6.3.12 Generic ICL identifiers
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | Resolve whole vector bounds and implicit scan endpoints. [Shared widths](ieee1687-review.md#shared-widths-across-statements) can disprove some assignments. More general combinations and references through other module scopes still need checking. |
+| 6.3.12(a) | 70 | Generic ICL identifiers | Partial | [L10-odd](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve whole vector bounds and implicit scan endpoints. [Shared widths](ieee1687-review.md#shared-widths-across-statements) can disprove some assignments. More general combinations and references through other module scopes still need checking. |
 | 6.3.12(b) | 70 | Generic ICL identifiers | Partial | Trace reset aliases through the loaded hierarchy and verify every intervening mux and TRST source. |
 | 6.3.12(c) | 70 | Generic ICL identifiers | Partial | Confirm the scan function of external sources and paths that leave the visible module hierarchy. |
 | 6.3.12(d) | 70 | Generic ICL identifiers | Partial | Resolve the consumers of each control-carrying data mux when the receiving module or its port function is unknown. |
@@ -125,7 +127,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.3.12(i) | 72 | Generic ICL identifiers | Partial | Resolve the update-enable path through aliases and external instances. |
 | 6.3.12(j) | 72 | Generic ICL identifiers | Partial | Establish the TMS source behind each alias and bound child port. |
 | 6.3.12(k) | 72 | Generic ICL identifiers | Partial | Establish the TRST source behind each alias and bound child port. |
-| 6.3.12(l) | 72 | Generic ICL identifiers | Partial | Each unresolved port reserves one bit. Its actual width can further reduce the remainder for an unsized number. |
+| 6.3.12(l) | 72 | Generic ICL identifiers | Partial | [L10-positive](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Each unresolved port reserves one bit. Its actual width can further reduce the remainder for an unsized number. |
 
 ### 6.4.5 Module
 
@@ -143,7 +145,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
 | 6.4.6.2(b) | 83 | ScanOutPort | Partial | Verify the register tap behind a forwarded scan output when the driving module or its wiring is unavailable. |
-| 6.4.6.2(d) | 83 | ScanOutPort | Partial | Match the output and effective scan source widths after resolving all child declarations. |
+| 6.4.6.2(d) | 83 | ScanOutPort | Partial | [L10-scan](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Match the output and effective scan source widths after resolving all child declarations. |
 | 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Observe storage during a paused shift to prove that the implementation holds its value. |
 | 6.4.6.3(b) | 84 | ShiftEnPort | Hardware | Verify arbitrary pause lengths in the design, for example with a hold property independent of cycle count. |
 | 6.4.6.4(a) | 84 | CaptureEnPort | Partial | Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
@@ -152,24 +154,24 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
 | 6.4.6.6(c) | 87 | DataInPort | Model | Compare the actual network mapping with the declaration order used for local data capacity checks, including externally bound ports. |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Reconstruct earlier input values and applicable defaults to verify how unspecified bits were filled. |
-| 6.4.6.7(b) | 88 | DataOutPort | Partial | Complete the data output source list and resolve widths of unsliced external ports before comparing totals. |
-| 6.4.6.7(c) | 88 | DataOutPort | Partial | Resolve unsliced external enable sources before verifying that it yields one bit. |
+| 6.4.6.7(b) | 88 | DataOutPort | Partial | [L10-data](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Complete the data output source list and resolve widths of unsliced external ports before comparing totals. |
+| 6.4.6.7(c) | 88 | DataOutPort | Partial | [L10-enable](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve unsliced external enable sources before verifying that it yields one bit. |
 | 6.4.6.7(e) | 89 | DataOutPort | Runtime | Observe the output enable during each scheduled read on the active path. |
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output ports in declaration order and compare the bit mapping with the network model. |
-| 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | Match the shift source width to the output after resolving the full source hierarchy. |
+| 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | [L10-shift](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Match the shift source width to the output after resolving the full source hierarchy. |
 | 6.4.6.8(c) | 90 | ToShiftEnPort | Model | Propagate tied-low shift controls through the interface graph to determine which scan paths the model excludes. |
 | 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | Evaluate indirect logic and aliases to detect a shift output fixed high beyond the literal and parameter cases. |
-| 6.4.6.9(b) | 91 | ToCaptureEnPort | Partial | Determine widths of unresolved capture-enable sources and their destination slices. |
-| 6.4.6.9(c) | 91 | ToCaptureEnPort | Partial | Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
+| 6.4.6.9(b) | 91 | ToCaptureEnPort | Partial | [L10-capture](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine widths of unresolved capture-enable sources and their destination slices. |
+| 6.4.6.9(c) | 91 | ToCaptureEnPort | Partial | [L11-capture-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
 | 6.4.6.9(d) | 91 | ToCaptureEnPort | Runtime | Check the selected mux path and propagated enable during actual capture cycles. |
-| 6.4.6.10(b) | 92 | ToUpdateEnPort | Partial | Determine widths of unresolved update-enable sources and their destination slices. |
-| 6.4.6.10(c) | 92 | ToUpdateEnPort | Partial | Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
+| 6.4.6.10(b) | 92 | ToUpdateEnPort | Partial | [L10-update](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine widths of unresolved update-enable sources and their destination slices. |
+| 6.4.6.10(c) | 92 | ToUpdateEnPort | Partial | [L11-update-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
 | 6.4.6.10(d) | 92 | ToUpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
 | 6.4.6.11(a) | 93 | SelectPort | Partial | Determine which interfaces include each select bit once all port ranges and child bindings are available. |
 | 6.4.6.11(b) | 93 | SelectPort | Runtime | Check select values for all interfaces active during each operation. |
 | 6.4.6.11(c) | 94 | SelectPort | Runtime | Verify that inactive interfaces remain deselected while the other paths operate. |
 | 6.4.6.12(a) | 95 | ToSelectPort | Partial | Trace outgoing select ranges into the receiving interface across module boundaries. |
-| 6.4.6.12(b) | 95 | ToSelectPort | Partial | Resolve child source widths before comparing them with the outgoing selection bus. |
+| 6.4.6.12(b) | 95 | ToSelectPort | Partial | [L10-select](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve child source widths before comparing them with the outgoing selection bus. |
 | 6.4.6.12(c) | 95 | ToSelectPort | Partial | Trace broadcast fanout through aliases and unknown interior slices. An incomplete path can hide whether an explicit source is required. |
 | 6.4.6.13(a) | 96 | ResetPort | Model | Derive reset polarity from the resolved upstream driver and any intervening inversion. |
 | 6.4.6.13(b) | 96 | ResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
@@ -177,7 +179,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.13(d) | 96 | ResetPort | Partial | Resolve external reset wiring and verify that the mux selects the reset arm under the required conditions. |
 | 6.4.6.13(e) | 96 | ResetPort | Runtime | Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
 | 6.4.6.13(f) | 96 | ResetPort | Runtime | Observe mux choices during TRST assertion and confirm the required reset path is active. |
-| 6.4.6.14(b) | 97 | ToResetPort | Partial | Compare the final reset source and output widths after external connections and ranges are known. |
+| 6.4.6.14(b) | 97 | ToResetPort | Partial | [L10-reset](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Compare the final reset source and output widths after external connections and ranges are known. |
 | 6.4.6.14(c) | 97 | ToResetPort | Model | Derive the source of each implicit outgoing reset from its module’s bound reset inputs. |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Verify that the circuit propagates active reset to the output under the required conditions. |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
@@ -195,7 +197,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.18(b) | 102 | ToTCKPort | Model | Establish TCK equivalence in the assembled clock network, including ports without explicit wiring. |
 | 6.4.6.19(a) | 102 | ClockPort | Hardware | Compare actual clock inputs against the declarations to discover missing ports. |
 | 6.4.6.19(b) | 103 | ClockPort | Partial | Confirm the differential mate and polarity against the connected clock pair in the design. |
-| 6.4.6.20(b) | 104 | ToClockPort | Partial | Bind external clock sources and compare the effective source and destination widths. |
+| 6.4.6.20(b) | 104 | ToClockPort | Partial | [L10-clock](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Bind external clock sources and compare the effective source and destination widths. |
 | 6.4.6.20(c) | 104 | ToClockPort | Partial | Check the differential mate width after resolving the actual complementary clock across the hierarchy. |
 | 6.4.6.20(f) | 104 | ToClockPort | Model | Verify the time value produced by the clock model when the clock period omits the unit. |
 | 6.4.6.20(h) | 104 | ToClockPort | Model | Compute the output frequency from the bound source and multiplier and verify propagation downstream. |
@@ -206,7 +208,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.21(c) | 105 | TRSTPort | Runtime | Trace the selected TRST path during normal operation, including any data-controlled mux. |
 | 6.4.6.21(d) | 105 | TRSTPort | Runtime | Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
 | 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Inspect the power-up circuitry and its behavior in the absence of an external TRST input. |
-| 6.4.6.22(c) | 106 | ToTRSTPort | Partial | Complete the TRST connection and compare its resolved width with the output range. |
+| 6.4.6.22(c) | 106 | ToTRSTPort | Partial | [L10-trst](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Complete the TRST connection and compare its resolved width with the output range. |
 | 6.4.6.22(d) | 106 | ToTRSTPort | Model | Resolve whether the implicit TRST source is an input or the device reset mechanism. |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Observe TRST propagation through the implementation during assertion. |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Verify active-low TRST interpretation at the relevant endpoint in the model. |
@@ -216,12 +218,12 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | Compare active chain membership in IR and non-IR modes. The selected path depends on control state. |
 | 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Trace all IR-select uses, including consumers hidden behind aliases or outside the document. |
 | 6.4.6.24(a) | 108 | AddressPort | Model | Combine all address ports in declaration order and check the bit significance used by the address decoder. |
-| 6.4.6.24(b) | 108 | AddressPort | Partial | Expand implicit parent address buses and resolve external instances. Verify the final address drivers and absence of intervening logic. |
+| 6.4.6.24(b) | 108 | AddressPort | Partial | [L11-address](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Expand implicit parent address buses and resolve external instances. Verify the final address drivers and absence of intervening logic. |
 | 6.4.6.25(b) | 109 | WriteEnPort | Binding | Identify which addressed instances or registers can actually be written. Require a write enable when the resolved access modes demand one. |
-| 6.4.6.25(c) | 109 | WriteEnPort | Partial | Check implicit write-enable inheritance and resolve missing drivers back to the parent enable or a scan-register bit. |
+| 6.4.6.25(c) | 109 | WriteEnPort | Partial | [L11-writeen](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Check implicit write-enable inheritance and resolve missing drivers back to the parent enable or a scan-register bit. |
 | 6.4.6.26(b) | 109 | ReadEnPort | Binding | Determine readability of each addressed object from its implemented read path before requiring a read enable. |
 | 6.4.6.26(c) | 110 | ReadEnPort | Model | Confirm that the model supplies the implicit low read-enable end state when no explicit state is present. |
-| 6.4.6.26(d) | 110 | ReadEnPort | Partial | Resolve implicit and external read-enable sources and check their direct connection. |
+| 6.4.6.26(d) | 110 | ReadEnPort | Partial | [L11-readen](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Resolve implicit and external read-enable sources and check their direct connection. |
 
 ### 6.4.7 Instance
 
@@ -230,16 +232,16 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.7(a) | 111 | Instance | Partial | Load the referenced module libraries and namespace imports. An external definition can resolve an otherwise unknown module or create ambiguity. |
 | 6.4.7(d) | 111 | Instance | Partial | Derive implicit and inherited connections for all instances. A locally absent port can acquire a connection when the hierarchy is bound. |
 | 6.4.7(e) | 111 | Instance | Partial | Map each broadcast interface to all selected child bits, including those in externally defined modules. |
-| 6.4.7(f) | 111 | Instance | Partial | Resolve the external scan input declarations and trace aliases to check each scan source and width. |
-| 6.4.7(g) | 111 | Instance | Partial | Resolve indirect address, enable, select and data connections. A term can still move between functions on a split bus when several assignments fit or the computed bounds leave its position uncertain. |
-| 6.4.7(h) | 111 | Instance | Partial | Bind each external clock source and differential pair to its destination before comparing function and width. |
-| 6.4.7(i) | 112 | Instance | Partial | Expand the complete TCK path, including external instances and inherited connections, then verify its type and width. |
-| 6.4.7(j) | 112 | Instance | Partial | Trace forwarded shift enables through all parents. A local width check cannot determine the origin of an inherited input. |
-| 6.4.7(k) | 112 | Instance | Partial | Cover implicit capture paths and unresolved external outputs, including the source behind a suppression mux. |
-| 6.4.7(l) | 112 | Instance | Partial | Cover implicit update paths and unresolved external outputs, including the source behind a suppression mux. |
-| 6.4.7(m) | 112 | Instance | Partial | Bind inherited and external reset sources so their class and slice width are known for every destination. |
-| 6.4.7(n) | 112 | Instance | Partial | Resolve all TMS inputs and intermediate controls, including the selected bits of external instances. |
-| 6.4.7(o) | 112 | Instance | Partial | Resolve all TRST inputs and intermediate controls, including the selected bits of external instances. |
+| 6.4.7(f) | 111 | Instance | Partial | [L10-child-scanin](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve the external scan input declarations and trace aliases to check each scan source and width. |
+| 6.4.7(g) | 111 | Instance | Partial | [L10-child-datain](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve indirect address, enable, select and data connections. A term can still move between functions on a split bus when several assignments fit or the computed bounds leave its position uncertain. |
+| 6.4.7(h) | 111 | Instance | Partial | [L10-child-clock](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Bind each external clock source and differential pair to its destination before comparing function and width. |
+| 6.4.7(i) | 112 | Instance | Partial | [L10-child-tck](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Expand the complete TCK path, including external instances and inherited connections, then verify its type and width. |
+| 6.4.7(j) | 112 | Instance | Partial | [L10-child-shiften](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Trace forwarded shift enables through all parents. A local width check cannot determine the origin of an inherited input. |
+| 6.4.7(k) | 112 | Instance | Partial | [L10-child-captureen](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Cover implicit capture paths and unresolved external outputs, including the source behind a suppression mux. |
+| 6.4.7(l) | 112 | Instance | Partial | [L10-child-updateen](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Cover implicit update paths and unresolved external outputs, including the source behind a suppression mux. |
+| 6.4.7(m) | 112 | Instance | Partial | [L10-child-reset](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Bind inherited and external reset sources so their class and slice width are known for every destination. |
+| 6.4.7(n) | 112 | Instance | Partial | [L10-child-tms](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve all TMS inputs and intermediate controls, including the selected bits of external instances. |
+| 6.4.7(o) | 112 | Instance | Partial | [L10-child-trst](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve all TRST inputs and intermediate controls, including the selected bits of external instances. |
 | 6.4.7(q) | 112 | Instance | Partial | The right-hand side uses the [parent scope](ieee1687-review.md#scope-of-instance-overrides). A missing child declaration still prevents matching the override name and type. |
 | 6.4.7(r) | 112 | Instance | Runtime | Determine which chains are active or broadcasting and inspect the controls actually applied to them. |
 | 6.4.7(s) | 112 | Instance | Model | Verify every omitted address connection against the assembled network. Local offset arithmetic does not establish the bit order at each decoder. |
@@ -255,7 +257,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 |---|---:|---|---|---|
 | 6.4.8(a) | 114 | ScanRegister | Hardware | Observe the register’s implemented shift direction relative to the declared endpoints. |
 | 6.4.8(c) | 114 | ScanRegister | Partial | Trace inherited paths through external scan ports to the driving register and establish its actual shift direction. |
-| 6.4.8(e) | 114 | ScanRegister | Partial | Nested load, reset and capture values are checked locally. Resolve external capture sources to finish the width comparison. |
+| 6.4.8(e) | 114 | ScanRegister | Partial | [L10-reg](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Nested load, reset and capture values are checked locally. Resolve external capture sources to finish the width comparison. |
 | 6.4.8(h) | 114 | ScanRegister | Hardware | Compare the listed reset values and affected stages with reset-responsive storage in the real circuit. |
 | 6.4.8(i) | 114 | ScanRegister | Partial | Resolve implicit reset associations and upstream routing. Counting local reset declarations alone cannot identify the effective reset. |
 | 6.4.8(j) | 114 | ScanRegister | Binding | Determine the active capture source and predictability of its value at read time from the selected scan path. |
@@ -264,7 +266,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.8(m) | 115 | ScanRegister | Runtime | Reconstruct the first active scan operation and check how unspecified bits were initialized. |
 | 6.4.8(n) | 115 | ScanRegister | Runtime | Reconstruct the first scan operation after reset and check the precedence of reset and fill values. |
 | 6.4.8(o) | 115 | ScanRegister | Runtime | Track values loaded by previous operations and verify preservation of unspecified bits. |
-| 6.4.8(p) | 115 | ScanRegister | Partial | Trace indirect selection through aliases, forwarding logic and external interfaces to find every register bit requiring a reset. |
+| 6.4.8(p) | 115 | ScanRegister | Partial | [L11-selection-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Trace indirect selection through aliases, forwarding logic and external interfaces to find every register bit requiring a reset. |
 | 6.4.8(q) | 115 | ScanRegister | Hardware | Check the effect of the implemented reset on the update stage. |
 | 6.4.8(r) | 115 | ScanRegister | Hardware | Verify that data outputs change under the specified update conditions in the circuit. |
 
@@ -272,8 +274,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.9(b) | 120 | DataRegister | Partial | Resolve write data arriving through external modules. Known load, reset, enum and write data widths include inherited parameters. |
-| 6.4.9(c) | 120 | DataRegister | Partial | Confirm the write enable is a single bit even when its source width depends on an external instance. |
+| 6.4.9(b) | 120 | DataRegister | Partial | [L10-write](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve write data arriving through external modules. Known load, reset, enum and write data widths include inherited parameters. |
+| 6.4.9(c) | 120 | DataRegister | Partial | [L10-write-enable](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Confirm the write enable is a single bit even when its source width depends on an external instance. |
 | 6.4.9(f) | 120 | DataRegister | Runtime | Check the source of unspecified data bits on the first register selection. |
 | 6.4.9(g) | 120 | DataRegister | Runtime | Check the precedence of fill choices on the first register selection after reset. |
 | 6.4.9(h) | 120 | DataRegister | Runtime | Retain the prior register value to validate fill choices on subsequent selections. |
@@ -298,11 +300,11 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.10(b) | 123 | LogicSignal | Partial | Verify actual widths of missing external operands and any simultaneous constraints left after propagating fixed widths and pairwise relations. |
+| 6.4.10(b) | 123 | LogicSignal | Partial | [L10-compare](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Verify actual widths of missing external operands and any simultaneous constraints left after propagating fixed widths and pairwise relations. |
 | 6.4.10(c) | 123 | LogicSignal | Partial | Associate externally defined operands with their specialized enumeration before checking membership. |
 | 6.4.10(e) | 123 | LogicSignal | Partial | Evaluate the expression under defined operand values to verify the Boolean result. The parser checks its type. |
-| 6.4.10(f) | 123 | LogicSignal | Partial | Check that external declarations match the required scalar Boolean uses. The Tessent selector check depends on the vendor syntax described in (j). |
-| 6.4.10(h) | 123 | LogicSignal | Partial | Shared bounds can rule out a size. Supply actual operand widths to determine every unsized remainder and reduction. |
+| 6.4.10(f) | 123 | LogicSignal | Partial | [L10-boolean](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Check that external declarations match the required scalar Boolean uses. The Tessent selector check depends on the vendor syntax described in (j). |
+| 6.4.10(h) | 123 | LogicSignal | Partial | [L10-unsized](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Shared bounds can rule out a size. Supply actual operand widths to determine every unsized remainder and reduction. |
 | 6.4.10(i) | 123 | LogicSignal | Model | Evaluate the expression with final operand widths and check zero or unknown-bit extension. |
 | 6.4.10(j) | 124 | LogicSignal | Open | The printed production on page 123 lacks a conditional. [Tessent 2026.2](ieee1687-review.md#conditional-expressions) supplies vendor syntax, but its scalar behavior cannot settle the IEEE spelling, grouping or permitted arm widths. Strict mode still rejects it. |
 | 6.4.10(k) | 124 | LogicSignal | Partial | Determine the enum owner for indirect and externally declared operands after resolving their full port declarations. |
@@ -311,32 +313,32 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.11(a) | 124 | ScanMux | Partial | Confirm that the actual external scan selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
-| 6.4.11(b) | 124 | ScanMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
+| 6.4.11(a) | 124 | ScanMux | Partial | [L10-scan-code](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Confirm that the actual external scan selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
+| 6.4.11(b) | 124 | ScanMux | Partial | [L10-scanmux](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.11(c) | 124 | ScanMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
 ### 6.4.12 DataMux
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.12(a) | 126 | DataMux | Partial | Confirm that the actual external data selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
-| 6.4.12(b) | 126 | DataMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
+| 6.4.12(a) | 126 | DataMux | Partial | [L10-data-code](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Confirm that the actual external data selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
+| 6.4.12(b) | 126 | DataMux | Partial | [L10-datamux](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.12(c) | 126 | DataMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
 ### 6.4.13 ClockMux
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.13(a) | 127 | ClockMux | Partial | Confirm that the actual external clock selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
-| 6.4.13(b) | 127 | ClockMux | Partial | Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
+| 6.4.13(a) | 127 | ClockMux | Partial | [L10-clock-code](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Confirm that the actual external clock selector width equals the feasible width inferred from the codes. Unsized codes alone can leave the width unknown. |
+| 6.4.13(b) | 127 | ClockMux | Partial | [L10-clockmux](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve every external input and its selected range before comparing each mux arm with the bound output width. |
 | 6.4.13(c) | 127 | ClockMux | Model | Evaluate overlapping selector matches in declaration order and check the selected input. Source order alone cannot prove priority behavior. |
 
 ### 6.4.14 OneHotScanGroup
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.14(a) | 128 | OneHotScanGroup | Partial | Verify actual external widths, any remaining simultaneous constraints on several ports and connections through other module scopes. |
-| 6.4.14(b) | 128 | OneHotScanGroup | Partial | [Selected output slices](ieee1687-review.md#one-hot-group-forwarding) are traced locally. Follow scan muxes, parent inputs and missing modules in an assembled network. |
+| 6.4.14(a) | 128 | OneHotScanGroup | Partial | [L10-scan-group](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Verify actual external widths, any remaining simultaneous constraints on several ports and connections through other module scopes. |
+| 6.4.14(b) | 128 | OneHotScanGroup | Partial | [L11-scan-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. [Selected output slices](ieee1687-review.md#one-hot-group-forwarding) are traced locally. Follow scan muxes, parent inputs and missing modules in an assembled network. |
 | 6.4.14(c) | 128 | OneHotScanGroup | Runtime | Determine the active scan sources at each operation and verify exactly one contributes. |
 | 6.4.14(d) | 128 | OneHotScanGroup | Model | Evaluate competing scan sources and verify the model represents the indeterminate result. |
 
@@ -344,9 +346,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.4.15(a) | 130 | OneHotDataGroup | Partial | Explicit selections give a minimum span. Bind external whole ports to determine whether the actual total exceeds the data group width. |
+| 6.4.15(a) | 130 | OneHotDataGroup | Partial | [L10-data-group](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Explicit selections give a minimum span. Bind external whole ports to determine whether the actual total exceeds the data group width. |
 | 6.4.15(b) | 130 | OneHotDataGroup | Partial | Sum the data outputs of all addressed children, including modules absent from this document. |
-| 6.4.15(d) | 130 | OneHotDataGroup | Partial | Resolve missing modules and variable positions between unknown-width terms before judging every selected driver in a forwarded data output. |
+| 6.4.15(d) | 130 | OneHotDataGroup | Partial | [L11-data-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Resolve missing modules and variable positions between unknown-width terms before judging every selected driver in a forwarded data output. |
 | 6.4.15(e) | 130 | OneHotDataGroup | Model | Evaluate the enabling conditions to identify a unique contributor or produce the required unknown result. |
 
 ### 6.4.16 ScanInterface
@@ -381,11 +383,11 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.5.2(a) | 136 | Alias | Partial | Resolve the actual width of each whole external target when a possible assignment fits the alias. |
+| 6.5.2(a) | 136 | Alias | Partial | [L10-alias](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Resolve the actual width of each whole external target when a possible assignment fits the alias. |
 | 6.5.2(e) | 136 | Alias | Partial | Resolve target declarations and selected port functions along paths through unloaded modules. |
 | 6.5.2(f) | 137 | Alias | Partial | Resolve references in other files and check where aliases of nonlocal targets are consumed. |
 | 6.5.2(g) | 137 | Alias | Partial | Follow aliases across files to check indirect uses of deep hierarchical targets. |
-| 6.5.2(h) | 137 | Alias | Partial | Include runtime end-state changes and unresolved destinations when comparing overlapping assignments with reset values. |
+| 6.5.2(h) | 137 | Alias | Partial | [L11-alias-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Include runtime end-state changes and unresolved destinations when comparing overlapping assignments with reset values. |
 | 6.5.2(i) | 137 | Alias | Runtime | Resolve the entire alias and show a feasible schedule for simultaneous access to all required bits. |
 | 6.5.2(j) | 137 | Alias | Partial | Add all external alias edges before concluding that the combined reference graph has no cycle. |
 
@@ -618,7 +620,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Compare elapsed time in the generated pattern with the requested minimum duration. |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Track pending reads and writes across dynamic calls and conditional execution before the loop. |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Check that later operations start only after the required wait has elapsed. |
-| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry. [M07–M25](pdl/pdl-block-review.md#distinct-clock-paths) count paths and group arguments for up to 16 choices per use. Check up to 12 paths together. Recheck after inferring required values and after combining paths with the same required alternatives. Count single-use alternatives by argument within each set. Combine the first and last 12 remaining paths within a limit of 4,096 stored coverage masks. Count arguments that can fill any one gap from their first available path onward. Skip assignments that cannot extend the first 12 paths. Defer one-path choices for arguments available throughout the combined selection. Resolve conflicts outside that selection or budget, wider choices, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
+| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry. [M07–M26](pdl/pdl-block-review.md#distinct-clock-paths) count paths and group arguments for up to 16 choices per use. Check up to 12 paths together. Recheck after inferring required values and after combining paths with the same required alternatives. Count single-use alternatives by argument within each set. Combine the first and last 12 remaining paths within a limit of 4,096 stored coverage masks. Count arguments that can fill any one gap from their first available path onward. Skip assignments that cannot extend the first 12 paths. Defer one-path choices on the common suffix starting at the first or second path. Keep earlier choices explicit. Resolve conflicts outside that selection or budget, wider choices, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
 
 ### 7.9.18 iMerge
 

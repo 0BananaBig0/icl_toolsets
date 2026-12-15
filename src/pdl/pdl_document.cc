@@ -2611,7 +2611,7 @@ struct ClockBindings {
     // Count an argument separately if it can fill any one gap from
     // some first use onward. Leave one argument for the final scoring.
     std::array<size_t, 2 * kWindow> singles{};
-    bool track_cost = false;
+    bool track_cost = false, late = false;
     using Prefix = std::bitset<kWindow + 1>;
     if (count > kWindow) {
       for (auto it = masks.begin(); it != masks.end() && masks.size() > 1;) {
@@ -2622,9 +2622,11 @@ struct ClockBindings {
           paths |= bits;
         }
         if (reusable) {
-          // An argument available everywhere can fill any one gap if
-          // we do not spend it on a value that covers several paths.
-          if (paths == target) {
+          // Pool only arguments interchangeable on the entire suffix.
+          // If any start at the second use, try all first-use choices
+          // explicitly, even for arguments available from the start.
+          if ((paths | 1u) == target) {
+            late |= paths != target;
             it->second.flexible = true;
             track_cost = true;
           }
@@ -2683,7 +2685,10 @@ struct ClockBindings {
         for (unsigned mask : covered) spent.push_back(sparse.at(mask));
       }
       for (const auto& value : entry.second.values) {
-        if (defer && !(value.second & (value.second - 1))) continue;
+        if (defer && !(late && (value.second & 1u)) &&
+            !(value.second & (value.second - 1))) {
+          continue;
+        }
         for (size_t i = 0; i < prior; ++i) {
           const unsigned next = covered[i] | value.second;
           if (next == target) return {};
@@ -2695,7 +2700,8 @@ struct ClockBindings {
             size_t prefix = 0, gaps = 0;
             for (; prefix < count; ++prefix) {
               if (!(next & (1u << prefix)) &&
-                  ++gaps > singles[prefix] + available) {
+                  ++gaps >
+                      singles[prefix] + (late && !prefix ? 0 : available)) {
                 break;
               }
             }
@@ -2712,9 +2718,12 @@ struct ClockBindings {
           } else if (seen[next]) {
             continue;
           }
-          if (entry.second.minimum &&
-              Prefix(next).count() + available < entry.second.minimum) {
-            continue;
+          if (entry.second.minimum) {
+            const auto filled = Prefix(next).count();
+            const auto eligible = kWindow + 1 - filled - (late && !(next & 1u));
+            if (filled + std::min(eligible, available) < entry.second.minimum) {
+              continue;
+            }
           }
           // A partial search cannot establish a shortage.
           if (covered.size() == kMaxStates) return {};
