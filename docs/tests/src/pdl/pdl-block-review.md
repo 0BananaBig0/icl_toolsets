@@ -192,6 +192,12 @@ procedures. The last procedure declares many clocks but uses only
 two. The parser skips subtrees that only declare clocks when there
 are no later uses.
 
+Run `python3 tests/src/pdl/benchmark_pdl.py --clock-alternatives --sizes 1000 2000 4000 8000`
+to test reuse of a long argument name. The name and the number of
+loops grow together. Each loop can use either the root argument or
+the declaration under its own prefix. The parser looks up the name
+when it reads the declaration and reuses that binding at each loop.
+
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
 and repeat with `M08` through `M12`. Strict mode can still miss
 conflicts among overlapping prefixes or correlated indices.

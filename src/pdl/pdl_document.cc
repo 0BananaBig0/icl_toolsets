@@ -2232,14 +2232,18 @@ struct ClockOrder {
 // A whole clock argument has one relative path per invocation. Index
 // declarations by prefix so a use never has to scan all the arguments.
 struct ClockBindings {
+  struct Binding;
   struct Scope {
-    std::set<std::string_view> unbound, supplied;
+    std::set<Binding*> unbound;
+    std::set<std::string_view> supplied;
   };
   struct Binding {
     std::string_view value;
     std::vector<Scope*> scopes;
   };
-  using Choice = std::pair<std::string_view, std::string_view>;
+  // Map entries stay in place. Reuse their addresses so a long argument
+  // name is compared only at its declarations, not at every possible use.
+  using Choice = std::pair<Binding*, std::string_view>;
   struct Need {
     ByteRange at;
     std::vector<Choice> choices;
@@ -2253,7 +2257,7 @@ struct ClockBindings {
     auto& scope = scopes[prefix];
     auto& binding = bindings[term];
     if (binding.value.empty()) {
-      scope.unbound.insert(term);
+      scope.unbound.insert(&binding);
       binding.scopes.push_back(&scope);
     } else {
       scope.supplied.insert(binding.value);
@@ -2274,7 +2278,9 @@ struct ClockBindings {
         // every loop. Never retain a partial list as if it were complete.
         constexpr size_t kMaxChoices = 16;
         if (scope.unbound.size() > kMaxChoices - choices.size()) return true;
-        for (auto term : scope.unbound) choices.emplace_back(term, suffix);
+        for (auto* binding : scope.unbound) {
+          choices.emplace_back(binding, suffix);
+        }
       }
       const auto dot = path.find('.', start);
       if (dot == path.npos) break;
@@ -2285,11 +2291,10 @@ struct ClockBindings {
       ambiguous.push_back({at, std::move(choices)});
       return true;
     }
-    const auto [term, value] = choices.front();
-    auto& binding = bindings.at(term);
-    binding.value = value;
-    for (auto* scope : binding.scopes) {
-      scope->unbound.erase(term);
+    const auto [binding, value] = choices.front();
+    binding->value = value;
+    for (auto* scope : binding->scopes) {
+      scope->unbound.erase(binding);
       scope->supplied.insert(value);
     }
     return true;
@@ -2300,23 +2305,26 @@ struct ClockBindings {
   // paths that listed that value at first use. Overlap makes the sum an
   // upper bound, so only a shortfall proves a conflict.
   std::optional<ByteRange> Shortage() const {
-    std::map<Choice, size_t> counts;
-    std::map<std::string_view, size_t> best;
+    struct Coverage {
+      std::map<std::string_view, size_t> counts;
+      size_t best = 0;
+    };
+    std::map<Binding*, Coverage> coverage;
     size_t required = 0, capacity = 0;
     for (const auto& need : ambiguous) {
       if (std::any_of(need.choices.begin(), need.choices.end(),
-                      [&](const Choice& choice) {
-                        return bindings.at(choice.first).value == choice.second;
+                      [](const Choice& choice) {
+                        return choice.first->value == choice.second;
                       })) {
         continue;
       }
       bool possible = false;
-      for (const auto& choice : need.choices) {
-        if (!bindings.at(choice.first).value.empty()) continue;
+      for (const auto& [binding, value] : need.choices) {
+        if (!binding->value.empty()) continue;
         possible = true;
-        auto& maximum = best[choice.first];
-        if (++counts[choice] > maximum) {
-          ++maximum;
+        auto& entry = coverage[binding];
+        if (++entry.counts[value] > entry.best) {
+          ++entry.best;
           ++capacity;
         }
       }
