@@ -311,8 +311,11 @@ acceptance targets. The review records which ones still need work.
   choices require a particular relative path, count that value once.
   Reject incompatible values for one argument or more required values
   than available arguments. After forced matches, set aside paths that
-  an unbound argument can supply with its only candidate value across
-  the remaining uses. Check the first 12 and last 12 remaining paths
+  one unbound argument can cover with its only candidate value. When
+  more than 12 paths remain unresolved, group unbound arguments that
+  offer identical relative values at exactly the same first uses.
+  Set aside the paths they cover if the group has at least one argument
+  per distinct candidate value. Check the first 12 and last 12 remaining paths
   separately. Within each set, one value per argument must supply all
   the paths together. See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)

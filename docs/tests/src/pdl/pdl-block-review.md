@@ -228,11 +228,30 @@ Only choices available at first use count. A later declaration
 cannot cover an earlier loop.
 
 In `M15-tail`, the eighth loop uses `p7.b`. Both `h` and `k` now
-have two possible values. After the earlier checks, strict mode
+have two possible values. After the earlier checks, M15
 checks the first 12 remaining paths together. If that succeeds and
 more paths remain, it checks the last 12 together in call order.
 The second set includes all five M14 loops and exposes the error.
 Both checks reuse the same storage limit of 4,096 path sets.
+
+**M16** checks which arguments can supply the same paths. In
+`M16-cross`, eight loops under `p0` through `p7` precede the five
+M14 loops. Another eight under `q0` through `q7` follow them.
+The first 12 paths omit `v.a` and the last 12 omit `a`. Neither
+set alone reveals the conflict.
+
+At each of the 16 surrounding loops, both `h` and `k` can supply
+the same relative value. They need only `a` and `b` between them.
+Assigning one value to each covers all 16 paths, so the parser
+can check the five middle loops together and report `v.a`.
+
+For more than 12 unresolved paths, group arguments by the choices
+they offer at each first use. An argument missing from one use
+stays separate from the arguments available there, even if later
+choices match. Each group needs enough arguments to supply all its
+distinct candidate values before its paths can be set aside. This
+test uses the existing choice counts and keeps the same joint
+check limits.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -247,7 +266,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M15`. Strict mode can still miss
+and repeat with `M08` through `M16`. Strict mode can still miss
 conflicts that require paths outside either set of 12, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
