@@ -299,8 +299,10 @@ acceptance targets. The review records which ones still need work.
   satisfies. An unknown index preserves the port name. An unknown name
   preserves the prefix. Count each symbolic declaration at most once
   per invocation when checking distinct literal paths. Repeated uses
-  of one path can share a declaration. Changing the prefix of an
-  argument keeps its terminal port and index. See the
+  of one path can share a declaration. If only one declaration can
+  supply a literal clock, keep the required relative path for that
+  argument throughout the invocation. A prefix change preserves the
+  full relative path, including any index. See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
   Keep distinct paths separate even when substitution produces

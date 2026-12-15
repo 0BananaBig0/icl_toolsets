@@ -618,7 +618,7 @@ unsupported, so the binding and execution checks below stay open.
 | 7.9.17(d) | 176 | iRunLoop | Runtime | Compare elapsed time in the generated pattern with the requested minimum duration. |
 | 7.9.17(e) | 176 | iRunLoop | Partial | Track pending reads and writes across dynamic calls and conditional execution before the loop. |
 | 7.9.17(f) | 176 | iRunLoop | Runtime | Check that later operations start only after the required wait has elapsed. |
-| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry and [M07–M09](pdl/pdl-block-review.md#distinct-clock-paths) count distinct paths and terminal names. Resolve overlapping scopes, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
+| 7.9.17(g) | 176 | iRunLoop | Partial | [M06](pdl/pdl-block-review.md#direct-self-calls) checks re-entry. [M07–M11](pdl/pdl-block-review.md#distinct-clock-paths) count distinct paths and terminal names and track uniquely required argument values. Resolve ambiguous scopes, correlated indices, opaque arguments and dynamic calls against the connected clock network. |
 
 ### 7.9.18 iMerge
 
