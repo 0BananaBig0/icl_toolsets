@@ -13,6 +13,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <unordered_set>
 
 #include "icl/icl_integer.h"
 #include "icl/icl_semantics.h"
@@ -2241,6 +2242,7 @@ struct ClockBindings {
   struct Binding {
     std::string_view value;
     std::vector<Scope*> scopes;
+    size_t order = 0;
   };
   // Map entries stay in place. Reuse their addresses so a long argument
   // name is compared only at its declarations, not at every possible use.
@@ -2264,6 +2266,7 @@ struct ClockBindings {
   void Declare(std::string_view prefix, std::string_view term) {
     auto& scope = scopes[prefix];
     auto& binding = bindings[term];
+    if (!binding.order) binding.order = bindings.size();
     if (binding.value.empty()) {
       scope.unbound.insert(&binding);
       binding.scopes.push_back(&scope);
@@ -2309,7 +2312,8 @@ struct ClockBindings {
     return true;
   }
 
-  using JointPaths = std::array<const Need*, 12>;
+  static constexpr size_t kWindow = 12;
+  using JointPaths = std::array<const Need*, kWindow>;
 
   enum class Reduction { kNone, kGlobal, kLocal };
 
@@ -2440,16 +2444,26 @@ struct ClockBindings {
       }
       uses[count++] = &need;
     }
-    if (auto missing = JointShortage(uses, count); missing || !more) {
+    if (auto missing = JointShortage(uses.data(), count); missing || !more) {
       return missing;
     }
 
     // Check the last paths in call order too.
+    const auto first = uses;
     size_t start = count;
     for (auto it = ambiguous.rbegin(); start; ++it) {
       if (group_count(*it)) uses[--start] = &*it;
     }
-    if (auto missing = JointShortage(uses, count)) return missing;
+    if (auto missing = JointShortage(uses.data(), count)) return missing;
+    const auto last = uses;
+    // The two windows can require different values for the same argument.
+    // Check their union once, after all earlier diagnostics take priority.
+    auto check_both = [&] {
+      std::array<const Need*, 2 * kWindow> both;
+      auto end = std::set_union(first.begin(), first.end(), last.begin(),
+                                last.end(), both.begin());
+      return JointShortage(both.data(), end - both.begin());
+    };
     // With one group, ranking would select the first paths again.
     // Shared choices can still constrain paths outside that selection.
     if (copies.size() > 1) {
@@ -2474,12 +2488,12 @@ struct ClockBindings {
       }
       // Preserve the earlier diagnostic for paths restricted to one group.
       if (single > 1 && single < count) {
-        if (auto missing = JointShortage(uses, single)) return missing;
+        if (auto missing = JointShortage(uses.data(), single)) return missing;
       }
       std::sort(uses.begin(), uses.end());
-      if (auto missing = JointShortage(uses, count)) return missing;
+      if (auto missing = JointShortage(uses.data(), count)) return missing;
     }
-    if (!reduced) return {};
+    if (!reduced) return check_both();
 
     // Group paths by the exact set of choices that can cover another
     // path. Without one of those choices each argument covers at most
@@ -2556,19 +2570,19 @@ struct ClockBindings {
       choices.erase(std::remove_if(choices.begin(), choices.end(), discard),
                     choices.end());
     }
-    if (*reduced != Reduction::kNone) {
-      ambiguous.erase(
-          std::remove_if(ambiguous.begin(), ambiguous.end(),
-                         [](const Need& n) { return n.choices.empty(); }),
-          ambiguous.end());
-    }
+    if (*reduced == Reduction::kNone) return check_both();
+    ambiguous.erase(
+        std::remove_if(ambiguous.begin(), ambiguous.end(),
+                       [](const Need& n) { return n.choices.empty(); }),
+        ambiguous.end());
     return {};
   }
 
   // Earlier checks cover all retained uses. Check a bounded set together
   // when overlapping choices may have counted the same path more than once.
-  static std::optional<ByteRange> JointShortage(const JointPaths& uses,
+  static std::optional<ByteRange> JointShortage(const Need* const* uses,
                                                 size_t count) {
+    static_assert(2 * kWindow < sizeof(unsigned) * CHAR_BIT);
     std::set<Binding*> distinct;
     for (size_t i = 0; i < count; ++i) {
       // A different argument for each path proves coverage immediately.
@@ -2578,34 +2592,50 @@ struct ClockBindings {
     }
     if (distinct.size() == count) return {};
 
-    std::map<Binding*, std::map<std::string_view, unsigned>> masks;
+    // Use declaration order so the state budget never depends on addresses.
+    std::map<size_t, std::map<std::string_view, unsigned>> masks;
     for (size_t i = 0; i < count; ++i) {
       for (const auto& [binding, value] : uses[i]->choices) {
-        if (binding->value.empty()) masks[binding][value] |= 1u << i;
+        if (binding->value.empty()) masks[binding->order][value] |= 1u << i;
       }
     }
     const unsigned target = (1u << count) - 1;
     std::vector<unsigned> covered{0};
-    std::vector<bool> seen(target + 1);
+    // Use a bitmap while it fits in the space of one full window's
+    // coverage masks. Larger unions only index the masks we reach.
+    constexpr size_t kMaxStates = 1u << kWindow;
+    constexpr size_t kBitmapBits = kMaxStates * sizeof(unsigned) * CHAR_BIT;
+    std::vector<bool> seen(target < kBitmapBits ? target + 1 : 0);
+    std::unordered_set<unsigned> sparse;
+    size_t longest = 0;
     for (const auto& entry : masks) {
       // Combine each value only with sets from previous arguments. One
       // argument can supply several paths, but only through a single value.
       const auto prior = covered.size();
+      const bool last = entry.first == masks.rbegin()->first;
       for (const auto& value : entry.second) {
         for (size_t i = 0; i < prior; ++i) {
           const unsigned next = covered[i] | value.second;
           if (next == target) return {};
-          if (seen[next]) continue;
-          seen[next] = true;
+          // No later argument needs these masks. Adding a last choice
+          // can only extend the prefix, so score it without storing it.
+          if (last) {
+            size_t prefix = 0;
+            while (next & (1u << prefix)) ++prefix;
+            longest = std::max(longest, prefix);
+            continue;
+          }
+          if (seen.empty() ? sparse.count(next) != 0 : seen[next]) continue;
+          // A partial search cannot establish a shortage.
+          if (covered.size() == kMaxStates) return {};
+          if (seen.empty()) {
+            sparse.insert(next);
+          } else {
+            seen[next] = true;
+          }
           covered.push_back(next);
         }
       }
-    }
-    size_t longest = 0;
-    for (unsigned mask : covered) {
-      size_t prefix = 0;
-      while (mask & (1u << prefix)) ++prefix;
-      longest = std::max(longest, prefix);
     }
     return uses[longest]->at;
   }

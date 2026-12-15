@@ -344,6 +344,10 @@ acceptance targets. The review records which ones still need work.
   order. An argument shared by several sets still has one value.
   Check the larger sets first to preserve their diagnostics. Allow
   one further bounded check if the smaller sets also require choices.
+  If no earlier diagnostic applies, check the first and last 12
+  remaining paths together. Include overlapping paths only once,
+  in first-use order. Store at most 4,096 coverage masks, including
+  the empty mask. Defer if this check needs more storage.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
