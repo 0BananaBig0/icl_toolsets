@@ -223,6 +223,11 @@ class AstComment : public AstNode {
 // needs no knowledge of what the statement is.
 enum class NamedKind { kNone, kParameter, kLocalParameter, kAttribute };
 
+struct CallbackArguments {
+  std::string text;
+  std::vector<SourceSpan> spans;
+};
+
 class AstStatement : public AstNode {
  public:
   AstStatement(const std::string& text, SourceSpan span,
@@ -244,6 +249,10 @@ class AstStatement : public AstNode {
   const std::string& name() const { return name_; }
   const std::optional<ParsedValue>& value() const { return value_; }
   const LogicExpression* Logic() const { return logic_; }
+  void SetArguments(std::vector<SourceSpan> spans) {
+    arguments_ = std::make_unique<std::vector<SourceSpan>>(std::move(spans));
+  }
+  const std::vector<SourceSpan>* Arguments() const { return arguments_.get(); }
 
  private:
   std::string text_;
@@ -251,6 +260,7 @@ class AstStatement : public AstNode {
   std::string name_;
   std::optional<ParsedValue> value_;
   const LogicExpression* logic_;
+  std::unique_ptr<std::vector<SourceSpan>> arguments_;
 };
 
 // Any `HEADER { ... }` construct: Module / Enum / Alias-with-block /

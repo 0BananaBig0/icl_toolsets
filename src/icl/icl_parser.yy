@@ -237,8 +237,9 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <AstNode*> access_link link_instruction link_selected_item link_interface_item link_active_item
 %type <std::vector<AstNode*>> link_body link_instructions link_selected_body link_interface_body link_active_body
 %type <std::vector<AstNode*>> data_register_body
+%type <CallbackArguments> callback_args
 %type <std::string> write_enable callback_keyword callback_namespace callback_id
-%type <std::string> namespace_tail optional_subnamespace callback_args callback_arg ordinary_keyword non_tap_keyword
+%type <std::string> namespace_tail optional_subnamespace callback_arg ordinary_keyword non_tap_keyword
 %type <std::vector<AstNode*>> checked_declaration_body
 %type <ParsedValue> legacy_number_list number_list concat_number inverted_number number based_number
 %type <std::vector<AstNode*>> module_item_list
@@ -799,8 +800,10 @@ data_register_item
   | callback_keyword token_gap callback_namespace callback_id callback_args
     SEMICOLON
     {
-      $$ = driver.MakeStatement($1 + " " + $2 + $3 + " " + $4 + $5 + ";",
-                                SpanOf(@1, @6));
+      auto* callback = driver.MakeStatement(
+          $1 + " " + $2 + $3 + " " + $4 + $5.text + ";", SpanOf(@1, @6));
+      callback->SetArguments(std::move($5.spans));
+      $$ = callback;
     }
   ;
 
@@ -858,9 +861,13 @@ callback_id
 
 callback_args
   : %empty
-    { $$ = ""; }
+    { $$ = CallbackArguments{}; }
   | callback_args callback_arg
-    { $$ = std::move($1) + " " + $2; }
+    {
+      $$ = std::move($1);
+      $$.text += " " + $2;
+      $$.spans.push_back(SpanOf(@2, @2));
+    }
   ;
 
 callback_arg

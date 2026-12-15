@@ -3479,7 +3479,9 @@ void Document::ValidateProcedures() {
     return missing ? missing : shortage(effect);
   };
   std::optional<ByteRange> earliest;
-  for (const auto& [key, effect] : definitions) {
+  for (const auto& entry : definitions) {
+    const auto& key = entry.first;
+    const auto& effect = entry.second;
     if (effect.called) continue;
     if (auto missing = missing_clock(effect)) {
       // A possible later definition can remove this entry point. Clock
