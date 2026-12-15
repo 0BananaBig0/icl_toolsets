@@ -389,6 +389,11 @@ check needs more than 4,096 stored masks, defer the decision. The
 [remaining example](../ieee1687-review.md#distinct-clock-paths)
 shows this limit. The valid `M22-budget`, `M22-budget-reverse` and
 `M22-budget-wide` procedures must still pass at the storage limit.
+To verify the assignment separately, append
+`iProc caller {} { iCall f a b c d e f g h i j k l; }` to a copy of
+`M22-budget-wide`. The caller supplies `b` through `g` under
+`p0` through `p5` respectively. Keep the original procedure uncalled
+to exercise the unresolved choices.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
