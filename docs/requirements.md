@@ -347,7 +347,10 @@ acceptance targets. The review records which ones still need work.
   If no earlier diagnostic applies, check the first and last 12
   remaining paths together. Include overlapping paths only once,
   in first-use order. Store at most 4,096 coverage masks, including
-  the empty mask. Defer if this check needs more storage.
+  the empty mask. If an argument can supply any one path from its
+  first available path onward and no value covers two paths, count
+  it toward one uncovered path at or after that point. Defer if the
+  remaining check needs more storage.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
