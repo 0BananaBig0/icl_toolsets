@@ -315,9 +315,11 @@ acceptance targets. The review records which ones still need work.
   more than 12 paths remain unresolved, group unbound arguments that
   offer identical relative values at exactly the same first uses.
   Set aside the paths they cover if the group has at least one argument
-  per distinct candidate value. Check the first 12 and last 12 remaining paths
-  separately. Within each set, one value per argument must supply all
-  the paths together. See the
+  per distinct candidate value. Check the first 12 and last 12 remaining
+  paths separately. If both checks pass, also check the first 12 paths
+  whose available arguments all belong to one group per path. Within
+  each set, one value per argument must supply all the paths together.
+  See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
   Keep distinct paths separate even when substitution produces

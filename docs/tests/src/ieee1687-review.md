@@ -302,15 +302,16 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M16 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+The [M07–M17 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
 M11 added 14 strict errors compared with `9fd4a3c` and M12 added 12
 compared with `0f0cf48`. M13 added 16 strict errors compared with
 `dcd0078`. M14 added 14 strict errors compared with `2cba5e8`.
-M15 added 17 strict errors compared with `258c2b9`. M16 adds 11
-strict errors compared with `49000c3`. Two M16 cases preserve earlier
-errors and their positions. All 13 positive controls pass.
+M15 added 17 strict errors compared with `258c2b9`. M16 added 11
+strict errors compared with `49000c3`. M17 adds 11 strict errors
+compared with `9f9f428`. Two M17 cases preserve earlier errors and
+their positions. All 13 positive controls pass.
 Default mode retains the same output for all 26 new cases.
 
 | Group | Inputs | New strict errors | What the parser checks |
@@ -325,14 +326,16 @@ Default mode retains the same output for all 26 new cases.
 | M14 | 26 | 14 | Check the first 12 unresolved paths together, using at most one relative value per argument. |
 | M15 | 36 | 17 | Set aside paths covered by an argument with only one candidate value. Check the first and last groups of 12 separately. |
 | M16 | 26 | 11 | Group arguments that offer identical choices at every first use. Check whether they can supply all their candidate values together. |
+| M17 | 26 | 11 | Check up to 12 paths that each depend on a single argument group, even when other loops separate them. |
 
-This rule remains partial. Strict mode now rejects the conflict
-in the middle of the 21 paths in `M16-cross`. Remove just the
-`iClock $k` declaration under `p0`. The two arguments now offer
-different choices at the first loop, although `h = a` and `k = b`
-still cover the surrounding paths. The parser checks the first
-and last 12 separately and accepts this invalid input. Earlier
-checks still apply across the full sequence.
+This rule remains partial. Strict mode now rejects the middle
+conflict in `M17-subset`. Add `iClock $x` under `p0` next to
+`iClock $h`. The extra declaration separates `x` from `y` and `z`
+at the first loop. It cannot supply any of the five middle paths,
+but those paths now have choices from two groups. Neither end
+contains all five paths and the additional check skips them.
+Strict mode accepts this invalid input. Earlier checks still
+apply across the full sequence.
 
 ## Direct self-calls
 
@@ -1570,14 +1573,14 @@ or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M16](#distinct-clock-paths),
+[M07–M17](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,476 PDL sources × two modes = 9,364 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,502 PDL sources × two modes = 9,416 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
