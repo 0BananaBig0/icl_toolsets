@@ -785,11 +785,6 @@
     "basis": "IEEE 1687-2014 \u00a76.4.6.8, printed 89/PDF 103; constructed"
   },
   {
-    "path": "tests/cases/ours/to_tms_port/duplicate_Source.icl",
-    "expected": "reject",
-    "basis": "Tessent Shell Reference v2023.4 Command_Totmsport_id112d7e41.html: at most one Source"
-  },
-  {
     "path": "tests/cases/ours/to_trst_port/duplicate_Source.icl",
     "expected": "reject",
     "basis": "IEEE 1687-2014 \u00a76.4.6.22 printed 106/PDF 120; constructed"

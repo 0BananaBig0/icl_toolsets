@@ -782,6 +782,15 @@ Tessent references are the 2023.4 *Tessent Shell Reference Manual* topics
 documented extensions from forms only observed in Synopsys SLM source. No
 imported vendor PDL was evaluated.
 
+The Tessent IJTAG User's Manual v2023.4, “ICL and PDL Limitations”,
+lists `iApply -together`, `iScan -stable` and the read and miscompare
+options of `iState` as unsupported. These are tool restrictions. Both
+parser modes accept the standard forms (P49, P33 and P35). In contrast,
+the Tessent `iApply -end_in_pause` option extends §7.9.14 and is available
+only in compatibility mode (P17). The observed Synopsys SLM option-first
+`iRunLoop` establishes a source spelling. It gives no evidence that the
+tool rejects the IEEE count-first form.
+
 ### Scan interface override options
 
 **K01 · IEEE 1687-2014 §7.9.13, pp. 171–172.** Use `-capture` and

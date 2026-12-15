@@ -115,6 +115,11 @@ acceptance targets. The review records which ones still need work.
   Follow the normative IEEE productions, rules and permissions. Informative
   examples help interpret them. A lower-priority source may supply an
   extension or fill a gap, but cannot redefine a standard construct.
+  Distinguish a tool extension from a tool supporting only a subset of
+  IEEE syntax. A tool restriction alone must never cause either parser
+  mode to reject an IEEE construct. Record the tool version and stage
+  where the restriction was observed. Classify contradictory IEEE text
+  separately from both extensions and tool restrictions.
   Preserve the supplied tool-produced, user-modified merged ICL as a
   regression baseline. Record source and version when using online references
   or mirrors.
@@ -149,7 +154,12 @@ acceptance targets. The review records which ones still need work.
 - **L5 — Validation modes.** Keep compatibility mode as the default for
   `icl-format`, `pdl-format`, `icl-lsp` and `pdl-lsp`. Support documented
   Tessent, Synopsys and open-source extensions alongside IEEE syntax.
-  Identify each extension by source and test it in both modes. Preserve
+  Identify each extension by source and test it in both modes. Every
+  strict success must also parse in compatibility mode. Preserve repeated
+  `ToTMSPort Source` and `ScanInterface` or `Chain DefaultLoadValue` items
+  in order and warn about Tessent portability once per document. Reject
+  repetitions during generation when the selected model needs a unique
+  property. Keep explicit IEEE singleton and placement checks. Preserve
   the editing fragments covered by the
   [compatibility cases](tests/src/ieee1687-review.md#compatibility).
   When two dialects require incompatible interpretations, apply L3.

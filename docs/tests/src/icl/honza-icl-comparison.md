@@ -318,6 +318,14 @@ Run the [pinned ANTLR comparison](icl-verification.md#honza-antlr-comparison)
 with the production version above. The adapter loads the generated parser with
 an import alias for `typing.io.TextIO` where needed. Grammar tables stay intact.
 
+After the [repeated property correction](../ieee1687-review.md#repeated-icl-properties),
+the 2,566 files give 2,094 agreements, 308 formatter-only acceptances
+and 164 reference-only acceptances. All 164 match the updated rejection
+manifest. Both parsers now accept `to_tms_port/duplicate_Source.icl`.
+The reference rejects `duplicate_default.icl` and `chain_repeat_default.icl`
+at the interface name `s`, before reaching either default. Its grammar
+permits repeated defaults. The earlier measurements below predate this change.
+
 For the IEEE parser audit, the default formatter and pinned reference agreed on
 2,096 of 2,565 files. Only the formatter accepted 304 and only the reference
 accepted 165. The comparison exited 1 as specified below. These counts compare

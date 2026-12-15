@@ -60,7 +60,7 @@ def check(case, strict, build, client, uri, version):
         if case.get('warning'):
             assert len(diagnostics) == 1 and diagnostics[0]['severity'] == 2, diagnostics
             warning = diagnostics[0]
-            line, character = case['position']
+            line, character = case.get('warning_position') or case['position']
             end = character + case.get('warning_length', 1)
             assert warning['range'] == dict(start=dict(line=line, character=character),
                                             end=dict(line=line, character=end)), warning
@@ -143,6 +143,9 @@ def rule_tables(rows):
 
 def evidence(cases):
     expected = {f'{lang}{i:02}' for lang, n in (('I', 150), ('P', 100)) for i in range(1, n+1)}
+    # A vendor subset cannot make a strict success a compatibility error.
+    for key, case in cases.items():
+        assert not case['compat'] or case['strict'], key
     audit = {key for key, case in cases.items() if case['origin'] == 'audit'}
     assert audit == expected, sorted(audit ^ expected)
     with (FIXTURES / 'rules.csv').open(newline='') as stream:
@@ -197,7 +200,7 @@ def main():
                     if strict and args.group in (None, 'profile'):
                         strict_buffers(client, language, folder, cases, args.build)
                     if language == 'pdl' and args.group is None:
-                        for key in (['R06-adjacent'] if strict else ['J01-left', 'R06-adjacent']):
+                        for key in ['R01-tms-repeat', 'R06-adjacent'] + ([] if strict else ['J01-left']):
                             uri = (folder / (key + '.icl')).as_uri()
                             client.notify('textDocument/didOpen', dict(textDocument=dict(
                                 uri=uri, version=1, languageId='icl', text=cases[key]['source'])))

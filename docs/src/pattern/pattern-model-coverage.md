@@ -75,6 +75,11 @@ needs separate treatment.
   precedence follows the grammar and operands of equal precedence associate
   left to right per the prose of §6.4.10. Tests use explicit grouping where
   the printed logic examples are ambiguous.
+- The parser preserves [repeated properties](../../tests/src/ieee1687-review.md#repeated-icl-properties).
+  Elaboration rejects multiple `Source` items on one `ToTMSPort` and multiple
+  `DefaultLoadValue` items on one interface or chain, even for identical values.
+  Each chain can have its own default. Repetitions in unused modules do
+  not prevent generation.
 - The [Tessent conditional](../../tests/src/ieee1687-review.md#conditional-expressions)
   uses one bit for the selector and each alternative. Both alternatives are
   evaluated. An unknown selector gives X even when the alternatives agree.

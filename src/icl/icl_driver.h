@@ -328,6 +328,7 @@ class IclDriver {
   const bool strict_ieee_;
   const toolsets::WidthChecks widths_;
   bool has_error_ = false;
+  SourceSpan repeated_property_;
   SourceSpan warning_span_;
   std::string warning_message_;
   SourceSpan error_span_;

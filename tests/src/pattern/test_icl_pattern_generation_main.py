@@ -55,6 +55,24 @@ class Generator(unittest.TestCase):
         self.assertEqual((self.root / 'result.pdl').read_bytes(),
                          (self.root / 'again.pdl').read_bytes())
 
+    def test_repeated_icl_properties(self):
+        args = ("--icl", "source.icl", "--top_module", "Network",
+                "--pdl", "source.pdl", "--output", "result.pdl")
+        repeat = "DefaultLoadValue 0; DefaultLoadValue 1;"
+        for declaration, prop in (
+                ("TMSPort t; ToTMSPort u { Source t; Source t; }", "Source"),
+                ("ScanInterface s { " + repeat + " }", "DefaultLoadValue"),
+                ("ScanInterface s { Chain c { " + repeat + " } }", "DefaultLoadValue")):
+            with self.subTest(declaration=declaration):
+                (self.root / "source.icl").write_text(ICL.replace("{", "{\n" + declaration, 1))
+                result = self.run_tool(*args, ok=False)
+                self.assertIn("source.icl:2:", result.stdout)
+                self.assertIn("cannot generate patterns with repeated " + prop, result.stdout)
+                self.assertFalse((self.root / "result.pdl").exists())
+        unused = "Module Unused { ScanInterface s { " + repeat + " } }\n"
+        (self.root / "source.icl").write_text(ICL + unused)
+        self.run_tool(*args)
+
     def test_help_version(self):
         help_text = self.run_tool("--help").stdout
         self.assertIn("--icl", help_text)
