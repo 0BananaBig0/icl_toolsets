@@ -316,8 +316,8 @@ and preserved two earlier errors and their positions. M20 added
 12 strict errors compared with `fe1451d`. M21 added ten strict errors
 compared with `01c2277`. M22 adds 12 strict errors compared
 with `0ab8ec3`. Four earlier errors retain their locations and
-all 18 positive controls pass. Default output is unchanged on
-all 34 cases. Both modes preserve CLI status, output and diagnostics
+all 19 positive controls pass. Default output is unchanged on
+all 35 cases. Both modes preserve CLI status, output and diagnostics
 on all 1,609 earlier PDL fixtures and all 463 PDL files under
 `tests/cases`.
 
@@ -338,7 +338,7 @@ on all 1,609 earlier PDL fixtures and all 463 PDL files under
 | M19 | 28 | 9 | Require a value when more paths than available arguments depend on it as their only reusable choice. Check coverage again once. |
 | M20 | 26 | 12 | When more paths than arguments share the same reusable choices, require at least one of them. Keep the alternatives together when checking the other paths. |
 | M21 | 23 | 10 | Count only arguments with a single-use alternative among the paths being checked. Keep shared values consistent across overlapping pairs. |
-| M22 | 34 | 12 | Check whether the first and last 12 remaining paths can use the same argument values. Defer if more than 4,096 stored coverage masks would be needed. |
+| M22 | 35 | 12 | Check whether the first and last 12 remaining paths can use the same argument values. Defer if more than 4,096 stored coverage masks would be needed. |
 
 Strict mode now rejects `M22-thirteen` at `u.v.a`. Each group of
 12 paths is possible on its own. Combining the groups exposes the
@@ -1637,7 +1637,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,643 PDL sources × two modes = 9,698 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,644 PDL sources × two modes = 9,700 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

@@ -387,8 +387,8 @@ with masks from earlier arguments. The last argument only needs to
 extend the longest prefix, so its results need no storage. If the
 check needs more than 4,096 stored masks, defer the decision. The
 [remaining example](../ieee1687-review.md#distinct-clock-paths)
-shows this limit. `M22-budget` and `M22-budget-reverse` are valid
-procedures that must still pass when the check runs out of space.
+shows this limit. The valid `M22-budget`, `M22-budget-reverse` and
+`M22-budget-wide` procedures must still pass at the storage limit.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared

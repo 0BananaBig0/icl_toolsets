@@ -2625,14 +2625,14 @@ struct ClockBindings {
             longest = std::max(longest, prefix);
             continue;
           }
-          if (!seen.empty()) {
-            if (seen[next]) continue;
-            seen[next] = true;
-          } else if (!sparse.insert(next).second) {
-            continue;
-          }
+          if (seen.empty() ? sparse.count(next) != 0 : seen[next]) continue;
           // A partial search cannot establish a shortage.
           if (covered.size() == kMaxStates) return {};
+          if (seen.empty()) {
+            sparse.insert(next);
+          } else {
+            seen[next] = true;
+          }
           covered.push_back(next);
         }
       }
