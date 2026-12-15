@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <climits>
 #include <functional>
 #include <queue>
@@ -2593,20 +2594,27 @@ struct ClockBindings {
     if (distinct.size() == count) return {};
 
     // Use declaration order so the state budget never depends on addresses.
-    std::map<size_t, std::map<std::string_view, unsigned>> masks;
+    struct ArgumentMasks {
+      std::map<std::string_view, unsigned> values;
+      size_t minimum = 0;
+    };
+    std::map<size_t, ArgumentMasks> masks;
     for (size_t i = 0; i < count; ++i) {
       for (const auto& [binding, value] : uses[i]->choices) {
-        if (binding->value.empty()) masks[binding->order][value] |= 1u << i;
+        if (binding->value.empty()) {
+          masks[binding->order].values[value] |= 1u << i;
+        }
       }
     }
     const unsigned target = (1u << count) - 1;
     // Count an argument separately if it can fill any one gap from
     // some first use onward. Leave one argument for the final scoring.
     std::array<size_t, 2 * kWindow> singles{};
+    using Prefix = std::bitset<kWindow + 1>;
     if (count > kWindow) {
       for (auto it = masks.begin(); it != masks.end() && masks.size() > 1;) {
         unsigned paths = 0;
-        for (const auto& [value, bits] : it->second) {
+        for (const auto& [value, bits] : it->second.values) {
           if (bits & (bits - 1)) {
             paths = 0;
             break;
@@ -2624,6 +2632,19 @@ struct ClockBindings {
           ++it;
         }
       }
+      // The first window already passed. To extend it by even one path,
+      // the current mask must cover what later arguments cannot supply.
+      // Counting overlaps twice only overestimates their capacity.
+      size_t capacity = singles[kWindow];
+      for (auto it = masks.rbegin(); it != masks.rend() && capacity <= kWindow;
+           ++it) {
+        it->second.minimum = kWindow + 1 - capacity;
+        size_t best = 0;
+        for (const auto& [value, bits] : it->second.values) {
+          best = std::max(best, Prefix(bits).count());
+        }
+        capacity += best;
+      }
     }
     std::vector<unsigned> covered{0};
     // Use a bitmap while it fits in the space of one full window's
@@ -2632,13 +2653,13 @@ struct ClockBindings {
     constexpr size_t kBitmapBits = kMaxStates * sizeof(unsigned) * CHAR_BIT;
     std::vector<bool> seen(target < kBitmapBits ? target + 1 : 0);
     std::unordered_set<unsigned> sparse;
-    size_t longest = 0;
+    size_t longest = count > kWindow ? kWindow : 0;
     for (const auto& entry : masks) {
       // Combine each value only with sets from previous arguments. One
       // argument can supply several paths, but only through a single value.
       const auto prior = covered.size();
       const bool last = entry.first == masks.rbegin()->first;
-      for (const auto& value : entry.second) {
+      for (const auto& value : entry.second.values) {
         for (size_t i = 0; i < prior; ++i) {
           const unsigned next = covered[i] | value.second;
           if (next == target) return {};
@@ -2654,6 +2675,10 @@ struct ClockBindings {
             continue;
           }
           if (seen.empty() ? sparse.count(next) != 0 : seen[next]) continue;
+          if (entry.second.minimum &&
+              Prefix(next).count() < entry.second.minimum) {
+            continue;
+          }
           // A partial search cannot establish a shortage.
           if (covered.size() == kMaxStates) return {};
           if (seen.empty()) {
