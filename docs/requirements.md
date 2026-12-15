@@ -180,6 +180,10 @@ acceptance targets. The review records which ones still need work.
   logic expressions and unused enums. Check each selected part of a split
   signal against the bits it drives. Propagate overrides through
   [nested local instances](tests/src/ieee1687-review.md#nested-icl-parameters).
+  Check [callback arguments and control paths](tests/src/ieee1687-review.md#additional-parser-checks)
+  under each known binding. Reject contradictory uses of an unloaded
+  module's names, directions and parameter types. Keep unknown port
+  functions separate for disjoint slices and different instances.
   Reuse checks for equivalent parameter bindings while preserving separate
   connections and end-state assignments for sibling instances. Bound the
   work for distinct combinations and warn when checks remain incomplete.
@@ -271,6 +275,8 @@ acceptance targets. The review records which ones still need work.
 - **L7 — PDL validation.** Apply Clauses 7 and 8 to the declared level. Require
   a complete literal [initial level and version](tests/src/pdl/pdl-block-review.md#pdl-level-declarations)
   in strict mode. Check substitutions under the preceding level. Apply
+  [literal level-1 checks](tests/src/pdl/pdl-block-review.md#literal-level-1-commands)
+  to statically expanded PDL arguments and straight-line procedures. Apply
   a later level switch when every possible valid expansion of its Tcl
   arguments selects that level. Check level-0 command
   placement, separators, arguments, options and literal widths. Track module and

@@ -11,6 +11,8 @@ accepted locally. Its 121 Local entries include those permissions.
 
 ## How to read the list
 
+[S01–S07](ieee1687-review.md#additional-parser-checks) add parser evidence for 128 entries here and 22 Local rules. The status still describes the whole rule. A check on a command option does not establish the runtime effect of that option.
+
 The assessment covers the parsers in `--strict-ieee` mode. A row identifies
 the part still to prove. For checks already implemented and regression IDs,
 look up the same letter in the [assessment](ieee1687-rules.md). A partial
@@ -149,9 +151,9 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.3(a) | 84 | ShiftEnPort | Hardware | Observe storage during a paused shift to prove that the implementation holds its value. |
 | 6.4.6.3(b) | 84 | ShiftEnPort | Hardware | Verify arbitrary pause lengths in the design, for example with a hold property independent of cycle count. |
 | 6.4.6.4(a) | 84 | CaptureEnPort | Partial | Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
-| 6.4.6.4(b) | 84 | CaptureEnPort | Runtime | Check the selected mux path and propagated enable during actual capture cycles. |
+| 6.4.6.4(b) | 84 | CaptureEnPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Check the selected mux path and propagated enable during actual capture cycles. |
 | 6.4.6.5(a) | 86 | UpdateEnPort | Partial | Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
-| 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
+| 6.4.6.5(b) | 86 | UpdateEnPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Check the selected mux path and propagated enable during actual update cycles. |
 | 6.4.6.6(c) | 87 | DataInPort | Model | Compare the actual network mapping with the declaration order used for local data capacity checks, including externally bound ports. |
 | 6.4.6.6(d) | 87 | DataInPort | Runtime | Reconstruct earlier input values and applicable defaults to verify how unspecified bits were filled. |
 | 6.4.6.7(b) | 88 | DataOutPort | Partial | [L10-data](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Complete the data output source list and resolve widths of unsliced external ports before comparing totals. |
@@ -160,13 +162,13 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output ports in declaration order and compare the bit mapping with the network model. |
 | 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | [L10-shift](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Match the shift source width to the output after resolving the full source hierarchy. |
 | 6.4.6.8(c) | 90 | ToShiftEnPort | Model | Propagate tied-low shift controls through the interface graph to determine which scan paths the model excludes. |
-| 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | Evaluate indirect logic and aliases to detect a shift output fixed high beyond the literal and parameter cases. |
+| 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | S01 follows scalar logic, literal mux selectors and immediate input bindings. Resolve wider paths, deeper instances and selectors that depend on other signals. |
 | 6.4.6.9(b) | 91 | ToCaptureEnPort | Partial | [L10-capture](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine widths of unresolved capture-enable sources and their destination slices. |
 | 6.4.6.9(c) | 91 | ToCaptureEnPort | Partial | [L11-capture-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
-| 6.4.6.9(d) | 91 | ToCaptureEnPort | Runtime | Check the selected mux path and propagated enable during actual capture cycles. |
+| 6.4.6.9(d) | 91 | ToCaptureEnPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Check the selected mux path and propagated enable during actual capture cycles. |
 | 6.4.6.10(b) | 92 | ToUpdateEnPort | Partial | [L10-update](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine widths of unresolved update-enable sources and their destination slices. |
 | 6.4.6.10(c) | 92 | ToUpdateEnPort | Partial | [L11-update-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Direct suppression muxes are checked. Trace the update path through external logic to find any additional gating. |
-| 6.4.6.10(d) | 92 | ToUpdateEnPort | Runtime | Check the selected mux path and propagated enable during actual update cycles. |
+| 6.4.6.10(d) | 92 | ToUpdateEnPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Check the selected mux path and propagated enable during actual update cycles. |
 | 6.4.6.11(a) | 93 | SelectPort | Partial | Determine which interfaces include each select bit once all port ranges and child bindings are available. |
 | 6.4.6.11(b) | 93 | SelectPort | Runtime | Check select values for all interfaces active during each operation. |
 | 6.4.6.11(c) | 94 | SelectPort | Runtime | Verify that inactive interfaces remain deselected while the other paths operate. |
@@ -177,21 +179,21 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.13(b) | 96 | ResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
 | 6.4.6.13(c) | 96 | ResetPort | Hardware | Compare the implemented reset response with the signal delivered from the driving ToTRSTPort. |
 | 6.4.6.13(d) | 96 | ResetPort | Partial | Resolve external reset wiring and verify that the mux selects the reset arm under the required conditions. |
-| 6.4.6.13(e) | 96 | ResetPort | Runtime | Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
-| 6.4.6.13(f) | 96 | ResetPort | Runtime | Observe mux choices during TRST assertion and confirm the required reset path is active. |
+| 6.4.6.13(e) | 96 | ResetPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
+| 6.4.6.13(f) | 96 | ResetPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe mux choices during TRST assertion and confirm the required reset path is active. |
 | 6.4.6.14(b) | 97 | ToResetPort | Partial | [L10-reset](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Compare the final reset source and output widths after external connections and ranges are known. |
 | 6.4.6.14(c) | 97 | ToResetPort | Model | Derive the source of each implicit outgoing reset from its module’s bound reset inputs. |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Verify that the circuit propagates active reset to the output under the required conditions. |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Verify that the model applies the active-high default where no other reset polarity is specified or inherited. |
 | 6.4.6.14(g) | 97 | ToResetPort | Partial | Resolve external reset wiring and verify that the mux selects the reset arm under the required conditions. |
-| 6.4.6.14(h) | 98 | ToResetPort | Runtime | Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
-| 6.4.6.14(i) | 98 | ToResetPort | Runtime | Observe mux choices during TRST assertion and confirm the required reset path is active. |
+| 6.4.6.14(h) | 98 | ToResetPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe reset mux selections during normal operation to confirm that the intended reset path is sensitized. |
+| 6.4.6.14(i) | 98 | ToResetPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe mux choices during TRST assertion and confirm the required reset path is active. |
 | 6.4.6.15(b) | 99 | TMSPort | Hardware | Compare all TMS connections with the physical port inventory, including internal modules. |
 | 6.4.6.15(c) | 99 | TMSPort | Partial | Resolve external TMS wiring and verify that the mux selects the TMS arm under the required conditions. |
-| 6.4.6.15(d) | 99 | TMSPort | Runtime | Observe the selected TMS route through the active TAP during retargeted operation. |
+| 6.4.6.15(d) | 99 | TMSPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe the selected TMS route through the active TAP during retargeted operation. |
 | 6.4.6.16(c) | 100 | ToTMSPort | Model | Materialize the implicit TMS connection when one eligible source exists in the bound module. |
 | 6.4.6.16(d) | 100 | ToTMSPort | Partial | Resolve external TMS wiring and verify that the mux selects the TMS arm under the required conditions. |
-| 6.4.6.16(e) | 100 | ToTMSPort | Runtime | Observe the selected TMS route through the active TAP during retargeted operation. |
+| 6.4.6.16(e) | 100 | ToTMSPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Observe the selected TMS route through the active TAP during retargeted operation. |
 | 6.4.6.16(f) | 100 | ToTMSPort | Hardware | Compare all TMS connections with the physical port inventory, including internal modules. |
 | 6.4.6.17(a) | 101 | TCKPort | Model | Establish TCK equivalence in the assembled clock network, including ports without explicit wiring. |
 | 6.4.6.18(b) | 102 | ToTCKPort | Model | Establish TCK equivalence in the assembled clock network, including ports without explicit wiring. |
@@ -205,16 +207,16 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.20(j) | 104 | ToClockPort | Model | Check that the model treats a period-defined clock as an internal oscillator with its own time base. |
 | 6.4.6.21(a) | 105 | TRSTPort | Model | Verify active-low TRST interpretation at the relevant endpoint in the model. |
 | 6.4.6.21(b) | 105 | TRSTPort | Partial | Resolve external TRST wiring and verify that the mux selects the TRST arm under the required conditions. |
-| 6.4.6.21(c) | 105 | TRSTPort | Runtime | Trace the selected TRST path during normal operation, including any data-controlled mux. |
-| 6.4.6.21(d) | 105 | TRSTPort | Runtime | Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
+| 6.4.6.21(c) | 105 | TRSTPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Trace the selected TRST path during normal operation, including any data-controlled mux. |
+| 6.4.6.21(d) | 105 | TRSTPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
 | 6.4.6.22(a) | 106 | ToTRSTPort | Hardware | Inspect the power-up circuitry and its behavior in the absence of an external TRST input. |
 | 6.4.6.22(c) | 106 | ToTRSTPort | Partial | [L10-trst](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Complete the TRST connection and compare its resolved width with the output range. |
 | 6.4.6.22(d) | 106 | ToTRSTPort | Model | Resolve whether the implicit TRST source is an input or the device reset mechanism. |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Observe TRST propagation through the implementation during assertion. |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Verify active-low TRST interpretation at the relevant endpoint in the model. |
 | 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Resolve external TRST wiring and verify that the mux selects the TRST arm under the required conditions. |
-| 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | Trace the selected TRST path during normal operation, including any data-controlled mux. |
-| 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
+| 6.4.6.22(i) | 106 | ToTRSTPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Trace the selected TRST path during normal operation, including any data-controlled mux. |
+| 6.4.6.22(j) | 106 | ToTRSTPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Trace the selected TRST path during assertion and verify that reset reaches the required targets. |
 | 6.4.6.23(c) | 107 | ToIRSelectPort | Binding | Compare active chain membership in IR and non-IR modes. The selected path depends on control state. |
 | 6.4.6.23(d) | 107 | ToIRSelectPort | Partial | Trace all IR-select uses, including consumers hidden behind aliases or outside the document. |
 | 6.4.6.24(a) | 108 | AddressPort | Model | Combine all address ports in declaration order and check the bit significance used by the address decoder. |
@@ -291,8 +293,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.9(t) | 121 | DataRegister | Partial | Verify the complete logical data bus mapping and downstream uses through implicit connections and unloaded modules. |
 | 6.4.9(u) | 121 | DataRegister | Partial | Resolve missing children, unknown offsets and mixed address sources. Check selections that depend on unresolved port widths and complete paths deferred at the work limit. |
 | 6.4.9(v) | 121 | DataRegister | Partial | Check data capacity after loading external children and resolving outstanding parameter bindings. Revisit inherited intervals deferred at the work limit. |
-| 6.4.9(w) | 121 | DataRegister | Binding | Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |
-| 6.4.9(x) | 121 | DataRegister | Runtime | Execute the registered read callback and compare the substituted data with the requested operation. |
+| 6.4.9(w) | 121 | DataRegister | Binding | S06 checks the substituted names. Resolve the callback namespace to an ICL module above the register in its logical hierarchy, including any specified subnamespace. |
+| 6.4.9(x) | 121 | DataRegister | Runtime | S06 checks that a read data source exists for the data argument. Execute the registered read callback and compare the substituted data with the requested operation. |
 | 6.4.9(y) | 121 | DataRegister | Runtime | Execute the registered write callback and check the data substitution at the call site. |
 | 6.4.9(z) | 121 | DataRegister | Runtime | Bind the selected register and verify the target substituted into each callback invocation. |
 

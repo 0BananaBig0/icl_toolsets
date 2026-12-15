@@ -25,6 +25,14 @@ def hierarchy(depth, distinct=False, value=1):
     return "\n".join(lines) + "\n"
 
 
+def repeated_mux_codes(n):
+    # Each comparison can traverse all n bits before reaching the mismatch.
+    return (f"Module M {{ DataInPort d; Parameter P={n}'b{'10' * (n // 2)}; "
+            f"Parameter Q={n}'b00{'10' * (n // 2 - 1)}; "
+            "DataMux x SelectedBy $P { " + " | ".join(["$Q"] * n) +
+            ": 1'b0; 1: 1'b0; } ToShiftEnPort t { Source x; } }\n")
+
+
 def repeated_literals(literal, right=None, depth=13, top_width=2):
     # Each level rewrites one parameter with the same value at both sites.
     lines = []
@@ -328,6 +336,7 @@ def main(build):
              (logic_limit(doubled, high=(1 << 63)-2), ''),
              (logic_limit('$P'), 'cannot infer unsized operand widths'),
              (logic_limit('$P', "1'b0"), ''),
+             (repeated_mux_codes(20000), ''),
              (hierarchy(1024), ''),
              (hierarchy(32, value=2), ''),
              (hierarchy(32, value=0), 'positive integer width')]

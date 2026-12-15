@@ -5,6 +5,37 @@ PDL's static frontend follows IEEE 1687-2014 Clauses 7–8. Use the
 Hardware retargeting and runtime PDL execution are covered by the
 [pattern-generator guide](../../../src/pattern/pattern-generation.md).
 
+## Literal level-1 commands
+
+S02 covers the argument lists Tcl can expand during parsing. For example,
+after a level-1 header, `iWrite {*}{r(0) 2}` supplies the same one-bit
+target and oversized value as `iWrite r(0) 2`. Strict mode checks both and
+keeps the original source positions. The formatter preserves the expanded
+spelling. A real expansion such as `{*}$args` still has an unknown length.
+This does not allow argument expansion in the initial header or in level 0.
+
+S03 applies the existing procedure checks to a level-1 stream consisting
+of literal declarations and straight-line basic actions. For example,
+a helper containing `iWrite r 0` leaves work pending when it returns.
+A caller must apply it before `iRunLoop` under §7.9.17(e), p. 176.
+A merged call cannot return with that pending write under §7.9.18(f),
+p. 177. A top-level `iReset` lacks the required procedure context
+under §7.9.9(b), p. 164, even with a dynamic argument list.
+
+In a stream of declarations, a level-1 caller can name a helper declared
+later. The last definition determines the argument count (§7.9.5, pp.
+160–161). The parser checks the count after reading a forward definition
+and defers the queue and clock effects of those calls. A hierarchical call
+such as `iCall u.h` may supply clocks to `h` through instance `u`. Until
+ICL identifies that instance's module, a matching procedure in the same
+PDL namespace may inherit its clock. Unrelated names remain independent.
+
+Tcl control flow, substitutions, additional level changes and Tcl-only
+argument forms such as lists keep the level-1 effects unresolved. The
+parser never evaluates Tcl or checks the actual hardware state. See
+[the paired examples](../ieee1687-review.md#additional-parser-checks)
+and [the clause inventory](../ieee1687-rules.md).
+
 ## Strict checks
 
 The table below describes the compatibility baseline. See the

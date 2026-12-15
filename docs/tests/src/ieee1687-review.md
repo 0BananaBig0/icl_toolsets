@@ -82,6 +82,61 @@ to look up a particular clause, including [ICL ports](ieee1687-rules.md#ports),
 [registers](ieee1687-rules.md#registers), [PDL calls](ieee1687-rules.md#pdl-definitions-prefixes-and-calls)
 and [level-1 results](ieee1687-rules.md#pdl-level-1).
 
+## Additional parser checks
+
+On 2026-12-16, S01–S04 added checks associated with 100 distinct lettered
+rules. S05–S07 added 50 more. These exclude M26 and its companion ICL
+changes. The [matrix](ieee1687-rules.md) gives the printed page and input
+IDs for each rule. The count describes the scope of the examples. A single
+parser correction can affect many rules, and a syntax check on a command
+cannot establish its effect on the device.
+
+Compared with 42afb63, strict mode now rejects 181 more inputs. All 216
+controls still pass. Every linked letter has both outcomes. For counting
+parser corrections, separate the 84 Local or Partial entries from the
+66 entries where the parser only checks a prerequisite.
+
+| Batch | Local | Partial | Binding | Model | Runtime | Linked letters |
+|---|---:|---:|---:|---:|---:|---:|
+| S01–S04 | 4 | 46 | 25 | 1 | 24 | 100 |
+| S05–S07 | 18 | 16 | 1 | 0 | 15 | 50 |
+
+For example, reversing two conflicting readback options exercises the same
+check in S02. Neither order establishes which prefix the tool returns under
+§8.4.2(f) or (g). The parser cannot establish those 66 provisions from a
+single input. Even for the 62 Partial entries, cases outside the tested
+conditions remain. The [backlog](ieee1687-remaining.md) retains all 383
+rules with unfinished verification.
+
+| Group | Inputs | New rejections | What the parser can establish |
+|---|---:|---:|---|
+| S01 | 36 | 16 | A scalar shift output is tied high through one-bit logic, a literal mux choice or an immediate child input. Mixed Boolean operators group from the right under §6.4.10 on p. 123. |
+| S02 | 115 | 57 | [Tcl supplies a known list of arguments](pdl/pdl-block-review.md#literal-level-1-commands). Check the resulting operand names, value widths, option combinations and command placement, including results commands in Clause 8. |
+| S03 | 62 | 26 | In a stream of literal level-1 procedures, check definitions, prefixes, argument counts, queued work and merge restrictions. S02 and S03 both exercise §§7.9.6(a) and 7.9.8(a). Count those letters once. |
+| S04 | 57 | 26 | A qualified module has one direction for each port name and a consistent type for each parameter. Intersect possible output functions only where selected bits overlap on one instance in one binding. |
+| S05 | 40 | 18 | An external name cannot denote both an instance and a scan interface in one module. Import an inner port's local index span and directly constrained width into a deep alias, respecting overrides. |
+| S06 | 45 | 22 | Callback argument boundaries come from the grammar on p. 118. Check parameterized names, numeric arguments, arithmetic and the read data source for `<D>`. Concatenated strings need only a classification of their spelling. |
+| S07 | 42 | 16 | Identify enable muxes with two literal arms including zero and no control. Check when a fixed selector always bypasses the required control, including a higher-priority wildcard match. Actual capture, update and reset timing still need execution evidence. |
+
+For example, a child can bind a data input to a constant while another
+instance of the same module binds it to a different value. S01 checks
+the two inputs separately. It follows at most 64 evaluation steps along a
+path and shares a work budget of the larger of 65,536 or four times the
+token count with literal mux comparisons. Comparing each pair of slices
+costs one step, including repeated references to wide parameters. The
+[nested binding test](../../../tests/src/icl/test_icl_nested_bindings.py)
+uses a 20,000-bit code repeated 20,000 times. When the budget runs out,
+the parser leaves the mux choice unresolved. Cycles, missing drivers and
+unknown selectors do not prove a high output. A next gap is an input
+passed through two successive instance bindings before it reaches a shift
+output. A direct child can be checked today. Carrying an environment
+through more levels needs a bound on distinct input combinations.
+
+The [Honza grammar](icl/honza-icl-comparison.md) accepted 213 of the 220
+new ICL sources at parse time. It rejected both S05-link inputs at the
+AccessLink body and five S01 inputs at the identifier `s`. These are
+grammar comparisons only. No new vendor import or execution is claimed.
+
 ## Scope and results
 
 The reference is [IEEE Std 1687-2014](https://standards.ieee.org/ieee/1687/3931/),
@@ -1701,22 +1756,20 @@ H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [L10–L11](#paired-widths-and-bit-positions), [M01–M06](#direct-self-calls),
 [M07–M26](#distinct-clock-paths),
-[O01–O06 and O08–O10](#addressable-data-groups) or
-[U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
+[O01–O06 and O08–O10](#addressable-data-groups), [S01–S07](#additional-parser-checks) or
+[U01–U05](#level-0-operands-and-clocks). The December 13–16, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,318 ICL and 1,777 PDL sources × two modes = 10,190 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,538 ICL and 1,954 PDL sources × two modes = 10,984 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
 | Included in the IEEE runner | 102 sources for D01–D15, 106 for W01–W06, 103 for B01–B10, 140 for G01–G12, 197 for H01–H07 and H09–H17, 30 for J01, J04 and J05, 8 each for K01 and [K02](pdl/pdl-block-review.md#continued-scan-data), 15 for [K03](pdl/pdl-block-review.md#level-0-command-terminators), 67 for [K04](pdl/pdl-block-review.md#pdl-level-declarations), 33 for [K05](pdl/pdl-block-review.md#leading-level-0-comments), 31 for [K06](pdl/pdl-block-review.md#note-arguments), 111 for [N01–N03](#nested-icl-parameters), 257 for [N04–N09](#external-icl-selections), 6 for [N10](#nested-icl-parameters), 60 for [N11](pdl/pdl-block-review.md#significant-bits-in-calls), 38 for [N12](#scope-of-instance-overrides), 22 for [N13](#nested-icl-parameters), 29 for [N14](#register-enums-and-reset-values), 12 for [R01](#repeated-icl-properties), 23 for [R02](#interface-and-chain-load-values), 59 for [R03](#black-box-client-defaults), 36 for [R04](#accesslink-scan-inputs), 54 for [R05](#accesslink-active-signals) and 8 for [R06](#combining-active-signal-indices). All 250 original audit inputs retain their strict acceptance results. See [R01](#repeated-icl-properties) for the changed default expectations |
 
 The [matrix](../../../tests/cases/ieee1687/rules.csv) links examples for
-288 of 509 rows, covering all 121 Local and 158 Partial provisions,
-the open conditional rule, the declarations used by §6.4.17(g) and
-seven Model or Runtime provisions for addressable groups.
+354 of 509 rows, covering all 121 Local and 158 Partial provisions.
 A linked input demonstrates one or more cases within the stated scope.
 The 91 historical gaps each have at least one strict
 acceptance and one strict rejection in the [fixture set](../../../tests/cases/ieee1687/validation.json).
