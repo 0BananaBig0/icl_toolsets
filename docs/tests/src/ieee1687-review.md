@@ -302,14 +302,15 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M14 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+The [M07–M15 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
 M11 added 14 strict errors compared with `9fd4a3c` and M12 added 12
 compared with `0f0cf48`. M13 added 16 strict errors compared with
-`dcd0078`. M14 adds 14 strict errors compared with `2cba5e8`. All 12
-M14 controls pass and default mode retains the same output for all
-26 new cases.
+`dcd0078`. M14 added 14 strict errors compared with `2cba5e8`.
+M15 adds 17 strict errors compared with `258c2b9`. Two cases preserve
+earlier errors and their positions. All 17 positive controls pass.
+Default mode retains the same output for all 36 new cases.
 
 | Group | Inputs | New strict errors | What the parser checks |
 |---|---:|---:|---|
@@ -321,12 +322,15 @@ M14 controls pass and default mode retains the same output for all
 | M12 | 26 | 12 | Check earlier alternatives against forced values and count how many paths one value per argument could cover. |
 | M13 | 30 | 16 | Exclude choices that leave too little coverage for other loops. Check the argument values still required. |
 | M14 | 26 | 14 | Check the first 12 unresolved paths together, using at most one relative value per argument. |
+| M15 | 36 | 17 | Set aside paths covered by an argument with only one candidate value. Check the first and last groups of 12 separately. |
 
-This rule remains partial. Strict mode now rejects the five loops
-in `M14-joint`. Prepending eight unrelated loops can put the conflict
-outside the joint check. To reproduce it, change the last loop in
-`M14-more-ok` from `u.b` to `v.a`. Strict mode accepts this invalid
-13th path. The earlier checks still apply across the full sequence.
+This rule remains partial. Strict mode now rejects the 13th path
+in `M15-thirteenth`. The five conflicting loops can still straddle
+the two groups. To reproduce this, change `p7.a` to `p7.b` in
+`M15-middle`. Of the 21 paths, the first 12 omit `v.a` and the
+last 12 omit `a`. Each group has a solution, but no single assignment
+works for both. Strict mode accepts this input. The earlier checks
+still apply across the full sequence.
 
 ## Direct self-calls
 
@@ -1564,14 +1568,14 @@ or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M14](#distinct-clock-paths),
+[M07–M15](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,414 PDL sources × two modes = 9,240 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,450 PDL sources × two modes = 9,312 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 29,985 syntax variants (263 seeds excluded), 5,568 keyword cases and 7 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

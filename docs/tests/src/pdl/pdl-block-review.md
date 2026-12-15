@@ -209,14 +209,30 @@ forces the three root values to be `a`, `b` and `v.a`. None can supply
 `u.u.a`, so strict mode points to `v.a`. Changing the fifth loop to
 `u.b` works with the original values.
 
-After the earlier checks, take the first 12 retained paths still
-unresolved in call order. If each can use a different argument,
-they can all be supplied. Otherwise, for each argument, group the
+M14 originally considered the first 12 unresolved paths in call
+order. If each can use a different argument, they can all be
+supplied. Otherwise, for each argument, group the
 paths it could supply at first use by relative value. Combine each
 group only with path sets from earlier arguments. This keeps one
 value per argument and at most 4,096 distinct sets. If no set covers
 all the paths, report the first use after the longest prefix that
 one set covers.
+
+**M15** keeps unrelated loops from using up those 12 places. In
+`M15-thirteenth`, declare `$h` and `$k` under each of `p0` through
+`p7`. Eight loops on `p0.a` through `p7.a` precede the five M14
+loops. The only candidate value for `h` is `a`. It can supply all
+eight paths without affecting the other loops. Set those paths
+aside and the five remaining loops reveal the conflict at `v.a`.
+Only choices available at first use count. A later declaration
+cannot cover an earlier loop.
+
+In `M15-tail`, the eighth loop uses `p7.b`. Both `h` and `k` now
+have two possible values. After the earlier checks, strict mode
+checks the first 12 remaining paths together. If that succeeds and
+more paths remain, it checks the last 12 together in call order.
+The second set includes all five M14 loops and exposes the error.
+Both checks reuse the same storage limit of 4,096 path sets.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -231,9 +247,9 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M14`. Strict mode can still miss
-conflicts beyond the 12-path check, uses with more than 16 choices
-or conflicts involving correlated indices.
+and repeat with `M08` through `M15`. Strict mode can still miss
+conflicts that require paths outside either set of 12, uses with
+more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
 defers counts that would depend on distinguishing them. Default mode
 continues to accept these examples.
