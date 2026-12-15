@@ -2318,16 +2318,25 @@ struct ClockBindings {
       std::map<std::string_view, size_t> counts;
       size_t best = 0;
       std::string_view required_value;
+      size_t group = 0;
     };
     std::map<Binding*, Coverage> coverage;
-    size_t required = 0, capacity = 0;
+    JointPaths uses;
+    size_t required = 0, capacity = 0, next_group = 0;
     for (const auto& need : ambiguous) {
       if (need.Satisfied()) continue;
+      // Start a fresh table at each use. Arguments that were unavailable
+      // here keep their old numbers and cannot rejoin a group later.
+      std::map<std::pair<size_t, std::string_view>, size_t> groups;
       bool possible = false;
       for (const auto& [binding, value] : need.choices) {
         if (!binding->value.empty()) continue;
         possible = true;
         auto& entry = coverage[binding];
+        if (ambiguous.size() > uses.size()) {
+          const auto key = std::make_pair(entry.group, value);
+          entry.group = groups.try_emplace(key, ++next_group).first->second;
+        }
         if (++entry.counts[value] > entry.best) {
           ++entry.best;
           ++capacity;
@@ -2369,19 +2378,23 @@ struct ClockBindings {
       if (required_values.size() > coverage.size()) return need.at;
     }
     if (required < 2) return {};
-    // A free argument with just one relative value can supply every
-    // path that lists it, without competing with any other retained use.
+    // Arguments with identical first-use choices can supply every path
+    // listing them if there is one argument per distinct relative value.
+    std::map<size_t, size_t> copies;
+    if (required > uses.size()) {
+      for (const auto& entry : coverage) ++copies[entry.second.group];
+    }
     auto covered = [&](const Need& need) {
       if (need.Satisfied()) return true;
       for (const auto& [binding, value] : need.choices) {
-        if (binding->value.empty() && coverage.at(binding).counts.size() == 1) {
-          return true;
-        }
+        if (!binding->value.empty()) continue;
+        const auto& entry = coverage.at(binding);
+        const auto available = copies.empty() ? 1 : copies.at(entry.group);
+        if (entry.counts.size() <= available) return true;
       }
       return false;
     };
 
-    JointPaths uses;
     size_t count = 0;
     for (const auto& need : ambiguous) {
       if (covered(need)) continue;
