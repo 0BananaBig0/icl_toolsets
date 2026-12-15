@@ -321,7 +321,11 @@ acceptance targets. The review records which ones still need work.
   than 12 qualify, fill the remaining places with paths having the
   fewest available groups. Prefer earlier uses for ties. Check the
   enlarged set in call order. Within each set, one value per argument
-  must supply all the paths together.
+  must supply all the paths together. If these checks pass, look for
+  paths where only one argument and value pair can cover another
+  unresolved path. When more paths than available arguments share
+  that same sole reusable choice, require its value and repeat the
+  coverage checks once.
   See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).

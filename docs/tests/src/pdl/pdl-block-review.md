@@ -285,6 +285,24 @@ call order, with all original choices still available. In
 `M18-order`, this puts `v.c` before the paths with only one group
 and identifies `a` as the first impossible use.
 
+**M19** uses repeated choices to find required values beyond the
+12 selected paths. In `M19-moved`, eight loops on `t0.b` through
+`t7.b` precede the five middle loops. Each of the eight can use
+`x = b`. Every other choice for those loops supplies just one path.
+Even allowing all five arguments to help, five single uses cannot
+cover eight paths. This forces `x = b`. The two remaining root
+arguments cannot supply `a`, `u.a`, `u.u.a` and `v.a` together.
+Strict mode points to `v.a`. Changing that loop to `u.b` works.
+
+Count only distinct unresolved paths and the choices available at
+their first use. If two or more argument and value pairs can each
+cover another path, that use cannot establish which pair is required.
+For each pair, count the paths where it is the only reusable choice.
+The count must exceed the number of unbound arguments still offering
+choices. Check for conflicting values before applying any of them.
+Repeat the existing coverage checks once with the proven values.
+Earlier errors retain priority.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -298,7 +316,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M18`. Strict mode can still miss
+and repeat with `M08` through `M19`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
