@@ -2600,6 +2600,31 @@ struct ClockBindings {
       }
     }
     const unsigned target = (1u << count) - 1;
+    // Count an argument separately if it can fill any one gap from
+    // some first use onward. Leave one argument for the final scoring.
+    std::array<size_t, 2 * kWindow> singles{};
+    if (count > kWindow) {
+      for (auto it = masks.begin(); it != masks.end() && masks.size() > 1;) {
+        unsigned paths = 0;
+        for (const auto& [value, bits] : it->second) {
+          if (bits & (bits - 1)) {
+            paths = 0;
+            break;
+          }
+          paths |= bits;
+        }
+        // Subtracting one fills the low bits before the first available
+        // path. Any hole after that path must stay in the joint search.
+        if (paths && (paths | (paths - 1)) == target) {
+          for (size_t i = 0; i < count; ++i) {
+            if (paths & (1u << i)) ++singles[i];
+          }
+          it = masks.erase(it);
+        } else {
+          ++it;
+        }
+      }
+    }
     std::vector<unsigned> covered{0};
     // Use a bitmap while it fits in the space of one full window's
     // coverage masks. Larger unions only index the masks we reach.
@@ -2620,8 +2645,11 @@ struct ClockBindings {
           // No later argument needs these masks. Adding a last choice
           // can only extend the prefix, so score it without storing it.
           if (last) {
-            size_t prefix = 0;
-            while (next & (1u << prefix)) ++prefix;
+            size_t prefix = 0, gaps = 0;
+            for (; prefix < count; ++prefix) {
+              if (!(next & (1u << prefix)) && ++gaps > singles[prefix]) break;
+            }
+            if (prefix == count) return {};
             longest = std::max(longest, prefix);
             continue;
           }

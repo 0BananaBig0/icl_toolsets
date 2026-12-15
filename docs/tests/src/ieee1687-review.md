@@ -302,7 +302,7 @@ external network. See the [remaining obligations](ieee1687-remaining.md#icl).
 
 ## Distinct clock paths
 
-The [M07–M22 examples](pdl/pdl-block-review.md#distinct-clock-paths)
+The [M07–M23 examples](pdl/pdl-block-review.md#distinct-clock-paths)
 exercise §7.9.17(g), p. 176, in both profiles. M07–M10 added 31 strict
 errors compared with `f9861eb`. M10 checks two existing error positions.
 M11 added 14 strict errors compared with `9fd4a3c` and M12 added 12
@@ -314,11 +314,12 @@ compared with `9f9f428`. M18 added 14 strict errors compared with
 `fc9d444`. M19 added nine strict errors compared with `f7504aa`
 and preserved two earlier errors and their positions. M20 added
 12 strict errors compared with `fe1451d`. M21 added ten strict errors
-compared with `01c2277`. M22 adds 12 strict errors compared
-with `0ab8ec3`. Four earlier errors retain their locations and
+compared with `01c2277`. M22 added 12 strict errors compared
+with `0ab8ec3`. M23 adds 15 strict errors compared with `5e44d59`.
+Four earlier errors retain their locations and
 all 19 positive controls pass. Default output is unchanged on
-all 35 cases. Both modes preserve CLI status, output and diagnostics
-on all 1,609 earlier PDL fixtures and all 463 PDL files under
+all 38 cases. Both modes preserve CLI status, output and diagnostics
+on all 1,644 earlier PDL fixtures and all 463 PDL files under
 `tests/cases`.
 
 | Group | Inputs | New strict errors | What the parser checks |
@@ -339,19 +340,25 @@ on all 1,609 earlier PDL fixtures and all 463 PDL files under
 | M20 | 26 | 12 | When more paths than arguments share the same reusable choices, require at least one of them. Keep the alternatives together when checking the other paths. |
 | M21 | 23 | 10 | Count only arguments with a single-use alternative among the paths being checked. Keep shared values consistent across overlapping pairs. |
 | M22 | 35 | 12 | Check whether the first and last 12 remaining paths can use the same argument values. Defer if more than 4,096 stored coverage masks would be needed. |
+| M23 | 38 | 15 | Count arguments that can fill any one gap from a particular path onward. Check availability at each first use. |
 
 Strict mode now rejects `M22-thirteen` at `u.v.a`. Each group of
 12 paths is possible on its own. Combining the groups exposes the
 conflict. The same check catches `M22-wide18` and `M22-wide24`.
 
-The rule remains partial. In `M22-thirteen`, add arguments `s`
-and `d` after `z` and declare both with `iClock` at the root.
-Insert loops on `w0.d` and `w1.d` just before the loop on `t3.b`.
-These new paths consume two distinct arguments. Even if both new
-arguments are free to serve the original paths, they only have
-root declarations. The original three arguments already offer
-those choices. The original conflict therefore remains, but strict
-mode accepts this 15-path example when the check reaches its limit.
+In `M23-fifteen`, two extra arguments can each fill any one gap.
+Strict mode now rejects the loop on `u.v.a` even when the extra
+declarations occur at different points in the procedure.
+
+The rule remains partial. In `M23-fifteen`, add `iClock $s` and
+`iClock $d` under `t2` before returning to the root. Each can now
+supply both `b` and `t2.b` with one value. The two paths `w0.d`
+and `w1.d` still consume two distinct arguments. Without `z = b`,
+the other three arguments would have to supply `t2.b`, `t3.b`
+and `t4.b` separately, leaving `a` uncovered. With `z = b`, both
+extra declarations under `t2` are redundant and the original
+conflict remains. Strict mode accepts this variant when the joint
+check reaches 4,096 stored masks.
 
 ## Direct self-calls
 
@@ -1630,14 +1637,14 @@ or replace `D05` with any group in D01–D15, W01–W06, B01–B10, G01–G12,
 H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [M01–M06](#direct-self-calls),
-[M07–M22](#distinct-clock-paths),
+[M07–M23](#distinct-clock-paths),
 [O01–O06 and O08–O10](#addressable-data-groups) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–15, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,644 PDL sources × two modes = 9,700 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,206 ICL and 1,682 PDL sources × two modes = 9,776 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

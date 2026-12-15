@@ -385,15 +385,39 @@ once. A coverage mask records which paths an assignment can supply.
 Process the arguments in declaration order. Combine each value only
 with masks from earlier arguments. The last argument only needs to
 extend the longest prefix, so its results need no storage. If the
-check needs more than 4,096 stored masks, defer the decision. The
-[remaining example](../ieee1687-review.md#distinct-clock-paths)
-shows this limit. The valid `M22-budget`, `M22-budget-reverse` and
-`M22-budget-wide` procedures must still pass at the storage limit.
+check needs more than 4,096 stored masks, defer the decision.
+The valid `M22-budget`, `M22-budget-reverse` and `M22-budget-wide`
+procedures must still pass.
 To verify the assignment separately, append
 `iProc caller {} { iCall f a b c d e f g h i j k l; }` to a copy of
 `M22-budget-wide`. The caller supplies `b` through `g` under
 `p0` through `p5` respectively. Keep the original procedure uncalled
 to exercise the unresolved choices.
+
+**M23** reduces the number of masks needed for the combined check.
+To reproduce `M23-fifteen`, add arguments `s` and `d` to
+`M22-thirteen` and declare both at the root after `iClock $z`.
+Insert loops on `w0.d` and `w1.d` just before the loop on `t3.b`.
+Each new path needs its own argument. The other three still cannot
+supply all the original paths. Strict mode reports `u.v.a`.
+Remove the loop on `w1.d` and a valid assignment is `x = b`,
+`y = a`, `z = b`, `s = w0.d` and `d = u.v.a`.
+
+An argument can fill any one gap from a given first use onward if it
+offers a choice at every use from that point and no value supplies
+two paths. Count how many such arguments are available at each use.
+For each assignment of the remaining arguments, scan the paths in
+order. A gap consumes one available argument. Any choice works
+because each available argument can also supply every later path.
+Keep one argument in the search to score the final assignment.
+
+In `M23-stagger`, the declarations start after different loops.
+In `M23-hole`, `s` can supply only `t2.b`. In `M23-reuse`, one
+value of `s` supplies both `w0.d` and `w1.d`. The latter two cases
+keep `s` in the search. The valid `M23-dense` reaches the storage
+limit and `M23-dense-caller` checks its assignment separately.
+The [remaining example](../ieee1687-review.md#distinct-clock-paths)
+shows a conflict that still reaches the limit.
 
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
@@ -408,7 +432,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M22`. Strict mode can still miss
+and repeat with `M08` through `M23`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
