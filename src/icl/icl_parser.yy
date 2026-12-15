@@ -69,6 +69,17 @@ IclParser::symbol_type yylex(IclDriver& driver);
 
 namespace icl {
 
+static void FinishLogic(IclDriver& driver, LogicValue& value, SourceSpan span) {
+  for (auto it = value.pending.rbegin(); it != value.pending.rend(); ++it) {
+    span.first_line = it->span.first_line;
+    span.first_column = it->span.first_column;
+    value.expression = driver.unit().MakeLogicExpression(
+        span, it->operation, it->left ? it->left : value.expression,
+        it->left ? value.expression : nullptr);
+  }
+  value.pending.clear();
+}
+
 // Reports the (first) syntax error. The driver owns the diagnostic state (it
 // used to be a file-scope global); it keeps only the earliest error because
 // later ones are cascades of it.
@@ -209,7 +220,7 @@ void IclParser::error(const location& loc, const std::string& message) {
 %type <ParsedRange> parsed_range
 %type <ParsedValue> signal data_signal concat_data_signal
 %type <ParsedReference> signal_path signal_reference alias_reference
-%type <LogicValue> logic_expr logic_boolean logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
+%type <LogicValue> logic_expr logic_boolean logic_boolean_chain logic_bit logic_bit_chain logic_bit_term logic_compare logic_concat logic_unary logic_integer logic_atom
 %type <AstNode*> checked_declaration checked_declaration_item strict_attribute
 %type <std::string> checked_declaration_keyword default_value
 %type <std::string> frequency_keyword clock_factor clock_period
@@ -1088,35 +1099,35 @@ logic_expr
     }
   ;
 
+// Section 6.4.10 groups Boolean and bitwise operators from the right,
+// including reductions. Accumulate text from the left to avoid copying
+// growing suffixes. Keep the pattern generator's compatibility tree.
 logic_boolean
+  : logic_boolean_chain
+    { $$ = std::move($1); FinishLogic(driver, $$, SpanOf(@1, @1)); }
+  ;
+
+logic_boolean_chain
   : logic_bit
     { $$ = std::move($1); }
-  | logic_boolean BOOL_OP token_gap logic_bit
+  | logic_boolean_chain BOOL_OP token_gap logic_bit
     {
-      $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
-                                           $1.expression, $4.expression);
+      if (driver.StrictIeee()) {
+        $$.pending = std::move($1.pending);
+        $$.pending.push_back({$1.expression->span, $2, $1.expression});
+        $$.expression = $4.expression;
+      } else {
+        $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
+                                             $1.expression, $4.expression);
+      }
       $$.text = std::move($1.text) + " " + $2 + " " + $3 + $4.text;
       $$.has_unknown = $1.has_unknown || $4.has_unknown;
     }
   ;
 
-// Section 6.4.10 groups bitwise operators from the right, including
-// reductions. Accumulate text from the left to avoid copying growing suffixes.
-// Keep the compatibility tree used by the pattern generator.
 logic_bit
   : logic_bit_chain
-    {
-      $$ = std::move($1);
-      for (auto it = $$.pending.rbegin(); it != $$.pending.rend(); ++it) {
-        auto span = SpanOf(@1, @1);
-        span.first_line = it->span.first_line;
-        span.first_column = it->span.first_column;
-        $$.expression = driver.unit().MakeLogicExpression(
-            span, it->operation, it->left ? it->left : $$.expression,
-            it->left ? $$.expression : nullptr);
-      }
-      $$.pending.clear();
-    }
+    { $$ = std::move($1); FinishLogic(driver, $$, SpanOf(@1, @1)); }
   ;
 
 logic_bit_chain

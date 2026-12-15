@@ -61,6 +61,7 @@ struct Command {
   ByteRange range;
   std::string comment;
   std::vector<Word> words;
+  bool folded = false;
 };
 struct Declaration {
   std::string name, kind, detail, binding, name_space;
@@ -130,7 +131,7 @@ class Document {
                     const Context& child);
   using ArgumentCheck = bool (*)(const std::string&);
   std::map<size_t, ArgumentCheck> argument_checks_;
-  void ValidateLevelZero();
+  void ValidateProcedures();
   void Error(ByteRange range, std::string message);
   void Declare(Declaration declaration);
   std::string source_;

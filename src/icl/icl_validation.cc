@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -523,6 +524,19 @@ class Validator {
   std::vector<WidthExtent> extents_;
   void External(WidthSum& sum, Id m, const Binding* local, PortPath path,
                 Range range);
+  using ExternalKey =
+      std::tuple<std::string_view, std::string_view, std::string_view>;
+  std::map<ExternalKey, bool> external_inputs_;
+  std::map<ExternalKey, std::pair<bool, bool>> external_types_;
+  struct PortEvent {
+    size_t bit, at;
+    unsigned allowed;
+    int delta;
+  };
+  std::map<Id, std::vector<PortEvent>> port_events_;
+  void ExternalUse(Id m, const Binding* local, PortPath path, Range range,
+                   size_t at, const std::string& role);
+  void CheckExternalUses();
   void AllowGrowth(WidthSum& sum) {
     sum.terms.push_back(extents_.size());
     extents_.emplace_back();
@@ -687,6 +701,14 @@ class Validator {
     if (!incomplete_address_) incomplete_address_ = items_[group].head.begin;
     return false;
   }
+  // Evaluate only one-bit paths that can prove a tied-high shift output.
+  // Input values belong to individual instances, not parameter bindings.
+  using Bit = std::optional<bool>;
+  using Bits = std::map<Id, Bit>;
+  void CheckShifts(Id m, const Binding* local, Bits inputs = {},
+                   bool check_children = true);
+  std::map<AliasScope, Slice> selected_arms_;
+  size_t shift_budget_ = std::max<size_t>(65536, 4 * tokens_.size());
   void Primitives(Id m, const Binding* local = nullptr);
   void Logic(Id m, Id id, const Binding* local);
   void Mux(Id m, Id id, const Binding* local);
@@ -1422,6 +1444,87 @@ void Validator::External(WidthSum& sum, Id m, const Binding* local,
   }
 }
 
+// An unloaded module still has one direction per port name. Functions
+// may differ across slices, so intersect them only on overlapping bits
+// within a single instance and parameter binding.
+void Validator::ExternalUse(Id m, const Binding* local, PortPath path,
+                            Range range, size_t at, const std::string& role) {
+  if (role == "Alias") return;  // A hierarchical alias may name an input.
+  const auto& d = decl_[scopes_.at(m).instances.at(std::string(path.first))];
+  const bool input = role == "destination";
+  ExternalKey key{d.target_namespace, d.target_name, path.second};
+  auto [it, added] = external_inputs_.emplace(key, input);
+  if (!added && it->second != input) {
+    Fail(at, "incompatible external port directions");
+  }
+  if (input || role == "InputPort") return;
+
+  // A concat_* source admits data as well as the named function.
+  // Reset, TMS and TRST require a local DataMux for the data alternative.
+  enum : unsigned {
+    kData = 1,
+    kScan = 2,
+    kClock = 4,
+    kTck = 8,
+    kReset = 16,
+    kTrst = 32,
+    kTms = 64,
+    kShift = 128,
+    kCapture = 256,
+    kUpdate = 512
+  };
+  static const std::map<std::string, unsigned> kSources = {
+      {"ScanInSource", kScan},
+      {"OneHotScanGroup", kScan},
+      {"ScanOutPort", kScan | kData},
+      {"ScanInPort", kScan | kData},
+      {"ScanMux", kScan | kData},
+      {"DifferentialInvOf", kClock},
+      {"ClockPort", kClock | kTck | kData},
+      {"ToClockPort", kClock | kTck | kData},
+      {"ClockMux", kClock | kTck | kData},
+      {"TCKPort", kTck | kData},
+      {"ResetPort", kReset | kTrst},
+      {"ToResetPort", kReset | kTrst},
+      {"TRSTPort", kTrst},
+      {"ToTRSTPort", kTrst},
+      {"TMSPort", kTms},
+      {"ToTMSPort", kTms},
+      {"ShiftEnPort", kShift | kData},
+      {"ToShiftEnPort", kShift | kData},
+      {"CaptureEnPort", kCapture | kData},
+      {"ToCaptureEnPort", kCapture | kData},
+      {"UpdateEnPort", kUpdate | kData},
+      {"ToUpdateEnPort", kUpdate | kData},
+      {"DataMux", kData | kReset | kTrst | kTms | kCapture | kUpdate}};
+  auto source = kSources.find(
+      role.compare(0, 10, "InputPort ") == 0 ? role.substr(10) : role);
+  unsigned allowed =
+      source == kSources.end() ? unsigned(kData) : source->second;
+  auto& events = port_events_[width_ids_.at({m, local, path})];
+  events.push_back({range.indexed ? range.Low() : 0, at, allowed, 1});
+  if (range.indexed) events.push_back({range.High() + 1, at, allowed, -1});
+}
+
+void Validator::CheckExternalUses() {
+  for (auto& [id, events] : port_events_) {
+    if (events.size() < 2) continue;
+    std::sort(events.begin(), events.end(),
+              [](const PortEvent& a, const PortEvent& b) {
+                return std::tie(a.bit, a.delta, a.at) <
+                       std::tie(b.bit, b.delta, b.at);
+              });
+    std::map<unsigned, int> active;
+    for (const auto& event : events) {
+      if (!(active[event.allowed] += event.delta)) active.erase(event.allowed);
+      if (event.delta < 0) continue;
+      unsigned possible = event.allowed;
+      for (const auto& entry : active) possible &= entry.first;
+      if (!possible) Fail(event.at, "incompatible external port functions");
+    }
+  }
+}
+
 void Validator::EqualWidth(const WidthSum& left, const WidthSum& right,
                            size_t at) {
   WidthCheck check{at, __int128_t{right.base} - left.base, {}};
@@ -1802,6 +1905,8 @@ Validator::SignalLayout Validator::Signals(
       if (!ref) {
         auto path = SignalPath(start, end);
         External(sum, m, local, path, external);
+        ExternalUse(m, local, path, external, start,
+                    split ? "InputPort" : role);
         auto& port = external_ports.Add(path, external);
         if (external.indexed) {
           width = external.Width();
@@ -2281,7 +2386,16 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
     // Bind checks the right-hand side in the instantiating module. The
     // same expression must be valid even without a child declaration.
     if (!binding && T(s.begin) == "Parameter") {
-      Constant({s.begin + 3, s.end}, local ? local->env : params_[m]);
+      auto value =
+          Constant({s.begin + 3, s.end}, local ? local->env : params_[m]);
+      const auto& child = decl_[id];
+      ExternalKey key{child.target_namespace, child.target_name,
+                      T(s.begin + 1)};
+      auto type = std::make_pair(value.string, value.width != 0);
+      auto [it, added] = external_types_.emplace(key, type);
+      if (!added && it->second != type) {
+        Fail(s.begin + 1, "incompatible external parameter types");
+      }
     }
     if (T(s.begin) != "InputPort") continue;
     const auto& name = T(s.begin + 1);
@@ -2346,7 +2460,9 @@ void Validator::Connect(Id m, Id id, const Binding* local) {
       // A selected destination already fixed the source width above. Its
       // indices still constrain any reference to the whole child input.
       WidthSum input;
-      External(input, m, local, {decl_[id].name, name}, r);
+      PortPath path{decl_[id].name, name};
+      External(input, m, local, path, r);
+      ExternalUse(m, local, path, r, s.begin + 1, "destination");
       if (!r.indexed) EqualWidth(input, source.sum, s.begin + 1);
     }
   }
@@ -2725,7 +2841,9 @@ void Validator::Logic(Id m, Id id, const Binding* local) {
         } else {
           result.external = !external.indexed;
           result.width = external.Width();
-          External(result.sum, m, local, SignalPath(s.begin, s.end), external);
+          auto path = SignalPath(s.begin, s.end);
+          External(result.sum, m, local, path, external);
+          ExternalUse(m, local, path, external, s.begin, "LogicSignal");
         }
         result.required = result.width;
       } else {
@@ -2820,9 +2938,34 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   // first fully sized code constrains even the unsized codes preceding it.
   std::vector<Slice> pending;
   size_t minimum = 0;
+  // A fully known literal selector chooses the first matching arm.
+  // Compare codes with X as a wildcard, retaining source order.
+  std::optional<BitView> literal;
+  if (scopes_[m].ports.count("ToShiftEnPort") && decl_[id].kind == "DataMux" &&
+      width && BoundRange(id, local).Width() == 1) {
+    Slice key{selector + 1, h.end};
+    bool numeric = true;
+    for (size_t i = key.begin; i < key.end; ++i) {
+      if (Name(T(i))) numeric = false;
+    }
+    if (numeric) {
+      auto value = Constant(key, env, width);
+      if (!value.unknown) literal = value.pattern;
+    }
+  }
+  Slice current;
   auto code = [&](Slice s) {
     try {
       auto value = Constant(s, env, width, !width, &minimum);
+      if (literal) {
+        const auto match = patterns_.Compare(*literal, value.pattern, *width,
+                                             false, &shift_budget_);
+        if (match == Comparison::kIncomplete) literal.reset();
+        if (match == Comparison::kEqual || match == Comparison::kUnknown) {
+          selected_arms_[{id, local}] = current;
+          literal.reset();
+        }
+      }
       if (!width) {
         if (value.string) Fail(s.begin, "numeric value required");
         if (!value.width) {
@@ -2844,6 +2987,7 @@ void Validator::Mux(Id m, Id id, const Binding* local) {
   size_t arm = 0;
   for (auto s : items_[id].properties) {
     size_t colon = Find(s, ":");
+    current = {colon + 1, s.end};
     for (size_t start = s.begin; start < colon;) {
       size_t last = Find({start, colon}, "|");
       code({start, last});
@@ -2914,6 +3058,99 @@ void Validator::CheckMux(Id id, const MuxUses& uses) {
     for (auto& input : active) {
       if (input.literal) input.literal = input.literal->Skip(width);
     }
+  }
+}
+
+void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
+                            bool check_children) {
+  const auto& scope = scopes_.at(m);
+  const auto& env = local ? local->env : params_[m];
+  std::function<Bit(Slice, size_t)> signal;
+  auto logic = [&](auto&& self, const LogicExpression* expr,
+                   size_t depth) -> Bit {
+    if (!expr || !depth || !shift_budget_) return {};
+    --shift_budget_;
+    const auto& op = expr->operation;
+    if (!expr->left) return signal(Tokens(expr->span), depth - 1);
+    if (op == "," || op == "==" || op == "!=" || op == "?:") return {};
+    auto a = self(self, expr->left, depth - 1);
+    if (!expr->right) {
+      if (a && (op == "~" || op == "!")) return !*a;
+      return {};
+    }
+    auto b = self(self, expr->right, depth - 1);
+    if (op == "|" || op == "||") {
+      if (a == true || b == true) return true;
+      if (a && b) return false;
+    } else if (op == "&" || op == "&&") {
+      if (a == false || b == false) return false;
+      if (a && b) return true;
+    } else if (op == "^" && a && b) {
+      return *a != *b;
+    }
+    return {};
+  };
+  signal = [&](Slice s, size_t depth) -> Bit {
+    if (!depth || !s.Size() || s.Size() > shift_budget_) return {};
+    shift_budget_ -= s.Size();
+    if (Find(s, ",") != s.end) return {};
+    bool invert = T(s.begin) == "~";
+    if (invert) ++s.begin;
+    if (!Name(T(s.begin))) {
+      auto v = Atom(s, env);
+      if (v.width > 1 || !v.integer || v.unknown || *v.integer > 1) return {};
+      return bool(*v.integer) != invert;
+    }
+    if (s.Size() != 1) return {};
+    auto found = scope.signals.find(T(s.begin));
+    if (found == scope.signals.end() || found->second.size() != 1) return {};
+    Id id = found->second.front();
+    if (BoundRange(id, local).Width() != 1) return {};
+    // A pending entry also breaks cycles without assuming a value.
+    auto [it, fresh] = bits.try_emplace(id);
+    if (fresh) {
+      if (auto* expr = items_[id].logic) {
+        it->second = logic(logic, expr, depth - 1);
+      } else if (auto arm = selected_arms_.find({id, local});
+                 arm != selected_arms_.end()) {
+        it->second = signal(arm->second, depth - 1);
+      }
+    }
+    if (!it->second) return {};
+    return *it->second != invert;
+  };
+  if (auto shifts = scope.ports.find("ToShiftEnPort");
+      shifts != scope.ports.end()) {
+    for (Id id : shifts->second) {
+      if (!shift_budget_) return;
+      --shift_budget_;
+      auto s = Property(id, "Source");
+      if (s.Size() && BoundRange(id, local).Width() == 1 &&
+          signal({s.begin + 1, s.end}, 64) == true) {
+        Fail(s.begin + 1, "ToShiftEnPort tied high");
+      }
+    }
+  }
+  if (!check_children) return;
+  for (const auto& [name, id] : scope.instances) {
+    if (!shift_budget_) break;
+    --shift_budget_;
+    auto* child = ChildBinding(id, local);
+    if (!child) continue;
+    const auto& target = scopes_.at(child->module);
+    if (!target.ports.count("ToShiftEnPort")) continue;
+    auto* bound = child->env.empty() ? nullptr : child;
+    Bits inputs;
+    for (auto s : items_[id].properties) {
+      if (T(s.begin) != "InputPort" || T(s.begin + 2) != "=") continue;
+      const auto& group = target.signals.at(T(s.begin + 1));
+      if (group.size() != 1 || BoundRange(group.front(), bound).Width() != 1)
+        continue;
+      auto value = signal({s.begin + 3, s.end}, 64);
+      if (value) inputs.emplace(group.front(), value);
+    }
+    if (!inputs.empty())
+      CheckShifts(child->module, bound, std::move(inputs), false);
   }
 }
 
@@ -3585,6 +3822,7 @@ void Validator::Groups(Id m, const Binding* local) {
         if (!ref) {
           auto path = SignalPath(start, end);
           External(sum, m, local, path, external);
+          ExternalUse(m, local, path, external, start, k);
           external_ports.Add(path, external);
         }
         size_t w = ref ? ref->range.Width() : external.Width();
@@ -4012,6 +4250,9 @@ void Validator::Run(IclDriver& driver) {
     for (const auto* b : variants[*it]) Addressable(*it, b);
   }
   CheckWidths();
+  CheckExternalUses();
+  for (const auto& entry : modules_) CheckShifts(entry.second, nullptr);
+  for (const auto* b : pending_) CheckShifts(b->module, b);
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;
