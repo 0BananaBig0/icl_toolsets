@@ -303,6 +303,28 @@ choices. Check for conflicting values before applying any of them.
 Repeat the existing coverage checks once with the proven values.
 Earlier errors retain priority.
 
+**M20** allows several ways to supply the same paths. In
+`M20-moved`, each of the eight prefixes also declares `iClock $y`.
+Either `x = b` or `y = b` supplies all eight loops. Without either
+choice, every argument could cover at most one of those loops.
+Five arguments cannot cover eight loops that way.
+
+Keep both choices together at the sixth distinct use, where the
+count first exceeds five. Replace all eight paths with this one
+requirement and repeat the bounded checks once. The middle loops
+still fail at `v.a`. In `M20-either`, even omitting the loop on
+`b` leaves a conflict. Supplying `a`, `u.a`, `u.u.a` and `v.a`
+needs at least three relative values, none of which can cover the
+loops under the twelve `t` prefixes. Replacing `v.a` with `u.b`
+works with `x = a`, `y = b` and `z = u.a`.
+
+Group paths only when their reusable argument and value pairs
+match exactly. A pair that occurs no more often than the number
+of available arguments rules out a large enough group. Preserve
+the earlier checks, including the M19 recheck, before combining
+paths. [Overlapping sets of choices](../ieee1687-review.md#distinct-clock-paths)
+can still hide a conflict.
+
 Run `python3 tests/src/pdl/benchmark_pdl.py --split-clocks --sizes 400 800 1600`
 to measure callers with a symbolic declaration between two shared
 procedures. The last procedure declares many clocks but uses only
@@ -316,7 +338,7 @@ the declaration under its own prefix. The parser looks up the name
 when it reads the declaration and reuses that binding at each loop.
 
 Run `python3 tests/src/test_ieee1687.py --build build --group M07`
-and repeat with `M08` through `M19`. Strict mode can still miss
+and repeat with `M08` through `M20`. Strict mode can still miss
 conflicts that span the selected sets, uses with
 more than 16 choices or conflicts involving correlated indices.
 When forwarding loses the identity of several arguments, the parser
