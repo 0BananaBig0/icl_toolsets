@@ -310,9 +310,11 @@ acceptance targets. The review records which ones still need work.
   would leave too few clocks for the other paths. If the remaining
   choices require a particular relative path, count that value once.
   Reject incompatible values for one argument or more required values
-  than available arguments. For the first 12 retained paths still
-  unresolved after forced matches, check whether one value per
-  argument can supply all of them together. See the
+  than available arguments. After forced matches, set aside paths that
+  an unbound argument can supply with its only candidate value across
+  the remaining uses. Check the first 12 and last 12 remaining paths
+  separately. Within each set, one value per argument must supply all
+  the paths together. See the
   [operand checks](tests/src/pdl/pdl-block-review.md#level-0-operands-and-clocks)
   and [clock declaration cases](tests/src/pdl/pdl-block-review.md#distinct-clock-paths).
   Keep distinct paths separate even when substitution produces

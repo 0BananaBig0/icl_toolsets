@@ -2307,6 +2307,8 @@ struct ClockBindings {
     return true;
   }
 
+  using JointPaths = std::array<const Need*, 12>;
+
   // A later forced value can rule out an earlier alternative. For each
   // remaining argument, even its best single value can cover only the
   // paths that listed that value at first use. Overlap makes the sum an
@@ -2366,25 +2368,47 @@ struct ClockBindings {
       if (!common.empty()) required_values.insert(common);
       if (required_values.size() > coverage.size()) return need.at;
     }
-    if (required > 1) return JointShortage();
-    return {};
-  }
+    if (required < 2) return {};
+    // A free argument with just one relative value can supply every
+    // path that lists it, without competing with any other retained use.
+    auto covered = [&](const Need& need) {
+      if (need.Satisfied()) return true;
+      for (const auto& [binding, value] : need.choices) {
+        if (binding->value.empty() && coverage.at(binding).counts.size() == 1) {
+          return true;
+        }
+      }
+      return false;
+    };
 
-  // Earlier checks cover all retained uses. Check a bounded prefix together
-  // when overlapping choices may have counted the same path more than once.
-  std::optional<ByteRange> JointShortage() const {
-    constexpr size_t kMaxPaths = 12;
-    std::array<const Need*, kMaxPaths> uses;
-    std::set<Binding*> distinct;
+    JointPaths uses;
     size_t count = 0;
     for (const auto& need : ambiguous) {
-      if (need.Satisfied()) continue;
-      // A different argument for each path proves coverage immediately.
-      for (const auto& [binding, value] : need.choices) {
-        if (binding->value.empty() && distinct.insert(binding).second) break;
+      if (covered(need)) continue;
+      if (count == uses.size()) {
+        if (auto missing = JointShortage(uses, count)) return missing;
+        // More than one window. Check the last paths in call order too.
+        size_t start = count;
+        for (auto it = ambiguous.rbegin(); start; ++it) {
+          if (!covered(*it)) uses[--start] = &*it;
+        }
+        break;
       }
       uses[count++] = &need;
-      if (count == kMaxPaths) break;
+    }
+    return JointShortage(uses, count);
+  }
+
+  // Earlier checks cover all retained uses. Check a bounded set together
+  // when overlapping choices may have counted the same path more than once.
+  static std::optional<ByteRange> JointShortage(const JointPaths& uses,
+                                                size_t count) {
+    std::set<Binding*> distinct;
+    for (size_t i = 0; i < count; ++i) {
+      // A different argument for each path proves coverage immediately.
+      for (const auto& [binding, value] : uses[i]->choices) {
+        if (binding->value.empty() && distinct.insert(binding).second) break;
+      }
     }
     if (distinct.size() == count) return {};
 
