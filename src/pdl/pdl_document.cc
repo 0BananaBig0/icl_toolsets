@@ -2311,9 +2311,11 @@ struct ClockBindings {
 
   using JointPaths = std::array<const Need*, 12>;
 
+  enum class Reduction { kNone, kGlobal, kLocal };
+
   std::optional<ByteRange> Shortage() {
     std::vector<Choice> forced;
-    bool reduced = false;
+    auto reduced = Reduction::kNone;
     auto missing = CheckCoverage(&forced, &reduced);
     // All first uses have been collected. Recheck once with the values
     // proved necessary by those uses, preserving earlier diagnostics.
@@ -2321,7 +2323,12 @@ struct ClockBindings {
       for (const auto& [binding, value] : forced) binding->value = value;
       missing = CheckCoverage(nullptr, &reduced);
     }
-    if (missing || !reduced) return missing;
+    // Check the original reduction before a smaller family can displace
+    // any of its first uses. Each reduction runs at most once.
+    if (!missing && reduced == Reduction::kGlobal) {
+      missing = CheckCoverage(nullptr, &reduced);
+    }
+    if (missing || reduced != Reduction::kLocal) return missing;
     return CheckCoverage(nullptr, nullptr);
   }
 
@@ -2330,7 +2337,7 @@ struct ClockBindings {
   // paths that listed that value at first use. Overlap makes the sum an
   // upper bound, so only a shortfall proves a conflict.
   std::optional<ByteRange> CheckCoverage(std::vector<Choice>* forced,
-                                         bool* reduced) {
+                                         Reduction* reduced) {
     struct Uses {
       size_t paths = 0;
       size_t id = 0;
@@ -2480,6 +2487,7 @@ struct ClockBindings {
     std::map<std::vector<size_t>, std::vector<Need*>> families;
     std::vector<size_t> ids;
     size_t next_id = 0;
+    bool global = false;
     for (auto& need : ambiguous) {
       if (need.Satisfied()) continue;
       ids.clear();
@@ -2496,6 +2504,9 @@ struct ClockBindings {
       std::sort(ids.begin(), ids.end());
       auto& members = families[ids];
       members.push_back(&need);
+      if (*reduced == Reduction::kNone && members.size() > coverage.size()) {
+        global = true;
+      }
       if (!forced || ids.size() != 1 || members.size() != coverage.size() + 1) {
         continue;
       }
@@ -2513,10 +2524,11 @@ struct ClockBindings {
     auto single_use = [&](const Choice& choice) {
       return coverage.at(choice.first).counts.at(choice.second).paths == 1;
     };
+    *reduced = Reduction::kNone;
     for (auto& [options, members] : families) {
-      if (members.size() == 1) continue;
       size_t at = coverage.size();
       if (members.size() <= at) {
+        if (global || members.size() == 1) continue;
         // Only arguments offering a single-use alternative here can
         // replace the shared choices. Take their union across first uses.
         std::set<Binding*> alternatives;
@@ -2532,7 +2544,7 @@ struct ClockBindings {
       }
       // Every reusable choice covers every member. Retain them together
       // at the use proving that at least one is needed, then recheck once.
-      *reduced = true;
+      *reduced = global ? Reduction::kGlobal : Reduction::kLocal;
       auto* keep = members[at];
       for (auto* member : members) {
         if (member != keep) member->choices.clear();
@@ -2544,7 +2556,7 @@ struct ClockBindings {
       choices.erase(std::remove_if(choices.begin(), choices.end(), discard),
                     choices.end());
     }
-    if (*reduced) {
+    if (*reduced != Reduction::kNone) {
       ambiguous.erase(
           std::remove_if(ambiguous.begin(), ambiguous.end(),
                          [](const Need& n) { return n.choices.empty(); }),

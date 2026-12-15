@@ -339,8 +339,13 @@ supply `u.u.a`. Strict mode points to that loop. In
 `M21-two-values-ok`, the pairs all contain `x`. Choosing `x = b`
 leaves `y = a` and `z = u.a` available.
 
-Keep the M19 and M20 checks and their diagnostic positions. For
-smaller sets with identical reusable pairs, accumulate the distinct
+Check the M19 and M20 requirements first. In `M21-position`, eight
+paths can share `b` and four can share `c`. After combining the eight,
+the first three uses of `c` already make the loop on `a` impossible.
+Combining both sets at once would move the diagnostic to the fourth
+use of `c`, two lines later.
+
+For smaller sets with identical reusable pairs, accumulate the distinct
 unbound arguments offering a single-use alternative at each first
 use. When the path count exceeds that total, retain the shared pairs
 at that use and check them together with the other requirements.
