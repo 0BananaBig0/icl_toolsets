@@ -37,7 +37,7 @@ constexpr size_t kMaxPortGroupBits = 4 * 1024 * 1024;
 
 std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     const NetlistNode& node, size_t& remaining);
-void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining);
+void ApplyMuxPriority(NetlistNode& node, size_t& remaining);
 char LiteralSignalBit(const BitReference& bit);
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
@@ -1093,8 +1093,10 @@ class Elaborator {
           }
         }
       }
+      if (node.kind == "DataMux" || node.kind == "ScanMux") {
+        ApplyMuxPriority(node, priority_bits);
+      }
       if (node.kind == "DataMux") {
-        ApplyDataMuxPriority(node, priority_bits);
         node.shared_data_mux_proof =
             ProveSharedDataMux(node, mux_proof_bits_remaining_);
       }
@@ -2777,7 +2779,7 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
           }
         }
         // The intersection belongs to the first matching row. Only the
-        // fragments in next can be claimed by a later row (§6.4.12(c)).
+        // fragments in next can be claimed by a later row (§6.4.11–12(c)).
         if (matches) (*matches)[row].push_back({false, true, std::move(cube)});
       }
       uncovered = std::move(next);
@@ -2787,7 +2789,14 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
   return uncovered;
 }
 
-void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
+bool CompatibleMuxCode(std::string_view code, std::string_view selector) {
+  return std::equal(code.begin(), code.end(), selector.begin(), selector.end(),
+                    [](char pattern, char bit) {
+                      return pattern == 'x' || bit == 'x' || pattern == bit;
+                    });
+}
+
+void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
   const auto& rows = node.choices;
   if (rows.size() < 2) return;
   const size_t width = node.inputs.at("SelectedBy").size();
@@ -2805,19 +2814,30 @@ void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
   }
   std::vector<std::vector<Constant>> matches(rows.size());
   const auto distinct = [&]() {
-    std::map<std::string, std::string_view> seen;
+    std::map<std::string, std::vector<std::string_view>> seen;
     for (size_t i = 0; i < rows.size(); ++i) {
       for (const auto& code : rows[i].codes) {
         auto key = code.data;
         for (size_t bit = 0; bit < width; ++bit) {
           if (mask[bit] == '0') key[bit] = 'x';
         }
-        const auto [it, fresh] = seen.emplace(std::move(key), code.data);
-        if (fresh) {
-          matches[i].push_back(code);
-        } else if (it->second != code.data) {
-          return false;
+        // A wildcard elsewhere can hide a distinguishing bit in this
+        // bucket. Compare only collisions and bound that extra work.
+        auto& bucket = seen[std::move(key)];
+        bool duplicate = false;
+        for (auto prior : bucket) {
+          if (prior == code.data) {
+            duplicate = true;
+            break;
+          }
+          if (CompatibleMuxCode(prior, code.data) || width > remaining) {
+            return false;
+          }
+          remaining -= width;
         }
+        if (duplicate) continue;
+        bucket.push_back(code.data);
+        matches[i].push_back(code);
       }
     }
     return true;
@@ -2825,8 +2845,8 @@ void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
   if (!distinct()) {
     for (auto& codes : matches) codes.clear();
     const auto fail = [&]() {
-      throw std::runtime_error(node.origin + ": " + node.name +
-                               ": DataMux priority resource limit exceeded");
+      throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                               node.kind + " priority resource limit exceeded");
     };
     if (count > width) {
       if (!BoundedUncoveredMuxCodes(std::string(width, 'x'), rows.data(),
@@ -2880,13 +2900,6 @@ char LiteralSignalBit(const BitReference& bit) {
     return 'x';
   }
   return (bit.constant == '1') != bit.inverted ? '1' : '0';
-}
-
-bool CompatibleMuxCode(std::string_view code, std::string_view selector) {
-  return std::equal(code.begin(), code.end(), selector.begin(), selector.end(),
-                    [](char pattern, char bit) {
-                      return pattern == 'x' || bit == 'x' || pattern == bit;
-                    });
 }
 
 std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(

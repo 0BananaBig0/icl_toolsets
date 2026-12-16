@@ -79,7 +79,7 @@ std::map<std::string, size_t> MuxRoutes(const Netlist& netlist,
   Require(mux.kind == "ScanMux" && mux.Width() == 1,
           mux.name + " must be a scalar ScanMux");
   std::map<std::string, size_t> routes;
-  for (const auto& choice : mux.choices) {
+  for (const auto& choice : mux.AuthoredChoices()) {
     Require(choice.source.size() == 1 && Direct(choice.source[0]) &&
                 choice.source[0].index ==
                     netlist.nodes.at(choice.source[0].node).right,

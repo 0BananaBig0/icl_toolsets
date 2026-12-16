@@ -238,6 +238,25 @@ def shared_addresses(depth):
     return '\n'.join(lines)
 
 
+def shift_fanout(depth):
+    # Unrelated data may differ on every path to the same low shift input.
+    ports = "".join(f"InputPort d{i}=d;" for i in range(depth))
+    lines = ["Module A {DataInPort d; Instance a Of T0 {InputPort s=1'b0;}",
+             f"Instance z Of T{depth} {{InputPort s=1'b1; {ports}}}}}"]
+    for i in range(depth + 1):
+        lines.append(f"Module T{i} {{ShiftEnPort s;")
+        lines.extend(f"DataInPort d{j};" for j in range(i))
+        if i == depth:
+            lines.append("ToShiftEnPort t {Source s;}")
+        else:
+            for bit in (0, 1):
+                lines.append(f"Instance c{bit} Of T{i+1} {{InputPort s=s;")
+                lines.extend(f"InputPort d{j}=d{j};" for j in range(i))
+                lines.append(f"InputPort d{i}=1'b{bit};}}")
+        lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -266,6 +285,8 @@ def main(build):
     fanout += "Module T16 {ShiftEnPort s; ToShiftEnPort t {Source s;}}\n"
     cases = [(fanout, 'ToShiftEnPort tied high'),
              (fanout.replace("1'b1", "1'b0"), ''),
+             (shift_fanout(12), 'ToShiftEnPort tied high'),
+             (shift_fanout(12).replace("s=1'b1", "s=1'b0"), ''),
              (address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),

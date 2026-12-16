@@ -27,6 +27,28 @@ class Reservations(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / 'result.pdl').read_text() if ok else result.stdout
 
+    def test_reserved_selector_obeys_first_matching_scan_mux_row(self):
+        model = """Module ResourceNetwork {
+ ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanRegister value[3:0] {ScanInSource si; CaptureSource 4'b1010; ResetValue 4'b0;}
+ DataInPort m; ScanMux route SelectedBy m {ROWS}
+ ScanOutPort so {Source route;}
+ ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}
+}"""
+        body = ("iTake m; iWrite m 1; iApply; iRead value 3; iApply; "
+                "iNote [iGetReadData value]; iRelease m\n")
+        options = ("--model_readback", "--debug")
+        source = self.root / "source.icl"
+        for rows in ("1'b1: value[0]; 1'b0: si;", "1'bx: value[0]; 1'b1: si;"):
+            with self.subTest(rows=rows):
+                source.write_text(model.replace("ROWS", rows))
+                output = self.generate(body, extra=options)
+                self.assertIn("iNote 0b1010", output)
+                self.assertNotIn("iWrite m 0b0", output)
+        source.write_text(model.replace("ROWS", "1'b1: si; 1'bx: value[0];"))
+        self.generate(body, ok=False, extra=options)
+        self.assertEqual((self.root / "result.pdl").read_text(), output)
+
     def test_take_only_does_not_lock(self):
         output = self.generate('iTake gate\niWrite target 5\niApply\n')
         self.assertIn('iWrite gate 0b01', output)

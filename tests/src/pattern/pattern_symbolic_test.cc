@@ -74,6 +74,21 @@ void TestTapOutputScanValues() {
   design.AddIcl("complete.icl", read("singleA/complete.icl"));
   design.AddBsdl("ProbeA.bsdl", read("ProbeA.bsdl"), "ProbeA");
   const auto network = pattern::ElaborateTapNetwork(design, "ChipA");
+  // Even a shadowed duplicate opcode is invalid in a TAP instruction table.
+  auto duplicate = read("singleA/complete.icl");
+  const std::string row = "4'b1111 : BYPASS;";
+  duplicate.insert(duplicate.find(row), row + "\n");
+  pattern::Design invalid;
+  invalid.AddIcl("duplicate.icl", duplicate);
+  invalid.AddBsdl("ProbeA.bsdl", read("ProbeA.bsdl"), "ProbeA");
+  bool rejected = false;
+  try {
+    pattern::ElaborateTapNetwork(invalid, "ChipA");
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("unique binary instruction") !=
+               std::string::npos;
+  }
+  Require(rejected, "duplicate TAP instruction must be rejected");
   const auto& tap = network.netlist.taps.at("tapA");
   z3::context context;
   const std::map<size_t, pattern::SymbolicValue> shifts;

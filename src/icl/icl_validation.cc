@@ -719,9 +719,10 @@ class Validator {
   // Input values belong to individual instances, not parameter bindings.
   using Bit = std::optional<bool>;
   using Bits = std::map<Id, Bit>;
-  std::map<std::tuple<Id, const Binding*, Bits>, size_t> shift_depths_;
-  void CheckShifts(Id m, const Binding* local, Bits inputs = {},
-                   size_t levels = 64);
+  using ShiftInputs = std::tuple<Id, const Binding*, Bits>;
+  std::set<ShiftInputs> shift_inputs_;
+  std::vector<const ShiftInputs*> next_shifts_;
+  void CheckShifts(Id m, const Binding* local, Bits inputs = {});
   struct SelectedArm {
     size_t index;
     Slice source;
@@ -3192,18 +3193,9 @@ void Validator::CheckMux(Id id, const Binding* local, const MuxUses& uses) {
   }
 }
 
-void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
-                            size_t levels) {
+void Validator::CheckShifts(Id m, const Binding* local, Bits bits) {
   const auto& scope = scopes_.at(m);
   if (!scope.has_shift_output) return;
-  // Shared subtrees can have exponentially many paths. Revisit the same
-  // bound inputs only when a shallower path permits a deeper search.
-  if (!bits.empty()) {
-    auto [it, fresh] =
-        shift_depths_.try_emplace(std::make_tuple(m, local, bits), levels);
-    if (!fresh && it->second >= levels) return;
-    it->second = levels;
-  }
   const auto& env = local ? local->env : params_[m];
   std::function<Bit(Slice, size_t)> signal;
   auto logic = [&](auto&& self, const LogicExpression* expr,
@@ -3271,7 +3263,6 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
       }
     }
   }
-  if (!levels) return;
   for (const auto& [name, id] : scope.instances) {
     if (!constant_budget_) break;
     --constant_budget_;
@@ -3293,7 +3284,9 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
       if (value) inputs.emplace(group.front(), value);
     }
     if (!inputs.empty()) {
-      CheckShifts(child->module, bound, std::move(inputs), levels - 1);
+      auto [it, fresh] =
+          shift_inputs_.emplace(child->module, bound, std::move(inputs));
+      if (fresh) next_shifts_.push_back(&*it);
     }
   }
 }
@@ -4421,6 +4414,17 @@ void Validator::Run(IclDriver& driver) {
   CheckExternalUses();
   for (const auto& entry : modules_) CheckShifts(entry.second, nullptr);
   for (const auto* b : pending_) CheckShifts(b->module, b);
+  // Check shallow bindings before a branching subtree can consume the
+  // constant evaluation budget. Shared inputs need only one visit.
+  for (size_t depth = 0; depth < 64 && !next_shifts_.empty(); ++depth) {
+    std::vector<const ShiftInputs*> current;
+    current.swap(next_shifts_);
+    for (const auto* input : current) {
+      if (!constant_budget_) break;
+      const auto& [module, binding, bits] = *input;
+      CheckShifts(module, binding, bits);
+    }
+  }
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;

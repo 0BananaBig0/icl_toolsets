@@ -7,6 +7,13 @@ extending a behavior.
 
 ## Scan topology and controller events
 
+- Separate declared handoff intent from internal models that rely on
+  inferred controls (§§6.4.5, 6.7 and 7.1). A top client omitting shift
+  enable still scheduled. An unconnected child data input produced X.
+  Check unnecessary or missing controls against a matching implementation
+  before tightening compatibility. Include missing broadcast select bindings
+  and host outputs tied low.
+
 - Check the selected reset source at TRST assertion (§§6.4.6.13(f) and
   6.4.6.14(i)). A mux fixed to the inactive data leg can leave a register
   at its prior value even though generation succeeds. Distinguish invalid
@@ -30,6 +37,10 @@ extending a behavior.
   rejects the command. Implement §7.9.13 capture and update overrides only
   with a data-driven enable, check each instance's broadcast permission
   and preserve the effective settings across calls, merges and replay.
+  Check shared scan input, the longest target chain, writes to shadow
+  registers, all chains of a named interface and explicit disable before
+  changing the configuration. The current scheduler stops before it can
+  distinguish these cases.
 - Extend ordinary and raw access beyond a single selected return to
   independently controlled, overlapping scan paths. Check simultaneous
   requests, shared update ownership and the effects of different shift
@@ -77,6 +88,17 @@ extending a behavior.
   [Independent pin replay](pattern-retargeting-references.md#tessent-hierarchical-tap-and-board-replay)
 
 ## DataRegister and readback
+
+- Two registers sharing data and write enable both changed to 9 when
+  only one was requested. Separate enables left the other register at 0.
+  Establish how to enforce independent control under §6.4.9(o) while
+  preserving explicitly coupled models. Include mixed pin and register
+  write sources, logic on the low data bit and address bus fanout in the
+  checks for §§6.4.9(k, n, t).
+- Reconcile the restriction on combining callback accesses in §7.9.14(b)
+  with [mixed caller groups](pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
+  A single apply writing two callback registers expanded both callbacks.
+  Keep the extension visible when defining strict generator behavior.
 
 - Define how to deliver an `iSetFail` message without `-quit` to the caller.
   The runtime continues in this case and the scheduler rejects the message.

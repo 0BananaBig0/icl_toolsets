@@ -124,8 +124,14 @@ top module, file order and options on replay.
 | 7.9.14(c) | With [two TAPs](../../../tests/src/pattern/test_multiple_tap_scheduling.py) from `network()`, reset followed by `iWrite tap0.INSTRUCTION 3`, `iWrite c1.value 85` and `iApply -together` prepared the links at pulse 11 and updated both requests at pulse 24. Count pulses from the first rising edge after TRST, using `--stil_timing 100 20 70 10`. The [same-TAP control](../../../tests/src/pattern/test_independent_tap_phases.py) rejects simultaneous IR and DR and succeeds on separate updates. |
 | 7.9.22(g–h), 8.4.1(a–c), 8.4.2(f–g), 8.4.3(b) | Injected read and mismatch histories returned the assigned values without a scan. In a separate modeled scan, 1010 against 0011 returned 0b1010, 0xa or 10 and mismatch mask 0b1001 or 0x9. Clearing returned 2, the next query returned 0 and a later mismatch restored 2. |
 | 8.4.4(a) | [Runtime test](../../../tests/src/pattern/pattern_runtime_test.cc) `TestSetFailQuit` checks the operations retained before termination, with and without a Tcl catch. The old runtime reached the next command. The CLI now reports the supplied message and exits with status 2. |
+| 6.4.11(c), 6.4.13(c) | With selector 1 held by `iTake`, a wildcard scan row before an exact bypass row permits capture of 1010 against 0011. Reversing the rows leaves the target inaccessible under the reservation. See [reserved selector](../../../tests/src/pattern/test_resource_reservations.py). Reversing the corresponding clock rows switched the four-cycle wait from root a to b. TAP checks use the original rows to detect duplicate or masked instructions. |
+| 6.4.6.6(c), 6.4.6.7(f), 6.4.6.24(a), 6.4.7(s–v) | Reversing two data port declarations moved 1001 to 0110. Swapping two address ports changed the bus write from 00110011 to 10100011. A nested register at offset 1 retained reset value 1001 on a write at address 0. Reading the wrong address yielded xxxx. See [address resolution](../../../tests/src/pattern/pattern_address_test.cc) and [flat contributor order](../../../tests/src/pattern/pattern_flatten_test.cc). |
+| 6.4.17(f–g), 7.9.12(d) | With two self-capturing eight-bit clients on the [raw TAP](../../../tests/cases/ours/pattern_generation/raw_tap_ir), a 16-bit shift of 965a placed 96 nearest TDI and 5a nearest TDO. Reversing the interface list changed the first instrument's readback from 96 to 5a. Switching from IJTAG_ON to IJTAG_OFF removed the eight-bit route. |
+| 6.4.8(m–o), 6.4.9(f–h), 7.9.11(d) | A low-bit write of 1 produced 1011 from default 1010 and 0111 after a previous write of 0110. Reset restored the initial fill on the resettable controls. Writing xx01 after 0110 preserved the high bits and gave 0101. |
+| 7.3.2(a), 7.9.10(f), 8.4.1(i–n) | In [the child setup test](../../../tests/src/pattern/test_modeled_scan_readback.py), b was 0 at the first capture, then 1 to enable the child. Only the first b sample counted. Hexadecimal readback returned `0xX` for a wholly unread nibble and `0xx` after reading one bit. Decimal returned `X` for a partly unread word. |
+| 7.9.18, 7.9.19, 7.9.20 | In [reservation tests](../../../tests/src/pattern/test_resource_reservations.py), taking a gate still permitted setup before an applied write. Holding the gate at 00 then blocked the access. Release permitted setup at 01. A child inherited its parent's lock. An ordinary two-call merge preserved 00 then 10 before the dependent setup at 11. |
 
-#### Cost of callback lookup and DataMux priority
+#### Cost of callback lookup and mux priority
 
 These local Linux measurements used GCC 16.2.1 at `-O2`, Tcl 9.0.2 and
 Z3 4.13.3. Run the dynamic generator with `--top_module Chains --icl model.icl
@@ -136,16 +142,21 @@ activity and clock resolution limit the precision of these short samples.
 
 | Workload | ICL + PDL bytes | Wall seconds | Peak KiB |
 | --- | ---: | ---: | ---: |
-| 1 leaf callback | 246 | 0.04 / 0.03 | 66,328 / 66,464 |
-| 128 leaf callbacks | 5,872 | 0.04 / 0.04 | 67,644 / 67,656 |
-| 1 DataMux | 237 | 0.06 / 0.05 | 108,360 / 108,300 |
-| 1,024 DataMuxes | 57,441 | 0.08 / 0.07 | 112,980 / 113,124 |
+| 1 leaf callback | 246 | 0.04 / 0.04 | 66,328 / 66,272 |
+| 128 leaf callbacks | 5,872 | 0.04 / 0.04 | 67,644 / 67,664 |
+| 1 DataMux | 237 | 0.06 / 0.05 | 108,360 / 108,272 |
+| 1,024 DataMuxes | 57,441 | 0.08 / 0.07 | 112,980 / 113,256 |
+| 1 ScanMux | 544 | 0.08 / 0.07 | 125,860 / 125,888 |
+| 1,024 ScanMuxes | 59,794 | 0.09 / 0.10 | 130,472 / 130,684 |
 
 Each leaf had one register with a root-qualified write callback. Writing
 one to each register in a single apply produced one note per leaf and
 byte-identical PDL. Each mux used the two rows above and shared the same
 two-bit input. With `--model_readback`, driving 2 and reading the first
 mux output changed the observed bit from unknown to zero at both sizes.
+The ScanMux control used the reserved selector example with disjoint rows
+for 0 and 1. Only the first mux drove the output. Both versions emitted
+identical PDL and captured 1010 against 0011 with `--model_readback`.
 
 ## Resource limits and failure behavior
 
@@ -155,7 +166,7 @@ mux output changed the observed bit from unknown to zero at both sizes.
 | Bit patterns and model object widths | Up to 1,048,576 bits, including wide decimal values. |
 | Netlist size and hierarchy | Up to 1,000,000 objects and 1,000,000 scopes, with depth limited to 128. |
 | Logic compilation | Depth limited to 128 and 4,194,304 total compiled operand bits per elaborated design. |
-| DataMux priority | Codes distinguishable by their common fixed positions need no partition. Wildcard partitioning has a separate 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Coverage uses the equivalent authored codes while the normalized rows remain intact. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) include a 4,096-bit selector. |
+| DataMux and ScanMux priority | Group codes by positions fixed in every row. Additional comparisons within a group and wildcard partitioning share a 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Coverage uses the equivalent authored codes while the normalized rows remain intact. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) include a 4,096-bit selector. |
 | Scan scheduling | Up to 4,096 scan registers and 65,536 graph entries before the structural guard. Additional route, event, and solver budgets apply. |
 | Primary and mixed-I/O scheduling | Up to 256 root input pins and 4,096 input bits in applicable solver paths. The state or function budget can be exhausted earlier. |
 | Script execution | Tcl uses a safe interpreter with a five-second evaluation deadline per input file and a recursion limit of 128. `after`, `vwait`, `update`, and `interp` are removed. Use `iRunLoop` for modeled timing. The interpreter does not provide process-level memory isolation. |

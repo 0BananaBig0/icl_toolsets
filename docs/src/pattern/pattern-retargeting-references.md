@@ -245,12 +245,68 @@ cross-tool equivalence.
 
 ## Honza255/icl_parser
 
-Reviewed the cached checkout at commit
+The source review used the cached checkout at commit
 `333f8bc7a54964138ac14a34fde9e942c496436d` from
 <https://github.com/Honza255/icl_parser>. This is a source review, not a new run
-of its retargeting or HDL simulation suites and not a claim about upstream HEAD.
+of its retargeting or HDL simulation suites. A separate [two-model
+comparison](#independent-replay-of-the-pinned-scan-and-tap-models) used
+Icarus with that same revision.
 CodeGraph returned this project's index rather than the external checkout;
 targeted source inspection supplied the evidence below.
+
+### Independent replay of the pinned scan and TAP models
+
+Use `tests/test_icls/benchmarks_conv` in the pinned checkout. Compare
+the top-level port declarations in `ICL/test_icl_syntax_5.icl` and
+`HDL/Verilog/test_icl_syntax_5.sv`. All eight names matched. The ICL
+interface lists SI, SO and SEL. The generator stopped at interface event
+scheduling on this original input. In a private copy add CE, SE, UE, TCK
+and RST as Port entries in `scan_client`, keeping all existing connections.
+Use this PDL with `--top_module test_icl_syntax_5 --model_readback --debug`.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule test_icl_syntax_5
+iReset
+iScan scan_client 16 -si 0x964b -so 0
+iApply
+iScan scan_client 16 -si 0x3ce1 -so 0x964b
+iApply
+iNote [iGetReadData scan_client]
+```
+
+The last note was `0b1001011001001011`. Both versions gave identical
+PDL and flat ICL on replay. For an independent check compile the original
+SystemVerilog with Icarus 14.0 using `-g2012`. Apply the following stimulus
+with a separate driver. Sample after nonblocking assignments have settled.
+
+1. Assert RST without a clock and check that both update stages clear.
+   Release it. Capture once with CE and SEL high.
+2. Shift each word LSB first on rising edges. After three and eight active
+   shifts, hold SE and CE low for 0, 1, 17 or 257 clocks while toggling SI.
+   Both shift banks held through every pause. Compare SO and the first
+   register's output with bits 0 and 8 of a 16-bit right-shifting reference
+   before each active edge. Check both internal shift vectors after it.
+3. Try UE with SEL low, then with SEL high. The update values held until
+   the selected falling edge. Repeat capture and shift for the second word.
+   The returns were 0000 then 964b for all four pause counts. The RTL
+   update vectors were 96/d2 then 3c/87 in hexadecimal. The second
+   register uses the opposite index order in ICL.
+
+The pause stimulus tests the independent register model. Generated PDL
+does not request those pauses. This comparison covers two active
+registers. Shadow registers, power-up detection, forwarded TRST and TMS,
+and independent DataRegister reset still need matching RTL or traces.
+
+For `test_icl_syntax_7`, all five top-level names matched. The ICL
+`tap_client` lists `tms_i` and the FSM input refers to it. After pulsing
+active-low TRST, driving TMS 001100100 on consecutive rising clocks
+produced RTL states 1, 1, 2, 9, 10, 11, 12, 13, 13. TRST returned
+Pause-IR to reset without a clock. This checks the RTL pin and the ICL
+declaration. The generator rejected a standalone raw IR request on this
+unbound interface.
+
+### Retargeting implementation
 
 The repository implements partial retargeting, beyond syntax parsing:
 

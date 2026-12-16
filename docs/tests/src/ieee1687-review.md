@@ -133,11 +133,13 @@ The S08 follow-up adds three controls for §6.4.6.8(d) on p. 90. A scalar
 shift input passes through two child instances before driving a
 `ToShiftEnPort`. High fails in strict mode. Zero and unknown are accepted.
 Compatibility mode accepts all three. The validator skips subtrees without
-shift outputs and propagates per-instance inputs for up to 64 levels under
-the shared work budget. The generator checks literal ties on the elaborated
+shift outputs and visits distinct input bindings breadth first for up to
+64 levels under the shared work budget. The nested binding test puts a
+high sibling beside a deep low subtree with varying data inputs. The
+generator checks literal ties on the elaborated
 port path separately. On a 158,778-byte input with 4,096 such paths tied
-low, three runs of `icl-format --strict-ieee` had a median of 0.03 seconds
-on both versions. Peak RSS was 15,136 KiB before and 15,264 KiB after
+low, three runs of `icl-format --strict-ieee` had medians of 0.03 seconds
+before and 0.02 seconds after. Peak RSS was 15,264 KiB on both versions
 (GCC 16.2.1, Linux, dynamic binaries, GNU time).
 
 The [Honza grammar](icl/honza-icl-comparison.md) accepted 213 of the 220

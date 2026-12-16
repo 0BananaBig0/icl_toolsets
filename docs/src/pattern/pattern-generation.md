@@ -319,6 +319,12 @@ stay undriven. A OneHotDataGroup needs one known-enabled contributor for
 defined data. Zero, multiple or uncertain enables yield unknown data.
 [Port-write comparison](pattern-retargeting-references.md#combinational-port-writes)
 
+For `ScanMux` and `DataMux`, the first matching row wins. For example,
+at selector `10`, a row for `1x` takes precedence over a later row for
+`10`. Reversing the rows changes the selected source. The flat model
+preserves the original order. An exported TAP's instruction table still
+requires unique opcodes. See [mux limits](pattern-model-coverage.md#resource-limits-and-failure-behavior).
+
 A bare `DataMux` uses the common width of its sized alternatives. Unsized
 constants fill that width. When all alternatives are unsized, the default is
 one bit. Declared ranges keep their order. Use an explicit range when loading

@@ -130,7 +130,7 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
   std::set<std::string> residual;
   bool wildcard = false;
   std::vector<MuxChoice> explicit_choices;
-  for (const auto& choice : dr.choices) {
+  for (const auto& choice : dr.AuthoredChoices()) {
     Require(choice.source.size() == 1 &&
                 choice.source.front().node < netlist->nodes.size(),
             dr, "nonphysical DR return");
@@ -152,6 +152,7 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
     if (!named.codes.empty()) explicit_choices.push_back(std::move(named));
   }
   dr.choices = std::move(explicit_choices);
+  dr.authored_mux.reset();
   const auto uncovered = UncoveredMuxCodes(dr);
   Require(
       (wildcard && residual.size() == 1) ||
