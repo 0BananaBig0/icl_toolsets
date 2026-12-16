@@ -142,6 +142,8 @@ struct NetlistNode {
   std::map<std::string, Constant> constants;
   std::optional<BitReference> reset;
   std::vector<MuxChoice> choices;
+  // Keep authored rows for flat ICL when priority masks later DataMux codes.
+  std::shared_ptr<const std::vector<MuxChoice>> original_mux_choices;
   std::shared_ptr<const SharedDataMuxProof> shared_data_mux_proof;
   // Original contributor widths; narrower data sources are right-aligned with X
   // in the leading output positions. Keep raw widths for lossless ICL replay.

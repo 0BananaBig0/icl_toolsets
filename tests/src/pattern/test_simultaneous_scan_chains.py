@@ -47,6 +47,8 @@ class SimultaneousChains(unittest.TestCase):
         output = self.run_tool(icl, commands)
         self.assertEqual(output, self.run_tool(self.root / 'debug/Chains.icl', commands,
                                               'flat/result.pdl'))
+        self.assertEqual((self.root / 'debug/Chains.icl').read_bytes(),
+                         (self.root / 'flat/debug/Chains.icl').read_bytes())
         self.assertEqual(output, self.run_tool(icl, self.root / 'result.pdl', 'replay/result.pdl'))
         return output
 

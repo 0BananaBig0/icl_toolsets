@@ -693,13 +693,16 @@ class Runtime::Impl {
     const auto& node = netlist_->nodes.at(id);
     const auto& descriptor = read ? *node.read_callback : *node.write_callback;
     auto owner = descriptor.name_space;
-    if (owner.rfind("::", 0) == 0) owner.erase(0, 2);
+    const bool explicit_root = owner.rfind("::", 0) == 0;
+    if (explicit_root) owner.erase(0, 2);
     size_t scope = node.scope, matched = 0;
     std::optional<CallbackBinding> binding;
     while (true) {
       const auto& ancestor = netlist_->scopes.at(scope);
       const auto module = ancestor.definition.name();
-      if ((owner == module || owner.rfind(module + "::", 0) == 0) &&
+      // In ::M::sub, sub is a procedure namespace, never part of the module.
+      if ((!explicit_root || module.find("::") == std::string::npos) &&
+          (owner == module || owner.rfind(module + "::", 0) == 0) &&
           (!binding || module.size() > matched)) {
         matched = module.size();
         binding = CallbackBinding{
@@ -2153,6 +2156,17 @@ class Runtime::Impl {
     if (!merges_.empty() && merges_.back().depth == frames_.size() &&
         name != "iCall" && name != "iNote" && name != "iMerge") {
       throw std::runtime_error("only iCall and iNote are allowed in iMerge");
+    }
+    if (name == "iSetFail" && count == 2 && words[2] == "-quit") {
+      // A normal Tcl error could be caught and let the procedure continue.
+      const auto message = origin + ": iSetFail: " + words[1];
+      auto* result = Tcl_NewStringObj(message.c_str(), -1);
+      if (Tcl_CancelEval(interpreter_.get(), result, nullptr,
+                         TCL_CANCEL_UNWIND) != TCL_OK) {
+        Tcl_DecrRefCount(result);
+        throw std::runtime_error("iSetFail: " + words[1]);
+      }
+      return;
     }
     if (name == "iPDLLevel") {
       if ((words[1] != "0" && words[1] != "1") ||

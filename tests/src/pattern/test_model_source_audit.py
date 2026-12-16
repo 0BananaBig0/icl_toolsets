@@ -29,6 +29,13 @@ class ModelSourceAudit(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b"previous artifact\n")
         return process.stdout + process.stderr
 
+    def test_wide_disjoint_mux_needs_no_complement_expansion(self):
+        source = ("Module Chains {DataInPort sel[4095:0]; DataMux m SelectedBy sel {"
+                  "4096'b0: 1'b1; 4096'b1" + "x" * 4095 + ": 1'b0;} "
+                  "DataOutPort q {Source m;}}")
+        self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+        self.reject(source.replace("4096'b1", "4096'bx"), "DataMux priority resource limit")
+
     def test_root_default_control_outputs_nonempty_replay(self):
         for kind in ("ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort",
                      "ToUpdateEnPort", "ToTCKPort", "ToResetPort",
@@ -40,6 +47,17 @@ class ModelSourceAudit(unittest.TestCase):
                 output = self.replay(source, cli.PDL)
                 self.assertEqual(output.count(b"iApply"), 3)
                 self.assertIn(b"iWrite a", output)
+
+    def test_nested_shift_enable(self):
+        source = ("Module Chains {DataInPort d; Instance a Of A {InputPort s=1'b1;}} "
+                  "Module A {ShiftEnPort s; Instance b Of B {InputPort x=s;}} "
+                  "Module B {ShiftEnPort x; ToShiftEnPort t {Source x;}}")
+        self.reject(source, "a.b.t: ToShiftEnPort tied high")
+        for bit in ("0", "x"):
+            with self.subTest(bit=bit):
+                output = self.replay(source.replace("1'b1", "1'b" + bit),
+                                     "iPDLLevel 1\niNote loaded\n")
+                self.assertIn(b"iNote loaded", output)
 
     def test_child_default_output_retains_scope(self):
         source = ("Module Defaults {TCKPort tck; "

@@ -21,6 +21,24 @@ class ModeledDataReadback(unittest.TestCase):
     run_tool = helpers.ModeledReadback.run_tool
     replay = helpers.ModeledReadback.replay
 
+    def test_first_matching_data_mux_row_controls_observation(self):
+        for rows, expected in (
+                ("2'b1x: 1'b0; 2'b10: 1'b1;", b"0b0"),
+                ("2'b10: 1'b1; 2'b1x: 1'b0;", b"0b1"),
+                ("2'b10: 1'b0; 2'b10: 1'b1;", b"0b0")):
+            with self.subTest(rows=rows):
+                source = """Module Chains {
+ DataInPort s[1:0];
+ DataMux mux SelectedBy s {""" + rows + """}
+ DataOutPort q {Source mux;}
+}"""
+                output = self.replay(source, """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iWrite s 2; iApply; iRead q 1; iApply
+iNote [iGetReadData q]
+""")
+                self.assertEqual(output.splitlines()[-1], b"iNote " + expected)
+
     def test_ieee_callback_example_replays_connected_endpoint(self):
         model = cli.ROOT / "tests/cases/standard/data_register/callback.icl"
         program = self.root / "source.pdl"

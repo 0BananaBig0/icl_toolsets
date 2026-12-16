@@ -89,7 +89,7 @@ Start with the [ICL validator](../../../src/icl/icl_validation.cc), [PDL documen
 |---|---|
 | Check productions, grouping, separators and substituted word boundaries | 6.3.4(a), 7.6(k) |
 | Check representability of sizes and index arithmetic before binding | 6.3.8(b), 6.3.10.4.1(c), 6.3.10.4.2(c) |
-| Follow a scalar high shift enable through two local child bindings, with zero and unknown controls | 6.4.6.8(d) |
+| Extend S08 beyond scalar local bindings to split ports and signal-dependent selection | 6.4.6.8(d) |
 | Check static clock prerequisites beyond the current path and search limits. Defer dynamic arguments to execution | 7.9.17(g) |
 
 **Local maintenance**

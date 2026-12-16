@@ -105,6 +105,48 @@ needs separate treatment.
   binding prerequisites. The configured corpus verifies executable cases
   with supplied metadata. [Configured corpus replay](pattern-retargeting-references.md#configured-standard-tap-corpus-replay)
 
+### Generator checks against IEEE 1687-2014
+
+The checks below cover specific inputs. The baseline was `197c17fa`.
+For successful logical examples, compare the generated PDL with both the
+original program on the flat model and the generated program on the original
+model. Re-exporting the flat model must preserve its bytes. Retain the BSDL,
+top module, file order and options on replay.
+
+| Clause | Evidence and limits |
+| --- | --- |
+| 7.9.11(c), 7.9.10(c) | In [write options](../../../tests/src/pattern/test_write_value_options.py), two instances bind the same enum label to 10 and 01. The label unique to the second table is rejected against the first. The same target distinction applies to expected reads. |
+| 6.4.9(w–x), 7.9.4(a), 7.9.7(a) | [Callback execution](../../../tests/src/pattern/test_callback_execution.py) distinguishes root module `Chains` with procedure namespace `api` from module `Chains::api`. An explicit root selects the former even when the latter is a nearer ancestor. A sibling cannot supply the callback. |
+| 6.4.12(c) | At selector 10, rows `1x → 0` and `10 → 1` give 0 in this order and 1 in reverse. A later unreachable alternative cannot introduce an unknown value or a callback conflict. [Concrete reads](../../../tests/src/pattern/test_modeled_data_readback.py), [symbolic consensus](../../../tests/src/pattern/pattern_symbolic_test.cc) and [callback routing](../../../tests/src/pattern/test_downstream_write_callbacks.py) check these effects. Flat ICL retains all original rows. |
+| 6.4.6.4(b), 6.4.6.5(b), 6.4.6.9(d), 6.4.6.10(d) | Swapping the selector codes of the enable and zero legs reversed the required primary drive for direct and forwarded controls. With modeled readback, capture gave 1010 against expected 0101 and a separate output observed 1001 after update. See [client control models](../../../tests/src/pattern/test_client_scan_controls.py). |
+| 6.4.6.13(e–f), 6.4.6.14(h–i) | A forced-active alternate leg required the normal reset source for a successful write. At TRST assertion a connected active-low path cleared 90 to 0. A disconnected path retained 90. See [open routing checks](remaining-work.md#scan-topology-and-controller-events). |
+| 7.9.9(d), 7.9.12(h), 7.9.17(c–d) | On the [raw IR fixture](../../../tests/cases/ours/pattern_generation/raw_tap_ir), synchronous reset kept TRST high for five TMS-high clocks. Four Shift-IR edges loaded 0011 least significant bit first. The last edge exited Shift-IR. A non-TAP client was rejected. At 100 ns per TCK, waits of 350 ns and 450 ns produced four and five pulses in the single-clock STIL pattern. |
+| 7.9.14(c) | With [two TAPs](../../../tests/src/pattern/test_multiple_tap_scheduling.py) from `network()`, reset followed by `iWrite tap0.INSTRUCTION 3`, `iWrite c1.value 85` and `iApply -together` prepared the links at pulse 11 and updated both requests at pulse 24. Count pulses from the first rising edge after TRST, using `--stil_timing 100 20 70 10`. The [same-TAP control](../../../tests/src/pattern/test_independent_tap_phases.py) rejects simultaneous IR and DR and succeeds on separate updates. |
+| 7.9.22(g–h), 8.4.1(a–c), 8.4.2(f–g), 8.4.3(b) | Injected read and mismatch histories returned the assigned values without a scan. In a separate modeled scan, 1010 against 0011 returned 0b1010, 0xa or 10 and mismatch mask 0b1001 or 0x9. Clearing returned 2, the next query returned 0 and a later mismatch restored 2. |
+| 8.4.4(a) | [Runtime test](../../../tests/src/pattern/pattern_runtime_test.cc) `TestSetFailQuit` checks the operations retained before termination, with and without a Tcl catch. The old runtime reached the next command. The CLI now reports the supplied message and exits with status 2. |
+
+#### Cost of callback lookup and DataMux priority
+
+These local Linux measurements used GCC 16.2.1 at `-O2`, Tcl 9.0.2 and
+Z3 4.13.3. Run the dynamic generator with `--top_module Chains --icl model.icl
+--pdl source.pdl --output out.pdl` under `/usr/bin/time -f "%e %M"`. Each
+pair lists the baseline followed by the changed generator. Times are medians
+of three runs and memory is peak RSS across the three runs. Concurrent build
+activity and clock resolution limit the precision of these short samples.
+
+| Workload | ICL + PDL bytes | Wall seconds | Peak KiB |
+| --- | ---: | ---: | ---: |
+| 1 leaf callback | 246 | 0.04 / 0.03 | 66,328 / 66,464 |
+| 128 leaf callbacks | 5,872 | 0.04 / 0.04 | 67,644 / 67,656 |
+| 1 DataMux | 237 | 0.06 / 0.05 | 108,360 / 108,300 |
+| 1,024 DataMuxes | 57,441 | 0.08 / 0.07 | 112,980 / 113,124 |
+
+Each leaf had one register with a root-qualified write callback. Writing
+one to each register in a single apply produced one note per leaf and
+byte-identical PDL. Each mux used the two rows above and shared the same
+two-bit input. With `--model_readback`, driving 2 and reading the first
+mux output changed the observed bit from unknown to zero at both sizes.
+
 ## Resource limits and failure behavior
 
 | Resource | Implementation bound |
@@ -113,6 +155,7 @@ needs separate treatment.
 | Bit patterns and model object widths | Up to 1,048,576 bits, including wide decimal values. |
 | Netlist size and hierarchy | Up to 1,000,000 objects and 1,000,000 scopes, with depth limited to 128. |
 | Logic compilation | Depth limited to 128 and 4,194,304 total compiled operand bits per elaborated design. |
+| DataMux priority | Wildcard partitioning has a separate 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Fully specified opcodes use a set of seen codes. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) use a 4,096-bit selector. |
 | Scan scheduling | Up to 4,096 scan registers and 65,536 graph entries before the structural guard. Additional route, event, and solver budgets apply. |
 | Primary and mixed-I/O scheduling | Up to 256 root input pins and 4,096 input bits in applicable solver paths. The state or function budget can be exhausted earlier. |
 | Script execution | Tcl uses a safe interpreter with a five-second evaluation deadline per input file and a recursion limit of 128. `after`, `vwait`, `update`, and `interp` are removed. Use `iRunLoop` for modeled timing. The interpreter does not provide process-level memory isolation. |

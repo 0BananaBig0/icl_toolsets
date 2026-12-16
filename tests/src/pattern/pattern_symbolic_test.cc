@@ -775,6 +775,12 @@ Module Consensus {
             pattern::NetworkState concrete(netlist);
             concrete.Drive(selector, candidate);
             const auto result = concrete.Value(id);
+            if (name == "overlap") {
+              const auto first_match = candidate[0] == '0'   ? "10"
+                                       : candidate[1] == '0' ? "11"
+                                                             : "1x";
+              Require(result == first_match, "earlier DataMux rows win");
+            }
             if (expected.empty()) expected = result;
             for (size_t bit = 0; bit < expected.size(); ++bit) {
               if (expected[bit] != result[bit]) expected[bit] = 'x';

@@ -121,6 +121,7 @@ validating expected device values.
 | `iMerge -begin`, `iMerge -end` | Run valid merged calls in source order or batch compatible calls. |
 | `iClock`, `iClockOverride`, `iRunLoop` | Select a versioned clock definition, wait relative to a supported clock, advance TCK or wait for an elapsed duration on qualified models. |
 | `iGetReadData`, `iGetMiscompares`, `iGetStatus` | Query observation history. Use `--model_readback` for modeled actual data and comparisons. |
+| `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing outputs in place. Tcl `catch` cannot resume execution. Generation still rejects the form without `-quit` at scheduling. |
 | `iNote` | Record a literal or Tcl-computed note in the pattern. |
 
 This table covers execution. The formatter and language server accept a broader
@@ -1707,6 +1708,12 @@ invoke eligible procedures, and use reservations or supported waits inside
 the callback. Operations that depend on the abstract storage still follow
 callback and readback restrictions.
 
+In a callback declaration, `::M::api` selects module `M` in the root ICL
+namespace and its PDL procedure namespace `api`. It keeps that meaning even
+when another ancestor is module `api` in ICL namespace `M`. Without the
+leading `::`, the generator prefers the longest matching ancestor module
+name. A sibling cannot supply a callback.
+
 `<D>` supplies a full declaration-order binary mask with X for uncared
 bits. `<R>` supplies the register name relative to the bound ancestor
 module. Quoted placeholders stay literal. Invocation-time lookup uses the
@@ -2081,12 +2088,15 @@ DataMux selected[3:0] SelectedBy 1'b1,choose {
 }
 ```
 
-The first and third rows both match `3'b100` and drive the same bits.
+DataMux uses the first matching row. The first and third rows both
+match `3'b100`, so only the first supplies data for that selector.
 Together with the last row, they cover every reachable selector value.
 `iWrite dest 9; iApply` invokes `store` once with `0b1001`, even if
 `choose` changes during the procedure. If a reachable selector value has
-no matching code, the mux supplies no inferred route. When compatible
-rows differ on a bit, ordinary scheduling handles that bit.
+no matching code, the mux supplies no inferred route. When different
+reachable settings select different sources for a bit, ordinary scheduling
+handles that bit. A later code entirely covered by earlier rows cannot
+change the route.
 The scheduler can also use the shared payload when literal selector bits
 leave a set of reachable rows that all drive the same ordered source bits.
 Those rows must cover every remaining selector setting. In the example,

@@ -555,6 +555,36 @@ iWrite outer.child.value 9; iApply
         output = self.replay(source, pdl)
         self.assertEqual(self.notes(output), [b"child.value=0b1001"])
 
+    def test_explicit_root_distinguishes_module_from_callback_subnamespace(self):
+        source = """Module Leaf {
+ DataRegister r {WriteCallBack ::Chains::api store <D> <R>;}
+}
+NameSpace Chains;
+Module api {Instance child Of ::Leaf;}
+NameSpace;
+Module Side {}
+Module Chains {Instance outer Of Chains::api; Instance sibling Of Side;}
+"""
+        pdl = """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains -iProcNameSpace api
+iProc store {d r} {iNote "root-$r=$d"}
+iProcsForModule Chains::api
+iProc store {d r} {iNote "inner-$r=$d"}
+iProcsForModule Side -iProcNameSpace api
+iProc store {d r} {iNote "sibling-$r=$d"}
+iWrite outer.child.r 1
+iApply
+"""
+        control = source.replace("::Chains::api", "Chains::api")
+        self.assertEqual(self.notes(self.replay(control, pdl)), [b"inner-child.r=0b1"])
+        output = self.replay(source, pdl)
+        self.assertEqual(self.notes(output), [b"root-outer.child.r=0b1"])
+        icl = self.root / "source.icl"
+        icl.write_text(source.replace("::Chains::api", "::Side::api"))
+        error = self.run_tool(icl, self.root / "source.pdl", ok=False)
+        self.assertIn("callback namespace must name an ancestor module", error)
+        self.assertEqual((self.root / "result.pdl").read_bytes(), output)
+
     def test_implicit_callback_tail_has_bounded_depth_and_reset_recovery(self):
         source = "Module Chains {DataInPort p;" + "".join(
             "DataRegister r%d {WriteCallBack Chains store <D> <R>;}" % i

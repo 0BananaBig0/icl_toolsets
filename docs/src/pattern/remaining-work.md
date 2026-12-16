@@ -7,6 +7,29 @@ extending a behavior.
 
 ## Scan topology and controller events
 
+- Check the selected reset source at TRST assertion (§§6.4.6.13(f) and
+  6.4.6.14(i)). A mux fixed to the inactive data leg can leave a register
+  at its prior value even though generation succeeds. Distinguish invalid
+  wiring from controllable selectors and preserve local reset behavior.
+- Exported TAP bindings require a direct pin of the same kind. For
+  §§6.4.6.15(d), 6.4.6.16(e), 6.4.6.21(c–d) and 6.4.6.22(i–j), establish
+  the TMS and TRST paths through direct and forwarded muxes before
+  accepting those bindings. Include a disconnected control and check the
+  selected route during normal operation and asynchronous reset.
+- IEEE 1687-2014 §§7.9.10(a), 8.4.1(f) and 8.4.2(b) allow some input
+  and select ports outside scan-interface select fan-in. The generator
+  rejects these reads and history queries even when a DataOutPort mirrors
+  the input. Establish a real observation route, map samples back to the
+  requested bits and check alias ordering before enabling that case.
+- For §7.9.11(a), the generator rejects writes to a SelectPort but accepts
+  a primary data input driving a child interface select. Reconcile the
+  [existing primary select cases](../../../tests/src/pattern/test_client_scan_controls.py)
+  with the IEEE restriction. Preserve SIB register writes and distinguish
+  a mux selector that drives no interface select.
+- The runtime prefixes `iOverrideScanInterface` references and generation
+  rejects the command. Implement §7.9.13 capture and update overrides only
+  with a data-driven enable, check each instance's broadcast permission
+  and preserve the effective settings across calls, merges and replay.
 - Extend ordinary and raw access beyond a single selected return to
   independently controlled, overlapping scan paths. Check simultaneous
   requests, shared update ownership and the effects of different shift
@@ -55,6 +78,9 @@ extending a behavior.
 
 ## DataRegister and readback
 
+- Define how to deliver an `iSetFail` message without `-quit` to the caller.
+  The runtime continues in this case and the scheduler rejects the message.
+  Keep it separate from the comparison count.
 - Extend bounded feedback settlement and callback execution to general
   symbolic/serial prerequisites and cyclic or conflicting callback queues
   where the event model can establish the result. Derive procedure behavior

@@ -167,7 +167,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 6.4.6.7(f) | 89 | DataOutPort | Model | Assemble addressed output ports in declaration order and compare the bit mapping with the network model. |
 | 6.4.6.8(b) | 90 | ToShiftEnPort | Partial | [L10-shift](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Match the shift source width to the output after resolving the full source hierarchy. |
 | 6.4.6.8(c) | 90 | ToShiftEnPort | Model | Propagate tied-low shift controls through the interface graph to determine which scan paths the model excludes. |
-| 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | S01 follows scalar logic, literal mux selectors and immediate input bindings. Resolve wider paths, deeper instances and selectors that depend on other signals. |
+| 6.4.6.8(d) | 90 | ToShiftEnPort | Partial | S01 and S08 follow scalar logic, literal mux selectors and bounded nested input bindings. Resolve split ports, wider paths and selectors that depend on other signals. |
 | 6.4.6.9(b) | 91 | ToCaptureEnPort | Partial | [L10-capture](ieee1687-review.md#paired-widths-and-bit-positions) checks paired width limits. Determine widths of unresolved capture-enable sources and their destination slices. |
 | 6.4.6.9(c) | 91 | ToCaptureEnPort | Partial | [L11-capture-bit](ieee1687-review.md#paired-widths-and-bit-positions) checks a fixed position. Direct suppression muxes are checked. Determine whether capture can also be suppressed through parent wiring or logic hidden in an external module. |
 | 6.4.6.9(d) | 91 | ToCaptureEnPort | Runtime | S07 checks whether a literal selector prevents the control from passing. Check the selected mux path and propagated enable during actual capture cycles. |

@@ -499,7 +499,9 @@ std::string Declaration(const Netlist& netlist, const NetlistNode& node) {
     Logic(netlist, node, node.logic.size() - 1, &result);
     result += ");\n";
   } else if (node.model == ModelKind::kMux) {
-    for (const auto& choice : node.choices) {
+    const auto& rows =
+        node.original_mux_choices ? *node.original_mux_choices : node.choices;
+    for (const auto& choice : rows) {
       for (size_t i = 0; i < choice.codes.size(); ++i) {
         if (i) result += " | ";
         result += Literal(choice.codes[i]);

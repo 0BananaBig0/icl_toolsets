@@ -1990,6 +1990,30 @@ void TestResetScope() {
       top.operations().size() == 1 && top.operations()[0].command == "iReset",
       "top-module reset is independent of the current target prefix");
 }
+void TestSetFailQuit() {
+  const auto design = MakeDesign();
+  const std::string header =
+      "iPDLLevel 1 -version STD_1687_2014\n"
+      "iProcsForModule Top\n";
+  for (const std::string command :
+       {"iSetFail problem -quit", "catch {iSetFail problem -quit}"}) {
+    pattern::Runtime runtime(design, "Top");
+    Fails(
+        [&] {
+          runtime.Execute("quit.pdl", header + "iProc stop {} {iNote before; " +
+                                          command +
+                                          "; iNote after}\niCall stop\n");
+        },
+        "iSetFail: problem");
+    Require(runtime.operations().size() == 1 &&
+                runtime.operations()[0].arguments[0] == "before",
+            "quit must abort the procedure before the following command");
+  }
+  pattern::Runtime control(design, "Top");
+  control.Execute("continue.pdl", header + "iSetFail problem\niNote after\n");
+  Require(control.operations().back().command == "iNote",
+          "a message without -quit allows the next command to execute");
+}
 void TestVectorSourceActions() {
   auto design = MakeDesign();
   const auto netlist = pattern::Elaborate(design, "Top");
@@ -2125,6 +2149,7 @@ int main() {
                           TestInstanceParameters,
                           TestParameterNamedArgs,
                           TestResetScope,
+                          TestSetFailQuit,
                           TestVectorSourceActions,
                           TestCompoundSourceActions}) {
     try {

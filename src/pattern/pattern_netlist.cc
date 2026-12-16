@@ -31,6 +31,8 @@ constexpr size_t kMaxPortGroupBits = 4 * 1024 * 1024;
 
 std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     const NetlistNode& node, size_t& remaining);
+void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining);
+char LiteralSignalBit(const BitReference& bit);
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
@@ -1065,6 +1067,32 @@ class Elaborator {
     ValidateInterfaces();
     CheckCombinationalConnections(netlist_);
     CheckSignalSources(netlist_, terminal);
+    size_t priority_bits = kMaxMuxBits;
+    for (auto& node : netlist_.nodes) {
+      if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
+        for (auto source : node.inputs.at("Source")) {
+          auto bit = terminal(source);
+          // Each scalar ShiftEnPort binding leads into its parent scope.
+          while (bit.node < netlist_.nodes.size()) {
+            const auto& port = netlist_.nodes[bit.node];
+            if (port.kind != "ShiftEnPort" || port.Width() != 1 ||
+                !port.inputs.count("Source")) {
+              break;
+            }
+            bit = terminal(port.inputs.at("Source").front());
+          }
+          if (LiteralSignalBit(bit) == '1') {
+            throw std::runtime_error(node.origin + ": " + node.name +
+                                     ": ToShiftEnPort tied high");
+          }
+        }
+      }
+      if (node.kind == "DataMux") {
+        ApplyDataMuxPriority(node, priority_bits);
+        node.shared_data_mux_proof =
+            ProveSharedDataMux(node, mux_proof_bits_remaining_);
+      }
+    }
     return std::move(netlist_);
   }
 
@@ -2492,10 +2520,6 @@ class Elaborator {
       choice.source = netlist_.Resolve(source, node->Width());
       node->choices.push_back(std::move(choice));
     });
-    if (node->kind == "DataMux") {
-      node->shared_data_mux_proof =
-          ProveSharedDataMux(*node, mux_proof_bits_remaining_);
-    }
   }
 
   bool ActiveLow(const NetlistNode& node) const {
@@ -2710,7 +2734,7 @@ namespace {
 
 std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
     std::string selector, const MuxChoice* choices, size_t choice_count,
-    size_t& remaining) {
+    size_t& remaining, std::vector<std::vector<Constant>>* matches = nullptr) {
   const size_t width = selector.size();
   const auto spend = [&]() {
     if (width > remaining) return false;
@@ -2746,6 +2770,9 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
             cube[bit] = code.data[bit];
           }
         }
+        // The intersection belongs to the first matching row. Only the
+        // fragments in next can be claimed by a later row (§6.4.12(c)).
+        if (matches) (*matches)[row].push_back({false, true, std::move(cube)});
       }
       uncovered = std::move(next);
       if (uncovered.empty()) return uncovered;
@@ -2754,7 +2781,75 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
   return uncovered;
 }
 
-char LiteralMuxSelectorBit(const BitReference& bit) {
+void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
+  const auto& rows = node.choices;
+  if (rows.size() < 2) return;
+  const size_t width = node.inputs.at("SelectedBy").size();
+  const auto wildcard = [](const MuxChoice& row) {
+    return std::any_of(row.codes.begin(), row.codes.end(),
+                       [](const auto& code) {
+                         return code.data.find('x') != std::string::npos;
+                       });
+  };
+  std::vector<std::vector<Constant>> matches(rows.size());
+  if (std::none_of(rows.begin(), rows.end(), wildcard)) {
+    // Avoid expanding the complement of wide, fully specified opcodes.
+    std::set<std::string_view> seen;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      for (const auto& code : rows[i].codes) {
+        if (seen.insert(code.data).second) matches[i].push_back(code);
+      }
+    }
+  } else {
+    // Partition once for large tables. For sparse tables the complement
+    // can cost width squared, so subtract only inside the supplied codes.
+    size_t count = 0;
+    for (const auto& row : rows) count += row.codes.size();
+    const auto fail = [&]() {
+      throw std::runtime_error(node.origin + ": " + node.name +
+                               ": DataMux priority resource limit exceeded");
+    };
+    if (count > width) {
+      if (!BoundedUncoveredMuxCodes(std::string(width, 'x'), rows.data(),
+                                    rows.size(), remaining, &matches)) {
+        fail();
+      }
+    } else {
+      for (size_t i = 0; i < rows.size(); ++i) {
+        for (const auto& code : rows[i].codes) {
+          auto parts =
+              BoundedUncoveredMuxCodes(code.data, rows.data(), i, remaining);
+          if (!parts) fail();
+          for (auto& part : *parts) {
+            matches[i].push_back({false, true, std::move(part)});
+          }
+        }
+      }
+    }
+  }
+  bool changed = false;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (!std::equal(matches[i].begin(), matches[i].end(), rows[i].codes.begin(),
+                    rows[i].codes.end(), [](const auto& a, const auto& b) {
+                      return a.data == b.data;
+                    })) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return;
+  std::vector<MuxChoice> effective;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (!matches[i].empty()) {
+      effective.push_back({std::move(matches[i]), rows[i].source});
+    }
+  }
+  node.original_mux_choices =
+      std::make_shared<const std::vector<MuxChoice>>(std::move(node.choices));
+  node.choices = std::move(effective);
+}
+
+char LiteralSignalBit(const BitReference& bit) {
   if (bit.node != std::numeric_limits<size_t>::max() ||
       bit.virtual_signal != VirtualSignal::kNone ||
       (bit.constant != '0' && bit.constant != '1')) {
@@ -2775,8 +2870,7 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
   const auto& bits = node.inputs.at("SelectedBy");
   if (bits.size() > remaining) return {};
   std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(),
-                 LiteralMuxSelectorBit);
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
 
   std::optional<size_t> first;
   size_t last = 0;
@@ -2816,7 +2910,7 @@ const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
       !std::equal(selected->second.begin(), selected->second.end(),
                   proof->selector.begin(), proof->selector.end(),
                   [](const BitReference& bit, char digit) {
-                    return LiteralMuxSelectorBit(bit) == digit;
+                    return LiteralSignalBit(bit) == digit;
                   })) {
     return nullptr;
   }
