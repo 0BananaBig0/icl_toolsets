@@ -5,6 +5,16 @@ subset of the experimental retargeter. The requirements below define additional
 acceptance tests. Keep existing success cases and diagnostic regressions when
 extending a behavior.
 
+## Multi-file ICL validation
+
+The [strict library tests](../../../tests/src/pattern/test_pattern_design.py)
+cover constraints that can be decided from the supplied definitions. For a
+missing external module, two uses can contradict one another even when
+neither use alone is invalid. A consistent set of uses still needs validation
+against the actual module when it becomes available. A restored flat top
+provides the selected graph. It cannot recover every original source
+declaration for libraries that instantiate the unflattened top.
+
 ## Scan topology and controller events
 
 - Extend [strict generator checks](pattern-generation.md#ieee-generator-checks)

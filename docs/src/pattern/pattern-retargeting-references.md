@@ -19,6 +19,28 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Strict validation of split libraries after cf1f3945
+
+Run `icl-pattern-generation --icl top.icl library.icl --top_module Chains
+--pdl cmd.pdl --strict-ieee --debug --output result.pdl`. The top drives
+`Cell0.d` from `p` and observes `Cell0.q` at `q`. Each `CellN` connects
+its data input directly to its output. Level 1 writes 1 to `p`, applies,
+reads 1 from `q` and applies again. Both generated artifacts were identical
+to the baseline in five alternating runs per build. The table reports
+median process wall time and maximum peak RSS on Linux x86-64 under WSL2,
+GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3.
+
+| Library modules | Input bytes | Before (s / KiB) | After (s / KiB) |
+| ---: | ---: | ---: | ---: |
+| 1 | 209 | 0.0401 / 74832 | 0.0388 / 74924 |
+| 1,000 | 61,040 | 0.0554 / 78908 | 0.0608 / 80692 |
+
+Multi-file strict validation builds one extra parsed document for the
+selected definitions. It reuses the original parse for an ordinary
+single source. The [split-library cases](../../../tests/src/pattern/test_pattern_design.py)
+compare the generator with its shared ICL checks. No vendor tools or
+physical probes were used for this comparison.
+
 ## Flat replay and exported TAP comparisons after 9279a4f6
 
 For strict replay, use the [generator profile test](../../../tests/src/pattern/test_pattern_netlist.py)

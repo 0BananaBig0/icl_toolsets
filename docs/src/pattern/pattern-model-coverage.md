@@ -144,6 +144,19 @@ muxes, one-hot groups, scan interfaces, aliases and enums. All exposed
 one validation omission. These cases establish source checking during
 replay. They do not exercise the unused library modules on a device.
 
+The [split-library tests](../../../tests/src/pattern/test_pattern_design.py)
+exercise 103 additional Clause 6 checks that previously lost evidence at
+file boundaries. Each pair has a clause ID or a key in the shared fixture
+table. For example, an instance connecting two copies of one external
+signal to a three-bit input cannot satisfy the width constraint for any
+integer source width. The four-bit control can. Other pairs cover parameter
+overrides, conflicting port roles, namespace scope, address offsets, alias
+use, chain membership and recursive instantiation. The tests check both top
+representations, all three replay comparisons and preservation of existing
+artifacts on rejection. A separate replacement test reverses library order
+and checks the original file, line and column. These results measure strict
+admission. External modules can still have unresolved details.
+
 The [fixed route test](../../../tests/src/pattern/test_raw_board_tap.py)
 checks §§6.4.6.15(d), 6.4.6.16(e), 6.4.6.21(c–d) and 6.4.6.22(i–j).
 Direct and forwarded muxes reproduce the direct-pin STIL trace. TRST

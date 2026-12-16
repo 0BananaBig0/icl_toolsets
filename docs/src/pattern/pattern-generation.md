@@ -296,10 +296,16 @@ the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan
 Add `--strict-ieee` to generation and both replays to check a narrower
 IEEE 1687-2014 profile. Omitting the option retains compatibility with
 inferred controls, coupled enables and variable opaque scan lengths.
-This option runs shared ICL semantic checks on the parsed source and adds
-checks on the assembled model. When replaying a generated flat top, keep
-the same authored library files and input order. Strict checking still
-applies to those files, including modules outside the selected hierarchy.
+This option checks authored ICL modules together, including libraries
+outside the selected hierarchy. The last definition of each qualified
+module name wins. For example, a parameter override in one file can make
+a register too wide for its enum in another. Splitting those files or
+changing the top does not suppress that check. Each file retains its own
+namespace defaults. Errors refer to the original input locations.
+
+When replaying a generated flat top, keep the same authored library files
+and input order. The generator checks the restored top on the assembled
+graph and runs shared source checks on the remaining definitions.
 Editor syntax options are separate. A pass
 covers the checks below and carries no general conformance guarantee.
 

@@ -1037,6 +1037,69 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
   if (control_path_error) throw std::runtime_error(*control_path_error);
 }
 
+// Validate the same winning definitions used for binding. An isolated file
+// can hide a cross-file error or retain a definition replaced by a later file.
+void ValidateSources(const Design& design, const ModuleDefinition* restored) {
+  const ModuleDefinition* single = nullptr;
+  for (const auto& [name, module] : design.modules()) {
+    if (&module == restored) continue;
+    if (!single) single = &module;
+    if (single->document != module.document ||
+        (restored && single->document == restored->document)) {
+      single = nullptr;
+      break;
+    }
+  }
+  icl::IclDriver diagnostics;
+  if (single) {
+    if (icl::ValidateIcl(*single->document, diagnostics)) return;
+    const auto at = single->document->Range(diagnostics.error_span()).begin;
+    throw std::runtime_error(single->Location(at) + ": " +
+                             diagnostics.error_message());
+  }
+
+  // The shared validator uses document-relative token and AST spans. Give
+  // each winning block its original definition and initial lookup namespaces.
+  std::string source;
+  std::string_view definition_ns, lookup_ns;
+  std::map<size_t, const ModuleDefinition*> origins;
+  for (const auto& [name, module] : design.modules()) {
+    if (&module == restored) continue;
+    const auto& decl = module.declaration();
+    const auto& uses =
+        module.document->namespace_uses().at(module.declaration_index);
+    const auto& lookup = uses.at(decl.range.begin);
+    if (definition_ns != decl.name_space || lookup_ns != lookup) {
+      source +=
+          "NameSpace " + decl.name_space + "; UseNameSpace " + lookup + ";\n";
+      definition_ns = decl.name_space;
+      lookup_ns = lookup;
+    }
+    origins.emplace(source.size(), &module);
+    source.append(module.document->source(), decl.range.begin,
+                  decl.range.end - decl.range.begin);
+    source += '\n';
+    // Flex uses a signed byte count and appends two end markers.
+    if (source.size() > std::numeric_limits<int>::max() - 2) {
+      throw std::runtime_error(module.path + ": combined ICL source too large");
+    }
+  }
+  if (origins.empty()) return;
+  const icl::ParsedDocument assembled(std::move(source), false, false,
+                                      toolsets::WidthChecks::kDuringGeneration);
+  if (assembled.ok() && icl::ValidateIcl(assembled, diagnostics)) return;
+  const auto& error = assembled.ok() ? diagnostics : assembled.driver();
+  const auto at = assembled.Range(error.error_span()).begin;
+  auto origin = origins.upper_bound(at);
+  if (origin == origins.begin()) {
+    throw std::runtime_error(error.error_message());
+  }
+  const auto& [begin, module] = *--origin;
+  throw std::runtime_error(
+      module->Location(module->declaration().range.begin + (at - begin)) +
+      ": " + error.error_message());
+}
+
 class Elaborator {
  public:
   Elaborator(Design& design,
@@ -1065,20 +1128,8 @@ class Elaborator {
     Connect();
     const bool restored = RestoreFlatOrigins(&netlist_);
     if (netlist_.strict_ieee) {
-      // A generated top is checked on the restored graph. Other modules
-      // still require source validation, once per authored document.
-      std::set<const icl::ParsedDocument*> checked;
-      for (const auto& [name, definition] : design_.modules()) {
-        if (restored && &definition == &module) continue;
-        if (!checked.insert(definition.document.get()).second) continue;
-        icl::IclDriver diagnostics;
-        if (!icl::ValidateIcl(*definition.document, diagnostics)) {
-          throw std::runtime_error(
-              definition.path + ":" + std::to_string(diagnostics.error_line()) +
-              ":" + std::to_string(diagnostics.error_span().first_column) +
-              ": " + diagnostics.error_message());
-        }
-      }
+      // A generated top is checked on the restored graph.
+      ValidateSources(design_, restored ? &module : nullptr);
     }
     ValidatePortGroupMembers(netlist_);
     AliasResolver terminal(netlist_);
