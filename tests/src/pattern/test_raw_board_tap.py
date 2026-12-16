@@ -255,6 +255,14 @@ iScan IFB 4 -si 10 -so 0; iApply
                         variable = routed.replace("LogicSignal en {1'b1;}", "DataInPort en {DefaultLoadValue 1'b1;}")
                         design.write_text(variable)
                         self.assertIn('board pin', self.run_tool(source, ok=False))
+                        # Both rows match en=1. The first one owns the route.
+                        wildcard, exact = f"1'bx:{wire};", "1'b1:1'b0;"
+                        rows_text = f"1'b0:1'b0; 1'b1:{wire};"
+                        design.write_text(routed.replace(rows_text, wildcard + exact))
+                        self.assertEqual(expected, self.midpoint_replay(source, mode=mode, stil=stil))
+                        self.assertEqual(stil.read_bytes(), reference)
+                        design.write_text(routed.replace(rows_text, exact + wildcard))
+                        self.assertIn('board pin', self.run_tool(source, ok=False))
                     # Tied-low TRST prevents access. Tied-high TRST masks assertion.
                     for level in ('0', '1'):
                         wrong = routed.replace("en=1'b1", "en=1'b0").replace("en {1'b1;", "en {1'b0;")
