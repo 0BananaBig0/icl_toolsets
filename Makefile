@@ -23,7 +23,7 @@
 #   make clean      remove build output (keeps bison/flex output)
 #   make distclean  remove everything generated
 #
-# Requirements: bison >= 3.8, flex >= 2.6, GNU make >= 4.3, C++17, Tcl development files.
+# Requirements: bison >= 3.8, flex >= 2.6, GNU make >= 4.3, C++17, Boost headers, Tcl development files.
 
 CXX ?= g++
 BISON ?= bison
@@ -224,7 +224,7 @@ cppcheck: $(GEN_SOURCES)
 # Two ways forward on Rocky 8:
 #   * install a newer bison, or
 #   * build from a `make dist` tarball, which bundles the generated parser so
-#     that only g++ and Tcl development files are needed.
+#     that the build can skip Bison and Flex.
 BISON_MAJOR := $(shell $(BISON) --version 2>/dev/null | head -1 | \
     sed -E 's/.* ([0-9]+)\.([0-9]+).*/\1/')
 BISON_MINOR := $(shell $(BISON) --version 2>/dev/null | head -1 | \
@@ -236,7 +236,7 @@ ifeq ($(PREBUILT),1)
 else
 	@if [ -z "$(BISON_MAJOR)" ]; then \
 	  echo "error: bison not found. Install it (dnf install bison) or build" >&2; \
-	  echo "       from a 'make dist' tarball, which needs only g++." >&2; \
+	  echo "       from a 'make dist' tarball, which includes generated sources." >&2; \
 	  exit 1; \
 	fi
 	@if [ "$(BISON_MAJOR)" -lt 3 ] || \

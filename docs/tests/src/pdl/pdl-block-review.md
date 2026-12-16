@@ -14,6 +14,20 @@ keeps the original source positions. The formatter preserves the expanded
 spelling. A real expansion such as `{*}$args` still has an unknown length.
 This does not allow argument expansion in the initial header or in level 0.
 
+T11 covers literal expansions with line continuations inside braces or
+double quotes. After a level-1 header, the following command supplies
+the three arguments `0`, `-version` and `STD_1687_2014`, so the next command
+must obey level 0 (§§7.6(k) and 7.9.3, pp. 153 and 159).
+
+```tcl
+iPDLLevel {*}{0\
+  -version STD_1687_2014}
+```
+
+Strict mode asks Tcl to parse the grouped list again with whitespace in
+the continuation spans. The original source supplies the element values
+and diagnostic positions. Substitutions such as `{*}"$args"` remain dynamic.
+
 S03 applies the existing procedure checks to a level-1 stream consisting
 of literal declarations and straight-line basic actions. For example,
 a helper containing `iWrite r 0` leaves work pending when it returns.

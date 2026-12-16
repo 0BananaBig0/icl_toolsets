@@ -202,9 +202,39 @@ permits IR selection on two-input scan muxes and traces alias end states
 through slices and inversions. Transitive selection fanout, accumulated
 parent addresses and full instance elaboration still require a model.
 The width of an integer expression and the number of bits in a register
-are separate limits. The validator checks signed 128-bit arithmetic,
+are separate limits. The validator checks [bounded arithmetic](#integers-after-sizing-and-arithmetic),
 requires a final index through 2^63−1 and compares resolved register
 values across their entire width.
+
+## Continued lists, wide indices and split ports
+
+T11–T13 correct parser behavior for **17 distinct rules** out of the
+133 Local or Partial candidates at `0ce65be` outside M26 and S01–S07.
+The baseline audit ran 1,241 linked inputs and 4,076 variations of
+whitespace, comments, line endings, namespaces and identifiers. Each
+counted ID has an input whose strict acceptance changed. The other
+116 candidates had no demonstrated defect in this review. The six Local
+and eleven Partial classifications remain in place. See the
+[ownership handoff](ieee1687-rule-ownership.md) for downstream work.
+
+| Group | New inputs | Printed clauses | What changed |
+|---|---:|---|---|
+| T11 | 19 | §§7.6(a,b,k), 7.9.3(a,b), 7.9.5(a,b), 7.9.8(f,g), pp. 152–153, 159, 161, 163 | [Continued lists](pdl/pdl-block-review.md#literal-level-1-commands) preserve a known level switch, version, argument list or procedure definition. The level-0 checks then see restricted commands, missing terminators, invalid substitutions, omitted defaults and positional arguments. |
+| T12 | 15 | §§6.3.10.4.1(c), 6.3.10.4.2(c), pp. 66–67 | [Arithmetic](#integers-after-sizing-and-arithmetic) can reduce a large intermediate to a small index. Tests cover both range directions and keep negative results, unknown operands, zero divisors and excessive widths invalid. |
+| T13 | 19 | §§6.4.16(e–h,k,q), pp. 132–133 | Count each port declaration selected by a split name (§6.4.5, pp. 80–81). Two separately declared shift or TMS controls still count as two when one `Port` names both. Select controls may repeat. Two client pairs need separate chains, each with one scan input and one output. |
+
+In T13, `ShiftEnPort p[0]; ShiftEnPort p[1];` declares two ports.
+`Port p;` selects both and fails the same check as listing them individually.
+`Port p[1];` selects just one. A single declared range counts once.
+The parser leaves external connections to the binding stage.
+
+The compatibility comparison used 5,492 earlier fixtures and 3,029 files.
+All default results and all prior PDL results were identical. In strict ICL,
+the V03 literal, addition, multiplication, remainder and high-bit parameter
+overflow examples now pass. Subtraction still yields a negative result and
+division still exceeds the final index limit. Three rejected parameters
+(`V02-high`, `V02-padded-high` and `V03-unsized-over`) now describe the
+unsigned storage bound. These diagnostic changes add no rule IDs.
 
 ## PDL findings
 
@@ -1045,8 +1075,11 @@ and substitute `V02` or `V03` for the other groups.
 | V02 | 20 | §§6.3.5(a), 6.3.8(b,g–j), 6.3.10.4, 6.3.11(a), 6.5.4(d). Inversion applies across the declared width. For example, `~65'h1fffffffffffffffe` yields 1. A double inversion and concatenation with a trillion-bit zero prefix also yield a usable index. |
 | V03 | 50 | §§6.3.5(a), 6.3.8(b,j,l), 6.3.10.4, 6.3.11(a), 6.4.7(q), 6.5.4(d). Resolve arithmetic before checking a width, index or endpoint. Cover local and inherited parameters, right grouping, negative intermediates, zero divisors, overflow and truncation. |
 
-The strict frontend uses checked signed 128-bit arithmetic. For example,
-`18446744073709551616%7` resolves to 2. A final index must be in 0 through
+The strict frontend tries checked signed 128-bit arithmetic first. On
+overflow it retries that expression with up to 1024 magnitude bits using
+Boost.Multiprecision. For example, `170141183460469231731687303715884105728%7`
+resolves to 2. Stored operands and arithmetic results must fit in unsigned
+128 bits. A final index must be in 0 through
 2^63−1 and a literal width in 1 through 2^63−1. These implementation bounds
 keep the affected rules [partial](ieee1687-remaining.md#icl).
 An explicitly sized constant may be wider than 128 bits. The validator
@@ -1756,13 +1789,14 @@ H01–H07, H09–H17, `conditional`, K01–K06, N01–N14, Q01–Q09, R01–R06,
 V01–V03, A01–A08, F01–F08, [E01–E11](#repeated-external-ports),
 [L01–L09](#shared-widths-across-statements), [L10–L11](#paired-widths-and-bit-positions), [M01–M06](#direct-self-calls),
 [M07–M26](#distinct-clock-paths),
-[O01–O06 and O08–O10](#addressable-data-groups), [S01–S07](#additional-parser-checks) or
+[O01–O06 and O08–O10](#addressable-data-groups), [S01–S07](#additional-parser-checks),
+[T11–T13](#continued-lists-wide-indices-and-split-ports) or
 [U01–U05](#level-0-operands-and-clocks). The December 13–16, 2026 checks
 used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,538 ICL and 1,954 PDL sources × two modes = 10,984 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,572 ICL and 1,973 PDL sources × two modes = 11,090 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |

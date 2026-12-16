@@ -4,7 +4,7 @@ Start in the repository root. The [source map](architecture.md) lists each tool'
 
 ## First build
 
-Use a C++17 compiler, GNU Make 4.3 or newer, Bison 3.8 or newer and Flex 2.6 or newer.
+Use a C++17 compiler, Boost.Multiprecision headers, GNU Make 4.3 or newer, Bison 3.8 or newer and Flex 2.6 or newer.
 The PDL tools need Tcl 8.6 or newer development files and `pkg-config`. The generator also
 needs Z3. Check [build prerequisites](../../README.md#build-and-install)
 and the [Tcl build notes](pdl/pdl-tools.md#builds) for overrides.

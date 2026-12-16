@@ -503,7 +503,7 @@ acceptance targets. The review records which ones still need work.
 - **D1 — Build:** provide dynamic and static variants of all five executables (the
   four formatter/LSP commands plus `icl-pattern-generation`) and
   target deployment on Rocky Linux 8 and newer compatible environments. Git
-  builds require C++17 with 128-bit integer support, GNU Make 4.3+,
+  builds require C++17 with 128-bit integer support, Boost.Multiprecision headers, GNU Make 4.3+,
   Bison 3.8+ and Flex 2.6+. Static variants
   require static runtime libraries and real static Tcl for PDL; dynamic builds
   must work without static libraries. PDL requires matching Tcl development

@@ -83,6 +83,39 @@ std::string NormalizeContinuations(std::string text) {
   return text;
 }
 
+// A continuation changes whitespace, not whether a word is constant.
+bool LiteralParts(const Tcl_Token& word) {
+  return std::all_of(&word + 1, &word + 1 + word.numComponents,
+                     [](const Tcl_Token& part) {
+                       return part.type == TCL_TOKEN_TEXT ||
+                              (part.type == TCL_TOKEN_BS && part.size >= 2 &&
+                               part.start[1] == '\n');
+                     });
+}
+
+// Tcl defers {*} expansion when it sees a backslash token, even when
+// the only substitutions in a grouped list are line continuations. Give
+// its list parser whitespace at those positions. Keep the original byte
+// offsets so LiteralValue can recover the exact value of each element.
+std::string ContinuedLists(const Tcl_Parse& parsed) {
+  std::string text;
+  for (TclCount i = 0; i < parsed.numTokens;) {
+    const auto& word = parsed.tokenPtr[i];
+    if (word.type == TCL_TOKEN_EXPAND_WORD && word.size >= 5 &&
+        (word.start[3] == '{' || word.start[3] == '"') && LiteralParts(word)) {
+      for (TclCount j = 1; j <= word.numComponents; ++j) {
+        const auto& part = parsed.tokenPtr[i + j];
+        if (part.type != TCL_TOKEN_BS) continue;
+        if (text.empty()) text.assign(parsed.commandStart, parsed.commandSize);
+        std::fill_n(text.begin() + (part.start - parsed.commandStart),
+                    part.size, ' ');
+      }
+    }
+    i += word.numComponents + 1;
+  }
+  return text;
+}
+
 std::string LiteralValue(std::string text) {
   std::string value;
   value.reserve(text.size());
@@ -874,7 +907,7 @@ std::vector<Command> Document::Parse(size_t begin, size_t end, int depth) {
   }
   while (begin < end) {
     Tcl_Parse parsed{};
-    const int result =
+    int result =
         Tcl_ParseCommand(ParserInterpreter(), ParserData() + begin,
                          static_cast<TclCount>(end - begin), 0, &parsed);
     if (parsed.commentStart && parsed.commentSize) {
@@ -894,14 +927,26 @@ std::vector<Command> Document::Parse(size_t begin, size_t end, int depth) {
     Command command;
     command.range = {
         start, std::min(end, start + static_cast<size_t>(parsed.commandSize))};
+    const auto continued = strict_ieee_ && result == TCL_OK
+                               ? ContinuedLists(parsed)
+                               : std::string{};
+    if (!continued.empty()) {
+      Tcl_FreeParse(&parsed);
+      result =
+          Tcl_ParseCommand(ParserInterpreter(), continued.data(),
+                           static_cast<TclCount>(continued.size()), 0, &parsed);
+    }
+    const auto offset_of = [&](const char* ptr) -> size_t {
+      return continued.empty() ? ptr - ParserData()
+                               : start + (ptr - continued.data());
+    };
     size_t token_end = start;
     bool static_expansion = false;
     for (TclCount i = 0; i < parsed.numTokens;) {
       const auto& token = parsed.tokenPtr[i];
       Word word;
-      word.range = {
-          static_cast<size_t>(token.start - ParserData()),
-          static_cast<size_t>(token.start - ParserData() + token.size)};
+      word.range = {offset_of(token.start),
+                    offset_of(token.start) + static_cast<size_t>(token.size)};
       // Tcl folds constant {*} lists into tokens, omitting the source prefix.
       static_expansion |=
           Text(source_, {token_end, word.range.begin}).find("{*}") !=
@@ -918,27 +963,17 @@ std::vector<Command> Document::Parse(size_t begin, size_t end, int depth) {
         --word.content.end;
       }
       word.expanded = token.type == TCL_TOKEN_EXPAND_WORD;
-      // A continuation changes whitespace, not whether a word is constant.
-      word.literal =
-          !word.expanded &&
-          (braced || std::all_of(parsed.tokenPtr + i + 1,
-                                 parsed.tokenPtr + i + 1 + token.numComponents,
-                                 [](const Tcl_Token& part) {
-                                   return part.type == TCL_TOKEN_TEXT ||
-                                          (part.type == TCL_TOKEN_BS &&
-                                           part.size >= 2 &&
-                                           part.start[1] == '\n');
-                                 }));
+      word.literal = !word.expanded && (braced || LiteralParts(token));
       word.value =
           word.literal ? LiteralValue(Text(source_, word.content)) : "";
       for (TclCount j = i + 1; j <= i + token.numComponents; ++j) {
         const auto& part = parsed.tokenPtr[j];
-        const size_t offset = part.start - ParserData();
+        const size_t offset = offset_of(part.start);
         if (part.type == TCL_TOKEN_VARIABLE && j + 1 < parsed.numTokens) {
           const auto& name = parsed.tokenPtr[j + 1];
           word.variables.push_back(
-              {{static_cast<size_t>(name.start - ParserData()),
-                static_cast<size_t>(name.start - ParserData() + name.size)},
+              {{offset_of(name.start),
+                offset_of(name.start) + static_cast<size_t>(name.size)},
                std::string(name.start, name.size)});
         }
         if (part.type == TCL_TOKEN_COMMAND && part.size >= 2) {

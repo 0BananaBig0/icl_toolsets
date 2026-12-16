@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 #include "icl/icl_integer.h"
 
+#include <boost/multiprecision/cpp_int.hpp>
 #include <cctype>
 #include <limits>
 #include <stdexcept>
@@ -21,6 +22,19 @@ static std::optional<Integer> ParseMagnitude(const std::string& digits,
         __builtin_add_overflow(value, digit, &value)) {
       return std::nullopt;
     }
+  }
+  return value;
+}
+
+// The strict evaluator retries only expressions that overflow native
+// arithmetic. Bound the retry even for long products or decimal input.
+using Extended = boost::multiprecision::checked_int1024_t;
+
+template <>
+std::optional<Extended> ParseMagnitude(const std::string& digits, char) {
+  Extended value = 0;
+  for (char c : digits) {
+    if (c != '_') value = value * 10 + (c - '0');
   }
   return value;
 }
@@ -175,11 +189,29 @@ Integer Calculate(Integer left, char op, Integer right) {
       throw std::runtime_error("invalid ICL integer operator");
   }
   if (overflow) {
-    throw std::runtime_error(
+    throw std::overflow_error(
         sizeof(Integer) == 8 ? "ICL integer evaluation exceeds 64-bit limit"
                              : "ICL integer evaluation exceeds 128-bit limit");
   }
   return result;
+}
+
+template <>
+Extended Calculate(Extended left, char op, Extended right) {
+  switch (op) {
+    case '+':
+      return left + right;
+    case '-':
+      return left - right;
+    case '*':
+      return left * right;
+    case '/':
+    case '%':
+      if (!right) throw std::runtime_error("division or remainder by zero");
+      return op == '/' ? left / right : left % right;
+    default:
+      throw std::runtime_error("invalid ICL integer operator");
+  }
 }
 
 template <typename Integer>
@@ -218,7 +250,7 @@ Integer Evaluate(const std::vector<icl::SourceToken>& tokens, size_t begin,
         }
         auto value = ParseMagnitude<Integer>(token, 'd');
         if (!value) {
-          throw std::runtime_error(
+          throw std::overflow_error(
               sizeof(Integer) == 8
                   ? "ICL integer literal exceeds 64-bit limit"
                   : "ICL integer literal exceeds 128-bit limit");
@@ -262,9 +294,30 @@ int64_t EvaluateInteger(
   return Evaluate(tokens, begin, end, parameter);
 }
 
-__int128_t EvaluateWideInteger(
+__uint128_t EvaluateWideInteger(
     const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
-    const std::function<__int128_t(const std::string&)>& parameter) {
-  return Evaluate(tokens, begin, end, parameter);
+    const std::function<__uint128_t(const std::string&)>& parameter) {
+  try {
+    return Evaluate<__int128_t>(
+        tokens, begin, end, [&](const std::string& name) {
+          const auto n = parameter(name);
+          if (n > std::numeric_limits<__int128_t>::max()) {
+            throw std::overflow_error(
+                "unsigned parameter exceeds signed range");
+          }
+          return static_cast<__int128_t>(n);
+        });
+  } catch (const std::overflow_error&) {
+    // A later division or remainder may still yield a small index.
+  }
+  try {
+    const auto value = Evaluate<Extended>(tokens, begin, end, parameter);
+    if (value > std::numeric_limits<__uint128_t>::max()) {
+      throw std::runtime_error("ICL integer result exceeds 128-bit limit");
+    }
+    return static_cast<__uint128_t>(value);
+  } catch (const std::overflow_error&) {
+    throw std::runtime_error("ICL integer evaluation exceeds 1024-bit limit");
+  }
 }
 }  // namespace icl

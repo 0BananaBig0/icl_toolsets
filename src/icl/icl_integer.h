@@ -24,8 +24,8 @@ int64_t EvaluateInteger(
     const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
     const std::function<int64_t(const std::string&)>& parameter);
 // Strict validation can defer the index limit until the result is used.
-__int128_t EvaluateWideInteger(
+__uint128_t EvaluateWideInteger(
     const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
-    const std::function<__int128_t(const std::string&)>& parameter);
+    const std::function<__uint128_t(const std::string&)>& parameter);
 }  // namespace icl
 #endif  // ICL_TOOLSETS_SRC_ICL_ICL_INTEGER_H_
