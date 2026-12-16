@@ -11,6 +11,10 @@ accepted locally. Its 121 Local entries include those permissions.
 
 ## How to read the list
 
+Use the [rule ownership handoff](ieee1687-rule-ownership.md) to assign
+follow-up work by component. It lists the 66 downstream checks from
+S01–S07 separately within each group.
+
 [S01–S07](ieee1687-review.md#additional-parser-checks) add parser evidence for 128 entries here and 22 Local rules. The status still describes the whole rule. A check on a command option does not establish the runtime effect of that option.
 
 The assessment covers the parsers in `--strict-ieee` mode. A row identifies
