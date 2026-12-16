@@ -1078,14 +1078,16 @@ class Elaborator {
       if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
         for (auto source : node.inputs.at("Source")) {
           auto bit = terminal(source);
-          // Each scalar ShiftEnPort binding leads into its parent scope.
+          // Each scalar input binding leads into its parent scope.
           while (bit.node < netlist_.nodes.size()) {
             const auto& port = netlist_.nodes[bit.node];
-            if (port.kind != "ShiftEnPort" || port.Width() != 1 ||
-                !port.inputs.count("Source")) {
+            if ((port.kind != "ShiftEnPort" && port.kind != "DataInPort") ||
+                port.Width() != 1 || !port.inputs.count("Source")) {
               break;
             }
-            bit = terminal(port.inputs.at("Source").front());
+            auto driver = port.inputs.at("Source").front();
+            driver.inverted ^= bit.inverted;
+            bit = terminal(driver);
           }
           if (LiteralSignalBit(bit) == '1') {
             throw std::runtime_error(node.origin + ": " + node.name +
@@ -2814,29 +2816,31 @@ void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
   }
   std::vector<std::vector<Constant>> matches(rows.size());
   const auto distinct = [&]() {
-    std::map<std::string, std::vector<std::string_view>> seen;
+    using Groups = std::map<std::string, std::vector<std::string_view>>;
+    std::map<std::string, Groups> seen;
+    std::set<std::string_view> unique;
     for (size_t i = 0; i < rows.size(); ++i) {
       for (const auto& code : rows[i].codes) {
+        if (!unique.insert(code.data).second) continue;
         auto key = code.data;
+        auto pattern = code.data;
         for (size_t bit = 0; bit < width; ++bit) {
           if (mask[bit] == '0') key[bit] = 'x';
+          if (pattern[bit] != 'x') pattern[bit] = '0';
         }
-        // A wildcard elsewhere can hide a distinguishing bit in this
-        // bucket. Compare only collisions and bound that extra work.
-        auto& bucket = seen[std::move(key)];
-        bool duplicate = false;
-        for (auto prior : bucket) {
-          if (prior == code.data) {
-            duplicate = true;
-            break;
+        // Distinct codes with the same wildcard positions are disjoint.
+        // Only compare other masks in the same fixed-bit bucket.
+        auto& groups = seen[std::move(key)];
+        for (const auto& [other, codes] : groups) {
+          if (other == pattern) continue;
+          for (auto prior : codes) {
+            if (width > remaining || CompatibleMuxCode(prior, code.data)) {
+              return false;
+            }
+            remaining -= width;
           }
-          if (CompatibleMuxCode(prior, code.data) || width > remaining) {
-            return false;
-          }
-          remaining -= width;
         }
-        if (duplicate) continue;
-        bucket.push_back(code.data);
+        groups[std::move(pattern)].push_back(code.data);
         matches[i].push_back(code);
       }
     }
@@ -2848,7 +2852,9 @@ void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
       throw std::runtime_error(node.origin + ": " + node.name + ": " +
                                node.kind + " priority resource limit exceeded");
     };
-    if (count > width) {
+    // Prefer per-code subtraction for sparse tables when one comparison
+    // per earlier code fits. Splitting the whole domain can dwarf the input.
+    if (count > width && count > 2 * (remaining / width) / (count + 1)) {
       if (!BoundedUncoveredMuxCodes(std::string(width, 'x'), rows.data(),
                                     rows.size(), remaining, &matches)) {
         fail();

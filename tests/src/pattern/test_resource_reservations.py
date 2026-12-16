@@ -46,7 +46,9 @@ class Reservations(unittest.TestCase):
                 self.assertIn("iNote 0b1010", output)
                 self.assertNotIn("iWrite m 0b0", output)
         source.write_text(model.replace("ROWS", "1'b1: si; 1'bx: value[0];"))
-        self.generate(body, ok=False, extra=options)
+        failure = self.generate(body, ok=False, extra=options)
+        self.assertIn("no schedule within 32 scans", failure)
+        self.assertIn("reserved m = 1", failure)
         self.assertEqual((self.root / "result.pdl").read_text(), output)
 
     def test_take_only_does_not_lock(self):

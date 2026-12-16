@@ -37,16 +37,26 @@ class ModelSourceAudit(unittest.TestCase):
         self.reject(source.replace("4096'b1", "4096'bx"), "DataMux priority resource limit")
 
     def test_sparse_mux_with_more_rows_than_selector_bits(self):
-        for mask in ("same", "varying", "prefix"):
+        for mask in ("same", "varying", "prefix", "overlap"):
             rows = []
             for value in range(65):
                 unknown = 2 if mask == "varying" and value % 2 else 1
                 prefix = "100000x" if mask == "prefix" and value == 64 else f"{value:07b}"
+                if mask == "overlap" and value == 1:
+                    prefix = "000000x"
                 code = prefix + "0" * (57 - unknown) + "x" * unknown
                 rows.append(f"64'b{code}: 1'b{value % 2};")
             source = ("Module Chains {DataInPort sel[63:0]; DataMux m SelectedBy sel {" +
                       "".join(rows) + "} DataOutPort q {Source m;}}")
             with self.subTest(mask=mask):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+
+    def test_disjoint_wildcard_does_not_expand_exact_rows(self):
+        rows = "".join(f"64'b{i:064b}: 1'b{i % 2};" for i in range(363))
+        for tail in ("0", "x"):
+            source = ("Module Chains {DataInPort sel[63:0]; DataMux m SelectedBy sel {" +
+                      rows + "64'b1" + tail * 63 + ": 1'b0;} DataOutPort q {Source m;}}")
+            with self.subTest(tail=tail):
                 self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
 
     def test_root_default_control_outputs_nonempty_replay(self):
@@ -66,6 +76,11 @@ class ModelSourceAudit(unittest.TestCase):
                   "Module A {ShiftEnPort s; Instance b Of B {InputPort x=s;}} "
                   "Module B {ShiftEnPort x; ToShiftEnPort t {Source x;}}")
         self.reject(source, "a.b.t: ToShiftEnPort tied high")
+        data = source.replace("ShiftEnPort s", "DataInPort s")
+        self.reject(data, "a.b.t: ToShiftEnPort tied high")
+        inverted = data.replace("x=s", "x=~s")
+        self.reject(inverted.replace("1'b1", "1'b0"), "a.b.t: ToShiftEnPort tied high")
+        self.assertIn(b"iNote loaded", self.replay(inverted, "iPDLLevel 1\niNote loaded\n"))
         for bit in ("0", "x"):
             with self.subTest(bit=bit):
                 output = self.replay(source.replace("1'b1", "1'b" + bit),

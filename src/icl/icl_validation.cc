@@ -722,7 +722,7 @@ class Validator {
   using ShiftInputs = std::tuple<Id, const Binding*, Bits>;
   std::set<ShiftInputs> shift_inputs_;
   std::vector<const ShiftInputs*> next_shifts_;
-  void CheckShifts(Id m, const Binding* local, Bits inputs = {});
+  void CheckShifts(Id m, const Binding* local, bool expand, Bits inputs = {});
   struct SelectedArm {
     size_t index;
     Slice source;
@@ -3193,7 +3193,8 @@ void Validator::CheckMux(Id id, const Binding* local, const MuxUses& uses) {
   }
 }
 
-void Validator::CheckShifts(Id m, const Binding* local, Bits bits) {
+void Validator::CheckShifts(Id m, const Binding* local, bool expand,
+                            Bits bits) {
   const auto& scope = scopes_.at(m);
   if (!scope.has_shift_output) return;
   const auto& env = local ? local->env : params_[m];
@@ -3251,17 +3252,20 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits) {
     if (!it->second) return {};
     return *it->second != invert;
   };
-  if (auto shifts = scope.ports.find("ToShiftEnPort");
-      shifts != scope.ports.end()) {
-    for (Id id : shifts->second) {
-      if (!constant_budget_) return;
-      --constant_budget_;
-      auto s = Property(id, "Source");
-      if (s.Size() && BoundRange(id, local).Width() == 1 &&
-          signal({s.begin + 1, s.end}, 64) == true) {
-        Fail(s.begin + 1, "ToShiftEnPort tied high");
+  if (!expand) {
+    if (auto shifts = scope.ports.find("ToShiftEnPort");
+        shifts != scope.ports.end()) {
+      for (Id id : shifts->second) {
+        if (!constant_budget_) return;
+        --constant_budget_;
+        auto s = Property(id, "Source");
+        if (s.Size() && BoundRange(id, local).Width() == 1 &&
+            signal({s.begin + 1, s.end}, 64) == true) {
+          Fail(s.begin + 1, "ToShiftEnPort tied high");
+        }
       }
     }
+    return;
   }
   for (const auto& [name, id] : scope.instances) {
     if (!constant_budget_) break;
@@ -4412,17 +4416,24 @@ void Validator::Run(IclDriver& driver) {
   }
   CheckWidths();
   CheckExternalUses();
-  for (const auto& entry : modules_) CheckShifts(entry.second, nullptr);
-  for (const auto* b : pending_) CheckShifts(b->module, b);
-  // Check shallow bindings before a branching subtree can consume the
-  // constant evaluation budget. Shared inputs need only one visit.
+  // Check every output at this depth before any one sibling can spend
+  // the constant evaluation budget on its children.
+  for (bool expand : {false, true}) {
+    for (const auto& entry : modules_) {
+      CheckShifts(entry.second, nullptr, expand);
+    }
+    for (const auto* b : pending_) CheckShifts(b->module, b, expand);
+  }
   for (size_t depth = 0; depth < 64 && !next_shifts_.empty(); ++depth) {
     std::vector<const ShiftInputs*> current;
     current.swap(next_shifts_);
-    for (const auto* input : current) {
-      if (!constant_budget_) break;
-      const auto& [module, binding, bits] = *input;
-      CheckShifts(module, binding, bits);
+    for (bool expand : {false, true}) {
+      if (expand && depth == 63) break;
+      for (const auto* input : current) {
+        if (!constant_budget_) break;
+        const auto& [module, binding, bits] = *input;
+        CheckShifts(module, binding, expand, bits);
+      }
     }
   }
   std::map<Id, std::vector<Slice>> attributes;

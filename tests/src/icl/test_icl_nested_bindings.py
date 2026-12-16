@@ -257,6 +257,21 @@ def shift_fanout(depth):
     return "\n".join(lines) + "\n"
 
 
+def shift_siblings():
+    # Many distinct inputs at one depth must not hide a direct sibling.
+    lines = ["Module B {ShiftEnPort x; ToShiftEnPort t {Source x;}}",
+             "Module M {ShiftEnPort s;"]
+    lines.extend(f"DataInPort d{i};" for i in range(8))
+    lines.extend(f"Instance c{i} Of B {{InputPort x=s;}}" for i in range(2000))
+    lines.append("} Module Chains {DataInPort d;")
+    for i in range(100):
+        lines.append(f"Instance a{i} Of M {{InputPort s=1'b0;")
+        lines.extend(f"InputPort d{j}=1'b{(i >> j) & 1};" for j in range(8))
+        lines.append("}")
+    lines.append("Instance z Of B {InputPort x=1'b1;}}")
+    return "\n".join(lines) + "\n"
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -287,6 +302,8 @@ def main(build):
              (fanout.replace("1'b1", "1'b0"), ''),
              (shift_fanout(12), 'ToShiftEnPort tied high'),
              (shift_fanout(12).replace("s=1'b1", "s=1'b0"), ''),
+             (shift_siblings(), 'ToShiftEnPort tied high'),
+             (shift_siblings().replace("x=1'b1", "x=1'b0"), ''),
              (address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),

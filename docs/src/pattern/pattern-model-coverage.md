@@ -118,6 +118,7 @@ top module, file order and options on replay.
 | 7.9.11(c), 7.9.10(c) | In [write options](../../../tests/src/pattern/test_write_value_options.py), two instances bind the same enum label to 10 and 01. The label unique to the second table is rejected against the first. The same target distinction applies to expected reads. |
 | 6.4.9(w–x), 7.9.4(a), 7.9.7(a) | [Callback execution](../../../tests/src/pattern/test_callback_execution.py) distinguishes root module `Chains` with procedure namespace `api` from module `Chains::api`. An explicit root selects the former even when the latter is a nearer ancestor. A sibling cannot supply the callback. |
 | 6.4.12(c) | At selector 10, rows `1x → 0` and `10 → 1` give 0 in this order and 1 in reverse. A later unreachable alternative cannot introduce an unknown value or a callback conflict. [Concrete reads](../../../tests/src/pattern/test_modeled_data_readback.py), [symbolic consensus](../../../tests/src/pattern/pattern_symbolic_test.cc) and [callback routing](../../../tests/src/pattern/test_downstream_write_callbacks.py) check these effects. Flat ICL retains all original rows. |
+| 6.4.6.8(d) | [Nested shift checks](../../../tests/src/pattern/test_model_source_audit.py) trace literal drives through scalar `ShiftEnPort` and `DataInPort` bindings. High at the output stops elaboration. Inverting zero gives the same diagnostic. Inverting one allows generation. |
 | 6.4.6.4(b), 6.4.6.5(b), 6.4.6.9(d), 6.4.6.10(d) | Swapping the selector codes of the enable and zero legs reversed the required primary drive for direct and forwarded controls. With modeled readback, capture gave 1010 against expected 0101 and a separate output observed 1001 after update. See [client control models](../../../tests/src/pattern/test_client_scan_controls.py). |
 | 6.4.6.13(e–f), 6.4.6.14(h–i) | A forced-active alternate leg required the normal reset source for a successful write. At TRST assertion a connected active-low path cleared 90 to 0. A disconnected path retained 90. See [open routing checks](remaining-work.md#scan-topology-and-controller-events). |
 | 7.9.9(d), 7.9.12(h), 7.9.17(c–d) | On the [raw IR fixture](../../../tests/cases/ours/pattern_generation/raw_tap_ir), synchronous reset kept TRST high for five TMS-high clocks. Four Shift-IR edges loaded 0011 least significant bit first. The last edge exited Shift-IR. A non-TAP client was rejected. At 100 ns per TCK, waits of 350 ns and 450 ns produced four and five pulses in the single-clock STIL pattern. |
@@ -142,12 +143,12 @@ activity and clock resolution limit the precision of these short samples.
 
 | Workload | ICL + PDL bytes | Wall seconds | Peak KiB |
 | --- | ---: | ---: | ---: |
-| 1 leaf callback | 246 | 0.04 / 0.04 | 66,328 / 66,272 |
-| 128 leaf callbacks | 5,872 | 0.04 / 0.04 | 67,644 / 67,664 |
-| 1 DataMux | 237 | 0.06 / 0.05 | 108,360 / 108,272 |
-| 1,024 DataMuxes | 57,441 | 0.08 / 0.07 | 112,980 / 113,256 |
-| 1 ScanMux | 544 | 0.08 / 0.07 | 125,860 / 125,888 |
-| 1,024 ScanMuxes | 59,794 | 0.09 / 0.10 | 130,472 / 130,684 |
+| 1 leaf callback | 246 | 0.03 / 0.04 | 66,316 / 66,360 |
+| 128 leaf callbacks | 5,872 | 0.04 / 0.04 | 67,568 / 67,640 |
+| 1 DataMux | 237 | 0.06 / 0.07 | 108,300 / 108,324 |
+| 1,024 DataMuxes | 57,441 | 0.08 / 0.09 | 112,996 / 113,236 |
+| 1 ScanMux | 544 | 0.10 / 0.10 | 125,828 / 125,876 |
+| 1,024 ScanMuxes | 59,794 | 0.12 / 0.12 | 130,580 / 130,536 |
 
 Each leaf had one register with a root-qualified write callback. Writing
 one to each register in a single apply produced one note per leaf and
@@ -166,7 +167,7 @@ identical PDL and captured 1010 against 0011 with `--model_readback`.
 | Bit patterns and model object widths | Up to 1,048,576 bits, including wide decimal values. |
 | Netlist size and hierarchy | Up to 1,000,000 objects and 1,000,000 scopes, with depth limited to 128. |
 | Logic compilation | Depth limited to 128 and 4,194,304 total compiled operand bits per elaborated design. |
-| DataMux and ScanMux priority | Group codes by positions fixed in every row. Additional comparisons within a group and wildcard partitioning share a 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Coverage uses the equivalent authored codes while the normalized rows remain intact. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) include a 4,096-bit selector. |
+| DataMux and ScanMux priority | Group codes by positions fixed in every row. Distinct codes with identical wildcard positions need no pairwise comparison. Additional comparisons within a group and wildcard partitioning share a 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Coverage uses the equivalent authored codes while the normalized rows remain intact. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) include a 4,096-bit selector, 363 exact codes beside a disjoint wildcard and a 65-row table with one overlap. |
 | Scan scheduling | Up to 4,096 scan registers and 65,536 graph entries before the structural guard. Additional route, event, and solver budgets apply. |
 | Primary and mixed-I/O scheduling | Up to 256 root input pins and 4,096 input bits in applicable solver paths. The state or function budget can be exhausted earlier. |
 | Script execution | Tcl uses a safe interpreter with a five-second evaluation deadline per input file and a recursion limit of 128. `after`, `vwait`, `update`, and `interp` are removed. Use `iRunLoop` for modeled timing. The interpreter does not provide process-level memory isolation. |
