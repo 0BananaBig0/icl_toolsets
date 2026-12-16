@@ -155,9 +155,9 @@ class ResetWiring {
       }
       mux.partitions.emplace(std::move(column), bits[i]);
     }
+    const auto& rows = node.AuthoredChoices();
     mux.covered = !mux.rows.empty() &&
-                  MuxChoicesCoverSelector(node.choices.data(),
-                                          node.choices.size(), selector);
+                  MuxChoicesCoverSelector(rows.data(), rows.size(), selector);
     return mux;
   }
 

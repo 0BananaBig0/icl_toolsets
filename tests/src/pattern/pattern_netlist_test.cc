@@ -2207,11 +2207,16 @@ void TestTypedControlSourceInversion() {
         }
       }
       if (family != "TMS" && family != "TRST") {
-        for (const std::string source : {"~data", "~1'b0"}) {
+        for (const std::string source : {"~data", "~1'b0", "~1'b1"}) {
           pattern::Design data;
           data.AddIcl("inverted_control_data.icl",
                       modules + "Module M { DataInPort data; " +
                           consumer(source) + " }");
+          if (output && family == "ShiftEn" && source == "~1'b0") {
+            Fails([&] { pattern::Elaborate(data, "M"); },
+                  "ToShiftEnPort tied high");
+            continue;
+          }
           const auto text =
               pattern::SerializeIcl(pattern::Elaborate(data, "M"));
           pattern::Design flat;
@@ -3873,7 +3878,7 @@ void TestInterfaceKinds() {
       {"ShiftEnPort shift; ScanInterface bus { Port si; Port so; "
        "DefaultLoadValue 8'hda; }",
        Kind::kClient},
-      {"ToShiftEnPort shift { Source 1'b1; } "
+      {"ToShiftEnPort shift { Source 1'b0; } "
        "ScanInterface bus { Port so; }",
        Kind::kHost},
       {"TMSPort tms; TRSTPort trst; "
@@ -3893,6 +3898,8 @@ void TestInterfaceKinds() {
             "IEEE client/host/TAP interface classification");
   }
   const std::vector<std::pair<std::string, std::string>> invalid = {
+      {"ToShiftEnPort shift { Source 1'b1; } ScanInterface bus { Port so; }",
+       "ToShiftEnPort tied high"},
       {"ShiftEnPort shift; ScanInterface bus { Port si; }",
        "valid client/host"},
       {"ShiftEnPort shift; ScanInterface bus { Port si; Port si; Port so; }",

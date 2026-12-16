@@ -15,6 +15,12 @@
 #include "pattern/pattern_logic.h"
 
 namespace pattern {
+struct AuthoredMux {
+  std::vector<MuxChoice> rows;
+  std::vector<std::pair<size_t, size_t>> origins;
+  std::string effective_codes;
+};
+
 struct SharedDataMuxProof {
   size_t choice;
   std::string selector;
@@ -2785,26 +2791,39 @@ void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
   const auto& rows = node.choices;
   if (rows.size() < 2) return;
   const size_t width = node.inputs.at("SelectedBy").size();
-  const auto wildcard = [](const MuxChoice& row) {
-    return std::any_of(row.codes.begin(), row.codes.end(),
-                       [](const auto& code) {
-                         return code.data.find('x') != std::string::npos;
-                       });
-  };
-  std::vector<std::vector<Constant>> matches(rows.size());
-  if (std::none_of(rows.begin(), rows.end(), wildcard)) {
-    // Avoid expanding the complement of wide, fully specified opcodes.
-    std::set<std::string_view> seen;
-    for (size_t i = 0; i < rows.size(); ++i) {
-      for (const auto& code : rows[i].codes) {
-        if (seen.insert(code.data).second) matches[i].push_back(code);
+  // Two different codes can overlap only if they agree on the bits
+  // fixed in every row. Avoid partitioning large sparse, disjoint tables.
+  size_t count = 0;
+  std::string mask(width, '1');
+  for (const auto& row : rows) {
+    count += row.codes.size();
+    for (const auto& code : row.codes) {
+      for (size_t i = 0; i < width; ++i) {
+        if (code.data[i] == 'x') mask[i] = '0';
       }
     }
-  } else {
-    // Partition once for large tables. For sparse tables the complement
-    // can cost width squared, so subtract only inside the supplied codes.
-    size_t count = 0;
-    for (const auto& row : rows) count += row.codes.size();
+  }
+  std::vector<std::vector<Constant>> matches(rows.size());
+  const auto distinct = [&]() {
+    std::map<std::string, std::string_view> seen;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      for (const auto& code : rows[i].codes) {
+        auto key = code.data;
+        for (size_t bit = 0; bit < width; ++bit) {
+          if (mask[bit] == '0') key[bit] = 'x';
+        }
+        const auto [it, fresh] = seen.emplace(std::move(key), code.data);
+        if (fresh) {
+          matches[i].push_back(code);
+        } else if (it->second != code.data) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  if (!distinct()) {
+    for (auto& codes : matches) codes.clear();
     const auto fail = [&]() {
       throw std::runtime_error(node.origin + ": " + node.name +
                                ": DataMux priority resource limit exceeded");
@@ -2838,14 +2857,19 @@ void ApplyDataMuxPriority(NetlistNode& node, size_t& remaining) {
     }
   }
   if (!changed) return;
+  auto authored = std::make_shared<AuthoredMux>();
   std::vector<MuxChoice> effective;
   for (size_t i = 0; i < rows.size(); ++i) {
     if (!matches[i].empty()) {
+      authored->origins.emplace_back(i, matches[i].size());
+      for (const auto& code : matches[i]) {
+        authored->effective_codes += code.data;
+      }
       effective.push_back({std::move(matches[i]), rows[i].source});
     }
   }
-  node.original_mux_choices =
-      std::make_shared<const std::vector<MuxChoice>>(std::move(node.choices));
+  authored->rows = std::move(node.choices);
+  node.authored_mux = std::move(authored);
   node.choices = std::move(effective);
 }
 
@@ -2889,8 +2913,13 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     last = i;
   }
   if (!first) return {};
-  const auto uncovered = BoundedUncoveredMuxCodes(
-      selector, node.choices.data() + *first, last - *first + 1, remaining);
+  const auto& rows = node.AuthoredChoices();
+  const auto uncovered =
+      &rows == &node.choices
+          ? BoundedUncoveredMuxCodes(selector, rows.data() + *first,
+                                     last - *first + 1, remaining)
+          : BoundedUncoveredMuxCodes(selector, rows.data(), rows.size(),
+                                     remaining);
   if (!uncovered || !uncovered->empty()) return {};
   std::string codes;
   for (const auto& choice : node.choices) {
@@ -2935,11 +2964,36 @@ const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
   return codes.empty() ? &source : nullptr;
 }
 
+const std::vector<MuxChoice>& NetlistNode::AuthoredChoices() const {
+  // A copied netlist can have edited codes or sources. Reuse the small
+  // original table only while its effective rows are still intact.
+  if (!authored_mux || choices.size() != authored_mux->origins.size()) {
+    return choices;
+  }
+  const auto width = inputs.at("SelectedBy").size();
+  std::string_view codes = authored_mux->effective_codes;
+  for (size_t i = 0; i < choices.size(); ++i) {
+    const auto [row, count] = authored_mux->origins[i];
+    if (choices[i].codes.size() != count ||
+        choices[i].source != authored_mux->rows[row].source) {
+      return choices;
+    }
+    for (const auto& code : choices[i].codes) {
+      if (code.data.size() != width || codes.substr(0, width) != code.data) {
+        return choices;
+      }
+      codes.remove_prefix(width);
+    }
+  }
+  return codes.empty() ? authored_mux->rows : choices;
+}
+
 std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
   size_t remaining = kMaxMuxBits;
+  const auto& rows = node.AuthoredChoices();
   auto uncovered = BoundedUncoveredMuxCodes(
-      std::string(node.inputs.at("SelectedBy").size(), 'x'),
-      node.choices.data(), node.choices.size(), remaining);
+      std::string(node.inputs.at("SelectedBy").size(), 'x'), rows.data(),
+      rows.size(), remaining);
   if (!uncovered) {
     throw std::runtime_error("mux coverage resource limit exceeded");
   }

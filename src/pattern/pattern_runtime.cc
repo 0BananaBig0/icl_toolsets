@@ -166,6 +166,10 @@ class Runtime::Impl {
         Tcl_EvalEx(interpreter_.get(), script.data(),
                    static_cast<int>(script.size()), TCL_EVAL_GLOBAL);
     CloseScope();
+    if (!quit_error_.empty()) {
+      failed_ = true;
+      throw std::runtime_error(quit_error_);
+    }
     if (result != TCL_OK) {
       failed_ = true;
       throw std::runtime_error(path + ": " +
@@ -950,9 +954,16 @@ class Runtime::Impl {
     }
     if (!first) return entry->second;
     // Incompatible rows between the matches cannot cover any selector setting.
-    if (covered ||
-        MuxChoicesCoverSelector(first, static_cast<size_t>(last - first + 1),
-                                std::move(selector))) {
+    if (!covered) {
+      const auto& rows = mux.AuthoredChoices();
+      covered = &rows == &mux.choices
+                    ? MuxChoicesCoverSelector(
+                          first, static_cast<size_t>(last - first + 1),
+                          std::move(selector))
+                    : MuxChoicesCoverSelector(rows.data(), rows.size(),
+                                              std::move(selector));
+    }
+    if (covered) {
       entry->second = {&first->source, std::move(stable)};
     }
     return entry->second;
@@ -2159,12 +2170,16 @@ class Runtime::Impl {
     }
     if (name == "iSetFail" && count == 2 && words[2] == "-quit") {
       // A normal Tcl error could be caught and let the procedure continue.
-      const auto message = origin + ": iSetFail: " + words[1];
-      auto* result = Tcl_NewStringObj(message.c_str(), -1);
-      if (Tcl_CancelEval(interpreter_.get(), result, nullptr,
+      // An enclosing catch can replace Tcl's diagnostic during unwinding.
+      quit_error_ = origin + ": iSetFail: " + words[1];
+      for (auto it = frames_.rbegin(); it != frames_.rend(); ++it) {
+        if (!it->invocation.empty()) {
+          quit_error_ += "\n  while " + it->invocation;
+        }
+      }
+      if (Tcl_CancelEval(interpreter_.get(), nullptr, nullptr,
                          TCL_CANCEL_UNWIND) != TCL_OK) {
-        Tcl_DecrRefCount(result);
-        throw std::runtime_error("iSetFail: " + words[1]);
+        throw std::runtime_error(quit_error_);
       }
       return;
     }
@@ -2636,7 +2651,7 @@ class Runtime::Impl {
   std::map<ProcedureKey, Procedure> procedures_;
   std::vector<Operation> operations_;
   std::vector<std::string> warnings_;
-  std::string binding_, definition_namespace_, fallback_origin_;
+  std::string binding_, definition_namespace_, fallback_origin_, quit_error_;
   size_t executed_ = 0, next_procedure_ = 0, pending_operation_ = 0;
   int level_ = 1;
   bool pending_ = false, failed_ = false, finished_ = false;

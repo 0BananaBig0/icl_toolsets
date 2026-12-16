@@ -36,6 +36,18 @@ class ModelSourceAudit(unittest.TestCase):
         self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
         self.reject(source.replace("4096'b1", "4096'bx"), "DataMux priority resource limit")
 
+    def test_sparse_mux_with_more_rows_than_selector_bits(self):
+        for variable_mask in (False, True):
+            rows = []
+            for value in range(65):
+                unknown = 2 if variable_mask and value % 2 else 1
+                code = f"{value:07b}" + "0" * (57 - unknown) + "x" * unknown
+                rows.append(f"64'b{code}: 1'b{value % 2};")
+            source = ("Module Chains {DataInPort sel[63:0]; DataMux m SelectedBy sel {" +
+                      "".join(rows) + "} DataOutPort q {Source m;}}")
+            with self.subTest(variable_mask=variable_mask):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+
     def test_root_default_control_outputs_nonempty_replay(self):
         for kind in ("ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort",
                      "ToUpdateEnPort", "ToTCKPort", "ToResetPort",

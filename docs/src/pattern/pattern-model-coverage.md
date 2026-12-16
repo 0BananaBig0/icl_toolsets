@@ -155,7 +155,7 @@ mux output changed the observed bit from unknown to zero at both sizes.
 | Bit patterns and model object widths | Up to 1,048,576 bits, including wide decimal values. |
 | Netlist size and hierarchy | Up to 1,000,000 objects and 1,000,000 scopes, with depth limited to 128. |
 | Logic compilation | Depth limited to 128 and 4,194,304 total compiled operand bits per elaborated design. |
-| DataMux priority | Wildcard partitioning has a separate 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Fully specified opcodes use a set of seen codes. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) use a 4,096-bit selector. |
+| DataMux priority | Codes distinguishable by their common fixed positions need no partition. Wildcard partitioning has a separate 4,194,304-bit work budget per elaboration. Exhaustion stops generation. Coverage uses the equivalent authored codes while the normalized rows remain intact. [Wide disjoint and overlapping controls](../../../tests/src/pattern/test_model_source_audit.py) include a 4,096-bit selector. |
 | Scan scheduling | Up to 4,096 scan registers and 65,536 graph entries before the structural guard. Additional route, event, and solver budgets apply. |
 | Primary and mixed-I/O scheduling | Up to 256 root input pins and 4,096 input bits in applicable solver paths. The state or function budget can be exhausted earlier. |
 | Script execution | Tcl uses a safe interpreter with a five-second evaluation deadline per input file and a recursion limit of 128. `after`, `vwait`, `update`, and `interp` are removed. Use `iRunLoop` for modeled timing. The interpreter does not provide process-level memory isolation. |

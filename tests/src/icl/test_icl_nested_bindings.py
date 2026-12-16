@@ -258,7 +258,15 @@ def main(build):
     shared = shared_aliases(5000, 1000)
     forwarded = forwarded_outputs(2000, 1000)
     moving = moving_outputs(4096)
-    cases = [(address_groups(600, grow=True), addresses),
+    fanout = ("Module A {DataInPort d; Instance a Of T0 {InputPort s=1'b0;} "
+              "Instance z Of T16 {InputPort s=1'b1;}}\n")
+    for i in range(16):
+        fanout += (f"Module T{i} {{ShiftEnPort s; Instance a Of T{i+1} {{InputPort s=s;}} "
+                   f"Instance b Of T{i+1} {{InputPort s=s;}}}}\n")
+    fanout += "Module T16 {ShiftEnPort s; ToShiftEnPort t {Source s;}}\n"
+    cases = [(fanout, 'ToShiftEnPort tied high'),
+             (fanout.replace("1'b1", "1'b0"), ''),
+             (address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),
              (split_scan, ''),

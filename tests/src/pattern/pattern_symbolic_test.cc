@@ -748,6 +748,12 @@ Module Consensus {
 }
 )");
   const auto netlist = pattern::Elaborate(design, "Consensus");
+  auto edited = netlist.NodeAt("overlap");
+  Require(pattern::UncoveredMuxCodes(edited).empty(),
+          "priority preserves full opcode coverage");
+  edited.choices.pop_back();
+  Require(!pattern::UncoveredMuxCodes(edited).empty(),
+          "removing a reachable row invalidates the original coverage");
   const auto selector = netlist.node_ids.at("sel");
   z3::context context;
   const auto bits = context.bv_const("selector_bits", 3);

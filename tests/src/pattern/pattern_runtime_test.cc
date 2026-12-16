@@ -2009,6 +2009,16 @@ void TestSetFailQuit() {
                 runtime.operations()[0].arguments[0] == "before",
             "quit must abort the procedure before the following command");
   }
+  pattern::Runtime nested(design, "Top");
+  Fails(
+      [&] {
+        nested.Execute("nested.pdl",
+                       header + "iProc stop {} {iSetFail problem -quit}\n"
+                                "iProc outer {} {iCall stop}\n"
+                                "catch {iCall outer}; iNote after\n");
+      },
+      "iSetFail: problem\n  while iCall stop at nested.pdl:4:");
+  Require(nested.operations().empty(), "catch cannot resume a cancelled call");
   pattern::Runtime control(design, "Top");
   control.Execute("continue.pdl", header + "iSetFail problem\niNote after\n");
   Require(control.operations().back().command == "iNote",

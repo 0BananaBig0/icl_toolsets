@@ -21,6 +21,15 @@ class ModeledDataReadback(unittest.TestCase):
     run_tool = helpers.ModeledReadback.run_tool
     replay = helpers.ModeledReadback.replay
 
+    def test_wide_mux_default_covers_unknown_input(self):
+        source = ("Module Chains {DataInPort sel[255:0]; DataMux m SelectedBy sel {"
+                  "256'b0: 1'b1; 256'bx: 1'b1;} DataOutPort q {Source m;}}")
+        output = self.replay(source, """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iRead q 1; iApply; iNote [iGetReadData q]
+""")
+        self.assertEqual(output.splitlines()[-1], b"iNote 0b1")
+
     def test_first_matching_data_mux_row_controls_observation(self):
         for rows, expected in (
                 ("2'b1x: 1'b0; 2'b10: 1'b1;", b"0b0"),

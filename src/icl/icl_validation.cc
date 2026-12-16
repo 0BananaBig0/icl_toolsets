@@ -719,6 +719,7 @@ class Validator {
   // Input values belong to individual instances, not parameter bindings.
   using Bit = std::optional<bool>;
   using Bits = std::map<Id, Bit>;
+  std::map<std::tuple<Id, const Binding*, Bits>, size_t> shift_depths_;
   void CheckShifts(Id m, const Binding* local, Bits inputs = {},
                    size_t levels = 64);
   struct SelectedArm {
@@ -3195,6 +3196,14 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
                             size_t levels) {
   const auto& scope = scopes_.at(m);
   if (!scope.has_shift_output) return;
+  // Shared subtrees can have exponentially many paths. Revisit the same
+  // bound inputs only when a shallower path permits a deeper search.
+  if (!bits.empty()) {
+    auto [it, fresh] =
+        shift_depths_.try_emplace(std::make_tuple(m, local, bits), levels);
+    if (!fresh && it->second >= levels) return;
+    it->second = levels;
+  }
   const auto& env = local ? local->env : params_[m];
   std::function<Bit(Slice, size_t)> signal;
   auto logic = [&](auto&& self, const LogicExpression* expr,
