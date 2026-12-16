@@ -507,7 +507,7 @@ class Validator {
     if (it == env.end()) Fail(at, "undefined parameter $" + name);
     return it->second;
   }
-  __int128_t Integer(Slice s, const Parameters& env);
+  __uint128_t Integer(Slice s, const Parameters& env);
   Range Bounds(Slice s, const Parameters& env);
   Value Atom(Slice s, const Parameters& env);
   Value Constant(Slice s, const Parameters& env, Width target = {},
@@ -923,18 +923,18 @@ void Validator::Index(const AstNode* node, int owner,
   }
 }
 
-__int128_t Validator::Integer(Slice s, const Parameters& env) {
+__uint128_t Validator::Integer(Slice s, const Parameters& env) {
   where_ = s.begin;
   return EvaluateWideInteger(
-      tokens_, s.begin, s.end, [&](const std::string& name) -> __int128_t {
+      tokens_, s.begin, s.end, [&](const std::string& name) -> __uint128_t {
         const auto& parameter = Lookup(env, name, s.begin);
         if (parameter.string || parameter.unknown) {
           Fail(s.begin, "unsigned integer parameter required");
         }
         const auto& value = parameter.integer;
-        if (!value || *value > std::numeric_limits<__int128_t>::max()) {
+        if (!value) {
           Fail(s.begin,
-               "unsigned integer parameter required within signed 128-bit "
+               "unsigned integer parameter required within unsigned 128-bit "
                "limit");
         }
         return *value;
@@ -3421,9 +3421,8 @@ const Validator::InterfaceInputs& Validator::Interface(Id m, Id id,
         Fail(s.begin, "duplicate chain or interface port");
       }
       bits[ref->range.Low()] = ref->range.High();
-      // A single Port statement may span several functions (§6.4.5).
-      // Only the selected pieces of a control bus drive selection checks.
-      std::set<std::string> functions;
+      // A single Port can select several declarations (§6.4.5). Count
+      // each selected port even when adjacent ranges share a function.
       ref->Parts([&](Id part, Range range) {
         const auto& k = decl_[part].kind;
         if (k == "ScanInPort") inputs.scans.emplace_back(part, range);
@@ -3445,7 +3444,6 @@ const Validator::InterfaceInputs& Validator::Interface(Id m, Id id,
           }
           intervals.emplace_hint(it, high, low);
         }
-        if (!functions.insert(k).second) return;
         bool scan = k == "ScanInPort" || k == "ScanOutPort";
         if (group != id && !scan) Fail(s.begin, "chain requires scan ports");
         if (chains && group == id && scan) {

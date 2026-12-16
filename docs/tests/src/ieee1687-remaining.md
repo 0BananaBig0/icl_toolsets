@@ -14,6 +14,7 @@ accepted locally. Its 121 Local entries include those permissions.
 Use the [rule ownership handoff](ieee1687-rule-ownership.md) to assign
 follow-up work by component. It lists the 66 downstream checks from
 S01–S07 separately within each group.
+[T11–T13](ieee1687-review.md#continued-lists-wide-indices-and-split-ports) correct six Local and eleven Partial rules. Their remaining dependencies and primary owners are unchanged.
 
 [S01–S07](ieee1687-review.md#additional-parser-checks) add parser evidence for 128 entries here and 22 Local rules. The status still describes the whole rule. A check on a command option does not establish the runtime effect of that option.
 
@@ -105,8 +106,8 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 
 | Provision | Page | Subject | Status | Remaining check and reason |
 |---|---:|---|---|---|
-| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | Local expressions are checked even on external paths. Operands and intermediate results outside signed 128-bit arithmetic need a wider evaluator. Final indices stop at 2^63−1. |
-| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | Both endpoints now use checked signed 128-bit arithmetic. Larger intermediates and endpoints above 2^63−1 still exceed the implementation limits. |
+| 6.3.10.4.1(c) | 66 | ICL single-indexed vector identifier | Partial | T12 widens intermediate magnitudes through 1024 bits. Stored parameters still need a known unsigned 128-bit value for arithmetic. Final indices stop at 2^63−1. |
+| 6.3.10.4.2(c) | 67 | ICL range-indexed vector identifier | Partial | T12 checks both endpoints independently. Magnitudes above 1024 bits, stored arithmetic values above 128 bits and endpoints above 2^63−1 exceed the implementation limits. |
 | 6.3.10.4.2(e) | 67 | ICL range-indexed vector identifier | Partial | Compare bit order through ascending and descending connections after resolving all endpoints. |
 | 6.3.10.5(d) | 68 | ICL hierarchical port identifiers | Partial | Load every missing intermediate module before resolving the next component of a hierarchical path. |
 | 6.3.10.5(e) | 68 | ICL hierarchical port identifiers | Partial | Load the target module and check the terminal member against its actual port declarations and overrides. |
@@ -455,7 +456,7 @@ It cannot determine the accuracy of an explanation or prove the untested cases.
 | 7.6(h) | 153 | PDL general rules | Runtime | Check the assumptions made by the execution engine when accessing asynchronous ports. |
 | 7.6(i) | 153 | PDL general rules | Runtime | Compare the generated stimulus, measurements and scan actions with the procedure requests. |
 | 7.6(j) | 153 | PDL general rules | Binding | Resolve the target procedure and its callees against the instantiated module tree to identify the full reset scope. |
-| 7.6(k) | 153 | PDL general rules | Partial | [K05](pdl/pdl-block-review.md#leading-level-0-comments) adds leading and grouped comments to the checks for separators, continuations and terminators. Verify remaining grouped and substituted words against the complete grammar. |
+| 7.6(k) | 153 | PDL general rules | Partial | [K05](pdl/pdl-block-review.md#leading-level-0-comments) adds leading and grouped comments to the checks for separators, continuations and terminators. T11 covers grouped literal expansions with continuations. Verify remaining substituted words against the complete grammar. |
 
 ### 7.8 PDL numbers
 

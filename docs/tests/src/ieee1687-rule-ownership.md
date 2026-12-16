@@ -5,6 +5,9 @@ Use this handoff to assign work after the S01–S07 parser review at `61f5313`.
 and a specific downstream check below. Some checks already have tests.
 Look for a reproducible failure before changing code.
 
+The [T11–T13 parser audit](ieee1687-review.md#continued-lists-wide-indices-and-split-ports)
+adds evidence for 17 other IDs. The downstream assignments below still apply.
+
 ## Assignment index
 
 Each of the 492 lettered rules in IEEE Std 1687-2014 Clauses 6–8 has one

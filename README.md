@@ -28,6 +28,7 @@ On Linux, the build requires:
 
 - A C++17 compiler with 128-bit integer support and a standard library
   with `std::filesystem` support.
+- Boost.Multiprecision headers (`boost-devel` on Rocky Linux or `libboost-dev` on Debian).
 - GNU Make 4.3+, Bison 3.8+, and Flex 2.6+.
 - For PDL: `pkg-config` and Tcl development headers/libraries, version 8.6 or
   newer. A Tcl stub library alone is insufficient.
@@ -190,8 +191,8 @@ with only single-bit declarations defaults to descending index order.
 Strict ICL follows [local alias slices](docs/tests/src/ieee1687-review.md#alias-sources)
 when checking scan taps and register write sources. It also checks split
 alias targets and data paths into reset, TMS and TRST. Comparisons include
-register and alias bits above bit 63. Strict ICL uses checked signed
-128-bit arithmetic for [parameter expressions and indices](docs/tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic).
+register and alias bits above bit 63. Strict ICL retries overflowing expressions with up to
+1024 magnitude bits for [parameter expressions and indices](docs/tests/src/ieee1687-review.md#integers-after-sizing-and-arithmetic).
 Final indices and explicit widths are limited to 2^63−1. Pattern generation
 still uses checked signed 64-bit integer expressions. Both modes reject significant PDL
 overflow for literal scan lengths and explicit slices, including
