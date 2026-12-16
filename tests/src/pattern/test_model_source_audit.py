@@ -59,6 +59,20 @@ class ModelSourceAudit(unittest.TestCase):
             with self.subTest(tail=tail):
                 self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
 
+    def test_default_row_shadows_wide_sparse_tail(self):
+        rows = ["128'b0: 1'b1;", "128'bx: 1'b0;"]
+        for value in range(254):
+            code = ["x"] * 128
+            code[value // 64] = code[64 + value % 64] = "0"
+            rows.append("128'b" + "".join(code) + ": 1'b1;")
+        for count in (2, 200, 256):
+            source = ("Module Chains {DataInPort sel[127:0]; DataMux m SelectedBy sel {" +
+                      "".join(rows[:count]) + "} DataOutPort q {Source m;}}")
+            with self.subTest(count=count):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+                flat = (self.root / "debug/Chains.icl").read_text()
+                self.assertEqual(flat.count("128'b"), count)
+
     def test_root_default_control_outputs_nonempty_replay(self):
         for kind in ("ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort",
                      "ToUpdateEnPort", "ToTCKPort", "ToResetPort",

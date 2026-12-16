@@ -2805,21 +2805,29 @@ void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
   // Two different codes can overlap only if they agree on the bits
   // fixed in every row. Avoid partitioning large sparse, disjoint tables.
   size_t count = 0;
+  size_t active = 0;
   std::string mask(width, '1');
   for (const auto& row : rows) {
+    ++active;
     count += row.codes.size();
+    bool covers_all = false;
     for (const auto& code : row.codes) {
+      if (code.data.find_first_not_of('x') == std::string::npos) {
+        covers_all = true;
+      }
       for (size_t i = 0; i < width; ++i) {
         if (code.data[i] == 'x') mask[i] = '0';
       }
     }
+    // Later rows still belong to the authored model, but can never win.
+    if (covers_all) break;
   }
   std::vector<std::vector<Constant>> matches(rows.size());
   const auto distinct = [&]() {
     using Groups = std::map<std::string, std::vector<std::string_view>>;
     std::map<std::string, Groups> seen;
     std::set<std::string_view> unique;
-    for (size_t i = 0; i < rows.size(); ++i) {
+    for (size_t i = 0; i < active; ++i) {
       for (const auto& code : rows[i].codes) {
         if (!unique.insert(code.data).second) continue;
         auto key = code.data;
@@ -2856,11 +2864,11 @@ void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
     // per earlier code fits. Splitting the whole domain can dwarf the input.
     if (count > width && count > 2 * (remaining / width) / (count + 1)) {
       if (!BoundedUncoveredMuxCodes(std::string(width, 'x'), rows.data(),
-                                    rows.size(), remaining, &matches)) {
+                                    active, remaining, &matches)) {
         fail();
       }
     } else {
-      for (size_t i = 0; i < rows.size(); ++i) {
+      for (size_t i = 0; i < active; ++i) {
         for (const auto& code : rows[i].codes) {
           auto parts =
               BoundedUncoveredMuxCodes(code.data, rows.data(), i, remaining);
