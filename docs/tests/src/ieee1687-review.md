@@ -219,7 +219,7 @@ and eleven Partial classifications remain in place. See the
 
 | Group | New inputs | Printed clauses | What changed |
 |---|---:|---|---|
-| T11 | 19 | §§7.6(a,b,k), 7.9.3(a,b), 7.9.5(a,b), 7.9.8(f,g), pp. 152–153, 159, 161, 163 | [Continued lists](pdl/pdl-block-review.md#literal-level-1-commands) preserve a known level switch, version, argument list or procedure definition. The level-0 checks then see restricted commands, missing terminators, invalid substitutions, omitted defaults and positional arguments. |
+| T11 | 23 | §§7.6(a,b,k), 7.9.3(a,b), 7.9.5(a,b), 7.9.8(f,g), pp. 152–153, 159, 161, 163 | [Continued lists](pdl/pdl-block-review.md#literal-level-1-commands) preserve a known level switch, version, argument list or procedure definition. The level-0 checks then see restricted commands, missing terminators, invalid substitutions, omitted defaults and positional arguments. |
 | T12 | 15 | §§6.3.10.4.1(c), 6.3.10.4.2(c), pp. 66–67 | [Arithmetic](#integers-after-sizing-and-arithmetic) can reduce a large intermediate to a small index. Tests cover both range directions and keep negative results, unknown operands, zero divisors and excessive widths invalid. |
 | T13 | 19 | §§6.4.16(e–h,k,q), pp. 132–133 | Count each port declaration selected by a split name (§6.4.5, pp. 80–81). Two separately declared shift or TMS controls still count as two when one `Port` names both. Select controls may repeat. Two client pairs need separate chains, each with one scan input and one output. |
 
@@ -1796,7 +1796,7 @@ used dynamic binaries built with GCC 16.2.1 and Bison 3.8.
 
 | Check | Evidence after the fixes |
 |---|---|
-| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,572 ICL and 1,973 PDL sources × two modes = 11,090 checks, each comparing CLI and LSP |
+| [IEEE runner](../../../tests/src/test_ieee1687.py) | 3,572 ICL and 1,977 PDL sources × two modes = 11,098 checks, each comparing CLI and LSP |
 | ICL | 2,180 conformance cases, 714 block cases, 30,082 syntax variants (263 seeds excluded), 5,568 keyword cases and 8 diagnostic tests |
 | PDL | 212 block cases and 438 syntax properties. The 453 vendor paths map to 137 streams, with 115 accepted and 22 expected diagnostics |
 | Mixed-level declarations and calls | 51 sources for Q01, 38 for Q02, 65 for [Q03](pdl/pdl-block-review.md#procedure-bindings-supplied-by-tcl), 44 for [Q04](pdl/pdl-block-review.md#clock-and-queue-checks-after-redefinition), 24 for Q05, 32 for Q06, 28 for Q07, 14 for Q08 and 19 for Q09 |
