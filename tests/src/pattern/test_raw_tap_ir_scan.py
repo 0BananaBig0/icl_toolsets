@@ -49,12 +49,14 @@ class RawTapIrScan(unittest.TestCase):
         self.run_tool(self.source(scan + wait), extra=flags)
         plain = stil.read_text()
         source = self.source(scan + 'iNote "after apply"; ' + wait +
+                             'iNote -comment "modeled readback status clear 77"; '
                              'iNote -comment "after run\\nStop;\\rV { }"; iNote -status "done"\n')
         out = self.run_tool(source, extra=(*flags, '--debug'))
         annotated = stil.read_text()
         lines = annotated.splitlines(keepends=True)
         self.assertEqual([line.strip() for line in lines if line.startswith('  // ')],
-                         ['// after apply', '// after run', '// Stop;', '// V { }', '// done'])
+                         ['// after apply', '// informational modeled readback status clear 77',
+                          '// after run', '// Stop;', '// V { }', '// done'])
         self.assertEqual(''.join(line for line in lines if not line.startswith('  // ')), plain)
         first = annotated.index('// after apply')
         last = annotated.index('// after run')

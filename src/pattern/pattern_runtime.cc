@@ -534,8 +534,9 @@ class Runtime::Impl {
     for (size_t id = 0; id < netlist_->nodes.size(); ++id) {
       const auto& node = netlist_->nodes[id];
       if (node.scope || node.kind != "DataOutPort" ||
-          !node.inputs.count("Source") || node.inputs.count("Enable"))
+          !node.inputs.count("Source") || node.inputs.count("Enable")) {
         continue;
+      }
       int64_t index = node.left;
       for (auto bit : node.inputs.at("Source")) {
         BitReference output{id, index};
@@ -552,8 +553,9 @@ class Runtime::Impl {
           }
           if ((driver.model != ModelKind::kAlias &&
                driver.model != ModelKind::kPort) ||
-              !driver.inputs.count("Source") || driver.inputs.count("Enable"))
+              !driver.inputs.count("Source") || driver.inputs.count("Enable")) {
             break;
+          }
           bit = driver.inputs.at("Source").at(HistoryOffset(bit));
         }
       }
@@ -566,8 +568,9 @@ class Runtime::Impl {
     bool changed = false;
     for (auto& bit : target.bits) {
       if (bit.node >= netlist_->nodes.size() ||
-          !ObservablePort(netlist_->nodes[bit.node]))
+          !ObservablePort(netlist_->nodes[bit.node])) {
         continue;
+      }
       const auto& outputs = Routes().outputs;
       auto found = outputs.find({bit.node, bit.index});
       if (found == outputs.end()) continue;
@@ -1198,10 +1201,11 @@ class Runtime::Impl {
           for (const auto& bit : target.bits) {
             if (netlist_->nodes.at(bit.node).model == ModelKind::kRegister &&
                 accessed_registers.insert(bit.node).second &&
-                accessed_registers.size() > 1)
+                accessed_registers.size() > 1) {
               throw std::runtime_error(
                   "callback register cannot share an iApply with another "
                   "register");
+            }
           }
         }
         const auto data = op.arguments.size() > 1
@@ -2506,22 +2510,32 @@ class Runtime::Impl {
     if (name == "iWrite" && netlist_ && netlist_->strict_ieee) {
       const auto target =
           ResolvePdlTarget(*netlist_, operation.arguments.at(0));
-      for (const auto& bit : target.bits) {
-        if (bit.node < netlist_->nodes.size() &&
-            ObservablePort(netlist_->nodes[bit.node]) &&
-            Routes().selects.count({bit.node, bit.index}))
-          throw std::runtime_error("cannot write an interface select driver");
+      for (auto bit : target.bits) {
+        while (bit.node < netlist_->nodes.size()) {
+          const auto& node = netlist_->nodes[bit.node];
+          if (ObservablePort(node) &&
+              Routes().selects.count({bit.node, bit.index})) {
+            throw std::runtime_error("cannot write an interface select driver");
+          }
+          if ((node.model != ModelKind::kPort &&
+               node.model != ModelKind::kAlias) ||
+              !node.inputs.count("Source")) {
+            break;
+          }
+          bit = node.inputs.at("Source").at(HistoryOffset(bit));
+        }
       }
     }
-    if (name == "iRead" && netlist_) {
+    // The compatibility merge profile accepts reads on the output side.
+    if (name == "iRead" && netlist_ &&
+        (merges_.empty() || netlist_->strict_ieee)) {
       const auto& signal = operation.arguments.at(0);
-      const auto it =
-          netlist_->node_ids.find(signal.substr(0, signal.find_first_of("[(")));
+      const auto base = signal.substr(0, signal.find_first_of("[("));
+      const auto it = netlist_->node_ids.find(base);
       if ((it != netlist_->node_ids.end() &&
            (ObservablePort(netlist_->nodes[it->second]) ||
             netlist_->nodes[it->second].model == ModelKind::kAlias)) ||
-          (netlist_->strict_ieee && netlist_->port_groups.count(signal.substr(
-                                        0, signal.find_first_of("[("))))) {
+          (netlist_->strict_ieee && netlist_->port_groups.count(base))) {
         auto target = ResolvePdlTarget(*netlist_, signal);
         if (RouteRead(target)) {
           ValidatePdlAccessTarget(*netlist_, target, true);
@@ -2533,8 +2547,9 @@ class Runtime::Impl {
             throw std::runtime_error(
                 "input reads require independent observable outputs");
           }
-          if (!history_context_)
+          if (!history_context_) {
             history_context_ = std::make_unique<z3::context>();
+          }
           auto bits = operation.arguments.size() == 2
                           ? PdlDataValue(*history_context_, *netlist_, target,
                                          operation.arguments[1])

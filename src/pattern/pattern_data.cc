@@ -14,31 +14,6 @@
 
 namespace pattern {
 namespace {
-void AppendDependencySources(const NetlistNode& node, int64_t index,
-                             bool controls,
-                             std::vector<BitReference>* pending) {
-  const size_t position =
-      node.left >= node.right ? node.left - index : index - node.left;
-  for (const auto& [role, bits] : node.inputs) {
-    if (role != "SelectedBy" && bits.size() == node.Width()) {
-      pending->push_back(bits.at(position));
-    } else if (controls) {
-      pending->insert(pending->end(), bits.begin(), bits.end());
-    }
-  }
-  for (const auto& choice : node.choices) {
-    pending->push_back(choice.source.at(position));
-  }
-  for (size_t source = 0; source < node.one_hot_sources.size(); ++source) {
-    pending->push_back(node.OneHotSourceBit(source, position));
-  }
-  if (controls) {
-    for (const auto& term : node.logic) {
-      pending->insert(pending->end(), term.signals.begin(), term.signals.end());
-    }
-  }
-}
-
 size_t BitOffset(const NetlistNode& node, int64_t index) {
   return node.left >= node.right ? node.left - index : index - node.left;
 }

@@ -179,8 +179,9 @@ Constant Literal(const std::string& token,
 
 int64_t Constant::AsInteger() const {
   auto value = AsWideInteger();
-  if (value > std::numeric_limits<int64_t>::max())
+  if (value > std::numeric_limits<int64_t>::max()) {
     throw std::runtime_error("ICL integer parameter exceeds 64-bit limit");
+  }
   return static_cast<int64_t>(value);
 }
 

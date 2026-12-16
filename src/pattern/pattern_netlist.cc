@@ -1090,7 +1090,6 @@ class Elaborator {
     ValidateInterfaces();
     CheckCombinationalConnections(netlist_);
     CheckSignalSources(netlist_, terminal);
-    if (netlist_.strict_ieee) CheckIeeeBindings(terminal);
     size_t priority_bits = kMaxMuxBits;
     for (auto& node : netlist_.nodes) {
       if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
@@ -1649,9 +1648,10 @@ class Elaborator {
               node.name);
         }
         result.default_load = netlist_.Value(expression);
-        if (netlist_.strict_ieee && !result.default_load->sized)
+        if (netlist_.strict_ieee && !result.default_load->sized) {
           throw std::runtime_error(
               "scan length requires a sized DefaultLoadValue");
+        }
       }
     }
     return result;
@@ -2214,82 +2214,6 @@ class Elaborator {
     }
   }
 
-  void CheckIeeeBindings(AliasResolver& terminal) const {
-    bool scan = false, shift = false;
-    std::set<size_t> addressed;
-    for (const auto& node : netlist_.nodes)
-      if (node.constants.count("AddressValue")) addressed.insert(node.scope);
-    for (size_t id = 1; id < netlist_.scopes.size(); ++id)
-      if (netlist_.scopes[id].address_value)
-        addressed.insert(netlist_.scopes[id].parent);
-    for (const auto& [id, index] : netlist_.SelectFanIn(true)) {
-      const auto& node = netlist_.nodes[id];
-      if (node.kind != "ScanRegister") continue;
-      const auto reset = node.constants.find("ResetValue");
-      const auto offset =
-          node.left >= node.right ? node.left - index : index - node.left;
-      if (reset == node.constants.end() || reset->second.data.at(offset) == 'x')
-        throw std::runtime_error(node.origin +
-                                 ": selector requires a known reset bit in " +
-                                 node.name);
-    }
-    std::map<std::tuple<size_t, int64_t, bool>, std::string> enables;
-    for (const auto& node : netlist_.nodes) {
-      if (!node.scope) {
-        scan |= node.kind == "ScanInPort";
-        shift |= node.kind == "ShiftEnPort";
-      }
-      if (node.scope &&
-          (node.kind == "ScanInPort" || node.kind == "DataInPort") &&
-          (!node.inputs.count("Source") ||
-           std::any_of(node.inputs.at("Source").begin(),
-                       node.inputs.at("Source").end(),
-                       [](const auto& bit) { return bit.constant == '?'; })))
-        throw std::runtime_error(
-            node.origin + ": missing InputPort connection for " + node.name);
-      if (node.kind == "DataInPort" && node.scope &&
-          addressed.count(node.scope)) {
-        for (auto bit : node.inputs.at("Source")) {
-          bit = terminal(bit);
-          if (bit.node < netlist_.nodes.size() && !bit.inverted) {
-            const auto& driver = netlist_.nodes[bit.node];
-            if (driver.scope == netlist_.scopes[node.scope].parent &&
-                (driver.kind == "ScanRegister" || driver.kind == "DataInPort"))
-              continue;
-          }
-          throw std::runtime_error(node.origin +
-                                   ": addressable data requires a direct "
-                                   "parent port or ScanRegister");
-        }
-      }
-      if (node.model == ModelKind::kAlias) {
-        for (auto bit : node.inputs.at("Source")) {
-          bit = terminal(bit);
-          if (bit.node >= netlist_.nodes.size()) continue;
-          const auto& type = netlist_.nodes[bit.node].kind;
-          if (type != "DataInPort" && type != "DataOutPort" &&
-              type != "ScanRegister" && type != "DataRegister")
-            throw std::runtime_error(node.origin + ": Alias cannot refer to " +
-                                     type);
-        }
-      }
-      if (node.kind == "DataRegister" && node.inputs.count("WriteEnSource") &&
-          !node.constants.count("AddressValue")) {
-        auto bit = terminal(node.inputs.at("WriteEnSource").front());
-        if (bit.node >= netlist_.nodes.size()) continue;
-        const auto [it, unique] = enables.emplace(
-            std::make_tuple(bit.node, bit.index, bit.inverted), node.name);
-        if (!unique)
-          throw std::runtime_error(node.origin + ": " + node.name + " and " +
-                                   it->second +
-                                   " cannot be independently selected");
-      }
-    }
-    if (scan && !shift && netlist_.taps.empty())
-      throw std::runtime_error(netlist_.top_module +
-                               ": handoff module requires ShiftEnPort");
-  }
-
   void CheckAliasConsumers() const {
     std::vector<bool> pdl_only(netlist_.nodes.size());
     std::vector<bool> alias_only(netlist_.nodes.size());
@@ -2787,6 +2711,148 @@ class Elaborator {
   std::vector<Binding> bindings_;
 };
 }  // namespace
+
+void CheckIeeeBindings(const Netlist& netlist) {
+  AliasResolver terminal(netlist);
+  std::set<size_t> instructions, controller_inputs;
+  for (const auto& [name, tap] : netlist.taps) {
+    instructions.insert(tap.instruction_register);
+    controller_inputs.insert(tap.ir_select);
+    for (const auto& [role, id] : tap.controls) controller_inputs.insert(id);
+  }
+  bool needs_capture = false, capture = false;
+  std::set<std::pair<size_t, std::set<std::pair<size_t, int64_t>>>> selectors;
+  bool scan = false, shift = false;
+  std::set<size_t> addressed;
+  for (const auto& node : netlist.nodes) {
+    if (node.constants.count("AddressValue")) addressed.insert(node.scope);
+  }
+  for (size_t id = 1; id < netlist.scopes.size(); ++id) {
+    if (netlist.scopes[id].address_value) {
+      addressed.insert(netlist.scopes[id].parent);
+    }
+  }
+  for (const auto& [id, index] : netlist.SelectFanIn(true)) {
+    const auto& node = netlist.nodes[id];
+    if (node.kind != "ScanRegister" || instructions.count(id)) continue;
+    const auto reset = node.constants.find("ResetValue");
+    const auto offset =
+        node.left >= node.right ? node.left - index : index - node.left;
+    if (reset == node.constants.end() || reset->second.data.at(offset) == 'x') {
+      throw std::runtime_error(node.origin +
+                               ": selector requires a known reset bit in " +
+                               node.name);
+    }
+  }
+  std::map<std::tuple<size_t, int64_t, bool>, std::string> enables;
+  for (const auto& node : netlist.nodes) {
+    if (!node.scope) {
+      scan |= node.kind == "ScanInPort";
+      shift |= node.kind == "ShiftEnPort";
+      capture |= node.kind == "CaptureEnPort";
+      needs_capture |=
+          node.kind == "ScanRegister" && node.inputs.count("CaptureSource");
+    }
+    if (node.scan_interface &&
+        node.scan_interface->kind == ScanInterfaceKind::kClient) {
+      const auto& scope = netlist.scopes[node.scope];
+      const bool broadcast = scope.broadcast_interfaces.count(
+          node.name.substr(node.name.rfind('.') + 1));
+      std::set<std::pair<size_t, int64_t>> pins;
+      for (const auto& port : node.scan_interface->ports) {
+        const auto& sel = netlist.nodes.at(port.node);
+        if (sel.kind != "SelectPort") continue;
+        pins.emplace(port.node, port.index);
+        if (!broadcast) continue;
+        if (!sel.inputs.count("Source")) {
+          throw std::runtime_error(sel.origin +
+                                   ": missing broadcast InputPort " + sel.name);
+        }
+        auto ref = terminal(sel.inputs.at("Source").at(
+            sel.left >= sel.right ? sel.left - port.index
+                                  : port.index - sel.left));
+        if (ref.node < netlist.nodes.size()) {
+          const auto& source = netlist.nodes[ref.node];
+          if (source.kind == "ToSelectPort" && !source.inputs.count("Source")) {
+            throw std::runtime_error(
+                source.origin + ": broadcast ToSelectPort requires Source");
+          }
+        }
+      }
+      if (!pins.empty() &&
+          !selectors.emplace(node.scope, std::move(pins)).second) {
+        throw std::runtime_error(node.origin +
+                                 ": clients must be uniquely selectable");
+      }
+    }
+    if (node.scope && !controller_inputs.count(&node - netlist.nodes.data()) &&
+        (node.kind == "ScanInPort" || node.kind == "DataInPort") &&
+        (!node.inputs.count("Source") ||
+         std::any_of(node.inputs.at("Source").begin(),
+                     node.inputs.at("Source").end(),
+                     [](const auto& bit) { return bit.constant == '?'; }))) {
+      throw std::runtime_error(
+          node.origin + ": missing InputPort connection for " + node.name);
+    }
+    if (node.kind == "DataInPort" && node.scope &&
+        addressed.count(node.scope)) {
+      for (auto bit : node.inputs.at("Source")) {
+        bit = terminal(bit);
+        if (bit.node < netlist.nodes.size() && !bit.inverted) {
+          const auto& driver = netlist.nodes[bit.node];
+          if (driver.scope == netlist.scopes[node.scope].parent &&
+              (driver.kind == "ScanRegister" || driver.kind == "DataInPort")) {
+            continue;
+          }
+        }
+        throw std::runtime_error(node.origin +
+                                 ": addressable data requires a direct "
+                                 "parent port or ScanRegister");
+      }
+    }
+    if (node.model == ModelKind::kAlias) {
+      for (auto bit : node.inputs.at("Source")) {
+        bit = terminal(bit);
+        if (bit.node >= netlist.nodes.size()) continue;
+        const auto& type = netlist.nodes[bit.node].kind;
+        if (type != "DataInPort" && type != "DataOutPort" &&
+            type != "ScanRegister" && type != "DataRegister") {
+          throw std::runtime_error(node.origin + ": Alias cannot refer to " +
+                                   type);
+        }
+      }
+    }
+    if (node.kind == "DataRegister" && node.inputs.count("WriteEnSource") &&
+        !node.constants.count("AddressValue")) {
+      auto bit = terminal(node.inputs.at("WriteEnSource").front());
+      while (bit.node < netlist.nodes.size()) {
+        const auto& input = netlist.nodes[bit.node];
+        if (input.kind != "DataInPort" || !input.inputs.count("Source")) break;
+        auto source = input.inputs.at("Source").at(
+            input.left >= input.right ? input.left - bit.index
+                                      : bit.index - input.left);
+        source.inverted ^= bit.inverted;
+        bit = terminal(source);
+      }
+      if (bit.node >= netlist.nodes.size()) continue;
+      const auto [it, unique] = enables.emplace(
+          std::make_tuple(bit.node, bit.index, bit.inverted), node.name);
+      if (!unique) {
+        throw std::runtime_error(node.origin + ": " + node.name + " and " +
+                                 it->second +
+                                 " cannot be independently selected");
+      }
+    }
+  }
+  if (scan && needs_capture && !capture && netlist.taps.empty()) {
+    throw std::runtime_error(netlist.top_module +
+                             ": handoff capture requires CaptureEnPort");
+  }
+  if (scan && !shift && netlist.taps.empty()) {
+    throw std::runtime_error(netlist.top_module +
+                             ": handoff module requires ShiftEnPort");
+  }
+}
 
 std::vector<ScanInterfaceBinding> EffectiveScanInterfaces(
     const Netlist& netlist) {
@@ -3518,6 +3584,31 @@ Expression Netlist::ExpressionAt(size_t scope, icl::SourceSpan span) const {
   return {scope, TokenAt(module, range.begin), TokenAt(module, range.end)};
 }
 
+void AppendDependencySources(const NetlistNode& node, int64_t index,
+                             bool controls,
+                             std::vector<BitReference>* pending) {
+  const size_t position =
+      node.left >= node.right ? node.left - index : index - node.left;
+  for (const auto& [role, bits] : node.inputs) {
+    if (role != "SelectedBy" && bits.size() == node.Width()) {
+      pending->push_back(bits.at(position));
+    } else if (controls) {
+      pending->insert(pending->end(), bits.begin(), bits.end());
+    }
+  }
+  for (const auto& choice : node.choices) {
+    pending->push_back(choice.source.at(position));
+  }
+  for (size_t source = 0; source < node.one_hot_sources.size(); ++source) {
+    pending->push_back(node.OneHotSourceBit(source, position));
+  }
+  if (controls) {
+    for (const auto& term : node.logic) {
+      pending->insert(pending->end(), term.signals.begin(), term.signals.end());
+    }
+  }
+}
+
 std::set<std::pair<size_t, int64_t>> Netlist::SelectFanIn(
     bool include_muxes) const {
   std::set<std::pair<size_t, int64_t>> result;
@@ -3525,14 +3616,16 @@ std::set<std::pair<size_t, int64_t>> Netlist::SelectFanIn(
   auto select_ports = [&](const auto& ports) {
     for (auto bit : ports) {
       const auto& node = nodes.at(bit.node);
-      if (node.kind == "SelectPort" || node.kind == "ToSelectPort")
+      if (node.kind == "SelectPort" || node.kind == "ToSelectPort") {
         pending.push_back(bit);
+      }
     }
   };
   for (const auto& binding : EffectiveScanInterfaces(*this)) {
     select_ports(binding.interface.ports);
-    for (const auto& chain : binding.interface.chains)
+    for (const auto& chain : binding.interface.chains) {
       select_ports(chain.ports);
+    }
   }
   if (include_muxes) {
     for (const auto& node : nodes) {
@@ -3545,23 +3638,14 @@ std::set<std::pair<size_t, int64_t>> Netlist::SelectFanIn(
   while (!pending.empty()) {
     auto bit = pending.back();
     pending.pop_back();
-    if (bit.node >= nodes.size() || !result.emplace(bit.node, bit.index).second)
+    if (bit.node >= nodes.size() ||
+        !result.emplace(bit.node, bit.index).second) {
       continue;
+    }
     const auto& node = nodes[bit.node];
     if (node.model == ModelKind::kRegister) continue;
-    if (node.inputs.count("Source")) {
-      pending.push_back(node.inputs.at("Source").at(
-          node.left >= node.right ? node.left - bit.index
-                                  : bit.index - node.left));
-    } else if (expanded.insert(bit.node).second) {
-      for (const auto& item : node.inputs)
-        pending.insert(pending.end(), item.second.begin(), item.second.end());
-      for (const auto& op : node.logic)
-        pending.insert(pending.end(), op.signals.begin(), op.signals.end());
-      for (const auto& choice : node.choices)
-        pending.insert(pending.end(), choice.source.begin(),
-                       choice.source.end());
-    }
+    AppendDependencySources(node, bit.index, expanded.insert(bit.node).second,
+                            &pending);
   }
   return result;
 }
@@ -3572,13 +3656,15 @@ int64_t Netlist::Integer(const Expression& expression) const {
       SourceTokens(*this, expression.scope), expression.begin, expression.end,
       [&](const std::string& name) {
         const auto value = Parameter(scope, name);
-        if (strict_ieee && value.sized)
+        if (strict_ieee && value.sized) {
           throw std::runtime_error("index requires an unsized parameter: " +
                                    name);
+        }
         return value.AsWideInteger();
       });
-  if (value > std::numeric_limits<int64_t>::max())
+  if (value > std::numeric_limits<int64_t>::max()) {
     throw std::runtime_error("ICL integer result exceeds 64-bit limit");
+  }
   return static_cast<int64_t>(value);
 }
 

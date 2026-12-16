@@ -165,6 +165,9 @@ struct NetlistNode {
   const std::vector<BitReference>* SharedDataMuxPayload() const;
 };
 
+// Per-bit dependencies. Include shared control inputs once per node.
+void AppendDependencySources(const NetlistNode& node, int64_t index,
+                             bool controls, std::vector<BitReference>* pending);
 std::string PortFunctionName(const NetlistNode& node);
 
 struct InstanceScope {
@@ -249,6 +252,8 @@ struct Netlist {
 
 // Validate and sort real port-function intervals once before resolving signals.
 void IndexPortGroups(Netlist* netlist);
+// Check the final hierarchy after AccessLink wiring and TAP insertion.
+void CheckIeeeBindings(const Netlist& netlist);
 
 void ValidatePortGroupMembers(const Netlist& netlist);
 

@@ -213,6 +213,10 @@ class ModelReadback {
           }
           continue;
         }
+        if (!physical_ && scheduler_ &&
+            op.command == "iOverrideScanInterface") {
+          continue;
+        }
         if (!merge_marker && op.command != "iWrite" && op.command != "iRead" &&
             op.command != "iApply" && op.command != "iState" &&
             op.command != "iScan" && op.command != "iReset" &&
@@ -336,6 +340,10 @@ class ModelReadback {
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
     const auto& args = op.arguments;
+    if (op.command == "iOverrideScanInterface") {
+      scheduler_->Override(op);
+      return;
+    }
     if (op.command == "iClockOverride") {
       clocks_.Override(op, context_);
       return;
@@ -460,6 +468,7 @@ class ModelReadback {
       const auto bits = args.size() == 2
                             ? PdlDataValue(context_, netlist_, target, args[1])
                             : std::string(target.bits.size(), 'x');
+      if (scheduler_) scheduler_->CheckOverride(op, target.bits);
       pending_.Add(op, target, bits);
     } else if (op.command == "iApply") {
       // A getter can queue a conditional projection before its Apply.

@@ -52,10 +52,13 @@ class ClientScanControls(unittest.TestCase):
         icl.write_text(source)
         commands.write_text(pdl)
         extra = ('--local_reset', self.root / 'reset.pdl') if reset else ()
+        if 'iGetReadData' in pdl or 'iGetStatus' in pdl:
+            extra += ('--model_readback',)
         original = self.run_tool(icl, commands, extra=extra)
         flat = self.root / 'debug/ClientTop.icl'
-        self.assertEqual(original, self.run_tool(flat, commands, 'flat/result.pdl'))
-        self.assertEqual(original, self.run_tool(icl, self.root / 'result.pdl', 'replay/result.pdl'))
+        mode = ('--model_readback',) if '--model_readback' in extra else ()
+        self.assertEqual(original, self.run_tool(flat, commands, 'flat/result.pdl', extra=mode))
+        self.assertEqual(original, self.run_tool(icl, self.root / 'result.pdl', 'replay/result.pdl', extra=mode))
         if reset:
             self.assertEqual(original, self.run_tool(icl, self.root / 'reset.pdl', 'reset/result.pdl'))
         return original
@@ -176,6 +179,202 @@ class ClientScanControls(unittest.TestCase):
 }}
 '''
         return child + parent
+
+    def test_override_capture(self):
+        source = self.override_model()
+        self.replay(source, 'iPDLLevel 1\niReset; iOverrideScanInterface child.client -capture off -update on; '
+                            'iWrite child.value 9; iApply; '
+                            'iOverrideScanInterface child.client -capture on; '
+                            'iRead child.value 9; iApply; iNote [iGetReadData child.value]\n')
+        self.assertIn(b'iNote 0b1001', (self.root / 'result.pdl').read_bytes())
+        self.override_error(source, 'iOverrideScanInterface child.client -capture off; '
+                            'iRead child.value 0; iApply', 'capture disabled')
+        self.override_error(source.replace('InputPort ce = cap;', 'InputPort ce = ce;'),
+                            'iOverrideScanInterface child.client -capture off', 'data driver')
+
+    def override_model(self):
+        return (self.nested().replace('DataInPort enable;', 'DataInPort cap; DataInPort upd;')
+                .replace('InputPort ce = ce;', 'InputPort ce = cap;')
+                .replace('InputPort ue = ue;', 'InputPort ue = upd;')
+                .replace("ResetValue 4'b0;", "CaptureSource value; ResetValue 4'b0;")
+                .replace('ScanOutPort so { Source value[0]; }',
+                         'ScanOutPort so { Source value[0]; } DataOutPort q[3:0] {Source value;}')
+                .replace('ScanOutPort so { Source child.so; }',
+                         'ScanOutPort so { Source child.so; } DataOutPort q[3:0] {Source child.q;}'))
+
+    def override_error(self, source, body, diagnostic):
+        icl, pdl = self.root / 'bad.icl', self.root / 'bad.pdl'
+        icl.write_text(source)
+        pdl.write_text('iPDLLevel 1\niReset; ' + body + '\n')
+        output = self.root / 'result.pdl'
+        output.write_bytes(b'keep')
+        self.assertIn(diagnostic, self.run_tool(icl, pdl, ok=False))
+        self.assertEqual(output.read_bytes(), b'keep')
+
+    def test_override_update(self):
+        source = self.override_model()
+        body = """iPDLLevel 1
+iReset
+iOverrideScanInterface child.client -capture on -update on
+iWrite child.value 10; iApply
+iOverrideScanInterface child.client -update off
+iRead child.value 10; iApply
+iRead q 10; iApply; iNote [iGetReadData q]
+iOverrideScanInterface child.client -update on
+iWrite child.value 5; iApply
+iRead q 5; iApply; iNote [iGetReadData q]
+"""
+        result = self.replay(source, body)
+        self.assertIn(b'iNote 0b1010', result)
+        self.assertIn(b'iNote 0b0101', result)
+        self.override_error(source, 'iOverrideScanInterface child.client -update off; '
+                            'iWrite child.value 1; iApply', 'update disabled')
+        self.override_error(source.replace('InputPort ue = upd;', 'InputPort ue = ue;'),
+                            'iOverrideScanInterface child.client -update on', 'data driver')
+
+    def test_override_sticky(self):
+        source = self.override_model()
+        body = ('iOverrideScanInterface child.client -capture off -update on; '
+                'iWrite child.value 3; iApply; iOverrideScanInterface child.client -update off; '
+                'iRead child.value 3; iApply')
+        self.override_error(source, body, 'capture disabled')
+        result = self.replay(source, 'iPDLLevel 1\niPrefix child; iOverrideScanInterface client '
+                             '-capture off; iPrefix -; iNote ready\n')
+        self.assertNotIn(b'iApply', result)
+        self.assertIn(b'child.client -capture off', result)
+
+    def broadcast_model(self, width=4):
+        return """Module Cell {
+ Parameter W=4; ScanInPort si; SelectPort sel;
+ ScanRegister value[$W-1:0] { ScanInSource si; CaptureSource value; ResetValue 0; }
+ ScanOutPort so {Source value[0];} DataOutPort q[$W-1:0] {Source value;}
+ ScanInterface client {Port si; Port so; Port sel;}
+}
+Module ClientTop {
+ """ + PORTS + """
+ DataInPort follow;
+ Instance a Of Cell {AllowBroadcastOnScanInterface client; InputPort si=si; InputPort sel=sel;}
+ Instance b Of Cell {AllowBroadcastOnScanInterface client; InputPort si=si; InputPort sel=follow;
+ Parameter W=""" + str(width) + """;}
+ ScanOutPort so {Source a.so;} DataOutPort mirror[""" + str(width-1) + """:0] {Source b.q;}
+ """ + INTERFACE + "}"
+
+    broadcast = 'iOverrideScanInterface a.client b.client -broadcast '
+
+    def test_broadcast_loaded_bits(self):
+        for width in (4, 2):
+            with self.subTest(width=width):
+                commands = "iPDLLevel 1\niReset; " + self.broadcast + "on; "
+                for value in (9, 6):
+                    expected = value >> (4 - width)
+                    commands += (f'iWrite a.value 0b{value:04b}; iApply; iRead mirror {expected}; '
+                                 'iApply; iNote [iGetReadData mirror]; ')
+                commands += (self.broadcast + "off; iWrite a.value 0b1111; iApply; "
+                             f"iRead mirror {expected}; iApply; iNote [iGetReadData mirror]\n")
+                result = self.replay(self.broadcast_model(width), commands)
+                samples = [line for line in result.decode().splitlines() if line.startswith('iNote 0b')]
+                self.assertEqual(samples, [f'iNote 0b{v >> (4-width):0{width}b}' for v in (9, 6, 6)])
+                self.assertNotIn(b'iWrite b.value', result)
+
+    def test_broadcast_constraints(self):
+        source = self.broadcast_model()
+        start = self.broadcast + 'on; '
+        self.override_error(source.replace('AllowBroadcastOnScanInterface client;', '', 1),
+                            start, 'permission')
+        self.override_error(self.broadcast_model(5), start + 'iWrite a.value 0b1111; iApply',
+                            'longer')
+        self.override_error(source.replace('DataInPort follow;', 'DataInPort follow; ScanInPort other;')
+                            .replace('si=si; InputPort sel=follow', 'si=other; InputPort sel=follow'),
+                            start, 'common')
+        for request, error in [('iWrite b.value 0b1001', 'shadow'), ('iWrite a.value 0b01', 'width'),
+                               ('iWrite follow 0', 'broadcast')]:
+            with self.subTest(request=request):
+                self.override_error(source, start + request + '; iApply', error)
+
+    def test_broadcast_operand_width(self):
+        source = self.broadcast_model()
+        self.override_error(source, self.broadcast + 'on; iWrite a.value 1; iApply', 'width')
+        self.replay(source, 'iPDLLevel 1\niReset; ' + self.broadcast + 'on; iWrite a.value 9; iApply\n')
+        model = source.replace('Parameter W=4;', "Parameter W=4; Enum Values {Full=4'b0010;}", 1)
+        model = model.replace('ScanInSource si;', 'ScanInSource si; RefEnum Values;')
+        body = self.broadcast + 'on; iWrite a.value Full; iApply'
+        self.replay(model, 'iPDLLevel 1\niReset; ' + body + '\n')
+        self.override_error(model.replace("4'b0010", "2'b10"), body, 'width')
+
+    def multi_model(self):
+        ports = """ScanInPort si[1:0]; SelectPort sel; CaptureEnPort ce;
+ ShiftEnPort se; UpdateEnPort ue; TCKPort ck;"""
+        interface = """ScanInterface client {
+ Chain first { Port si[0]; Port so[0]; }
+ Chain second { Port si[1]; Port so[1]; }
+ Port sel; Port ce; Port se; Port ue; Port ck;
+}"""
+        return "Module Cell {" + ports + """
+ ScanRegister high[3:0] {ScanInSource si[1]; CaptureSource high; ResetValue 4'b0;}
+ ScanRegister low[1:0] {ScanInSource si[0]; CaptureSource low; ResetValue 2'b0;}
+ ScanOutPort so[1:0] {Source high[0], low[0];}
+ DataOutPort q[5:0] {Source high,low;}
+ """ + interface + "} Module ClientTop {" + ports + """
+ DataInPort follow; DataInPort cap;
+ Instance a Of Cell {AllowBroadcastOnScanInterface client; InputPort si=si; InputPort sel=sel;
+  InputPort ce=cap; InputPort se=se; InputPort ue=ue; InputPort ck=ck;}
+ Instance b Of Cell {AllowBroadcastOnScanInterface client; InputPort si=si; InputPort sel=follow;
+  InputPort ce=ce; InputPort se=se; InputPort ue=ue; InputPort ck=ck;}
+ ScanOutPort so[1:0] {Source a.so;} DataOutPort mirror[5:0] {Source b.q;}
+ """ + interface + "}"
+
+    def test_broadcast_multiple_chains(self):
+        model = self.multi_model()
+        body = ("iPDLLevel 1\niReset; iOverrideScanInterface a.client -capture on; "
+                + self.broadcast + "on; iWrite a.high 0b1001; iWrite a.low 0b10; iApply -together; "
+                "iRead mirror 38; iApply; iNote [iGetReadData mirror]\n")
+        self.assertIn(b'iNote 0b100110', self.replay(model, body))
+
+    def test_capture_multiple_chains(self):
+        source = self.multi_model()
+        prefix = self.broadcast + "off; iOverrideScanInterface a.client -capture off; "
+        for name in ('high', 'low'):
+            self.override_error(source, prefix + f'iRead a.{name} 0; iApply', 'capture disabled')
+        result = self.replay(source, "iPDLLevel 1\niReset; " + prefix +
+                             "iWrite a.high 9; iWrite a.low 2; iApply -together; "
+                             "iOverrideScanInterface a.client -capture on; "
+                             "iRead a.high 9; iRead a.low 2; iApply; iNote [iGetStatus]\n")
+        self.assertIn(b'iNote 0', result)
+
+    def test_broadcast_explicit_selection(self):
+        commands = ('iPDLLevel 1\niReset; ' + self.broadcast +
+                    'off; iWrite a.value 0b1010; iApply; iRead mirror 0; iApply; '
+                    'iNote [iGetReadData mirror]; ' + self.broadcast +
+                    'on; iWrite a.value 0b0101; iApply; iRead mirror 5; iApply; '
+                    'iNote [iGetReadData mirror]\n')
+        result = self.replay(self.broadcast_model(), commands)
+        self.assertIn(b'iNote 0b0000', result)
+        self.assertIn(b'iNote 0b0101', result)
+
+    def test_conflicting_and_queued_overrides(self):
+        source = self.override_model()
+        self.override_error(source.replace('InputPort ue = upd;', 'InputPort ue = cap;'),
+                            'iOverrideScanInterface child.client -capture off -update on; '
+                            'iWrite child.value 9; iApply', 'conflicting')
+        self.override_error(source, 'iWrite child.value 9; '
+                            'iOverrideScanInterface child.client -update off; iApply',
+                            'update disabled')
+        self.override_error(self.broadcast_model(), 'iWrite b.value 0b0011; ' +
+                            self.broadcast + 'on; iApply', 'shadow')
+
+    def test_shared_driver_conflict(self):
+        source = self.multi_model().replace('InputPort ce=ce;', 'InputPort ce=cap;')
+        self.override_error(source, 'iOverrideScanInterface a.client -capture off; '
+                            'iOverrideScanInterface b.client -capture on', 'conflicting')
+        self.replay(source, 'iPDLLevel 1\niOverrideScanInterface a.client b.client -capture off; '
+                    'iOverrideScanInterface a.client b.client -capture on; iNote ready\n')
+
+    def test_disable_releases_selector(self):
+        commands = ('iPDLLevel 1\niReset; ' + self.broadcast +
+                    'on; iWrite a.value 0b1010; iApply; ' + self.broadcast +
+                    'off; iWrite follow 0; iApply; iWrite a.value 0b0101; iApply; '
+                    'iRead mirror 10; iApply; iNote [iGetReadData mirror]\n')
+        self.assertIn(b'iNote 0b1010', self.replay(self.broadcast_model(), commands))
 
     def idle_network(self):
         source = self.nested("1'b1")

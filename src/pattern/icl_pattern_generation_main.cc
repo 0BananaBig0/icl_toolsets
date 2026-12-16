@@ -342,6 +342,38 @@ std::string Command(const std::vector<std::string>& words) {
   Tcl_DStringFree(&list);
   return result;
 }
+template <typename Predicate>
+void WriteSlices(std::string& out, const pattern::NetlistNode& node,
+                 const std::string& bits, Predicate include) {
+  // Write only changed bits; padding a slice with an unknown can otherwise
+  // overwrite a sibling bit that the caller deliberately left unspecified.
+  for (size_t i = 0; i < bits.size();) {
+    if (!include(i)) {
+      ++i;
+      continue;
+    }
+    size_t j = i + 1;
+    while (j < bits.size() && include(j)) ++j;
+    auto target = node.name;
+    const auto index = [&](size_t n) {
+      const auto d = static_cast<int64_t>(n);
+      return node.left + (node.left <= node.right ? d : -d);
+    };
+    if (i || j < bits.size()) {
+      target = node.BaseName() + "[" + std::to_string(index(i));
+      if (j - i > 1) target += ":" + std::to_string(index(j - 1));
+      target += "]";
+    }
+    out += Command({"iWrite", target, "0b" + bits.substr(i, j - i)});
+    i = j;
+  }
+}
+bool InformationalNote(const pattern::Operation& operation) {
+  return pattern::IsRawHistoryOmissionNote(operation) ||
+         pattern::IsStatusClearNote(operation) ||
+         (pattern::IsModeledChildHistoryNote(operation) &&
+          !operation.modeled_raw_history);
+}
 std::string OperationText(const pattern::Operation& operation,
                           bool modeled_named = false) {
   if (operation.command == "iGetStatus") {
@@ -352,10 +384,7 @@ std::string OperationText(const pattern::Operation& operation,
   std::vector<std::string> words{operation.command};
   words.insert(words.end(), operation.arguments.begin(),
                operation.arguments.end());
-  if (pattern::IsRawHistoryOmissionNote(operation) ||
-      pattern::IsStatusClearNote(operation) ||
-      (pattern::IsModeledChildHistoryNote(operation) &&
-       !operation.modeled_raw_history)) {
+  if (InformationalNote(operation)) {
     // Normalization or elision must not activate an unconsumed source note.
     words[2] = "informational " + words[2];
   }
@@ -650,18 +679,34 @@ std::string Generate(
       "iPDLLevel 0\n" + Command({"iProcsForModule", netlist.top_module});
   // Lifecycle checkpoints need timed state, but final replay emits the stream.
   auto* output_stil = phase ? nullptr : stil;
+  std::optional<std::set<std::pair<size_t, int64_t>>> selects;
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
       if (output_stil) output_stil->Append(step.tap_vectors);
-      if (step.writes.empty() && step.expected.empty()) {
-        throw std::runtime_error(
-            "scan transaction has no expressible PDL update");
-      }
+      const auto start = result.size();
       for (const auto& [name, bits] : step.writes) {
+        if (netlist.strict_ieee && netlist.node_ids.count(name)) {
+          const auto id = netlist.node_ids.at(name);
+          const auto& node = netlist.nodes[id];
+          if (node.kind == "DataInPort" && bits.size() == node.Width()) {
+            if (!selects) selects = netlist.SelectFanIn(false);
+            // Whole-port scheduler fills can cover reserved select bits.
+            WriteSlices(result, node, bits, [&](int64_t offset) {
+              auto index =
+                  node.left + (node.left <= node.right ? offset : -offset);
+              return !selects->count({id, index});
+            });
+            continue;
+          }
+        }
         result += Command({"iWrite", name, "0b" + bits});
       }
       for (const auto& [name, bits] : step.expected) {
         result += Command({"iRead", name, "0b" + bits});
+      }
+      if (start == result.size()) {
+        throw std::runtime_error(
+            "scan transaction has no expressible PDL update");
       }
       if (!step.defer_apply) {
         result += step.together ? "iApply -together\n" : "iApply\n";
@@ -818,6 +863,7 @@ std::string Generate(
                               ? pattern::PdlDataValue(context, netlist, target,
                                                       operation.arguments.at(1))
                               : std::string(target.bits.size(), 'x');
+        scheduler.CheckOverride(operation, target.bits);
         pending.Add(operation, target, bits);
       } else if (operation.command == "iScan") {
         auto scan = scheduler.NormalizeScan(operation, true);
@@ -968,6 +1014,11 @@ std::string Generate(
         pending_scans.clear();
         pending_scan_bits = 0;
         result += synchronous ? "iReset -sync\n" : "iReset\n";
+      } else if (operation.command == "iOverrideScanInterface") {
+        scheduler.Override(operation);
+        auto words = operation.arguments;
+        words.insert(words.begin(), operation.command);
+        result += Command(words);
       } else if (operation.command == "iClockOverride") {
         const bool retained =
             retain_clocks &&
@@ -1097,7 +1148,9 @@ std::string Generate(
         if (output_stil && note.command == "iNote" &&
             !note.raw_history_omitted && !note.modeled_raw_history &&
             !note.arguments.empty()) {
-          output_stil->AppendNote(note.arguments.back());
+          output_stil->AppendNote(InformationalNote(note)
+                                      ? "informational " + note.arguments.back()
+                                      : note.arguments.back());
         }
         result += OperationText(note);
       } else {
@@ -1267,28 +1320,7 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
     // Exact physical replay needs a separate apply on each TAP.
     const auto owner = physical ? phase.scheduler->TapOwner(id) : std::nullopt;
     auto& out = (instructions.count(id) ? ir : data)[owner];
-    // Write only changed bits; padding a slice with an unknown can otherwise
-    // overwrite a sibling bit that the caller deliberately left unspecified.
-    for (size_t i = 0; i < bits.size();) {
-      if (bits[i] == now[i]) {
-        ++i;
-        continue;
-      }
-      size_t j = i + 1;
-      while (j < bits.size() && bits[j] != now[j]) ++j;
-      auto target = node.name;
-      const auto index = [&](size_t n) {
-        const auto d = static_cast<int64_t>(n);
-        return node.left + (node.left <= node.right ? d : -d);
-      };
-      if (i || j < bits.size()) {
-        target += "[" + std::to_string(index(i));
-        if (j - i > 1) target += ":" + std::to_string(index(j - 1));
-        target += "]";
-      }
-      out += Command({"iWrite", target, "0b" + bits.substr(i, j - i)});
-      i = j;
-    }
+    WriteSlices(out, node, bits, [&](size_t i) { return bits[i] != now[i]; });
   }
   std::string cleanup;
   for (const auto* groups : {&data, &ir}) {
@@ -1587,6 +1619,7 @@ int main(int argc, char** argv) {
     paths.Check();
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
+    if (options.strict_ieee) pattern::CheckIeeeBindings(network.netlist);
     Artifacts artifacts;
     if (!options.local_reset_structure.empty()) {
       icl::Json::Members entries;

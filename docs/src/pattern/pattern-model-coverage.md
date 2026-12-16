@@ -132,6 +132,25 @@ top module, file order and options on replay.
 | 7.3.2(a), 7.9.10(f), 8.4.1(i–n) | In [the child setup test](../../../tests/src/pattern/test_modeled_scan_readback.py), b was 0 at the first capture, then 1 to enable the child. Only the first b sample counted. Hexadecimal readback returned `0xX` for a wholly unread nibble and `0xx` after reading one bit. Decimal returned `X` for a partly unread word. |
 | 7.9.18, 7.9.19, 7.9.20 | In [reservation tests](../../../tests/src/pattern/test_resource_reservations.py), taking a gate still permitted setup before an applied write. Holding the gate at 00 then blocked the access. Release permitted setup at 01. A child inherited its parent's lock. An ordinary two-call merge preserved 00 then 10 before the dependent setup at 11. |
 
+#### Additional generator checks since 1fb33e52
+
+The [generator profile tests](../../../tests/src/pattern/test_pattern_netlist.py)
+use the same inputs with and without `--strict-ieee`. Accepted controls
+exercise both replay paths. Rejections preserve existing PDL and debug ICL.
+These cases establish software behavior for the indicated wiring.
+
+| Clauses | Test and discriminator |
+| --- | --- |
+| 6.3.10.4.1(c), 6.3.10.4.2(c) | [Index evaluation](../../../tests/src/pattern/test_wide_decimal_constants.py) cancels equal operands through 2²⁵⁶ before testing the scalar index or range endpoints. Final indexes still fit signed 64 bits. |
+| 7.9.10(a), 8.4.1(f), 8.4.2(b) | [Mirrored inputs](../../../tests/src/pattern/test_modeled_data_readback.py) give a retained sample of 1 against expected 0 and a mismatch of 1 after alias resolution. The reversed inverted example checks order and polarity. |
+| 6.4.5(b,j,l), 6.4.7(d,e), 6.4.6.12(c), 6.4.16(m) | Compare an empty module, missing shift, missing capture, an open child input, omitted broadcast select, unconnected forwarded select and duplicate client selectors with connected controls. |
+| 6.4.6.11(c), 6.4.6.13(f), 6.4.6.14(i), 6.4.6.18(b) | Check inactive client selection, scalar and forwarded reset muxes during asynchronous TAP reset, and inverted TCK forwarding. |
+| 6.4.8(p), 6.4.9(k,n,o,t), 6.5.2(e,f), 6.5.4(c,d) | Exercise alias-selected unknown reset bits, mixed pin and register data, computed addressable data, coupled enables, extra bus consumers, non-data and child aliases, opaque loads and index parameters. |
+| 7.9.11(a), 7.9.12(g,i), 7.9.14(b) | Compare a select driver with an unrelated pin, vary the length after reset and after a stable load, and isolate two callback registers. |
+| 7.9.13(a–f,j,p) | [Client controls](../../../tests/src/pattern/test_client_scan_controls.py) change capture independently of update, check disabled access, shared pin conflicts, persistent options and both lanes of a named client. |
+| 6.4.7(r,x), 6.7(b), 7.9.11(f), 7.9.13(g–i,k–o) | The same tests compare explicit and implicit controls, different common inputs, follower length, write width, permissions, shadow writes, repeated loads and disable. Two independent lanes return 100110. |
+| 7.9.21(b) | [STIL notes](../../../tests/src/pattern/test_raw_tap_ir_scan.py) keep the IR apply and wait boundaries. Removing the comments restores the original vector stream byte for byte. |
+
 #### Cost of callback lookup and mux priority
 
 These local Linux measurements used GCC 16.2.1 at `-O2`, Tcl 9.0.2 and

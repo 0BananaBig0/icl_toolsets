@@ -122,7 +122,8 @@ validating expected device values.
 | `iClock`, `iClockOverride`, `iRunLoop` | Select a versioned clock definition, wait relative to a supported clock, advance TCK or wait for an elapsed duration on qualified models. |
 | `iGetReadData`, `iGetMiscompares`, `iGetStatus` | Query observation history. Use `--model_readback` for modeled actual data and comparisons. |
 | `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing outputs in place. Tcl `catch` cannot resume execution. Generation still rejects the form without `-quit` at scheduling. |
-| `iNote` | Record a literal or Tcl-computed note in the pattern. |
+| `iNote` | Record literal or Tcl-computed text. STIL carries each line as a comment at the action boundary. |
+| `iOverrideScanInterface` | [Set client capture, update or broadcast](#override-a-standalone-scan-interface) on fixed register lanes. |
 
 This table covers execution. The formatter and language server accept a broader
 syntax.
@@ -289,6 +290,69 @@ The first scan loads `bus=0b11`. The next apply groups `iRead observed 0b1`
 with `iWrite bus 0b10`. The parallel comparison samples the held one before
 the scan restores zero. The final comparison sees zero. The replay produces
 the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan-driven-end-state-comparison)
+
+## IEEE generator checks
+
+Add `--strict-ieee` to generation and both replays to check a narrower
+IEEE 1687-2014 profile. Omitting the option retains compatibility with
+inferred controls, coupled enables and variable opaque scan lengths.
+This option runs shared ICL semantic checks on the parsed source and adds
+checks on the assembled model. Editor syntax options are separate. A pass
+covers the checks below and carries no general conformance guarantee.
+
+- The target needs a shift input for standalone scan access and a capture
+  input for a top scan register with explicit capture data. A bound TAP
+  supplies its own controls. Check instance inputs, broadcast selects,
+  selector reset bits and distinct client selection before scheduling.
+- A primary data input feeding a scan interface select cannot be written
+  directly. A scan register controlling a SIB can still be written. Use
+  separate write enables for independently selected data registers and
+  keep callback register accesses in separate applies.
+- Supply an unsized parameter in an index expression. Use a sized default
+  to establish opaque scan length. After reset an eight-bit default requires
+  an eight-bit scan. A stable scan keeps that length for the next load.
+  A non-stable load leaves the following length open.
+- A mirrored input can be read through a directly connected primary output
+  outside the select path. Strict mode also permits this for split input
+  declarations and inside `iMerge`. In compatibility mode, name the output
+  in merged reads. With `--model_readback`, queries refer to the captured
+  sample. Changing the driven input leaves the earlier sample intact.
+
+## Override a standalone scan interface
+
+The generator supports `iOverrideScanInterface` on fixed client lanes with
+one scan register per lane. Give capture and update independent scalar
+primary data drivers. Use explicit interface references. An override
+takes effect at subsequent transactions and persists until replaced for
+that option. Generation retains the commands for replay.
+
+```tcl
+iOverrideScanInterface child.client -capture off -update on
+iWrite child.value 9
+iApply
+iOverrideScanInterface child.client -capture on
+iRead child.value 9
+iApply
+```
+
+For broadcast, declare `AllowBroadcastOnScanInterface client;` in both
+instances. The first client must be on the active return path. Wire the
+corresponding inputs to the same scan source, use an explicit select for
+each client and drive the follower select from a dedicated data input.
+
+```tcl
+iOverrideScanInterface a.client b.client -broadcast on
+iWrite a.value 0b1001
+iApply
+iOverrideScanInterface a.client b.client -broadcast off
+```
+
+Only write the active target and give its full width. A four-bit follower
+receives 1001. A two-bit follower retains 10 because the least significant
+bit enters first. The follower cannot be longer than the target. Only one
+broadcast group can be active at a time. Raw scans, switched serial routes,
+TAP overrides and opaque clients remain outside this subset.
+[Complete models and sample checks](../../../tests/src/pattern/test_client_scan_controls.py)
 
 ## Combinational primary-input writes
 

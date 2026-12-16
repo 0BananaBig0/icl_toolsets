@@ -107,6 +107,9 @@ class ScanScheduler {
   // intervals, or a known-binary IR/full-path DR on one bound root
   // client-TAP. An ordinary queue may prepare a modeled client before its
   // route/length check.
+  void Override(const Operation& op);
+  void CheckOverride(const Operation& op,
+                     const std::vector<BitReference>& bits) const;
   Operation NormalizeScan(const Operation& operation,
                           bool defer_length = false);
   // Assigned reports explicitly addressed pre-CSU registers only on success.

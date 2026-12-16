@@ -19,6 +19,44 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Generator rule comparisons after 1fb33e52
+
+The [additional generator checks](pattern-model-coverage.md#additional-generator-checks-since-1fb33e52)
+use locally constructed tests against IEEE 1687-2014. The two reset examples
+attach the checked-in `AccessProbe` BSDL. A four-bit broadcast load of 1001
+shifts 1, 0, 0, 1. The last two shifts leave 10 in the two-bit follower.
+Loading 0110 next gives 01. A final 1111 with broadcast off must leave
+01 unchanged. These are modeled observations. No new licensed tool run or
+hardware measurement is implied.
+
+### Compatibility measurements
+
+The table compares revision `1fb33e52` with the updated generator on Linux
+x86-64 under WSL2, GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3. Use
+`/usr/bin/time -f %M` with `icl-pattern-generation --icl input.icl --pdl
+input.pdl --top_module Chains --debug --output out.pdl`. Each entry gives
+the median wall time in seconds and largest resident set in KiB for three
+runs. Times include startup and solver work. Other checks were running
+on the host. The generated PDL and re-exported ICL hashes matched for
+every pair.
+
+| Workload | ICL + PDL bytes | Applies | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Shared input, 4 paths | 443 + 154 | 2 | 0.0412 / 74180 | 0.0402 / 74136 |
+| Shared input, 32 paths | 3439 + 952 | 2 | 0.0584 / 90988 | 0.0609 / 90952 |
+| Primary mirror, 64 bits | 66 + 50 | 2 | 0.0449 / 74888 | 0.0446 / 74948 |
+| Primary mirror, 512 bits | 68 + 50 | 2 | 0.1522 / 87560 | 0.1486 / 87532 |
+| Two scan lanes | 480 + 185 | 3 | 0.0429 / 74420 | 0.0447 / 74560 |
+| Two scan lanes, ten repetitions | 480 + 1535 | 30 | 0.1039 / 74556 | 0.1087 / 74644 |
+
+Use [fanout fixture](../../../tests/src/pattern/benchmark_fixed_scan_fanout_work.py)
+`fixture(count, 4)`, and [two lanes](../../../tests/src/pattern/test_simultaneous_scan_chains.py)
+`NETWORK` with the body starting at `iReset` repeated once or ten times.
+The primary model connects descending, equally wide `DataInPort p` and
+`DataOutPort q` with `Source p`. Write 3, apply, read 3 and apply.
+The original primary solver hit its resource limit at 4096 bits. The
+16384-bit probe exceeded its input budget. These limits remain in force.
+
 ## Source terminals and oscillator comparisons
 
 The [source-kind and oscillator results](pattern-generation.md#embedded-oscillator-relative-waits)
