@@ -17,6 +17,7 @@ struct Constant {
   // Decoded string, or most-significant-first numeric bits (0, 1, x).
   std::string data;
   int64_t AsInteger() const;
+  __uint128_t AsWideInteger() const;
   Constant Sized(size_t width) const;
 };
 

@@ -3423,11 +3423,14 @@ Expression Netlist::ExpressionAt(size_t scope, icl::SourceSpan span) const {
 
 int64_t Netlist::Integer(const Expression& expression) const {
   const auto& scope = scopes.at(expression.scope);
-  return EvaluateInteger(SourceTokens(*this, expression.scope),
-                         expression.begin, expression.end,
-                         [&](const std::string& name) {
-                           return Parameter(scope, name).AsInteger();
-                         });
+  const auto value = icl::EvaluateWideInteger(
+      SourceTokens(*this, expression.scope), expression.begin, expression.end,
+      [&](const std::string& name) {
+        return Parameter(scope, name).AsWideInteger();
+      });
+  if (value > std::numeric_limits<int64_t>::max())
+    throw std::runtime_error("ICL integer result exceeds 64-bit limit");
+  return static_cast<int64_t>(value);
 }
 
 Constant Netlist::Value(const Expression& expression, size_t width) const {

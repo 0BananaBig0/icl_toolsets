@@ -604,6 +604,22 @@ void TapStil::Append(const std::vector<TapVector>& vectors, bool reset) {
   has_vectors_ = true;
 }
 
+void TapStil::AppendNote(const std::string& text) {
+  // Keep every physical line inside a comment, even for computed Tcl text.
+  size_t start = 0;
+  for (;;) {
+    const auto end = text.find_first_of("\r\n", start);
+    patterns_ += "  // ";
+    patterns_.append(text, start, end - start);
+    patterns_ += '\n';
+    if (end == std::string::npos) return;
+    start = end + 1;
+    if (text[end] == '\r' && start < text.size() && text[start] == '\n') {
+      ++start;
+    }
+  }
+}
+
 std::string TapStil::Finish() {
   if (!has_vectors_) throw std::runtime_error("STIL requires a TAP pattern");
   text_ +=

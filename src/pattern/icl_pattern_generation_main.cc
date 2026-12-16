@@ -1089,6 +1089,11 @@ std::string Generate(
         } else {
           last_root_scan.reset();
         }
+        if (output_stil && note.command == "iNote" &&
+            !note.raw_history_omitted && !note.modeled_raw_history &&
+            !note.arguments.empty()) {
+          output_stil->AppendNote(note.arguments.back());
+        }
         result += OperationText(note);
       } else {
         throw std::runtime_error(

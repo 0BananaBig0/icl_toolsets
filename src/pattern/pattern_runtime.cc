@@ -512,6 +512,103 @@ class Runtime::Impl {
                                    : bit.index - node.left;
   }
 
+  using SignalBit = std::pair<size_t, int64_t>;
+  // A visible primary output can observe a port in its source path. Never
+  // substitute the driven value for a sample (§7.9.10(a)).
+  struct ObservationRoutes {
+    std::map<SignalBit, BitReference> outputs;
+    std::set<SignalBit> selects;
+  };
+  std::optional<ObservationRoutes> routes_;
+
+  static bool ObservablePort(const NetlistNode& node) {
+    return node.kind == "DataInPort" || node.kind == "SelectPort" ||
+           node.kind == "ToSelectPort";
+  }
+
+  const ObservationRoutes& Routes() {
+    if (routes_) return *routes_;
+    ObservationRoutes result;
+    std::vector<BitReference> pending;
+    auto select_ports = [&](const auto& ports) {
+      for (auto bit : ports) {
+        const auto& node = netlist_->nodes.at(bit.node);
+        if (node.kind == "SelectPort" || node.kind == "ToSelectPort")
+          pending.push_back(bit);
+      }
+    };
+    for (const auto& binding : EffectiveScanInterfaces(*netlist_)) {
+      select_ports(binding.interface.ports);
+      for (const auto& chain : binding.interface.chains)
+        select_ports(chain.ports);
+    }
+    std::set<size_t> expanded;
+    while (!pending.empty()) {
+      auto bit = pending.back();
+      pending.pop_back();
+      if (bit.node >= netlist_->nodes.size() ||
+          !result.selects.emplace(bit.node, bit.index).second)
+        continue;
+      const auto& node = netlist_->nodes[bit.node];
+      if (node.model == ModelKind::kRegister) continue;
+      if (node.inputs.count("Source")) {
+        pending.push_back(node.inputs.at("Source").at(HistoryOffset(bit)));
+      } else if (expanded.insert(bit.node).second) {
+        for (const auto& item : node.inputs)
+          pending.insert(pending.end(), item.second.begin(), item.second.end());
+        for (const auto& choice : node.choices)
+          pending.insert(pending.end(), choice.source.begin(),
+                         choice.source.end());
+      }
+    }
+    std::set<SignalBit> seen;
+    for (size_t id = 0; id < netlist_->nodes.size(); ++id) {
+      const auto& node = netlist_->nodes[id];
+      if (node.scope || node.kind != "DataOutPort" ||
+          !node.inputs.count("Source") || node.inputs.count("Enable"))
+        continue;
+      int64_t index = node.left;
+      for (auto bit : node.inputs.at("Source")) {
+        BitReference output{id, index};
+        if (index != node.right) index += node.left < node.right ? 1 : -1;
+        while (bit.node < netlist_->nodes.size() &&
+               seen.emplace(bit.node, bit.index).second) {
+          const auto& driver = netlist_->nodes[bit.node];
+          output.inverted ^= bit.inverted;
+          if (ObservablePort(driver) &&
+              !netlist_->port_groups.count(driver.BaseName()) &&
+              !result.selects.count({bit.node, bit.index})) {
+            result.outputs.emplace(SignalBit{bit.node, bit.index}, output);
+          }
+          if ((driver.model != ModelKind::kAlias &&
+               driver.model != ModelKind::kPort) ||
+              !driver.inputs.count("Source") || driver.inputs.count("Enable"))
+            break;
+          bit = driver.inputs.at("Source").at(HistoryOffset(bit));
+        }
+      }
+    }
+    routes_ = std::move(result);
+    return *routes_;
+  }
+
+  bool RouteRead(PdlTarget& target) {
+    bool changed = false;
+    for (auto& bit : target.bits) {
+      if (bit.node >= netlist_->nodes.size() ||
+          !ObservablePort(netlist_->nodes[bit.node]))
+        continue;
+      const auto& outputs = Routes().outputs;
+      auto found = outputs.find({bit.node, bit.index});
+      if (found == outputs.end()) continue;
+      const bool invert = bit.inverted;
+      bit = found->second;
+      bit.inverted ^= invert;
+      changed = true;
+    }
+    return changed;
+  }
+
   void RememberHistory(const Operation& operation) {
     if (!netlist_ || operation.arguments.size() != 3) return;
     const auto& flag = operation.arguments[2];
@@ -1845,7 +1942,8 @@ class Runtime::Impl {
       throw std::runtime_error(
           "hardware readback chain requires a client interface");
     }
-    const auto resolved = ResolvePdlTarget(*netlist_, target);
+    auto resolved = ResolvePdlTarget(*netlist_, target);
+    RouteRead(resolved);
     ValidatePdlAccessTarget(*netlist_, resolved, true);
     const bool read = name == "iGetReadData";
     const auto& history = read ? read_history_ : miscompare_history_;
@@ -2422,6 +2520,38 @@ class Runtime::Impl {
       }
       if (!operation.arguments.empty() && operation.arguments[0][0] != '-') {
         operation.arguments[0] = JoinPath(prefix(), operation.arguments[0]);
+      }
+    }
+    if (name == "iRead" && netlist_) {
+      const auto& signal = operation.arguments.at(0);
+      const auto it =
+          netlist_->node_ids.find(signal.substr(0, signal.find_first_of("[(")));
+      if (it != netlist_->node_ids.end() &&
+          (ObservablePort(netlist_->nodes[it->second]) ||
+           netlist_->nodes[it->second].model == ModelKind::kAlias)) {
+        auto target = ResolvePdlTarget(*netlist_, signal);
+        if (RouteRead(target)) {
+          ValidatePdlAccessTarget(*netlist_, target, true);
+          if (!target.access_together.empty() ||
+              std::any_of(
+                  target.bits.begin(), target.bits.end(), [&](const auto& bit) {
+                    return netlist_->nodes[bit.node].kind != "DataOutPort";
+                  })) {
+            throw std::runtime_error(
+                "input reads require independent observable outputs");
+          }
+          if (!history_context_)
+            history_context_ = std::make_unique<z3::context>();
+          auto bits = operation.arguments.size() == 2
+                          ? PdlDataValue(*history_context_, *netlist_, target,
+                                         operation.arguments[1])
+                          : std::string(target.bits.size(), 'x');
+          auto reads = CallbackOrdinaryAccesses(operation, target, bits);
+          if (!pending_) pending_operation_ = operations_.size();
+          pending_ = true;
+          for (auto& read : reads) operations_.push_back(std::move(read));
+          return;
+        }
       }
     }
     if (name == "iScan") {
