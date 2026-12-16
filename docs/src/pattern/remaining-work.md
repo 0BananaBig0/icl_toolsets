@@ -16,11 +16,10 @@ extending a behavior.
   muxes to nested computed selectors and multi-controller boards. Establish
   which controllable pins can be prepared before TRST assertion, and
   preserve legitimate local reset behavior during normal operations.
-- Exported TAP bindings require a direct pin of the same kind. For
-  §§6.4.6.15(d), 6.4.6.16(e), 6.4.6.21(c–d) and 6.4.6.22(i–j), establish
-  the TMS and TRST paths through direct and forwarded muxes before
-  accepting those bindings. Include a disconnected control and check the
-  selected route during normal operation and asynchronous reset.
+- Extend [fixed TMS and TRST routes](pattern-generation.md#tessent-generated-tap-controllers)
+  to switched and multi-stage mux paths. Prove each selector at every
+  required TAP transition, including asynchronous reset. Compare against
+  independently measured controller signals for physical claims.
 - Extend input readback beyond direct, ungated output mirrors to switched
   observation paths. Verify that two independently enabled paths cannot
   produce conflicting histories for one logical input. Preserve the

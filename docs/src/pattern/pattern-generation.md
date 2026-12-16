@@ -297,7 +297,10 @@ Add `--strict-ieee` to generation and both replays to check a narrower
 IEEE 1687-2014 profile. Omitting the option retains compatibility with
 inferred controls, coupled enables and variable opaque scan lengths.
 This option runs shared ICL semantic checks on the parsed source and adds
-checks on the assembled model. Editor syntax options are separate. A pass
+checks on the assembled model. When replaying a generated flat top, keep
+the same authored library files and input order. Strict checking still
+applies to those files, including modules outside the selected hierarchy.
+Editor syntax options are separate. A pass
 covers the checks below and carries no general conformance guarantee.
 
 - The target needs a shift input for standalone scan access and a capture
@@ -1019,9 +1022,18 @@ end-state defaults and `--local_reset`. Its qualified waits are described under
 For a design exported with Tessent Shell 2026.2 `write_icl -hierarchical`,
 supply the chip ICL, its original BSDL entity, and any enclosing board ICL.
 The generator binds the exported instruction register, opcode muxes, and
-typed TAP FSM to the TDI, TDO, TCK, TMS and optional TRST pins. The fixture
-below uses separate scan inputs and returns for each chip. From the repository
-root, replay the two-chip Tessent procedure with these commands.
+typed TAP FSM to the TDI, TDO, TCK, TMS and optional TRST pins.
+
+TMS and TRST can traverse a scalar `DataMux` that always selects the
+corresponding board signal. The mux may drive the TAP input directly or
+drive a bridge's `ToTMSPort` or `ToTRSTPort`. Use a one-bit constant
+selector, for example a constant `LogicSignal` or a bridge data input
+wired to a literal. A writable input's default value cannot guarantee
+the route throughout reset and normal operation.
+
+The fixture below uses separate scan inputs and returns for each chip.
+From the repository root, replay the two-chip Tessent procedure with these
+commands.
 
 ```sh
 fixture=tests/cases/ours/pattern_generation/tessent_hierarchical_tap

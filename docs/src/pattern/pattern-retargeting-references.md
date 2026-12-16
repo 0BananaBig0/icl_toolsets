@@ -19,6 +19,31 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Flat replay and exported TAP comparisons after 9279a4f6
+
+For strict replay, use the [generator profile test](../../../tests/src/pattern/test_pattern_netlist.py)
+with a library of one or 1,000 modules. Each module `CellN` contains
+`DataInPort d;` and `DataOutPort q { Source d; }`. Pass the generated
+top followed by the same library, with `--strict-ieee --debug`. For the
+[ProbeA test](../../../tests/src/pattern/test_raw_board_tap.py), run one
+reset and repeat the write of 9 and its apply once or 32 times. Use
+`--stil_timing 100 20 70 10`. Direct pins provide the baseline because
+the earlier generator rejected the routed controls. The routed TMS
+output matched the direct STIL stream in both cases.
+
+| Workload | Input bytes | Applies | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Flat replay, one library module | 459 | 2 | 0.0402 / 74572 | 0.0396 / 74792 |
+| Flat replay, 1,000 library modules | 78165 | 2 | 0.0543 / 78524 | 0.0545 / 79012 |
+| Direct TAP, 21 vectors | 6678 | 2 | 0.0564 / 59556 | 0.0550 / 59532 |
+| Direct TAP, 300 vectors | 7484 | 33 | 0.3107 / 59708 | 0.2908 / 59664 |
+
+The measurements include process startup on Linux x86-64 under WSL2
+with GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3. Each cell reports
+median wall time and peak RSS across three runs with other checks
+active. Output PDL and the corresponding debug ICL or STIL matched
+byte for byte. These are local software checks with no new vendor run.
+
 ## Generator rule comparisons after 1fb33e52
 
 The [additional generator checks](pattern-model-coverage.md#additional-generator-checks-since-1fb33e52)

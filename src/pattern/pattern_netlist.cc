@@ -1064,11 +1064,12 @@ class Elaborator {
     InferDataMuxWidths();
     Connect();
     const bool restored = RestoreFlatOrigins(&netlist_);
-    if (netlist_.strict_ieee && !restored) {
-      // Validate authored documents once. Flat ICL restores generated names,
-      // connections and original scopes, so check it on the bound graph.
+    if (netlist_.strict_ieee) {
+      // A generated top is checked on the restored graph. Other modules
+      // still require source validation, once per authored document.
       std::set<const icl::ParsedDocument*> checked;
       for (const auto& [name, definition] : design_.modules()) {
+        if (restored && &definition == &module) continue;
         if (!checked.insert(definition.document.get()).second) continue;
         icl::IclDriver diagnostics;
         if (!icl::ValidateIcl(*definition.document, diagnostics)) {

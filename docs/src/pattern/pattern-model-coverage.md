@@ -132,6 +132,25 @@ top module, file order and options on replay.
 | 7.3.2(a), 7.9.10(f), 8.4.1(i–n) | In [the child setup test](../../../tests/src/pattern/test_modeled_scan_readback.py), b was 0 at the first capture, then 1 to enable the child. Only the first b sample counted. Hexadecimal readback returned `0xX` for a wholly unread nibble and `0xx` after reading one bit. Decimal returned `X` for a partly unread word. |
 | 7.9.18, 7.9.19, 7.9.20 | In [reservation tests](../../../tests/src/pattern/test_resource_reservations.py), taking a gate still permitted setup before an applied write. Holding the gate at 00 then blocked the access. Release permitted setup at 01. A child inherited its parent's lock. An ordinary two-call merge preserved 00 then 10 before the dependent setup at 11. |
 
+#### Flat replay and TAP control routes
+
+The [strict replay test](../../../tests/src/pattern/test_pattern_netlist.py)
+changes only the top from authored to generated ICL. In both runs the
+generator must diagnose the same invalid companion file. The 49
+[fixture pairs](../../../tests/cases/ieee1687/validation.json) in
+`test_strict_companions_on_flat_replay` each have a distinct clause.
+They cover numeric widths, signal classes, port and register connections,
+muxes, one-hot groups, scan interfaces, aliases and enums. All exposed
+one validation omission. These cases establish source checking during
+replay. They do not exercise the unused library modules on a device.
+
+The [fixed route test](../../../tests/src/pattern/test_raw_board_tap.py)
+checks §§6.4.6.15(d), 6.4.6.16(e), 6.4.6.21(c–d) and 6.4.6.22(i–j).
+Direct and forwarded muxes reproduce the direct-pin STIL trace. TRST
+goes low without a TCK pulse and stays high for all 20 following clocks.
+The test checks the TMS sequence and the four bits of each shift.
+Selecting a tied value or relying on a writable selector's default fails.
+
 #### Additional generator checks since 1fb33e52
 
 The [generator profile tests](../../../tests/src/pattern/test_pattern_netlist.py)

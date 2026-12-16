@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Generator-only IEEE checks, compatibility controls and artifact replay."""
+import json
 import unittest
 
 import test_simultaneous_scan_chains as cli
@@ -68,6 +69,52 @@ class GeneratorProfile(unittest.TestCase):
         self.assertIn(reason, message)
         for path in files:
             self.assertEqual(path.read_text(), 'keep')
+
+    def test_strict_companions_on_flat_replay(self):
+        # Each existing strict fixture has an accepted sibling and a distinct
+        # Clause 6 obligation. Only the selected top changes on flat replay.
+        cases = """
+        S06-width S04-reset S04-differential S04-tck S04-captureen S04-shiften S04-updateen
+        S04-tms S04-trst A02-output L10-scan S07-CaptureEn-in-suppression
+        S07-UpdateEn-in-suppression N05-port N05-enable L10-shift L10-capture L11-capture-bit
+        L10-update L11-update-bit L10-select L10-reset L10-clock N08-address-prefix
+        N08-write-prefix N08-read-prefix S04-override A02-input L10-reg L10-write
+        L10-write-enable W06-parameter N09-scan-width L10-scanmux N05-code N05-arm
+        N09-clock-width L10-clockmux N05-scan L11-scan-bit N05-data N03-nested-child
+        L11-data-bit G01-host G01-tap G01-host-tap N05-alias N02-enum W03-bit
+        """.split()
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        self.assertEqual(len({fixtures[key]['clause'] for key in cases}), len(cases))
+        root, library = self.root / 'top.icl', self.root / 'library.icl'
+        root.write_text('Module Chains {DataInPort p; DataOutPort q {Source p;}}')
+        commands = self.root / 'actions.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        output, flat = self.root / 'result.pdl', self.root / 'debug/Chains.icl'
+        expected = self.run_tool(root, commands)
+        self.assertIn(b'iRead q 0b1', expected)
+        self.flags += ('--icl', library)
+        for key in cases:
+            bad, good = fixtures[key], fixtures[key + '-ok']
+            with self.subTest(case=key, clause=bad['clause']):
+                library.write_text(good['source'])
+                self.assertEqual(expected, self.run_tool(root, commands))
+                original = flat.read_bytes()
+                self.assertEqual(expected, self.run_tool(flat, commands, 'flat/result.pdl'))
+                self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+                self.assertEqual(expected, self.run_tool(root, output, 'replay/result.pdl'))
+                library.write_text(bad['source'])
+                compat = cli.SimultaneousChains.run_tool(self, flat, commands, 'compat/result.pdl',
+                                                         extra=('--icl', library))
+                self.assertEqual(expected, compat)
+                sentinels = (self.root / 'compat/result.pdl', self.root / 'compat/debug/Chains.icl')
+                for artifact in sentinels:
+                    artifact.write_bytes(b'keep')
+                for design in (root, flat):
+                    message = self.run_tool(design, commands, 'compat/result.pdl', ok=False)
+                    self.assertIn('library.icl:', message)
+                    self.assertIn(bad['strict'], message)
+                    for artifact in sentinels:
+                        self.assertEqual(artifact.read_bytes(), b'keep')
 
     def test_reset_length(self):
         scan = "iPDLLevel 1\niReset; iScan client {} -stable; iApply\n"
