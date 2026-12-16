@@ -11,6 +11,7 @@
 #include <string_view>
 #include <utility>
 
+#include "icl/icl_validation.h"
 #include "pattern/pattern_flatten.h"
 #include "pattern/pattern_logic.h"
 
@@ -1048,6 +1049,7 @@ class Elaborator {
   Netlist Run(const std::string& top) {
     const auto& module = design_.SelectTop(top);
     CheckModels(module);
+    netlist_.strict_ieee = design_.strict_ieee;
     netlist_.top_module = module.name();
     for (const auto& entry : design_.modules()) {
       RecordParameters(entry.second);
@@ -1062,6 +1064,21 @@ class Elaborator {
     InferDataMuxWidths();
     Connect();
     const bool restored = RestoreFlatOrigins(&netlist_);
+    if (netlist_.strict_ieee && !restored) {
+      // Validate authored documents once. Flat ICL restores generated names,
+      // connections and original scopes, so check it on the bound graph.
+      std::set<const icl::ParsedDocument*> checked;
+      for (const auto& [name, definition] : design_.modules()) {
+        if (!checked.insert(definition.document.get()).second) continue;
+        icl::IclDriver diagnostics;
+        if (!icl::ValidateIcl(*definition.document, diagnostics)) {
+          throw std::runtime_error(
+              definition.path + ":" + std::to_string(diagnostics.error_line()) +
+              ":" + std::to_string(diagnostics.error_span().first_column) +
+              ": " + diagnostics.error_message());
+        }
+      }
+    }
     ValidatePortGroupMembers(netlist_);
     AliasResolver terminal(netlist_);
     if (!restored) {
@@ -1073,6 +1090,7 @@ class Elaborator {
     ValidateInterfaces();
     CheckCombinationalConnections(netlist_);
     CheckSignalSources(netlist_, terminal);
+    if (netlist_.strict_ieee) CheckIeeeBindings(terminal);
     size_t priority_bits = kMaxMuxBits;
     for (auto& node : netlist_.nodes) {
       if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
@@ -1631,6 +1649,9 @@ class Elaborator {
               node.name);
         }
         result.default_load = netlist_.Value(expression);
+        if (netlist_.strict_ieee && !result.default_load->sized)
+          throw std::runtime_error(
+              "scan length requires a sized DefaultLoadValue");
       }
     }
     return result;
@@ -2193,6 +2214,82 @@ class Elaborator {
     }
   }
 
+  void CheckIeeeBindings(AliasResolver& terminal) const {
+    bool scan = false, shift = false;
+    std::set<size_t> addressed;
+    for (const auto& node : netlist_.nodes)
+      if (node.constants.count("AddressValue")) addressed.insert(node.scope);
+    for (size_t id = 1; id < netlist_.scopes.size(); ++id)
+      if (netlist_.scopes[id].address_value)
+        addressed.insert(netlist_.scopes[id].parent);
+    for (const auto& [id, index] : netlist_.SelectFanIn(true)) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister") continue;
+      const auto reset = node.constants.find("ResetValue");
+      const auto offset =
+          node.left >= node.right ? node.left - index : index - node.left;
+      if (reset == node.constants.end() || reset->second.data.at(offset) == 'x')
+        throw std::runtime_error(node.origin +
+                                 ": selector requires a known reset bit in " +
+                                 node.name);
+    }
+    std::map<std::tuple<size_t, int64_t, bool>, std::string> enables;
+    for (const auto& node : netlist_.nodes) {
+      if (!node.scope) {
+        scan |= node.kind == "ScanInPort";
+        shift |= node.kind == "ShiftEnPort";
+      }
+      if (node.scope &&
+          (node.kind == "ScanInPort" || node.kind == "DataInPort") &&
+          (!node.inputs.count("Source") ||
+           std::any_of(node.inputs.at("Source").begin(),
+                       node.inputs.at("Source").end(),
+                       [](const auto& bit) { return bit.constant == '?'; })))
+        throw std::runtime_error(
+            node.origin + ": missing InputPort connection for " + node.name);
+      if (node.kind == "DataInPort" && node.scope &&
+          addressed.count(node.scope)) {
+        for (auto bit : node.inputs.at("Source")) {
+          bit = terminal(bit);
+          if (bit.node < netlist_.nodes.size() && !bit.inverted) {
+            const auto& driver = netlist_.nodes[bit.node];
+            if (driver.scope == netlist_.scopes[node.scope].parent &&
+                (driver.kind == "ScanRegister" || driver.kind == "DataInPort"))
+              continue;
+          }
+          throw std::runtime_error(node.origin +
+                                   ": addressable data requires a direct "
+                                   "parent port or ScanRegister");
+        }
+      }
+      if (node.model == ModelKind::kAlias) {
+        for (auto bit : node.inputs.at("Source")) {
+          bit = terminal(bit);
+          if (bit.node >= netlist_.nodes.size()) continue;
+          const auto& type = netlist_.nodes[bit.node].kind;
+          if (type != "DataInPort" && type != "DataOutPort" &&
+              type != "ScanRegister" && type != "DataRegister")
+            throw std::runtime_error(node.origin + ": Alias cannot refer to " +
+                                     type);
+        }
+      }
+      if (node.kind == "DataRegister" && node.inputs.count("WriteEnSource") &&
+          !node.constants.count("AddressValue")) {
+        auto bit = terminal(node.inputs.at("WriteEnSource").front());
+        if (bit.node >= netlist_.nodes.size()) continue;
+        const auto [it, unique] = enables.emplace(
+            std::make_tuple(bit.node, bit.index, bit.inverted), node.name);
+        if (!unique)
+          throw std::runtime_error(node.origin + ": " + node.name + " and " +
+                                   it->second +
+                                   " cannot be independently selected");
+      }
+    }
+    if (scan && !shift && netlist_.taps.empty())
+      throw std::runtime_error(netlist_.top_module +
+                               ": handoff module requires ShiftEnPort");
+  }
+
   void CheckAliasConsumers() const {
     std::vector<bool> pdl_only(netlist_.nodes.size());
     std::vector<bool> alias_only(netlist_.nodes.size());
@@ -2210,7 +2307,7 @@ class Elaborator {
         if (source.scope == node.scope) continue;
         if (netlist_.scopes[source.scope].parent != node.scope) {
           pdl_only[id] = true;
-        } else if (source.model != ModelKind::kPort ||
+        } else if (netlist_.strict_ieee || source.model != ModelKind::kPort ||
                    IsInputPort(source.kind)) {
           alias_only[id] = true;
         }
@@ -3421,12 +3518,64 @@ Expression Netlist::ExpressionAt(size_t scope, icl::SourceSpan span) const {
   return {scope, TokenAt(module, range.begin), TokenAt(module, range.end)};
 }
 
+std::set<std::pair<size_t, int64_t>> Netlist::SelectFanIn(
+    bool include_muxes) const {
+  std::set<std::pair<size_t, int64_t>> result;
+  std::vector<BitReference> pending;
+  auto select_ports = [&](const auto& ports) {
+    for (auto bit : ports) {
+      const auto& node = nodes.at(bit.node);
+      if (node.kind == "SelectPort" || node.kind == "ToSelectPort")
+        pending.push_back(bit);
+    }
+  };
+  for (const auto& binding : EffectiveScanInterfaces(*this)) {
+    select_ports(binding.interface.ports);
+    for (const auto& chain : binding.interface.chains)
+      select_ports(chain.ports);
+  }
+  if (include_muxes) {
+    for (const auto& node : nodes) {
+      if (node.kind != "ScanMux") continue;
+      const auto& selector = node.inputs.at("SelectedBy");
+      pending.insert(pending.end(), selector.begin(), selector.end());
+    }
+  }
+  std::set<size_t> expanded;
+  while (!pending.empty()) {
+    auto bit = pending.back();
+    pending.pop_back();
+    if (bit.node >= nodes.size() || !result.emplace(bit.node, bit.index).second)
+      continue;
+    const auto& node = nodes[bit.node];
+    if (node.model == ModelKind::kRegister) continue;
+    if (node.inputs.count("Source")) {
+      pending.push_back(node.inputs.at("Source").at(
+          node.left >= node.right ? node.left - bit.index
+                                  : bit.index - node.left));
+    } else if (expanded.insert(bit.node).second) {
+      for (const auto& item : node.inputs)
+        pending.insert(pending.end(), item.second.begin(), item.second.end());
+      for (const auto& op : node.logic)
+        pending.insert(pending.end(), op.signals.begin(), op.signals.end());
+      for (const auto& choice : node.choices)
+        pending.insert(pending.end(), choice.source.begin(),
+                       choice.source.end());
+    }
+  }
+  return result;
+}
+
 int64_t Netlist::Integer(const Expression& expression) const {
   const auto& scope = scopes.at(expression.scope);
   const auto value = icl::EvaluateWideInteger(
       SourceTokens(*this, expression.scope), expression.begin, expression.end,
       [&](const std::string& name) {
-        return Parameter(scope, name).AsWideInteger();
+        const auto value = Parameter(scope, name);
+        if (strict_ieee && value.sized)
+          throw std::runtime_error("index requires an unsized parameter: " +
+                                   name);
+        return value.AsWideInteger();
       });
   if (value > std::numeric_limits<int64_t>::max())
     throw std::runtime_error("ICL integer result exceeds 64-bit limit");

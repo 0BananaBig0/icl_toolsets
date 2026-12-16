@@ -211,6 +211,7 @@ struct PortGroup {
 };
 
 struct Netlist {
+  bool strict_ieee = false;
   std::string top_module;
   std::map<std::string, std::set<std::string>> module_parameters;
   std::vector<InstanceScope> scopes;
@@ -230,6 +231,7 @@ struct Netlist {
   // Legacy flat models cannot establish the absence of broadcast declarations
   // when an implicit host select depends on that fact.
   bool broadcast_declarations_known = true;
+  std::set<std::pair<size_t, int64_t>> SelectFanIn(bool include_muxes) const;
   bool IsTapFsmOutput(size_t id) const;
   const NetlistNode& NodeAt(const std::string& path) const;
   int64_t Integer(const Expression& expression) const;

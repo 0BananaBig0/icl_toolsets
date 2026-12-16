@@ -54,6 +54,7 @@ struct Options {
   std::vector<PatternSet> sets;
   std::vector<std::string> setup, end;
   std::string setup_state, end_state;
+  bool strict_ieee = false;
   bool debug = false, physical = false, model_readback = false;
 };
 Options Parse(int argc, char** argv) {
@@ -111,6 +112,10 @@ Options Parse(int argc, char** argv) {
         throw std::runtime_error("invalid scan procedure network end state " +
                                  mode);
       }
+      continue;
+    }
+    if (option == "--strict-ieee") {
+      result.strict_ieee = true;
       continue;
     }
     if (option == "--model_readback") {
@@ -1479,6 +1484,8 @@ int main(int argc, char** argv) {
            "CSU\n"
            "                       per iApply; use again when replaying "
            "output\n"
+           "  --strict-ieee        Check IEEE ICL bindings and scan "
+           "constraints\n"
            "  --model_readback     Model register/PIO readback (no live "
            "device)\n"
            "                       Includes raw interface/chain history; "
@@ -1553,6 +1560,7 @@ int main(int argc, char** argv) {
     // Log output becomes writable only after alias validation.
     log_path = options.log;
     pattern::Design design;
+    design.strict_ieee = options.strict_ieee;
     for (const auto& path : options.icl) {
       design.AddIcl(path, Read(path),
                     options.skip_child_blocks.count(path) != 0);

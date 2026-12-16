@@ -529,38 +529,7 @@ class Runtime::Impl {
   const ObservationRoutes& Routes() {
     if (routes_) return *routes_;
     ObservationRoutes result;
-    std::vector<BitReference> pending;
-    auto select_ports = [&](const auto& ports) {
-      for (auto bit : ports) {
-        const auto& node = netlist_->nodes.at(bit.node);
-        if (node.kind == "SelectPort" || node.kind == "ToSelectPort")
-          pending.push_back(bit);
-      }
-    };
-    for (const auto& binding : EffectiveScanInterfaces(*netlist_)) {
-      select_ports(binding.interface.ports);
-      for (const auto& chain : binding.interface.chains)
-        select_ports(chain.ports);
-    }
-    std::set<size_t> expanded;
-    while (!pending.empty()) {
-      auto bit = pending.back();
-      pending.pop_back();
-      if (bit.node >= netlist_->nodes.size() ||
-          !result.selects.emplace(bit.node, bit.index).second)
-        continue;
-      const auto& node = netlist_->nodes[bit.node];
-      if (node.model == ModelKind::kRegister) continue;
-      if (node.inputs.count("Source")) {
-        pending.push_back(node.inputs.at("Source").at(HistoryOffset(bit)));
-      } else if (expanded.insert(bit.node).second) {
-        for (const auto& item : node.inputs)
-          pending.insert(pending.end(), item.second.begin(), item.second.end());
-        for (const auto& choice : node.choices)
-          pending.insert(pending.end(), choice.source.begin(),
-                         choice.source.end());
-      }
-    }
+    result.selects = netlist_->SelectFanIn(false);
     std::set<SignalBit> seen;
     for (size_t id = 0; id < netlist_->nodes.size(); ++id) {
       const auto& node = netlist_->nodes[id];
@@ -576,7 +545,8 @@ class Runtime::Impl {
           const auto& driver = netlist_->nodes[bit.node];
           output.inverted ^= bit.inverted;
           if (ObservablePort(driver) &&
-              !netlist_->port_groups.count(driver.BaseName()) &&
+              (netlist_->strict_ieee ||
+               !netlist_->port_groups.count(driver.BaseName())) &&
               !result.selects.count({bit.node, bit.index})) {
             result.outputs.emplace(SignalBit{bit.node, bit.index}, output);
           }
@@ -1209,6 +1179,7 @@ class Runtime::Impl {
     std::map<size_t, std::vector<size_t>> read_anchors;
     std::map<std::pair<size_t, int64_t>, Order> write_sources;
     std::vector<size_t> anchors;
+    std::set<size_t> accessed_registers;
     size_t ordinary_pending = 0;
     std::vector<std::shared_ptr<CallbackFillProjection>> callback_fills;
     std::set<size_t> assumed_fill_registers;
@@ -1223,6 +1194,16 @@ class Runtime::Impl {
         const auto target = ResolvePdlTarget(*netlist_, op.arguments.at(0));
         access_together = access_together || !target.access_together.empty();
         ValidatePdlAccessTarget(*netlist_, target, read);
+        if (netlist_->strict_ieee) {
+          for (const auto& bit : target.bits) {
+            if (netlist_->nodes.at(bit.node).model == ModelKind::kRegister &&
+                accessed_registers.insert(bit.node).second &&
+                accessed_registers.size() > 1)
+              throw std::runtime_error(
+                  "callback register cannot share an iApply with another "
+                  "register");
+          }
+        }
         const auto data = op.arguments.size() > 1
                               ? PdlDataValue(*history_context_, *netlist_,
                                              target, op.arguments[1])
@@ -2522,13 +2503,25 @@ class Runtime::Impl {
         operation.arguments[0] = JoinPath(prefix(), operation.arguments[0]);
       }
     }
+    if (name == "iWrite" && netlist_ && netlist_->strict_ieee) {
+      const auto target =
+          ResolvePdlTarget(*netlist_, operation.arguments.at(0));
+      for (const auto& bit : target.bits) {
+        if (bit.node < netlist_->nodes.size() &&
+            ObservablePort(netlist_->nodes[bit.node]) &&
+            Routes().selects.count({bit.node, bit.index}))
+          throw std::runtime_error("cannot write an interface select driver");
+      }
+    }
     if (name == "iRead" && netlist_) {
       const auto& signal = operation.arguments.at(0);
       const auto it =
           netlist_->node_ids.find(signal.substr(0, signal.find_first_of("[(")));
-      if (it != netlist_->node_ids.end() &&
-          (ObservablePort(netlist_->nodes[it->second]) ||
-           netlist_->nodes[it->second].model == ModelKind::kAlias)) {
+      if ((it != netlist_->node_ids.end() &&
+           (ObservablePort(netlist_->nodes[it->second]) ||
+            netlist_->nodes[it->second].model == ModelKind::kAlias)) ||
+          (netlist_->strict_ieee && netlist_->port_groups.count(signal.substr(
+                                        0, signal.find_first_of("[("))))) {
         auto target = ResolvePdlTarget(*netlist_, signal);
         if (RouteRead(target)) {
           ValidatePdlAccessTarget(*netlist_, target, true);
