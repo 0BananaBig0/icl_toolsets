@@ -34,6 +34,8 @@ def split_cases(fixtures):
     link = fixtures['H16-link-child']['source'].replace('Instance u Of C { InputPort si = d; }',
                                                        'Instance u Of C;')
     yield 'H16-link-child', modules(link), modules(link.replace('Instance t Of Top { InputPort d=a; }', ''))
+    named = fixtures['R04-named']['source']
+    yield 'S05-link', modules(named.replace('u.f;', 'u.missing;')), modules(named)
     yield from more_cases()
 
 
@@ -73,9 +75,9 @@ def more_cases():
     second = 'Module B { DataInPort d; Instance v Of C; Alias a=v.p.z; }'
     yield 'S05-case', [first, second], [first, second.replace('v.p', 'v.P')]
     yield 'S05-module', [first, second], [first, second.replace('Of C', 'Of D')]
-    link = ('Module T { DataInPort d; Instance u Of C; AccessLink l Of STD_1149_1_2001 '
-            '{ BSDLEntity E; IR { ScanInterface { u.p; } } } }')
-    yield 'S05-link', [link, second], [link, second.replace('v.p', 'v.r')]
+    first = 'Module A { DataInPort d; Instance u Of C { AllowBroadcastOnScanInterface q; } }'
+    second = 'Module B { DataInPort d; Instance v Of C; Alias a=v.q.p; }'
+    yield 'S05-interface', [first, second], [first, second.replace('v.q', 'v.r')]
 
     # An override can invalidate a legal default without making either
     # standalone file invalid.
@@ -125,9 +127,6 @@ def more_cases():
     parent = 'Module A { DataInPort d; Instance u Of C; Alias a=u.v.q; }'
     yield 'S05-descendant', ['Module C { DataOutPort v; }', parent], [
         'Module C { DataOutPort z; Instance v Of Ext; }', parent]
-    parent = ('Module A { DataInPort d; Instance u Of C { AllowBroadcastOnScanInterface f; } }')
-    yield 'S05-interface', ['Module C { DataOutPort z; Instance f Of Ext; }', parent], [
-        'Module C { DataOutPort z; Instance f Of Ext; }', parent.replace(' { AllowBroadcastOnScanInterface f; }', ';')]
     child = ('Module C { Parameter P=2; DataInPort v[$P-1:0]; ScanInPort si; ScanOutPort so; '
              'ScanRegister r[1:0] { RefEnum E; CaptureSource v; ScanInSource si; } Enum E { IDLE=2\'b0; } }')
     parent = ('Module A { DataInPort d; ScanInPort i; ScanOutPort o; '
@@ -227,10 +226,13 @@ def bound_cases():
     yield '6.4.16(l)', 'scan port outside chain', [child, parent2], [child, parent2.replace('P=1', 'P=0')]
     child = ('Module C { Parameter P=0; ScanInPort i; ScanOutPort o[1]; ToSelectPort o[0]; '
              'ShiftEnPort se; ScanInterface f { Port i; Port o[$P]; } }')
-    yield '6.4.16(b)', 'black-box client requires DefaultLoadValue', [child, parent], [child, parent.replace('P=1', 'P=0')]
+    loaded = child.replace('Port o[$P];', "Port o[$P]; DefaultLoadValue 1'b0;")
+    yield '6.4.16(b)', 'black-box client requires DefaultLoadValue', [child, parent], [loaded, parent]
     child = ('Module C { Parameter P=1; ScanInPort i; ScanOutPort o[0]; ToSelectPort o[1]; '
              'ShiftEnPort se; ToShiftEnPort t; ScanInterface f { Port i; Port o[$P]; } }')
-    yield '6.4.16(i)', 'black-box client requires DefaultLoadValue', [child, parent.replace('P=1', 'P=0')], [child, parent]
+    parent = parent.replace('P=1', 'P=0')
+    host = child.replace('ShiftEnPort se; ', '')
+    yield '6.4.16(i)', 'black-box client requires DefaultLoadValue', [child, parent], [host, parent]
 
 
 class StrictLibraries(unittest.TestCase):
@@ -244,7 +246,7 @@ class StrictLibraries(unittest.TestCase):
                    'S04-scan': 'invalid ScanInSource signal',
                    'S04-data': 'invalid ScanOutPort source for LogicSignal',
                    'S05-descendant': 'undefined instance v',
-                   'S05-interface': 'unknown broadcast interface'}
+                   'S05-link': 'invalid AccessLink interface or chain count'}
         cases = [(key, fixtures[key]['clause'], reasons.get(key, fixtures[key]['strict']), bad, good)
                  for key, bad, good in split_cases(fixtures)]
         cases.extend((clause, clause, reason, bad, good)
@@ -309,6 +311,23 @@ class StrictLibraries(unittest.TestCase):
         error = self.run_tool(flat, commands, 'reverse/out.pdl', ok=False,
                               extra=('--strict-ieee', '--icl', replacement, lib))
         self.assertIn('lib.icl:2:55: undefined signal', error)
+
+    def test_replaced_top_in_only_library(self):
+        library = self.root / 'library.icl'
+        library.write_text('Module Chains { DataOutPort z { Source missing; } } '
+                           'Module Other { DataInPort p; }')
+        top = self.root / 'top.icl'
+        top.write_text('Module Chains { DataInPort p; DataOutPort q { Source p; } }')
+        commands = self.root / 'actions.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        strict = ('--strict-ieee', '--icl', top)
+        result = self.run_tool(library, commands, extra=strict)
+        flat = self.root / 'debug/Chains.icl'
+        self.assertEqual(result, self.run_tool(library, commands, 'flat/out.pdl',
+                                               extra=('--strict-ieee', '--icl', flat)))
+        self.assertEqual(flat.read_bytes(), (self.root / 'flat/debug/Chains.icl').read_bytes())
+        self.assertEqual(result, self.run_tool(library, self.root / 'result.pdl',
+                                               'again/out.pdl', extra=strict))
 
 
 if __name__ == '__main__':

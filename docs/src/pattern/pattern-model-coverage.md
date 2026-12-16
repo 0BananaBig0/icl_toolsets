@@ -153,9 +153,12 @@ integer source width. The four-bit control can. Other pairs cover parameter
 overrides, conflicting port roles, namespace scope, address offsets, alias
 use, chain membership and recursive instantiation. The tests check both top
 representations, all three replay comparisons and preservation of existing
-artifacts on rejection. A separate replacement test reverses library order
-and checks the original file, line and column. These results measure strict
-admission. External modules can still have unresolved details.
+artifacts on rejection. Two replacement tests reverse library order,
+check the original file, line and column, and replay a top whose obsolete
+definition shares a file with an active sibling. These results measure
+strict admission. For logical address and data buses the tests establish
+aggregate width. The separate address tests above check bit order.
+External modules can still have unresolved details.
 
 The [fixed route test](../../../tests/src/pattern/test_raw_board_tap.py)
 checks §§6.4.6.15(d), 6.4.6.16(e), 6.4.6.21(c–d) and 6.4.6.22(i–j).

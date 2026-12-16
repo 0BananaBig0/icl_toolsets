@@ -1040,21 +1040,17 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
 // Validate the same winning definitions used for binding. An isolated file
 // can hide a cross-file error or retain a definition replaced by a later file.
 void ValidateSources(const Design& design, const ModuleDefinition* restored) {
-  const ModuleDefinition* single = nullptr;
-  for (const auto& [name, module] : design.modules()) {
-    if (&module == restored) continue;
-    if (!single) single = &module;
-    if (single->document != module.document ||
-        (restored && single->document == restored->document)) {
-      single = nullptr;
-      break;
-    }
-  }
   icl::IclDriver diagnostics;
-  if (single) {
-    if (icl::ValidateIcl(*single->document, diagnostics)) return;
-    const auto at = single->document->Range(diagnostics.error_span()).begin;
-    throw std::runtime_error(single->Location(at) + ": " +
+  // Even a sole companion file can contain a shadowed copy of the flat top.
+  const auto& modules = design.modules();
+  const auto& first = modules.begin()->second;
+  if (!restored &&
+      std::all_of(modules.begin(), modules.end(), [&](const auto& entry) {
+        return entry.second.document == first.document;
+      })) {
+    if (icl::ValidateIcl(*first.document, diagnostics)) return;
+    const auto at = first.document->Range(diagnostics.error_span()).begin;
+    throw std::runtime_error(first.Location(at) + ": " +
                              diagnostics.error_message());
   }
 

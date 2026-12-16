@@ -25,15 +25,18 @@ Run `icl-pattern-generation --icl top.icl library.icl --top_module Chains
 --pdl cmd.pdl --strict-ieee --debug --output result.pdl`. The top drives
 `Cell0.d` from `p` and observes `Cell0.q` at `q`. Each `CellN` connects
 its data input directly to its output. Level 1 writes 1 to `p`, applies,
-reads 1 from `q` and applies again. Both generated artifacts were identical
-to the baseline in five alternating runs per build. The table reports
+reads 1 from `q` and applies again. For flat replay replace `top.icl` with
+`debug/Chains.icl` and write to `again/result.pdl`. Both generated artifacts
+were identical to the baseline in nine alternating runs per build. The table reports
 median process wall time and maximum peak RSS on Linux x86-64 under WSL2,
 GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3.
 
-| Library modules | Input bytes | Before (s / KiB) | After (s / KiB) |
-| ---: | ---: | ---: | ---: |
-| 1 | 209 | 0.0401 / 74832 | 0.0388 / 74924 |
-| 1,000 | 61,040 | 0.0554 / 78908 | 0.0608 / 80692 |
+| Top | Library modules | Input bytes | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Authored | 1 | 209 | 0.0430 / 74832 | 0.0438 / 74912 |
+| Flat | 1 | 686 | 0.0445 / 74836 | 0.0441 / 74880 |
+| Authored | 1,000 | 61,040 | 0.0639 / 78984 | 0.0691 / 80696 |
+| Flat | 1,000 | 78,392 | 0.0635 / 79112 | 0.0705 / 81312 |
 
 Multi-file strict validation builds one extra parsed document for the
 selected definitions. It reuses the original parse for an ordinary
