@@ -69,11 +69,14 @@ def reservations():
     for rule, take, release, value in (
             ("7.9.18(h)", "gate(0x0)", "iRelease gate", 2),
             ("7.9.19(c)", "gate_alias[0b0]", "", 2),
-            ("7.9.20(c)", "gate", "iRelease gate(0X0)", 0)):
+            ("7.9.20(c)", "gate", "iRelease gate(0X0); iWrite target 9; iApply", 0)):
         owner = ("iProc owner {} {iTake " + take + "; iWrite gate 0; iApply; "
                  "iWrite gate " + str(value) + "; iApply; " + release + "}\n")
-        yield (rule, gate, invoke(merged, owner + other),
-               f"iWrite gate 0b{value:02b}\niApply\niWrite gate 0b{value + 1:02b}\niApply")
+        sequence = f"iWrite gate 0b{value:02b}\niApply\niWrite gate 0b{value + 1:02b}\niApply"
+        if rule == "7.9.20(c)":
+            sequence += ("\niWrite gate 0b00\niWrite target 0b1001\niApply\niWrite gate 0b01\n"
+                         "iApply\niWrite gate 0b00\niWrite target 0b0101")
+        yield (rule, gate, invoke(merged, owner + other), sequence)
     for rule, write in (
             ("7.9.19(b)", "core.gate(0b0)"),
             ("7.9.20(b)", "core.gate_alias[0x1:0b0]")):
@@ -123,7 +126,7 @@ Module Chains {DataInPort e[1:0];
     reset = reg.replace("DefaultLoadValue", "ResetValue 4'b1x1x; DefaultLoadValue")
     for rule, source, start, expected in (
             ("6.4.9(f)", reg, "", "1011"),
-            ("6.4.9(g)", reset, "iReset; iWrite r 6; iApply; iReset; ", "1011"),
+            ("6.4.9(g)", reset.replace("1010", "x110"), "iReset; iWrite r 6; iApply; iReset; ", "1111"),
             ("6.4.9(h)", reset, "iReset; iWrite r 6; iApply; ", "0111")):
         yield (rule, source, invoke(start + "iWrite r[0B0] 1; iApply; iRead q 1; iApply; "
                                     "iNote [iGetReadData q]"),
@@ -167,10 +170,11 @@ def scan_access():
     yield ("7.9.8(j)", chains, invoke("iReset; iPrefix child; iWrite r(0x3:0b00) 5; iApply"),
            "iWrite child.r 0b0101")
     prepare = "iReset; iWrite child.r 9; iApply; iState b 0; iRead child.r 9; "
-    yield ("7.9.10(f)", chains, invoke(prepare + "iRead b(0b0) 0; iApply; iNote [iGetStatus]"),
-           "iRead child.r 0b1001\niApply\niNote 0")
-    yield ("8.4.1(i)", chains, invoke(prepare + "iRead b 0; iApply; iNote [iGetReadData b(0x0)]"),
-           "iRead child.r 0b1001\niApply\niNote 0b0")
+    later = "\niApply\niWrite b 0b00\niWrite child.r 0b1001\niRead child.r 0b1001\niApply\n"
+    yield ("7.9.10(f)", chains, invoke(prepare + "iRead b(0b0) 1; iApply; iNote [iGetStatus]"),
+           "iWrite b 0b01\niRead {b[0]} 0b1" + later + "iNote 1")
+    yield ("8.4.1(i)", chains, invoke(prepare + "iRead b 1; iApply; iNote [iGetReadData b(0x0)]"),
+           "iWrite b 0b01\niRead b 0b01" + later + "iNote 0b0")
 
 
 def addressed():
@@ -305,7 +309,7 @@ class TargetIndices(unittest.TestCase):
 
     def test_held_route(self):
         for rule, source, body, _ in reservations():
-            if rule not in ("7.9.19(b)", "7.9.19(f)", "7.9.20(d)", "7.9.20(f)"):
+            if rule not in ("7.9.19(b)", "7.9.19(f)", "7.9.20(c)", "7.9.20(d)", "7.9.20(f)"):
                 continue
             with self.subTest(rule=rule):
                 icl, commands = self.root / "input.icl", self.root / "input.pdl"
