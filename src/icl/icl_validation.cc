@@ -170,8 +170,8 @@ class BitPatterns {
         }
       }
     }
-    const bool pad_x =
-        !integer && (digits.front() == 'x' || digits.front() == 'X');
+    const bool pad_x = !integer && !digits.empty() &&
+                       (digits.front() == 'x' || digits.front() == 'X');
     append(width - pos, {pad_x ? BitView::kX : BitView::kZero});
     if (!value.unknown) {
       // Literal parts are single-bit runs. Sizing may have removed every X.
