@@ -50,6 +50,21 @@ bool VersionedInput(const pdl::Document& document) {
   return false;
 }
 
+// Only a pure level-0 library is free of Tcl catch and executable actions.
+// Elsewhere width failures belong to the executed command or its iApply.
+bool LevelZeroLibrary(const pdl::Document& document) {
+  for (const auto& command : document.commands()) {
+    const auto& words = command.words;
+    if (words.empty()) continue;
+    const auto& name = words[0].value;
+    if (name == "iProc" || name == "iProcsForModule") continue;
+    if (name != "iPDLLevel" || words.size() != 4 || words[1].value != "0") {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string SourceLocation(const std::string& path,
                            const pdl::Document& document, size_t offset) {
   const auto& lines = document.line_starts();
@@ -174,12 +189,16 @@ class Runtime::Impl {
                                std::to_string(document->error_line()) + ": " +
                                document->error_message());
     }
-    if (check_versioned && VersionedInput(*document)) {
+    strict_source_ = check_versioned && VersionedInput(*document);
+    if (strict_source_) {
       // The strict parser folds literal lists for analysis. Instrument the
       // original words below so Tcl still performs its own substitutions.
       pdl::ParseContext context;
       context.strict_ieee = true;
-      context.widths = toolsets::WidthChecks::kDuringGeneration;
+      context.defer_binding = true;
+      if (!LevelZeroLibrary(*document)) {
+        context.widths = toolsets::WidthChecks::kDuringGeneration;
+      }
       const pdl::Document checked(text, false, context);
       if (!checked.ok()) {
         failed_ = true;
@@ -2266,6 +2285,9 @@ class Runtime::Impl {
       throw std::runtime_error("empty target for " + name);
     }
     Validate(words, site);
+    if (strict_source_ && name == "iReset" && frames_.size() == 1) {
+      throw std::runtime_error("iReset requires an iProc");
+    }
     if (name == "iReset" && !merges_.empty()) {
       throw std::runtime_error("iReset is forbidden within iMerge calls");
     }
@@ -2821,6 +2843,7 @@ class Runtime::Impl {
   std::string binding_, definition_namespace_, fallback_origin_, quit_error_;
   size_t executed_ = 0, next_procedure_ = 0, pending_operation_ = 0;
   int level_ = 1;
+  bool strict_source_ = false;
   bool pending_ = false, failed_ = false, finished_ = false;
   bool internal_command_ = false;
   std::map<std::string, std::set<std::string>> module_parameters_;

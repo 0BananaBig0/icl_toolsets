@@ -2179,6 +2179,43 @@ class VersionedPdl(GeneratorCli):
                 self.check_pair(call + bad + "; }\n", call + good + "; }\n",
                                 "invalid iCall argument")
 
+    def test_level_zero_library_widths(self):
+        library = "iPDLLevel 0 -version STD_1687_2014\n" + self.binding
+        for rule, command, bad, good, message in (
+                ("7.8(c)", "iWrite p(0)", "0bX10", "0bX01", "iWrite value exceeds"),
+                ("7.9.10(b)", "iRead q(0)", "2", "1", "iRead value exceeds"),
+                ("7.9.11(b)", "iWrite p(0)", "2", "1", "iWrite value exceeds"),
+                ("7.9.22(b)", "iState p(0)", "3", "1", "iState value exceeds"),
+                ("7.9.12(c)", "iScan s 1 -so", "0b11", "0b01", "iScan data exceeds")):
+            with self.subTest(rule=rule):
+                prefix = library + "iProc f {} { " + command + " "
+                self.check_pair(prefix + bad + "; }\n", prefix + good + "; }\n", message)
+
+    def test_conditional_binding(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                self.source.write_text(self.header + "set bind " + str(int(enabled)) +
+                                       "\nif {$bind} {iProcsForModule M}\n"
+                                       "iProc f {} { iWrite p 1; iApply }\niCall f\n")
+                result = self.run_tool(*self.args, "--strict-ieee", ok=enabled)
+                if enabled:
+                    self.assertIn("iWrite p 0b1\niApply\n", self.output.read_text())
+                else:
+                    self.assertIn("iProcsForModule", result.stdout)
+
+    def test_conditional_reset(self):
+        self.source.write_text(self.header + self.binding + "if 1 {iReset}\n")
+        self.run_tool(*self.args)
+        result = self.run_tool(*self.args, "--strict-ieee", ok=False)
+        self.assertIn("iReset requires an iProc", result.stdout)
+        self.source.write_text(self.header + self.binding + "if 0 {iReset}\n")
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertNotIn("iReset", self.output.read_text())
+        self.source.write_text(self.header + self.binding +
+                               "iProc start {} { if 1 {iReset} }\niCall start\n")
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertIn("iReset\n", self.output.read_text())
+
     def test_reset_location_and_fragments(self):
         strict = (*self.args, "--strict-ieee")
         self.source.write_text("# header\n" + self.header + self.binding + "  iReset -sync\n")

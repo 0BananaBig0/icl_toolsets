@@ -310,10 +310,17 @@ iCall start
 ```
 
 An uncalled procedure can still fail a source check. The parser can
-check literal operands and trace local calls in straight-line procedure
-libraries. Tcl substitutions, model-dependent checks and width errors
-retain their execution-time behavior. Multiple input files and unversioned
-fragments, including generated PDL, keep their ordered runtime checks.
+check literal operands. At level 1 it traces local calls in files containing
+only straight-line procedure declarations and bindings. Executing a
+top-level call or other Tcl code takes the file outside this analysis.
+The runtime checks the active binding at each procedure declaration
+and the active call frame on reset, including inside Tcl branches.
+
+In a level-0 library containing only declarations, explicit bit ranges
+and scan lengths can expose an oversized literal before execution.
+Executable streams keep width errors at the command or apply boundary
+so Tcl can catch them. Multiple input files and unversioned fragments,
+including generated PDL, keep their ordered runtime checks.
 
 The option checks authored ICL modules together, including libraries
 outside the selected hierarchy. The last definition of each qualified

@@ -31,10 +31,13 @@ The original token stream still drives Tcl.
 
 The tests pair each rejection with accepted input. The S03 and T11 cases
 exercise scope, argument binding, level changes, pending operations,
-clocks and merge restrictions. The S02 pairs use the operand grammar in
+clocks and merge restrictions. Level-0 libraries check explicit width
+and scan overflow under §§7.8(c), 7.9.10(b), 7.9.11(b), 7.9.12(c)
+and 7.9.22(b). The S02 pairs use the operand grammar in
 §§7.9 and 8.4 after literal list expansion inside an uncalled procedure.
 Those pairs establish source rejection only. They cannot establish the
-actual port binding, returned data format or clock timing. Separate
+actual port binding, returned data format or clock timing. The three
+conflicting format combinations exercise one syntax restriction. Separate
 execution checks compare reset, write, apply, read and apply in order,
 then compare flat ICL, retargeted PDL and generated replay byte for byte.
 
@@ -42,9 +45,9 @@ On x86-64 Linux with GCC, Tcl 9.0.2 and Z3 4.13.3, define `f0` through
 `fN-1` on a one-bit input mirrored at the output. Each procedure writes
 1 using a literal list expansion, applies, reads 1 and applies. Call
 only `f0`. Across nine alternating runs of each dynamic binary with
-`--strict-ieee --debug`, median wall time for one procedure was 38 ms
-before and after the change. For 5000 procedures (309016 input bytes)
-it rose from 122 to 154 ms. Peak RSS rose from 101020 to 102584 KiB.
+`--strict-ieee --debug`, median wall time for one procedure went from
+36.8 to 38.5 ms. For 5000 procedures (309016 input bytes)
+it rose from 130 to 162 ms. Peak RSS rose from 100940 to 102588 KiB.
 Both artifacts matched in all runs.
 
 ## Strict validation of split libraries after cf1f3945
