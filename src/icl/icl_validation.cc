@@ -2669,9 +2669,10 @@ void Validator::Hierarchy() {
       reset_sources += ports["ToResetPort"].size() + ports["ToTRSTPort"].size();
       trst_sources += ports["ToTRSTPort"].size();
     }
-    const auto require_source = [&](const std::string& kind, size_t count) {
+    const auto require_source = [this, &ports = scope.ports](
+                                    const std::string& kind, size_t count) {
       if (count < 2) return;
-      for (Id port : scope.ports[kind]) {
+      for (Id port : ports[kind]) {
         if (!Property(port, "Source").Size()) {
           Fail(items_[port].head.begin,
                "explicit Source required with multiple signals for " + kind);
