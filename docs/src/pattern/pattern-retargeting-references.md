@@ -19,6 +19,36 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Mirrored input history and mixed reads
+
+Run `python3 -B tests/src/pattern/test_modeled_data_readback.py
+build/icl-pattern-generation MirroredReadback`. IEEE 1687-2014
+§§7.9.10(a), 7.9.22(g–h) and 8.4.1–2 govern the target and its histories.
+At `9fdbb1c9`, a manual last-read value of 0xa5 on input `p` returned
+`0xXX` through the getter. The setter wrote the input while the getter
+looked up the observable output. With a pending model update, a later
+status query could also restore a superseded value. The tests compare
+16 seeded histories and five ordering cases against register controls.
+
+The same revision rejected a read of a four-bit alias containing a
+two-bit input and two scan registers, even when a primary output
+directly mirrored both input bits. In 29 paired programs the control
+names that output in place of the input. The programs check modeled
+observations, comparison counts and emitted operations across writes,
+resets, merges and apply boundaries. Each pair compares entire generated
+PDL files and exercises original, flat and generated replay. The original
+failure occurred before scheduling. The fixes extend these operations
+to mixed reads. The scheduler itself is unchanged.
+
+On x86-64 Linux, GCC 16.2.1, Tcl 9.0.2 and Z3 4.13.3, use
+`--strict-ieee --debug` with eight repetitions of a manual last-read
+assignment of 1 and a binary query through an inverted mirror. Over
+seven alternating runs per binary, median elapsed time went from 37.1
+to 36.8 ms at eight bits and from 42.0 to 43.3 ms at 4096 bits.
+Peak RSS for the larger case went from 67276 to 67308 KiB. Both
+versions emitted identical flat ICL. Only the corrected binary reported
+the assigned bit on every query. These are local software observations.
+
 ## Standalone versioned PDL after ca2b808b
 
 Run `python3 -B tests/src/pattern/test_icl_pattern_generation_main.py

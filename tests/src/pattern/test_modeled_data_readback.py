@@ -619,5 +619,243 @@ iNote [iGetStatus]
         self.assertIn(b"iNote 9\n", result)
 
 
+class MirroredReadback(unittest.TestCase):
+    setUp = helpers.ModeledReadback.setUp
+    replay = helpers.ModeledReadback.replay
+    header = "iPDLLevel 1 -version STD_1687_2014\niProcsForModule Chains\n"
+    history_model = """Module Chains {
+ DataInPort p[7:0]; DataOutPort q[7:0] { Source ~p; }
+ ScanInPort si; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; SelectPort sel; TCKPort tck;
+ ScanRegister r[7:0] { ScanInSource si; CaptureSource r; ResetValue 0; }
+ ScanOutPort so { Source r[0]; }
+ Alias backward[0:7] = p[0:7];
+ Alias inverse[7:0] = ~r;
+ Alias control[0:7] = r[0:7];
+}"""
+    mixed_model = """Module Chains {
+ DataInPort p[1:0]; DataOutPort q[1:0] { Source p; }
+ ScanInPort si; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; SelectPort sel; TCKPort tck;
+ ScanRegister r { ScanInSource si; CaptureSource r; ResetValue 0; }
+ ScanRegister t { ScanInSource r; CaptureSource t; ResetValue 1; }
+ ScanOutPort so { Source t; }
+ Alias a[3:0] = p,r,t;
+ Alias visible[3:0] = q,r,t;
+}"""
+
+    def run_tool(self, *args, **kwargs):
+        return helpers.ModeledReadback.run_tool(self, *args, extra=("--strict-ieee",), **kwargs)
+
+    def check_notes(self, output, expected):
+        notes = [line[6:].decode() for line in output.splitlines()
+                 if line.startswith(b"iNote ") and helpers.LABEL not in line
+                 and not line.startswith(b"iNote -comment")]
+        self.assertEqual(notes, expected.split(), output)
+
+    def test_seeded_history(self):
+        # The register control uses the same range, without a routed mirror.
+        for clause, value, getter, expected in (
+                ("7.9.22(g)", "0xa5", "iGetReadData p", "0b10100101"),
+                ("7.9.22(h)", "0x3c", "iGetMiscompares p", "0b00111100"),
+                ("8.4.1(a)", "0x91", "iGetReadData p -bin", "0b10010001"),
+                ("8.4.1(b)", "0xb7", "iGetReadData p -hex", "0xb7"),
+                ("8.4.1(c)", "0xda", "iGetReadData p -dec", "218"),
+                ("8.4.2(f)", "0x81", "iGetMiscompares p -bin", "0b10000001"),
+                ("8.4.2(g)", "0xe2", "iGetMiscompares p -hex", "0xe2"),
+                ("7.8(a)", "0x16", "iGetReadData backward", "0b01101000"),
+                ("7.8(b)", "0b1", "iGetReadData p", "0b00000001"),
+                ("8.4.1(d)", "0x53", "iGetReadData p", "0b01010011"),
+                ("8.4.1(e)", "0xf2", "iGetReadData p(5:1)", "0b11001"),
+                ("8.4.1(k)", "0b001x1x10", "iGetReadData p", "0b001x1x10"),
+                ("8.4.1(l)", "0xx7", "iGetReadData p -hex", "0xX7"),
+                ("8.4.1(m)", "0b011010xx", "iGetReadData p -hex", "0x6x"),
+                ("8.4.2(a)", "0x37", "iGetMiscompares p(6:2)", "0b01101"),
+                ("8.4.2(h)", "0x0f", "iGetMiscompares p", "0b00001111")):
+            with self.subTest(rule=clause):
+                flag = "-LastReadValue" if "ReadData" in getter else "-LastMiscompareValue"
+                body = f"iState p {value} {flag}; iNote [{getter}]\n"
+                control = body.replace(" p", " r").replace("backward", "control")
+                for program in (control, body):
+                    output = self.replay(self.history_model, self.header + program)
+                    self.check_notes(output, expected)
+
+    def test_history_order(self):
+        # Leave an actual read pending in the lazy model. Fetching status
+        # must not republish the old data over either newer history plane.
+        for clause, body, expected in (
+                ("7.9.22(e)", "iState p 5 -LastReadValue; iState p 6 -LastReadValue; "
+                 "iNote [iGetReadData p -dec]", "6"),
+                ("7.9.22(i)", "iState p 4 -LastReadValue; iNote [iGetReadData p -dec]; "
+                 "iRead p 0x55; iApply; iNote [iGetReadData p -hex]", "4 0x55"),
+                ("8.4.1(j)", "iState p(3:0) 9 -LastReadValue; iNote [iGetStatus]; "
+                 "iNote [iGetReadData p -hex]; iNote [iGetReadData q -hex]", "4 0x59 0xa6"),
+                ("8.4.1(n)", "iState p(2) 0bx -LastReadValue; iNote [iGetReadData p -dec]", "X"),
+                ("8.4.2(e)", "iState p(7:4) 0b01x1 -LastMiscompareValue; iNote [iGetStatus]; "
+                 "iNote [iGetMiscompares p]; iNote [iGetReadData p -hex]", "4 0b01x10101 0x55")):
+            with self.subTest(rule=clause):
+                prefix = "iState p 0x55; iRead p 0; iApply\n"
+                program = prefix + body + "\n"
+                control = program.replace(" p", " r").replace(" q", " inverse")
+                for commands in (control, program):
+                    output = self.replay(self.history_model, self.header + commands)
+                    self.check_notes(output, expected)
+                    self.assertEqual(output.count(b"iApply\n"), 2 if clause == "7.9.22(i)" else 1)
+
+    def test_mixed_input_and_register_reads(self):
+        # Compare the routed input with a direct read of its mirror. Check
+        # both the observed values and the emitted update/observation order.
+        cases = (
+            ("7.9.22(f)",
+             "iState a 10 -LastWrittenValue; iRead a; iApply; "
+             "iNote [iGetReadData a -dec]",
+             "10", ""),
+            ("7.9.14(c)",
+             "iState a 4; iRead a 4; iWrite r 1; iWrite t 1; iApply -together; "
+             "iNote [iGetStatus]",
+             "0", "iWrite r 0b1\niWrite t 0b1\niRead r 0b0\niRead t 0b0\niApply -together"),
+            ("8.4.3(b)",
+             "iState a 15; iRead a 2; iApply; iNote [iGetStatus -clear]; "
+             "iNote [iGetStatus]",
+             "3 0", ""),
+            ("6.4.8(j)",
+             "iState a 5; iRead a; iApply; iNote [iGetReadData a]",
+             "0b0111", ""),
+            ("6.4.8(m)",
+             "iState p 2; iRead a; iApply; iNote [iGetReadData a]",
+             "0b10xx", "iWrite r 0b0\niWrite t 0b1"),
+            ("6.4.8(n)",
+             "iProc boot {} {iReset}; iCall boot; iState p 1; iRead a; iApply; "
+             "iNote [iGetReadData a]",
+             "0b0101", "iWrite r 0b0\niWrite t 0b1"),
+            ("6.4.8(o)",
+             "iWrite a 14; iApply; iRead a; iApply; iNote [iGetReadData a]",
+             "0b1110", "iWrite r 0b1\niWrite t 0b0\niRead r 0bx"),
+            ("7.6(c)",
+             "iState a 5; iWrite r 1; iApply; iRead a; iApply; "
+             "iNote [iGetReadData a -dec]",
+             "7", ""),
+            ("7.6(d)",
+             "iState a 6; iRead a 12; iApply; iNote [iGetReadData a]; "
+             "iNote [iGetMiscompares a]",
+             "0b0110 0b1010", ""),
+            ("7.6(f)",
+             "iState a 9; iRead a; iApply; iNote [iGetStatus]; iNote [iGetReadData a]",
+             "0 0b1001", ""),
+            ("7.6(g)",
+             "iState a 7; iRead a 5; iApply; iRead a; iApply; iNote [iGetStatus]; "
+             "iNote [iGetMiscompares a]",
+             "1 0b0000", ""),
+            ("7.6(h)",
+             "iState a 1; iRead a 5; iWrite p 1; iApply; iNote [iGetReadData a]",
+             "0b0001", "iRead q 0b01\niApply"),
+            ("7.9.9(a)",
+             "iProc boot {} {iReset}; iState a 14; iCall boot; iState p 0; iRead a; "
+             "iApply; iNote [iGetReadData a]",
+             "0b0001", ""),
+            ("7.9.10(d)",
+             "iState a 9; iRead a 0; iRead a 0bxx10; iApply; iNote [iGetMiscompares a]; "
+             "iNote [iGetStatus]",
+             "0b0011 2", ""),
+            ("7.9.11(d)",
+             "iState a 9; iWrite a 0bx01x; iApply; iRead a; iApply; "
+             "iNote [iGetReadData a]",
+             "0b1011", ""),
+            ("7.9.18(e)",
+             "iProc setr {} {iWrite r 1; iApply}; iProc check {} {iRead a 3; iApply}; "
+             "iState a 1; iMerge -begin; iCall setr; iCall check; iMerge -end; "
+             "iNote [iGetReadData a]; iNote [iGetStatus]",
+             "0b0011 0", ""),
+            ("7.9.18(g)",
+             "iProc first {} {iWrite r 1; iApply}; iProc second {} {iWrite p 2; "
+             "iApply}; iState a 0; iMerge -begin; iCall first; iCall second; "
+             "iMerge -end; iRead a 10; iApply; iNote [iGetReadData a]; "
+             "iNote [iGetStatus]",
+             "0b1010 0", ""),
+            ("7.3.2(a)",
+             "iState a 2; iRead a 2; iWrite a 14; iApply; iNote [iGetReadData a]",
+             "0b0010", "iRead q 0b00\niApply"),
+            ("7.3.2(b)",
+             "iState a 2; iWrite a 9; iRead a; iApply; iRead a; iApply; "
+             "iNote [iGetReadData a]",
+             "0b1001", ""),
+            ("7.9.9(e)",
+             "iProc boot {} {iReset -sync}; iCall boot; iState p 2; iRead a 9; iApply; "
+             "iNote [iGetStatus]",
+             "0", "iReset -sync"),
+            ("7.9.10(e)",
+             "iState a 7; iRead a; iNote [iGetReadData a]; iApply; "
+             "iNote [iGetReadData a]",
+             "0bxxxx 0b0111", ""),
+            ("7.9.11(e)",
+             "iState a 11; iRead a; iWrite p 1; iApply; iRead a; iApply; "
+             "iNote [iGetReadData a -dec]",
+             "7", "iWrite p 0b01\niApply"),
+            ("7.9.14(a)",
+             "iState a 0; iWrite r 1; iWrite t 1; iRead a; iApply; iRead a 3; iApply; "
+             "iNote [iGetStatus]",
+             "0", "iWrite r 0b1\niWrite t 0b1"),
+            ("7.9.14(d)",
+             "iProc step {} {iRead a 3; iWrite r 0; iWrite t 0; iApply -together}; "
+             "iState a 3; iMerge -begin; iCall step; iMerge -end; iNote [iGetStatus]",
+             "0", "iWrite r 0b0\niWrite t 0b0\niRead r 0b1\niRead t 0b1\niApply -together"),
+            ("7.9.18(i)",
+             "iProc step {} {iRead a 9; iApply; iWrite r 1; iApply; iRead a 11; "
+             "iApply}; iState a 9; iMerge -begin; iCall step; iMerge -end; "
+             "iNote [iGetStatus]; iNote [iGetReadData a]",
+             "0 0b1011", ""),
+            ("8.4.3(a)",
+             "iState a 10; iRead a 5; iApply; iNote [iGetStatus]",
+             "4", ""),
+            ("8.4.3(c)",
+             "iState a 6; iRead a 2; iApply; iNote [iGetStatus]; iRead a 0; iApply; "
+             "iNote [iGetStatus]",
+             "1 3", ""),
+            ("7.6(i)",
+             "iState a 2; iRead a 2; iWrite p 2; iWrite t 1; iApply; "
+             "iNote [iGetStatus]",
+             "0", "iWrite p 0b10\niApply"),
+            ("6.4.8(q)",
+             "iProc rst {} {iReset}; iWrite a 2; iApply; iCall rst; iState p 3; "
+             "iRead a; iApply; iNote [iGetReadData a]",
+             "0b1101", ""),
+        )
+        for rule, program, expected, operations in cases:
+            with self.subTest(rule=rule):
+                model = self.mixed_model
+                if rule == "6.4.8(j)":
+                    model = model.replace("CaptureSource r;", "CaptureSource p[0];")
+                body = self.header + program + "\n"
+                control = self.replay(model, body.replace("iRead a", "iRead visible"))
+                self.check_notes(control, expected)
+                if operations:
+                    self.assertIn(operations.encode(), control)
+                self.assertEqual(self.replay(model, body), control)
+
+    def test_mirror_boundaries(self):
+        icl, pdl = self.root / "source.icl", self.root / "source.pdl"
+        icl.write_text(self.history_model)
+        pdl.write_text(self.header + "iState p 0xa5 -LastReadValue; "
+                       "iNote [iGetReadData p -hex]; iNote [iGetReadData q -hex]\n")
+        previous = self.run_tool(icl, pdl, modeled=False)
+        self.check_notes(previous, "0xa5 0x5a")
+        flat = self.root / "debug/Chains.icl"
+        previous_flat = flat.read_bytes()
+        pdl.write_text(self.header + "iState q 4 -LastReadValue\n")
+        self.assertIn("state assumption", self.run_tool(icl, pdl, ok=False))
+
+        pdl.write_text(self.header + "iRead a; iApply\n")
+        for source, reason in (
+                (self.mixed_model.replace("Source p;", "Source p; Enable 1'b0;"),
+                 "reads require observable"),
+                (self.mixed_model.replace("p,r,t;", "p,r,t {AccessTogether;}"),
+                 "input reads require independent"),
+                (self.mixed_model.replace("Alias a", "DataRegister cb {ReadCallBack Chains load;} Alias a")
+                 .replace("p,r,t;", "p,r,cb;"), "input reads require independent")):
+            with self.subTest(model=source):
+                icl.write_text(source)
+                self.assertIn(reason, self.run_tool(icl, pdl, ok=False))
+                self.assertEqual((self.root / "result.pdl").read_bytes(), previous)
+                self.assertEqual(flat.read_bytes(), previous_flat)
+
+
 if __name__ == "__main__":
     unittest.main()

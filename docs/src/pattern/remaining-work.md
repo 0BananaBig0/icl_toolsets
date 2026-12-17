@@ -40,7 +40,9 @@ declaration for libraries that instantiate the unflattened top.
   required TAP transition, including asynchronous reset. Compare against
   independently measured controller signals for physical claims.
 - Extend input readback beyond direct, ungated output mirrors to switched
-  observation paths. Verify that two independently enabled paths cannot
+  paths, read callbacks and aliases requiring simultaneous access. Retain
+  the existing [independent register and input checks](pattern-retargeting-references.md#mirrored-input-history-and-mixed-reads)
+  when qualifying new routes. Verify that two independently enabled paths cannot
   produce conflicting histories for one logical input. Preserve the
   scan-interface select exclusions in §§7.9.10(a) and 7.9.11(a).
 - Extend [interface overrides](pattern-generation.md#override-a-standalone-scan-interface)
