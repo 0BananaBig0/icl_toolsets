@@ -634,10 +634,12 @@ class Runtime::Impl {
     if (!netlist_ || operation.arguments.size() != 3) return;
     const auto& flag = operation.arguments[2];
     if (flag != "-LastReadValue" && flag != "-LastMiscompareValue") return;
-    const auto target = ResolvePdlTarget(*netlist_, operation.arguments[0]);
+    auto target = ResolvePdlTarget(*netlist_, operation.arguments[0]);
     for (const auto& bit : target.bits) {
       ValidateStateTarget(*netlist_, bit.node);
     }
+    // Validate the authored state target, then use the getter's bit identity.
+    RouteRead(target);
     if (!history_context_) history_context_ = std::make_unique<z3::context>();
     const auto value = PdlNumber(*history_context_, operation.arguments[1],
                                  target.bits.size());
@@ -1900,18 +1902,19 @@ class Runtime::Impl {
       }
       scan_keys.push_back(key);
     }
-    for (const auto& update : updates->bits) {
+    // A provider can report several observations of one bit in a batch.
+    // Fill each pending history from its latest supplied value.
+    for (auto it = updates->bits.rbegin(); it != updates->bits.rend(); ++it) {
+      const auto& update = *it;
       const auto merge = [&](History& history, char value) {
         if (value == '?') return;
         auto entry = history.find(update.node);
-        if (entry == history.end()) {
-          entry = history
-                      .emplace(update.node,
-                               std::string(netlist_->nodes[update.node].Width(),
-                                           'x'))
-                      .first;
+        const auto offset = HistoryOffset({update.node, update.index});
+        // An iState through a mirror can supersede a sample before the lazy
+        // readback is published. Only an applied read marks it pending again.
+        if (entry != history.end() && entry->second.at(offset) == '?') {
+          entry->second.at(offset) = value;
         }
-        entry->second.at(HistoryOffset({update.node, update.index})) = value;
       };
       merge(read_history_, update.read);
       merge(miscompare_history_, update.miscompare);
@@ -2593,10 +2596,10 @@ class Runtime::Impl {
           if (!target.access_together.empty() ||
               std::any_of(
                   target.bits.begin(), target.bits.end(), [&](const auto& bit) {
-                    return netlist_->nodes[bit.node].kind != "DataOutPort";
+                    return netlist_->nodes[bit.node].read_callback.has_value();
                   })) {
             throw std::runtime_error(
-                "input reads require independent observable outputs");
+                "input reads require independent outputs or native registers");
           }
           if (!history_context_) {
             history_context_ = std::make_unique<z3::context>();

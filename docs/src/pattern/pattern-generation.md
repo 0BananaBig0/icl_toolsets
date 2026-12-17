@@ -352,6 +352,9 @@ covers the checks below and carries no general conformance guarantee.
   declarations and inside `iMerge`. In compatibility mode, name the output
   in merged reads. With `--model_readback`, queries refer to the captured
   sample. Changing the driven input leaves the earlier sample intact.
+  A read alias may combine the mirrored bits with independently readable
+  scan or data registers. The generator still rejects such reads when the
+  alias requires `AccessTogether` or a register requires a read callback.
 
 ## Override a standalone scan interface
 
@@ -2354,6 +2357,21 @@ The default CLI mode can query an explicitly supplied history using
 `iState value 9 -LastReadValue` followed by `iGetReadData value -hex`.
 For a four-bit value this returns `0x9`. Aliases preserve the polarity of
 data history and the bit positions of miscompare history.
+
+For a mirrored input, `iState` and the getters use the same observable
+bits. For example, with an eight-bit input `p` and an output `q` driven
+by `~p`, these commands report `0xa5` and `0x5a`.
+
+```tcl
+iState p 0xa5 -LastReadValue
+iNote [iGetReadData p -hex]
+iNote [iGetReadData q -hex]
+```
+
+The inversion applies only to data. Miscompare flags retain their values.
+A later history assignment replaces only the named bits, even if a status
+query subsequently processes an older read. A new applied read replaces
+the assigned history on the observed bits.
 
 For a quick combinational check, save the `Pins` model above and run the
 following program with `--model_readback`.
