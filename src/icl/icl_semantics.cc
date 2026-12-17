@@ -139,10 +139,11 @@ const std::vector<std::string>& IclKeywords() {
 }
 
 ParsedDocument::ParsedDocument(std::string text, bool skip_child_blocks,
-                               bool strict_ieee, toolsets::WidthChecks widths)
+                               bool strict_ieee, toolsets::WidthChecks widths,
+                               GenerationMode generation)
     : source_(std::move(text)),
       utf16_index_(source_),
-      driver_(skip_child_blocks, strict_ieee, widths) {
+      driver_(skip_child_blocks, strict_ieee, widths, generation) {
   line_starts_.push_back(0);
   for (size_t i = 0; i < source_.size(); ++i) {
     if (source_[i] == '\n') line_starts_.push_back(i + 1);

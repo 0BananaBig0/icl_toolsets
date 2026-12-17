@@ -130,10 +130,9 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
                                              g_location);
   }
 }
-<GENERIC_LINK>\"(\\(.|\n)|[^"\\])*\" { AppendGeneric(yytext, yyleng); }
 <GENERIC_LINK>"//"[^\n]* { AppendGeneric(yytext, yyleng); }
 <GENERIC_LINK>"/*"([^*]|\*+[^*/])*\*+"/" {
-  if (std::string(yytext).find("/*", 2) != std::string::npos) {
+  if (driver.NestedComment(std::string_view(yytext, yyleng))) {
     driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
                               "nested block comments are not allowed");
   }
@@ -166,7 +165,7 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
 
   /* Comments: emitted as tokens so the formatter can keep them. */
 "/*"([^*]|\*+[^*/])*\*+"/" {
-  if (std::string(yytext).find("/*", 2) != std::string::npos) {
+  if (driver.NestedComment(std::string_view(yytext, yyleng))) {
     driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
                               "nested block comments are not allowed");
   }
@@ -174,21 +173,26 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
 }
 "//"[^\n]*$ { return icl::IclParser::make_COMMENT(yytext, g_location); }
 "//"[^\n]* {
-  if (driver.StrictIeee()) {
+  if (driver.StrictTokens()) {
     driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
                               "line comment requires a terminating newline");
   }
   return icl::IclParser::make_COMMENT(yytext, g_location);
 }
 
-\"(\\(.|\n)|[^"\\])*\" {
-  if (driver.StrictIeee()) {
+<INITIAL,GENERIC_LINK>\"(\\(.|\n)|[^"\\])*\" {
+  if (driver.StrictTokens()) {
     for (int i = 1; i < yyleng - 1; ++i) {
       if (yytext[i] == '\\' && yytext[++i] != '\\' && yytext[i] != '"')
-        driver.Extension(icl::SpanOf(g_location, g_location), "string escape");
+        driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
+                                  "string escape is not IEEE 1687-2014 syntax");
     }
   }
-  return icl::IclParser::make_STRING(std::string(yytext), g_location);
+  if (YY_START == GENERIC_LINK) {
+    AppendGeneric(yytext, yyleng);
+  } else {
+    return icl::IclParser::make_STRING(std::string(yytext), g_location);
+  }
 }
 
   /* IEEE §6.3.8: binary/decimal/hex only, with base-specific digits.

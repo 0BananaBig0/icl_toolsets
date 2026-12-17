@@ -2049,6 +2049,10 @@ class Runtime::Impl {
     }
   }
 
+  int ActiveLevel() const {
+    return frames_.size() == 1 ? level_ : frames_.back().level;
+  }
+
   static int Trace(void* data, Tcl_Interp* interpreter, int, const char*,
                    Tcl_Command, int count, Tcl_Obj* const values[]) {
     auto& self = *static_cast<Impl*>(data);
@@ -2056,8 +2060,7 @@ class Runtime::Impl {
       self.internal_command_ = false;
       return TCL_OK;
     }
-    if (!count || (self.frames_.size() == 1 ? self.level_
-                                            : self.frames_.back().level) != 0) {
+    if (!count || self.ActiveLevel() != 0) {
       return TCL_OK;
     }
     try {
@@ -2278,6 +2281,12 @@ class Runtime::Impl {
     const auto name = CommandName(words.at(0));
     const auto* spec = pdl::FindCommandSpec(name);
     if (!spec) throw std::runtime_error("unsupported PDL command " + name);
+    // A substituted iPDLLevel can leave the source checker without a
+    // concrete level. Use the same execution context as the Tcl trace.
+    if (strict_source_ && ActiveLevel() < spec->level) {
+      throw std::runtime_error("command is not permitted in PDL level-0: " +
+                               name);
+    }
     const auto count = words.size() - 1;
     if (count < static_cast<size_t>(spec->minimum) ||
         count > static_cast<size_t>(spec->maximum)) {
@@ -2321,7 +2330,8 @@ class Runtime::Impl {
       return;
     }
     if (name == "iPDLLevel") {
-      if ((words[1] != "0" && words[1] != "1") ||
+      if ((strict_source_ && words.size() != 4) ||
+          (words[1] != "0" && words[1] != "1") ||
           (words.size() != 2 && (words.size() != 4 || words[2] != "-version" ||
                                  words[3] != "STD_1687_2014"))) {
         throw std::runtime_error(
@@ -2331,18 +2341,18 @@ class Runtime::Impl {
       return;
     }
     if (name == "iProcsForModule") {
-      binding_ = CommandName(words[1]);
-      if (!design_.modules().count(binding_) &&
-          !module_parameters_.count(binding_)) {
-        throw std::runtime_error("unknown module " + binding_);
+      const auto module = CommandName(words[1]);
+      if (!design_.modules().count(module) &&
+          !module_parameters_.count(module)) {
+        throw std::runtime_error("unknown module " + module);
       }
-      definition_namespace_ = "";
-      if (words.size() != 2) {
-        if (words.size() != 4 || words[2] != "-iProcNameSpace") {
-          throw std::runtime_error("expected -iProcNameSpace namespace");
-        }
-        definition_namespace_ = words[3];
+      if (words.size() != 2 &&
+          (words.size() != 4 || words[2] != "-iProcNameSpace")) {
+        throw std::runtime_error("expected -iProcNameSpace namespace");
       }
+      // Tcl can catch a failed declaration and continue in the prior scope.
+      binding_ = module;
+      definition_namespace_ = words.size() == 4 ? words[3] : "";
       return;
     }
     if (name == "iProc") {

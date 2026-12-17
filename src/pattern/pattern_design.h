@@ -50,6 +50,7 @@ class Design {
  private:
   void CheckHierarchy(const ModuleDefinition& top) const;
   std::map<std::string, ModuleDefinition> modules_;
+  std::map<std::string, std::string> module_errors_;
   std::map<std::string, BsdlTap> bsdl_taps_;
   std::vector<std::string> warnings_;
 };

@@ -51,7 +51,8 @@ class ParsedDocument {
   explicit ParsedDocument(
       std::string source, bool skip_child_blocks = false,
       bool strict_ieee = false,
-      toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate);
+      toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate,
+      GenerationMode generation = GenerationMode::kDefault);
   size_t Offset(int line, int byte_column) const;
   ByteRange Range(SourceSpan span) const;
   int ModuleAt(size_t offset) const;

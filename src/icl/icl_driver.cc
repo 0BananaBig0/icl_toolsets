@@ -84,7 +84,7 @@ ParsedValue IclDriver::NumberLiteral(const std::string& source, int line) {
       i = source.find('\n', i) + 1;
     } else if (source.compare(i, 2, "/*") == 0) {
       const auto end = source.find("*/", i + 2);
-      if (source.find("/*", i + 2) < end) {
+      if (NestedComment(std::string_view(source).substr(i, end + 2 - i))) {
         SetParseDiagnostic(line, "nested block comments are not allowed");
       }
       i = end + 2;
@@ -138,14 +138,14 @@ void IclDriver::CheckNamedValues(const std::vector<AstNode*>& body,
     if (!statement) continue;
     if (statement->named_kind() == NamedKind::kAttribute &&
         !attributes.insert(statement->name()).second) {
-      SetParseDiagnostic(statement->span().first_line,
-                         "duplicate attribute: " + statement->name());
+      ReportConstraint(statement->span().first_line,
+                       "duplicate attribute: " + statement->name());
     }
     if (!statement->value()) continue;
     if (statement->named_kind() != NamedKind::kAttribute &&
         !names.emplace(statement->name(), parameters.size()).second) {
-      SetParseDiagnostic(statement->span().first_line,
-                         "duplicate parameter: " + statement->name());
+      ReportConstraint(statement->span().first_line,
+                       "duplicate parameter: " + statement->name());
       continue;
     }
     parameters.push_back(statement);
@@ -185,13 +185,13 @@ void IclDriver::CheckNamedValues(const std::vector<AstNode*>& body,
         if (module && found != names.end()) atom = types[found->second];
       }
       if (atoms.size() > 1 && atom.unsized) {
-        SetParseDiagnostic(parameters[i]->span().first_line,
-                           "unsized number in concatenation");
+        ReportConstraint(parameters[i]->span().first_line,
+                         "unsized number in concatenation");
       }
       if (atom.kind != ValueKind::kUnknown) {
         if (result.kind != ValueKind::kUnknown && result.kind != atom.kind) {
-          SetParseDiagnostic(parameters[i]->span().first_line,
-                             "cannot concatenate strings and numbers");
+          ReportConstraint(parameters[i]->span().first_line,
+                           "cannot concatenate strings and numbers");
         }
         result.kind = atom.kind;
       }
@@ -208,18 +208,18 @@ void IclDriver::CheckNamedValues(const std::vector<AstNode*>& body,
       if (found == names.end() || !integers[found->second]) continue;
       const size_t width = *integers[found->second];
       if (!width) {
-        SetParseDiagnostic(literal.line, "number width must be nonzero");
+        ReportConstraint(literal.line, "number width must be nonzero");
       } else if (!FitsWidth(literal.digits, literal.base, width)) {
-        SetParseDiagnostic(literal.line,
-                           "sized number truncates significant bits");
+        ReportConstraint(literal.line,
+                         "sized number truncates significant bits");
       }
     }
   }
   if (ready.size() != count) {
     for (size_t i = 0; i < count; ++i) {
       if (pending[i]) {
-        SetParseDiagnostic(parameters[i]->span().first_line,
-                           "circular parameter reference");
+        ReportConstraint(parameters[i]->span().first_line,
+                         "circular parameter reference");
         break;
       }
     }
@@ -334,8 +334,8 @@ void IclDriver::CheckBlockItems(const std::string& kind,
       SetParseDiagnostic(node->span().first_line,
                          keyword + " is not allowed in " + kind);
     } else if (property->second && !seen.insert(keyword).second) {
-      SetParseDiagnostic(node->span().first_line,
-                         "duplicate " + keyword + " property");
+      ReportConstraint(node->span().first_line,
+                       "duplicate " + keyword + " property");
     }
   }
   if (!has_item && (kind == "ToSelectPort" || kind == "ToResetPort" ||
@@ -345,7 +345,7 @@ void IclDriver::CheckBlockItems(const std::string& kind,
   }
   if (kind == "ScanInterface") {
     if (!chain_names_.empty() && seen.count("DefaultLoadValue")) {
-      SetParseDiagnostic(
+      ReportConstraint(
           line,
           "DefaultLoadValue belongs inside Chain when chains are declared");
     }
@@ -354,12 +354,12 @@ void IclDriver::CheckBlockItems(const std::string& kind,
   if (kind == "ToClockPort") {
     if ((seen.count("Period") || seen.count("DifferentialInvOf")) &&
         seen.size() > 1) {
-      SetParseDiagnostic(
+      ReportConstraint(
           line, "Period and DifferentialInvOf exclude other clock properties");
     }
     if ((seen.count("FreqMultiplier") || seen.count("FreqDivider")) &&
         !seen.count("Source")) {
-      SetParseDiagnostic(line, "clock frequency factors require Source");
+      ReportConstraint(line, "clock frequency factors require Source");
     }
   }
   if (kind == "DataRegister") {
@@ -370,8 +370,8 @@ void IclDriver::CheckBlockItems(const std::string& kind,
                                        seen.count("ReadDataSource")) +
                       static_cast<int>(seen.count("WriteCallBack") != 0);
     if (types > 1) {
-      SetParseDiagnostic(line,
-                         "DataRegister access types are mutually exclusive");
+      ReportConstraint(line,
+                       "DataRegister access types are mutually exclusive");
     }
   }
 }
@@ -396,7 +396,7 @@ void IclDriver::CheckAddressContext(const std::string& header,
           keyword == "ReadCallBack" || keyword == "ReadDataSource" ||
           keyword == "WriteCallBack";
       if ((addressed && !one_hot) || (data_register && other_type && one_hot)) {
-        SetParseDiagnostic(
+        ReportConstraint(
             item->span().first_line,
             "addressable DataRegisters/Instances belong only in "
             "OneHotDataGroup; other register access types belong outside it");

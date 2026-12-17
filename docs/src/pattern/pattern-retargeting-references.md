@@ -19,6 +19,62 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Ordered definitions, reset vectors and runtime declarations
+
+These tests use IEEE 1687-2014 and local generator runs against `7d385e59`.
+Run from the checkout with the built generator.
+
+```sh
+python3 -B tests/src/pattern/test_pattern_design.py build/icl-pattern-generation StrictLibraries
+python3 -B tests/src/pattern/test_pattern_netlist.py build/icl-pattern-generation GeneratorProfile.test_vector_reset_forwarding GeneratorProfile.test_child_reset_sources
+python3 -B tests/src/pattern/test_icl_pattern_generation_main.py build/icl-pattern-generation VersionedPdl
+```
+
+- §§6.3.3, 6.3.7 and 6.3.9, pp. 60–65. Strict generation now follows
+  the strict editor on keyword case, comment termination and escapes.
+  The `STRING` grammar on p. 140 also applies inside a generic
+  `AccessLink` on p. 134, even in a library outside the selected hierarchy.
+  The broader string description on p. 64 remains available in the
+  default profile. A block ending in a slash, as in `/*//*/`, has no
+  nested opener. Searching the payload alone preserves that distinction
+  in ordinary ICL, generic links and numbers.
+- §6.4.5(a), p. 78. The baseline rejected 28 replaced definitions
+  during parsing. Each pair in `replacement_cases` exercises a named
+  constraint in its own scope. Reversing the order must still produce
+  that constraint's diagnostic at the original file. The shared fix
+  changes which definition is checked. No BSDL opcode behavior is implied.
+- §§6.3.10.4, 6.3.12, 6.4.6.13–14, 6.4.6.21–22 and 6.8.
+  A vector can name one signal. For one local input of equal width,
+  declaration order gives the same association as a whole-vector source.
+  The eleven cases compare flat bit ranges, polarity and both replays.
+  For ResetPort the modeled register starts at 1 and reads back 0 after
+  reset. TRST tests stop at the connection and its active value. Preserve
+  the [Tessent 2026.2 loading restriction](#source-terminals-and-oscillator-comparisons)
+  in compatibility mode. The separate `test_child_reset_sources` checks
+  §§6.4.6.14(d) and 6.4.6.22(e) with competing local and child sources
+  and with a single child output. An active-low TRST output driving
+  a default active-high reset requires inversion.
+- §§7.6, 7.9.3 and 7.9.5, pp. 152, 159 and 161. Three invalid
+  dynamic level cases previously succeeded. Two valid procedure calls
+  failed after a caught module lookup. The tests check the effective
+  binding, including an ICL parameter, and the resulting one-bit write.
+
+Across the original 50 paired cases, all successful controls retained their generated PDL and flat model
+hashes. The 44 newly accepted cases produced the same artifacts as
+their controls. The other six now fail before publication in strict mode.
+
+On Linux x86-64 under WSL2 with GCC 16.2.1, Tcl 9.0.2 and Z3 4.13.3,
+seven alternating CLI runs used `--strict-ieee --debug` with a mirrored
+input and output. Each additional module has a four-bit input reset and
+an explicitly connected output. Each iteration writes 1, applies, reads
+1 and applies again. Times are medians and memory is peak KiB from
+GNU time. Outputs were byte-identical across builds.
+
+| Modules added | Iterations | Input bytes | Baseline seconds / KiB | Updated seconds / KiB |
+|---:|---:|---:|---:|---:|
+| 2 | 2 | 316 | 0.0386 / 74904 | 0.0373 / 74908 |
+| 4096 | 1024 | 313374 | 0.9867 / 104004 | 0.9973 / 104108 |
+
 ## PDL target indices
 
 IEEE 1687-2014 §7.5.3 permits either delimiter. The grammar in §7.7

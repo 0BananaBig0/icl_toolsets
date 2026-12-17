@@ -16,6 +16,7 @@
 
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -26,20 +27,35 @@
 
 namespace icl {
 
+// Strict generation checks token spelling up front and local constraints
+// on the winning modules. It does not validate each file in isolation.
+enum class GenerationMode { kDefault, kStrict };
+
 class IclDriver {
  public:
   explicit IclDriver(
       bool skip_child_blocks = false, bool strict_ieee = false,
-      toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate)
+      toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate,
+      GenerationMode generation = GenerationMode::kDefault)
       : skip_child_blocks_(skip_child_blocks),
         strict_ieee_(strict_ieee),
-        widths_(widths) {}
+        widths_(widths),
+        generation_(generation) {}
   void WidthError(SourceSpan span, const std::string& message) {
     if (widths_ == toolsets::WidthChecks::kImmediate) {
       SetParseDiagnostic(span, message);
     }
   }
   bool StrictIeee() const { return strict_ieee_; }
+  bool StrictTokens() const {
+    return strict_ieee_ || generation_ == GenerationMode::kStrict;
+  }
+  // The delimiters have already been matched. A trailing slash in the
+  // payload cannot borrow the closing star to start a nested comment.
+  static bool NestedComment(std::string_view block) {
+    return block.substr(2, block.size() - 4).find("/*") !=
+           std::string_view::npos;
+  }
 
   void Extension(SourceSpan span, const std::string& name) {
     if (strict_ieee_) {
@@ -227,20 +243,29 @@ class IclDriver {
   void CheckAddressContext(const std::string& header,
                            const std::vector<AstNode*>& body);
 
+  struct ModuleError {
+    int line;
+    std::string message;
+  };
+  const ModuleError* ErrorFor(const AstBlock* module) const {
+    const auto it = module_errors_.find(module);
+    return it == module_errors_.end() ? nullptr : &it->second;
+  }
+
   void CheckEnumMember(const std::string& name, const ParsedValue& value,
                        int line) {
     if (!enum_members_.insert(name).second) {
-      SetParseDiagnostic(line, "duplicate Enum member: " + name);
+      ReportConstraint(line, "duplicate Enum member: " + name);
     }
     if (value.width && enum_width_ && value.width != enum_width_) {
-      SetParseDiagnostic(line, "Enum member widths must match");
+      ReportConstraint(line, "Enum member widths must match");
     }
     if (value.width) enum_width_ = value.width;
   }
 
   void CheckEnum(const std::string& name, int line) {
     if (!enum_names_.insert(name).second) {
-      SetParseDiagnostic(line, "duplicate Enum name: " + name);
+      ReportConstraint(line, "duplicate Enum name: " + name);
     }
     enum_members_.clear();
     enum_width_ = 0;
@@ -266,20 +291,20 @@ class IclDriver {
 
   void CheckInstructionName(const std::string& name, int line) {
     if (!instruction_names_.insert(name).second) {
-      SetParseDiagnostic(line, "duplicate AccessLink instruction: " + name);
+      ReportConstraint(line, "duplicate AccessLink instruction: " + name);
     }
   }
 
   void CheckAccessLink(const std::string& name, int line) {
     if (!access_link_names_.insert(name).second) {
-      SetParseDiagnostic(line, "duplicate AccessLink name: " + name);
+      ReportConstraint(line, "duplicate AccessLink name: " + name);
     }
     instruction_names_.clear();
   }
 
   void CheckChainName(const std::string& name, int line) {
     if (!chain_names_.insert(name).second) {
-      SetParseDiagnostic(line, "duplicate Chain name: " + name);
+      ReportConstraint(line, "duplicate Chain name: " + name);
     }
   }
   //
@@ -307,6 +332,16 @@ class IclDriver {
   std::string AstToString() const;
 
  private:
+  // Never defer scanner or grammar failures. A malformed definition cannot
+  // participate in ordered replacement.
+  void ReportConstraint(int line, const std::string& message) {
+    if (generation_ == GenerationMode::kStrict && pending_module_) {
+      module_errors_.try_emplace(pending_module_, ModuleError{line, message});
+    } else {
+      SetParseDiagnostic(line, message);
+    }
+  }
+  std::unordered_map<const AstBlock*, ModuleError> module_errors_;
   struct DeferredWidth {
     std::string parameter;
     std::string digits;
@@ -327,6 +362,7 @@ class IclDriver {
   const bool skip_child_blocks_;
   const bool strict_ieee_;
   const toolsets::WidthChecks widths_;
+  const GenerationMode generation_;
   bool has_error_ = false;
   SourceSpan repeated_property_;
   SourceSpan warning_span_;

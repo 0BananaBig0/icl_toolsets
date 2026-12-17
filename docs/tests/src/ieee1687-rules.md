@@ -71,7 +71,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.3.8(p) permission | 64 | ICL numbers | Local | Gap after base before digits | I52 |
 | 6.3.8(q) permission | 64 | ICL numbers | Local | Different explicit sizes subject to significant-bit checks | I50 I51 |
 | 6.3.8(r) permission | 64 | ICL numbers | Local | Digit separators after the first digit of a digit sequence | I52 |
-| 6.3.9(a) | 65 | ICL strings | Local | Escaped quote and backslash. Strict follows the production on p. 140 | I55 I150 I-escape S06-escape S06-escape-ok S06-quote S06-quote-ok |
+| 6.3.9(a) | 65 | ICL strings | Local | Escaped quote and backslash. Strict follows the production on p. 140, including generic AccessLink strings | I55 I150 I-escape S06-escape S06-escape-ok S06-quote S06-quote-ok |
 | 6.3.10.1(a) | 65 | Types of ICL identifiers | Local | Case-sensitive symbol keys | H16-tokens R05-case S05-case S05-case-ok |
 | 6.3.10.1(b) | 65 | Types of ICL identifiers | Local | No language-specific identifier length cap in the scanner | H16-tokens |
 | 6.3.10.2(a) | 65 | ICL scalar identifier | Local | Scalar width of one | I-slices I70 |
@@ -192,7 +192,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.14(a) | 97 | ToResetPort | Local | Source and ActivePolarity cardinality | H16-ToReset H03-reset-out-direct |
 | 6.4.6.14(b) | 97 | ToResetPort | Partial | Known reset output source width. Check bounds and divisibility for paired external widths | I66 I-controls E01-reset-repeat E01-reset-fit E01-reset-span E01-reset-span-fit L03-reset-2 L03-reset-3 L10-reset L10-reset-ok |
 | 6.4.6.14(c) | 97 | ToResetPort | Model | Implicit reset source association | — |
-| 6.4.6.14(d) | 97 | ToResetPort | Local | Explicit source with multiple reset inputs | I115 I-explicit |
+| 6.4.6.14(d) | 97 | ToResetPort | Local | Explicit source with multiple reset signals, including direct child ToResetPort and ToTRSTPort outputs | I115 I-explicit |
 | 6.4.6.14(e) | 97 | ToResetPort | Hardware | Propagate active reset | — |
 | 6.4.6.14(f) | 97 | ToResetPort | Model | Default active high | — |
 | 6.4.6.14(g) | 97 | ToResetPort | Partial | Require the two-input DataMux for data driving ToResetPort, including local aliases | H03-reset-out H03-reset-out-direct H03-reset-out-mux H03-reset-out-data H03-both H03-one H03-three H03-external H12-swapped H12-lost H12-missing H12-crossed H12-mixed H12-split A04-reset-out A04-reset-out-join A04-reset-out-mux A04-reset-out-direct A04-reset-out-bad-arm S04-output-Reset S04-output-Reset-ok |
@@ -231,7 +231,7 @@ reviewed revision. Keep future regression expectations in the test fixtures.
 | 6.4.6.22(b) | 106 | ToTRSTPort | Local | Source cardinality | H16-ToTRST H03-trst-out-direct |
 | 6.4.6.22(c) | 106 | ToTRSTPort | Partial | Known TRST output source width. Check bounds and divisibility for paired external widths | I69 I-controls E01-trst-repeat E01-trst-fit E01-trst-span E01-trst-span-fit L03-trst-2 L03-trst-3 L10-trst L10-trst-ok |
 | 6.4.6.22(d) | 106 | ToTRSTPort | Model | Implicit TRST or global reset | — |
-| 6.4.6.22(e) | 106 | ToTRSTPort | Local | Explicit source with multiple TRST inputs | I116 I-explicit |
+| 6.4.6.22(e) | 106 | ToTRSTPort | Local | Explicit source with multiple TRST signals, including direct child ToTRSTPort outputs | I116 I-explicit |
 | 6.4.6.22(f) | 106 | ToTRSTPort | Hardware | Propagate TRST assertion | — |
 | 6.4.6.22(g) | 106 | ToTRSTPort | Model | Active low TRST output | — |
 | 6.4.6.22(h) | 106 | ToTRSTPort | Partial | Require the two-input DataMux for data driving ToTRSTPort, including local aliases | H03-trst-out H03-trst-out-direct H03-trst-out-mux H03-trst-out-data A04-trst-out A04-trst-out-join A04-trst-out-mux A04-trst-out-direct A04-trst-out-bad-arm S04-output-TRST S04-output-TRST-ok |

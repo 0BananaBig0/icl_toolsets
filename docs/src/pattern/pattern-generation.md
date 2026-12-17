@@ -348,6 +348,28 @@ a register too wide for its enum in another. Splitting those files or
 changing the top does not suppress that check. Each file retains its own
 namespace defaults. Errors refer to the original input locations.
 
+In strict generation every supplied definition must parse. Use `Of`
+for an instance, end a line comment with LF or CRLF and escape only
+quotes or backslashes in ICL strings. A keyword such as `of` can still
+be a name. Checks for duplicate properties, incompatible access types
+and local name conflicts apply to the surviving definition, even when
+the top never uses it. Without `--strict-ieee`, the generator keeps
+its existing spelling extensions and checks each file immediately.
+
+A single vector `ResetPort` or `TRSTPort` can feed an equally
+wide `ToResetPort` or `ToTRSTPort` of the same family without a
+`Source` in strict mode. For example, `ResetPort r[0:1]` feeds
+`ToResetPort out[3:2]` in order, so bit 0 drives bit 3. The connection
+inverts each bit if the active polarities differ. Count direct child
+outputs as well. A child's `ToTRSTPort` can supply either reset family,
+and its `ToResetPort` can supply a reset. Give an explicit source if
+there are several candidates or to use a vector in compatibility mode.
+
+In a versioned strict PDL stream, a level change built from Tcl arguments
+must include the version. The new level takes effect at execution, even
+when the source checker could not determine it. If Tcl catches a failed
+`iProcsForModule`, the last successful module and namespace still apply.
+
 When replaying a generated flat top, keep the same authored library files
 and input order. The generator checks the restored top on the assembled
 graph and runs shared source checks on the remaining definitions.

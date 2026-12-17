@@ -2129,6 +2129,46 @@ class VersionedPdl(GeneratorCli):
         for path in (self.flat, self.output):
             self.assertEqual(path.read_bytes(), b"keep")
 
+    def test_runtime_level(self):
+        for clause, invalid, valid, reason in (
+                ('7.6(a)', 'iGetStatus -clear', 'iNote okay', 'level-0: iGetStatus'),
+                ('7.9.3(a)', 'iGetReadData q', 'iPDLLevel 1 -version STD_1687_2014\niGetReadData q',
+                 'level-0: iGetReadData'),
+                ('7.9.3(b)', '', '', '-version STD_1687_2014')):
+            with self.subTest(clause=clause):
+                body = self.header + self.binding + 'set level 0\niPDLLevel {*}$level'
+                version = ' -version STD_1687_2014\n'
+                good = body + version + valid + '\niWrite p 1; iApply\n'
+                bad = body + ('\n' if not invalid else version) + invalid + '\niWrite p 1; iApply\n'
+                self.check_pair(bad, good, reason)
+
+    def test_caught_module_binding(self):
+        (self.root / 'source.icl').write_text('Module M { Parameter K = 1; DataInPort p; }')
+        for clause, args, value, call in [('7.9.5(b)', '{}', '1', ''),
+                                         ('7.9.5(c)', '{other}', '$K', ' 0')]:
+            with self.subTest(clause=clause):
+                body = f'iProc f {args} {{ iWrite p {value}; iApply }}\niCall f{call}\n'
+                prefix = self.header + self.binding
+                self.source.write_text(prefix + body)
+                self.run_tool(*self.args, '--strict-ieee')
+                expected, original = self.output.read_bytes(), self.flat.read_bytes()
+                self.assertIn(b'iWrite p 0b1', expected)
+                caught = 'if {![catch {iProcsForModule Unknown}]} {error missed}\n'
+                self.source.write_text(prefix + caught + body)
+                self.run_tool(*self.args, '--strict-ieee')
+                self.assertEqual(expected, self.output.read_bytes())
+                self.assertEqual(original, self.flat.read_bytes())
+                self.run_tool('--icl', self.flat, '--pdl', self.source, '--debug', '--strict-ieee',
+                              '--output', 'flat/result.pdl')
+                self.assertEqual(expected, (self.root / 'flat/result.pdl').read_bytes())
+                self.assertEqual(original, (self.root / 'flat/debug/M.icl').read_bytes())
+                self.run_tool('--icl', 'source.icl', '--pdl', self.output, '--strict-ieee',
+                              '--output', 'again/result.pdl')
+                self.assertEqual(expected, (self.root / 'again/result.pdl').read_bytes())
+                self.source.write_text(prefix + caught + body.replace(args, '{K}'))
+                result = self.run_tool(*self.args, '--strict-ieee', ok=False)
+                self.assertIn('conflicts with ICL parameter K', result.stdout + result.stderr)
+
     def test_literal_procedures(self):
         fixtures = pathlib.Path(__file__).resolve().parents[2] / "cases/ieee1687/validation.json"
         cases = json.loads(fixtures.read_text())
