@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "pattern/pattern_netlist.h"
@@ -37,6 +38,7 @@ uint64_t PdlCycleCount(z3::context& context, const std::string& text);
 // iRead/iWrite use the RefEnum of the named target, not its alias source.
 std::string PdlDataValue(z3::context& context, const Netlist& netlist,
                          const PdlTarget& target, const std::string& text);
+int64_t PdlIndex(std::string_view text);
 PdlTarget ResolvePdlTarget(const Netlist& netlist, const std::string& text);
 // Check declaration kinds without requiring a reachable hardware schedule.
 void ValidatePdlAccessTarget(const Netlist& netlist, const PdlTarget& target,

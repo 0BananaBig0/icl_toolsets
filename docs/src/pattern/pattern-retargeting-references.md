@@ -19,6 +19,42 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## PDL target indices
+
+IEEE 1687-2014 §7.5.3 permits either delimiter. The grammar in §7.7
+uses `pdl_number` for each endpoint. At `3b7613ee` the PDL parser
+accepted `out(0x1)` but the generator failed to resolve the index.
+The decimal control on a divide-by-three clock produced 12 root cycles
+for a four-cycle request. The same conversion error affected 50 programs
+linked to individual rules in the [index tests](../../../tests/src/pattern/test_pattern_values.py).
+
+```sh
+python3 -B tests/src/pattern/test_pattern_values.py build/icl-pattern-generation
+python3 -B tests/src/pattern/test_clock_period_overrides.py build/icl-pattern-generation ClockPeriodOverrides.test_mixed_base_singleton_override_keeps_mux_lowering
+```
+
+The pairs use `--strict-ieee --debug --model_readback` and compare
+clock counts, writes, samples or callback arguments against explicit
+results. All 50 decimal controls retain their original output. Flat ICL
+agrees across number bases. Generated PDL agrees byte for byte in 49
+pairs. In the remaining pair `iState` preserves the original range
+spelling and the next partial write produces `0111` in both runs.
+Each form replays byte for byte against its own generated program and
+flat model. A separate compatibility test exercises the clock override
+prepass with a mux and a period override on an independent oscillator.
+
+On x86-64 WSL2 with GCC 16.2.1 and Tcl 9.0.2, seven alternating runs
+of each binary used `--strict-ieee --debug` on a single scan register.
+For consecutive decimal indices starting at zero, each pair set
+`iState q(i) 1 -LastReadValue` and queried `iGetReadData q(i) -bin`.
+Every query returned 1. Both binaries emitted identical PDL and flat ICL.
+Times are median wall seconds and memory is peak KiB from GNU time.
+
+| Register bits | Pairs | Input bytes | Baseline seconds / KiB | Updated seconds / KiB |
+| --- | --- | --- | --- | --- |
+| 8 | 8 | 661 | 0.0323 / 66720 | 0.0320 / 66744 |
+| 4096 | 1024 | 66564 | 0.0537 / 72432 | 0.0530 / 72496 |
+
 ## Mirrored input history and mixed reads
 
 Run `python3 -B tests/src/pattern/test_modeled_data_readback.py

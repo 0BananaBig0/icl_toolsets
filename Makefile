@@ -1245,6 +1245,7 @@ python3 tests/src/pattern/test_modeled_named_prefix.py $1
 python3 tests/src/pattern/test_automatic_primary_readback.py $1
 python3 tests/src/pattern/test_primary_callback_state.py $1
 python3 tests/src/pattern/test_write_value_options.py $1
+python3 tests/src/pattern/test_pattern_values.py $1
 python3 tests/src/pattern/test_primary_data_events.py $1
 python3 tests/src/pattern/test_data_reset_dependencies.py $1
 python3 tests/src/pattern/test_queued_state.py $1

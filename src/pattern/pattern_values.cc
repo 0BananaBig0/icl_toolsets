@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <limits>
 #include <stdexcept>
 
 #include "pdl/pdl_document.h"
@@ -19,18 +20,26 @@ bool IsReservableResource(const NetlistNode& node) {
          (node.model == ModelKind::kPort && node.kind.size() >= 4 &&
           node.kind.compare(node.kind.size() - 4, 4, "Port") == 0);
 }
-namespace {
-constexpr size_t kMaxBits = 1024 * 1024;
-int64_t Index(const std::string& text) {
-  int64_t result = 0;
+int64_t PdlIndex(std::string_view text) {
+  // IEEE 1687 section 7.7 permits pdl_number at either endpoint. Indices
+  // must be known and fit the signed coordinates used by the netlist.
+  int base = 10;
+  if (text.size() >= 2 && text.front() == '0') {
+    if (text[1] == 'x' || text[1] == 'X') base = 16;
+    if (text[1] == 'b' || text[1] == 'B') base = 2;
+    if (base != 10) text.remove_prefix(2);
+  }
+  uint64_t result = 0;
   const auto parsed =
-      std::from_chars(text.data(), text.data() + text.size(), result);
+      std::from_chars(text.data(), text.data() + text.size(), result, base);
   if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() ||
-      result < 0) {
+      result > std::numeric_limits<int64_t>::max()) {
     throw std::runtime_error("invalid PDL target bit index");
   }
-  return result;
+  return static_cast<int64_t>(result);
 }
+namespace {
+constexpr size_t kMaxBits = 1024 * 1024;
 size_t Offset(const NetlistNode& node, int64_t index) {
   if (index < std::min(node.left, node.right) ||
       index > std::max(node.left, node.right)) {
@@ -172,10 +181,12 @@ PdlTarget ResolvePdlTarget(const Netlist& netlist, const std::string& text) {
     if (text.back() != (text[open] == '[' ? ']' : ')')) {
       throw std::runtime_error("unclosed PDL target range");
     }
-    const auto range = text.substr(open + 1, text.size() - open - 2);
+    const auto range =
+        std::string_view(text).substr(open + 1, text.size() - open - 2);
     const auto colon = range.find(':');
-    left = Index(range.substr(0, colon));
-    right = colon == std::string::npos ? left : Index(range.substr(colon + 1));
+    left = PdlIndex(range.substr(0, colon));
+    right =
+        colon == std::string::npos ? left : PdlIndex(range.substr(colon + 1));
     if (node && !node->indexed) {
       throw std::runtime_error("PDL scalar target cannot be indexed: " + name);
     }

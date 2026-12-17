@@ -249,14 +249,9 @@ void SystemClocks::RetainClockPrograms(
       if (colon + 1 >= text.size()) {
         throw std::runtime_error("non-single-bit clock operand");
       }
-      int64_t left = 0, right = 0;
-      const auto a =
-          std::from_chars(text.data() + open + 1, text.data() + colon, left);
-      const auto b = std::from_chars(text.data() + colon + 1,
-                                     text.data() + text.size() - 1, right);
-      if (a.ec != std::errc{} || a.ptr != text.data() + colon ||
-          b.ec != std::errc{} || b.ptr != text.data() + text.size() - 1 ||
-          left != right) {
+      const std::string_view operand(text);
+      if (PdlIndex(operand.substr(open + 1, colon - open - 1)) !=
+          PdlIndex(operand.substr(colon + 1, text.size() - colon - 2))) {
         throw std::runtime_error("non-single-bit clock operand");
       }
     }

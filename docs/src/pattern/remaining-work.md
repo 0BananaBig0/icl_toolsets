@@ -5,6 +5,14 @@ subset of the experimental retargeter. The requirements below define additional
 acceptance tests. Keep existing success cases and diagnostic regressions when
 extending a behavior.
 
+## Indexed clock and resource operations
+
+The [index comparisons](pattern-retargeting-references.md#pdl-target-indices)
+check the selected clock root and emitted wait count. A measured waveform
+is still needed to verify delivered cycles. The reservation cases exercise
+indexed scan gates. A separate test must establish whether a merged clock
+override can change a reserved frequency before release.
+
 ## Ordered PDL inputs
 
 The [strict source checks](pattern-generation.md#ieee-generator-checks)

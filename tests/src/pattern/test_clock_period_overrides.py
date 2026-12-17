@@ -316,6 +316,19 @@ iClock oscillator; iRunLoop 2 -sck oscillator
                                   if line.startswith(('iClockOverride ', 'iClock ', 'iRunLoop '))],
                                  expected)
 
+    def test_mixed_base_singleton_override_keeps_mux_lowering(self):
+        source = '''Module Top {ClockPort root; DataInPort mode;
+ ClockMux choose SelectedBy mode {1'b0:root;}
+ ToClockPort out[4] {Source choose;}
+ ToClockPort oscillator {Period 10ns;}}'''
+        body = '''iState mode 0; iClockOverride oscillator -period 20ns
+iClockOverride out(4:4) -freqDivider 5
+iClock out(4); iRunLoop 2 -sck out(4)
+'''
+        expected = self.replay(source, body)
+        self.assertIn('iRunLoop 10 -sck root', expected)
+        self.assertEqual(self.replay(source, body.replace('4:4', '0x4:0b100')), expected)
+
     def test_independent_vector_procedures_and_reset(self):
         source = '''Module Cell {ClockPort ref[3:2]; DataInPort mode;
  ClockMux choose[5:4] SelectedBy mode {1'b0:ref;1'b1:ref;}
