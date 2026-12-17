@@ -32,6 +32,11 @@ against the actual module when it becomes available. A restored flat top
 provides the selected graph. It cannot recover every original source
 declaration for libraries that instantiate the unflattened top.
 
+For [implicit vector resets](pattern-retargeting-references.md#ordered-definitions-reset-vectors-and-runtime-declarations),
+compare the TRST pin with each downstream reset during power-up and
+deassertion on matched hardware. Keep vector-only TCK forwarding separate
+until there is evidence for the intended bit association.
+
 ## Scan topology and controller events
 
 - Extend [strict generator checks](pattern-generation.md#ieee-generator-checks)

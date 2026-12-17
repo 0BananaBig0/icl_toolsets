@@ -1909,7 +1909,7 @@ of_kw
   : OF
     { $$ = "Of"; }
   | OFLOWER
-    { if (driver.StrictIeee()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
+    { if (driver.StrictTokens()) driver.SetParseDiagnostic(SpanOf(@1,@1), "expected Of");
       $$ = "of"; }
   ;
 

@@ -2668,8 +2668,10 @@ class Elaborator {
     }
   }
 
-  bool ConnectVectorTmsOutput(NetlistNode* node) {
-    const auto found = kinds_.find({node->scope, "TMSPort"});
+  // A single local vector of matching width connects in declaration order.
+  // Keep the scalar path for fanout, virtual signals and ambiguous sources.
+  bool ConnectVectorOutput(NetlistNode* node, const std::string& input) {
+    const auto found = kinds_.find({node->scope, input});
     if (found == kinds_.end() || found->second.size() != 1) return false;
     const size_t id = found->second.front();
     const auto& source = netlist_.nodes[id];
@@ -2716,10 +2718,13 @@ class Elaborator {
                                    "register reset signal");
         }
         if (node.inputs.count("Source")) continue;
-        if (node.kind == "ToTMSPort" && ConnectVectorTmsOutput(&node)) continue;
         for (const std::string type : {"Reset", "TRST", "TMS"}) {
           const auto input = type + "Port", output = "To" + type + "Port";
           if (node.kind != input && node.kind != output) continue;
+          if (node.kind == output && (type == "TMS" || netlist_.strict_ieee) &&
+              ConnectVectorOutput(&node, input)) {
+            break;
+          }
           const auto parent = netlist_.scopes[node.scope].parent;
           if (node.kind == input &&
               parent == std::numeric_limits<size_t>::max()) {

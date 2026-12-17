@@ -134,6 +134,15 @@ top module, file order and options on replay.
 | 7.3.2(a), 7.9.10(f), 8.4.1(i–n) | In [the child setup test](../../../tests/src/pattern/test_modeled_scan_readback.py), b was 0 at the first capture, then 1 to enable the child. Only the first b sample counted. Hexadecimal readback returned `0xX` for a wholly unread nibble and `0xx` after reading one bit. Decimal returned `X` for a partly unread word. |
 | 7.9.18, 7.9.19, 7.9.20 | In [reservation tests](../../../tests/src/pattern/test_resource_reservations.py), taking a gate still permitted setup before an applied write. Holding the gate at 00 then blocked the access. Release permitted setup at 01. A child inherited its parent's lock. An ordinary two-call merge preserved 00 then 10 before the dependent setup at 11. |
 
+#### Ordered source checks and implicit resets
+
+[Regression pairs](pattern-retargeting-references.md#ordered-definitions-reset-vectors-and-runtime-declarations)
+compare earlier and later declarations, ICL token boundaries, reset
+connections and Tcl-resolved PDL levels. The strict profile validates
+the winning module's property set. Lexical and grammar failures still
+stop loading. Equal-width reset vectors preserve declaration order and
+polarity. Register reset inference still requires an unambiguous bit.
+
 #### Flat replay and TAP control routes
 
 The [strict replay test](../../../tests/src/pattern/test_pattern_netlist.py)

@@ -35,7 +35,9 @@ std::string ModuleDefinition::Location(size_t byte) const {
 void Design::AddIcl(const std::string& path, const std::string& text,
                     bool skip_child_blocks) {
   const auto document = std::make_shared<icl::ParsedDocument>(
-      text, skip_child_blocks, false, toolsets::WidthChecks::kDuringGeneration);
+      text, skip_child_blocks, false, toolsets::WidthChecks::kDuringGeneration,
+      strict_ieee ? icl::GenerationMode::kStrict
+                  : icl::GenerationMode::kDefault);
   if (!document->ok()) {
     const auto& driver = document->driver();
     throw std::runtime_error(
@@ -78,6 +80,12 @@ void Design::AddIcl(const std::string& path, const std::string& text,
           module.Location(module.declaration().name_range.begin) +
           ": warning: module " + key + " overrides " +
           old.Location(old.declaration().name_range.begin));
+    }
+    if (const auto* error = document->driver().ErrorFor(module.ast)) {
+      module_errors_[key] =
+          path + ":" + std::to_string(error->line) + ":1: " + error->message;
+    } else {
+      module_errors_.erase(key);
     }
     modules_.insert_or_assign(key, std::move(module));
   }
@@ -156,6 +164,11 @@ void Design::CheckHierarchy(const ModuleDefinition& top) const {
 }
 
 const ModuleDefinition& Design::SelectTop(const std::string& name) {
+  // All files have been loaded. Check even unused library definitions before
+  // root inference, instance resolution or TAP binding can consume them.
+  if (!module_errors_.empty()) {
+    throw std::runtime_error(module_errors_.begin()->second);
+  }
   if (modules_.empty()) {
     throw std::runtime_error("ICL design contains no modules");
   }

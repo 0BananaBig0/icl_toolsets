@@ -48,6 +48,45 @@ Module Bank {
 NOTE = 'iPDLLevel 1\niNote done\n'
 
 
+def vector_resets():
+    # kind, source range, output range, input/output active-low polarities.
+    for clause, kind, pin, bus, low_in, low_out in (
+            ('6.3.10.4.2(d)', 'Reset', '[1:3]', '[4:2]', False, False),
+            ('6.4.6.13(a)', 'Reset', '[0:1]', '[3:2]', True, True),
+            ('6.4.6.13(b)', 'Reset', '[1:0]', '[2:3]', False, False),
+            ('6.4.6.14(c)', 'Reset', '[4:5]', '[2:3]', False, True),
+            ('6.4.6.14(d)', 'Reset', '[6:5]', '[3:2]', False, False),
+            ('6.4.6.14(f)', 'Reset', '[5:6]', '[3:2]', True, False),
+            ('6.4.6.21(a)', 'TRST', '[2:3]', '[2:3]', True, True),
+            ('6.4.6.22(d)', 'TRST', '[7:5]', '[2:4]', True, True),
+            ('6.4.6.22(e)', 'TRST', '[1:0]', '[3:2]', True, True),
+            ('6.4.6.22(g)', 'TRST', '[0:1]', '[3:2]', True, True),
+            ('6.8(a)', 'Reset', '[3:0]', '[2:5]', False, True)):
+        polarity = '{ ActivePolarity 0; }' if low_in and kind == 'Reset' else ';'
+        prop = 'ActivePolarity 0;' if low_out and kind == 'Reset' else ''
+        sign = '~' if low_in != low_out else ''
+        bridge = (f'Module Bridge {{ {kind}Port pin{pin} {polarity} To{kind}Port bus{bus} ')
+        top = (f'Module Chains {{ {kind}Port pad{pin} {polarity} '
+               'Instance b Of Bridge { InputPort pin=pad; } ')
+        if kind == 'Reset':
+            leaf = ('Module Leaf { ResetPort rst; ScanInPort si; ShiftEnPort se; '
+                    'ScanRegister r {ScanInSource si; CaptureSource r; ResetValue 0;} '
+                    'ScanOutPort so {Source r;} DataOutPort q {Source r;} }')
+            top += ('ScanInPort si; ShiftEnPort se; CaptureEnPort ce; UpdateEnPort ue; '
+                    'TCKPort ck; SelectPort sel; Instance u Of Leaf {InputPort rst=b.bus[2]; '
+                    'InputPort si=si; InputPort se=se;} ScanOutPort so {Source u.so;} '
+                    'DataOutPort q {Source u.q;} }')
+            action = ('iProc start {} {iState u.r 1; iReset; iRead q 0; iApply; '
+                      'iNote [iGetReadData q -bin]}\niCall start')
+        else:
+            leaf = 'Module Leaf {ResetPort rst;}'
+            top += 'Instance u Of Leaf {InputPort rst=b.bus[2];} DataInPort d;}'
+            action = 'iWrite d 1; iApply'
+        source = bridge + ('{ ' + prop + ' }' if prop else ';') + ' }\n' + leaf + '\n' + top
+        control = bridge + '{ Source ' + sign + 'pin; ' + prop + ' } }\n' + leaf + '\n' + top
+        yield clause, source, control, action, kind, pin, sign, low_in, low_out
+
+
 class GeneratorProfile(unittest.TestCase):
     setUp = cli.SimultaneousChains.setUp
     replay = cli.SimultaneousChains.replay
@@ -115,6 +154,32 @@ class GeneratorProfile(unittest.TestCase):
                     self.assertIn(bad['strict'], message)
                     for artifact in sentinels:
                         self.assertEqual(artifact.read_bytes(), b'keep')
+
+    def test_vector_reset_forwarding(self):
+        self.flags += ('--model_readback',)
+        icl, pdl = self.root / 'bad.icl', self.root / 'source.pdl'
+        flat = self.root / 'debug/Chains.icl'
+        for clause, source, control, action, kind, pin, sign, low_in, low_out in vector_resets():
+            with self.subTest(clause=clause):
+                commands = 'iPDLLevel 1 -version STD_1687_2014\niProcsForModule Chains\n' + action + '\n'
+                expected = self.replay(control, commands)
+                original = flat.read_text()
+                self.assertIn('Source ' + sign + 'n622e70696e' + pin + ';', original)
+                metadata = json.loads(json.loads(original.split(' = ', 1)[1].split(';\n', 1)[0]))
+                polarities = {node[1]: node[7] for node in metadata['nodes']}
+                self.assertEqual([polarities[k] for k in ('pad', 'b.pin', 'b.bus', 'u.rst')],
+                                 [low_in, low_in, low_out, low_out])
+                if kind == 'Reset':
+                    self.assertIn(b'iState u.r 0b1\niReset\niRead q 0b0\niApply\niNote 0b0', expected)
+                for malformed in (source.replace('Module Bridge {', f'Module Bridge {{ {kind}Port other;'),
+                                  source.replace('pin' + pin, 'pin[20:12]').replace('pad' + pin, 'pad[20:12]')):
+                    icl.write_text(malformed)
+                    self.run_tool(icl, pdl, ok=False)
+                    self.assertEqual(original, flat.read_text())
+                icl.write_text(source)
+                self.assertIn('ambiguous source', cli.SimultaneousChains.run_tool(self, icl, pdl, ok=False))
+                self.assertEqual(expected, self.replay(source, commands))
+                self.assertEqual(original, flat.read_text())
 
     def test_reset_length(self):
         scan = "iPDLLevel 1\niReset; iScan client {} -stable; iApply\n"

@@ -235,9 +235,134 @@ def bound_cases():
     yield '6.4.16(i)', 'black-box client requires DefaultLoadValue', [child, parent], [host, parent]
 
 
+def replacement_cases():
+    fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+    keys = '''H16-ScanOut I120 I33 H16-ToShiftEn H16-ToCaptureEn H16-ToUpdateEn
+              I106 H16-ToReset I135 I57 H16-differential I58 H16-ToTRST I22
+              I118 I119 I77 I79 I83 I85 I75 I86 I36 I87 I37 I38'''.split()
+    # These audit examples originally carried section-level or related tags.
+    clauses = {'I83': '6.4.16(n)', 'I85': '6.4.17(d)', 'I75': '6.5.2(b)'}
+    for key in keys:
+        case = fixtures[key]
+        yield clauses.get(key, case['clause']), case['source'], case['compat']
+    yield ('6.4.17(b)', fixtures['R06-adjacent']['source'].replace('OFF {', 'ON {')
+           .replace('Module T', 'Module M'), 'duplicate AccessLink instruction')
+    yield ('6.3.11(b)', 'Module M { DataInPort d; Parameter A = "x"; Parameter B = $A,1\'b1; }',
+           'cannot concatenate strings and numbers')
+
+
+def lexical_cases():
+    # Each tuple changes a single lexical feature of a working model.
+    model = "Module Chains { DataInPort p; DataOutPort q { Source p; } }"
+    child = ('Module M {DataInPort d; DataOutPort o {Source d;}} '
+             'Module Chains {DataInPort p; Instance of Of M {InputPort d=p;} '
+             'DataOutPort q {Source of.o;} }')
+    yield '6.3.3(a)', child, child.replace('of Of', 'of of'), 'expected Of'
+    yield '6.3.7(a)', model + '//end\r\n', model + '//end', 'terminating newline'
+    attr = model.replace('DataInPort', r'Attribute a="x\\q"; DataInPort')
+    yield '6.3.9(a)', attr, attr.replace(r'\\q', r'\q'), 'string escape'
+
+
+def comment_cases():
+    yield '6.3.7(b)', 'DataInPort /* first\nsecond/ */p; DataOutPort q { Source p; }'
+    yield '6.3.7(c)', "DataInPort p; DataOutPort q { Source 1'b/* path/ */1; }"
+    yield '6.3.7(d)', 'DataInPort p; DataOutPort q { Source /*// */p; }'
+
+
 class StrictLibraries(unittest.TestCase):
     setUp = cli.SimultaneousChains.setUp
     run_tool = cli.SimultaneousChains.run_tool
+
+    def test_replaced_local_constraints(self):
+        # The active library is checked even when Chains doesn't instantiate M.
+        top, old, new = (self.root / name for name in ('top.icl', 'old.icl', 'new.icl'))
+        commands = self.root / 'run.pdl'
+        top.write_text('Module Chains { DataInPort p; DataOutPort q { Source p; } }')
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        replacement = 'NameSpace lib; Module M { DataInPort p; }'
+        new.write_text(replacement)
+        strict = ('--strict-ieee', '--icl')
+        sibling = 'NameSpace lib; Module Sibling {DataInPort d;}\n'
+        old.write_text(sibling)
+        expected = self.run_tool(top, commands, extra=(*strict, old, new))
+        flat = self.root / 'debug/Chains.icl'
+        original = flat.read_bytes()
+        for clause, source, reason in replacement_cases():
+            with self.subTest(clause=clause):
+                old.write_text(sibling + source)
+                for design in (top, flat):
+                    message = self.run_tool(design, commands, ok=False, extra=(*strict, new, old))
+                    self.assertIn('old.icl:', message)
+                    self.assertIn(reason, message)
+                    self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+                    self.assertEqual(original, flat.read_bytes())
+                self.assertIn(reason, self.run_tool(top, commands, ok=False, extra=('--icl', old, new)))
+                flags = (*strict, old, new)
+                self.assertEqual(expected, self.run_tool(top, commands, extra=flags))
+                self.assertEqual(expected, self.run_tool(flat, commands, 'flat/out.pdl', extra=flags))
+                self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+                self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl',
+                                                         'again/out.pdl', extra=flags))
+
+    def test_replacement_scope(self):
+        top, commands = self.root / 'top.icl', self.root / 'run.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        old = 'Module Chains { DataInPort p; DataOutPort q { Source p; Source p; } }\n'
+        new = 'Module Chains { DataInPort p; DataOutPort q { Source p; } }'
+        flags = ('--strict-ieee',)
+        for prefix, reason in [(old.replace('Source p;', 'Source ;'), 'syntax error'),
+                               (old.replace('Source p;', 'ResetValue 0;'), 'not allowed'),
+                               ('NameSpace lib;\n' + old + 'NameSpace;\n', 'duplicate Source'),
+                               (old + 'Module B { Parameter x=$x; DataInPort p; }\n', 'circular parameter')]:
+            with self.subTest(reason=reason):
+                top.write_text(prefix + new)
+                message = self.run_tool(top, commands, ok=False, extra=flags)
+                self.assertIn(reason, message)
+        top.write_text(old + new)
+        self.assertIn(b'iRead q 0b1', self.run_tool(top, commands, extra=flags))
+
+    def test_strict_tokens(self):
+        top, commands = self.root / 'top.icl', self.root / 'run.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        flags = ('--strict-ieee',)
+        for clause, good, bad, reason in lexical_cases():
+            with self.subTest(clause=clause):
+                top.write_text(good)
+                expected = self.run_tool(top, commands, extra=flags)
+                self.assertIn(b'iRead q 0b1', expected)
+                flat = self.root / 'debug/Chains.icl'
+                original = flat.read_bytes()
+                self.assertEqual(expected, self.run_tool(flat, commands, 'flat/out.pdl', extra=flags))
+                self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+                self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl',
+                                                         'again/out.pdl', extra=flags))
+                top.write_text(bad)
+                self.assertEqual(expected, self.run_tool(top, commands, 'compat/out.pdl'))
+                message = self.run_tool(top, commands, ok=False, extra=flags)
+                self.assertIn(reason, message)
+                self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+                self.assertEqual(original, flat.read_bytes())
+
+    def test_block_comment_boundary(self):
+        top, commands = self.root / 'top.icl', self.root / 'run.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        for clause, body in comment_cases():
+            for flags in [(), ('--strict-ieee',)]:
+                with self.subTest(clause=clause, flags=flags):
+                    source = 'Module Chains { ' + body + ' }'
+                    top.write_text(source)
+                    expected = self.run_tool(top, commands, extra=flags)
+                    flat = self.root / 'debug/Chains.icl'
+                    original = flat.read_bytes()
+                    top.write_text(source.replace('/ */', '/* */'))
+                    self.assertIn('nested block', self.run_tool(top, commands, ok=False, extra=flags))
+                    top.write_text(source.replace('/ */', '/*/'))
+                    self.assertEqual(expected, self.run_tool(top, commands, extra=flags))
+                    self.assertEqual(original, flat.read_bytes())
+                    self.assertEqual(expected, self.run_tool(flat, commands, 'flat/out.pdl', extra=flags))
+                    self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+                    self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl',
+                                                             'again/out.pdl', extra=flags))
 
     def test_split(self):
         fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
