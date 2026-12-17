@@ -92,7 +92,9 @@ class Runtime {
   ~Runtime();
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
-  void Execute(const std::string& path, const std::string& text);
+  // Whole-file IEEE checks require a standalone, explicitly versioned input.
+  void Execute(const std::string& path, const std::string& text,
+               bool check_versioned = false);
   // Validate the complete ordered stream, allowing queues across input files.
   bool HasPending() const;
   const std::string& TopPrefix() const;

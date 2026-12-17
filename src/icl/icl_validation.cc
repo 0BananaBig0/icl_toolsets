@@ -719,8 +719,10 @@ class Validator {
   // Input values belong to individual instances, not parameter bindings.
   using Bit = std::optional<bool>;
   using Bits = std::map<Id, Bit>;
-  void CheckShifts(Id m, const Binding* local, Bits inputs = {},
-                   bool check_children = true);
+  using ShiftInputs = std::tuple<Id, const Binding*, Bits>;
+  std::set<ShiftInputs> shift_inputs_;
+  std::vector<const ShiftInputs*> next_shifts_;
+  void CheckShifts(Id m, const Binding* local, bool expand, Bits inputs = {});
   struct SelectedArm {
     size_t index;
     Slice source;
@@ -877,6 +879,7 @@ class Validator {
     std::map<std::string, SplitPort> split;
     size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
+    bool has_shift_output = false;
   };
   std::map<Id, Scope> scopes_;
   Slice Property(Id id, const std::string& name) const {
@@ -1251,6 +1254,7 @@ void Validator::Module(Id m) {
     scope.split[name] = Split(group, nullptr);
   }
   // Record presence before control checks insert empty categories.
+  scope.has_shift_output = ports.count("ToShiftEnPort") != 0;
   if (ports.empty()) {
     if (!link) {
       Fail(items_[m].head.begin, "Module requires a port or AccessLink");
@@ -2665,6 +2669,16 @@ void Validator::Hierarchy() {
       Fail(items_[c[0]].head.begin, "recursive module instantiation");
     }
   }
+  // Prune entire subtrees without a shift output before tracing inputs
+  // separately for each instance.
+  for (auto it = module_order_.rbegin(); it != module_order_.rend(); ++it) {
+    auto& scope = scopes_.at(*it);
+    if (scope.has_shift_output) {
+      for (Id parent : graph.parents.at(*it)) {
+        scopes_.at(parent).has_shift_output = true;
+      }
+    }
+  }
   for (auto& [m, scope] : scopes_) {
     for (const auto& link : scope.links) Link(m, link.second);
     for (auto& [name, id] : scope.instances) Connect(m, id);
@@ -3179,9 +3193,10 @@ void Validator::CheckMux(Id id, const Binding* local, const MuxUses& uses) {
   }
 }
 
-void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
-                            bool check_children) {
+void Validator::CheckShifts(Id m, const Binding* local, bool expand,
+                            Bits bits) {
   const auto& scope = scopes_.at(m);
+  if (!scope.has_shift_output) return;
   const auto& env = local ? local->env : params_[m];
   std::function<Bit(Slice, size_t)> signal;
   auto logic = [&](auto&& self, const LogicExpression* expr,
@@ -3237,29 +3252,33 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
     if (!it->second) return {};
     return *it->second != invert;
   };
-  if (auto shifts = scope.ports.find("ToShiftEnPort");
-      shifts != scope.ports.end()) {
-    for (Id id : shifts->second) {
-      if (!constant_budget_) return;
-      --constant_budget_;
-      auto s = Property(id, "Source");
-      if (s.Size() && BoundRange(id, local).Width() == 1 &&
-          signal({s.begin + 1, s.end}, 64) == true) {
-        Fail(s.begin + 1, "ToShiftEnPort tied high");
+  if (!expand) {
+    if (auto shifts = scope.ports.find("ToShiftEnPort");
+        shifts != scope.ports.end()) {
+      for (Id id : shifts->second) {
+        if (!constant_budget_) return;
+        --constant_budget_;
+        auto s = Property(id, "Source");
+        if (s.Size() && BoundRange(id, local).Width() == 1 &&
+            signal({s.begin + 1, s.end}, 64) == true) {
+          Fail(s.begin + 1, "ToShiftEnPort tied high");
+        }
       }
     }
+    return;
   }
-  if (!check_children) return;
   for (const auto& [name, id] : scope.instances) {
     if (!constant_budget_) break;
     --constant_budget_;
     auto* child = ChildBinding(id, local);
     if (!child) continue;
     const auto& target = scopes_.at(child->module);
-    if (!target.ports.count("ToShiftEnPort")) continue;
+    if (!target.has_shift_output) continue;
     auto* bound = child->env.empty() ? nullptr : child;
     Bits inputs;
     for (auto s : items_[id].properties) {
+      if (!constant_budget_) return;
+      --constant_budget_;
       if (T(s.begin) != "InputPort" || T(s.begin + 2) != "=") continue;
       const auto& group = target.signals.at(T(s.begin + 1));
       if (group.size() != 1 || BoundRange(group.front(), bound).Width() != 1) {
@@ -3269,7 +3288,9 @@ void Validator::CheckShifts(Id m, const Binding* local, Bits bits,
       if (value) inputs.emplace(group.front(), value);
     }
     if (!inputs.empty()) {
-      CheckShifts(child->module, bound, std::move(inputs), false);
+      auto [it, fresh] =
+          shift_inputs_.emplace(child->module, bound, std::move(inputs));
+      if (fresh) next_shifts_.push_back(&*it);
     }
   }
 }
@@ -4395,8 +4416,26 @@ void Validator::Run(IclDriver& driver) {
   }
   CheckWidths();
   CheckExternalUses();
-  for (const auto& entry : modules_) CheckShifts(entry.second, nullptr);
-  for (const auto* b : pending_) CheckShifts(b->module, b);
+  // Check every output at this depth before any one sibling can spend
+  // the constant evaluation budget on its children.
+  for (bool expand : {false, true}) {
+    for (const auto& entry : modules_) {
+      CheckShifts(entry.second, nullptr, expand);
+    }
+    for (const auto* b : pending_) CheckShifts(b->module, b, expand);
+  }
+  for (size_t depth = 0; depth < 64 && !next_shifts_.empty(); ++depth) {
+    std::vector<const ShiftInputs*> current;
+    current.swap(next_shifts_);
+    for (bool expand : {false, true}) {
+      if (expand && depth == 63) break;
+      for (const auto* input : current) {
+        if (!constant_budget_) break;
+        const auto& [module, binding, bits] = *input;
+        CheckShifts(module, binding, expand, bits);
+      }
+    }
+  }
   std::map<Id, std::vector<Slice>> attributes;
   for (Id i = 0; i < items_.size(); ++i) {
     Id m = decl_[i].kind == "Module" ? i : decl_[i].module;

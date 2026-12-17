@@ -65,6 +65,7 @@ class TapStil {
   uint64_t TesterPeriod() const { return timings_.front()[0]; }
   uint64_t CommonWaitPeriod() const;
   void CheckActiveTckPeriod(uint64_t period) const;
+  void AppendNote(const std::string& text);
   std::string Finish();
 
  private:

@@ -59,6 +59,7 @@ struct OpaqueScanModel {
   std::string client;
   std::map<std::string, std::string> defaults;
   bool has_tck = false;
+  bool strict_ieee = false;
 };
 OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist);
 Operation NormalizeOpaqueScan(z3::context& context,

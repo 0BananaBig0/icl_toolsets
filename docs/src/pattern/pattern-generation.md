@@ -121,7 +121,9 @@ validating expected device values.
 | `iMerge -begin`, `iMerge -end` | Run valid merged calls in source order or batch compatible calls. |
 | `iClock`, `iClockOverride`, `iRunLoop` | Select a versioned clock definition, wait relative to a supported clock, advance TCK or wait for an elapsed duration on qualified models. |
 | `iGetReadData`, `iGetMiscompares`, `iGetStatus` | Query observation history. Use `--model_readback` for modeled actual data and comparisons. |
-| `iNote` | Record a literal or Tcl-computed note in the pattern. |
+| `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing outputs in place. Tcl `catch` cannot resume execution. Generation still rejects the form without `-quit` at scheduling. |
+| `iNote` | Record literal or Tcl-computed text. STIL carries each line as a comment at the action boundary. |
+| `iOverrideScanInterface` | [Set client capture, update or broadcast](#override-a-standalone-scan-interface) on fixed register lanes. |
 
 This table covers execution. The formatter and language server accept a broader
 syntax.
@@ -289,6 +291,104 @@ with `iWrite bus 0b10`. The parallel comparison samples the held one before
 the scan restores zero. The final comparison sees zero. The replay produces
 the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan-driven-end-state-comparison)
 
+## IEEE generator checks
+
+Add `--strict-ieee` to generation and both replays to check a narrower
+IEEE 1687-2014 profile. Omitting the option retains compatibility with
+inferred controls, coupled enables and variable opaque scan lengths.
+
+For one PDL file starting with `iPDLLevel 0 -version STD_1687_2014` or
+`iPDLLevel 1 -version STD_1687_2014`, the generator also checks the source
+before running Tcl. For example, declare a reset in a procedure for the
+target module. A module binding alone does not allow a top-level `iReset`.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule M
+iProc start {} { iReset }
+iCall start
+```
+
+An uncalled procedure can still fail a source check. The parser can
+check literal operands. At level 1 it traces local calls in files containing
+only straight-line procedure declarations and bindings. Executing a
+top-level call or other Tcl code takes the file outside this analysis.
+The runtime checks the active binding at each procedure declaration
+and the active call frame on reset, including inside Tcl branches.
+
+In a level-0 library containing only declarations, explicit bit ranges
+and scan lengths can expose an oversized literal before execution.
+Executable streams keep width errors at the command or apply boundary
+so Tcl can catch them. Multiple input files and unversioned fragments,
+including generated PDL, keep their ordered runtime checks.
+
+The option checks authored ICL modules together, including libraries
+outside the selected hierarchy. The last definition of each qualified
+module name wins. For example, a parameter override in one file can make
+a register too wide for its enum in another. Splitting those files or
+changing the top does not suppress that check. Each file retains its own
+namespace defaults. Errors refer to the original input locations.
+
+When replaying a generated flat top, keep the same authored library files
+and input order. The generator checks the restored top on the assembled
+graph and runs shared source checks on the remaining definitions.
+Editor syntax options are separate. A pass
+covers the checks below and carries no general conformance guarantee.
+
+- The target needs a shift input for standalone scan access and a capture
+  input for a top scan register with explicit capture data. A bound TAP
+  supplies its own controls. Check instance inputs, broadcast selects,
+  selector reset bits and distinct client selection before scheduling.
+- A primary data input feeding a scan interface select cannot be written
+  directly. A scan register controlling a SIB can still be written. Use
+  separate write enables for independently selected data registers and
+  keep callback register accesses in separate applies.
+- Supply an unsized parameter in an index expression. Use a sized default
+  to establish opaque scan length. After reset an eight-bit default requires
+  an eight-bit scan. A stable scan keeps that length for the next load.
+  A non-stable load leaves the following length open.
+- A mirrored input can be read through a directly connected primary output
+  outside the select path. Strict mode also permits this for split input
+  declarations and inside `iMerge`. In compatibility mode, name the output
+  in merged reads. With `--model_readback`, queries refer to the captured
+  sample. Changing the driven input leaves the earlier sample intact.
+
+## Override a standalone scan interface
+
+The generator supports `iOverrideScanInterface` on fixed client lanes with
+one scan register per lane. Give capture and update independent scalar
+primary data drivers. Use explicit interface references. An override
+takes effect at subsequent transactions and persists until replaced for
+that option. Generation retains the commands for replay.
+
+```tcl
+iOverrideScanInterface child.client -capture off -update on
+iWrite child.value 9
+iApply
+iOverrideScanInterface child.client -capture on
+iRead child.value 9
+iApply
+```
+
+For broadcast, declare `AllowBroadcastOnScanInterface client;` in both
+instances. The first client must be on the active return path. Wire the
+corresponding inputs to the same scan source, use an explicit select for
+each client and drive the follower select from a dedicated data input.
+
+```tcl
+iOverrideScanInterface a.client b.client -broadcast on
+iWrite a.value 0b1001
+iApply
+iOverrideScanInterface a.client b.client -broadcast off
+```
+
+Only write the active target and give its full width. A four-bit follower
+receives 1001. A two-bit follower retains 10 because the least significant
+bit enters first. The follower cannot be longer than the target. Only one
+broadcast group can be active at a time. Raw scans, switched serial routes,
+TAP overrides and opaque clients remain outside this subset.
+[Complete models and sample checks](../../../tests/src/pattern/test_client_scan_controls.py)
+
 ## Combinational primary-input writes
 
 A supported write to a computed DataOutPort or alias asks the solver to drive its
@@ -317,6 +417,12 @@ then fewer primary drives, with deterministic tie breaking. Unrelated inputs
 stay undriven. A OneHotDataGroup needs one known-enabled contributor for
 defined data. Zero, multiple or uncertain enables yield unknown data.
 [Port-write comparison](pattern-retargeting-references.md#combinational-port-writes)
+
+For `ScanMux` and `DataMux`, the first matching row wins. For example,
+at selector `10`, a row for `1x` takes precedence over a later row for
+`10`. Reversing the rows changes the selected source. The flat model
+preserves the original order. An exported TAP's instruction table still
+requires unique opcodes. See [mux limits](pattern-model-coverage.md#resource-limits-and-failure-behavior).
 
 A bare `DataMux` uses the common width of its sized alternatives. Unsized
 constants fill that width. When all alternatives are unsized, the default is
@@ -948,9 +1054,18 @@ end-state defaults and `--local_reset`. Its qualified waits are described under
 For a design exported with Tessent Shell 2026.2 `write_icl -hierarchical`,
 supply the chip ICL, its original BSDL entity, and any enclosing board ICL.
 The generator binds the exported instruction register, opcode muxes, and
-typed TAP FSM to the TDI, TDO, TCK, TMS and optional TRST pins. The fixture
-below uses separate scan inputs and returns for each chip. From the repository
-root, replay the two-chip Tessent procedure with these commands.
+typed TAP FSM to the TDI, TDO, TCK, TMS and optional TRST pins.
+
+TMS and TRST can traverse a scalar `DataMux` that always selects the
+corresponding board signal. The mux may drive the TAP input directly or
+drive a bridge's `ToTMSPort` or `ToTRSTPort`. Use a one-bit constant
+selector, for example a constant `LogicSignal` or a bridge data input
+wired to a literal. A writable input's default value cannot guarantee
+the route throughout reset and normal operation.
+
+The fixture below uses separate scan inputs and returns for each chip.
+From the repository root, replay the two-chip Tessent procedure with these
+commands.
 
 ```sh
 fixture=tests/cases/ours/pattern_generation/tessent_hierarchical_tap
@@ -1707,6 +1822,12 @@ invoke eligible procedures, and use reservations or supported waits inside
 the callback. Operations that depend on the abstract storage still follow
 callback and readback restrictions.
 
+In a callback declaration, `::M::api` selects module `M` in the root ICL
+namespace and its PDL procedure namespace `api`. It keeps that meaning even
+when another ancestor is module `api` in ICL namespace `M`. Without the
+leading `::`, the generator prefers the longest matching ancestor module
+name. A sibling cannot supply a callback.
+
 `<D>` supplies a full declaration-order binary mask with X for uncared
 bits. `<R>` supplies the register name relative to the bound ancestor
 module. Quoted placeholders stay literal. Invocation-time lookup uses the
@@ -2081,12 +2202,15 @@ DataMux selected[3:0] SelectedBy 1'b1,choose {
 }
 ```
 
-The first and third rows both match `3'b100` and drive the same bits.
+DataMux uses the first matching row. The first and third rows both
+match `3'b100`, so only the first supplies data for that selector.
 Together with the last row, they cover every reachable selector value.
 `iWrite dest 9; iApply` invokes `store` once with `0b1001`, even if
 `choose` changes during the procedure. If a reachable selector value has
-no matching code, the mux supplies no inferred route. When compatible
-rows differ on a bit, ordinary scheduling handles that bit.
+no matching code, the mux supplies no inferred route. When different
+reachable settings select different sources for a bit, ordinary scheduling
+handles that bit. A later code entirely covered by earlier rows cannot
+change the route.
 The scheduler can also use the shared payload when literal selector bits
 leave a set of reachable rows that all drive the same ordered source bits.
 Those rows must cover every remaining selector setting. In the example,

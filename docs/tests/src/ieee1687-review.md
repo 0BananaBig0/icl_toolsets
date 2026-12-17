@@ -127,10 +127,20 @@ costs one step, including repeated references to wide parameters. The
 [nested binding test](../../../tests/src/icl/test_icl_nested_bindings.py)
 uses a 20,000-bit code repeated 20,000 times. When the budget runs out,
 the parser leaves the mux choice unresolved. Cycles, missing drivers and
-unknown selectors do not prove a high output. A next gap is an input
-passed through two successive instance bindings before it reaches a shift
-output. A direct child can be checked today. Carrying an environment
-through more levels needs a bound on distinct input combinations.
+unknown selectors do not prove a high output.
+
+The S08 follow-up adds three controls for §6.4.6.8(d) on p. 90. A scalar
+shift input passes through two child instances before driving a
+`ToShiftEnPort`. High fails in strict mode. Zero and unknown are accepted.
+Compatibility mode accepts all three. The validator skips subtrees without
+shift outputs and visits distinct input bindings breadth first for up to
+64 levels under the shared work budget. It checks all outputs at a level
+before expanding children. The nested binding test puts a high sibling
+beside both deep and wide subtrees with varying data inputs. The generator
+checks literal ties through scalar shift and data inputs separately.
+On a 158,778-byte input with 4,096 such paths tied low, three runs of `icl-format --strict-ieee` had medians of 0.04 seconds
+on both versions. Peak RSS went from 15,264 KiB to 15,272 KiB
+(GCC 16.2.1, Linux, dynamic binaries, GNU time).
 
 The [Honza grammar](icl/honza-icl-comparison.md) accepted 213 of the 220
 new ICL sources at parse time. It rejected both S05-link inputs at the

@@ -74,6 +74,21 @@ void TestTapOutputScanValues() {
   design.AddIcl("complete.icl", read("singleA/complete.icl"));
   design.AddBsdl("ProbeA.bsdl", read("ProbeA.bsdl"), "ProbeA");
   const auto network = pattern::ElaborateTapNetwork(design, "ChipA");
+  // Even a shadowed duplicate opcode is invalid in a TAP instruction table.
+  auto duplicate = read("singleA/complete.icl");
+  const std::string row = "4'b1111 : BYPASS;";
+  duplicate.insert(duplicate.find(row), row + "\n");
+  pattern::Design invalid;
+  invalid.AddIcl("duplicate.icl", duplicate);
+  invalid.AddBsdl("ProbeA.bsdl", read("ProbeA.bsdl"), "ProbeA");
+  bool rejected = false;
+  try {
+    pattern::ElaborateTapNetwork(invalid, "ChipA");
+  } catch (const std::runtime_error& error) {
+    rejected = std::string(error.what()).find("unique binary instruction") !=
+               std::string::npos;
+  }
+  Require(rejected, "duplicate TAP instruction must be rejected");
   const auto& tap = network.netlist.taps.at("tapA");
   z3::context context;
   const std::map<size_t, pattern::SymbolicValue> shifts;
@@ -748,6 +763,12 @@ Module Consensus {
 }
 )");
   const auto netlist = pattern::Elaborate(design, "Consensus");
+  auto edited = netlist.NodeAt("overlap");
+  Require(pattern::UncoveredMuxCodes(edited).empty(),
+          "priority preserves full opcode coverage");
+  edited.choices.pop_back();
+  Require(!pattern::UncoveredMuxCodes(edited).empty(),
+          "removing a reachable row invalidates the original coverage");
   const auto selector = netlist.node_ids.at("sel");
   z3::context context;
   const auto bits = context.bv_const("selector_bits", 3);
@@ -775,6 +796,12 @@ Module Consensus {
             pattern::NetworkState concrete(netlist);
             concrete.Drive(selector, candidate);
             const auto result = concrete.Value(id);
+            if (name == "overlap") {
+              const auto first_match = candidate[0] == '0'   ? "10"
+                                       : candidate[1] == '0' ? "11"
+                                                             : "1x";
+              Require(result == first_match, "earlier DataMux rows win");
+            }
             if (expected.empty()) expected = result;
             for (size_t bit = 0; bit < expected.size(); ++bit) {
               if (expected[bit] != result[bit]) expected[bit] = 'x';

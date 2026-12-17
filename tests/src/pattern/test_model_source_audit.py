@@ -29,6 +29,50 @@ class ModelSourceAudit(unittest.TestCase):
         self.assertEqual(output.read_bytes(), b"previous artifact\n")
         return process.stdout + process.stderr
 
+    def test_wide_disjoint_mux_needs_no_complement_expansion(self):
+        source = ("Module Chains {DataInPort sel[4095:0]; DataMux m SelectedBy sel {"
+                  "4096'b0: 1'b1; 4096'b1" + "x" * 4095 + ": 1'b0;} "
+                  "DataOutPort q {Source m;}}")
+        self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+        self.reject(source.replace("4096'b1", "4096'bx"), "DataMux priority resource limit")
+
+    def test_sparse_mux_with_more_rows_than_selector_bits(self):
+        for mask in ("same", "varying", "prefix", "overlap"):
+            rows = []
+            for value in range(65):
+                unknown = 2 if mask == "varying" and value % 2 else 1
+                prefix = "100000x" if mask == "prefix" and value == 64 else f"{value:07b}"
+                if mask == "overlap" and value == 1:
+                    prefix = "000000x"
+                code = prefix + "0" * (57 - unknown) + "x" * unknown
+                rows.append(f"64'b{code}: 1'b{value % 2};")
+            source = ("Module Chains {DataInPort sel[63:0]; DataMux m SelectedBy sel {" +
+                      "".join(rows) + "} DataOutPort q {Source m;}}")
+            with self.subTest(mask=mask):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+
+    def test_disjoint_wildcard_does_not_expand_exact_rows(self):
+        rows = "".join(f"64'b{i:064b}: 1'b{i % 2};" for i in range(363))
+        for tail in ("0", "x"):
+            source = ("Module Chains {DataInPort sel[63:0]; DataMux m SelectedBy sel {" +
+                      rows + "64'b1" + tail * 63 + ": 1'b0;} DataOutPort q {Source m;}}")
+            with self.subTest(tail=tail):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+
+    def test_default_row_shadows_wide_sparse_tail(self):
+        rows = ["128'b0: 1'b1;", "128'bx: 1'b0;"]
+        for value in range(254):
+            code = ["x"] * 128
+            code[value // 64] = code[64 + value % 64] = "0"
+            rows.append("128'b" + "".join(code) + ": 1'b1;")
+        for count in (2, 200, 256):
+            source = ("Module Chains {DataInPort sel[127:0]; DataMux m SelectedBy sel {" +
+                      "".join(rows[:count]) + "} DataOutPort q {Source m;}}")
+            with self.subTest(count=count):
+                self.assertIn(b"iNote loaded", self.replay(source, "iPDLLevel 1\niNote loaded\n"))
+                flat = (self.root / "debug/Chains.icl").read_text()
+                self.assertEqual(flat.count("128'b"), count)
+
     def test_root_default_control_outputs_nonempty_replay(self):
         for kind in ("ToSelectPort", "ToCaptureEnPort", "ToShiftEnPort",
                      "ToUpdateEnPort", "ToTCKPort", "ToResetPort",
@@ -40,6 +84,22 @@ class ModelSourceAudit(unittest.TestCase):
                 output = self.replay(source, cli.PDL)
                 self.assertEqual(output.count(b"iApply"), 3)
                 self.assertIn(b"iWrite a", output)
+
+    def test_nested_shift_enable(self):
+        source = ("Module Chains {DataInPort d; Instance a Of A {InputPort s=1'b1;}} "
+                  "Module A {ShiftEnPort s; Instance b Of B {InputPort x=s;}} "
+                  "Module B {ShiftEnPort x; ToShiftEnPort t {Source x;}}")
+        self.reject(source, "a.b.t: ToShiftEnPort tied high")
+        data = source.replace("ShiftEnPort s", "DataInPort s")
+        self.reject(data, "a.b.t: ToShiftEnPort tied high")
+        inverted = data.replace("x=s", "x=~s")
+        self.reject(inverted.replace("1'b1", "1'b0"), "a.b.t: ToShiftEnPort tied high")
+        self.assertIn(b"iNote loaded", self.replay(inverted, "iPDLLevel 1\niNote loaded\n"))
+        for bit in ("0", "x"):
+            with self.subTest(bit=bit):
+                output = self.replay(source.replace("1'b1", "1'b" + bit),
+                                     "iPDLLevel 1\niNote loaded\n")
+                self.assertIn(b"iNote loaded", output)
 
     def test_child_default_output_retains_scope(self):
         source = ("Module Defaults {TCKPort tck; "

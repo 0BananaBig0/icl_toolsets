@@ -11,10 +11,17 @@
 #include <string_view>
 #include <utility>
 
+#include "icl/icl_validation.h"
 #include "pattern/pattern_flatten.h"
 #include "pattern/pattern_logic.h"
 
 namespace pattern {
+struct AuthoredMux {
+  std::vector<MuxChoice> rows;
+  std::vector<std::pair<size_t, size_t>> origins;
+  std::string effective_codes;
+};
+
 struct SharedDataMuxProof {
   size_t choice;
   std::string selector;
@@ -31,6 +38,8 @@ constexpr size_t kMaxPortGroupBits = 4 * 1024 * 1024;
 
 std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     const NetlistNode& node, size_t& remaining);
+void ApplyMuxPriority(NetlistNode& node, size_t& remaining);
+char LiteralSignalBit(const BitReference& bit);
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
@@ -1028,6 +1037,65 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
   if (control_path_error) throw std::runtime_error(*control_path_error);
 }
 
+// Validate the same winning definitions used for binding. An isolated file
+// can hide a cross-file error or retain a definition replaced by a later file.
+void ValidateSources(const Design& design, const ModuleDefinition* restored) {
+  icl::IclDriver diagnostics;
+  // Even a sole companion file can contain a shadowed copy of the flat top.
+  const auto& modules = design.modules();
+  const auto& first = modules.begin()->second;
+  if (!restored &&
+      std::all_of(modules.begin(), modules.end(), [&](const auto& entry) {
+        return entry.second.document == first.document;
+      })) {
+    if (icl::ValidateIcl(*first.document, diagnostics)) return;
+    const auto at = first.document->Range(diagnostics.error_span()).begin;
+    throw std::runtime_error(first.Location(at) + ": " +
+                             diagnostics.error_message());
+  }
+
+  // The shared validator uses document-relative token and AST spans. Give
+  // each winning block its original definition and initial lookup namespaces.
+  std::string source;
+  std::string_view definition_ns, lookup_ns;
+  std::map<size_t, const ModuleDefinition*> origins;
+  for (const auto& [name, module] : design.modules()) {
+    if (&module == restored) continue;
+    const auto& decl = module.declaration();
+    const auto& uses =
+        module.document->namespace_uses().at(module.declaration_index);
+    const auto& lookup = uses.at(decl.range.begin);
+    if (definition_ns != decl.name_space || lookup_ns != lookup) {
+      source +=
+          "NameSpace " + decl.name_space + "; UseNameSpace " + lookup + ";\n";
+      definition_ns = decl.name_space;
+      lookup_ns = lookup;
+    }
+    origins.emplace(source.size(), &module);
+    source.append(module.document->source(), decl.range.begin,
+                  decl.range.end - decl.range.begin);
+    source += '\n';
+    // Flex uses a signed byte count and appends two end markers.
+    if (source.size() > std::numeric_limits<int>::max() - 2) {
+      throw std::runtime_error(module.path + ": combined ICL source too large");
+    }
+  }
+  if (origins.empty()) return;
+  const icl::ParsedDocument assembled(std::move(source), false, false,
+                                      toolsets::WidthChecks::kDuringGeneration);
+  if (assembled.ok() && icl::ValidateIcl(assembled, diagnostics)) return;
+  const auto& error = assembled.ok() ? diagnostics : assembled.driver();
+  const auto at = assembled.Range(error.error_span()).begin;
+  auto origin = origins.upper_bound(at);
+  if (origin == origins.begin()) {
+    throw std::runtime_error(error.error_message());
+  }
+  const auto& [begin, module] = *--origin;
+  throw std::runtime_error(
+      module->Location(module->declaration().range.begin + (at - begin)) +
+      ": " + error.error_message());
+}
+
 class Elaborator {
  public:
   Elaborator(Design& design,
@@ -1040,6 +1108,7 @@ class Elaborator {
   Netlist Run(const std::string& top) {
     const auto& module = design_.SelectTop(top);
     CheckModels(module);
+    netlist_.strict_ieee = design_.strict_ieee;
     netlist_.top_module = module.name();
     for (const auto& entry : design_.modules()) {
       RecordParameters(entry.second);
@@ -1054,6 +1123,10 @@ class Elaborator {
     InferDataMuxWidths();
     Connect();
     const bool restored = RestoreFlatOrigins(&netlist_);
+    if (netlist_.strict_ieee) {
+      // A generated top is checked on the restored graph.
+      ValidateSources(design_, restored ? &module : nullptr);
+    }
     ValidatePortGroupMembers(netlist_);
     AliasResolver terminal(netlist_);
     if (!restored) {
@@ -1065,6 +1138,36 @@ class Elaborator {
     ValidateInterfaces();
     CheckCombinationalConnections(netlist_);
     CheckSignalSources(netlist_, terminal);
+    size_t priority_bits = kMaxMuxBits;
+    for (auto& node : netlist_.nodes) {
+      if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
+        for (auto source : node.inputs.at("Source")) {
+          auto bit = terminal(source);
+          // Each scalar input binding leads into its parent scope.
+          while (bit.node < netlist_.nodes.size()) {
+            const auto& port = netlist_.nodes[bit.node];
+            if ((port.kind != "ShiftEnPort" && port.kind != "DataInPort") ||
+                port.Width() != 1 || !port.inputs.count("Source")) {
+              break;
+            }
+            auto driver = port.inputs.at("Source").front();
+            driver.inverted ^= bit.inverted;
+            bit = terminal(driver);
+          }
+          if (LiteralSignalBit(bit) == '1') {
+            throw std::runtime_error(node.origin + ": " + node.name +
+                                     ": ToShiftEnPort tied high");
+          }
+        }
+      }
+      if (node.kind == "DataMux" || node.kind == "ScanMux") {
+        ApplyMuxPriority(node, priority_bits);
+      }
+      if (node.kind == "DataMux") {
+        node.shared_data_mux_proof =
+            ProveSharedDataMux(node, mux_proof_bits_remaining_);
+      }
+    }
     return std::move(netlist_);
   }
 
@@ -1593,6 +1696,10 @@ class Elaborator {
               node.name);
         }
         result.default_load = netlist_.Value(expression);
+        if (netlist_.strict_ieee && !result.default_load->sized) {
+          throw std::runtime_error(
+              "scan length requires a sized DefaultLoadValue");
+        }
       }
     }
     return result;
@@ -2172,7 +2279,7 @@ class Elaborator {
         if (source.scope == node.scope) continue;
         if (netlist_.scopes[source.scope].parent != node.scope) {
           pdl_only[id] = true;
-        } else if (source.model != ModelKind::kPort ||
+        } else if (netlist_.strict_ieee || source.model != ModelKind::kPort ||
                    IsInputPort(source.kind)) {
           alias_only[id] = true;
         }
@@ -2492,10 +2599,6 @@ class Elaborator {
       choice.source = netlist_.Resolve(source, node->Width());
       node->choices.push_back(std::move(choice));
     });
-    if (node->kind == "DataMux") {
-      node->shared_data_mux_proof =
-          ProveSharedDataMux(*node, mux_proof_bits_remaining_);
-    }
   }
 
   bool ActiveLow(const NetlistNode& node) const {
@@ -2657,6 +2760,148 @@ class Elaborator {
 };
 }  // namespace
 
+void CheckIeeeBindings(const Netlist& netlist) {
+  AliasResolver terminal(netlist);
+  std::set<size_t> instructions, controller_inputs;
+  for (const auto& [name, tap] : netlist.taps) {
+    instructions.insert(tap.instruction_register);
+    controller_inputs.insert(tap.ir_select);
+    for (const auto& [role, id] : tap.controls) controller_inputs.insert(id);
+  }
+  bool needs_capture = false, capture = false;
+  std::set<std::pair<size_t, std::set<std::pair<size_t, int64_t>>>> selectors;
+  bool scan = false, shift = false;
+  std::set<size_t> addressed;
+  for (const auto& node : netlist.nodes) {
+    if (node.constants.count("AddressValue")) addressed.insert(node.scope);
+  }
+  for (size_t id = 1; id < netlist.scopes.size(); ++id) {
+    if (netlist.scopes[id].address_value) {
+      addressed.insert(netlist.scopes[id].parent);
+    }
+  }
+  for (const auto& [id, index] : netlist.SelectFanIn(true)) {
+    const auto& node = netlist.nodes[id];
+    if (node.kind != "ScanRegister" || instructions.count(id)) continue;
+    const auto reset = node.constants.find("ResetValue");
+    const auto offset =
+        node.left >= node.right ? node.left - index : index - node.left;
+    if (reset == node.constants.end() || reset->second.data.at(offset) == 'x') {
+      throw std::runtime_error(node.origin +
+                               ": selector requires a known reset bit in " +
+                               node.name);
+    }
+  }
+  std::map<std::tuple<size_t, int64_t, bool>, std::string> enables;
+  for (const auto& node : netlist.nodes) {
+    if (!node.scope) {
+      scan |= node.kind == "ScanInPort";
+      shift |= node.kind == "ShiftEnPort";
+      capture |= node.kind == "CaptureEnPort";
+      needs_capture |=
+          node.kind == "ScanRegister" && node.inputs.count("CaptureSource");
+    }
+    if (node.scan_interface &&
+        node.scan_interface->kind == ScanInterfaceKind::kClient) {
+      const auto& scope = netlist.scopes[node.scope];
+      const bool broadcast = scope.broadcast_interfaces.count(
+          node.name.substr(node.name.rfind('.') + 1));
+      std::set<std::pair<size_t, int64_t>> pins;
+      for (const auto& port : node.scan_interface->ports) {
+        const auto& sel = netlist.nodes.at(port.node);
+        if (sel.kind != "SelectPort") continue;
+        pins.emplace(port.node, port.index);
+        if (!broadcast) continue;
+        if (!sel.inputs.count("Source")) {
+          throw std::runtime_error(sel.origin +
+                                   ": missing broadcast InputPort " + sel.name);
+        }
+        auto ref = terminal(sel.inputs.at("Source").at(
+            sel.left >= sel.right ? sel.left - port.index
+                                  : port.index - sel.left));
+        if (ref.node < netlist.nodes.size()) {
+          const auto& source = netlist.nodes[ref.node];
+          if (source.kind == "ToSelectPort" && !source.inputs.count("Source")) {
+            throw std::runtime_error(
+                source.origin + ": broadcast ToSelectPort requires Source");
+          }
+        }
+      }
+      if (!pins.empty() &&
+          !selectors.emplace(node.scope, std::move(pins)).second) {
+        throw std::runtime_error(node.origin +
+                                 ": clients must be uniquely selectable");
+      }
+    }
+    if (node.scope && !controller_inputs.count(&node - netlist.nodes.data()) &&
+        (node.kind == "ScanInPort" || node.kind == "DataInPort") &&
+        (!node.inputs.count("Source") ||
+         std::any_of(node.inputs.at("Source").begin(),
+                     node.inputs.at("Source").end(),
+                     [](const auto& bit) { return bit.constant == '?'; }))) {
+      throw std::runtime_error(
+          node.origin + ": missing InputPort connection for " + node.name);
+    }
+    if (node.kind == "DataInPort" && node.scope &&
+        addressed.count(node.scope)) {
+      for (auto bit : node.inputs.at("Source")) {
+        bit = terminal(bit);
+        if (bit.node < netlist.nodes.size() && !bit.inverted) {
+          const auto& driver = netlist.nodes[bit.node];
+          if (driver.scope == netlist.scopes[node.scope].parent &&
+              (driver.kind == "ScanRegister" || driver.kind == "DataInPort")) {
+            continue;
+          }
+        }
+        throw std::runtime_error(node.origin +
+                                 ": addressable data requires a direct "
+                                 "parent port or ScanRegister");
+      }
+    }
+    if (node.model == ModelKind::kAlias) {
+      for (auto bit : node.inputs.at("Source")) {
+        bit = terminal(bit);
+        if (bit.node >= netlist.nodes.size()) continue;
+        const auto& type = netlist.nodes[bit.node].kind;
+        if (type != "DataInPort" && type != "DataOutPort" &&
+            type != "ScanRegister" && type != "DataRegister") {
+          throw std::runtime_error(node.origin + ": Alias cannot refer to " +
+                                   type);
+        }
+      }
+    }
+    if (node.kind == "DataRegister" && node.inputs.count("WriteEnSource") &&
+        !node.constants.count("AddressValue")) {
+      auto bit = terminal(node.inputs.at("WriteEnSource").front());
+      while (bit.node < netlist.nodes.size()) {
+        const auto& input = netlist.nodes[bit.node];
+        if (input.kind != "DataInPort" || !input.inputs.count("Source")) break;
+        auto source = input.inputs.at("Source").at(
+            input.left >= input.right ? input.left - bit.index
+                                      : bit.index - input.left);
+        source.inverted ^= bit.inverted;
+        bit = terminal(source);
+      }
+      if (bit.node >= netlist.nodes.size()) continue;
+      const auto [it, unique] = enables.emplace(
+          std::make_tuple(bit.node, bit.index, bit.inverted), node.name);
+      if (!unique) {
+        throw std::runtime_error(node.origin + ": " + node.name + " and " +
+                                 it->second +
+                                 " cannot be independently selected");
+      }
+    }
+  }
+  if (scan && needs_capture && !capture && netlist.taps.empty()) {
+    throw std::runtime_error(netlist.top_module +
+                             ": handoff capture requires CaptureEnPort");
+  }
+  if (scan && !shift && netlist.taps.empty()) {
+    throw std::runtime_error(netlist.top_module +
+                             ": handoff module requires ShiftEnPort");
+  }
+}
+
 std::vector<ScanInterfaceBinding> EffectiveScanInterfaces(
     const Netlist& netlist) {
   std::vector<ScanInterfaceBinding> result;
@@ -2710,7 +2955,7 @@ namespace {
 
 std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
     std::string selector, const MuxChoice* choices, size_t choice_count,
-    size_t& remaining) {
+    size_t& remaining, std::vector<std::vector<Constant>>* matches = nullptr) {
   const size_t width = selector.size();
   const auto spend = [&]() {
     if (width > remaining) return false;
@@ -2746,21 +2991,15 @@ std::optional<std::vector<std::string>> BoundedUncoveredMuxCodes(
             cube[bit] = code.data[bit];
           }
         }
+        // The intersection belongs to the first matching row. Only the
+        // fragments in next can be claimed by a later row (§6.4.11–12(c)).
+        if (matches) (*matches)[row].push_back({false, true, std::move(cube)});
       }
       uncovered = std::move(next);
       if (uncovered.empty()) return uncovered;
     }
   }
   return uncovered;
-}
-
-char LiteralMuxSelectorBit(const BitReference& bit) {
-  if (bit.node != std::numeric_limits<size_t>::max() ||
-      bit.virtual_signal != VirtualSignal::kNone ||
-      (bit.constant != '0' && bit.constant != '1')) {
-    return 'x';
-  }
-  return (bit.constant == '1') != bit.inverted ? '1' : '0';
 }
 
 bool CompatibleMuxCode(std::string_view code, std::string_view selector) {
@@ -2770,13 +3009,130 @@ bool CompatibleMuxCode(std::string_view code, std::string_view selector) {
                     });
 }
 
+void ApplyMuxPriority(NetlistNode& node, size_t& remaining) {
+  const auto& rows = node.choices;
+  if (rows.size() < 2) return;
+  const size_t width = node.inputs.at("SelectedBy").size();
+  // Two different codes can overlap only if they agree on the bits
+  // fixed in every row. Avoid partitioning large sparse, disjoint tables.
+  size_t count = 0;
+  size_t active = 0;
+  std::string mask(width, '1');
+  for (const auto& row : rows) {
+    ++active;
+    count += row.codes.size();
+    bool covers_all = false;
+    for (const auto& code : row.codes) {
+      if (code.data.find_first_not_of('x') == std::string::npos) {
+        covers_all = true;
+      }
+      for (size_t i = 0; i < width; ++i) {
+        if (code.data[i] == 'x') mask[i] = '0';
+      }
+    }
+    // Later rows still belong to the authored model, but can never win.
+    if (covers_all) break;
+  }
+  std::vector<std::vector<Constant>> matches(rows.size());
+  const auto distinct = [&]() {
+    using Groups = std::map<std::string, std::vector<std::string_view>>;
+    std::map<std::string, Groups> seen;
+    std::set<std::string_view> unique;
+    for (size_t i = 0; i < active; ++i) {
+      for (const auto& code : rows[i].codes) {
+        if (!unique.insert(code.data).second) continue;
+        auto key = code.data;
+        auto pattern = code.data;
+        for (size_t bit = 0; bit < width; ++bit) {
+          if (mask[bit] == '0') key[bit] = 'x';
+          if (pattern[bit] != 'x') pattern[bit] = '0';
+        }
+        // Distinct codes with the same wildcard positions are disjoint.
+        // Only compare other masks in the same fixed-bit bucket.
+        auto& groups = seen[std::move(key)];
+        for (const auto& [other, codes] : groups) {
+          if (other == pattern) continue;
+          for (auto prior : codes) {
+            if (width > remaining || CompatibleMuxCode(prior, code.data)) {
+              return false;
+            }
+            remaining -= width;
+          }
+        }
+        groups[std::move(pattern)].push_back(code.data);
+        matches[i].push_back(code);
+      }
+    }
+    return true;
+  };
+  if (!distinct()) {
+    for (auto& codes : matches) codes.clear();
+    const auto fail = [&]() {
+      throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                               node.kind + " priority resource limit exceeded");
+    };
+    // Prefer per-code subtraction for sparse tables when one comparison
+    // per earlier code fits. Splitting the whole domain can dwarf the input.
+    if (count > width && count > 2 * (remaining / width) / (count + 1)) {
+      if (!BoundedUncoveredMuxCodes(std::string(width, 'x'), rows.data(),
+                                    active, remaining, &matches)) {
+        fail();
+      }
+    } else {
+      for (size_t i = 0; i < active; ++i) {
+        for (const auto& code : rows[i].codes) {
+          auto parts =
+              BoundedUncoveredMuxCodes(code.data, rows.data(), i, remaining);
+          if (!parts) fail();
+          for (auto& part : *parts) {
+            matches[i].push_back({false, true, std::move(part)});
+          }
+        }
+      }
+    }
+  }
+  bool changed = false;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (!std::equal(matches[i].begin(), matches[i].end(), rows[i].codes.begin(),
+                    rows[i].codes.end(), [](const auto& a, const auto& b) {
+                      return a.data == b.data;
+                    })) {
+      changed = true;
+      break;
+    }
+  }
+  if (!changed) return;
+  auto authored = std::make_shared<AuthoredMux>();
+  std::vector<MuxChoice> effective;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    if (!matches[i].empty()) {
+      authored->origins.emplace_back(i, matches[i].size());
+      for (const auto& code : matches[i]) {
+        authored->effective_codes += code.data;
+      }
+      effective.push_back({std::move(matches[i]), rows[i].source});
+    }
+  }
+  authored->rows = std::move(node.choices);
+  node.authored_mux = std::move(authored);
+  node.choices = std::move(effective);
+}
+
+char LiteralSignalBit(const BitReference& bit) {
+  if (bit.node != std::numeric_limits<size_t>::max() ||
+      bit.virtual_signal != VirtualSignal::kNone ||
+      (bit.constant != '0' && bit.constant != '1')) {
+    return 'x';
+  }
+  return (bit.constant == '1') != bit.inverted ? '1' : '0';
+}
+
 std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     const NetlistNode& node, size_t& remaining) {
   const auto& bits = node.inputs.at("SelectedBy");
   if (bits.size() > remaining) return {};
   std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(),
-                 LiteralMuxSelectorBit);
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
 
   std::optional<size_t> first;
   size_t last = 0;
@@ -2795,8 +3151,13 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     last = i;
   }
   if (!first) return {};
-  const auto uncovered = BoundedUncoveredMuxCodes(
-      selector, node.choices.data() + *first, last - *first + 1, remaining);
+  const auto& rows = node.AuthoredChoices();
+  const auto uncovered =
+      &rows == &node.choices
+          ? BoundedUncoveredMuxCodes(selector, rows.data() + *first,
+                                     last - *first + 1, remaining)
+          : BoundedUncoveredMuxCodes(selector, rows.data(), rows.size(),
+                                     remaining);
   if (!uncovered || !uncovered->empty()) return {};
   std::string codes;
   for (const auto& choice : node.choices) {
@@ -2816,7 +3177,7 @@ const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
       !std::equal(selected->second.begin(), selected->second.end(),
                   proof->selector.begin(), proof->selector.end(),
                   [](const BitReference& bit, char digit) {
-                    return LiteralMuxSelectorBit(bit) == digit;
+                    return LiteralSignalBit(bit) == digit;
                   })) {
     return nullptr;
   }
@@ -2841,11 +3202,36 @@ const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
   return codes.empty() ? &source : nullptr;
 }
 
+const std::vector<MuxChoice>& NetlistNode::AuthoredChoices() const {
+  // A copied netlist can have edited codes or sources. Reuse the small
+  // original table only while its effective rows are still intact.
+  if (!authored_mux || choices.size() != authored_mux->origins.size()) {
+    return choices;
+  }
+  const auto width = inputs.at("SelectedBy").size();
+  std::string_view codes = authored_mux->effective_codes;
+  for (size_t i = 0; i < choices.size(); ++i) {
+    const auto [row, count] = authored_mux->origins[i];
+    if (choices[i].codes.size() != count ||
+        choices[i].source != authored_mux->rows[row].source) {
+      return choices;
+    }
+    for (const auto& code : choices[i].codes) {
+      if (code.data.size() != width || codes.substr(0, width) != code.data) {
+        return choices;
+      }
+      codes.remove_prefix(width);
+    }
+  }
+  return codes.empty() ? authored_mux->rows : choices;
+}
+
 std::vector<std::string> UncoveredMuxCodes(const NetlistNode& node) {
   size_t remaining = kMaxMuxBits;
+  const auto& rows = node.AuthoredChoices();
   auto uncovered = BoundedUncoveredMuxCodes(
-      std::string(node.inputs.at("SelectedBy").size(), 'x'),
-      node.choices.data(), node.choices.size(), remaining);
+      std::string(node.inputs.at("SelectedBy").size(), 'x'), rows.data(),
+      rows.size(), remaining);
   if (!uncovered) {
     throw std::runtime_error("mux coverage resource limit exceeded");
   }
@@ -3246,13 +3632,88 @@ Expression Netlist::ExpressionAt(size_t scope, icl::SourceSpan span) const {
   return {scope, TokenAt(module, range.begin), TokenAt(module, range.end)};
 }
 
+void AppendDependencySources(const NetlistNode& node, int64_t index,
+                             bool controls,
+                             std::vector<BitReference>* pending) {
+  const size_t position =
+      node.left >= node.right ? node.left - index : index - node.left;
+  for (const auto& [role, bits] : node.inputs) {
+    if (role != "SelectedBy" && bits.size() == node.Width()) {
+      pending->push_back(bits.at(position));
+    } else if (controls) {
+      pending->insert(pending->end(), bits.begin(), bits.end());
+    }
+  }
+  for (const auto& choice : node.choices) {
+    pending->push_back(choice.source.at(position));
+  }
+  for (size_t source = 0; source < node.one_hot_sources.size(); ++source) {
+    pending->push_back(node.OneHotSourceBit(source, position));
+  }
+  if (controls) {
+    for (const auto& term : node.logic) {
+      pending->insert(pending->end(), term.signals.begin(), term.signals.end());
+    }
+  }
+}
+
+std::set<std::pair<size_t, int64_t>> Netlist::SelectFanIn(
+    bool include_muxes) const {
+  std::set<std::pair<size_t, int64_t>> result;
+  std::vector<BitReference> pending;
+  auto select_ports = [&](const auto& ports) {
+    for (auto bit : ports) {
+      const auto& node = nodes.at(bit.node);
+      if (node.kind == "SelectPort" || node.kind == "ToSelectPort") {
+        pending.push_back(bit);
+      }
+    }
+  };
+  for (const auto& binding : EffectiveScanInterfaces(*this)) {
+    select_ports(binding.interface.ports);
+    for (const auto& chain : binding.interface.chains) {
+      select_ports(chain.ports);
+    }
+  }
+  if (include_muxes) {
+    for (const auto& node : nodes) {
+      if (node.kind != "ScanMux") continue;
+      const auto& selector = node.inputs.at("SelectedBy");
+      pending.insert(pending.end(), selector.begin(), selector.end());
+    }
+  }
+  std::set<size_t> expanded;
+  while (!pending.empty()) {
+    auto bit = pending.back();
+    pending.pop_back();
+    if (bit.node >= nodes.size() ||
+        !result.emplace(bit.node, bit.index).second) {
+      continue;
+    }
+    const auto& node = nodes[bit.node];
+    if (node.model == ModelKind::kRegister) continue;
+    AppendDependencySources(node, bit.index, expanded.insert(bit.node).second,
+                            &pending);
+  }
+  return result;
+}
+
 int64_t Netlist::Integer(const Expression& expression) const {
   const auto& scope = scopes.at(expression.scope);
-  return EvaluateInteger(SourceTokens(*this, expression.scope),
-                         expression.begin, expression.end,
-                         [&](const std::string& name) {
-                           return Parameter(scope, name).AsInteger();
-                         });
+  const auto value = icl::EvaluateWideInteger(
+      SourceTokens(*this, expression.scope), expression.begin, expression.end,
+      [&](const std::string& name) {
+        const auto value = Parameter(scope, name);
+        if (strict_ieee && value.sized) {
+          throw std::runtime_error("index requires an unsized parameter: " +
+                                   name);
+        }
+        return value.AsWideInteger();
+      });
+  if (value > std::numeric_limits<int64_t>::max()) {
+    throw std::runtime_error("ICL integer result exceeds 64-bit limit");
+  }
+  return static_cast<int64_t>(value);
 }
 
 Constant Netlist::Value(const Expression& expression, size_t width) const {

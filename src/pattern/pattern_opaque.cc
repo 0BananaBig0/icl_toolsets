@@ -310,6 +310,7 @@ OpaqueScanModel DescribeOpaqueScans(const Netlist& netlist) {
     }
     model.defaults.emplace(name, load->data);
   };
+  model.strict_ieee = netlist.strict_ieee;
   model.has_tck = validate_ports(interface.ports, !parallel);
   if (parallel) {
     for (const auto& chain : interface.chains) {
@@ -891,8 +892,24 @@ std::vector<Operation> OpaqueScanQueue::Complete(const Operation& operation) {
   const bool parallel = !model_.defaults.count("");
   size_t bits = pending_bits_;
   for (const auto& [name, load] : model_.defaults) {
-    if (pending_.count(name)) continue;
     const auto known = stable_.find(name);
+    if (const auto request = pending_.find(name); request != pending_.end()) {
+      if (model_.strict_ieee) {
+        const auto width = [](const Operation& scan) {
+          return scan.arguments[ReadScanFields(scan).input].size() - 2;
+        };
+        const auto requested = width(request->second);
+        if (known != stable_.end()
+                ? requested != width(known->second)
+                : defaults_available_ && !unknown_lengths_.count(name) &&
+                      requested != load.size()) {
+          throw std::runtime_error(
+              "opaque iScan disagrees with known length of " + model_.client +
+              " " + name);
+        }
+      }
+      continue;
+    }
     if (known == stable_.end() &&
         (!defaults_available_ || unknown_lengths_.count(name))) {
       throw std::runtime_error(

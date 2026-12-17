@@ -469,7 +469,8 @@ void CheckHostMux(const Netlist& netlist, size_t input,
                 selectors->second.size() == sends.size(),
             pin, "input mux must select its instruction-specific scan outputs");
   std::set<size_t> matched;
-  for (const auto& choice : mux.choices) {
+  // The export describes one gate per instruction before priority masking.
+  for (const auto& choice : mux.AuthoredChoices()) {
     CheckHost(choice.source.size() == 1, mux, "requires a scalar mux source");
     for (const auto& code : choice.codes) {
       const auto one = code.data.find('1');

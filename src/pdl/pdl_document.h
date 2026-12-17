@@ -37,6 +37,8 @@ struct ParseContext {
   toolsets::WidthChecks widths = toolsets::WidthChecks::kImmediate;
   // Tessent accepts Tcl in level-0 note arguments. Execution can opt out.
   bool allow_note_tcl = true;
+  // A generator can check binding at iProc execution, after Tcl control flow.
+  bool defer_binding = false;
 };
 
 struct ByteRange {

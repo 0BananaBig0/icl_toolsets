@@ -238,6 +238,40 @@ def shared_addresses(depth):
     return '\n'.join(lines)
 
 
+def shift_fanout(depth):
+    # Unrelated data may differ on every path to the same low shift input.
+    ports = "".join(f"InputPort d{i}=d;" for i in range(depth))
+    lines = ["Module A {DataInPort d; Instance a Of T0 {InputPort s=1'b0;}",
+             f"Instance z Of T{depth} {{InputPort s=1'b1; {ports}}}}}"]
+    for i in range(depth + 1):
+        lines.append(f"Module T{i} {{ShiftEnPort s;")
+        lines.extend(f"DataInPort d{j};" for j in range(i))
+        if i == depth:
+            lines.append("ToShiftEnPort t {Source s;}")
+        else:
+            for bit in (0, 1):
+                lines.append(f"Instance c{bit} Of T{i+1} {{InputPort s=s;")
+                lines.extend(f"InputPort d{j}=d{j};" for j in range(i))
+                lines.append(f"InputPort d{i}=1'b{bit};}}")
+        lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def shift_siblings():
+    # Many distinct inputs at one depth must not hide a direct sibling.
+    lines = ["Module B {ShiftEnPort x; ToShiftEnPort t {Source x;}}",
+             "Module M {ShiftEnPort s;"]
+    lines.extend(f"DataInPort d{i};" for i in range(8))
+    lines.extend(f"Instance c{i} Of B {{InputPort x=s;}}" for i in range(2000))
+    lines.append("} Module Chains {DataInPort d;")
+    for i in range(100):
+        lines.append(f"Instance a{i} Of M {{InputPort s=1'b0;")
+        lines.extend(f"InputPort d{j}=1'b{(i >> j) & 1};" for j in range(8))
+        lines.append("}")
+    lines.append("Instance z Of B {InputPort x=1'b1;}}")
+    return "\n".join(lines) + "\n"
+
+
 def main(build):
     flags = ['--strict-ieee']
     cli = [build / 'icl-format', *flags]
@@ -258,7 +292,19 @@ def main(build):
     shared = shared_aliases(5000, 1000)
     forwarded = forwarded_outputs(2000, 1000)
     moving = moving_outputs(4096)
-    cases = [(address_groups(600, grow=True), addresses),
+    fanout = ("Module A {DataInPort d; Instance a Of T0 {InputPort s=1'b0;} "
+              "Instance z Of T16 {InputPort s=1'b1;}}\n")
+    for i in range(16):
+        fanout += (f"Module T{i} {{ShiftEnPort s; Instance a Of T{i+1} {{InputPort s=s;}} "
+                   f"Instance b Of T{i+1} {{InputPort s=s;}}}}\n")
+    fanout += "Module T16 {ShiftEnPort s; ToShiftEnPort t {Source s;}}\n"
+    cases = [(fanout, 'ToShiftEnPort tied high'),
+             (fanout.replace("1'b1", "1'b0"), ''),
+             (shift_fanout(12), 'ToShiftEnPort tied high'),
+             (shift_fanout(12).replace("s=1'b1", "s=1'b0"), ''),
+             (shift_siblings(), 'ToShiftEnPort tied high'),
+             (shift_siblings().replace("x=1'b1", "x=1'b0"), ''),
+             (address_groups(600, grow=True), addresses),
              (address_groups(100, grow=True), ''),
              (address_groups(5000), ''),
              (split_scan, ''),

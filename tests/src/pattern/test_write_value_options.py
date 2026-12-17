@@ -71,6 +71,44 @@ class WriteOptions(unittest.TestCase):
                             bits[index] = bit
                 self.assertEqual(int("".join(bits), 2), wanted, output)
 
+    def test_write_uses_the_named_alias_enum_in_its_own_scope(self):
+        source = """Module A {
+ Enum E { Go = 2'b10; }
+ DataInPort d[1:0] {RefEnum E;}
+ Alias tagged[1:0] = d {RefEnum E;}
+}
+Module B {
+ Enum E { Go = 2'b01; Other = 2'b11; }
+ DataInPort d[1:0] {RefEnum E;}
+ Alias tagged[1:0] = d {RefEnum E;}
+}
+Module Chains {
+ DataInPort a[1:0]; DataInPort b[1:0];
+ Instance x Of A {InputPort d = a;}
+ Instance y Of B {InputPort d = b;}
+ Enum E { Go = 2'b11; }
+ Alias alt[1:0] = x.d {RefEnum E;}
+}
+"""
+        commands = """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iWrite x.tagged Go
+iWrite y.tagged Go
+iApply
+iWrite alt Go
+iApply
+"""
+        output = self.replay(source, commands)
+        self.assertEqual(output.splitlines()[-5:], [
+            b"iWrite a 0b10", b"iWrite b 0b01", b"iApply", b"iWrite a 0b11", b"iApply"])
+        pdl = self.root / "source.pdl"
+        pdl.write_text(commands.replace("x.tagged Go", "x.tagged Other"))
+        error = self.run_tool(self.root / "source.icl", pdl, ok=False)
+        self.assertIn("unknown enum value Other in x.E for x.tagged", error)
+        self.assertIn("source.icl:", error)
+        self.assertIn("source.pdl:", error)
+        self.assertEqual((self.root / "result.pdl").read_bytes(), output)
+
     def test_invalid_values_preserve_output_even_when_canceled(self):
         for value, expected in (("2", "truncates significant bits"),
                                 ("Missing", "RefEnum")):

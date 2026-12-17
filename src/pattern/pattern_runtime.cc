@@ -40,6 +40,39 @@ std::string CommandName(std::string name) {
   return name;
 }
 
+bool VersionedInput(const pdl::Document& document) {
+  for (const auto& command : document.commands()) {
+    const auto& words = command.words;
+    if (words.empty()) continue;
+    return words.size() == 4 && words[0].value == "iPDLLevel" &&
+           words[2].value == "-version" && words[3].value == "STD_1687_2014";
+  }
+  return false;
+}
+
+// Only a pure level-0 library is free of Tcl catch and executable actions.
+// Elsewhere width failures belong to the executed command or its iApply.
+bool LevelZeroLibrary(const pdl::Document& document) {
+  for (const auto& command : document.commands()) {
+    const auto& words = command.words;
+    if (words.empty()) continue;
+    const auto& name = words[0].value;
+    if (name == "iProc" || name == "iProcsForModule") continue;
+    if (name != "iPDLLevel" || words.size() != 4 || words[1].value != "0") {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string SourceLocation(const std::string& path,
+                           const pdl::Document& document, size_t offset) {
+  const auto& lines = document.line_starts();
+  const auto line = std::upper_bound(lines.begin(), lines.end(), offset);
+  return path + ":" + std::to_string(line - lines.begin()) + ":" +
+         std::to_string(offset - *(line - 1) + 1);
+}
+
 std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
   const auto& inputs = node.inputs.at("LogicDependencies");
   if (inputs.size() == 1) {
@@ -141,7 +174,8 @@ class Runtime::Impl {
     }
   }
 
-  void Execute(const std::string& path, const std::string& text) {
+  void Execute(const std::string& path, const std::string& text,
+               bool check_versioned) {
     if (failed_) {
       throw std::runtime_error("PDL runtime cannot resume after an error");
     }
@@ -155,6 +189,24 @@ class Runtime::Impl {
                                std::to_string(document->error_line()) + ": " +
                                document->error_message());
     }
+    strict_source_ = check_versioned && VersionedInput(*document);
+    if (strict_source_) {
+      // The strict parser folds literal lists for analysis. Instrument the
+      // original words below so Tcl still performs its own substitutions.
+      pdl::ParseContext context;
+      context.strict_ieee = true;
+      context.defer_binding = true;
+      if (!LevelZeroLibrary(*document)) {
+        context.widths = toolsets::WidthChecks::kDuringGeneration;
+      }
+      const pdl::Document checked(text, false, context);
+      if (!checked.ok()) {
+        failed_ = true;
+        throw std::runtime_error(
+            SourceLocation(path, checked, checked.ErrorRange().begin) + ": " +
+            checked.error_message());
+      }
+    }
     fallback_origin_ = path + ":1:1";
     const auto script = Instrument(path, document, source_count_++);
     Tcl_Time deadline;
@@ -166,6 +218,10 @@ class Runtime::Impl {
         Tcl_EvalEx(interpreter_.get(), script.data(),
                    static_cast<int>(script.size()), TCL_EVAL_GLOBAL);
     CloseScope();
+    if (!quit_error_.empty()) {
+      failed_ = true;
+      throw std::runtime_error(quit_error_);
+    }
     if (result != TCL_OK) {
       failed_ = true;
       throw std::runtime_error(path + ": " +
@@ -258,11 +314,7 @@ class Runtime::Impl {
     size_t source;
     bool immediate_merge = false;
     std::string Location() const {
-      const auto& lines = document->line_starts();
-      const auto line =
-          std::upper_bound(lines.begin(), lines.end(), range.begin);
-      return path + ":" + std::to_string(line - lines.begin()) + ":" +
-             std::to_string(range.begin - *(line - 1) + 1);
+      return SourceLocation(path, *document, range.begin);
     }
   };
   struct Frame {
@@ -508,6 +560,76 @@ class Runtime::Impl {
                                    : bit.index - node.left;
   }
 
+  using SignalBit = std::pair<size_t, int64_t>;
+  // A visible primary output can observe a port in its source path. Never
+  // substitute the driven value for a sample (§7.9.10(a)).
+  struct ObservationRoutes {
+    std::map<SignalBit, BitReference> outputs;
+    std::set<SignalBit> selects;
+  };
+  std::optional<ObservationRoutes> routes_;
+
+  static bool ObservablePort(const NetlistNode& node) {
+    return node.kind == "DataInPort" || node.kind == "SelectPort" ||
+           node.kind == "ToSelectPort";
+  }
+
+  const ObservationRoutes& Routes() {
+    if (routes_) return *routes_;
+    ObservationRoutes result;
+    result.selects = netlist_->SelectFanIn(false);
+    std::set<SignalBit> seen;
+    for (size_t id = 0; id < netlist_->nodes.size(); ++id) {
+      const auto& node = netlist_->nodes[id];
+      if (node.scope || node.kind != "DataOutPort" ||
+          !node.inputs.count("Source") || node.inputs.count("Enable")) {
+        continue;
+      }
+      int64_t index = node.left;
+      for (auto bit : node.inputs.at("Source")) {
+        BitReference output{id, index};
+        if (index != node.right) index += node.left < node.right ? 1 : -1;
+        while (bit.node < netlist_->nodes.size() &&
+               seen.emplace(bit.node, bit.index).second) {
+          const auto& driver = netlist_->nodes[bit.node];
+          output.inverted ^= bit.inverted;
+          if (ObservablePort(driver) &&
+              (netlist_->strict_ieee ||
+               !netlist_->port_groups.count(driver.BaseName())) &&
+              !result.selects.count({bit.node, bit.index})) {
+            result.outputs.emplace(SignalBit{bit.node, bit.index}, output);
+          }
+          if ((driver.model != ModelKind::kAlias &&
+               driver.model != ModelKind::kPort) ||
+              !driver.inputs.count("Source") || driver.inputs.count("Enable")) {
+            break;
+          }
+          bit = driver.inputs.at("Source").at(HistoryOffset(bit));
+        }
+      }
+    }
+    routes_ = std::move(result);
+    return *routes_;
+  }
+
+  bool RouteRead(PdlTarget& target) {
+    bool changed = false;
+    for (auto& bit : target.bits) {
+      if (bit.node >= netlist_->nodes.size() ||
+          !ObservablePort(netlist_->nodes[bit.node])) {
+        continue;
+      }
+      const auto& outputs = Routes().outputs;
+      auto found = outputs.find({bit.node, bit.index});
+      if (found == outputs.end()) continue;
+      const bool invert = bit.inverted;
+      bit = found->second;
+      bit.inverted ^= invert;
+      changed = true;
+    }
+    return changed;
+  }
+
   void RememberHistory(const Operation& operation) {
     if (!netlist_ || operation.arguments.size() != 3) return;
     const auto& flag = operation.arguments[2];
@@ -693,13 +815,16 @@ class Runtime::Impl {
     const auto& node = netlist_->nodes.at(id);
     const auto& descriptor = read ? *node.read_callback : *node.write_callback;
     auto owner = descriptor.name_space;
-    if (owner.rfind("::", 0) == 0) owner.erase(0, 2);
+    const bool explicit_root = owner.rfind("::", 0) == 0;
+    if (explicit_root) owner.erase(0, 2);
     size_t scope = node.scope, matched = 0;
     std::optional<CallbackBinding> binding;
     while (true) {
       const auto& ancestor = netlist_->scopes.at(scope);
       const auto module = ancestor.definition.name();
-      if ((owner == module || owner.rfind(module + "::", 0) == 0) &&
+      // In ::M::sub, sub is a procedure namespace, never part of the module.
+      if ((!explicit_root || module.find("::") == std::string::npos) &&
+          (owner == module || owner.rfind(module + "::", 0) == 0) &&
           (!binding || module.size() > matched)) {
         matched = module.size();
         binding = CallbackBinding{
@@ -947,9 +1072,16 @@ class Runtime::Impl {
     }
     if (!first) return entry->second;
     // Incompatible rows between the matches cannot cover any selector setting.
-    if (covered ||
-        MuxChoicesCoverSelector(first, static_cast<size_t>(last - first + 1),
-                                std::move(selector))) {
+    if (!covered) {
+      const auto& rows = mux.AuthoredChoices();
+      covered = &rows == &mux.choices
+                    ? MuxChoicesCoverSelector(
+                          first, static_cast<size_t>(last - first + 1),
+                          std::move(selector))
+                    : MuxChoicesCoverSelector(rows.data(), rows.size(),
+                                              std::move(selector));
+    }
+    if (covered) {
       entry->second = {&first->source, std::move(stable)};
     }
     return entry->second;
@@ -1098,6 +1230,7 @@ class Runtime::Impl {
     std::map<size_t, std::vector<size_t>> read_anchors;
     std::map<std::pair<size_t, int64_t>, Order> write_sources;
     std::vector<size_t> anchors;
+    std::set<size_t> accessed_registers;
     size_t ordinary_pending = 0;
     std::vector<std::shared_ptr<CallbackFillProjection>> callback_fills;
     std::set<size_t> assumed_fill_registers;
@@ -1112,6 +1245,17 @@ class Runtime::Impl {
         const auto target = ResolvePdlTarget(*netlist_, op.arguments.at(0));
         access_together = access_together || !target.access_together.empty();
         ValidatePdlAccessTarget(*netlist_, target, read);
+        if (netlist_->strict_ieee) {
+          for (const auto& bit : target.bits) {
+            if (netlist_->nodes.at(bit.node).model == ModelKind::kRegister &&
+                accessed_registers.insert(bit.node).second &&
+                accessed_registers.size() > 1) {
+              throw std::runtime_error(
+                  "callback register cannot share an iApply with another "
+                  "register");
+            }
+          }
+        }
         const auto data = op.arguments.size() > 1
                               ? PdlDataValue(*history_context_, *netlist_,
                                              target, op.arguments[1])
@@ -1831,7 +1975,8 @@ class Runtime::Impl {
       throw std::runtime_error(
           "hardware readback chain requires a client interface");
     }
-    const auto resolved = ResolvePdlTarget(*netlist_, target);
+    auto resolved = ResolvePdlTarget(*netlist_, target);
+    RouteRead(resolved);
     ValidatePdlAccessTarget(*netlist_, resolved, true);
     const bool read = name == "iGetReadData";
     const auto& history = read ? read_history_ : miscompare_history_;
@@ -2140,6 +2285,9 @@ class Runtime::Impl {
       throw std::runtime_error("empty target for " + name);
     }
     Validate(words, site);
+    if (strict_source_ && name == "iReset" && frames_.size() == 1) {
+      throw std::runtime_error("iReset requires an iProc");
+    }
     if (name == "iReset" && !merges_.empty()) {
       throw std::runtime_error("iReset is forbidden within iMerge calls");
     }
@@ -2153,6 +2301,21 @@ class Runtime::Impl {
     if (!merges_.empty() && merges_.back().depth == frames_.size() &&
         name != "iCall" && name != "iNote" && name != "iMerge") {
       throw std::runtime_error("only iCall and iNote are allowed in iMerge");
+    }
+    if (name == "iSetFail" && count == 2 && words[2] == "-quit") {
+      // A normal Tcl error could be caught and let the procedure continue.
+      // An enclosing catch can replace Tcl's diagnostic during unwinding.
+      quit_error_ = origin + ": iSetFail: " + words[1];
+      for (auto it = frames_.rbegin(); it != frames_.rend(); ++it) {
+        if (!it->invocation.empty()) {
+          quit_error_ += "\n  while " + it->invocation;
+        }
+      }
+      if (Tcl_CancelEval(interpreter_.get(), nullptr, nullptr,
+                         TCL_CANCEL_UNWIND) != TCL_OK) {
+        throw std::runtime_error(quit_error_);
+      }
+      return;
     }
     if (name == "iPDLLevel") {
       if ((words[1] != "0" && words[1] != "1") ||
@@ -2395,6 +2558,61 @@ class Runtime::Impl {
         operation.arguments[0] = JoinPath(prefix(), operation.arguments[0]);
       }
     }
+    if (name == "iWrite" && netlist_ && netlist_->strict_ieee) {
+      const auto target =
+          ResolvePdlTarget(*netlist_, operation.arguments.at(0));
+      for (auto bit : target.bits) {
+        while (bit.node < netlist_->nodes.size()) {
+          const auto& node = netlist_->nodes[bit.node];
+          if (ObservablePort(node) &&
+              Routes().selects.count({bit.node, bit.index})) {
+            throw std::runtime_error("cannot write an interface select driver");
+          }
+          if ((node.model != ModelKind::kPort &&
+               node.model != ModelKind::kAlias) ||
+              !node.inputs.count("Source")) {
+            break;
+          }
+          bit = node.inputs.at("Source").at(HistoryOffset(bit));
+        }
+      }
+    }
+    // The compatibility merge profile accepts reads on the output side.
+    if (name == "iRead" && netlist_ &&
+        (merges_.empty() || netlist_->strict_ieee)) {
+      const auto& signal = operation.arguments.at(0);
+      const auto base = signal.substr(0, signal.find_first_of("[("));
+      const auto it = netlist_->node_ids.find(base);
+      if ((it != netlist_->node_ids.end() &&
+           (ObservablePort(netlist_->nodes[it->second]) ||
+            netlist_->nodes[it->second].model == ModelKind::kAlias)) ||
+          (netlist_->strict_ieee && netlist_->port_groups.count(base))) {
+        auto target = ResolvePdlTarget(*netlist_, signal);
+        if (RouteRead(target)) {
+          ValidatePdlAccessTarget(*netlist_, target, true);
+          if (!target.access_together.empty() ||
+              std::any_of(
+                  target.bits.begin(), target.bits.end(), [&](const auto& bit) {
+                    return netlist_->nodes[bit.node].kind != "DataOutPort";
+                  })) {
+            throw std::runtime_error(
+                "input reads require independent observable outputs");
+          }
+          if (!history_context_) {
+            history_context_ = std::make_unique<z3::context>();
+          }
+          auto bits = operation.arguments.size() == 2
+                          ? PdlDataValue(*history_context_, *netlist_, target,
+                                         operation.arguments[1])
+                          : std::string(target.bits.size(), 'x');
+          auto reads = CallbackOrdinaryAccesses(operation, target, bits);
+          if (!pending_) pending_operation_ = operations_.size();
+          pending_ = true;
+          for (auto& read : reads) operations_.push_back(std::move(read));
+          return;
+        }
+      }
+    }
     if (name == "iScan") {
       const size_t target = operation.arguments[0] == "-ir" ? 1 : 0;
       operation.arguments[target] =
@@ -2622,9 +2840,10 @@ class Runtime::Impl {
   std::map<ProcedureKey, Procedure> procedures_;
   std::vector<Operation> operations_;
   std::vector<std::string> warnings_;
-  std::string binding_, definition_namespace_, fallback_origin_;
+  std::string binding_, definition_namespace_, fallback_origin_, quit_error_;
   size_t executed_ = 0, next_procedure_ = 0, pending_operation_ = 0;
   int level_ = 1;
+  bool strict_source_ = false;
   bool pending_ = false, failed_ = false, finished_ = false;
   bool internal_command_ = false;
   std::map<std::string, std::set<std::string>> module_parameters_;
@@ -2641,8 +2860,9 @@ Runtime::Runtime(const Design& design, const Netlist& netlist,
           std::move(readback), std::move(status_readback),
           std::move(history_readback), active_tck_period)) {}
 Runtime::~Runtime() = default;
-void Runtime::Execute(const std::string& path, const std::string& text) {
-  impl_->Execute(path, text);
+void Runtime::Execute(const std::string& path, const std::string& text,
+                      bool check_versioned) {
+  impl_->Execute(path, text, check_versioned);
 }
 bool Runtime::HasPending() const { return impl_->HasPending(); }
 const std::string& Runtime::TopPrefix() const { return impl_->TopPrefix(); }

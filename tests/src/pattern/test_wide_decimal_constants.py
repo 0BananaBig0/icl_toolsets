@@ -128,6 +128,34 @@ iNote [iGetReadData inverse[127:124] -dec]; iNote [iGetStatus]
 ''')
         self.assertEqual(self.notes(output), [b'8',b'7',b'1'])
 
+    def test_index_uses_final_magnitude(self):
+        for operand in (4, 1 << 63, 1 << 127, 1 << 256):
+            for selection in ("({0}-{0})", "(({0}-{0})+1):({0}-{0})"):
+                with self.subTest(operand=operand, selection=selection):
+                    index = selection.format(operand)
+                    width = 2 if ":" in index else 1
+                    value = (1 << width) - 1
+                    model = f"""Module Chains {{
+ DataInPort p[{index}]; DataOutPort q[{width-1}:0] {{Source p;}}
+}}"""
+                    output = self.replay(model, f"""iPDLLevel 1
+iWrite p {value}; iApply; iRead q 0; iApply; iNote [iGetReadData q -dec]
+""")
+                    self.assertTrue(output.endswith(f"iNote {value}\n".encode()))
+        self.rejected("Module Chains {DataInPort p[9223372036854775808];}", "64-bit limit")
+        self.rejected("Module Chains {DataInPort p[1-2:0];}", "negative")
+
+    def test_wide_inherited_parameter_index(self):
+        model = """Module Leaf {Parameter V=2; DataInPort p[(($V-$V)+1):0];
+ DataOutPort q[1:0] {Source p;}}
+Module Chains {DataInPort p[1:0]; Instance child Of Leaf {
+ Parameter V=170141183460469231731687303715884105728; InputPort p=p;}
+ DataOutPort q[1:0] {Source child.q;}}"""
+        output = self.replay(model, """iPDLLevel 1
+iWrite p 2; iApply; iRead q 0; iApply; iNote [iGetReadData q]
+""")
+        self.assertTrue(output.endswith(b"iNote 0b10\n"))
+
     def test_integer_and_size_limits(self):
         self.rejected('Module Chains {Parameter V='+literal(128,(1<<128)-1)+
             '; DataInPort p[$V:0];}', '64-bit limit')

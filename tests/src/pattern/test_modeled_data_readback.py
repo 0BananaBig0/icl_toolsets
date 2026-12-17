@@ -21,6 +21,88 @@ class ModeledDataReadback(unittest.TestCase):
     run_tool = helpers.ModeledReadback.run_tool
     replay = helpers.ModeledReadback.replay
 
+    mirrored = """Module Chains {
+ DataInPort p; DataOutPort q {Source p;} Alias a = q; Alias b = p;
+}"""
+
+    def test_observable_input_alias(self):
+        for name in ('a', 'b', 'p'):
+            output = self.replay(self.mirrored, f"""iPDLLevel 1
+iWrite p 1; iApply; iRead {name} 0; iApply
+iNote [iGetReadData a]; iNote [iGetStatus]
+""")
+            self.assertIn(b"iRead q 0b0", output)
+            self.assertTrue(output.endswith(b"iNote 0b1\niNote 1\n"))
+        icl = self.root / "invalid.icl"
+        icl.write_text("Module Chains {DataInPort p; Alias b=p;}")
+        pdl = self.root / "invalid.pdl"
+        pdl.write_text("iPDLLevel 1\niRead b 1; iApply\n")
+        self.assertIn('reads require', self.run_tool(icl, pdl, ok=False))
+        self.assertEqual((self.root / "result.pdl").read_bytes(), output)
+    def test_input_history_via_observed_output(self):
+        output = self.replay(self.mirrored, """iPDLLevel 1
+iNote [iGetReadData b]
+iWrite p 1; iApply; iRead a 0; iApply
+iWrite p 0; iApply; iNote [iGetReadData b]
+""")
+        self.assertIn(b"iNote 0bx", output)
+        self.assertTrue(output.endswith(b"iNote 0b1\n"))
+
+    def test_input_mismatch_via_observed_output(self):
+        output = self.replay(self.mirrored, """iPDLLevel 1
+iWrite p 1; iApply; iRead a 0; iApply
+iNote [iGetMiscompares b]; iNote [iGetStatus -clear]; iNote [iGetStatus]
+""")
+        self.assertIn(b'iNote 0b1\niNote -comment "modeled readback status clear 1"', output)
+        self.assertTrue(output.endswith(b"iNote 1\niNote 0\n"))
+
+    def test_inverted_mirror_and_select_fanin(self):
+        output = self.replay("""Module Chains {
+ DataInPort d[2:0]; Alias b[2:0] = d[0:2]; DataOutPort q[2:0] {Source ~d;}
+}""", """iPDLLevel 1
+iWrite d 4; iApply; iRead b 0; iApply
+iNote [iGetReadData b]; iNote [iGetMiscompares b]
+""")
+        self.assertTrue(output.endswith(b"iNote 0b001\niNote 0b001\n"))
+        icl, pdl = self.root / 'in.icl', self.root / 'in.pdl'
+        icl.write_text("""Module Child {
+ ScanInPort si; ScanOutPort so {Source si;} SelectPort sel;
+ ScanInterface client {Port si; Port so; Port sel;}
+}
+Module Chains {DataInPort p; DataOutPort q {Source p;} ScanInPort si;
+ Instance c Of Child {InputPort sel=p; InputPort si=si;}
+}""")
+        pdl.write_text("iPDLLevel 1\niRead p 1; iApply\n")
+        self.assertIn("reads require", self.run_tool(icl, pdl, ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_bytes(), output)
+
+    def test_wide_mux_default_covers_unknown_input(self):
+        source = ("Module Chains {DataInPort sel[255:0]; DataMux m SelectedBy sel {"
+                  "256'b0: 1'b1; 256'bx: 1'b1;} DataOutPort q {Source m;}}")
+        output = self.replay(source, """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iRead q 1; iApply; iNote [iGetReadData q]
+""")
+        self.assertEqual(output.splitlines()[-1], b"iNote 0b1")
+
+    def test_first_matching_data_mux_row_controls_observation(self):
+        for rows, expected in (
+                ("2'b1x: 1'b0; 2'b10: 1'b1;", b"0b0"),
+                ("2'b10: 1'b1; 2'b1x: 1'b0;", b"0b1"),
+                ("2'b10: 1'b0; 2'b10: 1'b1;", b"0b0")):
+            with self.subTest(rows=rows):
+                source = """Module Chains {
+ DataInPort s[1:0];
+ DataMux mux SelectedBy s {""" + rows + """}
+ DataOutPort q {Source mux;}
+}"""
+                output = self.replay(source, """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iWrite s 2; iApply; iRead q 1; iApply
+iNote [iGetReadData q]
+""")
+                self.assertEqual(output.splitlines()[-1], b"iNote " + expected)
+
     def test_ieee_callback_example_replays_connected_endpoint(self):
         model = cli.ROOT / "tests/cases/standard/data_register/callback.icl"
         program = self.root / "source.pdl"

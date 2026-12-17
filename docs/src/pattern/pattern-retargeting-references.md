@@ -19,6 +19,125 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Standalone versioned PDL after ca2b808b
+
+Run `python3 -B tests/src/pattern/test_icl_pattern_generation_main.py
+build/icl-pattern-generation VersionedPdl`. IEEE 1687-2014 §§7.6(j) and
+7.9.9(b) require an appropriate procedure for reset. The previous strict
+generator accepted a bare reset both before and after a module binding.
+It also exported patterns for malformed declarations that Tcl never called.
+The generator now runs the shared strict source checks before execution.
+The original token stream still drives Tcl.
+
+The tests pair each rejection with accepted input. The S03 and T11 cases
+exercise scope, argument binding, level changes, pending operations,
+clocks and merge restrictions. Level-0 libraries check explicit width
+and scan overflow under §§7.8(c), 7.9.10(b), 7.9.11(b), 7.9.12(c)
+and 7.9.22(b). The S02 pairs use the operand grammar in
+§§7.9 and 8.4 after literal list expansion inside an uncalled procedure.
+Those pairs establish source rejection only. They cannot establish the
+actual port binding, returned data format or clock timing. The three
+conflicting format combinations exercise one syntax restriction. Separate
+execution checks compare reset, write, apply, read and apply in order,
+then compare flat ICL, retargeted PDL and generated replay byte for byte.
+
+On x86-64 Linux with GCC, Tcl 9.0.2 and Z3 4.13.3, define `f0` through
+`fN-1` on a one-bit input mirrored at the output. Each procedure writes
+1 using a literal list expansion, applies, reads 1 and applies. Call
+only `f0`. Across nine alternating runs of each dynamic binary with
+`--strict-ieee --debug`, median wall time for one procedure went from
+36.8 to 38.5 ms. For 5000 procedures (309016 input bytes)
+it rose from 130 to 162 ms. Peak RSS rose from 100940 to 102588 KiB.
+Both artifacts matched in all runs.
+
+## Strict validation of split libraries after cf1f3945
+
+Run `icl-pattern-generation --icl top.icl library.icl --top_module Chains
+--pdl cmd.pdl --strict-ieee --debug --output result.pdl`. The top drives
+`Cell0.d` from `p` and observes `Cell0.q` at `q`. Each `CellN` connects
+its data input directly to its output. Level 1 writes 1 to `p`, applies,
+reads 1 from `q` and applies again. For flat replay replace `top.icl` with
+`debug/Chains.icl` and write to `again/result.pdl`. Both generated artifacts
+were identical to the baseline in nine alternating runs per build. The table reports
+median process wall time and maximum peak RSS on Linux x86-64 under WSL2,
+GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3.
+
+| Top | Library modules | Input bytes | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Authored | 1 | 209 | 0.0430 / 74832 | 0.0438 / 74912 |
+| Flat | 1 | 686 | 0.0445 / 74836 | 0.0441 / 74880 |
+| Authored | 1,000 | 61,040 | 0.0639 / 78984 | 0.0691 / 80696 |
+| Flat | 1,000 | 78,392 | 0.0635 / 79112 | 0.0705 / 81312 |
+
+Multi-file strict validation builds one extra parsed document for the
+selected definitions. It reuses the original parse for an ordinary
+single source. The [split-library cases](../../../tests/src/pattern/test_pattern_design.py)
+compare the generator with its shared ICL checks. No vendor tools or
+physical probes were used for this comparison.
+
+## Flat replay and exported TAP comparisons after 9279a4f6
+
+For strict replay, use the [generator profile test](../../../tests/src/pattern/test_pattern_netlist.py)
+with a library of one or 1,000 modules. Each module `CellN` contains
+`DataInPort d;` and `DataOutPort q { Source d; }`. Pass the generated
+top followed by the same library, with `--strict-ieee --debug`. For the
+[ProbeA test](../../../tests/src/pattern/test_raw_board_tap.py), run one
+reset and repeat the write of 9 and its apply once or 32 times. Use
+`--stil_timing 100 20 70 10`. Direct pins provide the baseline because
+the earlier generator rejected the routed controls. The routed TMS
+output matched the direct STIL stream in both cases.
+
+| Workload | Input bytes | Applies | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Flat replay, one library module | 459 | 2 | 0.0402 / 74572 | 0.0396 / 74792 |
+| Flat replay, 1,000 library modules | 78165 | 2 | 0.0543 / 78524 | 0.0545 / 79012 |
+| Direct TAP, 21 vectors | 6678 | 2 | 0.0564 / 59556 | 0.0550 / 59532 |
+| Direct TAP, 300 vectors | 7484 | 33 | 0.3107 / 59708 | 0.2908 / 59664 |
+
+The measurements include process startup on Linux x86-64 under WSL2
+with GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3. Each cell reports
+median wall time and peak RSS across three runs with other checks
+active. Output PDL and the corresponding debug ICL or STIL matched
+byte for byte. These are local software checks with no new vendor run.
+
+## Generator rule comparisons after 1fb33e52
+
+The [additional generator checks](pattern-model-coverage.md#additional-generator-checks-since-1fb33e52)
+use locally constructed tests against IEEE 1687-2014. The two reset examples
+attach the checked-in `AccessProbe` BSDL. A four-bit broadcast load of 1001
+shifts 1, 0, 0, 1. The last two shifts leave 10 in the two-bit follower.
+Loading 0110 next gives 01. A final 1111 with broadcast off must leave
+01 unchanged. These are modeled observations. No new licensed tool run or
+hardware measurement is implied.
+
+### Compatibility measurements
+
+The table compares revision `1fb33e52` with the updated generator on Linux
+x86-64 under WSL2, GCC 16.2.1 at `-O2`, Tcl 9.0 and Z3 4.13.3. Use
+`/usr/bin/time -f %M` with `icl-pattern-generation --icl input.icl --pdl
+input.pdl --top_module Chains --debug --output out.pdl`. Each entry gives
+the median wall time in seconds and largest resident set in KiB for three
+runs. Times include startup and solver work. Other checks were running
+on the host. The generated PDL and re-exported ICL hashes matched for
+every pair.
+
+| Workload | ICL + PDL bytes | Applies | Before (s / KiB) | After (s / KiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Shared input, 4 paths | 443 + 154 | 2 | 0.0412 / 74180 | 0.0402 / 74136 |
+| Shared input, 32 paths | 3439 + 952 | 2 | 0.0584 / 90988 | 0.0609 / 90952 |
+| Primary mirror, 64 bits | 66 + 50 | 2 | 0.0449 / 74888 | 0.0446 / 74948 |
+| Primary mirror, 512 bits | 68 + 50 | 2 | 0.1522 / 87560 | 0.1486 / 87532 |
+| Two scan lanes | 480 + 185 | 3 | 0.0429 / 74420 | 0.0447 / 74560 |
+| Two scan lanes, ten repetitions | 480 + 1535 | 30 | 0.1039 / 74556 | 0.1087 / 74644 |
+
+Use [fanout fixture](../../../tests/src/pattern/benchmark_fixed_scan_fanout_work.py)
+`fixture(count, 4)`, and [two lanes](../../../tests/src/pattern/test_simultaneous_scan_chains.py)
+`NETWORK` with the body starting at `iReset` repeated once or ten times.
+The primary model connects descending, equally wide `DataInPort p` and
+`DataOutPort q` with `Source p`. Write 3, apply, read 3 and apply.
+The original primary solver hit its resource limit at 4096 bits. The
+16384-bit probe exceeded its input budget. These limits remain in force.
+
 ## Source terminals and oscillator comparisons
 
 The [source-kind and oscillator results](pattern-generation.md#embedded-oscillator-relative-waits)
@@ -245,12 +364,68 @@ cross-tool equivalence.
 
 ## Honza255/icl_parser
 
-Reviewed the cached checkout at commit
+The source review used the cached checkout at commit
 `333f8bc7a54964138ac14a34fde9e942c496436d` from
 <https://github.com/Honza255/icl_parser>. This is a source review, not a new run
-of its retargeting or HDL simulation suites and not a claim about upstream HEAD.
+of its retargeting or HDL simulation suites. A separate [two-model
+comparison](#independent-replay-of-the-pinned-scan-and-tap-models) used
+Icarus with that same revision.
 CodeGraph returned this project's index rather than the external checkout;
 targeted source inspection supplied the evidence below.
+
+### Independent replay of the pinned scan and TAP models
+
+Use `tests/test_icls/benchmarks_conv` in the pinned checkout. Compare
+the top-level port declarations in `ICL/test_icl_syntax_5.icl` and
+`HDL/Verilog/test_icl_syntax_5.sv`. All eight names matched. The ICL
+interface lists SI, SO and SEL. The generator stopped at interface event
+scheduling on this original input. In a private copy add CE, SE, UE, TCK
+and RST as Port entries in `scan_client`, keeping all existing connections.
+Use this PDL with `--top_module test_icl_syntax_5 --model_readback --debug`.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule test_icl_syntax_5
+iReset
+iScan scan_client 16 -si 0x964b -so 0
+iApply
+iScan scan_client 16 -si 0x3ce1 -so 0x964b
+iApply
+iNote [iGetReadData scan_client]
+```
+
+The last note was `0b1001011001001011`. Both versions gave identical
+PDL and flat ICL on replay. For an independent check compile the original
+SystemVerilog with Icarus 14.0 using `-g2012`. Apply the following stimulus
+with a separate driver. Sample after nonblocking assignments have settled.
+
+1. Assert RST without a clock and check that both update stages clear.
+   Release it. Capture once with CE and SEL high.
+2. Shift each word LSB first on rising edges. After three and eight active
+   shifts, hold SE and CE low for 0, 1, 17 or 257 clocks while toggling SI.
+   Both shift banks held through every pause. Compare SO and the first
+   register's output with bits 0 and 8 of a 16-bit right-shifting reference
+   before each active edge. Check both internal shift vectors after it.
+3. Try UE with SEL low, then with SEL high. The update values held until
+   the selected falling edge. Repeat capture and shift for the second word.
+   The returns were 0000 then 964b for all four pause counts. The RTL
+   update vectors were 96/d2 then 3c/87 in hexadecimal. The second
+   register uses the opposite index order in ICL.
+
+The pause stimulus tests the independent register model. Generated PDL
+does not request those pauses. This comparison covers two active
+registers. Shadow registers, power-up detection, forwarded TRST and TMS,
+and independent DataRegister reset still need matching RTL or traces.
+
+For `test_icl_syntax_7`, all five top-level names matched. The ICL
+`tap_client` lists `tms_i` and the FSM input refers to it. After pulsing
+active-low TRST, driving TMS 001100100 on consecutive rising clocks
+produced RTL states 1, 1, 2, 9, 10, 11, 12, 13, 13. TRST returned
+Pause-IR to reset without a clock. This checks the RTL pin and the ICL
+declaration. The generator rejected a standalone raw IR request on this
+unbound interface.
+
+### Retargeting implementation
 
 The repository implements partial retargeting, beyond syntax parsing:
 

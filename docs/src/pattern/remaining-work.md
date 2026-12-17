@@ -5,8 +5,49 @@ subset of the experimental retargeter. The requirements below define additional
 acceptance tests. Keep existing success cases and diagnostic regressions when
 extending a behavior.
 
+## Ordered PDL inputs
+
+The [strict source checks](pattern-generation.md#ieee-generator-checks)
+apply to one explicitly versioned file. Checking a stream of partial
+files needs the binding, level, definitions and pending operations at
+each boundary. Test calls before and after a replacement definition,
+including procedures whose clock or prefix comes from the caller.
+Keep generated replay and Tcl error handling intact.
+
+## Multi-file ICL validation
+
+The [strict library tests](../../../tests/src/pattern/test_pattern_design.py)
+cover constraints that can be decided from the supplied definitions. For a
+missing external module, two uses can contradict one another even when
+neither use alone is invalid. A consistent set of uses still needs validation
+against the actual module when it becomes available. A restored flat top
+provides the selected graph. It cannot recover every original source
+declaration for libraries that instantiate the unflattened top.
+
 ## Scan topology and controller events
 
+- Extend [strict generator checks](pattern-generation.md#ieee-generator-checks)
+  to full handoff validation against a matching simulation model. Compare
+  implicit and explicit controls, independent select paths and host outputs
+  tied low. The software checks detect specific missing pins and duplicate
+  selectors. General unique selectability needs a reachability proof.
+- Extend the asynchronous reset checks for direct and forwarded reset
+  muxes to nested computed selectors and multi-controller boards. Establish
+  which controllable pins can be prepared before TRST assertion, and
+  preserve legitimate local reset behavior during normal operations.
+- Extend [fixed TMS and TRST routes](pattern-generation.md#tessent-generated-tap-controllers)
+  to switched and multi-stage mux paths. Prove each selector at every
+  required TAP transition, including asynchronous reset. Compare against
+  independently measured controller signals for physical claims.
+- Extend input readback beyond direct, ungated output mirrors to switched
+  observation paths. Verify that two independently enabled paths cannot
+  produce conflicting histories for one logical input. Preserve the
+  scan-interface select exclusions in §§7.9.10(a) and 7.9.11(a).
+- Extend [interface overrides](pattern-generation.md#override-a-standalone-scan-interface)
+  to driver preparation through storage, mux-selected serial inputs,
+  multi-register lanes, independently active broadcast groups and raw
+  shifts. Check ownership and control timing across merged calls. The
+  fixed-client cases in §7.9.13 cover dedicated scalar primary drivers.
 - Extend ordinary and raw access beyond a single selected return to
   independently controlled, overlapping scan paths. Check simultaneous
   requests, shared update ownership and the effects of different shift
@@ -55,6 +96,18 @@ extending a behavior.
 
 ## DataRegister and readback
 
+- Generalize §6.4.9(o) beyond identical write enables. Prove that
+  each register can be selected alone even with correlated expressions,
+  address decoding and indirect enables. Preserve explicitly coupled
+  compatibility models.
+- Check isolation through implicit downstream callback loads, aliases
+  and merged calls. The strict profile separates direct accesses to
+  distinct registers in a callback apply. Compatibility mode retains
+  [mixed caller groups](pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
+
+- Define how to deliver an `iSetFail` message without `-quit` to the caller.
+  The runtime continues in this case and the scheduler rejects the message.
+  Keep it separate from the comparison count.
 - Extend bounded feedback settlement and callback execution to general
   symbolic/serial prerequisites and cyclic or conflicting callback queues
   where the event model can establish the result. Derive procedure behavior

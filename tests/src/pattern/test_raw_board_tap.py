@@ -210,6 +210,67 @@ iScan IFB 4 -si 10 -so 0; iApply
                 self.assertEqual(stil.read_bytes(), waveform)
         return text
 
+    def test_fixed_tap_control_routes(self):
+        model = (FIXTURE / 'singleA/complete.icl').read_text().replace('Module ChipA {', 'Module Board {')
+        design = self.root / 'board.icl'
+        design.write_text(model)
+        self.inputs = ['--top_module', 'Board', '--icl', design, '--bsdl', 'ProbeA', FIXTURE / 'ProbeA.bsdl']
+        source = self.source('iWrite a.value 9; iApply\n')
+        stil = self.root / 'access.stil'
+        mode = ('--stil', stil, '--stil_timing', '100', '20', '70', '10')
+        expected = self.midpoint_replay(source, mode=mode, stil=stil)
+        self.assertIn('iWrite a.value 0b1001', expected)
+        reference = stil.read_bytes()
+        self.assertIn('Drives = \'"TRSTA" + "TMSA" + "TDIA"\';', stil.read_text())
+        # Async reset without TCK, then idle, select/capture/shift/update IR
+        # and DR. Instruction 0011 and payload 1001 enter LSB first.
+        rows = re.findall(r'"TCKA" = ([0P]); Drives = ([01])([01])([01]);', stil.read_text())
+        self.assertEqual(rows[0], ('0', '0', '0', '0'))
+        self.assertEqual([(clk, rst) for clk, rst, _, _ in rows[1:]], [('P', '1')] * 20)
+        self.assertEqual(''.join(row[2] for row in rows[1:]), '0' + '1100' + '000110' + '100' + '000110')
+        self.assertEqual(''.join(rows[i][3] for i in (6, 7, 8, 9, 15, 16, 17, 18)), '11001001')
+
+        for pin in ('TMS', 'TRST'):
+            for forwarded in (False, True):
+                with self.subTest(pin=pin, forwarded=forwarded):
+                    wire = pin + 'A'
+                    mux = "DataMux gate SelectedBy en {1'b0:1'b0; 1'b1:" + wire + ";}"
+                    if forwarded:
+                        bridge = (f'Module Bridge {{ {pin}Port {wire}; DataInPort en; {mux} '
+                                  f'To{pin}Port f {{ Source gate; }} }}\n')
+                        setup = f"Instance b Of Bridge {{ InputPort {wire}={wire}; InputPort en=1'b1; }}"
+                        path = 'b.f'
+                    else:
+                        bridge, setup, path = '', "LogicSignal en {1'b1;} " + mux, 'gate'
+                    routed = bridge + model.replace('Module Board {', 'Module Board { ' + setup).replace(
+                        f'InputPort {pin.lower()} = {wire};', f'InputPort {pin.lower()} = {path};')
+                    design.write_text(routed)
+                    self.assertEqual(self.midpoint_replay(source, mode=mode, stil=stil), expected)
+                    self.assertEqual(stil.read_bytes(), reference)
+                    flat = self.root / 'debug/Board.icl'
+                    self.assertEqual(expected, self.run_tool(source, 'again/out.pdl',
+                                                            inputs=['--icl', flat], extra=('--debug', *mode)))
+                    self.assertEqual(flat.read_bytes(), (self.root / 'again/debug/Board.icl').read_bytes())
+                    if not forwarded:
+                        variable = routed.replace("LogicSignal en {1'b1;}", "DataInPort en {DefaultLoadValue 1'b1;}")
+                        design.write_text(variable)
+                        self.assertIn('board pin', self.run_tool(source, ok=False))
+                        # Both rows match en=1. The first one owns the route.
+                        wildcard, exact = f"1'bx:{wire};", "1'b1:1'b0;"
+                        rows_text = f"1'b0:1'b0; 1'b1:{wire};"
+                        design.write_text(routed.replace(rows_text, wildcard + exact))
+                        self.assertEqual(expected, self.midpoint_replay(source, mode=mode, stil=stil))
+                        self.assertEqual(stil.read_bytes(), reference)
+                        design.write_text(routed.replace(rows_text, exact + wildcard))
+                        self.assertIn('board pin', self.run_tool(source, ok=False))
+                    # Tied-low TRST prevents access. Tied-high TRST masks assertion.
+                    for level in ('0', '1'):
+                        wrong = routed.replace("en=1'b1", "en=1'b0").replace("en {1'b1;", "en {1'b0;")
+                        design.write_text(wrong.replace("1'b0:1'b0", "1'b0:1'b" + level))
+                        self.assertIn('board pin', self.run_tool(source, ok=False, extra=('--debug', *mode)))
+                        self.assertEqual((self.root / 'result.pdl').read_text(), expected)
+                        self.assertEqual(stil.read_bytes(), reference)
+
     def test_independent_inserted_taps_replay_separate_applies(self):
         corpus = tap.ROOT / 'tests/cases/pass/tessent/eda'
         inputs = ['--icl', tap.ROOT / 'tests/src/pattern/timed_tap_board.icl',

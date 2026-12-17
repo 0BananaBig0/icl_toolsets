@@ -869,7 +869,7 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
     }
   }
   context.binding = initial.binding;
-  context.has_binding = !initial.binding.empty();
+  context.has_binding = initial.defer_binding || !initial.binding.empty();
   context.name_space = initial.procedure_namespace;
   Analyze(&commands_, context, {0, source_.size()});
   if (strict_ieee_ && ok()) ValidateProcedures();

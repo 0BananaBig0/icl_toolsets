@@ -178,16 +178,24 @@ Constant Literal(const std::string& token,
 }  // namespace
 
 int64_t Constant::AsInteger() const {
+  auto value = AsWideInteger();
+  if (value > std::numeric_limits<int64_t>::max()) {
+    throw std::runtime_error("ICL integer parameter exceeds 64-bit limit");
+  }
+  return static_cast<int64_t>(value);
+}
+
+__uint128_t Constant::AsWideInteger() const {
   if (is_string || data.empty()) {
     throw std::runtime_error("integer parameter required");
   }
-  int64_t value = 0;
+  __uint128_t value = 0;
   for (char c : data) {
     if (c != '0' && c != '1') {
       throw std::runtime_error("unknown bit in integer parameter");
     }
-    if (value > (std::numeric_limits<int64_t>::max() - (c - '0')) / 2) {
-      throw std::runtime_error("ICL integer parameter exceeds 64-bit limit");
+    if (value > (std::numeric_limits<__uint128_t>::max() - (c - '0')) / 2) {
+      throw std::runtime_error("ICL integer parameter exceeds 128-bit limit");
     }
     value = value * 2 + (c - '0');
   }

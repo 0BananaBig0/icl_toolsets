@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Generator-only IEEE checks, compatibility controls and artifact replay."""
+import json
+import unittest
+
+import test_simultaneous_scan_chains as cli
+from test_multiple_client_interfaces import network
+
+OPAQUE = (cli.ROOT / 'tests/cases/ours/pattern_generation/opaque_root_scan/model.icl'
+          ).read_text().replace('Module Opaque', 'Module Chains')
+CLIENT = """Module Chains {
+ ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanRegister value[3:0] {ScanInSource si; CaptureSource value; ResetValue 4'b0;}
+ ScanOutPort so {Source value[0];}
+ ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}
+}"""
+LEAF = CLIENT.replace('Module Chains', 'Module Leaf')
+CHILD = LEAF + """
+Module Chains {DataInPort p; DataInPort spare; ScanInPort si;
+ SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ Instance child Of Leaf {InputPort sel=p; InputPort si=si;}
+ ScanOutPort so {Source child.so;}
+}"""
+DATA = """Module Chains {
+ DataInPort p[3:0]; DataInPort en; DataInPort en2;
+ DataRegister other {WriteDataSource p[0]; WriteEnSource en2; ResetValue 0;}
+ DataRegister r[3:0] {WriteDataSource p; WriteEnSource en; ResetValue 0;}
+ DataOutPort q {Source other;}
+}"""
+BANK = """Module Chains {
+ ScanInPort si; ShiftEnPort se; CaptureEnPort ce; UpdateEnPort ue; SelectPort sel; TCKPort tck;
+ ScanRegister bus[6:0] {ScanInSource si; ResetValue 7'b0;}
+ Instance bank Of Bank {
+   InputPort address=bus[4]; InputPort we=bus[5];
+   InputPort re=bus[6]; InputPort data=bus[3:0];
+ }
+ ScanRegister obs[3:0] {ScanInSource bus[0]; CaptureSource bank.out; ResetValue 4'b0;}
+ ScanOutPort so {Source obs[0];}
+}
+Module Bank {
+ AddressPort address; WriteEnPort we; ReadEnPort re; DataInPort data[3:0];
+ OneHotDataGroup group[3:0] {
+   DataRegister a[3:0] {AddressValue 1'b0; ResetValue 4'b0;}
+   DataRegister b[3:0] {AddressValue 1'b1; ResetValue 4'b0;}
+ }
+ DataOutPort out[3:0] {Source group;}
+}"""
+NOTE = 'iPDLLevel 1\niNote done\n'
+
+
+class GeneratorProfile(unittest.TestCase):
+    setUp = cli.SimultaneousChains.setUp
+    replay = cli.SimultaneousChains.replay
+    flags = ('--strict-ieee',)
+
+    def run_tool(self, *args, **kwargs):
+        return cli.SimultaneousChains.run_tool(self, *args, **kwargs, extra=self.flags)
+
+    def reject(self, source, reason, commands=NOTE):
+        icl, pdl = self.root / 'bad.icl', self.root / 'bad.pdl'
+        icl.write_text(source)
+        pdl.write_text(commands)
+        cli.SimultaneousChains.run_tool(self, icl, pdl, extra=tuple(
+            flag for flag in self.flags if flag != '--strict-ieee'))
+        files = [self.root / 'result.pdl', self.root / 'debug/Chains.icl']
+        for path in files:
+            path.write_text('keep')
+        message = self.run_tool(icl, pdl, ok=False)
+        self.assertIn(reason, message)
+        for path in files:
+            self.assertEqual(path.read_text(), 'keep')
+
+    def test_strict_companions_on_flat_replay(self):
+        # Each existing strict fixture has an accepted sibling and a distinct
+        # Clause 6 obligation. Only the selected top changes on flat replay.
+        cases = """
+        S06-width S04-reset S04-differential S04-tck S04-captureen S04-shiften S04-updateen
+        S04-tms S04-trst A02-output L10-scan S07-CaptureEn-in-suppression
+        S07-UpdateEn-in-suppression N05-port N05-enable L10-shift L10-capture L11-capture-bit
+        L10-update L11-update-bit L10-select L10-reset L10-clock N08-address-prefix
+        N08-write-prefix N08-read-prefix S04-override A02-input L10-reg L10-write
+        L10-write-enable W06-parameter N09-scan-width L10-scanmux N05-code N05-arm
+        N09-clock-width L10-clockmux N05-scan L11-scan-bit N05-data N03-nested-child
+        L11-data-bit G01-host G01-tap G01-host-tap N05-alias N02-enum W03-bit
+        """.split()
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        self.assertEqual(len({fixtures[key]['clause'] for key in cases}), len(cases))
+        root, library = self.root / 'top.icl', self.root / 'library.icl'
+        root.write_text('Module Chains {DataInPort p; DataOutPort q {Source p;}}')
+        commands = self.root / 'actions.pdl'
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')
+        output, flat = self.root / 'result.pdl', self.root / 'debug/Chains.icl'
+        expected = self.run_tool(root, commands)
+        self.assertIn(b'iRead q 0b1', expected)
+        self.flags += ('--icl', library)
+        for key in cases:
+            bad, good = fixtures[key], fixtures[key + '-ok']
+            with self.subTest(case=key, clause=bad['clause']):
+                library.write_text(good['source'])
+                self.assertEqual(expected, self.run_tool(root, commands))
+                original = flat.read_bytes()
+                self.assertEqual(expected, self.run_tool(flat, commands, 'flat/result.pdl'))
+                self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+                self.assertEqual(expected, self.run_tool(root, output, 'replay/result.pdl'))
+                library.write_text(bad['source'])
+                compat = cli.SimultaneousChains.run_tool(self, flat, commands, 'compat/result.pdl',
+                                                         extra=('--icl', library))
+                self.assertEqual(expected, compat)
+                sentinels = (self.root / 'compat/result.pdl', self.root / 'compat/debug/Chains.icl')
+                for artifact in sentinels:
+                    artifact.write_bytes(b'keep')
+                for design in (root, flat):
+                    message = self.run_tool(design, commands, 'compat/result.pdl', ok=False)
+                    self.assertIn('library.icl:', message)
+                    self.assertIn(bad['strict'], message)
+                    for artifact in sentinels:
+                        self.assertEqual(artifact.read_bytes(), b'keep')
+
+    def test_reset_length(self):
+        scan = "iPDLLevel 1\niReset; iScan client {} -stable; iApply\n"
+        self.replay(OPAQUE, scan.format(8))
+        for width in (7, 9):
+            with self.subTest(width=width):
+                self.reject(OPAQUE, 'known length', scan.format(width))
+
+    def test_stable_length(self):
+        prefix = 'iPDLLevel 1\niReset; iScan client 8; iApply; iScan client 7 -stable; iApply; '
+        self.replay(OPAQUE, prefix + 'iScan client 7 -stable; iApply\n')
+        self.reject(OPAQUE, 'known length', prefix + 'iScan client 9; iApply\n')
+
+    def test_select_driver(self):
+        commands = 'iPDLLevel 1\niWrite spare 1; iApply\n'
+        self.replay(CHILD, commands)
+        self.reject(CHILD, 'interface select', commands.replace('spare', 'p'))
+
+    def test_module_port(self):
+        self.replay('Module Chains {DataInPort d;}', NOTE)
+        self.reject('Module Chains {}', 'requires a port')
+
+    def test_handoff_shift(self):
+        commands = 'iPDLLevel 1\niWrite value 2; iApply\n'
+        self.replay(CLIENT, commands)
+        self.reject(CLIENT.replace('ShiftEnPort se;', '').replace('Port se;', ''),
+                    'ShiftEnPort', commands)
+
+    def test_broadcast_select(self):
+        model = CHILD.replace('InputPort si=si;', 'AllowBroadcastOnScanInterface client; InputPort si=si;')
+        self.replay(model, NOTE)
+        self.reject(model.replace('InputPort sel=p;', ''), 'sel')
+
+    def test_child_input(self):
+        model = 'Module Leaf {DataInPort d; DataOutPort q {Source d;}}' + """
+Module Chains {DataInPort p; Instance c Of Leaf {InputPort d=p;} DataOutPort q {Source c.q;}}"""
+        self.replay(model, NOTE)
+        self.reject(model.replace('InputPort d=p;', ''), 'InputPort')
+
+    def test_alias_terminal(self):
+        model = CLIENT.replace('ScanInPort si;', 'ScanInPort si; Alias a=value[0];')
+        self.replay(model, NOTE)
+        self.reject(model.replace('a=value[0]', 'a=si'), 'alias')
+
+    def test_child_alias_consumer(self):
+        model = """Module Leaf {DataOutPort q {Source 1'b1;}}
+Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}"""
+        self.replay(model, NOTE)
+        self.reject(model.replace('Source c.q', 'Source a'), 'alias')
+
+    def test_mixed_data(self):
+        self.replay(DATA, NOTE)
+        self.reject(DATA.replace('WriteDataSource p;', 'WriteDataSource p[3:1],other;'),
+                    'WriteDataSource')
+
+    def test_shared_enable(self):
+        commands = 'iPDLLevel 1\niReset; iWrite r 9; iApply; iRead q 0; iApply\n'
+        self.replay(DATA, commands)
+        self.reject(DATA.replace('WriteEnSource en2;', 'WriteEnSource en;'),
+                    'independently', commands)
+
+    def test_reset_parameter(self):
+        model = CLIENT.replace('ScanInPort si;', "Parameter W=4'b0; ScanInPort si;").replace(
+            "ResetValue 4'b0;", "ResetValue $W;")
+        self.replay(model, NOTE)
+        self.replay(model.replace("W=4'b0", 'W=0'), NOTE)
+
+    def test_load_parameter(self):
+        model = OPAQUE.replace('ScanInPort si;', "Parameter N=8'b0; ScanInPort si;").replace(
+            "DefaultLoadValue 8'b00000000;", 'DefaultLoadValue $N;')
+        self.replay(model, NOTE)
+        self.reject(model.replace("N=8'b0", 'N=0'), 'sized')
+
+    def test_address_data_path(self):
+        self.replay(BANK, NOTE)
+        self.reject(BANK.replace('Instance bank', 'LogicSignal x {bus[0];} Instance bank')
+                    .replace('data=bus[3:0]', 'data=bus[3:1],x'), 'direct')
+
+    def test_address_data_fanout(self):
+        self.replay(BANK, NOTE)
+        self.reject(BANK.replace('DataOutPort out', 'DataOutPort copy[3:0] {Source data;} DataOutPort out'),
+                    'addressable')
+
+    def test_clock_polarity(self):
+        model = 'Module Chains {TCKPort a; TCKPort b; ToTCKPort t {Source a;}}'
+        self.replay(model, NOTE)
+        self.reject(model.replace('Source a', 'Source ~a'), 'TCK')
+
+    def test_selector_reset(self):
+        model = CLIENT.replace('ScanOutPort so {Source value[0];}', """
+ Alias bit=value[0]; ScanMux path SelectedBy bit {1'b1: value[0]; 1'b0: si;}
+ ScanOutPort so {Source path;}""")
+        self.replay(model, NOTE)
+        self.reject(model.replace("ResetValue 4'b0;", "ResetValue 4'b000x;"), 'reset')
+
+    def test_callback_group(self):
+        model = """Module Leaf {DataInPort d; DataRegister r[3:0] {
+ WriteCallBack ::Chains::api store <D> <R>;}}
+Module Chains {DataInPort p; Instance x0 Of Leaf {InputPort d=p;}
+ Instance x1 Of Leaf {InputPort d=p;}}"""
+        prefix = """iPDLLevel 1
+iProcsForModule Chains -iProcNameSpace api
+iProc store {d r} {iNote "$r=$d"}
+iWrite x0.r 9; """
+        self.replay(model, prefix + 'iApply; iWrite x1.r 5; iApply\n')
+        self.reject(model, 'callback register', prefix + 'iWrite x1.r 5; iApply\n')
+
+    def test_segmented_mirror(self):
+        model = """Module Chains {DataInPort p[3:2]; DataInPort p[1:0];
+ DataOutPort q[3:0] {Source p;}}"""
+        self.assertIn(b'iRead q 0b1101', self.replay(
+            model, 'iPDLLevel 1\niWrite p 13; iApply; iRead p 13; iApply\n'))
+
+    def test_mux_fanin_bit_precision(self):
+        model = CHILD.replace('DataInPort p;', """DataInPort p[1:0]; DataInPort r[1:0];
+ DataInPort mode; DataMux m[1:0] SelectedBy mode {1'b0:p; 1'b1:r;}
+ DataOutPort observed {Source p[1];}""").replace('InputPort sel=p;', 'InputPort sel=m[0];')
+        body = 'iPDLLevel 1\niWrite p[1] 1; iApply; iRead p[1] 1; iApply\n'
+        self.replay(model, body)
+        self.reject(model, 'interface select', 'iPDLLevel 1\niWrite p[0] 1; iApply\n')
+
+    def test_bound_enable(self):
+        model = """Module Leaf {DataInPort p; DataInPort en;
+ DataRegister r {WriteDataSource p; WriteEnSource en; ResetValue 0;}}
+Module Chains {DataInPort a; DataInPort b; DataInPort p;
+ Instance first Of Leaf {InputPort p=p; InputPort en=a;}
+ Instance second Of Leaf {InputPort p=p; InputPort en=b;}}"""
+        self.replay(model, NOTE)
+        self.reject(model.replace('InputPort en=b;', 'InputPort en=a;'), 'independently')
+
+    def test_one_hot_select_fanin(self):
+        model = """Module Driver {DataInPort d; DataInPort en;
+ DataOutPort q {Source d; Enable en;}}""" + CHILD.replace(
+            'Instance child', """Instance a Of Driver {InputPort d=p; InputPort en=spare;}
+ OneHotDataGroup pick {Port a.q;} Instance child""").replace('InputPort sel=p;', 'InputPort sel=pick;')
+        self.replay(model, NOTE)
+        for name in ('p', 'spare'):
+            with self.subTest(name=name):
+                self.reject(model, 'interface select', f'iPDLLevel 1\niWrite {name} 1; iApply\n')
+
+    def test_segmented_select_write(self):
+        model = CHILD.replace('DataInPort p;', 'DataInPort p[3:2]; DataInPort p[1:0];').replace(
+            'InputPort sel=p;', 'InputPort sel=p[2];')
+        result = self.replay(model, 'iPDLLevel 1\niWrite p[3] 1; iApply\n')
+        self.assertIn(b'iWrite {p[3]} 0b1', result)
+
+    def test_indirect_select_write(self):
+        model = CHILD.replace('DataInPort p;', 'DataInPort p; DataOutPort q {Source p;}')
+        self.reject(model, 'interface select', 'iPDLLevel 1\niWrite q 1; iApply\n')
+
+    def test_merged_input(self):
+        model = """Module Chains {DataInPort p; DataOutPort q {Source p;}
+ DataInPort d; DataOutPort o {Source d;}}"""
+        body = """iPDLLevel 1
+iProcsForModule Chains
+iProc load {} {iWrite o 1; iApply}
+iProc check {} {iRead p 0; iApply}
+iMerge -begin
+iCall load
+iCall check
+iMerge -end
+"""
+        self.assertIn(b'iRead q 0b0', self.replay(model, body))
+
+    def test_client_unique(self):
+        model = network()
+        self.replay(model, NOTE)
+        self.reject(model.replace('sel[1]', 'sel[0]'), 'uniquely selectable')
+
+    def test_inactive_client(self):
+        model = network()
+        body = 'iPDLLevel 1\niReset; iWrite c0.value 9; iApply; iRead c0.value 9; iApply\n'
+        self.replay(model.replace('InputPort sel = sel[1]', "InputPort sel = 1'b0"), body)
+        self.reject(model.replace('InputPort sel = sel[1]', "InputPort sel = 1'b1"),
+                    'inactive client', body)
+
+    def test_target_capture(self):
+        body = 'iPDLLevel 1\niReset; iRead value 0; iApply\n'
+        self.replay(CLIENT, body)
+        self.reject(CLIENT.replace('CaptureEnPort ce;', '').replace('Port ce;', ''),
+                    'CaptureEnPort', body)
+
+    def test_broadcast_forwarding(self):
+        bridge = """Module Bridge {DataInPort d; ToSelectPort s {Source d;}}"""
+        model = bridge + CHILD.replace('Instance child', """
+ Instance b Of Bridge {InputPort d=p;}
+ Instance child""").replace('InputPort sel=p;', 'AllowBroadcastOnScanInterface client; InputPort sel=b.s;')
+        self.replay(model, NOTE)
+        self.reject(model.replace('ToSelectPort s {Source d;}', 'ToSelectPort s;'), 'ToSelectPort')
+
+    def reset_mux(self, forwarded, vector=False):
+        fixture = cli.ROOT / 'tests/cases/ours/pattern_generation/access_link'
+        self.flags += ('--bsdl', 'AccessProbe', str(fixture / 'simple.bsdl'), '--model_readback')
+        model = (fixture / 'simple.icl').read_text().replace(
+            'DataInPort mode;', 'DataInPort mode; ResetPort rst {ActivePolarity 0;} '
+            'DataOutPort q[7:0] {Source r;}').replace('ScanInSource si;', 'ScanInSource si; ResetValue 0;')
+        gate = "DataMux gate SelectedBy en {1'b0:1'b1;1'b1:global;}"
+        bridge = ('Module Bridge {ResetPort global {ActivePolarity 0;} DataInPort en; ' +
+                  gate + ' ToResetPort f {Source gate; ActivePolarity 0;}}')
+        if forwarded:
+            setup = "Instance b Of Bridge {InputPort global=pin; InputPort en=1'b1;}"
+        else:
+            setup = "LogicSignal en {1'b1;} " + gate.replace('global', 'pin')
+        model = model.replace('Module AccessTop {', (bridge if forwarded else '') +
+                              'Module Chains {ResetPort pin {ActivePolarity 0;} DataOutPort q[7:0] {Source core.q;} ' + setup)
+        model = model.replace('InputPort mode', 'InputPort rst=' + ('b.f' if forwarded else 'gate') +
+                              '; InputPort mode')
+        if vector:
+            model = model.replace('DataMux gate SelectedBy', 'DataMux gate[1:0] SelectedBy').replace(
+                "1'b0:1'b1;1'b1:pin;", "1'b0:1'b1,1'b1;1'b1:pin,1'b1;").replace('rst=gate;', 'rst=gate[1];')
+        commands = 'iPDLLevel 1\niState core.r 90; iReset; iRead q 0; iApply; iNote [iGetReadData q]\n'
+        self.assertIn(b'iNote 0b00000000', self.replay(model, commands))
+        invalid = model.replace("en=1'b1", "en=1'b0").replace("en {1'b1;", "en {1'b0;")
+        self.reject(invalid, 'TRST', commands)
+
+    def test_reset_mux(self):
+        self.reset_mux(False)
+
+    def test_vector_reset_mux(self):
+        self.reset_mux(False, vector=True)
+
+    def test_forwarded_reset_mux(self):
+        self.reset_mux(True)
+
+    def test_index_parameter(self):
+        model = 'Module Chains {Parameter W=3; DataInPort p[$W:0];}'
+        self.replay(model, NOTE)
+        self.reject(model.replace('W=3', "W=2'b11"), 'unsized parameter')
+
+
+if __name__ == '__main__':
+    unittest.main()

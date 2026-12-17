@@ -984,6 +984,10 @@ class ScanScheduler::Impl {
 
   Impl(const Impl& other)
       : Impl(other.source_, other.opaque_model_, other.stil_) {
+    overrides_ = other.overrides_;
+    client_pins_ = other.client_pins_;
+    client_selectors_ = other.client_selectors_;
+    client_pin_bits_ = other.client_pin_bits_;
     state_.Restore(other.state_);
     fill_ = other.fill_;
     opaque_queues_ = other.opaque_queues_;
@@ -1006,6 +1010,288 @@ class ScanScheduler::Impl {
       execution_ = std::make_unique<TapExecution>(*other.execution_);
     }
   }
+  struct InterfaceLane {
+    BitReference input;
+    size_t reg;
+  };
+  struct InterfaceOverride {
+    std::map<size_t, std::string> pins;
+    std::map<size_t, std::string> functions;
+    std::map<size_t, std::map<size_t, bool>> settings;
+    std::set<size_t> no_capture, no_update, targets, shadows;
+    std::vector<size_t> broadcast;
+  };
+
+  // For a fixed one-register lane the serial width and input can be proved
+  // directly. Do not infer a broadcast path through an unselected mux.
+  std::vector<InterfaceLane> OverrideLanes(const NetlistNode& node) const {
+    std::vector<InterfaceLane> result;
+    const auto lane = [&](const auto& ports) {
+      std::optional<BitReference> input, output;
+      for (auto port : ports) {
+        const auto& kind = netlist_.nodes[port.node].kind;
+        if (kind == "ScanInPort") input = port;
+        if (kind == "ScanOutPort") output = port;
+      }
+      const auto unsupported = []() {
+        throw std::runtime_error(
+            "interface override requires a fixed register per lane");
+      };
+      if (!input || !output) unsupported();
+      const auto& out = netlist_.nodes.at(output->node);
+      if (!out.inputs.count("Source") || out.inputs.count("Enable")) {
+        unsupported();
+      }
+      auto bit = out.inputs.at("Source").at(Offset(out, output->index));
+      if (bit.node == kMissing || bit.inverted) unsupported();
+      const auto& reg = netlist_.nodes.at(bit.node);
+      if (reg.scope != node.scope || reg.kind != "ScanRegister" ||
+          !(reg.inputs.at("ScanInSource").front() == *input)) {
+        unsupported();
+      }
+      result.push_back({*input, bit.node});
+    };
+    const auto& client = *node.scan_interface;
+    if (client.chains.empty()) lane(client.ports);
+    for (const auto& chain : client.chains) lane(chain.ports);
+    return result;
+  }
+
+  BitReference OverrideSource(BitReference bit) const {
+    for (size_t depth = 0; bit.node != kMissing && depth < 1024; ++depth) {
+      const auto& node = netlist_.nodes[bit.node];
+      if (!node.scope && !node.inputs.count("Source") &&
+          node.model == ModelKind::kPort) {
+        return bit;
+      }
+      if ((node.model != ModelKind::kPort && node.model != ModelKind::kAlias) ||
+          !node.inputs.count("Source") || node.inputs.count("Enable")) {
+        break;
+      }
+      auto next = node.inputs.at("Source").at(Offset(node, bit.index));
+      next.inverted ^= bit.inverted;
+      bit = next;
+    }
+    throw std::runtime_error(
+        "interface requires a direct data driver or common serial source");
+  }
+
+  void Override(const Operation& op) {
+    if (tap_ || opaque_model_ || !client_controls_) {
+      throw std::runtime_error(
+          "interface override requires a modeled standalone client");
+    }
+    const auto& args = op.arguments;
+    size_t index = 0;
+    std::vector<size_t> ids;
+    std::set<size_t> distinct;
+    std::vector<std::vector<InterfaceLane>> lanes;
+    while (index < args.size() && args[index].find('-') != 0) {
+      const auto& name = args[index++];
+      const auto& node = netlist_.NodeAt(name);
+      const auto id = netlist_.node_ids.at(name);
+      if (!node.scan_interface ||
+          node.scan_interface->kind != ScanInterfaceKind::kClient ||
+          !distinct.insert(id).second) {
+        throw std::runtime_error("expected distinct client scan interfaces");
+      }
+      ids.push_back(id);
+      lanes.push_back(OverrideLanes(node));
+    }
+    if (ids.empty()) throw std::runtime_error("missing interface reference");
+    auto next = overrides_;
+    auto drive = [&](size_t id, size_t owner, const std::string& role,
+                     bool on) {
+      next.settings[id][owner] = on;
+      auto [it, inserted] = next.functions.emplace(id, role);
+      if (!inserted && it->second != role) {
+        throw std::runtime_error(
+            "conflicting scan interface control functions");
+      }
+      next.pins[id] = on ? role : "disabled";
+    };
+    std::set<std::string> options;
+    for (; index < args.size(); index += 2) {
+      const auto& option = args[index];
+      if (!options.insert(option).second || index + 1 == args.size() ||
+          (args[index + 1] != "on" && args[index + 1] != "off")) {
+        throw std::runtime_error("invalid scan interface option");
+      }
+      const bool on = args[index + 1] == "on";
+      if (option == "-broadcast") {
+        if (ids.size() < 2 ||
+            (!next.broadcast.empty() && next.broadcast != ids)) {
+          throw std::runtime_error(
+              "disable the active broadcast group before changing members");
+        }
+        std::optional<Key> leader;
+        next.targets.clear();
+        next.shadows.clear();
+        for (size_t i = 0; i < ids.size(); ++i) {
+          const auto& node = netlist_.nodes[ids[i]];
+          const auto& scope = netlist_.scopes[node.scope];
+          const auto local = node.name.substr(node.name.rfind('.') + 1);
+          if (!scope.broadcast_interfaces.count(local)) {
+            throw std::runtime_error("missing broadcast permission for " +
+                                     node.name);
+          }
+          if (lanes[i].size() != lanes.front().size()) {
+            throw std::runtime_error("broadcast lane count mismatch");
+          }
+          bool selected = false;
+          for (auto port : node.scan_interface->ports) {
+            if (netlist_.nodes[port.node].kind != "SelectPort") continue;
+            selected = true;
+            auto source = OverrideSource(port);
+            if (source.node == kMissing || source.inverted ||
+                netlist_.nodes[source.node].Width() != 1 ||
+                (i == 0 ? !client_pins_.count(source.node) ||
+                              client_pins_.at(source.node) != "select"
+                        : netlist_.nodes[source.node].kind != "DataInPort")) {
+              throw std::runtime_error(
+                  "broadcast requires explicit selectable clients");
+            }
+            const Key pin{source.node, source.index};
+            if (!i) {
+              if (leader) {
+                throw std::runtime_error("broadcast target needs one select");
+              }
+              leader = pin;
+            } else {
+              drive(source.node, ids[i], "select", on);
+              if (on && client_selectors_.count(*leader)) {
+                client_selectors_[pin] = client_selectors_.at(*leader);
+              } else {
+                client_selectors_.erase(pin);
+              }
+            }
+          }
+          if (!selected) {
+            throw std::runtime_error("broadcast requires a SelectPort");
+          }
+          for (size_t j = 0; j < lanes[i].size(); ++j) {
+            auto target = lanes.front()[j], member = lanes[i][j];
+            if (!(OverrideSource(member.input) ==
+                  OverrideSource(target.input))) {
+              throw std::runtime_error(
+                  "broadcast requires a common scan input");
+            }
+            if (netlist_.nodes[member.reg].Width() >
+                netlist_.nodes[target.reg].Width()) {
+              throw std::runtime_error(
+                  "broadcast follower is longer than target");
+            }
+            if (on) (i ? next.shadows : next.targets).insert(member.reg);
+          }
+        }
+        next.broadcast = on ? ids : std::vector<size_t>{};
+        continue;
+      }
+      const bool capture = option == "-capture";
+      if (!capture && option != "-update") {
+        throw std::runtime_error("unknown scan interface option");
+      }
+      for (size_t i = 0; i < ids.size(); ++i) {
+        const auto& node = netlist_.nodes[ids[i]];
+        bool found = false;
+        for (auto port : node.scan_interface->ports) {
+          const auto& control = netlist_.nodes[port.node];
+          if (control.kind != (capture ? "CaptureEnPort" : "UpdateEnPort")) {
+            continue;
+          }
+          if (!control.inputs.count("Source")) break;
+          auto source = OverrideSource(port);
+          if (source.node == kMissing || source.inverted ||
+              netlist_.nodes[source.node].kind != "DataInPort" ||
+              netlist_.nodes[source.node].Width() != 1) {
+            break;
+          }
+          drive(source.node, ids[i], capture ? "capture" : "update", on);
+          found = true;
+        }
+        if (!found) {
+          throw std::runtime_error(option +
+                                   " requires a scalar primary data driver");
+        }
+        auto& disabled = capture ? next.no_capture : next.no_update;
+        for (auto lane : lanes[i]) {
+          if (on) {
+            disabled.erase(lane.reg);
+          } else {
+            disabled.insert(lane.reg);
+          }
+        }
+      }
+    }
+    for (const auto& [pin, requests] : next.settings) {
+      for (const auto& [owner, on] : requests) {
+        if (on != requests.begin()->second) {
+          throw std::runtime_error("conflicting scan interface requests on " +
+                                   netlist_.nodes[pin].name);
+        }
+      }
+    }
+    overrides_ = std::move(next);
+    for (const auto& [id, role] : overrides_.pins) {
+      client_pins_[id] = role;
+      client_pin_bits_[id].insert(0);
+    }
+  }
+
+  void CheckOverride(const Operation& op,
+                     const std::vector<BitReference>& bits) {
+    if (overrides_.pins.empty()) return;
+    for (auto bit : bits) {
+      if (op.command == "iRead") {
+        if (overrides_.no_capture.count(bit.node)) {
+          throw std::runtime_error("capture disabled on this interface");
+        }
+        continue;
+      }
+      if (overrides_.no_update.count(bit.node)) {
+        throw std::runtime_error("update disabled on this interface");
+      }
+      if (overrides_.shadows.count(bit.node)) {
+        throw std::runtime_error("cannot write a broadcast shadow");
+      }
+      if (overrides_.pins.count(bit.node) &&
+          !(overrides_.functions.at(bit.node) == "select" &&
+            overrides_.pins.at(bit.node) == "disabled")) {
+        throw std::runtime_error(
+            "write conflicts with broadcast or control override");
+      }
+      if (overrides_.targets.count(bit.node)) {
+        const auto& text = op.arguments.at(1);
+        const auto width = netlist_.nodes[bit.node].Width();
+        size_t supplied = 0;
+        if (text.size() > 2 && text[0] == '0' &&
+            (text[1] == 'b' || text[1] == 'B')) {
+          supplied = text.size() - 2;
+        } else if (text.size() > 2 && text[0] == '0' &&
+                   (text[1] == 'x' || text[1] == 'X')) {
+          supplied = (text.size() - 2) * 4;
+        } else if (!text.empty() && text[0] >= '0' && text[0] <= '9') {
+          const auto value = PdlNumber(context_, text, width);
+          const auto high = value.find('1');
+          supplied = high == std::string::npos ? 1 : width - high;
+        } else {
+          const auto target = ResolvePdlTarget(netlist_, op.arguments.at(0));
+          const auto table = netlist_.nodes.at(target.declaration).enumeration;
+          if (table) {
+            supplied = netlist_.nodes.at(*table).constants.at(text).data.size();
+          }
+        }
+        if (bits.size() != width || supplied != width ||
+            std::any_of(bits.begin(), bits.end(), [&](const auto& ref) {
+              return ref.node != bit.node;
+            })) {
+          throw std::runtime_error("broadcast write width mismatch");
+        }
+        break;
+      }
+    }
+  }
+
   bool HasOpaqueChild() const { return opaque_model_ != nullptr; }
   bool DynamicRawHistory() const { return raw_history_profile_ != nullptr; }
   void MaskOpaqueState() {
@@ -3432,6 +3718,37 @@ class ScanScheduler::Impl {
     InvalidateRawRoute();
     return result;
   }
+  void CheckResetRoutes(const NetworkState& state) {
+    std::set<Key> checked;
+    for (const auto& port : netlist_.nodes) {
+      if ((port.kind != "ResetPort" && port.kind != "ToResetPort") ||
+          !port.inputs.count("Source")) {
+        continue;
+      }
+      for (auto bit : port.inputs.at("Source")) {
+        if (bit.node == kMissing ||
+            !checked.emplace(bit.node, bit.index).second) {
+          continue;
+        }
+        const auto& mux = netlist_.nodes.at(bit.node);
+        if (mux.kind != "DataMux") continue;
+        bool has_reset = false, selected = false;
+        for (size_t i = 0; i < mux.choices.size(); ++i) {
+          const auto& source = mux.choices[i].source.at(Offset(mux, bit.index));
+          if (source.node == kMissing) continue;
+          const auto& kind = netlist_.nodes[source.node].kind;
+          if (kind != "ResetPort" && kind != "ToResetPort") continue;
+          has_reset = true;
+          selected |= Match(state, mux, i);
+        }
+        if (has_reset && !selected) {
+          throw std::runtime_error(
+              port.origin +
+              ": TRST assertion requires the reset path through " + mux.name);
+        }
+      }
+    }
+  }
   void Reset(bool synchronous, bool physical = false,
              std::vector<TapVector>* vectors = nullptr) {
     if (opaque_model_ && physical) {
@@ -3468,6 +3785,9 @@ class ScanScheduler::Impl {
         }
       }
       if (!asserted.empty()) run->Drive(asserted);
+      if (netlist_.strict_ieee && !synchronous && !trst.empty()) {
+        CheckResetRoutes(run->State());
+      }
       if (synchronous && !trst.empty()) run->Drive(trst);
       if (vectors) vectors->push_back(stil_->Capture(run->State(), {}));
       if (!synchronous && !trst.empty()) run->Drive(trst);
@@ -4321,6 +4641,27 @@ class ScanScheduler::Impl {
     if (shared_tap_input_ && !operations.empty()) {
       throw std::runtime_error(
           "shared TAP input requires one raw scan per apply");
+    }
+    if (!overrides_.pins.empty()) {
+      for (const auto& operation : operations) {
+        if (operation.command != "iWrite" && operation.command != "iRead") {
+          continue;
+        }
+        const auto target =
+            ResolvePdlTarget(netlist_, operation.arguments.at(0));
+        CheckOverride(operation, target.bits);
+        if (operation.command == "iWrite") {
+          for (auto bit : target.bits) {
+            // An explicit write after broadcast off returns the selector to
+            // PDL.
+            if (!overrides_.pins.erase(bit.node)) continue;
+            overrides_.functions.erase(bit.node);
+            overrides_.settings.erase(bit.node);
+            client_pins_.erase(bit.node);
+            client_pin_bits_.erase(bit.node);
+          }
+        }
+      }
     }
     if (!opaque_model_) {
       return ApplyNative(operations, together, preserved, explicit_writes,
@@ -7917,7 +8258,8 @@ class ScanScheduler::Impl {
           }
           if (phase == role) {
             result[role].emplace(id, enabled);
-            if (shadows && role != "capture") {
+            if (shadows && role != "capture" &&
+                !(role == "update" && overrides_.no_update.count(id))) {
               solver.add(z3::implies(active && !ir, enabled));
             }
           }
@@ -10094,7 +10436,10 @@ class ScanScheduler::Impl {
         !client_group.empty() && NeedsScanEvents(client_group);
     bool events =
         independent_instructions || client_events || event_mode.value_or(false);
-    if (!event_mode) {
+    if (!overrides_.pins.empty() ||
+        (netlist_.strict_ieee && !independent_clients_.empty())) {
+      events = true;
+    } else if (!event_mode) {
       const bool native_groups = std::all_of(
           groups.begin(), groups.end(),
           [](const auto& entry) { return entry.first.first == kMissing; });
@@ -10862,6 +11207,46 @@ class ScanScheduler::Impl {
                    falling ? '1' : '0', active.count(id) ? '1' : '0'},
                   clocks, read));
     }
+    if (phase == "shift" && netlist_.strict_ieee &&
+        !independent_clients_.empty()) {
+      for (const auto& [id, owner] : independent_clients_) {
+        if (active.count(id) || overrides_.shadows.count(id) ||
+            !register_ports_.count(id)) {
+          continue;
+        }
+        for (const auto& interface : register_ports_.at(id)) {
+          auto select = interface.find("SelectPort");
+          if (select != interface.end() && !select->second.empty() &&
+              std::all_of(select->second.begin(), select->second.end(),
+                          [&](const auto& pin) {
+                            return value({pin.first, pin.second}) == '1';
+                          })) {
+            throw std::runtime_error("inactive client remains selected: " +
+                                     netlist_.nodes[id].name);
+          }
+        }
+      }
+    }
+    if (!overrides_.broadcast.empty() &&
+        std::any_of(overrides_.targets.begin(), overrides_.targets.end(),
+                    [&](auto id) { return active.count(id) != 0; })) {
+      for (size_t id : overrides_.targets) {
+        if (!active.count(id)) {
+          throw std::runtime_error("broadcast requires active target lanes");
+        }
+      }
+      for (size_t id : overrides_.shadows) {
+        const auto& control = controls.at(id);
+        const auto& node = netlist_.nodes[id];
+        if (active.count(id) || (phase == "shift" && control.shift != '1') ||
+            (phase == "update" &&
+             (control.update != '1' ||
+              (node.reset && state->Read(*node.reset) != '0')))) {
+          throw std::runtime_error(
+              "broadcast follower did not receive the required transfer");
+        }
+      }
+    }
     return controls;
   }
   std::pair<std::set<size_t>, std::set<size_t>> ReplayTapStep(
@@ -11399,6 +11784,7 @@ class ScanScheduler::Impl {
   std::map<size_t, size_t> independent_clients_;
   std::map<Key, std::vector<size_t>> client_selectors_, client_inputs_;
   std::map<Key, std::vector<std::pair<size_t, Key>>> client_routes_;
+  InterfaceOverride overrides_;
   std::map<size_t, std::string> client_pins_;
   std::map<size_t, std::set<size_t>> client_pin_bits_;
   std::set<Key> client_clocks_;
@@ -11530,6 +11916,11 @@ std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
 void ScanScheduler::CheckLocalResets(
     const std::vector<Operation>& operations) const {
   impl_->CheckLocalResets(operations);
+}
+void ScanScheduler::Override(const Operation& op) { impl_->Override(op); }
+void ScanScheduler::CheckOverride(const Operation& op,
+                                  const std::vector<BitReference>& bits) const {
+  impl_->CheckOverride(op, bits);
 }
 Operation ScanScheduler::NormalizeScan(const Operation& operation,
                                        bool defer_length) {

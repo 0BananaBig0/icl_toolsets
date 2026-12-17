@@ -446,7 +446,10 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
         rejected = """iProc store {data reg} {error {unexpected callback}}
 iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
 """
-        for row in ("2'b10: value;", "2'b1x: value; 2'b11: 4'b1111;"):
+        shadowed = model.replace("2'b1x: value;", "2'b1x: value; 2'b11: 4'b1111;")
+        self.assertEqual(self.notes(self.generation_replay("iWrite dest 9; iApply", shadowed))[0],
+                         b"value=0b1001")
+        for row in ("2'b10: value;", "2'b11: 4'b1111; 2'b1x: value;"):
             with self.subTest(row=row):
                 message = self.rejected(rejected, "iWrite dest 0b1001",
                                         model.replace("2'b1x: value;", row), modeled=True)
@@ -490,8 +493,11 @@ iNote "endpoint=[iGetReadData endpoint -bin] status=[iGetStatus]"
         rejected = """iProc store {data reg} {error {unexpected callback}}
 iReset; iWrite dest 9; iApply; iRead endpoint 9; iApply
 """
+        shadowed = model.replace(row, row + " 3'b101: 4'b1111;")
+        self.assertEqual(self.notes(self.generation_replay("iWrite dest 9; iApply", shadowed))[0],
+                         b"value=0b1001")
         for invalid in (row.replace(" | 3'b111", ""),
-                        row + " 3'b101: 4'b1111;"):
+                        "3'b101: 4'b1111; " + row):
             with self.subTest(row=invalid):
                 message = self.rejected(rejected, "iWrite dest 0b1001",
                                         model.replace(row, invalid), modeled=True)
@@ -679,8 +685,14 @@ iWrite dest 0b0x; iApply
 
     def test_data_mux_rejects_differing_or_incomplete_callback_routes(self):
         model = MODEL.replace("WriteDataSource value;", "WriteDataSource selected;")
+        shadowed = model.replace(" DataRegister dest", """ DataMux selected[3:0] SelectedBy 1'b1 {
+   1'bx: value; 1'b1: 4'b1111;
+ }
+ DataRegister dest""", 1)
+        self.assertEqual(self.notes(self.generation_replay("iWrite dest 9; iApply", shadowed))[0],
+                         b"value=0b1001")
         for prelude, selector, rows in (
-                ("", "1'b1", "1'bx: value; 1'b1: 4'b1111;"),
+                ("", "1'b1", "1'b1: 4'b1111; 1'bx: value;"),
                 (" DataInPort choose;", "choose", "1'b0: 4'b0000; 1'b1: value;")):
             with self.subTest(selector=selector, rows=rows):
                 mux = prelude + f" DataMux selected[3:0] SelectedBy {selector} {{{rows}}}"

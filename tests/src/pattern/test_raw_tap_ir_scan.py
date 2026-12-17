@@ -41,6 +41,37 @@ class RawTapIrScan(unittest.TestCase):
         self.assertIn(diagnostic, message)
         self.assertEqual(target.read_text(), 'retained pattern\n')
 
+    def test_stil_notes_follow_their_actions(self):
+        scan = 'iReset; iScan -ir jtag 4 -si 3 -so 0bxx01; iApply; '
+        wait = 'iRunLoop 5 -tck; '
+        flags = ('--stil', 'vectors.stil', '--stil_timing', '100', '20', '70', '10')
+        stil = self.root / 'vectors.stil'
+        self.run_tool(self.source(scan + wait), extra=flags)
+        plain = stil.read_text()
+        source = self.source(scan + 'iNote "after apply"; ' + wait +
+                             'iNote -comment "modeled readback status clear 77"; '
+                             'iNote -comment "after run\\nStop;\\rV { }"; iNote -status "done"\n')
+        out = self.run_tool(source, extra=(*flags, '--debug'))
+        annotated = stil.read_text()
+        lines = annotated.splitlines(keepends=True)
+        self.assertEqual([line.strip() for line in lines if line.startswith('  // ')],
+                         ['// after apply', '// informational modeled readback status clear 77',
+                          '// after run', '// Stop;', '// V { }', '// done'])
+        self.assertEqual(''.join(line for line in lines if not line.startswith('  // ')), plain)
+        first = annotated.index('// after apply')
+        last = annotated.index('// after run')
+        self.assertIn('V {', annotated[:first])
+        self.assertIn('V {', annotated[first:last])
+        self.assertNotIn('  V {', annotated[last:])
+        flat = self.root / 'debug/RawIrTop.icl'
+        original = flat.read_bytes()
+        for inputs, pdl in ((['--icl', str(flat)], source),
+                            (self.inputs, self.root / 'result.pdl')):
+            self.assertEqual(out, self.run_tool(pdl, 'replayed/out.pdl', inputs=inputs,
+                                                extra=(*flags, '--debug')))
+            self.assertEqual(stil.read_text(), annotated)
+            self.assertEqual((self.root / 'replayed/debug/RawIrTop.icl').read_bytes(), original)
+
     def test_explicit_raw_ir_and_following_data_replay(self):
         result = self.replay('iReset\n' + (FIXTURE / 'source.pdl').read_text().split('iReset\n', 1)[1])
         self.assertIn('iScan -ir jtag 4 -si 0b0011 -so 0bxx01', result)

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <stdexcept>
 
+#include "pattern/pattern_logic.h"
 #include "pattern/pattern_tap.h"
 
 namespace pattern {
@@ -55,6 +56,56 @@ size_t Driver(const Netlist& netlist, const NetlistNode& node,
   return bits[0].node;
 }
 
+// A fixed route must carry the board pin at every TCK edge and during
+// asynchronous reset. Never infer that from a writable pin's initial value.
+size_t ControlDriver(const Netlist& netlist, size_t at,
+                     const std::string& kind) {
+  const bool forwarded = netlist.nodes[at].kind == "To" + kind;
+  if (forwarded) at = Driver(netlist, netlist.nodes[at]);
+  const auto& mux = netlist.nodes[at];
+  if (mux.kind != "DataMux" || mux.Width() != 1) return at;
+  const auto& select = Bits(mux, "SelectedBy");
+  if (select.size() != 1 ||
+      select.front().virtual_signal != VirtualSignal::kNone) {
+    return at;
+  }
+  const auto& bit = select.front();
+  char value = bit.constant;
+  if (bit.node != std::numeric_limits<size_t>::max()) {
+    const auto& driver = netlist.nodes[bit.node];
+    if (driver.model == ModelKind::kLogic) {
+      value = EvaluateLogic(driver, [](const BitReference&) { return 'x'; });
+    } else if (driver.kind == "DataInPort" && driver.Width() == 1 &&
+               driver.inputs.count("Source")) {
+      const auto& source = Bits(driver, "Source").front();
+      if (source.node != std::numeric_limits<size_t>::max() ||
+          source.virtual_signal != VirtualSignal::kNone || source.inverted) {
+        return at;
+      }
+      value = source.constant;
+    } else {
+      return at;
+    }
+  }
+  if (value != '0' && value != '1') return at;
+  if (bit.inverted) value = value == '1' ? '0' : '1';
+  const std::string selected(1, value);
+  for (const auto& row : mux.AuthoredChoices()) {
+    for (const auto& code : row.codes) {
+      if (code.data != "x" && code.data != selected) continue;
+      if (row.source.size() != 1 || !Direct(row.source.front())) return at;
+      const auto id = row.source.front().node;
+      const auto& input = netlist.nodes[id];
+      if (input.kind != kind || input.Width() != 1 ||
+          input.scope != mux.scope) {
+        return at;
+      }
+      return forwarded ? Driver(netlist, input) : id;
+    }
+  }
+  return at;
+}
+
 bool TiedHigh(const NetlistNode& node) {
   const auto source = node.inputs.find("Source");
   if (source == node.inputs.end() || source->second.size() != 1) return false;
@@ -79,7 +130,7 @@ std::map<std::string, size_t> MuxRoutes(const Netlist& netlist,
   Require(mux.kind == "ScanMux" && mux.Width() == 1,
           mux.name + " must be a scalar ScanMux");
   std::map<std::string, size_t> routes;
-  for (const auto& choice : mux.choices) {
+  for (const auto& choice : mux.AuthoredChoices()) {
     Require(choice.source.size() == 1 && Direct(choice.source[0]) &&
                 choice.source[0].index ==
                     netlist.nodes.at(choice.source[0].node).right,
@@ -181,6 +232,9 @@ class BoundaryPins {
             break;
           }
           at = Driver(netlist_, netlist_.nodes[at]);
+          if (role == "tap_scan_mode" || role == "tap_scan_reset") {
+            at = ControlDriver(netlist_, at, pin.kind);
+          }
         }
         const auto& up = netlist_.nodes[at];
         const auto parent = netlist_.scopes[scope].parent;

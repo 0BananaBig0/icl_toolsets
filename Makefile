@@ -1213,6 +1213,8 @@ python3 tests/src/pattern/test_multiple_client_chain_groups.py $1
 python3 tests/src/pattern/test_shift_enable_clients.py $1
 python3 tests/src/pattern/test_source_literals.py $1
 python3 tests/src/pattern/test_model_source_audit.py $1
+python3 tests/src/pattern/test_pattern_design.py $1
+python3 tests/src/pattern/test_pattern_netlist.py $1
 python3 tests/src/pattern/test_legacy_launch_edge.py $1
 python3 tests/src/pattern/test_legacy_port_groups.py $1
 python3 tests/src/pattern/test_port_reservations.py $1
