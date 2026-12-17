@@ -1332,8 +1332,9 @@ std::string RestoreRouting(const pattern::Netlist& netlist,
 void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
                   pattern::Runtime& runtime, std::vector<std::string>& sources,
                   pattern::TapStil* stil) {
-  const auto execute = [&](const std::string& origin, const std::string& text) {
-    runtime.Execute(origin, text);
+  const auto execute = [&](const std::string& origin, const std::string& text,
+                           bool check_versioned = false) {
+    runtime.Execute(origin, text, check_versioned);
     if (!options.local_reset.empty()) sources.push_back(text);
   };
   const auto at_root = [&](const std::string& origin, std::string text) {
@@ -1347,7 +1348,7 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   const auto files_until = [&](size_t limit) {
     while (file < limit) {
       const auto& path = options.pdl[file++];
-      execute(path, Read(path));
+      execute(path, Read(path), options.strict_ieee && options.pdl.size() == 1);
     }
   };
   PhaseCheckpoint phase;
@@ -1516,8 +1517,9 @@ int main(int argc, char** argv) {
            "CSU\n"
            "                       per iApply; use again when replaying "
            "output\n"
-           "  --strict-ieee        Check IEEE ICL bindings and scan "
-           "constraints\n"
+           "  --strict-ieee        Check IEEE ICL bindings, scan constraints "
+           "and\n"
+           "                       standalone versioned PDL source\n"
            "  --model_readback     Model register/PIO readback (no live "
            "device)\n"
            "                       Includes raw interface/chain history; "

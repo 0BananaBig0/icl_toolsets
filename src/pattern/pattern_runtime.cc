@@ -40,6 +40,24 @@ std::string CommandName(std::string name) {
   return name;
 }
 
+bool VersionedInput(const pdl::Document& document) {
+  for (const auto& command : document.commands()) {
+    const auto& words = command.words;
+    if (words.empty()) continue;
+    return words.size() == 4 && words[0].value == "iPDLLevel" &&
+           words[2].value == "-version" && words[3].value == "STD_1687_2014";
+  }
+  return false;
+}
+
+std::string SourceLocation(const std::string& path,
+                           const pdl::Document& document, size_t offset) {
+  const auto& lines = document.line_starts();
+  const auto line = std::upper_bound(lines.begin(), lines.end(), offset);
+  return path + ":" + std::to_string(line - lines.begin()) + ":" +
+         std::to_string(offset - *(line - 1) + 1);
+}
+
 std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
   const auto& inputs = node.inputs.at("LogicDependencies");
   if (inputs.size() == 1) {
@@ -141,7 +159,8 @@ class Runtime::Impl {
     }
   }
 
-  void Execute(const std::string& path, const std::string& text) {
+  void Execute(const std::string& path, const std::string& text,
+               bool check_versioned) {
     if (failed_) {
       throw std::runtime_error("PDL runtime cannot resume after an error");
     }
@@ -154,6 +173,20 @@ class Runtime::Impl {
       throw std::runtime_error(path + ":" +
                                std::to_string(document->error_line()) + ": " +
                                document->error_message());
+    }
+    if (check_versioned && VersionedInput(*document)) {
+      // The strict parser folds literal lists for analysis. Instrument the
+      // original words below so Tcl still performs its own substitutions.
+      pdl::ParseContext context;
+      context.strict_ieee = true;
+      context.widths = toolsets::WidthChecks::kDuringGeneration;
+      const pdl::Document checked(text, false, context);
+      if (!checked.ok()) {
+        failed_ = true;
+        throw std::runtime_error(
+            SourceLocation(path, checked, checked.ErrorRange().begin) + ": " +
+            checked.error_message());
+      }
     }
     fallback_origin_ = path + ":1:1";
     const auto script = Instrument(path, document, source_count_++);
@@ -262,11 +295,7 @@ class Runtime::Impl {
     size_t source;
     bool immediate_merge = false;
     std::string Location() const {
-      const auto& lines = document->line_starts();
-      const auto line =
-          std::upper_bound(lines.begin(), lines.end(), range.begin);
-      return path + ":" + std::to_string(line - lines.begin()) + ":" +
-             std::to_string(range.begin - *(line - 1) + 1);
+      return SourceLocation(path, *document, range.begin);
     }
   };
   struct Frame {
@@ -2808,8 +2837,9 @@ Runtime::Runtime(const Design& design, const Netlist& netlist,
           std::move(readback), std::move(status_readback),
           std::move(history_readback), active_tck_period)) {}
 Runtime::~Runtime() = default;
-void Runtime::Execute(const std::string& path, const std::string& text) {
-  impl_->Execute(path, text);
+void Runtime::Execute(const std::string& path, const std::string& text,
+                      bool check_versioned) {
+  impl_->Execute(path, text, check_versioned);
 }
 bool Runtime::HasPending() const { return impl_->HasPending(); }
 const std::string& Runtime::TopPrefix() const { return impl_->TopPrefix(); }

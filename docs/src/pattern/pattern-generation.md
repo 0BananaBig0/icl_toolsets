@@ -296,7 +296,26 @@ the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan
 Add `--strict-ieee` to generation and both replays to check a narrower
 IEEE 1687-2014 profile. Omitting the option retains compatibility with
 inferred controls, coupled enables and variable opaque scan lengths.
-This option checks authored ICL modules together, including libraries
+
+For one PDL file starting with `iPDLLevel 0 -version STD_1687_2014` or
+`iPDLLevel 1 -version STD_1687_2014`, the generator also checks the source
+before running Tcl. For example, declare a reset in a procedure for the
+target module. A module binding alone does not allow a top-level `iReset`.
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule M
+iProc start {} { iReset }
+iCall start
+```
+
+An uncalled procedure can still fail a source check. The parser can
+check literal operands and trace local calls in straight-line procedure
+libraries. Tcl substitutions, model-dependent checks and width errors
+retain their execution-time behavior. Multiple input files and unversioned
+fragments, including generated PDL, keep their ordered runtime checks.
+
+The option checks authored ICL modules together, including libraries
 outside the selected hierarchy. The last definition of each qualified
 module name wins. For example, a parameter override in one file can make
 a register too wide for its enum in another. Splitting those files or

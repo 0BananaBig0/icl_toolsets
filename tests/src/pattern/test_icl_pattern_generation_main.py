@@ -26,19 +26,24 @@ iCall write_value 10
 """
 
 
-class Generator(unittest.TestCase):
+class GeneratorCli(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = pathlib.Path(self.temp.name)
-        (self.root / "source.icl").write_text(ICL)
-        (self.root / "source.pdl").write_text(PDL)
 
     def run_tool(self, *arguments, ok=True):
         result = subprocess.run([str(BIN), *map(str, arguments)], cwd=self.root,
                                 text=True, capture_output=True, timeout=30)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
+
+
+class Generator(GeneratorCli):
+    def setUp(self):
+        super().setUp()
+        (self.root / "source.icl").write_text(ICL)
+        (self.root / "source.pdl").write_text(PDL)
 
     def test_conditional_warning_and_flat_replay(self):
         source = ICL.replace('ScanMux route SelectedBy gate', '''LogicSignal enabled { gate ? 1'b1 : 0; }
@@ -2095,6 +2100,131 @@ Module Network {
         self.assertNotIn("info: generated", result.stdout)
         self.assertEqual(debug.read_text(), "previous artifact\n")
         self.assertFalse(list((self.root / "debug").glob(".icl-toolsets-*")))
+
+
+class VersionedPdl(GeneratorCli):
+    header = "iPDLLevel 1 -version STD_1687_2014\n"
+    binding = "iProcsForModule M\n"
+    args = ("--icl", "source.icl", "--top_module", "M",
+            "--pdl", "source.pdl", "--output", "result.pdl", "--debug")
+
+    def setUp(self):
+        super().setUp()
+        (self.root / "source.icl").write_text(
+            "Module M { DataInPort p; DataOutPort q { Source p; } }\n"
+            "Module N { DataInPort p; }\n")
+        self.source = self.root / "source.pdl"
+        self.flat = self.root / "debug/M.icl"
+        self.output = self.root / "result.pdl"
+
+    def check_pair(self, invalid, valid, diagnostic):
+        self.source.write_text(valid)
+        self.run_tool(*self.args, "--strict-ieee")
+        self.source.write_text(invalid)
+        self.run_tool(*self.args)
+        for path in (self.flat, self.output):
+            path.write_bytes(b"keep")
+        result = self.run_tool(*self.args, "--strict-ieee", ok=False)
+        self.assertRegex(result.stdout, r"source\.pdl:\d+:\d+: .*" + re.escape(diagnostic))
+        for path in (self.flat, self.output):
+            self.assertEqual(path.read_bytes(), b"keep")
+
+    def test_literal_procedures(self):
+        fixtures = pathlib.Path(__file__).resolve().parents[2] / "cases/ieee1687/validation.json"
+        cases = json.loads(fixtures.read_text())
+        keys = """
+            S03-top S03-outside S03-module S03-explicit S03-use S03-namespace
+            S03-last-after S03-required S03-total S03-nested S03-flatten
+            S03-effective S03-prefix S03-prefix-clear S03-queue S03-data
+            S03-independent S03-dirty S03-reset T11-terminator T11-typed
+            S02-7-9-7a S02-7-9-10c S02-7-9-11c S02-7-9-12a S02-7-9-12b
+            S02-7-9-15a S02-7-9-16a S02-7-9-16b S02-7-9-16c S02-7-9-16d
+            S02-7-9-17a S02-7-9-17c S02-7-9-17d S02-merge S02-7-9-19a
+            S02-7-9-20a S02-7-9-22a S02-7-9-22c S02-8-4-1a S02-8-4-1b
+            S02-8-4-1c S02-8-4-1g S02-8-4-1h S02-8-4-2c S02-8-4-2d
+        """
+
+        def source(key):
+            text = cases[key]["source"]
+            if not key.startswith("S02-"):
+                return text
+            # Check literal list expansion even when Tcl never calls f.
+            header, body = text.split("\n", 1)
+            if key.startswith("S02-7-9-17a"):
+                body = "iClock clk\n" + body
+            return header + "\n" + self.binding + "iProc f {} {\n" + body + "}\n"
+
+        for key in keys.split():
+            with self.subTest(rule=cases[key]["clause"], case=key):
+                self.check_pair(source(key), source(key + "-ok"), cases[key]["strict"])
+
+    def test_call_context(self):
+        bound = self.header + self.binding
+        with self.subTest(rule="7.9.8(b)"):
+            caller = "iProc p {} {iCall f}\n"
+            self.check_pair(bound + caller, bound + "iProc f {} {iApply}\n" + caller,
+                            "undefined local iCall")
+        with self.subTest(rule="7.9.17(g)"):
+            self.check_pair(bound + "iProc p {} {iRunLoop 1 -sck clk}\n",
+                            bound + "iProc p {} {iClock clk; iRunLoop 1 -sck clk}\n",
+                            "iRunLoop -sck requires a prior iClock")
+
+        zero = bound + "iPDLLevel 0 -version STD_1687_2014\n"
+        for rule, definition, target, bad, good in (
+                ("7.9.8(f)", "iProc f {s {n abc}} { iScan $s $n; }\n", "f", "s", "s 2"),
+                ("7.9.8(g)", "iProc f {a b} { iScan s $b; }\n"
+                 "iProc h {x y} { iCall f $y $x; }\n", "h", "abc 2", "2 abc")):
+            with self.subTest(rule=rule):
+                call = zero + definition + "iProc p {} { iCall " + target + " "
+                self.check_pair(call + bad + "; }\n", call + good + "; }\n",
+                                "invalid iCall argument")
+
+    def test_reset_location_and_fragments(self):
+        strict = (*self.args, "--strict-ieee")
+        self.source.write_text("# header\n" + self.header + self.binding + "  iReset -sync\n")
+        result = self.run_tool(*strict, ok=False)
+        self.assertIn("source.pdl:4:3: iReset requires an iProc", result.stdout)
+        for prefix in ("", "iPDLLevel 0\n", "# " + self.header,
+                       "set note {-version STD_1687_2014}\n"):
+            with self.subTest(prefix=prefix):
+                self.source.write_text(prefix + self.binding + "iReset\n")
+                self.run_tool(*strict)
+                self.assertTrue(self.output.read_text().endswith("iReset\n"))
+        self.source.write_text(self.header + self.binding + "iReset\n")
+        (self.root / "tail.pdl").write_text("iWrite p 1; iApply\n")
+        self.run_tool(*strict, "--pdl", "tail.pdl")
+        self.assertIn("iReset\niWrite p 0b1\niApply\n", self.output.read_text())
+
+    def test_execution_and_replay(self):
+        self.source.write_text(self.header + self.binding + """\
+iProc start {} {
+    iReset
+    iWrite {*}{p 1}
+    iApply
+    set args {q 1}
+    iRead {*}$args
+    iApply
+}
+iCall start
+""")
+        self.run_tool(*self.args, "--strict-ieee")
+        expected = ("iPDLLevel 0\n" + self.binding +
+                    "iReset\niWrite p 0b1\niApply\niRead q 0b1\niApply\n").encode()
+        self.assertEqual(self.output.read_bytes(), expected)
+        flat = self.flat.read_bytes()
+        self.run_tool("--icl", self.flat, "--pdl", self.source, "--strict-ieee",
+                      "--debug", "--output", "reload/result.pdl")
+        self.assertEqual((self.root / "reload/debug/M.icl").read_bytes(), flat)
+        self.assertEqual((self.root / "reload/result.pdl").read_bytes(), expected)
+        self.run_tool("--icl", "source.icl", "--top_module", "M", "--pdl", self.output,
+                      "--strict-ieee", "--output", "replay.pdl")
+        self.assertEqual((self.root / "replay.pdl").read_bytes(), expected)
+
+    def test_width_failure_stays_catchable(self):
+        self.source.write_text(self.header + self.binding +
+                               "if {![catch {iWrite p(0) 2; iApply}]} {error expected}\n")
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertNotIn("iWrite", self.output.read_text())
 
 
 if __name__ == "__main__":

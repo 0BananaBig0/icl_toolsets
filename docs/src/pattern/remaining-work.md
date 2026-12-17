@@ -5,6 +5,15 @@ subset of the experimental retargeter. The requirements below define additional
 acceptance tests. Keep existing success cases and diagnostic regressions when
 extending a behavior.
 
+## Ordered PDL inputs
+
+The [strict source checks](pattern-generation.md#ieee-generator-checks)
+apply to one explicitly versioned file. Checking a stream of partial
+files needs the binding, level, definitions and pending operations at
+each boundary. Test calls before and after a replacement definition,
+including procedures whose clock or prefix comes from the caller.
+Keep generated replay and Tcl error handling intact.
+
 ## Multi-file ICL validation
 
 The [strict library tests](../../../tests/src/pattern/test_pattern_design.py)

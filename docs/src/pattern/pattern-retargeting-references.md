@@ -19,6 +19,34 @@ the stage in question. For scheduling, record whether the tool reached
 document the chosen behavior, warn when it is used and test the warning.
 Preserve verified behavior with [before-and-after regression tests](../../requirements.md#shared-architecture-and-code-quality).
 
+## Standalone versioned PDL after ca2b808b
+
+Run `python3 -B tests/src/pattern/test_icl_pattern_generation_main.py
+build/icl-pattern-generation VersionedPdl`. IEEE 1687-2014 §§7.6(j) and
+7.9.9(b) require an appropriate procedure for reset. The previous strict
+generator accepted a bare reset both before and after a module binding.
+It also exported patterns for malformed declarations that Tcl never called.
+The generator now runs the shared strict source checks before execution.
+The original token stream still drives Tcl.
+
+The tests pair each rejection with accepted input. The S03 and T11 cases
+exercise scope, argument binding, level changes, pending operations,
+clocks and merge restrictions. The S02 pairs use the operand grammar in
+§§7.9 and 8.4 after literal list expansion inside an uncalled procedure.
+Those pairs establish source rejection only. They cannot establish the
+actual port binding, returned data format or clock timing. Separate
+execution checks compare reset, write, apply, read and apply in order,
+then compare flat ICL, retargeted PDL and generated replay byte for byte.
+
+On x86-64 Linux with GCC, Tcl 9.0.2 and Z3 4.13.3, define `f0` through
+`fN-1` on a one-bit input mirrored at the output. Each procedure writes
+1 using a literal list expansion, applies, reads 1 and applies. Call
+only `f0`. Across nine alternating runs of each dynamic binary with
+`--strict-ieee --debug`, median wall time for one procedure was 38 ms
+before and after the change. For 5000 procedures (309016 input bytes)
+it rose from 122 to 154 ms. Peak RSS rose from 101020 to 102584 KiB.
+Both artifacts matched in all runs.
+
 ## Strict validation of split libraries after cf1f3945
 
 Run `icl-pattern-generation --icl top.icl library.icl --top_module Chains
