@@ -1902,22 +1902,19 @@ class Runtime::Impl {
       }
       scan_keys.push_back(key);
     }
-    for (const auto& update : updates->bits) {
+    // A provider can report several observations of one bit in a batch.
+    // Fill each pending history from its latest supplied value.
+    for (auto it = updates->bits.rbegin(); it != updates->bits.rend(); ++it) {
+      const auto& update = *it;
       const auto merge = [&](History& history, char value) {
         if (value == '?') return;
         auto entry = history.find(update.node);
         const auto offset = HistoryOffset({update.node, update.index});
         // An iState through a mirror can supersede a sample before the lazy
         // readback is published. Only an applied read marks it pending again.
-        if (entry != history.end() && entry->second.at(offset) != '?') return;
-        if (entry == history.end()) {
-          entry = history
-                      .emplace(update.node,
-                               std::string(netlist_->nodes[update.node].Width(),
-                                           'x'))
-                      .first;
+        if (entry != history.end() && entry->second.at(offset) == '?') {
+          entry->second.at(offset) = value;
         }
-        entry->second.at(offset) = value;
       };
       merge(read_history_, update.read);
       merge(miscompare_history_, update.miscompare);

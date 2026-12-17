@@ -1195,6 +1195,25 @@ if {$calls != 1} {error {readback reevaluated Tcl}}
                   std::vector<std::string>{"-clear", "4"},
           "prefixed clear reaches adapter and records one global replay event");
 }
+void TestOrderedReadbackUpdates() {
+  pattern::Design design;
+  design.AddIcl("ordered.icl",
+                "Module Top { DataInPort p; DataOutPort q {Source p;} }");
+  const auto netlist = pattern::Elaborate(design, "Top");
+  const auto q = netlist.node_ids.at("q");
+  pattern::ReadbackUpdates updates;
+  updates.bits = {{q, 0, '0', '0'}, {q, 0, '1', '?'}, {q, 0, '?', '1'}};
+  pattern::Runtime runtime(design, netlist, false,
+                           [&](const std::vector<pattern::Operation>&,
+                               bool) { return &updates; });
+  runtime.Execute("ordered.pdl", R"(
+iWrite p 0; iApply; iRead q 0; iApply
+iWrite p 1; iApply; iRead q 0; iApply
+if {[iGetReadData q] ne "0b1"} {error {stale read data}}
+if {[iGetMiscompares q] ne "0b1"} {error {stale comparison}}
+)");
+  runtime.Finish();
+}
 void TestMalformedReadbackUpdates() {
   pattern::Design design;
   design.AddIcl("updates.icl",
@@ -2131,6 +2150,7 @@ int main() {
                           TestRawProviderRejectsMixedModes,
                           TestRawReadbackProvider,
                           TestReadbackAdapter,
+                          TestOrderedReadbackUpdates,
                           TestMalformedReadbackUpdates,
                           TestWriteOptionNormalization,
                           TestCallbackAccessBoundary,

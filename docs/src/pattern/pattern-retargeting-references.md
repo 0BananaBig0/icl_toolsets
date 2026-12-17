@@ -29,6 +29,10 @@ At `9fdbb1c9`, a manual last-read value of 0xa5 on input `p` returned
 looked up the observable output. With a pending model update, a later
 status query could also restore a superseded value. The tests compare
 16 seeded histories and five ordering cases against register controls.
+Under §7.9.22(c), an X in a manual read or comparison history marks
+the bit as never read or never compared. The native adapter regression
+in `make pattern-runtime-check` supplies several observations in one
+batch and checks that each history retains its latest supplied bit.
 
 The same revision rejected a read of a four-bit alias containing a
 two-bit input and two scan registers, even when a primary output
