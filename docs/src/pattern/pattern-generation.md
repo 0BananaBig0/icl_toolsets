@@ -291,6 +291,25 @@ with `iWrite bus 0b10`. The parallel comparison samples the held one before
 the scan restores zero. The final comparison sees zero. The replay produces
 the same three applies. [Tessent comparison](../../tests/tessent-goldens.md#scan-driven-end-state-comparison)
 
+## PDL bit indices
+
+Use decimal, hexadecimal or binary indices in parentheses or square
+brackets. For a register declared as `value[3:0]`, these writes select
+the same two bits in the same order.
+
+```tcl
+iWrite value(3:2) 1
+iApply
+iWrite value[0x3:0b10] 1
+iApply
+```
+
+Each endpoint has its own base. Reversing the endpoints reverses the bit
+order. The generator accepts upper- and lowercase prefixes, including for
+clock and reservation targets. Each index must be known, within the
+declared vector and representable as a nonnegative signed 64-bit integer.
+An X in data can mask a comparison. An X in an index cannot select a bit.
+
 ## IEEE generator checks
 
 Add `--strict-ieee` to generation and both replays to check a narrower
