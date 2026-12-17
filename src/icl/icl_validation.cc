@@ -2639,6 +2639,8 @@ void Validator::Hierarchy() {
   Graph graph;
   for (auto& [m, scope] : scopes_) {
     graph.Add(m);
+    size_t reset_sources = scope.ports["ResetPort"].size();
+    size_t trst_sources = scope.ports["TRSTPort"].size();
     for (const auto& [name, id] : scope.instances) {
       const auto& d = decl_[id];
       if (d.parent != static_cast<int>(m) &&
@@ -2661,7 +2663,23 @@ void Validator::Hierarchy() {
       }
       graph.Link(m, child);
       bindings_[id] = Bind(id, child, params_[m], false);
+      // §6.3.12(b,k) also admits outputs on direct instances. A child
+      // ToTRSTPort can drive either family, a ToResetPort only reset.
+      auto& ports = scopes_.at(child).ports;
+      reset_sources += ports["ToResetPort"].size() + ports["ToTRSTPort"].size();
+      trst_sources += ports["ToTRSTPort"].size();
     }
+    const auto require_source = [&](const std::string& kind, size_t count) {
+      if (count < 2) return;
+      for (Id port : scope.ports[kind]) {
+        if (!Property(port, "Source").Size()) {
+          Fail(items_[port].head.begin,
+               "explicit Source required with multiple signals for " + kind);
+        }
+      }
+    };
+    require_source("ToResetPort", reset_sources);
+    require_source("ToTRSTPort", trst_sources);
   }
   for (auto& c : graph.Components()) {
     module_order_.push_back(c.front());

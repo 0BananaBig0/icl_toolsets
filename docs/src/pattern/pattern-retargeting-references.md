@@ -26,12 +26,14 @@ Run from the checkout with the built generator.
 
 ```sh
 python3 -B tests/src/pattern/test_pattern_design.py build/icl-pattern-generation StrictLibraries
-python3 -B tests/src/pattern/test_pattern_netlist.py build/icl-pattern-generation GeneratorProfile.test_vector_reset_forwarding
+python3 -B tests/src/pattern/test_pattern_netlist.py build/icl-pattern-generation GeneratorProfile.test_vector_reset_forwarding GeneratorProfile.test_child_reset_sources
 python3 -B tests/src/pattern/test_icl_pattern_generation_main.py build/icl-pattern-generation VersionedPdl
 ```
 
 - §§6.3.3, 6.3.7 and 6.3.9, pp. 60–65. Strict generation now follows
   the strict editor on keyword case, comment termination and escapes.
+  The `STRING` grammar on p. 140 also applies inside a generic
+  `AccessLink` on p. 134, even in a library outside the selected hierarchy.
   The broader string description on p. 64 remains available in the
   default profile. A block ending in a slash, as in `/*//*/`, has no
   nested opener. Searching the payload alone preserves that distinction
@@ -48,13 +50,16 @@ python3 -B tests/src/pattern/test_icl_pattern_generation_main.py build/icl-patte
   For ResetPort the modeled register starts at 1 and reads back 0 after
   reset. TRST tests stop at the connection and its active value. Preserve
   the [Tessent 2026.2 loading restriction](#source-terminals-and-oscillator-comparisons)
-  in compatibility mode.
+  in compatibility mode. The separate `test_child_reset_sources` checks
+  §§6.4.6.14(d) and 6.4.6.22(e) with competing local and child sources
+  and with a single child output. An active-low TRST output driving
+  a default active-high reset requires inversion.
 - §§7.6, 7.9.3 and 7.9.5, pp. 152, 159 and 161. Three invalid
   dynamic level cases previously succeeded. Two valid procedure calls
   failed after a caught module lookup. The tests check the effective
   binding, including an ICL parameter, and the resulting one-bit write.
 
-All successful controls retained their generated PDL and flat model
+Across the original 50 paired cases, all successful controls retained their generated PDL and flat model
 hashes. The 44 newly accepted cases produced the same artifacts as
 their controls. The other six now fail before publication in strict mode.
 
@@ -67,8 +72,8 @@ GNU time. Outputs were byte-identical across builds.
 
 | Modules added | Iterations | Input bytes | Baseline seconds / KiB | Updated seconds / KiB |
 |---:|---:|---:|---:|---:|
-| 2 | 2 | 316 | 0.0417 / 74828 | 0.0390 / 74960 |
-| 4096 | 1024 | 313374 | 0.9883 / 103984 | 0.9925 / 104080 |
+| 2 | 2 | 316 | 0.0386 / 74904 | 0.0373 / 74908 |
+| 4096 | 1024 | 313374 | 0.9867 / 104004 | 0.9973 / 104108 |
 
 ## PDL target indices
 

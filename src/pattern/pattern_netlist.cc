@@ -2609,21 +2609,36 @@ class Elaborator {
     return node.kind == "TRSTPort" || node.kind == "ToTRSTPort";
   }
 
-  BitReference ResetSource(size_t scope_id, const std::string& input,
-                           const std::string& output, const std::string& role) {
-    const auto key = std::make_pair(scope_id, input);
+  const std::vector<size_t>& ResetCandidates(size_t scope_id,
+                                             const std::string& input,
+                                             const std::string& output,
+                                             bool forwarding = false) {
+    // Keep inferred input and register wiring separate from strict output
+    // forwarding. Only the latter can also use a child's ToTRSTPort for reset.
+    const auto key = std::make_pair(scope_id, forwarding ? output : input);
     auto cached = reset_candidates_.find(key);
     if (cached == reset_candidates_.end()) {
-      auto candidates = kinds_[key];
-      if (candidates.empty()) {
+      auto candidates = kinds_[{scope_id, input}];
+      if (forwarding || candidates.empty()) {
         for (size_t child : netlist_.scopes[scope_id].children) {
-          const auto& ports = kinds_[{child, output}];
-          candidates.insert(candidates.end(), ports.begin(), ports.end());
+          const auto add = [&](const std::string& kind) {
+            const auto it = kinds_.find({child, kind});
+            if (it != kinds_.end()) {
+              candidates.insert(candidates.end(), it->second.begin(),
+                                it->second.end());
+            }
+          };
+          add(output);
+          if (forwarding && input == "ResetPort") add("ToTRSTPort");
         }
       }
       cached = reset_candidates_.emplace(key, std::move(candidates)).first;
     }
-    const auto& candidates = cached->second;
+    return cached->second;
+  }
+
+  BitReference ResetSource(const std::vector<size_t>& candidates,
+                           const std::string& input, const std::string& role) {
     if (candidates.size() > 1) throw std::runtime_error("ambiguous " + role);
     if (candidates.empty()) {
       if (input == "TMSPort") {
@@ -2668,12 +2683,9 @@ class Elaborator {
     }
   }
 
-  // A single local vector of matching width connects in declaration order.
+  // A single vector of matching width connects in declaration order.
   // Keep the scalar path for fanout, virtual signals and ambiguous sources.
-  bool ConnectVectorOutput(NetlistNode* node, const std::string& input) {
-    const auto found = kinds_.find({node->scope, input});
-    if (found == kinds_.end() || found->second.size() != 1) return false;
-    const size_t id = found->second.front();
+  bool ConnectVectorOutput(NetlistNode* node, size_t id) {
     const auto& source = netlist_.nodes[id];
     if (source.Width() == 1 || source.Width() != node->Width()) return false;
     auto& bits = node->inputs["Source"];
@@ -2714,24 +2726,33 @@ class Elaborator {
       try {
         if ((node.kind == "ScanRegister" || node.kind == "DataRegister") &&
             node.constants.count("ResetValue")) {
-          node.reset = ResetSource(node.scope, "ResetPort", "ToResetPort",
-                                   "register reset signal");
+          node.reset = ResetSource(
+              ResetCandidates(node.scope, "ResetPort", "ToResetPort"),
+              "ResetPort", "register reset signal");
         }
         if (node.inputs.count("Source")) continue;
         for (const std::string type : {"Reset", "TRST", "TMS"}) {
           const auto input = type + "Port", output = "To" + type + "Port";
           if (node.kind != input && node.kind != output) continue;
-          if (node.kind == output && (type == "TMS" || netlist_.strict_ieee) &&
-              ConnectVectorOutput(&node, input)) {
-            break;
-          }
           const auto parent = netlist_.scopes[node.scope].parent;
           if (node.kind == input &&
               parent == std::numeric_limits<size_t>::max()) {
             continue;
           }
-          auto source = ResetSource(node.kind == input ? parent : node.scope,
-                                    input, output, "source of " + node.name);
+          const bool forwarding =
+              node.kind == output && type != "TMS" && netlist_.strict_ieee;
+          const auto& candidates =
+              ResetCandidates(node.kind == input ? parent : node.scope, input,
+                              output, forwarding);
+          if (candidates.size() == 1 &&
+              (forwarding ||
+               (node.kind == "ToTMSPort" &&
+                netlist_.nodes[candidates.front()].scope == node.scope)) &&
+              ConnectVectorOutput(&node, candidates.front())) {
+            break;
+          }
+          auto source =
+              ResetSource(candidates, input, "source of " + node.name);
           source.inverted = source.inverted != node.active_low;
           node.inputs["Source"].assign(node.Width(), source);
         }

@@ -48,6 +48,14 @@ Module Bank {
 NOTE = 'iPDLLevel 1\niNote done\n'
 
 
+def forwarding_case(kind, child, width, explicit, local=True):
+    inbound = kind + 'Port main' + width + '; ' if local else ''
+    signal = 'main' if local else ('~' if child != kind else '') + 'x.alt'
+    body = '{ Source ' + signal + '; }' if explicit else ';'
+    return (f'Module Other {{To{child}Port alt{width};}} '
+            f'Module Chains {{{inbound}Instance x Of Other; To{kind}Port out{width} {body} DataInPort p;}}')
+
+
 def vector_resets():
     # kind, source range, output range, input/output active-low polarities.
     for clause, kind, pin, bus, low_in, low_out in (
@@ -154,6 +162,26 @@ class GeneratorProfile(unittest.TestCase):
                     self.assertIn(bad['strict'], message)
                     for artifact in sentinels:
                         self.assertEqual(artifact.read_bytes(), b'keep')
+
+    def test_child_reset_sources(self):
+        commands = 'iPDLLevel 1\niWrite p 1; iApply\n'
+        flat = self.root / 'debug/Chains.icl'
+        for kind, child in [('Reset', 'Reset'), ('Reset', 'TRST'), ('TRST', 'TRST')]:
+            for width in ('', '[1:0]'):
+                with self.subTest(kind=kind, child=child, width=width, local=True):
+                    args = kind, child, width
+                    self.replay(forwarding_case(*args, True), commands)
+                    original = flat.read_bytes()
+                    bad = self.root / 'bad.icl'
+                    bad.write_text(forwarding_case(*args, False))
+                    message = self.run_tool(bad, self.root / 'source.pdl', ok=False)
+                    self.assertIn('explicit Source required', message)
+                    self.assertEqual(original, flat.read_bytes())
+                with self.subTest(kind=kind, child=child, width=width, local=False):
+                    expected = self.replay(forwarding_case(*args, True, False), commands)
+                    original = flat.read_bytes()
+                    self.assertEqual(expected, self.replay(forwarding_case(*args, False, False), commands))
+                    self.assertEqual(original, flat.read_bytes())
 
     def test_vector_reset_forwarding(self):
         self.flags += ('--model_readback',)

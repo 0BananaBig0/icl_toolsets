@@ -356,12 +356,14 @@ and local name conflicts apply to the surviving definition, even when
 the top never uses it. Without `--strict-ieee`, the generator keeps
 its existing spelling extensions and checks each file immediately.
 
-A single local vector `ResetPort` or `TRSTPort` can feed an equally
+A single vector `ResetPort` or `TRSTPort` can feed an equally
 wide `ToResetPort` or `ToTRSTPort` of the same family without a
 `Source` in strict mode. For example, `ResetPort r[0:1]` feeds
 `ToResetPort out[3:2]` in order, so bit 0 drives bit 3. The connection
-inverts each bit if the active polarities differ. Provide an explicit
-source for multiple inputs or to use the compatibility profile.
+inverts each bit if the active polarities differ. Count direct child
+outputs as well. A child's `ToTRSTPort` can supply either reset family,
+and its `ToResetPort` can supply a reset. Give an explicit source if
+there are several candidates or to use a vector in compatibility mode.
 
 In a versioned strict PDL stream, a level change built from Tcl arguments
 must include the version. The new level takes effect at execution, even

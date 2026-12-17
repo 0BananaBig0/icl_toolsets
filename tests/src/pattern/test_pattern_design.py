@@ -321,6 +321,29 @@ class StrictLibraries(unittest.TestCase):
         top.write_text(old + new)
         self.assertIn(b'iRead q 0b1', self.run_tool(top, commands, extra=flags))
 
+    def test_generic_link_escape(self):
+        top, library = self.root / 'top.icl', self.root / 'link.icl'
+        commands = self.root / 'run.pdl'
+        top.write_text('Module Chains { DataInPort p; }')
+        commands.write_text('iPDLLevel 1\niWrite p 1; iApply\n')
+        flags = ('--strict-ieee', '--icl', library)
+        valid = r'Module Lib { DataInPort p; AccessLink l Of Foo { { "a\\q" } } }'
+        library.write_text(valid)
+        expected = self.run_tool(top, commands, extra=flags)
+        flat = self.root / 'debug/Chains.icl'
+        original = flat.read_bytes()
+        self.assertEqual(expected, self.run_tool(flat, commands, 'flat/out.pdl', extra=flags))
+        self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
+        self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl', 'again/out.pdl', extra=flags))
+        library.write_text(valid.replace(r'\\q', r'\q'))
+        self.assertEqual(expected, self.run_tool(top, commands, 'compat/out.pdl', extra=('--icl', library)))
+        for design in (top, flat):
+            message = self.run_tool(design, commands, ok=False, extra=flags)
+            self.assertIn('link.icl:1:', message)
+            self.assertIn('string escape', message)
+            self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+            self.assertEqual(original, flat.read_bytes())
+
     def test_strict_tokens(self):
         top, commands = self.root / 'top.icl', self.root / 'run.pdl'
         commands.write_text('iPDLLevel 1\niWrite p 1; iApply; iRead q 1; iApply\n')

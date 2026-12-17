@@ -130,7 +130,6 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
                                              g_location);
   }
 }
-<GENERIC_LINK>\"(\\(.|\n)|[^"\\])*\" { AppendGeneric(yytext, yyleng); }
 <GENERIC_LINK>"//"[^\n]* { AppendGeneric(yytext, yyleng); }
 <GENERIC_LINK>"/*"([^*]|\*+[^*/])*\*+"/" {
   if (driver.NestedComment(std::string_view(yytext, yyleng))) {
@@ -181,7 +180,7 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
   return icl::IclParser::make_COMMENT(yytext, g_location);
 }
 
-\"(\\(.|\n)|[^"\\])*\" {
+<INITIAL,GENERIC_LINK>\"(\\(.|\n)|[^"\\])*\" {
   if (driver.StrictTokens()) {
     for (int i = 1; i < yyleng - 1; ++i) {
       if (yytext[i] == '\\' && yytext[++i] != '\\' && yytext[i] != '"')
@@ -189,7 +188,11 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
                                   "string escape is not IEEE 1687-2014 syntax");
     }
   }
-  return icl::IclParser::make_STRING(std::string(yytext), g_location);
+  if (YY_START == GENERIC_LINK) {
+    AppendGeneric(yytext, yyleng);
+  } else {
+    return icl::IclParser::make_STRING(std::string(yytext), g_location);
+  }
 }
 
   /* IEEE §6.3.8: binary/decimal/hex only, with base-specific digits.
