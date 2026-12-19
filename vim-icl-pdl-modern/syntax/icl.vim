@@ -9,7 +9,8 @@ syntax case match
 
 " Keep the expected name across intervening comments, including keyword names.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
-for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol']
+for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
+      \ 'iclInstanceName', 'iclTypeReference']
   let s:groups = s:target ==# 'iclProtocol' ? 'iclConstant,iclTypeName' : s:target
   execute 'syntax cluster ' . s:target . ' contains=' . s:groups . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
@@ -22,9 +23,16 @@ syntax keyword iclTypeReference Of RefEnum nextgroup=@iclTypeName skipwhite skip
 syntax match iclTypeName contained /\%(\%(\<[A-Za-z][A-Za-z0-9_]*\)\=::\)\=\<[A-Za-z][A-Za-z0-9_]*\>/
 " AccessLink selects a protocol, while Instance can name a module called Generic.
 syntax keyword iclDeclaration AccessLink nextgroup=@iclLinkName skipwhite skipnl skipempty
-syntax match iclLinkName contained /\<[A-Za-z][A-Za-z0-9_]*\>/ nextgroup=@iclLinkOf skipwhite skipnl skipempty
+syntax match iclLinkName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclLinkOf skipwhite skipnl skipempty
 syntax keyword iclLinkOf contained Of nextgroup=@iclProtocol skipwhite skipnl skipempty
-syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias Instance
+" Origen's lowercase of applies only after an instance name.
+syntax keyword iclDeclaration Instance nextgroup=@iclInstanceName skipwhite skipnl skipempty
+syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclTypeReference skipwhite skipnl skipempty
+syntax keyword iclTypeReference contained of nextgroup=@iclTypeName skipwhite skipnl skipempty
+syntax keyword iclName of
+syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias
       \ ScanRegister DataRegister LogicSignal ScanMux DataMux ClockMux
       \ OneHotScanGroup OneHotDataGroup ScanInterface PortGroup
       \ NameSpace UseNameSpace nextgroup=@iclName skipwhite skipnl skipempty
@@ -39,12 +47,13 @@ syntax keyword iclProperty AllowBroadcastOnScanInterface AccessTogether
       \ DefaultLoadValue DifferentialInvOf Enable FreqDivider FreqMultiplier Period
       \ InputPort Port ReadCallBack ResetValue
       \ WriteCallBack iApplyEndState LaunchEdge SelectedBy
-      \ of
 syntax keyword iclProperty Source CaptureSource ScanInSource ReadDataSource
       \ WriteDataSource WriteEnSource nextgroup=@iclName skipwhite skipnl skipempty
 syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Rising Falling
 syntax match iclInclude /#include\>/
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
+" Origen compatibility. Later IEEE number matches win at the same apostrophe.
+syntax match iclString /'\%([^'\\]\|\\.\)*'/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
 let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'
@@ -73,7 +82,6 @@ highlight default link iclTypeName Type
 highlight default link iclDeclaration Keyword
 highlight default link iclPort Type
 highlight default link iclName Identifier
-highlight default link iclLinkName iclName
 highlight default link iclLinkOf iclTypeReference
 highlight default link iclProperty Keyword
 highlight default link iclConstant Constant

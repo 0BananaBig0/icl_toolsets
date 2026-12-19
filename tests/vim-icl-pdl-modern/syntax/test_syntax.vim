@@ -140,6 +140,30 @@ call CheckGroup(2, ':c', 'iclOperator')
 call CheckGroup(3, '::Leaf', 'iclTypeName')
 call CheckGroup(4, '?', 'iclString')
 
+call setline(1, ['Instance p1 of SRegP1;', 'Attribute of = 1;',
+      \ 'Instance /* note */ of /* gap */ of /* type */ Generic;',
+      \ 'AccessLink a of Generic {}', 'Source of;'])
+call CheckGroup(1, 'p1', 'iclName')
+call CheckGroup(1, 'of', 'iclTypeReference')
+call CheckGroup(1, 'SRegP1', 'iclTypeName')
+call CheckGroup(2, 'of', 'iclName')
+call CheckGroup(3, 'of /* gap', 'iclName')
+call CheckGroup(3, 'Generic', 'iclTypeName')
+call CheckGroup(4, 'Generic', 'iclConstant')
+call CheckGroup(5, 'of', 'iclName')
+
+" Origen strings are single-line. IEEE based literals take precedence.
+call setline(1, ["#include 'file.icl'", "Attribute label = 'hello // Module';",
+      \ "Parameter x = 'hA5, 'b01; Parameter y = 4'd7;",
+      \ "Attribute a = 'unfinished;", 'Module Next {}'])
+call CheckGroup(1, 'file.icl', 'iclString')
+call CheckGroup(2, 'hello', 'iclString')
+call CheckGroup(2, 'Module', 'iclString')
+call CheckGroup(3, "'hA5", 'iclNumber')
+call CheckGroup(3, "'b01", 'iclNumber')
+call CheckGroup(3, "4'd7", 'iclNumber')
+call CheckGroup(5, 'Next', 'iclTypeName')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
