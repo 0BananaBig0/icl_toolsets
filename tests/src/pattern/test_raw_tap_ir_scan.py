@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Known-binary raw IR transactions through a bound root client-TAP."""
 import pathlib
+import subprocess
 import tempfile
 import unittest
 
@@ -23,6 +24,38 @@ class RawTapIrScan(unittest.TestCase):
         path = self.root / 'source.pdl'
         path.write_text('iPDLLevel 1\niProcsForModule RawIrTop\n' + body)
         return path
+
+    def test_ir_register_separation(self):
+        design = """Module Top {
+          TMSPort t; ToIRSelectPort ir; ShiftEnPort se;
+          ScanInPort i; ScanOutPort o {Source m;}
+          ScanInterface tap {Port i; Port o; Port t;}
+          ScanRegister a {ScanInSource i;}
+          ScanRegister b {ScanInSource i;}
+          ScanMux m SelectedBy ir {1'b0: a; 1'b1: b;}
+        }"""
+        source = self.root / 'top.icl'
+        target = self.root / 'reset.json'
+        command = [tap.BIN, '--icl', source, '--local_reset_structure', target]
+        overlap = design.replace("1'b1: b", "1'b1: a")
+        other = design.replace('ScanRegister a', '''
+          ScanOutPort z {Source n;}
+          ScanInterface second {Port i; Port z; Port t;}
+          ScanMux n SelectedBy ir {1'b0: b; 1'b1: a;}
+          ScanRegister a''')
+        for good in (design, other, overlap.replace('Source m;', 'Source a;'),
+                     overlap.replace("1'b1: a", "1'b0: a"),
+                     design.replace("1'b1: b", "1'bx: b")):
+            source.write_text(good)
+            subprocess.run([*command, '--strict-ieee'], check=True, capture_output=True)
+        for bad in (overlap, design.replace('b {ScanInSource i;', 'b {ScanInSource a;')):
+            source.write_text(bad)
+            subprocess.run(command, check=True, capture_output=True)
+            target.write_text('keep')
+            result = subprocess.run([*command, '--strict-ieee'], capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('a on both IR and DR', result.stdout + result.stderr)
+            self.assertEqual(target.read_text(), 'keep')
 
     def replay(self, body, inputs=None):
         source = self.source(body)
