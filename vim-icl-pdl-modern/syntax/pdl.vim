@@ -20,7 +20,19 @@ syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
 syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 syntax match pdlNumber /\<0[bB][01xX]\+\>/ containedin=tclEmbeddedStatement
-syntax match pdlOption /\%(^\|\s\)\zs-\%(version\|iProcNameSpace\|sync\|ir\|chain\|si\|so\|stable\|skip_model_state_simulation\|capture\|update\|broadcast\|together\|end_in_pause\|source\|freqMultiplier\|freqDivider\|tck\|sck\|time\|begin\|end\|persistent\|comment\|status\|bin\|hex\|dec\|clear\|quit\|LastWrittenValue\|LastReadValue\|LastMiscompareValue\|ignore_when_value_already_present\)\>/ containedin=tclEmbeddedStatement
+" IEEE fractional times and integer times found in vendor patterns.
+syntax match pdlNumber /\<\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s\>/ containedin=tclEmbeddedStatement
+syntax match pdlOption /\%(^\|\s\)\zs-\%(version\|iProcNameSpace\|sync\|ir\|chain\|stable\|skip_model_state_simulation\|capture\|update\|broadcast\|together\|end_in_pause\|source\|freqMultiplier\|freqDivider\|tck\|sck\|time\|begin\|end\|persistent\|comment\|status\|bin\|hex\|dec\|clear\|quit\|LastWrittenValue\|LastReadValue\|LastMiscompareValue\|ignore_when_value_already_present\)\>/ containedin=tclEmbeddedStatement
+
+" Only -si and -so introduce grouped scan data. Require the closing delimiter
+" so a partial vector cannot consume a following command or Tcl substitution.
+syntax match pdlOption /\%(^\|\s\)\zs-s[io]\>/ containedin=tclEmbeddedStatement nextgroup=pdlNumber,tclString skipwhite
+let s:space = '\%(\_s\|\\\n\)*'
+let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
+      \ . '\|[xX]\%(' . s:space . '[0-9a-fA-FxX]\)\+\)' . s:space
+execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
+execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
+unlet s:space s:scan
 
 highlight default link pdlCommand Statement
 highlight default link pdlProcedure Function
