@@ -44,6 +44,8 @@ class RawTapIrScan(unittest.TestCase):
             return overlap.replace("1'b" + arm + ": a", "1'b" + arm + ": n").replace(
                 'ScanMux m', mux + 'ScanMux m')
 
+        aliased = indirect('1', "1'b0: a; 1'b1: aa;", 'd[0]').replace(
+            'ScanMux n', 'Alias aa = a; ScanMux n')
         other = design.replace('ScanRegister a', '''
           ScanOutPort z {Source n;}
           ScanInterface second {Port i; Port z; Port t;}
@@ -61,6 +63,7 @@ class RawTapIrScan(unittest.TestCase):
                     indirect('1', "1'b0: a; 1'b1: a;", 'd[0]'),
                     indirect('0', "1'bx: a;", 'd[0]'),
                     indirect('1', "1'b0: a; 1'b1: ~a;", 'd[0]'),
+                    aliased, aliased.replace('aa = a;', 'aa = ~a;'),
                     indirect('1', "2'b0x: a; 2'b1x: a;"),
                     indirect('0', "2'b00: a; 2'b01: b;", "2'b00")):
             with self.subTest(model=bad):

@@ -3038,13 +3038,14 @@ void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
             }
             const auto* match = MatchingMuxChoice(node, selector);
             if (selector.find('x') != std::string::npos) {
-              // Inverting a serial bit does not change register membership.
-              const auto common =
-                  SharedMuxChoice(node, selector, proof_bits,
-                                  [pos](const auto& a, const auto& b) {
-                                    return a.at(pos).node == b.at(pos).node &&
-                                           a.at(pos).index == b.at(pos).index;
-                                  });
+              // Aliasing or inverting a bit preserves register membership.
+              const auto common = SharedMuxChoice(
+                  node, selector, proof_bits,
+                  [&](const auto& a, const auto& b) {
+                    const auto left = terminal(a.at(pos));
+                    const auto right = terminal(b.at(pos));
+                    return left.node == right.node && left.index == right.index;
+                  });
               if (common) match = &node.choices[*common];
             }
             if (!match) break;
