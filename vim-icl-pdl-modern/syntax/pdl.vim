@@ -14,7 +14,10 @@ syntax keyword pdlCommand iPDLLevel iProcsForModule iUseProcNameSpace iPrefix
       \ iClockOverride iRunLoop iMerge iTake iRelease iNote iState
       \ iGetReadData iGetMiscompares iGetStatus iSetFail
       \ containedin=tclEmbeddedStatement
-syntax keyword pdlCommand iProc iCall nextgroup=pdlProcedure skipwhite skipnl
+" Tessent Shell commands and spellings observed in generated PDL.
+syntax keyword pdlCommand iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
+      \ iResumePdlRetargeting iEvent iGoToTapState containedin=tclEmbeddedStatement
+syntax keyword pdlCommand iProc iCall iTopProc nextgroup=pdlProcedure skipwhite skipnl
       \ containedin=tclEmbeddedStatement
 syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
@@ -22,7 +25,14 @@ syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStateme
 syntax match pdlNumber /\<0[bB][01xX]\+\>/ containedin=tclEmbeddedStatement
 " IEEE fractional times and integer times found in vendor patterns.
 syntax match pdlNumber /\<\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s\>/ containedin=tclEmbeddedStatement
-syntax match pdlOption /\%(^\|\s\)\zs-\%(version\|iProcNameSpace\|sync\|ir\|chain\|stable\|skip_model_state_simulation\|capture\|update\|broadcast\|together\|end_in_pause\|source\|freqMultiplier\|freqDivider\|tck\|sck\|time\|begin\|end\|persistent\|comment\|status\|bin\|hex\|dec\|clear\|quit\|LastWrittenValue\|LastReadValue\|LastMiscompareValue\|ignore_when_value_already_present\)\>/ containedin=tclEmbeddedStatement
+let s:options = 'version iProcNameSpace sync ir chain stable capture update broadcast'
+      \ . ' together source freqMultiplier freqDivider tck sck time begin end comment'
+      \ . ' status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
+let s:tessent = 'end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
+      \ . ' period error_on_conflict after release not_persistent'
+execute 'syntax match pdlOption /\%(^\|\s\)\zs-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
+      \ . '\)\>/ containedin=tclEmbeddedStatement'
+unlet s:options s:tessent
 
 " Only -si and -so introduce grouped scan data. Require the closing delimiter
 " so a partial vector cannot consume a following command or Tcl substitution.
