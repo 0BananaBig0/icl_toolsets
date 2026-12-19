@@ -565,6 +565,24 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
                 self.assertNotEqual(bad, BANK)
                 self.check_flat_binding(bad, BANK, 'address and enable must share')
 
+    def test_unused_read_enable_domain(self):
+        unused = BANK.replace('DataOutPort out[3:0] {Source group;}', '').replace(
+            'CaptureSource bank.out;', '')
+        self.check_flat_binding(unused.replace('re=bus[6]', 're=obs[2]'), unused,
+                                'address and enable must share')
+
+    def test_explicit_enable_requires_parent_declaration(self):
+        for kind, data in [('ReadEnPort', ''), ('WriteEnPort', 'DataInPort d;')]:
+            with self.subTest(kind=kind):
+                source = f"""Module Leaf {{AddressPort a; {kind} en; {data} DataOutPort q;}}
+                  Module Chains {{AddressPort a; {data} {kind} parent;
+                    ShiftEnPort se; ScanInPort i; ScanRegister bus {{ScanInSource i;}}
+                    ScanOutPort o {{Source bus;}}
+                    OneHotDataGroup g {{Instance u Of Leaf {{AddressValue 0; InputPort en=bus;}}}}
+                    DataOutPort q {{Source g;}}}}"""
+                self.check_flat_binding(source.replace(f'{kind} parent;', ''), source,
+                                        f'expected one {kind}')
+
     def test_parent_address_order(self):
         folder = cli.ROOT / 'tests/cases/ours/pattern_generation/address_domains'
         source = (folder / 'leaf.icl').read_text() + (folder / 'explicit_parent.icl').read_text()

@@ -63,8 +63,9 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
   }
   if (!resolver) return;
 
-  // A group can be write-only. Follow observed data back to the group
-  // before requiring its contributors to have a read enable.
+  // An observed group requires a read enable. A declared enable must
+  // share the address domain even if the group is never observed.
+  std::vector<bool> read(netlist.scopes.size());
   std::vector<bool> seen(netlist.nodes.size());
   std::vector<size_t> pending;
   const auto follow = [&](const std::vector<BitReference>& bits) {
@@ -76,6 +77,7 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
     }
   };
   for (const auto& node : netlist.nodes) {
+    if (node.kind == "ReadEnPort") read[node.scope] = true;
     if (node.kind == "DataOutPort" && node.inputs.count("Source")) {
       follow(node.inputs.at("Source"));
     }
@@ -89,8 +91,7 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
     if (node.model == ModelKind::kRegister) continue;
     for (const auto& source : node.one_hot_sources) {
       if (source.kind == OneHotSourceKind::kRegister) {
-        resolver->Resolve(netlist.nodes.at(source.object).name,
-                          AddressOperation::kRead);
+        read[netlist.nodes.at(source.object).scope] = true;
       } else {
         follow(source.bits);
       }
@@ -98,6 +99,12 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
     if (node.inputs.count("Source")) follow(node.inputs.at("Source"));
     for (const auto& choice : node.choices) follow(choice.source);
     for (const auto& term : node.logic) follow(term.signals);
+  }
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "DataRegister" && node.constants.count("AddressValue") &&
+        read[node.scope]) {
+      resolver->Resolve(node.name, AddressOperation::kRead);
+    }
   }
 }
 
@@ -294,6 +301,13 @@ BitReference AddressResolver::ResolveEnable(size_t scope_id,
                                             ? ports_[scope.parent].write
                                             : ports_[scope.parent].read)
                                      : ports;
+      // An explicit scan driver does not replace the containing module's
+      // declaration for an addressable instance (6.4.6.25/26).
+      if (netlist_.strict_ieee && scope.address_value &&
+          parent_ports.size() != 1) {
+        throw std::runtime_error(std::string("expected one ") + kind +
+                                 " in parent module");
+      }
       if (scope_id && parent_ports.size() == 1 &&
           bit.node == parent_ports.front() && !bit.inverted) {
         scope_id = scope.parent;
