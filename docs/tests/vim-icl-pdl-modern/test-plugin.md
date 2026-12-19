@@ -29,11 +29,14 @@ for the priority of the dialects.
 | 8.4.1–4 | Four level-1 commands, options and Tcl substitutions | Runtime results and dynamically constructed scripts |
 
 The [editor assertions](../../../tests/vim-icl-pdl-modern/syntax/test_syntax.vim)
-exercise four context-sensitive cases in addition to the keyword inventory.
+exercise the following context-sensitive cases in addition to the keyword inventory.
 
 | Rule | Expected result in Vim and Neovim |
 |---|---|
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
+| 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
+| 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. The following body starts a new command. |
+| 7.6(k)(5) | The first `#` immediately inside a procedure body starts a comment. [The comments fixture](../../../tests/cases/ours/pdl/golden/comments.pdl) also checks a literal `#` in quoted text. |
 | 7.6(k)(2) | In P53, `iRead iWrite` treats `iWrite` as an operand. This also applies to Tessent spellings such as `iTopProc`. |
 | 7.6(k)(6) | A backslash-newline after `iCall`, `iProc` or `iTopProc` carries procedure highlighting. A bare newline ends the command. |
 | 7.6(k)(5–6) | H15-even-cr and H15-odd-cr distinguish escaped backslashes from comment continuations at the start of a line or after a semicolon. |

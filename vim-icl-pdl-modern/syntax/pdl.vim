@@ -20,7 +20,11 @@ syntax keyword pdlCommand contained iPDLLevel iProcsForModule iUseProcNameSpace 
 " Tessent Shell commands and spellings observed in generated PDL.
 syntax keyword pdlCommand contained iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
       \ iResumePdlRetargeting iEvent iGoToTapState
-syntax keyword pdlCommand contained iProc iCall iTopProc nextgroup=@pdlProcName skipwhite
+syntax keyword pdlCommand contained iCall nextgroup=@pdlProcName skipwhite
+syntax keyword pdlCommand contained iProc iTopProc nextgroup=@pdlDefinition skipwhite
+syntax cluster pdlDefinition contains=pdlDefName,pdlDefContinue
+syntax match pdlDefContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
+      \ nextgroup=@pdlDefinition skipwhite skipnl
 syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue
 syntax match pdlProcContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlProcName skipwhite skipnl
@@ -34,6 +38,19 @@ syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\\$/ contains=tclLineCont
       \ nextgroup=pdlCommand skipwhite skipnl containedin=tclEmbeddedStatement
 syntax match pdlContinuedWord contained transparent /i[A-Z]\w*/ contains=NONE
 syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
+" Calls accept braced values. Only declarations introduce a script body.
+syntax match pdlDefName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=pdlProcedure nextgroup=@pdlArgs skipwhite
+" A braced argument list contains names and optional {name default} pairs.
+" Require a separate body opener. Origen's original e22 omits the list.
+syntax cluster pdlArgs contains=pdlArgList,pdlListContinue
+syntax match pdlListContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
+      \ nextgroup=@pdlArgs skipwhite skipnl
+syntax match pdlArgList contained transparent /{\%(\_[^{}]\|{\_[^{}]*}\)*}\ze\%(\s\|\\\n\)*{/
+      \ contains=pdlNumber,tclNumber,tclLineContinue nextgroup=@pdlBody skipwhite
+syntax cluster pdlBody contains=pdlBodyContinue,tclComment
+syntax match pdlBodyContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
+      \ nextgroup=@pdlBody skipwhite skipnl
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
 syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 syntax match pdlNumber /\<0[bB][01xX]\+\>/ containedin=tclEmbeddedStatement
@@ -64,6 +81,7 @@ unlet s:space s:scan
 " Override the Tcl runtime only in this buffer, retaining its TODO and spell groups.
 syntax region tclComment start=/^\s*#/ skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
 syntax region tclComment start=/;\s*#/hs=s+1 skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
+syntax region tclComment contained start=/{\s*#/hs=s+1 skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
 
 " Recover grouped scan data when scrolling back into a continuation.
 syntax sync minlines=50

@@ -10,6 +10,10 @@
     ["Instance p1 of SRegP1", "of", "iclTypeReference"],
     ["Instance p1 of SRegP1", "SRegP1", "iclTypeName"]
   ],
+  "tests/cases/ours/pdl/golden/comments.pdl": [
+    ["iProc run {} { # comment at body start", "#", "tclComment"],
+    ["literal # and ;", "#", "tclString"]
+  ],
   "tests/cases/standard/pdl/commands.pdl": [
     ["0011} -so", "0011", "pdlNumber"],
     ["0011} -so", "0bxxxx", "pdlNumber"],
@@ -23,6 +27,9 @@
     ["Enum blk_ops {", "blk_ops", "iclTypeName"],
     ["Instance u1 Of blk2", "blk2", "iclTypeName"],
     ["Instance u1 Of blk2", "~wrst", "iclOperator"]
+  ],
+  "tests/cases/upstream/pdl/origen/e22_original.pdl": [
+    ["iRead Out;", "iRead", "pdlCommand"]
   ],
   "tests/cases/upstream/pdl/origen/e22_completed.pdl": [
     ["iPDLLevel 0", "STD_1687_2014", "pdlConstant"],

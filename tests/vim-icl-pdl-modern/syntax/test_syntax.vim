@@ -249,6 +249,17 @@ call setline(1, ['Enum State {'] + map(range(1, 80), '"  V" . v:val . " = " . v:
 call CheckGroup(82, 'Module', 'iclName')
 call CheckGroup(83, 'Source', 'iclName')
 
+" A cold jump beyond the sync window can still identify enum assignments.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/long-enum.icl')
+call setline(1, ['Enum Big {'] + map(range(1, 200), '"V" . v:val . " = " . v:val . ";"')
+      \ + ['// following member', 'Module /* gap */ = 201;', 'Source = 202;', '}',
+      \ 'Module Next { DataInPort d; }'])
+call CheckGroup(203, 'Module', 'iclName')
+call CheckGroup(203, 'gap', 'iclBlockComment')
+call CheckGroup(204, 'Source', 'iclName')
+call CheckGroup(206, 'Module', 'iclTypeKeyword')
+call CheckGroup(206, 'DataInPort', 'iclPort')
+
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/numbers.icl')
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
@@ -470,6 +481,60 @@ call CheckGroup(9, 'iReset', '')
 call setline(1, ['iCall \', '   ', 'iApply', 'iWrite \', '   ', 'iReset'])
 call CheckGroup(3, 'iApply', 'pdlCommand')
 call CheckGroup(6, 'iReset', 'pdlCommand')
+
+" IEEE 7.9.5. Formal names and default values can share command spellings.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/formals.pdl')
+call setline(1, ['iProc test {iApply {iRead 0b1}} { iWrite r $iApply; iApply; }',
+      \ 'iProc test2 {{iTopProc iCall}} { iRead r; }',
+      \ 'iTopProc init {iProc iRead} { iReset; }',
+      \ 'iProc \', '  split \', '  {iWrite {iApply 0xF}} { iCall helper; }',
+      \ 'iCall test iApply', 'if {$ok} { iApply }'])
+for [n, word] in [[1, 'iApply'], [1, 'iRead'], [2, 'iTopProc'], [2, 'iCall'],
+      \ [3, 'iProc'], [3, 'iRead'], [6, 'iWrite'], [6, 'iApply'], [7, 'iApply']]
+  call CheckGroup(n, word, '')
+endfor
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, '$iApply', 'tclVarRef')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'split', 'pdlProcedure')
+call CheckGroup(6, '0xF', 'pdlNumber')
+call CheckGroup(6, 'helper', 'pdlProcedure')
+call CheckGroup(8, 'iApply', 'pdlCommand')
+
+" IEEE 7.6(k)(5). The procedure body starts with a command boundary.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/body-comment.pdl')
+call setline(1, ['iProc run {} { # comment at body start',
+      \ '  iNote -comment "literal { # text"; iApply', '}',
+      \ 'iProc check {value} {# ignored 0b1\', '  iReset', '  iApply', '}',
+      \ 'iTopProc launch {} \', '  { # TODO\\', '  iWrite pin 0b1', '}'])
+call CheckGroup(1, '#', 'tclComment')
+call CheckGroup(2, '#', 'tclString')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(4, '0b1', 'tclComment')
+call CheckGroup(5, 'iReset', 'tclComment')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(9, '#', 'tclComment')
+call CheckGroup(9, 'TODO', 'tclTodo')
+call CheckGroup(10, 'iWrite', 'pdlCommand')
+
+" Level-1 iCall takes values. A second braced value does not open a script.
+call setline(1, ['iCall helper {literal} {#text}; iApply',
+      \ 'iCall \', '  helper {one} {#two}; iRead r'])
+call CheckGroup(1, '#text', '')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(3, '#two', '')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+
+" Origen e22_original omits the formal list. Still recognize its commands.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/origen.pdl')
+call setline(1, ['iProc CheckInstr {', '  iWrite In 0x1;', '  iApply;',
+      \ '  iRead Out;', '  iApply;', '}'])
+call CheckGroup(1, 'CheckInstr', 'pdlProcedure')
+call CheckGroup(2, 'iWrite', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(4, 'iRead', 'pdlCommand')
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'

@@ -67,8 +67,9 @@ LIMITATIONS                                     *icl-pdl-modern-limits*
 
 These are regex/keyword rules, not semantic highlighting. Names equal to ICL
 keywords can receive keyword colors outside recognized declaration/reference
-positions. When jumping into a long block, Vim may lack the opening context
-if it is more than 100 lines back. Arbitrary Tcl data and generated scripts
+positions. Enum assignments can recover from a preceding semicolon when
+jumping into a long block. Other context can be lost if the opening delimiter
+is more than 100 lines back. Arbitrary Tcl data and generated scripts
 cannot always be distinguished. PDL inherits Tcl's heuristics. Highlighted
 options are not a guarantee that an option is valid for the preceding command.
 Malformed source is displayed without parser diagnostics. Use an optional

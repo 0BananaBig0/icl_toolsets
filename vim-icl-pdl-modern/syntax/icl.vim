@@ -101,6 +101,10 @@ let s:based = '\%(\%(\<[0-9][0-9_]*\|\$[A-Za-z][A-Za-z0-9_]*\)' . s:gap . '\)\='
 execute "syntax match iclNumber #" . s:based . "'[bB]" . s:gap . '[01xX][01xX_]*\># contains=iclBlockComment,iclLineComment'
 execute "syntax match iclNumber #" . s:based . "'[hH]" . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*\># contains=iclBlockComment,iclLineComment'
 execute "syntax match iclNumber #" . s:based . "'[dD]" . s:gap . '[0-9][0-9_]*\># contains=iclBlockComment,iclLineComment'
+" After a jump deep into an enum, the previous terminator and the next
+" assignment identify a member even when the opening brace is out of range.
+execute 'syntax match iclEnumSep transparent #;\ze' . s:gap . '[A-Za-z][A-Za-z0-9_]*'
+      \ . s:gap . '=# nextgroup=@iclName skipwhite skipnl skipempty'
 unlet s:block s:gap s:based
 syntax match iclOperator /[+*%\/<>-]/
 syntax match iclOperator /[~!&|^=]/ nextgroup=@iclName skipwhite skipnl skipempty
