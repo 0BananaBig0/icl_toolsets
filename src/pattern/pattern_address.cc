@@ -32,6 +32,26 @@ std::string Add(const std::string& left, const std::string& right) {
 }
 }  // namespace
 
+void CheckIeeeAddressBindings(const Netlist& netlist) {
+  std::optional<AddressResolver> resolver;
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "DataRegister" && node.constants.count("AddressValue") &&
+        node.inputs.count("WriteDataSource")) {
+      if (!resolver) resolver.emplace(netlist);
+      resolver->Resolve(node.name, AddressOperation::kWrite);
+    } else if (node.kind == "WriteEnPort" &&
+               netlist.scopes[node.scope].address_value) {
+      if (!resolver) resolver.emplace(netlist);
+      try {
+        resolver->ResolveEnable(node.scope, AddressOperation::kWrite);
+      } catch (const std::runtime_error& error) {
+        throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                                 error.what());
+      }
+    }
+  }
+}
+
 AddressResolver::AddressResolver(const Netlist& netlist)
     : netlist_(netlist),
       ports_(netlist.scopes.size()),

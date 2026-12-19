@@ -550,6 +550,22 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.reject(BANK.replace('Instance bank', 'LogicSignal x {bus[0];} Instance bank')
                     .replace('data=bus[3:0]', 'data=bus[3:1],x'), 'direct')
 
+    def test_address_write_enable(self):
+        commands = 'iPDLLevel 1\niReset\niWrite bank.a 9; iApply\n'
+        self.assertIn(b'iWrite bus 0b0101001', self.replay(BANK, commands))
+        disconnected = BANK.replace('InputPort we=bus[5];', '')
+        self.check_flat_binding(disconnected, BANK, 'disconnected WriteEnPort')
+        self.check_flat_binding(disconnected.replace('WriteEnPort we;', ''), BANK,
+                                'expected one WriteEnPort')
+        read_only = """Module Leaf {AddressPort a; ReadEnPort re; DataOutPort q;}
+          Module Chains {AddressPort a; ReadEnPort re;
+            OneHotDataGroup g {Instance u Of Leaf {AddressValue 0;}}
+            DataOutPort q {Source g;}}"""
+        self.replay(read_only, NOTE)
+        writable = read_only.replace('ReadEnPort re;', 'DataInPort d; WriteEnPort we;')
+        self.check_flat_binding(writable.replace('WriteEnPort we;\n', ''), writable,
+                                'expected one WriteEnPort')
+
     def test_address_data_fanout(self):
         self.replay(BANK, NOTE)
         self.reject(BANK.replace('DataOutPort out', 'DataOutPort copy[3:0] {Source data;} DataOutPort out'),

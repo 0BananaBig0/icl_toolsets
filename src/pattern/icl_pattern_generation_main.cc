@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "pattern/pattern_access_queue.h"
+#include "pattern/pattern_address.h"
 #include "pattern/pattern_clock.h"
 #include "pattern/pattern_data.h"
 #include "pattern/pattern_flatten.h"
@@ -1634,7 +1635,10 @@ int main(int argc, char** argv) {
     paths.Check();
     log_path = options.log;
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
-    if (options.strict_ieee) pattern::CheckIeeeBindings(network.netlist);
+    if (options.strict_ieee) {
+      pattern::CheckIeeeBindings(network.netlist);
+      pattern::CheckIeeeAddressBindings(network.netlist);
+    }
     Artifacts artifacts;
     if (!options.local_reset_structure.empty()) {
       icl::Json::Members entries;
