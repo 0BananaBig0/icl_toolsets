@@ -285,6 +285,10 @@ def lexical_cases():
     attr = model.replace('DataInPort', r'Attribute a="x\\q"; DataInPort')
     yield '6.3.9(a)', attr, attr.replace(r'\\q', r'\q'), 'string escape'
     # Replacing a module supersedes its local constraints, but not its syntax.
+    gate = model.replace('DataOutPort', 'LogicSignal g { p; } DataOutPort').replace('Source p;', 'Source g;')
+    conditional = gate.replace('{ p; }', '{ p ? p : p; }')
+    for replacement in ('', '\n' + model):
+        yield '6.4.10(j)', gate + replacement, conditional + replacement, 'Tessent conditional'
     prefix = "Module Old { DataInPort d; Attribute a=8'h /* gap */AA; }\n"
     suffix = 'Module Old { DataInPort d; }\n' + model
     for clause, gap in (('6.3.8(a)', ' '), ('6.3.6(a)', "/* ' */")):
@@ -436,6 +440,16 @@ class StrictLibraries(unittest.TestCase):
 
     def test_split_child_controls(self):
         self.check_split(child_control_cases())
+
+    def test_ir_selector_replacement(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        good = fixtures['D09']['source']
+        cases = []
+        for key in ('D09-mixed', 'D09-reversed'):
+            case = fixtures[key]
+            bad = case['source']
+            cases.append((key, case['clause'], case['strict'], [good, bad], [bad, good]))
+        self.check_split(cases)
 
     def check_split(self, cases):
         top = self.root / 'top.icl'
