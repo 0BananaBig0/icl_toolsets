@@ -189,12 +189,19 @@ still shows the command and options. Test both separators before a comment,
 procedure target, formal list and scan value. Check that a dynamic quoted
 vector keeps its Tcl string and variable groups, while a literal grouped
 vector receives the PDL number group. D11 and K05 describe the stricter
-level-0 separator rules.
+level-0 separator rules. Repeat with a separator before `{*}`, between
+`list` and its first word, and inside a grouped scan value.
 
 The Tcl comparison includes nested braced data, list items separated by
 plain words or variables and `puts -nonewline` with a channel. A quoted
 word following a braced value keeps its Tcl string group. Comments and
 strings in the list must leave the following command visible.
+
+Compare `foreach` and `lmap` list values with native Tcl, including
+multiline lists, nested data and a second variable and list pair.
+The loop body can start with a PDL command. In
+`foreach [iGetStatus] {1 2} {iApply}`, both commands must be visible.
+A procedure named `foreach` still has a script body.
 
 In `eval [list iRead r]` and `{*}[list iRead r]`, the first literal item
 receives command highlighting, including inside a Tcl substitution. In
@@ -214,6 +221,9 @@ at the indicated word. Tcl substitutions remain unevaluated.
 | 7.9.5, Q01 | `iProc f {iRead} $body` | `iRead` remains data with a variable, quoted or computed body. The Origen form with no formal list still starts a script. |
 | 7.9.5, Q01 | `iProc f {*}$empty {iRead} {iApply}` | The two explicit fields supply formals and body. With only one remaining field the expansion can supply formals. |
 | 7.9.5, P4 | `iProc f [getargs 0b1] {iApply}` | The number keeps its Tcl group. In `iProc f {{x 0b1}} {iApply}` it uses `pdlNumber`. Also check nested substitutions and initial body comments. |
+| K04, S02 and T11 | `{*}{} "iGetStatus" -clear`, `{*}[list {iCall}] read 0b01` | A wrapped command keeps its next field even when the list ends before the field. An unknown quoted word stays a Tcl string. |
+| 7.6(k), P4 | `set x "[eval [list {iGetStatus} -clear]]"` | Check the command and option inside the quoted substitution. An ordinary Tcl list keeps its data groups. |
+| 7.9.8, S02 | `iCall {*}[list run-other 0b1]` | The prefix `run` must not receive a procedure color. |
 | 7.9.8, S02 | `{*}[list iCall] read 0b1` | The literal target uses `pdlProcedure`. Quoted and braced expansions also retain the target and argument colors. |
 | 7.9.3, K04 and T11 | `{*}{{iRunLoop} 4} -tck` | The switch belongs to the command. A continued list also retains its switches and version marker. |
 

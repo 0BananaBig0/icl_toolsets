@@ -691,6 +691,10 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ 'set $long_variable_name {iWrite}', 'set data [list $key {iReset}]',
       \ 'set ${var} {iRead}', 'puts ${channel} {iApply}', 'set {name} {iWrite}',
       \ 'set x "[list $y {iRead}]"', 'set "name" {iRead}', 'set b [list "key" {iWrite}]',
+      \ 'foreach word {iRead iWrite} {puts $word}', 'lmap {x y} {iCall read} {list $x $y}',
+      \ 'foreach x {iRead iWrite} y {iApply iReset} {puts $y}',
+      \ 'foreach x {foo {iRead} bar} {puts $x}', 'set x [list "iRead" {iWrite}]',
+      \ "set x\x0b{iRead 0b1}", "if\x0c{\"iRead\" eq $cmd} {puts yes}",
       \ 'iRead-other r 0b1', 'iReset::helper -sync', 'iApply$mode -time 0b1',
       \ 'set x [iGetStatus-debug -clear]', 'eval [list iRead-debug r 0b1]',
       \ '{*}[list iRead-debug] r 0b1', '{*}{iRead-debug} r 0b1']
@@ -1422,6 +1426,84 @@ call CheckGroup(4, 'iRead', 'tclString')
 call CheckGroup(4, 'iRead $word', 'pdlCommand')
 call CheckGroup(5, 'iGetStatus', 'pdlCommand')
 call CheckGroup(5, 'iWrite', 'pdlCommand')
+
+" P4. A loop may bind several lists. Its final argument is a script.
+call setline(1, ['foreach x {iRead iWrite} y {iCall read} {iApply}',
+      \ 'lmap {x y} {iRead 0b1} {iWrite $x $y}',
+      \ 'foreach x {iRead', 'iReset} {iApply}', 'foreach x $items {iRead $x}'])
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iCall', '')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iWrite', 'pdlCommand')
+call CheckGroup(3, 'iRead', '')
+call CheckGroup(4, 'iReset', '')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'iRead', 'pdlCommand')
+
+call setline(1, ['foreach [iGetStatus] {1 2} {iApply}',
+      \ 'foreach x {1 2} [iGetStatus] {3 4} {iApply}',
+      \ 'set x "[eval [list {iGetStatus} -clear]]"', 'iReset'])
+for n in [1, 2, 3]
+  call CheckGroup(n, 'iGetStatus', 'pdlCommand')
+endfor
+call CheckGroup(3, '-clear', 'pdlOption')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+
+" K04, S02 and T11. The first word can be wrapped after expansion.
+for prefix in ['{*}{} ', 'eval [list ', '{*}[list ']
+  let close = prefix =~# 'list' ? ']' : ''
+  call setline(1, [prefix . '"iGetStatus" -clear' . close,
+        \ prefix . '{iCall} read 0b01' . close,
+        \ prefix . '"iUnknown" -clear' . close, 'iApply'])
+  call CheckGroup(1, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(1, '-clear', 'pdlOption')
+  call CheckGroup(2, 'iCall', 'pdlCommand')
+  call CheckGroup(2, 'read', 'pdlProcedure')
+  call CheckGroup(2, '0b01', 'pdlNumber')
+  call CheckGroup(3, 'iUnknown', 'tclString')
+  call CheckGroup(4, 'iApply', 'pdlCommand')
+endfor
+
+call setline(1, ['proc foreach {x} {iRead r 0b1}',
+      \ 'foreach x $names y {iRead iReset} {iApply}',
+      \ '{*}[list {iCall}] read 0b01', '{*}[list "iGetStatus"] -clear',
+      \ '{*}[list "iTopProc"] run {iReset} {iApply}',
+      \ 'set x [eval [list {iGetStatus} -clear]]', 'iCall {*}[list run-other 0b1]'])
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'read', 'pdlProcedure')
+call CheckGroup(3, '0b01', 'pdlNumber')
+call CheckGroup(4, '-clear', 'pdlOption')
+call CheckGroup(5, 'run', 'pdlProcedure')
+call CheckGroup(5, 'iReset', '')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+call CheckGroup(6, '-clear', 'pdlOption')
+call CheckGroup(7, 'run-other', '')
+
+" K05. Physical separators also apply to literal expansions and scan data.
+for gap in ["\x0b", "\x0c"]
+  call setline(1, ['iScan tap 4' . gap . '{*}{-so {0b00 11}}',
+        \ 'iScan tap 4 -so {0b00' . gap . '11}',
+        \ 'iCall' . gap . '{*}[list read 0b01]',
+        \ 'iProc' . gap . '{*}{run {} {iApply}}',
+        \ 'iGetStatus' . gap . '{*}{-clear}', 'iApply',
+        \ 'eval' . gap . '[list' . gap . '"iRead" r 0b11]',
+        \ 'iCall {*}[list' . gap . 'read 0b1]'])
+  call CheckGroup(1, '-so', 'pdlOption')
+  call CheckGroup(1, '11', 'pdlNumber')
+  call CheckGroup(2, '11', 'pdlNumber')
+  call CheckGroup(3, 'read', 'pdlProcedure')
+  call CheckGroup(3, '0b01', 'pdlNumber')
+  call CheckGroup(4, 'run', 'pdlProcedure')
+  call CheckGroup(4, 'iApply', 'pdlCommand')
+  call CheckGroup(5, '-clear', 'pdlOption')
+  call CheckGroup(6, 'iApply', 'pdlCommand')
+  call CheckGroup(7, 'iRead', 'pdlCommand')
+  call CheckGroup(7, '0b11', 'pdlNumber')
+  call CheckGroup(8, 'read', 'pdlProcedure')
+endfor
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'

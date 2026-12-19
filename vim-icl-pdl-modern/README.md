@@ -26,7 +26,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   `{*}[list iRead r]`, the first list item is a command. In
   `set words [list iRead r]`, it stays a Tcl value. A list can also
   supply part of a command. In `{*}[list iCall] read 0b1`, `read` is
-  the procedure and `0b1` is its argument.
+  the procedure and `0b1` is its argument. Quoted or braced commands
+  work in this position too, as in `{*}[list {iCall}] read 0b1`.
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   A braced procedure name such as `{read}` uses the procedure group.
   Tcl variables and bracket substitutions can supply names and argument
@@ -45,7 +46,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - Tcl Level 1 allows a literal command word such as `"iWrite"` or
   `{iRead}`. The following arguments still use PDL highlighting.
   In `if {"iRead" eq $cmd} {iApply}`, the comparison uses a Tcl string
-  and the body invokes a PDL command.
+  and the body invokes a PDL command. In
+  `foreach name {iRead iWrite} {iCall $name}`, both names are list data
+  and only `iCall` is a command. This also applies to `lmap`.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
