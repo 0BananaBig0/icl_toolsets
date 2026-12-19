@@ -11,7 +11,7 @@ syntax case match
 
 " IEEE 7.6(k). Only the first word of a command is a PDL verb. A Tcl
 " substitution may have consumed the opening bracket before this match.
-syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\zei[A-Z]/
+syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)[[:space:]]*\zei[A-Z]/
       \ nextgroup=pdlCommand containedin=tclEmbeddedStatement
 " A literal command in eval [list ...] or command-position {*}[list ...].
 " Plain lists and computed command names stay under the Tcl runtime.
@@ -36,10 +36,14 @@ syntax cluster pdlDefinition contains=pdlDefName,pdlDefContinue
 syntax match pdlDefContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlDefinition skipwhite skipnl
 syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue,pdlDynamic
+syntax match pdlQuoteStart contained transparent /"\s*\zei[A-Z]/ nextgroup=pdlCommand
 " In {*}{{iPDLLevel} ...}, the first close brace ends just the command name.
 syntax match pdlCommandClose contained transparent /\%({\*}{\s*{i[A-Z]\w*\)\@<=}/ nextgroup=pdlArguments
 " A computed or quoted procedure name is itself a Tcl argument.
 syntax match pdlDynamic contained transparent /\ze[{$"[]/ nextgroup=pdlArguments
+" Preserve Tcl's whitespace-sensitive quote and expansion openers.
+syntax match pdlDynamic contained transparent /\ze\s\+\%({\*}\S\|"\%([^"\\]\|\\.\)*"\)/ nextgroup=pdlArguments
+syntax match pdlDynamic contained transparent /{[A-Za-z][A-Za-z0-9_.:]*}/ contains=pdlProcedure nextgroup=pdlArguments
 syntax match pdlProcContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlProcName skipwhite skipnl
 " Reuse Tcl's continuation highlight. A continued argument is still data,
@@ -53,12 +57,25 @@ syntax match pdlProcedure contained nextgroup=pdlArguments /\<[A-Za-z][A-Za-z0-9
 " Calls accept braced values. Only declarations introduce a script body.
 syntax match pdlDefName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=pdlProcedure nextgroup=@pdlArgs skipwhite
+" A literal expansion may supply the name, formal list and body together.
+" Hand the first actual word back to the normal declaration rules.
+syntax match pdlDefName contained transparent /\s\+{\*}\ze\$/ contains=tclExpand nextgroup=@pdlDefinition
+syntax match pdlDefName contained transparent /\s\+{\*}{/ contains=tclExpand nextgroup=@pdlDefinition skipwhite
 " Tcl can supply the procedure name or its arguments without changing the body.
 syntax match pdlDefName contained transparent /\$\S\+/ contains=tclVarRef nextgroup=@pdlArgs skipwhite
 syntax cluster pdlArgs contains=pdlArgList,pdlListContinue
 syntax match pdlListContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlArgs skipwhite skipnl
 syntax match pdlArgList contained transparent /\$\S\+/ contains=tclVarRef nextgroup=@pdlBody skipwhite
+" Keep the preceding space so Tcl recognizes the opening quote.
+syntax match pdlDefName contained transparent /\s\+"\%([^"\\]\|\\.\)*"/ contains=tclString nextgroup=@pdlArgs skipwhite
+syntax match pdlArgList contained transparent /\s\+"\%([^"\\]\|\\.\)*"/ contains=tclString nextgroup=@pdlBody skipwhite
+syntax match pdlArgList contained transparent /\[list\>\%([^][\\]\|\\\_.\)*\]/
+      \ contains=tclCommand,tclString,tclNumber,tclVarRef,tclLineContinue,pdlStart,pdlLiteralStart
+      \ nextgroup=@pdlBody skipwhite
+syntax match pdlArgList contained transparent /\s\+{\*}\ze\S/ contains=tclExpand nextgroup=pdlArgList,pdlArgOpen
+syntax match pdlArgOpen contained transparent /{/ nextgroup=pdlArgList,pdlSingleArg skipwhite
+syntax match pdlSingleArg contained transparent /[A-Za-z][A-Za-z0-9_]*/ contains=NONE nextgroup=@pdlBody skipwhite
 " Require a separate body opener. Origen e22 omits the argument list and
 " its first statement may itself contain braces. Allow two nested levels
 " of braced data inside a {name default} pair.
@@ -81,6 +98,17 @@ let s:data = '\%(set\|append\|lappend\)\s\+\S\+\|return'
 execute 'syntax match pdlLiteralStart transparent /\%(\%(^\|[;{[]\)\s*\%('
       \ . s:data . '\)\s\+\)\@<=\ze{/ nextgroup=pdlLiteral'
 unlet s:data
+" K04 and T11. An expansion in argument position supplies data. At command
+" position an empty list leaves the next word in charge, and a nonempty
+" literal list may be followed by additional arguments.
+syntax match pdlLiteralStart transparent /\s{\*}\ze{/ contains=tclExpand nextgroup=pdlLiteral
+syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*{\*}\ze[{"]/
+      \ contains=tclExpand nextgroup=pdlListCommand,pdlEmpty
+syntax match pdlEmpty contained transparent /{}\ze\s\+i[A-Z]/ nextgroup=pdlCommand skipwhite
+syntax match pdlListCommand contained transparent /{\s*i[A-Z]\w*\%([^{}\\]\|\\\_.\)*}/
+      \ contains=pdlStart,tclLineContinue,tclNumber nextgroup=pdlArguments
+syntax match pdlListCommand contained transparent /"\s*i[A-Z]\w*\%([^"\\]\|\\\_.\)*"/
+      \ contains=pdlStart,pdlQuoteStart,tclLineContinue,tclVarRef,tclEmbeddedStatement nextgroup=pdlArguments
 syntax region pdlLiteral contained transparent keepend extend start=/{/ skip=/\\./ end=/}/
       \ contains=TOP,pdlStart,pdlLiteralStart containedin=pdlLiteral
       \ nextgroup=pdlLiteralWord
@@ -92,7 +120,7 @@ syntax match pdlLiteralWord contained transparent /\s\+\%([^][;{}"\\[:space:]]\+
 
 " Only a PDL command introduces PDL options and literals. Tcl handles quoting,
 " ordinary numbers, variables and nested bracket substitutions in its arguments.
-syntax region pdlArguments contained transparent start=/\s/ start=/\ze[{$"[]/ end=/\ze[;}\]]\|$/
+syntax region pdlArguments contained transparent start=/\s/ start=/\ze[{$"[]/ start=/\ze\\$/ end=/\ze[;}\]]\|$/
       \ contains=tclString,tclNumber,tclVarRef,tclEmbeddedStatement,tclSpecial,pdlArgContinue,pdlEscape,pdlExpansion
 " Level 1: only literal lists expanded into a PDL command supply PDL options.
 " Keep Tcl's {*} highlight and leave other command substitutions to Tcl.
@@ -107,6 +135,15 @@ syntax region pdlExpanded contained transparent matchgroup=Delimiter
 syntax match pdlEscape contained transparent /\\[\\;]/ contains=NONE
 syntax match pdlValue contained transparent /{\_[^{}]*}/ containedin=pdlArguments
       \ contains=tclNumber,tclVarRef,tclString
+" Match from the separator before the first list item, so Tcl commands
+" such as read can also be used as procedure names. Leave later items alone.
+let s:list = '{\*}\%({\|\[list\>\)'
+let s:call = '\%(^\|[;{[]\)\s*iCall\%(\s\|\\\n\)\+' . s:list
+let s:proc = '[A-Za-z][A-Za-z0-9_.:]*'
+execute 'syntax match pdlCallTarget contained transparent /\%(' . s:list . '\)\@8<='
+      \ . '\%(' . s:call . '\)\@<=\s*\%({'
+      \ . s:proc . '}\|' . s:proc . '\>\)/ containedin=pdlExpanded contains=pdlProcedure'
+unlet s:list s:call s:proc
 " IEEE 7.5.3 treats numeric vector indices as data. Other brackets stay Tcl.
 syntax match pdlIndex contained transparent /\[[0-9][0-9a-fA-FxX:]*\]/
       \ containedin=pdlArguments,pdlExpanded contains=tclNumber

@@ -239,6 +239,40 @@ call CheckGroup(8, 'READ', 'iclName')
 call CheckGroup(8, 'ActiveSignals', 'iclProperty')
 call CheckGroup(9, 'DataInPort', 'iclPort')
 
+" Published LiU forms. IEEE keyword spellings are also ICL identifiers.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/published.icl')
+call setline(1, ['PortGroup /*kw*/ Source /*name*/ { Module[1:0], Instance, AccessLink }',
+      \ 'PortGroup tap_side {si, so, en}', 'Module PortGroup { Attribute PortGroup; }',
+      \ 'ScanMux mux1 sr { 0: si; }', 'ScanMux /*a*/ mux2[0] /*b*/',
+      \ '  sel /*c*/ { 1: so; }', 'ScanMux mux3 SelectedBy Module { 0: Source; }',
+      \ 'AllowBroadcastOnScanInterface A, /* next */ Module, B;'])
+call CheckGroup(1, 'Module', 'iclName')
+call CheckGroup(1, 'Instance', 'iclName')
+call CheckGroup(1, 'AccessLink', 'iclName')
+call CheckGroup(2, 'si,', 'iclName')
+call CheckGroup(3, 'PortGroup', 'iclTypeName')
+call CheckGroup(4, 'sr', 'iclName')
+call CheckGroup(5, 'mux2', 'iclName')
+call CheckGroup(6, 'sel', 'iclName')
+call CheckGroup(7, 'SelectedBy', 'iclProperty')
+call CheckGroup(7, 'Module', 'iclName')
+call CheckGroup(7, 'Source', 'iclName')
+call CheckGroup(8, 'A,', 'iclName')
+call CheckGroup(8, 'Module', 'iclName')
+call CheckGroup(8, 'B;', 'iclName')
+
+" A missing legacy body must not absorb the next declaration.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/missing-body.icl')
+call setline(1, ['ScanMux m[0]', 'DataInPort a;', 'ScanMux m',
+      \ 'Module Next { DataInPort y; }', 'PortGroup P {', 'DataInPort b;'])
+call CheckGroup(1, 'ScanMux', 'iclDeclaration')
+call CheckGroup(2, 'DataInPort', 'iclPort')
+call CheckGroup(2, 'a;', 'iclName')
+call CheckGroup(4, 'Module', 'iclTypeKeyword')
+call CheckGroup(4, 'Next', 'iclTypeName')
+call CheckGroup(6, 'DataInPort', 'iclPort')
+call CheckGroup(6, 'b;', 'iclName')
+
 " Recover a complete final module only if the controller has no closing brace.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished-link.icl')
 call setline(1, ['Module First {', '  AccessLink a Of Generic {', '    raw { x }',
@@ -837,6 +871,122 @@ endfor
 call CheckGroup(1, 'tail', 'tclString')
 call CheckGroup(2, '0b01', 'pdlNumber')
 call CheckGroup(3, 'iRead', 'pdlCommand')
+
+" Q01 and Q03. A quoted or list-supplied formal list still precedes a body.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-formals.pdl')
+call setline(1, ['iProc f "$formals" {# first', ' iApply', '}',
+      \ 'iProc f [list a b] {# second', ' iRead r', '}',
+      \ 'iTopProc "$name" [list iRead iWrite] {# third', ' iReset', '}',
+      \ 'iProc "helper" {iWrite} {# fourth', ' iApply', '}'])
+call CheckGroup(1, '"', 'tclString')
+call CheckGroup(1, '$formals', 'tclVarRef')
+call CheckGroup(4, 'list', 'tclCommand')
+call CheckGroup(7, '$name', 'tclVarRef')
+call CheckGroup(7, 'iRead', '')
+call CheckGroup(10, 'helper', 'tclString')
+call CheckGroup(10, 'iWrite', '')
+for n in [1, 4, 7, 10]
+  call CheckGroup(n, '#', 'tclComment')
+  call CheckGroup(n + 1, 'i', 'pdlCommand')
+endfor
+
+" 7.9.8 and S02. Tcl may quote a call target or supply it in a list.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/call-words.pdl')
+call setline(1, ['iCall {u.proc} 0b1', 'iCall {*}{u.proc 0b1}',
+      \ 'iCall {*}[list u.proc 0b1]', 'iCall {*}$args', 'iCall {*}[list $name 0b1]',
+      \ 'iCall "u.proc" 0b1; iApply', 'iCall "$target" 0b1', 'iRead r',
+      \ 'iWrite iCall {*}{ON}', 'iCall f {*}{value}'])
+for n in [1, 2, 3]
+  call CheckGroup(n, 'u.proc', 'pdlProcedure')
+endfor
+for n in [2, 3, 4, 5]
+  call CheckGroup(n, '{*}', 'tclExpand')
+endfor
+for n in [1, 2, 3, 5, 6, 7]
+  call CheckGroup(n, '0b1', 'pdlNumber')
+endfor
+call CheckGroup(3, 'list', 'tclCommand')
+call CheckGroup(4, '$args', 'tclVarRef')
+call CheckGroup(5, '$name', 'tclVarRef')
+call CheckGroup(6, 'u.proc', 'tclString')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, '$target', 'tclVarRef')
+call CheckGroup(8, 'iRead', 'pdlCommand')
+call CheckGroup(9, 'ON', '')
+call CheckGroup(10, 'value', '')
+
+" A Tcl script in brackets can contain real commands after a separator.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/formal-scripts.pdl')
+call setline(1, ['iProc g [list a; iGetStatus -clear; list x] {# body', ' iApply', '}',
+      \ 'iProc h [list a \', ' b] {# continued', ' iReset', '}'])
+call CheckGroup(1, 'iGetStatus', 'pdlCommand')
+call CheckGroup(1, '-clear', 'pdlOption')
+call CheckGroup(1, '#', 'tclComment')
+call CheckGroup(4, '\', 'tclLineContinue')
+call CheckGroup(5, '#', 'tclComment')
+call CheckGroup(6, 'iReset', 'pdlCommand')
+
+" Tcl builtins can be procedure names. Only the first list item is the target.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expanded-targets.pdl')
+call setline(1, ['iCall {*}[list read 0b1]', 'iCall {*}[list {u.proc} 0b1]',
+      \ 'iCall \', '  {*}[list u.proc 0b1]', 'iCall {*}{{u.proc} 0b1}',
+      \ 'iCall "unfinished', 'iApply', 'iRead r 0b1'])
+call CheckGroup(1, 'read', 'pdlProcedure')
+for n in [2, 4, 5]
+  call CheckGroup(n, 'u.proc', 'pdlProcedure')
+  call CheckGroup(n, '0b1', 'pdlNumber')
+endfor
+call CheckGroup(7, 'iApply', 'pdlCommand')
+call CheckGroup(8, 'iRead', 'pdlCommand')
+
+" K04, K05 and T11. Preserve physical lines, including list whitespace.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/list-head.pdl')
+call setline(1, ["\x0biPDLLevel 0 -version STD_1687_2014",
+      \ "iPDLLevel {*}{0\x0b-version\x0cSTD_1687_2014}",
+      \ '{*}{} iPDLLevel 0 -version STD_1687_2014',
+      \ '{*}{iPDLLevel} 0 -version STD_1687_2014',
+      \ '{*}{iPDLLevel\', '  0} {*}{-version\', ' STD_1687_2014}; set a 1',
+      \ 'iRunLoop\', ' -time 1.0ms', 'puts {*}{iRead r}', 'set data {*}{iApply}',
+      \ '  {*}{iRead r}', 'set a "x"; {*}"iProc\', '  f {} {iApply;}"', 'iRead r 0b1'])
+for n in range(1, 4)
+  call CheckGroup(n, 'iPDLLevel', 'pdlCommand')
+  call CheckGroup(n, '-version', 'pdlOption')
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+call CheckGroup(5, '\', 'tclLineContinue')
+call CheckGroup(6, '-version', 'pdlOption')
+call CheckGroup(7, 'STD_1687_2014', 'pdlConstant')
+call CheckGroup(7, 'set', 'tclCommand')
+call CheckGroup(9, '-time', 'pdlOption')
+call CheckGroup(9, '1.0ms', 'pdlNumber')
+call CheckGroup(10, 'iRead', '')
+call CheckGroup(11, 'iApply', '')
+call CheckGroup(12, 'iRead', 'pdlCommand')
+call CheckGroup(13, 'iProc', 'pdlCommand')
+call CheckGroup(14, 'f', 'pdlProcedure')
+call CheckGroup(14, 'iApply', 'pdlCommand')
+call CheckGroup(15, 'iRead', 'pdlCommand')
+
+" S02-body-ok, Q01-bound-folded and T11-nested expand declaration fields.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/declaration-lists.pdl')
+call setline(1, ['iProc {*}{run {} {# start', ' iWrite r 1}}',
+      \ 'iProc f {*}{iRead {# scalar', ' iApply;}}',
+      \ 'iProc f {*}{{iApply {x\', '  3}} {# nested', ' iRead r;}}',
+      \ 'iProc f {*}{x} {# body', ' iApply;}', 'iProc f {*}$fields {# dynamic',
+      \ ' iReset;}', 'iProc {*}$declaration'])
+for n in [1, 3, 5, 8, 10, 12]
+  call CheckGroup(n, '{*}', 'tclExpand')
+endfor
+call CheckGroup(1, 'run', 'pdlProcedure')
+call CheckGroup(3, 'iRead', '')
+call CheckGroup(5, 'iApply', '')
+call CheckGroup(5, '\', 'tclLineContinue')
+call CheckGroup(10, '$fields', 'tclVarRef')
+call CheckGroup(12, '$declaration', 'tclVarRef')
+for n in [1, 3, 6, 8, 10]
+  call CheckGroup(n, '#', 'tclComment')
+  call CheckGroup(n + 1, 'i', 'pdlCommand')
+endfor
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'

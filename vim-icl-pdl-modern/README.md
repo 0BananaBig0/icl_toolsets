@@ -11,6 +11,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   AccessLink selections. PDL command names can also appear as operands.
 - Generic ICL AccessLink bodies preserve controller text, including nested
   braces. Standard TAP links highlight their instructions and selections.
+- Published LiU examples with `PortGroup` and a `ScanMux` selector written
+  without `SelectedBy`. The standard form keeps its property highlighting.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
 - Numeric PDL vector indices and options supplied through literal Tcl list
@@ -20,7 +22,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   Tcl variables can supply procedure names or argument lists. Braced
   defaults can contain two nested levels of data inside a parameter pair.
-  An odd number of trailing backslashes continues a PDL comment.
+  Quoted names keep their Tcl groups. In `iCall {*}[list u.proc 0b1]`, the
+  literal target uses procedure colors. An odd number of trailing backslashes
+  continues a PDL comment.
 - PDL loads the editor's `syntax/tcl.vim` for control flow, variables, strings,
   comments, substitutions and ordinary numbers. In `set flag -time`, Tcl
   controls the colors. In `iRunLoop -time 400ns`, PDL highlights the option

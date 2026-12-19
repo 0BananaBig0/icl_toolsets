@@ -9,10 +9,11 @@ syntax case match
 
 " Keep the expected name across intervening comments, including keyword names.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
+let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'
 for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol', 'iclPayload',
       \ 'iclEntity', 'iclInstruction', 'iclInstructionBody',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
-      \ 'iclLogicName', 'iclValueBody', 'iclInterface', 'iclCallbackType', 'iclCallbackTail']
+      \ 'iclMuxName', 'iclMuxSelector', 'iclLogicName', 'iclValueBody', 'iclInterface', 'iclCallbackType', 'iclCallbackTail']
   execute 'syntax cluster ' . s:target . ' contains=' . s:target . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
         \ . '# contains=iclLineComment,iclBlockComment nextgroup=@' . s:target . ' skipwhite skipnl skipempty'
@@ -23,7 +24,7 @@ unlet s:target
 syntax keyword iclTypeKeyword Enum nextgroup=@iclEnumName skipwhite skipnl skipempty
 syntax match iclEnumName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclTypeName nextgroup=@iclValueBody skipwhite skipnl skipempty
-syntax keyword iclDeclaration LogicSignal nextgroup=@iclLogicName skipwhite skipnl skipempty
+syntax keyword iclDeclaration LogicSignal PortGroup nextgroup=@iclLogicName skipwhite skipnl skipempty
 syntax match iclLogicName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclName nextgroup=@iclValueBody skipwhite skipnl skipempty
 syntax cluster iclValues contains=iclName,iclOperator,iclNumber,iclParameter,iclBlockComment,iclLineComment,iclConditional
@@ -31,8 +32,9 @@ syntax cluster iclValueBody add=iclLogicIndex
 syntax region iclLogicIndex contained transparent start=/\[/ end=/\]/ end=/\ze[;{}]/
       \ contains=iclNumber,iclParameter,iclOperator,iclLineComment,iclBlockComment
       \ nextgroup=@iclValueBody skipwhite skipnl skipempty
+" Two adjacent identifiers begin a declaration after an unfinished body.
 syntax region iclValueBody contained transparent start=/{/ end=/}/
-      \ end=/^\s*\zeModule\s\+[A-Za-z]/ contains=@iclValues
+      \ end=/^\s*\ze[A-Za-z]\w*\s\+[A-Za-z]/ contains=@iclValues
 syntax keyword iclTypeKeyword Module nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclTypeReference Of RefEnum nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax match iclTypeName contained /\<[A-Za-z][A-Za-z0-9_]*\>/ nextgroup=@iclScope skipwhite skipnl skipempty
@@ -61,9 +63,19 @@ syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclName nextgroup=@iclTypeReference skipwhite skipnl skipempty
 syntax keyword iclTypeReference contained of nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclName of
+" LiU listings 3 and 8 omit SelectedBy. Keep the IEEE property in charge
+" whenever it is present, including after an optional range or comment.
+syntax keyword iclDeclaration ScanMux nextgroup=@iclMuxName skipwhite skipnl skipempty
+syntax match iclMuxName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclMuxSelector skipwhite skipnl skipempty
+syntax region iclMuxSelector contained transparent start=/\[/ end=/\]/ end=/\ze[;{}]/
+      \ contains=iclNumber,iclParameter,iclOperator,iclLineComment,iclBlockComment
+      \ nextgroup=@iclMuxSelector skipwhite skipnl skipempty
+execute 'syntax match iclMuxSelector contained transparent #\<\%(SelectedBy\>\)\@![A-Za-z][A-Za-z0-9_]*\ze'
+      \ . s:gap . '{# contains=iclName'
 syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias
-      \ ScanRegister DataRegister ScanMux DataMux ClockMux
-      \ OneHotScanGroup OneHotDataGroup PortGroup
+      \ ScanRegister DataRegister DataMux ClockMux
+      \ OneHotScanGroup OneHotDataGroup
       \ NameSpace UseNameSpace nextgroup=@iclName skipwhite skipnl skipempty
 syntax keyword iclPort ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEnPort
       \ SelectPort ResetPort TCKPort ClockPort ToClockPort TMSPort TRSTPort
@@ -106,7 +118,6 @@ syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
 syntax match iclString /\w\@<!'\%([^'\\]\|\\.\)*'\w\@!/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
-let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'
 execute 'syntax match iclNumber #\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\># contains=iclBlockComment,iclLineComment'
 let s:based = '\%(\%(\<[0-9][0-9_]*\|\$[A-Za-z][A-Za-z0-9_]*\)' . s:gap . '\)\='
 " Match the optional width and interleaved comments once for all three bases.

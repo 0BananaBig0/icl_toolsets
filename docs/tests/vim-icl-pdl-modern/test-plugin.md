@@ -34,12 +34,16 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | Rule | Expected result in Vim and Neovim |
 |---|---|
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
+| 6.4.7, 6.4.11 and the LiU examples | In [Listing 8](../../../tests/cases/pass/published/liu_sib_and_chip_icl.icl), `sr` in `ScanMux mux1 sr` and the first port of `PortGroup tap_side` use `iclName`. IEEE `SelectedBy` remains a property. Check [keyword-shaped members](../../../tests/cases/ours/module/portgroup_keyword.icl) and all three [broadcast names](../../../tests/cases/ours/instance/broadcast_list.icl). |
 | 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
 | 6.4.17, incomplete input | A simple final `Module` at column one can restore highlighting after an unfinished generic link. The check allows one level of nested braces and excludes quotes, slashes and trailing declarations. A complete controller can contain a literal module. |
 | 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
 | 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Brackets containing a Tcl command still introduce a substitution. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
 | 7.9.5, Tessent and Origen | Check `iProc $name`, `iTopProc run $args`, continued arguments and two braced levels inside a default. In the Origen form with no formal list, `iNote -comment {A}` and `if {$ok} { ... }` start body code. |
+| 7.9.5, Q01 and Q03 | Quoted procedure names, `"$formals"` and `[list a b]` preserve Tcl groups and the initial body comment. A PDL command after a semicolon inside a substitution is still a command. |
+| 7.9.5, S02 and T11 | In `iProc {*}{run {} {iApply;}}`, the expansion marker keeps its Tcl group, `run` uses the procedure group and `iApply` starts the body. Also check a continued default in the expanded formal list. |
+| 7.9.8, S02 | In `iCall {*}[list read 0b1]`, `read` is a procedure even though Tcl has a command by that name. Test braced targets and continued calls too. A quoted target stays a Tcl string. |
 | 7.6(k)(5) | The first `#` immediately inside a procedure body starts a comment, including after continued whitespace. [The comments fixture](../../../tests/cases/ours/pdl/golden/comments.pdl) also checks a literal `#` in quoted text. |
 | 7.6(k)(2) | In P53, `iRead iWrite` treats `iWrite` as an operand. This also applies to Tessent spellings such as `iTopProc`. |
 | 7.6(k)(6) | A backslash-newline after `iCall`, `iProc` or `iTopProc` carries procedure highlighting. A bare newline ends the command. |
@@ -66,6 +70,13 @@ highlights `-clear`. K04 also checks braced words and `{*}[list ...]` in
 `iPDLLevel`. A plain Tcl `list` outside the PDL command keeps its native
 syntax. Check braced scan switches, multiline lists, and recovery on the
 next command after an unfinished expansion.
+
+K04 and T11 exercise empty and nonempty command expansions, quoted
+commands and arguments split between expansions. With `puts {*}{iRead r}`,
+the list supplies data. With `{*}{iRead r}`, the first word is a command.
+For K04 and K05, keep vertical tabs and form feeds on the original physical
+line. Strict level 0 rejects some of these inputs. Compatibility highlighting
+still shows the command and options.
 
 The Tcl comparison includes nested braced data, list items separated by
 plain words or variables and `puts -nonewline` with a channel. A quoted

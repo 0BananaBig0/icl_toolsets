@@ -1,4 +1,16 @@
 {
+  "tests/cases/ours/module/portgroup_keyword.icl": [
+    ["PortGroup /*kw*/", "Module[", "iclName"]
+  ],
+  "tests/cases/pass/published/liu_sib_and_chip_icl.icl": [
+    ["ScanMux mux1 sr", "sr", "iclName"],
+    ["PortGroup tap_side", "si,", "iclName"]
+  ],
+  "tests/cases/ours/instance/broadcast_list.icl": [
+    ["AllowBroadcastOnScanInterface A,B,C", "A,", "iclName"],
+    ["AllowBroadcastOnScanInterface A,B,C", "B,", "iclName"],
+    ["AllowBroadcastOnScanInterface A,B,C", "C;", "iclName"]
+  ],
   "tests/cases/ours/access_link/generic_raw.icl": [
     ["custom @ #tag", "<D>", ""],
     ["custom @ #tag", "$var", ""]
