@@ -146,6 +146,8 @@ struct NetlistNode {
   // Priority changes reachable sources but preserves the union of codes.
   std::shared_ptr<const AuthoredMux> authored_mux;
   const std::vector<MuxChoice>& AuthoredChoices() const;
+  // Null when the selector is not a known literal or no row matches.
+  const MuxChoice* FixedMuxChoice() const;
   std::shared_ptr<const SharedDataMuxProof> shared_data_mux_proof;
   // Original contributor widths; narrower data sources are right-aligned with X
   // in the leading output positions. Keep raw widths for lossless ICL replay.

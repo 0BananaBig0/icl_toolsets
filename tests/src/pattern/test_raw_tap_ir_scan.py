@@ -38,24 +38,42 @@ class RawTapIrScan(unittest.TestCase):
         target = self.root / 'reset.json'
         command = [tap.BIN, '--icl', source, '--local_reset_structure', target]
         overlap = design.replace("1'b1: b", "1'b1: a")
+
+        def indirect(arm, rows, select='d'):
+            mux = f'DataInPort d[1:0]; ScanMux n SelectedBy {select} {{ {rows} }} '
+            return overlap.replace("1'b" + arm + ": a", "1'b" + arm + ": n").replace(
+                'ScanMux m', mux + 'ScanMux m')
+
+        aliased = indirect('1', "1'b0: a; 1'b1: aa;", 'd[0]').replace(
+            'ScanMux n', 'Alias aa = a; ScanMux n')
         other = design.replace('ScanRegister a', '''
           ScanOutPort z {Source n;}
           ScanInterface second {Port i; Port z; Port t;}
           ScanMux n SelectedBy ir {1'b0: b; 1'b1: a;}
           ScanRegister a''')
         for good in (design, other, overlap.replace('Source m;', 'Source a;'),
+                     indirect('1', "2'bxx: b; 2'b00: a;"),
+                     indirect('0', "2'b00: a; 2'b01: b;", "2'b01"),
+                     indirect('1', "2'b00: b;"),
                      overlap.replace("1'b1: a", "1'b0: a"),
                      design.replace("1'b1: b", "1'bx: b")):
             source.write_text(good)
             subprocess.run([*command, '--strict-ieee'], check=True, capture_output=True)
-        for bad in (overlap, design.replace('b {ScanInSource i;', 'b {ScanInSource a;')):
-            source.write_text(bad)
-            subprocess.run(command, check=True, capture_output=True)
-            target.write_text('keep')
-            result = subprocess.run([*command, '--strict-ieee'], capture_output=True, text=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('a on both IR and DR', result.stdout + result.stderr)
-            self.assertEqual(target.read_text(), 'keep')
+        for bad in (overlap, design.replace('b {ScanInSource i;', 'b {ScanInSource a;'),
+                    indirect('1', "1'b0: a; 1'b1: a;", 'd[0]'),
+                    indirect('0', "1'bx: a;", 'd[0]'),
+                    indirect('1', "1'b0: a; 1'b1: ~a;", 'd[0]'),
+                    aliased, aliased.replace('aa = a;', 'aa = ~a;'),
+                    indirect('1', "2'b0x: a; 2'b1x: a;"),
+                    indirect('0', "2'b00: a; 2'b01: b;", "2'b00")):
+            with self.subTest(model=bad):
+                source.write_text(bad)
+                subprocess.run(command, check=True, capture_output=True)
+                target.write_text('keep')
+                result = subprocess.run([*command, '--strict-ieee'], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('a on both IR and DR', result.stdout + result.stderr)
+                self.assertEqual(target.read_text(), 'keep')
 
     def replay(self, body, inputs=None):
         source = self.source(body)

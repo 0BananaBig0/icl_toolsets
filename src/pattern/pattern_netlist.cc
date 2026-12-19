@@ -53,13 +53,6 @@ const MuxChoice* MatchingMuxChoice(const NetlistNode& mux,
   return nullptr;
 }
 
-const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
-  const auto& bits = mux.inputs.at("SelectedBy");
-  std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
-  return MatchingMuxChoice(mux, selector);
-}
-
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
     throw std::runtime_error("mux expansion bit limit exceeded");
@@ -545,7 +538,7 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
         mux.left >= mux.right ? mux.left - bit.index : bit.index - mux.left;
     const auto selected = [&] {
       auto [it, inserted] = fixed_choices.try_emplace(bit.node, nullptr);
-      if (inserted) it->second = FixedMuxChoice(mux);
+      if (inserted) it->second = mux.FixedMuxChoice();
       return it->second;
     };
     if (port.kind == "ToShiftEnPort") {
@@ -2983,10 +2976,16 @@ void CheckHandoffPorts(const Netlist& netlist) {
   }
 }
 
+template <class SameSource>
+std::optional<size_t> SharedMuxChoice(const NetlistNode& node,
+                                      const std::string& selector,
+                                      size_t& remaining, SameSource same);
+
 // IEEE 1687 6.4.6.23(c). Only compare complete paths to the paired input.
 // Never infer reachability by taking the union of unresolved mux arms.
 void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
   size_t work = kMaxMuxBits;
+  size_t proof_bits = kMaxMuxBits;
   for (const auto& binding : EffectiveScanInterfaces(netlist)) {
     const auto& tap = binding.interface;
     if (tap.kind != ScanInterfaceKind::kClientTap) continue;
@@ -3020,20 +3019,35 @@ void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
             bit = node.inputs.at("ScanInSource").front();
           } else if (node.kind == "ScanMux") {
             const auto& bits = node.inputs.at("SelectedBy");
-            if (bits.size() != 1) break;
-            const auto key = terminal(bits.front());
-            char value = LiteralSignalBit(key);
-            if (key.node < netlist.nodes.size()) {
-              const auto& driver = netlist.nodes[key.node];
-              if (driver.scope != binding.scope ||
-                  driver.kind != "ToIRSelectPort") {
-                break;
+            if (bits.size() > work) break;
+            work -= bits.size();
+            std::string selector;
+            selector.reserve(bits.size());
+            for (const auto& ref : bits) {
+              const auto key = terminal(ref);
+              char value = LiteralSignalBit(key);
+              if (key.node < netlist.nodes.size()) {
+                const auto& driver = netlist.nodes[key.node];
+                if (driver.scope == binding.scope &&
+                    driver.kind == "ToIRSelectPort") {
+                  selected = true;
+                  value = high != key.inverted ? '1' : '0';
+                }
               }
-              selected = true;
-              value = high != key.inverted ? '1' : '0';
+              selector.push_back(value);
             }
-            const auto* match =
-                MatchingMuxChoice(node, std::string_view(&value, 1));
+            const auto* match = MatchingMuxChoice(node, selector);
+            if (selector.find('x') != std::string::npos) {
+              // Aliasing or inverting a bit preserves register membership.
+              const auto common = SharedMuxChoice(
+                  node, selector, proof_bits,
+                  [&](const auto& a, const auto& b) {
+                    const auto left = terminal(a.at(pos));
+                    const auto right = terminal(b.at(pos));
+                    return left.node == right.node && left.index == right.index;
+                  });
+              if (common) match = &node.choices[*common];
+            }
             if (!match) break;
             bit = match->source.at(pos);
           } else {
@@ -3433,13 +3447,11 @@ char LiteralSignalBit(const BitReference& bit) {
   return (bit.constant == '1') != bit.inverted ? '1' : '0';
 }
 
-std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
-    const NetlistNode& node, size_t& remaining) {
-  const auto& bits = node.inputs.at("SelectedBy");
-  if (bits.size() > remaining) return {};
-  std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
-
+template <class SameSource>
+std::optional<size_t> SharedMuxChoice(const NetlistNode& node,
+                                      const std::string& selector,
+                                      size_t& remaining, SameSource same) {
+  if (selector.size() > remaining) return {};
   std::optional<size_t> first;
   size_t last = 0;
   for (size_t i = 0; i < node.choices.size(); ++i) {
@@ -3451,7 +3463,7 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     if (!compatible) continue;
     if (!first) {
       first = i;
-    } else if (choice.source != node.choices[*first].source) {
+    } else if (!same(choice.source, node.choices[*first].source)) {
       return {};
     }
     last = i;
@@ -3465,6 +3477,18 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
           : BoundedUncoveredMuxCodes(selector, rows.data(), rows.size(),
                                      remaining);
   if (!uncovered || !uncovered->empty()) return {};
+  return first;
+}
+
+std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
+    const NetlistNode& node, size_t& remaining) {
+  const auto& bits = node.inputs.at("SelectedBy");
+  if (bits.size() > remaining) return {};
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+  const auto first =
+      SharedMuxChoice(node, selector, remaining, std::equal_to<>{});
+  if (!first) return {};
   std::string codes;
   for (const auto& choice : node.choices) {
     for (const auto& code : choice.codes) codes.append(code.data);
@@ -3474,6 +3498,13 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
 }
 
 }  // namespace
+
+const MuxChoice* NetlistNode::FixedMuxChoice() const {
+  const auto& bits = inputs.at("SelectedBy");
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+  return MatchingMuxChoice(*this, selector);
+}
 
 const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
   const auto& proof = shared_data_mux_proof;
