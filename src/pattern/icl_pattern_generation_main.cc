@@ -1532,7 +1532,7 @@ int main(int argc, char** argv) {
            "output\n"
            "  --strict-ieee        Check IEEE ICL bindings, scan constraints "
            "and\n"
-           "                       standalone versioned PDL source\n"
+           "                       fully versioned PDL streams\n"
            "  --model_readback     Model register/PIO readback (no live "
            "device)\n"
            "                       Includes raw interface/chain history; "

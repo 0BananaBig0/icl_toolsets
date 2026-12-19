@@ -39,7 +39,7 @@ struct ParseContext {
   bool allow_note_tcl = true;
   // A generator can check binding at iProc execution, after Tcl control flow.
   bool defer_binding = false;
-  // Offsets of synthetic LF separators. Tcl must parse each file independently.
+  // Offsets of synthetic spaces. Tcl must parse each file independently.
   std::vector<size_t> file_breaks = {};
 };
 
@@ -129,8 +129,8 @@ class Document {
   const char* AnalyzeFormals(const Word& formals, bool pdl, int level,
                              int owner);
   std::array<const Word*, 3> ExpandedProcedure(const std::vector<Word>& words);
-  void Analyze(std::vector<Command>* commands, Context context,
-               ByteRange scope);
+  Context Analyze(std::vector<Command>* commands, Context context,
+                  ByteRange scope, bool top_level = false);
   void AnalyzeWords(std::vector<Word>* words, const Context& context,
                     const Context& child);
   using ArgumentCheck = bool (*)(const std::string&);

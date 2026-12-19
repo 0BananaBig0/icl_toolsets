@@ -81,6 +81,7 @@ class Generator(GeneratorCli):
     def test_help_version(self):
         help_text = self.run_tool("--help").stdout
         self.assertIn("--icl", help_text)
+        self.assertIn("fully versioned PDL streams", help_text)
         self.assertIn("--skip_child_blocks", help_text)
         self.assertIn("--skip_child_block ", help_text)
         self.assertIn("--skip ", help_text)
@@ -2133,6 +2134,44 @@ class VersionedPdl(GeneratorCli):
             self.assertRegex(result.stdout, r"source\.pdl:\d+:\d+: .*" + re.escape(diagnostic))
             for path in (self.flat, self.output):
                 self.assertEqual(path.read_bytes(), b"keep")
+
+    def test_strict_procedure_calls(self):
+        tail = self.root / "tail.pdl"
+        tail.write_text(self.header)
+        prefix = self.header + self.binding
+        command = "set level 0; iPDLLevel {*}$level"
+        for phase in ("setup", "end"):
+            for extra in ((), ("--pdl", tail)):
+                with self.subTest(phase=phase, extra=extra):
+                    args = (*self.args, *extra, f"--test_{phase}_icall", "run",
+                            f"--test_{phase}_network_end_state", "keep")
+                    self.source.write_text(prefix + "iProc run {} {" + command +
+                                           " -version STD_1687_2014}\n")
+                    self.run_tool(*args, "--strict-ieee")
+                    self.source.write_text(prefix + "iProc run {} {" + command + "}\n")
+                    self.run_tool(*args)
+                    result = self.run_tool(*args, "--strict-ieee", ok=False)
+                    self.assertIn("expected iPDLLevel", result.stdout)
+        self.source.write_text(prefix + "iProc f {args} {iApply}\n")
+        for arguments in ("", " 1 2"):
+            with self.subTest(arguments=arguments):
+                tail.write_text(self.header + "iCall f 1\n")
+                args = (*self.args, "--pdl", tail)
+                self.run_tool(*args, "--strict-ieee")
+                tail.write_text(self.header + "iCall f" + arguments + "\n")
+                self.run_tool(*args)
+                result = self.run_tool(*args, "--strict-ieee", ok=False)
+                self.assertIn("wrong number of iCall arguments", result.stdout)
+
+    def test_each_file_header(self):
+        tail = self.root / "tail.pdl"
+        self.source.write_text(self.header)
+        for header in (self.header.rstrip(), self.header.replace(" 1 ", " 0 ").rstrip(),
+                       self.header.replace(" 1 ", "\f0 ")):
+            with self.subTest(header=header):
+                tail.write_text(header)
+                result = self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, ok=False)
+                self.assertIn("tail.pdl:1:", result.stdout)
 
     def test_conditional_formals(self):
         # §7.9.5(a) constrains the literal declaration even in an uncalled branch.

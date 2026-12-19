@@ -535,22 +535,41 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
                                  const BitReference& bit) {
     const auto& mux = netlist.nodes.at(bit.node);
     const auto family = PortControlUse(port.kind);
-    if (!family || mux.kind != "DataMux") return;
+    if (mux.kind != "DataMux") return;
+    const size_t pos =
+        mux.left >= mux.right ? mux.left - bit.index : bit.index - mux.left;
+    const auto selected = [&] {
+      auto [it, inserted] = fixed_choices.try_emplace(bit.node, nullptr);
+      if (inserted) it->second = FixedMuxChoice(mux);
+      return it->second;
+    };
+    if (port.kind == "ToShiftEnPort") {
+      if (const auto* choice = selected()) {
+        auto source = terminal(choice->source.at(pos));
+        source.inverted ^= bit.inverted;
+        if (LiteralSignalBit(source) == '1') {
+          throw std::runtime_error(port.origin + ": " + port.name +
+                                   ": ToShiftEnPort tied high");
+        }
+      }
+    }
     const bool gate = family & (kCaptureUse | kUpdateUse);
     const auto error = [&] {
       throw std::runtime_error(port.origin + ": " + port.name +
                                ": DataMux requires one selectable control arm");
     };
     if (mux.choices.size() != 2) {
-      if (!gate) error();
+      if (family && !gate) error();
       return;
     }
-    const size_t pos =
-        mux.left >= mux.right ? mux.left - bit.index : bit.index - mux.left;
     const auto a = terminal(mux.choices[0].source.at(pos));
     const auto b = terminal(mux.choices[1].source.at(pos));
-    const bool first = control_use(classify(a)) & family;
-    const bool second = control_use(classify(b)) & family;
+    const auto first = control_use(classify(a));
+    const auto second = control_use(classify(b));
+    if ((first | second) & ~family) {
+      throw std::runtime_error(port.origin + ": " + port.name +
+                               ": DataMux input requires matching control use");
+    }
     if (!first && !second) {
       if (gate && IsInputPort(port.kind) && classify(a) == Kind::kConstant &&
           classify(b) == Kind::kConstant &&
@@ -559,9 +578,9 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
       }
       return;
     }
-    auto [it, inserted] = fixed_choices.emplace(bit.node, nullptr);
-    if (inserted) it->second = FixedMuxChoice(mux);
-    if ((first && second) || it->second == &mux.choices[first ? 1 : 0]) error();
+    if ((first && second) || selected() == &mux.choices[first ? 1 : 0]) {
+      error();
+    }
   };
   unsigned char mux_control_sources = 0;
   bool intercepted_control_mux = false;
@@ -2086,6 +2105,12 @@ class Elaborator {
                                  error.what());
       }
     }
+    if (strict_flat) {
+      // The original index uses flattened IDs. Rebind register resets
+      // with the restored scope index even for compatibility exports.
+      kinds_.swap(ports);
+      for (auto& node : netlist_.nodes) InferRegisterReset(node);
+    }
   }
 
   Constant ReadAddressValue(const Expression& expression) {
@@ -2811,6 +2836,21 @@ class Elaborator {
     return true;
   }
 
+  void InferRegisterReset(NetlistNode& node) {
+    if (node.model != ModelKind::kRegister ||
+        !node.constants.count("ResetValue")) {
+      return;
+    }
+    try {
+      node.reset =
+          ResetSource(ResetCandidates(node.scope, "ResetPort", "ToResetPort",
+                                      netlist_.strict_ieee),
+                      "ResetPort", "register reset signal");
+    } catch (const std::exception& error) {
+      throw std::runtime_error(node.origin + ": " + error.what());
+    }
+  }
+
   void InferResets() {
     size_t inferred_bits = 0;
     size_t tck_bits = 0;
@@ -2836,14 +2876,8 @@ class Elaborator {
     // ToTCK wiring uses the restored port index; debit only early allocations.
     inferred_control_bits_remaining_ -= inferred_bits - tck_bits;
     for (auto& node : netlist_.nodes) {
+      InferRegisterReset(node);
       try {
-        if ((node.kind == "ScanRegister" || node.kind == "DataRegister") &&
-            node.constants.count("ResetValue")) {
-          node.reset =
-              ResetSource(ResetCandidates(node.scope, "ResetPort",
-                                          "ToResetPort", netlist_.strict_ieee),
-                          "ResetPort", "register reset signal");
-        }
         if (node.inputs.count("Source")) continue;
         for (const std::string type : {"Reset", "TRST", "TMS"}) {
           const auto input = type + "Port", output = "To" + type + "Port";

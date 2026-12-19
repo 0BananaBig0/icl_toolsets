@@ -337,6 +337,11 @@ only straight-line procedure declarations and bindings. Executing a
 top-level call or other Tcl code takes the file outside this analysis.
 The runtime checks the active binding at each procedure declaration
 and the active call frame on reset, including inside Tcl branches.
+Procedures keep their strict checks when invoked through
+`--test_setup_icall` or `--test_end_icall`. Under §§7.9.8(d) and (e),
+the number of supplied arguments must fall between the required and
+total formal counts. This limit also applies to a final formal named
+`args` in a versioned strict procedure.
 
 In a level-0 library containing only declarations, explicit bit ranges
 and scan lengths can expose an oversized literal before execution.
@@ -371,7 +376,9 @@ outputs as well. A child's `ToTRSTPort` can supply either reset family,
 and its `ToResetPort` can supply a reset. Give an explicit source if
 there are several candidates or to use a vector in compatibility mode.
 Registers with a `ResetValue` also need an unambiguous reset. A local
-reset and a direct child reset output count as two candidates.
+reset and a direct child reset output count as two candidates. Strict
+flat replay resolves register resets again in the restored hierarchy,
+including when the flat file came from compatibility mode.
 
 In a versioned strict PDL stream, a level change built from Tcl arguments
 must include the version. The new level takes effect at execution, even

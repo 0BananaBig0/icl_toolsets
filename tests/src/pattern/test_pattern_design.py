@@ -135,6 +135,18 @@ def more_cases():
     yield 'N14-signal', [child, parent], [child.replace('IDLE=', 'v='), parent]
 
 
+def child_control_cases():
+    for clause, child_kind, kind in (('6.4.6.14(c)', 'Reset', 'Reset'),
+                                     ('6.4.6.14(c)', 'TRST', 'Reset'),
+                                     ('6.4.6.22(d)', 'TRST', 'TRST')):
+        child = f'Module C {{ Parameter W=2; To{child_kind}Port out[0:$W-1]; }}'
+        mid = (f'Module N {{ Parameter K=2; Instance u Of C {{ Parameter W=$K; }} '
+               f'To{kind}Port q[1:0]; }}')
+        outer = 'Module M { DataInPort p; Instance n Of N { Parameter K=3; } }'
+        yield child_kind, clause, 'ambiguous implicit To' + kind, [child, mid, outer], [
+            child, mid, outer.replace('K=3', 'K=2')]
+
+
 def bound_cases():
     # Contradictions that require the instantiated declaration.
     for clause, kind in (('6.4.6.14(c)', 'Reset'), ('6.4.6.16(c)', 'TMS'),
@@ -415,6 +427,13 @@ class StrictLibraries(unittest.TestCase):
                  for key, bad, good in split_cases(fixtures)]
         cases.extend((clause, clause, reason, bad, good)
                      for clause, reason, bad, good in bound_cases())
+        self.assertEqual(len(cases), len({case[1] for case in cases}))
+        self.check_split(cases)
+
+    def test_split_child_controls(self):
+        self.check_split(child_control_cases())
+
+    def check_split(self, cases):
         top = self.root / 'top.icl'
         top.write_text('Module Chains { DataInPort p; DataOutPort q { Source p; } }')
         commands = self.root / 'actions.pdl'
@@ -422,11 +441,8 @@ class StrictLibraries(unittest.TestCase):
         output, flat = self.root / 'result.pdl', self.root / 'debug/Chains.icl'
         expected = self.run_tool(top, commands, extra=('--strict-ieee',))
         self.assertIn(b'iRead q 0b1', expected)
-        seen = set()
         for key, clause, reason, bad, good in cases:
             with self.subTest(key=key, clause=clause):
-                self.assertNotIn(clause, seen)
-                seen.add(clause)
                 self.assertEqual(len(good), len(bad))
                 self.assertGreater(len(bad), 1)
                 libs = [self.root / f'lib{i}.icl' for i in range(len(bad))]

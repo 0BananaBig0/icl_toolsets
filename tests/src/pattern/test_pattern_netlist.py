@@ -179,7 +179,9 @@ class GeneratorProfile(unittest.TestCase):
     def test_flat_control_inputs(self):
         fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
         changes = {'H03-both': ('1:r;', '1:d;'), 'H03-one': ('0:r;', '0:r; 1:d;'),
-                   'H03-three': ('2:d;', ''), 'H12-two': ('1:c,d;', '1:0,d;')}
+                   'H03-three': ('2:d;', ''), 'H12-two': ('1:c,d;', '1:0,d;'),
+                   'D03-mixed': ('Source m; } ToReset', 'Source s; } ToReset'),
+                   'D03-split-wrong': ('=m,m;', '=s,m;')}
         cases = [k for k, v in fixtures.items() if v['group'] == 'S07' and v['strict']]
         for key in cases + list(changes):
             case = fixtures[key]
@@ -189,6 +191,15 @@ class GeneratorProfile(unittest.TestCase):
                         fixtures[key + '-ok']['source'])
                 self.check_flat_binding(bad.replace('Module M ', 'Module Chains '),
                                         good.replace('Module M ', 'Module Chains '), 'DataMux')
+
+    def test_flat_shift_mux(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        for name in ('priority', 'hex-x', 'binary-x', 'pad-x', 'unsized', 'list'):
+            with self.subTest(name=name):
+                key = 'S01-' + name
+                bad = fixtures[key]['source'].replace('Module M ', 'Module Chains ')
+                good = fixtures[key + '-ok']['source'].replace('Module M ', 'Module Chains ')
+                self.check_flat_binding(bad, good, 'ToShiftEnPort tied high')
 
     def test_flat_port_bindings(self):
         scan = 'Module Chains { ScanInPort si; ScanOutPort so; ShiftEnPort se; }'
@@ -353,11 +364,20 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
                     source = provider + model.replace(
                         'Module Chains {', 'Module Chains { Instance u Of Provider;')
                     self.replay(source, NOTE)
-                    for second in (['ResetPort pin;'] if kind == 'ToResetPort' else
-                                   ['ResetPort pin;', 'Instance v Of Provider;']):
+                    flat = self.root / 'debug/Chains.icl'
+                    expected = flat.read_bytes()
+                    icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+                    cli.SimultaneousChains.run_tool(self, icl, pdl)
+                    self.run_tool(flat, pdl, 'rebound/result.pdl')
+                    with self.subTest(binding='restored'):
+                        self.assertEqual(expected, (self.root / 'rebound/debug/Chains.icl').read_bytes())
+                    candidates = ['ResetPort pin;']
+                    if kind == 'ToTRSTPort':
+                        candidates.append('Instance v Of Provider;')
+                    for second in candidates:
                         with self.subTest(second=second):
                             ambiguous = source.replace('Instance u', second + ' Instance u')
-                            self.reject(ambiguous, 'ambiguous ResetPort')
+                            self.check_flat_binding(ambiguous, source, 'ambiguous')
                             self.replay(ambiguous.replace("ResetValue 4'b0;", '').replace(
                                 'ResetValue 0;', ''), NOTE)
 

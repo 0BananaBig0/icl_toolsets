@@ -2900,8 +2900,29 @@ void Validator::Ports(Id m, const Binding* local) {
   for (const std::string input : {"TMSPort", "ResetPort", "TRSTPort"}) {
     const auto& sources = ports.at(input);
     const auto outputs = ports.find("To" + input);
-    if (sources.size() != 1 || outputs == ports.end()) continue;
-    const auto width = BoundRange(sources.front(), local).Width();
+    if (outputs == ports.end() || outputs->second.empty()) continue;
+    size_t width = 1;
+    if (sources.size() == 1) {
+      width = BoundRange(sources.front(), local).Width();
+    } else if (sources.empty() && input != "TMSPort") {
+      // Hierarchy already requires explicit sources for multiple candidates.
+      // Resolve the sole child output in the actual parameter binding.
+      for (const auto& [name, instance] : scopes_[m].instances) {
+        const auto* child = ChildBinding(instance, local);
+        if (!child) continue;
+        const auto& pins = scopes_.at(child->module).ports;
+        const auto& resets = pins.at("ToResetPort");
+        const auto& trsts = pins.at("ToTRSTPort");
+        if (input == "ResetPort" && !resets.empty()) {
+          width = BoundRange(resets.front(), child).Width();
+          break;
+        }
+        if (!trsts.empty()) {
+          width = BoundRange(trsts.front(), child).Width();
+          break;
+        }
+      }
+    }
     // Scalar controls fan out. A vector has no implicit bit selection.
     if (width == 1) continue;
     for (Id output : outputs->second) {
