@@ -84,14 +84,22 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   Compare real vendor outputs where the vendor supports the feature. Use
   IEEE-derived cases and independent models for the other features. Measure
   representative scale before making performance claims.
-- **G6 — Native TAP operation from ICL.** When the controller and any
-  referenced state machine are fully described in ICL, build an internal
-  TAP model without requiring a separate BSDL file. Bind the client interface
-  and pins, establish instruction register width, capture and reset behavior,
-  and map instruction encodings to data paths, including BYPASS. Use the
-  model to execute `iReset`, `iScan -ir`, data scans and `iApply`, and verify
-  capture and replay. Diagnose missing or ambiguous information before
-  executing an affected operation. Never guess opcodes from pin names.
+- **G6 — Native TAP operation from ICL.** For controller-driven pattern
+  generation, assume each controller is an IEEE 1149.1 TAP. Use the standard
+  TAP state transitions for reset, instruction scans and data scans.
+  Inferring a custom controller's next-state logic is outside scope.
+  This assumption applies to each TAP on a board and preserves existing
+  standalone scan interfaces. When ICL describes the TAP data paths and
+  controls, build an internal model without requiring a separate BSDL file.
+  Bind the client interface and pins. Establish instruction register width,
+  capture and reset behavior, and map instruction encodings to data paths,
+  including BYPASS. When ICL declares `IDCODE`, require reset to select
+  its explicit opcode and verify the route to a 32-bit identification
+  register with capture bit zero set to one. Otherwise reset selects
+  BYPASS. Use the model to execute `iReset`, `iScan -ir`, data scans and
+  `iApply`, and verify capture and replay. Diagnose missing or ambiguous
+  information before executing an affected operation. Never guess opcodes
+  or identification data from pin names.
   A [standard AccessLink](src/pattern/pattern-retargeting-references.md#accesslink-and-external-bsdl-dependency)
   that names a `BSDLEntity` still requires the matching BSDL model.
   Apply [L3](#language-conformance-and-references) to controller behavior

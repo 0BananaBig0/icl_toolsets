@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+# Self-constructed IDCODE capture after reset, explicit selection and TMS reset.
+iPDLLevel 1
+iReset
+iScan client 32 -si 0 -so 0x10000003
+iApply
+iNote [iGetReadData client -bin]
+iScan -ir client 3 -si 7 -so 1
+iApply
+iScan client 1 -si 1 -so 0
+iApply
+iScan -ir client 3 -si 2 -so 1
+iApply
+iScan client 32 -si 0 -so 0x10000003
+iApply
+iNote [iGetReadData client -bin]
+iScan -ir client 3 -si 7 -so 1
+iApply
+iReset -sync
+iScan client 32 -si 0 -so 0x10000003
+iApply
+iNote [iGetReadData client -bin]

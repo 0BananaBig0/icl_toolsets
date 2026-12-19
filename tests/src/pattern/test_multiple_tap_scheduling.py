@@ -373,6 +373,50 @@ Module Plain {
         self.assertIn('requires a TCKPort', self.run_tool(main, extra=opts, ok=False))
         self.assertEqual(expected, (self.root / 'result.pdl').read_text())
 
+    def test_icl_idcode_reset(self):
+        model = self.root / 'plain.icl'
+        self.inputs = ['--icl', model]
+        fixture = helpers.ROOT / 'tests/cases/ours/pattern_generation/icl_idcode'
+        source = (fixture / 'model.icl').read_text()
+        model.write_text(source)
+        main = fixture / 'source.pdl'
+        opts = ('--strict-ieee', '--physical_pdl', '--model_readback')
+        expected = self.run_tool(main, extra=('--debug', *opts))
+        self.assertEqual(expected.count('iNote 0b00010000000000000000000000000011'), 3)
+        self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'again.pdl', extra=opts))
+        self.assertEqual(expected, self.run_tool(main, 'flat.pdl', inputs=['--icl', 'debug/Plain.icl'], extra=opts))
+        for old, new, error in (
+                ("ResetValue 3'b010", "ResetValue 3'b111", 'IDCODE'),
+                ("identity[31:0] { ScanInSource si; CaptureSource 32'h",
+                 "identity[30:0] { ScanInSource si; CaptureSource 31'h", 'IDCODE'),
+                ('10000003', '10000002', 'IDCODE'),
+                ('identity[0]', 'short_path', 'IDCODE'),
+                ('identity[0]', 'identity[1]', 'DR return bit'),
+                ('identity[31:0] { ScanInSource si', 'identity[31:0] { ScanInSource short_path', 'IDCODE'),
+                ('Module Plain {', 'Module Plain { Attribute tessent_device_id_reg = "short_path";', 'IDCODE')):
+            with self.subTest(replacement=new):
+                self.assertIn(old, source)
+                model.write_text(source.replace(old, new))
+                self.assertIn(error, self.run_tool(main, extra=opts, ok=False))
+                self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
+        model.write_text(source.replace('Module Plain {', """Module Plain {
+  Attribute tessent_instrument_type = "mentor::ijtag_node";
+  Attribute tessent_instrument_subtype = "tap_controller";
+  Attribute tessent_instruction_reg = "command";
+  Attribute tessent_bypass_reg = "short_path";
+  Attribute tessent_device_id_reg = "identity";""") + """
+Module Socket {
+  TCKPort ck; TMSPort ms; ScanInPort si;
+  ScanOutPort so { Source controller.so; }
+  ScanInterface client { Port ck; Port ms; Port si; Port so; }
+  Instance controller Of Plain { InputPort ck = ck; InputPort ms = ms; InputPort si = si; }
+}""")
+        board = self.run_tool(main, 'board.pdl', extra=('--debug', *opts))
+        self.assertEqual(expected.replace('iProcsForModule Plain', 'iProcsForModule Socket'), board)
+        self.assertEqual(board, self.run_tool(main, 'board-flat.pdl', inputs=['--icl', 'debug/Socket.icl'],
+                                              extra=opts))
+
     def test_untagged_controller_binding(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         top = 'chip_top_rtl1_tessent_tap_main'

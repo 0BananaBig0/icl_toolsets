@@ -1218,8 +1218,29 @@ different scan loads.
 
 ### Operating a TAP from ICL alone
 
-Load the controller module together with its child state machine. The
-generator recognizes Tessent's DFT-inserted `mentor::ijtag_node` /
+The generator assumes an IEEE 1149.1 TAP controller. Its built-in state
+machine supplies the transitions for TMS and TCK, so you do not need to
+describe next-state equations in ICL. The design still determines which
+pins drive the TAP, how the instruction register resets and which data
+path each instruction selects. A generic AccessLink alone supplies too
+little information to execute scans.
+
+Load the controller module together with its child's ICL declaration.
+For example, a TAP without an external reset pin can use this declaration.
+
+```icl
+Module StateMachine {
+  TCKPort ck;
+  TMSPort ms;
+  ToIRSelectPort mode;
+  ToResetPort reset;
+}
+```
+
+The parent connects `ck` and `ms` to its client pins and uses the child's
+`mode` output to select between the instruction and data paths. Each TAP
+instance keeps its own state. The generator recognizes Tessent's
+DFT-inserted `mentor::ijtag_node` /
 `tap_controller` family and controllers with the same wiring and no vendor
 attributes. It uses its [native TAP model](pattern-retargeting-references.md#native-tap-controller-timing)
 to execute the scans. A [standard AccessLink](pattern-retargeting-references.md#accesslink-and-external-bsdl-dependency)
@@ -1237,9 +1258,10 @@ For an untagged controller, check the following connections.
    and the data mux on zero. Use the entire instruction register to select
    the data mux.
 3. Use an instruction register at least two bits wide with a binary capture
-   value ending in `01`, an all-ones reset value and a `RefEnum` with an
-   all-ones `BYPASS` opcode. Route that opcode
-   explicitly to a one-bit register that captures zero. Both registers
+   value ending in `01` and a `RefEnum` with an all-ones `BYPASS` opcode.
+   Set `ResetValue` to the [IDCODE opcode](#reading-idcode-after-reset)
+   if declared, otherwise to BYPASS. Route BYPASS explicitly to a
+   one-bit register that captures zero. Both registers
    shift from the client scan input. A wildcard alone cannot identify BYPASS.
 4. Expose reset, capture, shift and update outputs. For each host path,
    match the host select decoder to the instruction codes that route its
@@ -1287,6 +1309,35 @@ The structural check runs when both `tessent_instrument_type` and
 uses the existing vendor checks. A client interface alone, or an IR
 selector switching two ordinary registers, does not establish a controller.
 See the [remaining TAP work](remaining-work.md#scan-topology-and-controller-events).
+
+### Reading IDCODE after reset
+
+Declare `IDCODE` in the instruction register's `RefEnum` and set the
+register's `ResetValue` to that opcode. The matching data mux arm must
+select the serial output bit of a local 32-bit `ScanRegister` driven by
+the TAP scan input. Supply its binary `CaptureSource` with bit 0 set to
+one. If present, `tessent_device_id_reg` must name that register.
+
+The [example controller](../../../tests/cases/ours/pattern_generation/icl_idcode/model.icl)
+uses a three-bit instruction register. Reset loads `010`, so the first
+data scan reads the ID without an intervening instruction scan. Run this
+from the repository root.
+
+```sh
+fixture=tests/cases/ours/pattern_generation/icl_idcode
+work=$(mktemp -d)
+build/icl-pattern-generation --strict-ieee --top_module Plain \
+  --icl "$fixture/model.icl" --pdl "$fixture/source.pdl" \
+  --physical_pdl --model_readback --debug --output "$work/result.pdl"
+grep '^iNote 0b' "$work/result.pdl"
+```
+
+The [PDL sequence](../../../tests/cases/ours/pattern_generation/icl_idcode/source.pdl)
+reads the modeled word `0x10000003` three times, once after initial reset,
+once after switching from BYPASS back to IDCODE and once after
+`iReset -sync` from BYPASS. Each line should show
+`iNote 0b00010000000000000000000000000011`. The opcode and word belong
+to this example. Use the values defined by your device.
 
 ### Legacy device binding and tester rates
 
