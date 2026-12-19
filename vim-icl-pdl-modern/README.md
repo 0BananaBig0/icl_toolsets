@@ -27,6 +27,14 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   `iRunLoop {*}[list "-time"] {400ns}`, the duration keeps its number
   color outside the expansion. Quoted durations and versions stay Tcl
   strings. Dynamic lists and widely separated words can fall back to Tcl.
+- Tessent clock overrides with separate units such as
+  `iClockOverride ck -period 20 ns`. The amount keeps Tcl highlighting
+  and the unit gets the PDL number color. Literal write modes
+  `auto`, `off` and `on` after `-ignore_when_value_already_present`
+  use the constant color. This also applies to TAP states in
+  `iGoToTapState IDLE` and transition lists such as
+  `iForcePort pin 1 -after {DRSHIFT:DREXIT1 DREXIT1:DRUPDATE}`.
+  Quoted modes and transitions keep their Tcl string colors.
 - PDL vector ranges with numeric or argument endpoints, including
   `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
   Braced values and multiline notes keep nested text such as

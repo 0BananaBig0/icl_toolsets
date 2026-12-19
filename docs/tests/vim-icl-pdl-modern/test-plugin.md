@@ -315,6 +315,24 @@ tests deliberately combine tokens without checking command signatures.
   `iGoToTapState` in generated files. The option tests cover `-end_in_pause`,
   `-persistent`, `-ignore_when_value_already_present`, `-skip_model_state_simulation`,
   `-period`, `-error_on_conflict`, `-after`, `-release` and `-not_persistent`.
+  The following operand checks use the Shell reference command usage
+  and examples, along with the generated TAP commands in the fixtures.
+  - For [clock periods](../../src/pattern/pattern-generation.md#system-clock-override-snapshots),
+    check all seven units from `as` to `s` in separate words. In
+    `iClockOverride ck -period 1.25e-2 ps`, the amount retains `tclNumber`
+    and the unit uses `pdlPeriodUnit`. Include braced words, a variable
+    amount, a line continuation and literal lists. An attached `10ns`
+    remains a single `pdlNumber`.
+  - After `iWrite reg 1 -ignore_when_value_already_present`, check
+    `auto`, `off` and `on` for `pdlWriteMode`. Repeat with quoted switches,
+    braced modes and expansions. Quoted modes remain Tcl strings and
+    ordinary `set` assignments keep the native boolean group.
+  - Check `iForcePort` and `iComparePort` with `-after DRSHIFT:DREXIT1`
+    and a braced list of transitions across lines. Each literal state uses
+    `pdlTapState`. Check `IDLE`, `DRPAUSE` and `IRPAUSE` in generated
+    `iGoToTapState` commands. Longer names, register operands and note
+    text stay outside this group. These checks cover state spelling,
+    leaving the legality of transitions to the tools.
   ICL tests distinguish the conditional colon from ranges and namespace scope.
 - Synopsys SLM fixtures exercise `iRunLoop -tck 4` alongside IEEE count-first
   order. The corpus probes check `synopsys_access` as an attribute name.

@@ -521,6 +521,110 @@ call CheckGroup(3, '1.0ms', 'tclString')
 call CheckGroup(4, '400ns', 'tclComment')
 call CheckGroup(5, 'nsuffix', '')
 
+" Tessent iClockOverride accepts the period and unit as separate words.
+for unit in ['as', 'fs', 'ps', 'ns', 'us', 'ms', 's']
+  call setline(1, 'iClockOverride ck -period 20 ' . unit . '; iApply')
+  call CheckGroup(1, unit . ';', 'pdlPeriodUnit')
+  call CheckGroup(1, '20', 'tclNumber')
+  call CheckGroup(1, 'iApply', 'pdlCommand')
+endfor
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/split-period.pdl')
+call setline(1, ['iClockOverride ck -period 1.25e-2 ps', 'iClockOverride ck {-period} {20} {ns}',
+      \ 'iClockOverride ck "-period" $count us', 'iClockOverride ck -period 20 \', '  fs',
+      \ 'iClockOverride ck {*}[list -period 20 ms]', 'iClockOverride ck {*}{-period} 1.5 ns',
+      \ 'iClockOverride ck -period {*}[::list 10 ns]', 'iClockOverride ck -period 10 ns-other',
+      \ 'iClockOverride ck -period 2 "ns"', 'iRunLoop -time 10 ns', 'iNote {20 ns}',
+      \ 'set val [list -period 10 ns]', 'iRead ns 0b1', 'iClockOverride ck -period 10ns'])
+call CheckGroup(1, 'iClockOverride', 'pdlCommand')
+call CheckGroup(2, 'iClockOverride', 'pdlCommand')
+for [n, u] in [[1, 'ps'], [2, 'ns'], [3, 'us'], [5, 'fs'], [6, 'ms'], [7, 'ns'], [8, 'ns']]
+  call CheckGroup(n, u, 'pdlPeriodUnit')
+endfor
+call CheckGroup(3, '$count', 'tclVarRef')
+call CheckGroup(4, '\', 'tclLineContinue')
+call CheckGroup(6, 'iClockOverride', 'pdlCommand')
+call CheckGroup(10, 'ns', 'tclString')
+for n in [9, 11, 12, 13, 14]
+  call CheckGroup(n, 'ns', '')
+endfor
+call CheckGroup(15, 'ns', 'pdlNumber')
+
+" Tessent iWrite mode words are constants only as option values.
+let ignore = '-ignore_when_value_already_present'
+for mode in ['auto', 'off', 'on']
+  call setline(1, ['iWrite reg 0b1 ' . ignore . ' ' . mode . '; iApply',
+        \ 'iWrite reg 1 {' . ignore . '} {' . mode . '}',
+        \ 'iWrite reg 1 "' . ignore . '" ' . mode,
+        \ 'iWrite reg 1 {*}[list ' . ignore . '] ' . mode,
+        \ 'iWrite reg 1 ' . ignore . ' {*}[::list ' . mode . ']',
+        \ 'iWrite reg 1 ' . ignore . ' "' . mode . '"',
+        \ 'iWrite reg 1 ' . ignore . ' ' . mode . '-suffix',
+        \ 'iWrite ' . mode . ' 1', 'iNote {' . mode . '}', 'set policy ' . mode])
+  call CheckGroup(1, ignore, 'pdlOption')
+  for n in range(1, 5)
+    call CheckGroup(n, mode, 'pdlWriteMode')
+  endfor
+  call CheckGroup(1, 'iApply', 'pdlCommand')
+  call CheckGroup(6, mode, 'tclString')
+  call CheckGroup(10, mode, mode ==# 'auto' ? '' : 'tclBoolean')
+  for n in range(7, 9)
+    call CheckGroup(n, mode, '')
+  endfor
+endfor
+call setline(1, ['iWrite reg 1 ' . ignore . ' \', '  auto', 'iWrite reg 1 ' . ignore . ' $policy'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, 'auto', 'pdlWriteMode')
+call CheckGroup(3, '$policy', 'tclVarRef')
+unlet ignore
+
+" Tessent -after takes a state transition or a list of transitions.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tap-states.pdl')
+call setline(1, ['iForcePort GPIO[3] 0b1 -after DRSHIFT:DREXIT1; iApply',
+      \ 'iComparePort GPIO 0b0 -after {DRSELECT:DRCAPTURE IRSHIFT:IREXIT1}',
+      \ 'iForcePort pin -release -after {DREXIT1:DRUPDATE', ' DRUPDATE:IDLE}',
+      \ 'iComparePort p 0b0 {-after} {RESET:IDLE}',
+      \ 'iForcePort pin 0b1 {*}[list -after DRPAUSE:DREXIT2]',
+      \ 'iComparePort pin 0b0 -after "DRSHIFT:DREXIT1"',
+      \ 'iForcePort pin 1 -after DRSHIFT:DREXIT1-suffix', 'iRead DRSHIFT',
+      \ 'iNote {DRSHIFT:DREXIT1}', 'set state IDLE', 'iGoToTapState DRPAUSE',
+      \ 'iGoToTapState IDLE; iApply', 'iGoToTapState IRPAUSE',
+      \ 'iGoToTapState $target', 'iGoToTapState IDLE-suffix', 'iApply'])
+for [n, state] in [[1, 'DRSHIFT'], [1, 'DREXIT1'], [2, 'DRSELECT'], [2, 'DRCAPTURE'],
+      \ [2, 'IRSHIFT'], [2, 'IREXIT1'], [3, 'DRUPDATE'], [4, 'IDLE'], [5, 'RESET'],
+      \ [6, 'DREXIT2'], [12, 'DRPAUSE'], [13, 'IDLE'], [14, 'IRPAUSE']]
+  call CheckGroup(n, state, 'pdlTapState')
+endfor
+call CheckGroup(1, '-after', 'pdlOption')
+call CheckGroup(7, 'DRSHIFT', 'tclString')
+for n in [8, 9, 10]
+  call CheckGroup(n, 'DRSHIFT', '')
+endfor
+call CheckGroup(11, 'IDLE', '')
+call CheckGroup(15, '$target', 'tclVarRef')
+call CheckGroup(16, 'IDLE', '')
+for n in [1, 13, 17]
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+
+call setline(1, ['iClockOverride ck {*}[list -period] "20ns"; iApply',
+      \ 'iClockOverride ck -period {*}[list "20ns"]; iApply',
+      \ 'iClockOverride ck {*}{-period} "20 $unit"; iApply',
+      \ 'iClockOverride ck -period {*}[::list "20 $unit"]; iApply',
+      \ 'iClockOverride ck {*}{-period} "20" ns; iApply',
+      \ 'iClockOverride ck -period {*}[list "20" ns]; iApply',
+      \ 'iClockOverride ck -period {*}[list "20 ns"]; iApply', 'iReset'])
+call CheckGroup(8, 'iReset', 'pdlCommand')
+for n in range(1, 7)
+  call CheckGroup(n, '20', 'tclString')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+for n in [3, 4]
+  call CheckGroup(n, '$unit', 'tclVarRef')
+endfor
+for n in [5, 6]
+  call CheckGroup(n, 'ns', 'pdlPeriodUnit')
+endfor
+
 " 7.9.3, 7.9.17 and Tessent. Braces can wrap one literal argument.
 call setline(1, ['iPDLLevel 1 -version {STD_1687_2014}',
       \ 'iPDLLevel {*}{{1} {-version} {STD_1687_2014}}',

@@ -41,6 +41,9 @@ of comments and continuations local to PDL buffers.
 | Input | Expected highlighting |
 |---|---|
 | `set flag -time` | Preserve the editor's Tcl groups. |
+| `iClockOverride ck -period 20 ns` | Keep `20` in `tclNumber` and use `pdlPeriodUnit` for the separate unit. |
+| `iWrite r 1 -ignore_when_value_already_present auto` | Use `pdlWriteMode` for the literal mode. |
+| `iForcePort pin 1 -after DRSHIFT:DREXIT1` | Both state names use `pdlTapState`, as does the target in `iGoToTapState IDLE`. |
 | `iRunLoop -time 400ns` | Use `pdlOption` for `-time` and `pdlNumber` for `400ns`. |
 | `iRead bus[7:0] 0xFF` | Keep `0xFF` in `tclNumber`. |
 | `iWrite r 0xAX` | Use `pdlNumber` for the value with an unknown digit. |

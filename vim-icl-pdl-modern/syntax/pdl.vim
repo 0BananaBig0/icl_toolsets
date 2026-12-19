@@ -394,36 +394,68 @@ syntax keyword pdlConstant STD_1687_2014 contained
 syntax match pdlNumber contained /\%#=1\<0[xX]\x*[xX][0-9a-fA-FxX]*\>/ containedin=pdlArguments,pdlArgList,pdlDefaults,pdlValue,pdlExpanded,pdlIndex
 syntax match pdlNumber contained /\%#=1\<0[bB][01xX]\+\>/ containedin=pdlArguments,pdlArgList,pdlDefaults,pdlValue,pdlExpanded,pdlIndex
 " IEEE fractional times and integer times found in vendor patterns.
-let s:time = '\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s'
+let s:duration = '\d\+\%(\.\d\+\%(e-\d\+\)\=\)\='
+let s:unit = '[afpnum]\=s'
+let s:time = s:duration . s:unit
 execute 'syntax match pdlNumber contained /\%#=1\<' . s:time . '\>/ containedin=pdlArguments,pdlExpanded'
 " Only a version or time switch introduces a braced literal of that kind.
 let s:gap = '\%([[:space:]]\|\\\n\)*'
 execute 'syntax match pdlVersionValue contained transparent /' . s:gap . '{STD_1687_2014}/ contains=tclLineContinue,pdlConstant'
 execute 'syntax match pdlTimeValue contained transparent /' . s:gap . '{' . s:time . '}/ contains=tclLineContinue,pdlNumber'
-unlet s:gap s:time
+" Tessent also accepts a separate unit. Only the unit adds a new group.
+let s:separator = '\%([[:space:]]\|\\\n\)\+'
+let s:amount = '\%(' . s:duration . '\|{' . s:duration . '}\|"' . s:duration . '"\|\$\w\+\|\${\w\+}\)'
+let s:period = s:amount . s:separator . '\%(' . s:unit . '\|{' . s:unit . '}\)' . s:wordEnd . '\@='
+execute 'syntax match pdlPeriodValue contained transparent excludenl /\%#=1' . s:gap . s:period . '/'
+      \ . ' contains=tclNumber,tclVarRef,tclString,tclLineContinue,pdlPeriodUnit'
+execute 'syntax match pdlPeriodUnit contained /\<' . s:unit . '\>/'
+" The write policy may otherwise be an enum, a register or a Tcl boolean.
+let s:mode = '\%(auto\|off\|on\)'
+execute 'syntax match pdlModeValue contained transparent excludenl /\%#=1' . s:gap
+      \ . '\%(' . s:mode . '\|{' . s:mode . '}\)' . s:wordEnd . '\@=/ contains=tclLineContinue,pdlWriteMode'
+syntax keyword pdlWriteMode contained auto off on
+" Tessent TAP states are ordinary names outside -after and iGoToTapState.
+let s:tap = '\%(RESET\|IDLE\|[DI]R\%(SELECT\|CAPTURE\|SHIFT\|EXIT[12]\|PAUSE\|UPDATE\)\)'
+let s:pair = s:tap . ':' . s:tap
+let s:listGap = '\%(\_[[:space:]]\|\\\n\)\+'
+let s:space = '\%(\_[[:space:]]\|\\\n\)*'
+" The outer matches have already checked both names.
+syntax match pdlTapState contained /\%#=1[A-Z][A-Z12]*/
+execute 'syntax match pdlTransitions contained transparent excludenl /\%#=1' . s:gap
+      \ . '\%(' . s:pair . '\|{' . s:space . s:pair . '\%(' . s:listGap . s:pair . '\)*' . s:space . '}\)'
+      \ . s:wordEnd . '\@=/ contains=tclLineContinue,pdlTapState'
+execute 'syntax match pdlArguments contained transparent excludenl /\%#=1iGoToTapState'
+      \ . s:separator . '\%(' . s:tap . '\|{' . s:tap . '}\)' . s:wordEnd . '\@=/lc=13'
+      \ . ' contains=tclLineContinue,pdlTapState'
+unlet s:gap s:time s:duration s:unit s:amount s:mode s:tap s:pair s:listGap
 let s:options = 'iProcNameSpace sync ir chain stable capture update broadcast'
       \ . ' together source freqMultiplier freqDivider tck sck begin end comment'
       \ . ' status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
-let s:tessent = 'end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
-      \ . ' error_on_conflict after release not_persistent'
+let s:tessent = 'end_in_pause persistent skip_model_state_simulation'
+      \ . ' error_on_conflict release not_persistent'
 execute 'syntax match pdlOption contained excludenl /\%#=1-\%([^{[:space:]]-\)\@2<!\%(' . join(split(s:options . ' ' . s:tessent), '\|')
       \ . '\)' . s:wordEnd . '\@=/'
 unlet s:options s:tessent
 
 " Only -si and -so introduce grouped scan data. Leave dynamic values to Tcl.
 syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue,pdlExpansion
-let s:separator = '\%([[:space:]]\|\\\n\)\+'
-for [s:option, s:field] in [['s[io]', '@pdlScanData skipwhite'], ['version', 'pdlVersionValue'],
-      \ ['\%(time\|period\)', 'pdlTimeValue']]
+" Reject unrelated list items by their first literal character before
+" checking which option preceded the expansion. Require a complete split
+" period before taking a quoted amount from Tcl.
+for [s:option, s:field, s:value] in [['s[io]', '@pdlScanData skipwhite', '[{"]' . s:space . '0'],
+      \ ['version', 'pdlVersionValue', '{S'], ['time', 'pdlTimeValue', '{\d'],
+      \ ['period', 'pdlTimeValue,pdlPeriodValue', '\%({\d\|' . s:period . '\)'],
+      \ ['ignore_when_value_already_present', 'pdlModeValue', '{\=[ao]'],
+      \ ['after', 'pdlTransitions', '\%({' . s:space . '\)\=[DIR]']]
   " A literal list can supply either the switch or the next argument.
   " Limit the lookbehind to the adjacent switch and expansion delimiter.
-  let s:value = s:option ==# 's[io]' ? '[{"]' : '{'
+  let s:limit = s:field ==# 'pdlModeValue' ? 64 : 32
   let s:typed = '[[:space:]{]\%(-' . s:option . '\|{-' . s:option . '}\|"-' . s:option . '"\)'
   execute 'syntax match pdlAfterExpansion contained transparent /\%#=1\%(' . s:typed
-        \ . '\s*[]}]\)\@32<=\ze' . s:separator . s:value . '/ nextgroup=pdlExpansion,' . s:field
+        \ . '\s*[]}]\)\@' . s:limit . '<=\ze' . s:separator . s:value . '/ nextgroup=pdlExpansion,' . s:field
   " lc=1 checks the last character of the consumed { or [list opener.
   execute 'syntax match pdlExpandedValue contained transparent /\%#=1[{t]\%(' . s:typed
-        \ . '\%(\s*[]}]\)\=' . s:separator . s:opener . '\)\@32<=\ze[[:space:]]*'
+        \ . '\%(\s*[]}]\)\=' . s:separator . s:opener . '\)\@' . s:limit . '<=\ze[[:space:]]*'
         \ . s:value . '/lc=1 nextgroup=' . s:field
   " Keep the string color on an exact quoted switch, including its quotes.
   execute 'syntax region pdlOptionWord contained matchgroup=tclString'
@@ -433,11 +465,10 @@ for [s:option, s:field] in [['s[io]', '@pdlScanData skipwhite'], ['version', 'pd
   execute 'syntax match pdlOption contained excludenl /\%#=1-\%([^{[:space:]]-\)\@2<!' . s:option . s:wordEnd
         \ . '\@=/ nextgroup=' . s:field
 endfor
-unlet s:wordEnd s:option s:field s:typed s:value s:separator s:opener
+unlet s:wordEnd s:option s:field s:typed s:value s:separator s:opener s:limit s:period
 syntax match pdlScanContinue contained transparent /\\$/ contains=tclLineContinue nextgroup=@pdlScanData skipwhite skipnl
 syntax match pdlExpansion contained transparent /\%#=1\\\n[[:space:]]*{\*}\ze\S/
       \ contains=tclLineContinue,tclExpand nextgroup=pdlExpanded
-let s:space = '\%(\_[[:space:]]\|\\\n\)*'
 let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
       \ . '\|[xX]\%(' . s:space . '[0-9a-fA-FxX]\)\+\)' . s:space
 execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
@@ -470,7 +501,10 @@ syntax sync minlines=50
 highlight default link pdlCommand Statement
 highlight default link pdlProcedure Function
 highlight default link pdlConstant Constant
+highlight default link pdlWriteMode pdlConstant
+highlight default link pdlTapState pdlConstant
 highlight default link pdlNumber Number
+highlight default link pdlPeriodUnit pdlNumber
 highlight default link pdlOption PreProc
 let b:current_syntax = 'pdl'
 let &cpo = s:save_cpo
