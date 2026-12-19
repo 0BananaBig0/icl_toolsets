@@ -39,16 +39,55 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
         node.inputs.count("WriteDataSource")) {
       if (!resolver) resolver.emplace(netlist);
       resolver->Resolve(node.name, AddressOperation::kWrite);
-    } else if (node.kind == "WriteEnPort" &&
+    } else if ((node.kind == "WriteEnPort" || node.kind == "ReadEnPort") &&
                netlist.scopes[node.scope].address_value) {
       if (!resolver) resolver.emplace(netlist);
       try {
-        resolver->ResolveEnable(node.scope, AddressOperation::kWrite);
+        resolver->ResolveEnable(node.scope, node.kind == "WriteEnPort"
+                                                ? AddressOperation::kWrite
+                                                : AddressOperation::kRead);
       } catch (const std::runtime_error& error) {
         throw std::runtime_error(node.origin + ": " + node.name + ": " +
                                  error.what());
       }
     }
+  }
+  if (!resolver) return;
+
+  // A group can be write-only. Follow observed data back to the group
+  // before requiring its contributors to have a read enable.
+  std::vector<bool> seen(netlist.nodes.size());
+  std::vector<size_t> pending;
+  const auto follow = [&](const std::vector<BitReference>& bits) {
+    for (const auto& bit : bits) {
+      if (bit.node != kMissing && !seen.at(bit.node)) {
+        seen[bit.node] = true;
+        pending.push_back(bit.node);
+      }
+    }
+  };
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "DataOutPort" && node.inputs.count("Source")) {
+      follow(node.inputs.at("Source"));
+    }
+    if (node.inputs.count("CaptureSource"))
+      follow(node.inputs.at("CaptureSource"));
+  }
+  while (!pending.empty()) {
+    const auto& node = netlist.nodes[pending.back()];
+    pending.pop_back();
+    if (node.model == ModelKind::kRegister) continue;
+    for (const auto& source : node.one_hot_sources) {
+      if (source.kind == OneHotSourceKind::kRegister) {
+        resolver->Resolve(netlist.nodes.at(source.object).name,
+                          AddressOperation::kRead);
+      } else {
+        follow(source.bits);
+      }
+    }
+    if (node.inputs.count("Source")) follow(node.inputs.at("Source"));
+    for (const auto& choice : node.choices) follow(choice.source);
+    for (const auto& term : node.logic) follow(term.signals);
   }
 }
 
