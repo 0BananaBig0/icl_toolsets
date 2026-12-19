@@ -503,6 +503,19 @@ call CheckGroup(6, '0xF', 'pdlNumber')
 call CheckGroup(6, 'helper', 'pdlProcedure')
 call CheckGroup(8, 'iApply', 'pdlCommand')
 
+" Preserve Tcl values inside IEEE parameter defaults and Tessent strings.
+call setline(1, ['iProc load {{high $P} {low $P}} { iRead r; }',
+      \ 'iProc run {{mode "setup_run_check"} {empty ""} {value "0x5"}} { iApply; }',
+      \ 'iProc p {{iWrite {iApply}}} {# first', '  iApply', '}'])
+call CheckGroup(1, '$P', 'tclVarRef')
+call CheckGroup(2, 'setup_run_check', 'tclString')
+call CheckGroup(2, '""', 'tclString')
+call CheckGroup(2, '0x5', 'tclString')
+call CheckGroup(3, 'iWrite', '')
+call CheckGroup(3, 'iApply', '')
+call CheckGroup(3, '#', 'tclComment')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+
 " IEEE 7.6(k)(5). The procedure body starts with a command boundary.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/body-comment.pdl')
 call setline(1, ['iProc run {} { # comment at body start',
@@ -518,6 +531,12 @@ call CheckGroup(6, 'iApply', 'pdlCommand')
 call CheckGroup(9, '#', 'tclComment')
 call CheckGroup(9, 'TODO', 'tclTodo')
 call CheckGroup(10, 'iWrite', 'pdlCommand')
+
+call setline(1, ['iProc run {} { \', '  # TODO iApply', '  iApply', '}'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, '#', 'tclComment')
+call CheckGroup(2, 'iApply', 'tclComment')
+call CheckGroup(3, 'iApply', 'pdlCommand')
 
 " Level-1 iCall takes values. A second braced value does not open a script.
 call setline(1, ['iCall helper {literal} {#text}; iApply',

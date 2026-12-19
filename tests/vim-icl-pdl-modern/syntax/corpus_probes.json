@@ -14,6 +14,10 @@
     ["iProc run {} { # comment at body start", "#", "tclComment"],
     ["literal # and ;", "#", "tclString"]
   ],
+  "tests/cases/pdl_eda/tessent/piccpu_rtl2_tessent_lbist_48672e9c2f3d08d0.pdl": [
+    ["iProc run_lbist_normal {", "setup_run_check", "tclString"],
+    ["iProc run_lbist_normal {", "\"\"", "tclString"]
+  ],
   "tests/cases/standard/pdl/commands.pdl": [
     ["0011} -so", "0011", "pdlNumber"],
     ["0011} -so", "0bxxxx", "pdlNumber"],

@@ -35,7 +35,7 @@ syntax match tclLineContinue /\\\@<!\%(\\\\\)*\\\ze\n\s*\S/
 syntax match pdlArgContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=pdlContinuedWord,pdlArgContinue skipwhite skipnl
 syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\\$/ contains=tclLineContinue
-      \ nextgroup=pdlCommand skipwhite skipnl containedin=tclEmbeddedStatement
+      \ nextgroup=pdlCommand,tclComment skipwhite skipnl containedin=tclEmbeddedStatement
 syntax match pdlContinuedWord contained transparent /i[A-Z]\w*/ contains=NONE
 syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 " Calls accept braced values. Only declarations introduce a script body.
@@ -46,14 +46,17 @@ syntax match pdlDefName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
 syntax cluster pdlArgs contains=pdlArgList,pdlListContinue
 syntax match pdlListContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlArgs skipwhite skipnl
-syntax match pdlArgList contained transparent /{\%(\_[^{}]\|{\_[^{}]*}\)*}\ze\%(\s\|\\\n\)*{/
-      \ contains=pdlNumber,tclNumber,tclLineContinue nextgroup=@pdlBody skipwhite
+" A default may itself be braced. Keep scan-only grouped numbers out of defaults.
+let s:formal = '{\%(\_[^{}]\|{\_[^{}]*}\)*}'
+execute 'syntax match pdlArgList contained transparent /{\%(\_[^{}]\|' . s:formal . '\)*}\ze\%(\s\|\\\n\)*{/'
+      \ . ' contains=tclNumber,tclLineContinue,tclString,tclVarRef nextgroup=@pdlBody skipwhite'
+unlet s:formal
 syntax cluster pdlBody contains=pdlBodyContinue,tclComment
 syntax match pdlBodyContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlBody skipwhite skipnl
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
-syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
-syntax match pdlNumber /\<0[bB][01xX]\+\>/ containedin=tclEmbeddedStatement
+syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement,pdlArgList
+syntax match pdlNumber /\<0[bB][01xX]\+\>/ containedin=tclEmbeddedStatement,pdlArgList
 " IEEE fractional times and integer times found in vendor patterns.
 syntax match pdlNumber /\<\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s\>/ containedin=tclEmbeddedStatement
 let s:options = 'version iProcNameSpace sync ir chain stable capture update broadcast'
