@@ -17,8 +17,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   values, including quoted and braced scan data split across lines.
 - PDL vector ranges with numeric or argument endpoints, including
   `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
-  Braced PDL values and notes handle escaped braces and up to four levels
-  of braces including the outer pair.
+  Braced values and multiline notes keep nested text such as
+  `{outer {iRead r; iReset}}` together. Escaped braces stay literal.
 - Options supplied through literal Tcl list expansion, such as
   `iGetStatus {*}{-clear}`. In `eval [list iRead r]` and
   `{*}[list iRead r]`, the first list item is a command. In
@@ -28,9 +28,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   A braced procedure name such as `{read}` uses the procedure group.
   Tcl variables and bracket substitutions can supply names and argument
-  lists. The declaration rules handle up to four nested bracket pairs
-  on a logical line. Braced defaults can contain two nested levels of
-  data inside a parameter pair.
+  lists. Nested substitutions on a logical line and nested braced
+  defaults use recursive syntax regions. The tests cover 13 bracket
+  pairs and 24 levels of braced data inside a default.
   Quoted names keep their Tcl groups. In `iCall {*}[list u.proc 0b1]`, the
   literal target uses procedure colors. An odd number of trailing backslashes
   continues a PDL comment.
@@ -47,7 +47,10 @@ No other plugin, compiler, executable or language server is required. This is a
 keyword/regex highlighter, not a parser or a syntax checker. ICL keywords may
 also be names, so keyword-like references can retain keyword colors. Computed
 PDL/Tcl scripts and opaque braced data inherit the builtin Tcl highlighter's
-heuristics. If a generic AccessLink is missing a closing brace, the highlighter
+heuristics. In an unfinished multiline note, a line starting with a PDL
+command before another opening brace can restart command highlighting.
+Origen procedures without a formal list can also look like declarations
+with defaults. If a generic AccessLink is missing a closing brace, the highlighter
 can recover at a simple final `Module` starting in column one. More complex
 declarations may stay hidden because controller text can contain `Module`.
 Use `icl-lsp`/`pdl-lsp` separately if you also want diagnostics,

@@ -39,11 +39,11 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | 6.4.17, incomplete input | A simple final `Module` at column one can restore highlighting after an unfinished generic link. The check allows one level of nested braces and excludes quotes, slashes and trailing declarations. A complete controller can contain a literal module. |
 | 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
 | 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Either endpoint can be a formal argument, as in `r[$hi:0b1]` or `bus[0b11:$lo]`. A separate `[$cmd]` remains a Tcl substitution. |
-| 7.6(k), 7.9.21 | A nested or multiline braced note can include a semicolon, a literal quote, an escaped brace or a command spelling. Check the next switch and the next command. |
+| 7.6(k), 7.9.21 | A nested or multiline braced note can include a semicolon, a literal quote, an escaped brace or a command spelling. Check the next switch and the next command after 24 nested pairs. An unfinished note followed by a command and another declaration must leave both visible. |
 | K04 | In `{*}{{iGetStatus} -clear}` the switch retains its group inside a substitution. Check the body of an expanded `iProc` and reject false option colors after an unknown command. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
-| 7.9.5, Tessent and Origen | Check `iProc $name`, `iTopProc run $args`, continued arguments and two braced levels inside a default. In the Origen form with no formal list, `iNote -comment {A}` and `if {$ok} { ... }` start body code. |
-| 7.9.5, Q01 and Q03 | Quoted procedure names, `"$formals"` and `[list a b]` preserve Tcl groups and the initial body comment. A PDL command after a semicolon inside a substitution is still a command. |
+| 7.9.5, Tessent and Origen | Check `iProc $name`, `iTopProc run $args`, continued arguments and 24 braced levels inside a default. In the Origen form with no formal list, `iNote -comment {A}`, `iNote {before {nested} after}` and `if {$ok} { ... }` start body code. |
+| 7.9.5, Q01 and Q03 | Quoted procedure names, `"$formals"` and `[list a b]` preserve Tcl groups and the initial body comment. Check 13 nested bracket pairs and a variable after an inner substitution. Only the outer closing bracket advances to the next field. A PDL command after a semicolon inside a substitution is still a command. |
 | 7.9.5, S02 and T11 | In `iProc {*}{run {} {iApply;}}`, the expansion marker keeps its Tcl group, `run` uses the procedure group and `iApply` starts the body. Also check a continued default in the expanded formal list. |
 | 7.9.8, S02 | In `iCall {*}[list read 0b1]`, `read` is a procedure even though Tcl has a command by that name. Test braced targets and continued calls too. A quoted target stays a Tcl string. |
 | 7.6(k)(5) | The first `#` immediately inside a procedure body starts a comment, including after continued whitespace. [The comments fixture](../../../tests/cases/ours/pdl/golden/comments.pdl) also checks a literal `#` in quoted text. |
@@ -293,6 +293,10 @@ times on the same host and editor because load affects the measurements.
 A second list places 5,000 plain words before a braced value to exercise
 the default pattern memory limit. Also check 5,000 leading spaces before
 a verb, a list expansion and a line continuation.
+A line with 400 copies of `set x [list iRead]` followed by
+`eval [list iApply]` checks that the final `iRead` is data and `iApply`
+is a command. To check scaling, compare this line with 200 copies using
+the same editor and column settings.
 The script timing covers two long lines
 with 400 Tcl conditionals and 400 PDL notes respectively. Check the last
 command and the data after it to catch incomplete highlighting.

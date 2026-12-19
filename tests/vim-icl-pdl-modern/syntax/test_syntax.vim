@@ -1210,6 +1210,91 @@ for n in [4, 6, 8]
 endfor
 call CheckGroup(9, 'iApply', 'pdlCommand')
 
+" 7.9.5, 7.9.21 and Level 1. Nesting does not change a word's role.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/deep-words.pdl')
+let data = repeat('{', 24) . 'iWrite r; iReset' . repeat('}', 24)
+let expr = repeat('[choose ', 12) . '[iGetStatus -clear]' . repeat(']', 12)
+call setline(1, ['iNote {before ' . data . '; iApply} -status; iRead r',
+      \ 'iCall helper ' . data . ' 0b11',
+      \ 'iNote {first', data, ' iReset', '} -comment end; iApply',
+      \ 'iProc ' . expr . ' {iReset} {iApply}',
+      \ 'iProc run ' . expr . ' {# body', ' iApply', '}',
+      \ 'iProc run {a {b ' . data . '}} {# body', ' iApply', '}'])
+for n in [1, 2, 4, 11]
+  call CheckGroup(n, 'iWrite', '')
+  call CheckGroup(n, 'iReset', '')
+endfor
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, '-status', 'pdlOption')
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, '0b11', 'pdlNumber')
+call CheckGroup(5, 'iReset', '')
+call CheckGroup(6, '-comment', 'pdlOption')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+for n in [7, 8]
+  call CheckGroup(n, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(n, '-clear', 'pdlOption')
+endfor
+call CheckGroup(7, 'iReset', '')
+call CheckGroup(7, 'iApply', 'pdlCommand')
+for n in [8, 11]
+  call CheckGroup(n, '#', 'tclComment')
+  call CheckGroup(n + 1, 'iApply', 'pdlCommand')
+endfor
+unlet data expr
+
+" The first statement in a body without formals may contain a two-word value.
+call setline(1, ['iProc f {iNote {hello world}; iApply}',
+      \ 'iProc f { if {true && $v} { iReset } }',
+      \ 'iNote {a " {b} ; iWrite} -status; iApply'])
+call CheckGroup(1, 'iNote', 'pdlCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(3, 'iWrite', '')
+call CheckGroup(3, '-status', 'pdlOption')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/partial-value.pdl')
+call setline(1, ['iNote {unfinished', 'iApply', 'iRead r',
+      \ 'iProc foo {} { iWrite a 0b1 }', 'iReset'])
+call CheckGroup(4, 'iProc', 'pdlCommand')
+call CheckGroup(5, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+
+" A nested substitution has more words before the field closes.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/field-tail.pdl')
+call setline(1, ['iProc [format "%s_%s" [choose] $tag] {iApply} {# head',
+      \ ' iRead r', '}',
+      \ 'iProc f [list [choose] $args] {# body', ' iReset', '}',
+      \ 'iProc run {iNote {before {nested} after}; iReset}',
+      \ 'iProc run {iCall proc {foo {bar}}; iApply}',
+      \ 'iNote {say "hello {foo}"} -status; iApply'])
+call CheckGroup(1, '$tag', 'tclVarRef')
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, '#', 'tclComment')
+call CheckGroup(4, '#', 'tclComment')
+call CheckGroup(7, 'iNote', 'pdlCommand')
+call CheckGroup(7, 'iReset', 'pdlCommand')
+call CheckGroup(8, 'iCall', 'pdlCommand')
+call CheckGroup(8, 'iApply', 'pdlCommand')
+call CheckGroup(9, 'hello', 'tclString')
+call CheckGroup(9, '-status', 'pdlOption')
+call CheckGroup(9, 'iApply', 'pdlCommand')
+
+" A balanced multiline note can contain a whole command with a braced value.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/nested-data.pdl')
+call setline(1, ['iNote {begin', '  iWrite pin {test}', '} -status; iApply',
+      \ 'iProc f {{a {foo}}', ' {b {{iRead}}}} {# head', ' iReset', '}',
+      \ 'iProc f {{x {abc {{iWrite}}}} z} {# tail', ' iApply', '}'])
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(3, '-status', 'pdlOption')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'iRead', '')
+call CheckGroup(5, '#', 'tclComment')
+call CheckGroup(8, 'iWrite', '')
+call CheckGroup(8, '#', 'tclComment')
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
@@ -1292,6 +1377,20 @@ call CheckGroup(1, 'iApply', 'pdlCommand')
 call CheckGroup(2, 'iReset', 'pdlCommand')
 call CheckGroup(3, '\', 'tclLineContinue')
 call CheckGroup(4, 'iRead', 'pdlCommand')
+
+" A long run of Tcl data lists may be followed by executable lists.
+let lists = repeat('set x [list iRead]; ', 400)
+call setline(1, [lists . 'eval   [list iApply]', '{*}[list iCall run [set x]]'])
+call assert_equal('', synIDattr(synID(1, strridx(lists, 'iRead') + 1, 1), 'name'))
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iCall', 'pdlCommand')
+call CheckGroup(2, 'run', 'pdlProcedure')
+call CheckGroup(2, 'set', 'tclCommand')
+
+" A long list of defaults must fit the editor's pattern memory limit.
+call setline(1, ['iProc f {' . repeat('{x {default}} ', 1500) . '} {# body', ' iReset', '}'])
+call CheckGroup(1, '#', 'tclComment')
+call CheckGroup(2, 'iReset', 'pdlCommand')
 
 " Multiple scripts on one line must keep their final command and data groups.
 let scripts = repeat('if {$x} {iApply}; ', 400) . 'set value {iRead}'
