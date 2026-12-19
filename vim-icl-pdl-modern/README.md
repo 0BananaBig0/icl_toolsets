@@ -35,6 +35,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   `iGoToTapState IDLE` and transition lists such as
   `iForcePort pin 1 -after {DRSHIFT:DREXIT1 DREXIT1:DRUPDATE}`.
   Quoted modes and transitions keep their Tcl string colors.
+- Names such as `u0xAA.reg0xBB` stay intact in PDL arguments. The
+  version marker `STD_1687_2014` can also name a register or enum member.
+  It gets the constant color when used as a literal `-version` value.
 - PDL vector ranges with numeric or argument endpoints, including
   `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
   Braced values and multiline notes keep nested text such as

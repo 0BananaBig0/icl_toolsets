@@ -625,6 +625,106 @@ for n in [5, 6]
   call CheckGroup(n, 'ns', 'pdlPeriodUnit')
 endfor
 
+" IEEE 7.5.3 and 7.7–8. A hex-shaped suffix can be part of a scalar.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/hex-names.pdl')
+call setline(1, ['iWrite u0xAA.reg0xBB[7:0] 0x12; iApply', 'iRead sensor0Xff',
+      \ 'iWrite reg0x11 VALUE0xAB', 'iWrite dev0x1.sel0x2(0x3:0) 0b10',
+      \ 'iScan tap0xA 8 -si 0xAC', 'iGetReadData bank0xF -hex',
+      \ 'iWrite {u0xCC.reg0x12} 0xA0xF', 'iWrite {*}[list reg0xCA 0xFF]',
+      \ 'iProc f0xAB {arg0xDE {x MODE0xB}} {iRead r0xE}',
+      \ 'iCall f0xAB r0xF', 'iWrite $reg0xFF 0x2', 'iNote "text0x00"',
+      \ 'iRead block0x10.reg[0x7:0b0] 0Xff', 'iWrite reg0x0 0x00 -ignore_when_value_already_present on'])
+for [n, suffix] in [[1, '0xAA'], [1, '0xBB'], [2, '0Xff'], [3, '0x11'], [3, '0xAB'],
+      \ [4, '0x1'], [4, '0x2'], [5, '0xA'], [6, '0xF'], [7, '0xCC'], [7, '0x12'],
+      \ [8, '0xCA'], [9, '0xDE'], [9, '0xB'], [9, '0xE'], [10, '0xF'], [13, '0x10'], [14, '0x0 ']]
+  call CheckGroup(n, suffix, '')
+endfor
+for [n, word] in [[1, '7:0'], [1, '0x12'], [4, '0x3'], [5, '0xAC'], [8, '0xFF'],
+      \ [11, '0x2'], [13, '0x7'], [13, '0Xff'], [14, '0x00']]
+  call CheckGroup(n, word, 'tclNumber')
+endfor
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(4, '0b10', 'pdlNumber')
+call CheckGroup(6, '-hex', 'pdlOption')
+call CheckGroup(7, '0xA0xF', 'pdlNumber')
+call CheckGroup(9, '0xAB', 'pdlProcedure')
+call CheckGroup(10, '0xAB', 'pdlProcedure')
+call CheckGroup(11, '0xFF', 'tclVarRef')
+call CheckGroup(12, '0x00', 'tclString')
+call CheckGroup(13, '0b0', 'pdlNumber')
+call CheckGroup(14, 'on', 'pdlWriteMode')
+
+" 7.9.3. The version spelling can also be a register or an enum name.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/version-names.pdl')
+call setline(1, ['iRead STD_1687_2014', 'iWrite u.STD_1687_2014 0xFF',
+      \ 'iWrite reg STD_1687_2014', 'iScan STD_1687_2014 4 -si 0xF',
+      \ 'iNote -comment STD_1687_2014', 'iCall f STD_1687_2014',
+      \ 'iWrite {*}[list STD_1687_2014 1]', 'iCall STD_1687_2014 0b1',
+      \ 'iPDLLevel 1 {*}[list -version] STD_1687_2014; iApply',
+      \ 'iPDLLevel 1 "-version" {*}[::list STD_1687_2014]',
+      \ 'iPDLLevel {*}{1 -version} {*}{STD_1687_2014}',
+      \ 'iPDLLevel 1 -version STD_1687_2014-extra', 'iApply'])
+for n in range(1, 7)
+  call CheckGroup(n, 'STD_1687_2014', '')
+endfor
+call CheckGroup(8, 'STD_1687_2014', 'pdlProcedure')
+for n in [9, 10, 11]
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+call CheckGroup(9, 'iApply', 'pdlCommand')
+call CheckGroup(12, 'STD_1687_2014', '')
+call CheckGroup(13, 'iApply', 'pdlCommand')
+
+" Tcl strings need the space before an indented quote on a continued line.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/continued-quote.pdl')
+call setline(1, ['iPDLLevel 1 -version \', '  "STD_1687_2014"; iApply', 'iRead x',
+      \ 'iNote -comment \', '  "note $arg [iGetStatus -clear]"; iApply',
+      \ 'iWrite reg \', '  "hello"; iApply', 'iRunLoop -time \', '  "1.0ns"; iApply',
+      \ 'iScan tap 4 -si \', '  "0b11 $bits"; iApply', 'iRead next'])
+for [n, word] in [[2, 'STD_1687_2014'], [5, 'note'], [7, 'hello'], [9, '1.0ns'], [11, '0b11']]
+  call CheckGroup(n - 1, '\', 'tclLineContinue')
+  call CheckGroup(n, word, 'tclString')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(3, 'iRead', 'pdlCommand')
+call CheckGroup(5, '$arg', 'tclVarRef')
+call CheckGroup(5, 'iGetStatus', 'pdlCommand')
+call CheckGroup(5, '-clear', 'pdlOption')
+call CheckGroup(11, '$bits', 'tclVarRef')
+call CheckGroup(12, 'iRead', 'pdlCommand')
+
+" The last word in an expanded command prefix can select the next value.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expanded-prefix.pdl')
+call setline(1, ['{*}[list iPDLLevel 1 -version] STD_1687_2014; iApply',
+      \ '{*}{iPDLLevel 1 -version} {STD_1687_2014}',
+      \ '{*}"iPDLLevel 1 -version" STD_1687_2014',
+      \ 'iPDLLevel 1 -version {*}[list \', '  STD_1687_2014]; iApply',
+      \ '{*}[list iScan tap 4 -si] "0b11 00" -so {0b10 01}; iApply',
+      \ '{*}[list iRunLoop -time] {1.0ns}; iApply',
+      \ 'iCall f {text -version} STD_1687_2014'])
+for n in [1, 2, 3, 5]
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+for n in [1, 5, 6, 7]
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(4, '\', 'tclLineContinue')
+call CheckGroup(6, '0b11', 'pdlNumber')
+call CheckGroup(6, '-so', 'pdlOption')
+call CheckGroup(6, '0b10', 'pdlNumber')
+call CheckGroup(7, '1.0ns', 'pdlNumber')
+call CheckGroup(8, 'STD_1687_2014', '')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expanded-close.pdl')
+call setline(1, ['iPDLLevel 1 {*}[list -version \', '  ] STD_1687_2014; iApply',
+      \ 'iPDLLevel 1 {*}{-version \', '  } STD_1687_2014; iApply',
+      \ 'iPDLLevel 1 {*}[list -version \', '  ] {*}[list STD_1687_2014]; iApply',
+      \ '{*}"iPDLLevel 1 -version" {*}[list STD_1687_2014]; iApply'])
+for n in [2, 4, 6, 7]
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+
 " 7.9.3, 7.9.17 and Tessent. Braces can wrap one literal argument.
 call setline(1, ['iPDLLevel 1 -version {STD_1687_2014}',
       \ 'iPDLLevel {*}{{1} {-version} {STD_1687_2014}}',
@@ -956,6 +1056,7 @@ function! TclGroups(lines) abort
   return result
 endfunction
 let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
+      \ 'set reg0xFF 0x01', 'set values [list a0xCAFE STD_1687_2014]',
       \ 'set spec STD_1687_2014', 'puts -time', 'set flags [list -hex -after]',
       \ 'set result "[list -si 0xFA]"', 'set data -si "0b1 000"',
       \ 'if {$value} { puts "$value [expr {1 + 2}]" }',

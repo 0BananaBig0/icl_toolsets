@@ -45,6 +45,8 @@ of comments and continuations local to PDL buffers.
 | `iWrite r 1 -ignore_when_value_already_present auto` | Use `pdlWriteMode` for the literal mode. |
 | `iForcePort pin 1 -after DRSHIFT:DREXIT1` | Both state names use `pdlTapState`, as does the target in `iGoToTapState IDLE`. |
 | `iRunLoop -time 400ns` | Use `pdlOption` for `-time` and `pdlNumber` for `400ns`. |
+| `iWrite reg0xFF 0xFF` | Only the value gets `tclNumber`. Keep Tcl's native groups for `set reg0xFF 0xFF`. |
+| `iRead STD_1687_2014` | Keep the register name plain. In `iPDLLevel 1 -version STD_1687_2014`, use `pdlConstant` for the version. |
 | `iRead bus[7:0] 0xFF` | Keep `0xFF` in `tclNumber`. |
 | `iWrite r 0xAX` | Use `pdlNumber` for the value with an unknown digit. |
 | `set result [iGetReadData reg -hex]` | Recognize the PDL command and option inside the Tcl substitution. |
