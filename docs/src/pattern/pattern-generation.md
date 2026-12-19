@@ -42,7 +42,9 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
   module of the same name in the same namespace with a warning. In
   `--strict-ieee` mode, local constraints such as duplicate properties and
   unknown bits in `iApplyEndState` apply to the surviving module. Every
-  definition must still parse. PDL procedure replacements affect subsequent calls.
+  definition must still parse. A literal zero width such as `0'b0` is an
+  invalid size token even in a replaced module (IEEE 1687-2014 §6.3.8,
+  p. 62). PDL procedure replacements affect subsequent calls.
 - Omit `--top_module` when there is one uninstantiated module. Use `::Top`
   for root scope or `library::Top` for a named namespace. An unqualified name
   must be unique. [Qualified namespace example](pattern-retargeting-references.md#qualified-root-module-selection)

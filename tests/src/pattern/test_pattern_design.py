@@ -260,7 +260,7 @@ def replacement_cases():
     keys = '''H16-ScanOut I120 I33 H16-ToShiftEn H16-ToCaptureEn H16-ToUpdateEn
               I106 H16-ToReset I135 I57 H16-differential I58 H16-ToTRST I22
               I118 I119 I77 I79 I83 I85 I75 I86 I36 I87 I37 I38 I35 I73 I59
-              O01-width-zero O01-truncated'''.split()
+              O01-width-zero O01-truncated O01-literal'''.split()
     # These audit examples originally carried section-level or related tags.
     clauses = {'I83': '6.4.16(n)', 'I85': '6.4.17(d)', 'I75': '6.5.2(b)'}
     for key in keys:
@@ -342,6 +342,7 @@ class StrictLibraries(unittest.TestCase):
         new = 'Module Chains { DataInPort p; DataOutPort q { Source p; } }'
         flags = ('--strict-ieee',)
         for prefix, reason in [(old.replace('Source p;', 'Source ;'), 'syntax error'),
+                               (old.replace('Source p;', "Source 0'b0;"), 'width must be nonzero'),
                                (old.replace('Source p;', 'ResetValue 0;'), 'not allowed'),
                                ('NameSpace lib;\n' + old + 'NameSpace;\n', 'duplicate Source'),
                                (old + 'Module B { Parameter x=$x; DataInPort p; }\n', 'circular parameter')]:

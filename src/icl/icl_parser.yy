@@ -498,7 +498,9 @@ enum_item
 legacy_number_list
   : number_list
     {
-      if ($1.multiple_unsized) driver.Extension(SpanOf(@1, @1), "multiple unsized numbers");
+      if ($1.multiple_unsized && driver.StrictIeee()) {
+        driver.ReportConstraint(SpanOf(@1, @1), "multiple unsized numbers");
+      }
       $$ = std::move($1);
     }
   ;
