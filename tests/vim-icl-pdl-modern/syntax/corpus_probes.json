@@ -10,6 +10,9 @@
     ["Instance p1 of SRegP1", "of", "iclTypeReference"],
     ["Instance p1 of SRegP1", "SRegP1", "iclTypeName"]
   ],
+  "tests/cases/ours/pdl/golden/literal_data.pdl": [
+    ["iWrite bogus", "iWrite", ""]
+  ],
   "tests/cases/ours/pdl/golden/comments.pdl": [
     ["iProc run {} { # comment at body start", "#", "tclComment"],
     ["literal # and ;", "#", "tclString"]
@@ -38,7 +41,7 @@
   "tests/cases/upstream/pdl/origen/e22_completed.pdl": [
     ["iPDLLevel 0", "STD_1687_2014", "pdlConstant"],
     ["iProc ResetInstr", "ResetInstr", "pdlProcedure"],
-    ["iWrite In 0x1", "0x1", "pdlNumber"],
+    ["iWrite In 0x1", "0x1", "tclNumber"],
     ["iRead Out", "iRead", "pdlCommand"]
   ],
   "tests/cases/standard/enum/result.icl": [

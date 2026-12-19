@@ -41,6 +41,16 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | 7.6(k)(6) | A backslash-newline after `iCall`, `iProc` or `iTopProc` carries procedure highlighting. A bare newline ends the command. |
 | 7.6(k)(5–6) | H15-even-cr and H15-odd-cr distinguish escaped backslashes from comment continuations at the start of a line or after a semicolon. |
 
+### Tcl inheritance
+
+The same script is opened with native Tcl syntax and with PDL syntax. The
+tests compare each character's syntax group, including in braced data,
+nested substitutions, comments and ordinary Tcl options. They also check
+that PDL options stop at the command boundary and survive line continuations.
+The [literal data fixture](../../../tests/cases/ours/pdl/golden/literal_data.pdl)
+contains a literal `iWrite` inside a Tcl assignment. The Origen `0x1` probe
+checks native `tclNumber` while PDL binary and unknown digits use `pdlNumber`.
+
 ### Extension checks
 
 - [Tessent examples](../../../tests/cases/pdl_eda/README.md#compatibility-evidence)

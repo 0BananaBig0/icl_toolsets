@@ -56,8 +56,11 @@ pdlNumber              Number
 pdlOption              PreProc
 
 iclTypeName includes global and qualified module names. iclConstant includes
-callback placeholders and standard AccessLink protocols. pdlNumber includes
-time values and complete grouped binary or hex data after -si and -so.
+callback placeholders and standard AccessLink protocols. Ordinary decimal and
+hexadecimal values such as 0xFF use the editor's tclNumber group. pdlNumber
+adds binary data, hex values with unknown digits, time values and complete
+grouped binary or hex data after -si and -so. PDL options apply inside PDL
+commands, including commands in Tcl substitutions.
 Tessent commands and options use the same groups as IEEE commands and options.
 
 PDL also uses the editor's tcl* highlight groups. Default links respect existing

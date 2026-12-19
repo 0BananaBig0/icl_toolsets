@@ -499,7 +499,7 @@ call CheckGroup(1, '$iApply', 'tclVarRef')
 call CheckGroup(2, 'iRead', 'pdlCommand')
 call CheckGroup(3, 'iReset', 'pdlCommand')
 call CheckGroup(5, 'split', 'pdlProcedure')
-call CheckGroup(6, '0xF', 'pdlNumber')
+call CheckGroup(6, '0xF', 'tclNumber')
 call CheckGroup(6, 'helper', 'pdlProcedure')
 call CheckGroup(8, 'iApply', 'pdlCommand')
 
@@ -555,13 +555,94 @@ call CheckGroup(2, 'iWrite', 'pdlCommand')
 call CheckGroup(3, 'iApply', 'pdlCommand')
 call CheckGroup(4, 'iRead', 'pdlCommand')
 
+" Tcl code in a PDL file should have exactly the editor's native syntax.
+function! TclGroups(lines) abort
+  call setline(1, a:lines)
+  let result = []
+  for n in range(1, len(a:lines))
+    let groups = []
+    for col in range(1, strlen(getline(n)))
+      call add(groups, synIDattr(synID(n, col, 1), 'name'))
+    endfor
+    call add(result, groups)
+  endfor
+  return result
+endfunction
+let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
+      \ 'set spec STD_1687_2014', 'puts -time', 'set flags [list -hex -after]',
+      \ 'set result "[list -si 0xFA]"', 'set data -si "0b1 000"',
+      \ 'if {$value} { puts "$value [expr {1 + 2}]" }',
+      \ '# TODO iWrite -hex', 'puts \', '  -status',
+      \ 'proc check {arg} { return [string length $arg] }',
+      \ 'set payload {  iWrite bogus', '  unmatched [ is literal data  }',
+      \ 'puts {iRead r 0b10}', 'set commands [list {iApply; iReset}]']
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.tcl')
+let native = TclGroups(script)
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.pdl')
+let overlay = TclGroups(script)
+for i in range(len(script))
+  call assert_equal(native[i], overlay[i], script[i])
+endfor
+
+" Boundaries between PDL arguments, Tcl commands and command substitutions.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mixed.pdl')
+call setline(1, ['iRead bus[3:0] 0xFF; set v -hex', 'iWrite r 0xAX; puts 0b1x',
+      \ 'set r "[iGetReadData reg -hex] [list -time]"',
+      \ 'iWrite reg [expr {1 + 2}] -after 1ns; set v STD_1687_2014',
+      \ 'iRunLoop \', '  -time 400ns', 'set flag -time',
+      \ 'iCall read_value 0b01', 'iRead r 0b1; iNote "0b1x -time"',
+      \ 'iRunLoop \', '-tck 2', 'iWrite r 0b0\\', 'iApply',
+      \ 'iCall helper {iRead} {iWrite} 0b01', 'iNote {literal; iApply} -status'])
+call CheckGroup(1, '0xFF', 'tclNumber')
+call CheckGroup(1, '-hex', '')
+call CheckGroup(2, '0xAX', 'pdlNumber')
+call CheckGroup(2, '0b1x', '')
+call CheckGroup(3, '-hex', 'pdlOption')
+call assert_notequal('pdlOption', synIDattr(synID(3, stridx(getline(3), '-time') + 1, 1), 'name'))
+call CheckGroup(4, '-after', 'pdlOption')
+call CheckGroup(4, '1ns', 'pdlNumber')
+call CheckGroup(4, 'STD_1687_2014', '')
+call CheckGroup(6, '-time', 'pdlOption')
+call CheckGroup(6, '400ns', 'pdlNumber')
+call CheckGroup(7, '-time', '')
+call CheckGroup(8, '0b01', 'pdlNumber')
+call CheckGroup(9, '-time', 'tclString')
+call CheckGroup(11, '-tck', 'pdlOption')
+call CheckGroup(13, 'iApply', 'pdlCommand')
+call CheckGroup(14, 'iWrite', '')
+call CheckGroup(14, '0b01', 'pdlNumber')
+call CheckGroup(15, 'iApply', '')
+call CheckGroup(15, '-status', 'pdlOption')
+
+" Tcl supplies dynamic procedure names, braced data and escaped brackets.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/values.pdl')
+call setline(1, ['iCall {helper} 0b01', 'iCall $target 0b01',
+      \ 'iCall [list helper] 0b01', 'iWrite r {0b11}',
+      \ 'iNote {first', ' iApply', '} -status',
+      \ 'iNote -comment \[', 'set x 42; # TODO', 'iApply; # hi',
+      \ 'iNote -comment \\[iGetStatus -clear]', 'iApply; # done'])
+for n in [1, 2, 3]
+  call CheckGroup(n, '0b01', 'pdlNumber')
+endfor
+call CheckGroup(2, '$target', 'tclVarRef')
+call CheckGroup(3, 'list', 'tclCommand')
+call CheckGroup(4, '0b11', 'pdlNumber')
+call CheckGroup(6, 'iApply', '')
+call CheckGroup(7, '-status', 'pdlOption')
+call CheckGroup(8, '\[', 'tclSpecial')
+call CheckGroup(9, 'TODO', 'tclTodo')
+call CheckGroup(10, '#', 'tclComment')
+call CheckGroup(11, 'iGetStatus', 'pdlCommand')
+call CheckGroup(11, '-clear', 'pdlOption')
+call CheckGroup(12, '#', 'tclComment')
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
       \ . ' comment status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
       \ . ' end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
       \ . ' period error_on_conflict after release not_persistent')
-call setline(1, map(copy(options), '"  -" . v:val'))
+call setline(1, map(copy(options), '"iApply -" . v:val'))
 for i in range(len(options))
   call CheckGroup(i + 1, '-' . options[i], 'pdlOption')
 endfor

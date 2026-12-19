@@ -13,8 +13,10 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   values, including quoted and braced scan data split across lines.
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   An odd number of trailing backslashes continues a PDL comment.
-- PDL builds on the editor's builtin Tcl highlighting for control flow, variables,
-  strings, comments and substitutions. ICL uses a separate syntax definition.
+- PDL loads the editor's `syntax/tcl.vim` for control flow, variables, strings,
+  comments, substitutions and ordinary numbers. In `set flag -time`, Tcl
+  controls the colors. In `iRunLoop -time 400ns`, PDL highlights the option
+  and duration. ICL uses a separate syntax definition.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
