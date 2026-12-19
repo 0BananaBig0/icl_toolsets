@@ -90,6 +90,47 @@ let icl_comments = &comments
 execute b:undo_ftplugin
 call assert_equal(&g:comments, &comments)
 
+call setline(1, ['Instance u Of ::Leaf;', 'Instance x Of Generic;',
+      \ 'AccessLink tap Of Generic {}', 'AccessLink al Of STD_1149_1_2001 {}'])
+call CheckGroup(1, '::Leaf', 'iclTypeName')
+call CheckGroup(1, 'Leaf', 'iclTypeName')
+call CheckGroup(2, 'Generic', 'iclTypeName')
+call CheckGroup(3, 'Generic', 'iclConstant')
+call CheckGroup(4, 'STD_1149_1_2001', 'iclConstant')
+
+call setline(1, ['Module /* first */ // second', '  /* third */ DataOutPort {',
+      \ 'ScanInPort // input', '  Source;', 'Instance /* child */ u Of /* type */ ::M;',
+      \ 'AccessLink /* name */ tap /* link */ Of /* protocol */ Generic {}'])
+call CheckGroup(1, 'first', 'iclBlockComment')
+call CheckGroup(1, 'second', 'iclLineComment')
+call CheckGroup(2, 'DataOutPort', 'iclTypeName')
+call CheckGroup(3, 'input', 'iclLineComment')
+call CheckGroup(4, 'Source', 'iclName')
+call CheckGroup(5, 'u Of', 'iclName')
+call CheckGroup(5, '::M', 'iclTypeName')
+call CheckGroup(6, 'Generic', 'iclConstant')
+
+call setline(1, ['Source Source;', 'CaptureSource /* data */ Module;',
+      \ "Source 1'b0;", 'ScanInSource $pin;'])
+call CheckGroup(1, 'Source Source', 'iclProperty')
+call CheckGroup(1, 'Source;', 'iclName')
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(3, "1'b0", 'iclNumber')
+call CheckGroup(4, '$pin', 'iclParameter')
+
+call setline(1, ['ReadCallBack M read_proc <D> <R>;', 'Attribute tag = "<D>"; // <R>'])
+for token in ['<D>', 'D>', '<R>', 'R>', '>;']
+  call CheckGroup(1, token, 'iclConstant')
+endfor
+call CheckGroup(2, '<D>', 'iclString')
+call CheckGroup(2, '<R>', 'iclLineComment')
+
+call setline(1, ['Period 10 ns;', 'Period 10 /* delay */ ps;', 'DataInPort ns;'])
+call CheckGroup(1, 'ns', 'iclNumber')
+call CheckGroup(2, 'ps', 'iclNumber')
+call CheckGroup(2, 'delay', 'iclBlockComment')
+call CheckGroup(3, 'ns', 'iclName')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
