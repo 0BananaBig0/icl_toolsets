@@ -150,6 +150,14 @@ register width. The same sizing applies to reset and capture values,
 logic comparisons and broadcast writes. A broadcast write still needs
 the width of the longest register in the group.
 
+For an enum comparison in a `LogicSignal`, write `bist_setup == LongSetup`
+for IEEE 1687-2014 §6.4.10(k). Default generation also accepts the explicit
+whole range used in [Tessent LBIST models](../../tests/tessent-oracle.md#whole-register-enum-comparisons).
+For a declaration `bist_setup[2:0]`, the expression `bist_setup[2:0] == LongSetup`
+uses the declared order. Writing `[0:2]` reverses the bits before comparison.
+A partial selection cannot use the whole register's enum. Strict generation
+rejects both explicit ranges.
+
 The trailing option `-ignore_when_value_already_present auto|off|on` retains
 the original write operand and the generator's explicit-load policy. For
 example, `iWrite data 1 -ignore_when_value_already_present off` requests

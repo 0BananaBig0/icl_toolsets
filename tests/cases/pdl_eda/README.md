@@ -56,7 +56,9 @@ ordering. Entries in `expected_diagnostics.json` pin each filename, error messag
 and line; they require CLI rejection without output and the matching LSP error.
 Original source is preserved rather than repaired or declared portable. Only the
 first diagnostic is checked; later content in rejected files is not fully
-validated, and vendor runtime acceptance has not been tested.
+validated. [Reduced Tessent 2026.2 probes](../../../docs/tests/tessent-oracle.md#procedure-arguments-in-mbist-files)
+confirm positional binding and the missing-argument diagnostic. Execution
+of the complete MBIST streams remains unverified.
 
 ## Compatibility evidence
 

@@ -103,22 +103,16 @@ class Compiler {
     term.width = width;
   }
 
-  std::optional<Constant> Enumeration(const icl::LogicExpression& left,
+  std::optional<Constant> Enumeration(const LogicInstruction& left,
                                       const icl::LogicExpression& right) const {
-    if (left.operation != "reference" || right.operation != "reference") {
+    if (left.operation != LogicOperation::kSignal) {
       return std::nullopt;
     }
-    const auto lhs = netlist_.ExpressionAt(node_.scope, left.span);
     const auto rhs = netlist_.ExpressionAt(node_.scope, right.span);
     const auto& scope = netlist_.scopes[node_.scope];
     const auto& tokens = scope.definition.document->driver().unit().tokens();
     if (rhs.end != rhs.begin + 1) return std::nullopt;
-    for (size_t i = lhs.begin; i < lhs.end; ++i) {
-      if (tokens[i].text == "[") {
-        throw std::runtime_error("enum comparison cannot select a subrange");
-      }
-    }
-    const auto bits = netlist_.Resolve(lhs);
+    const auto& bits = left.signals;
     if (bits.empty() || bits[0].node >= netlist_.nodes.size() ||
         std::any_of(bits.begin(), bits.end(), [&](const auto& bit) {
           return bit.node != bits[0].node;
@@ -126,6 +120,11 @@ class Compiler {
       return std::nullopt;
     }
     const auto& source = netlist_.nodes.at(bits[0].node);
+    // Tessent permits the entire signal in either order. Strict source
+    // validation rejects explicit ranges under IEEE 1687-2014 §6.4.10(k).
+    if (bits.size() != source.Width()) {
+      throw std::runtime_error("enum comparison cannot select a subrange");
+    }
     const auto ref = source.properties.find("RefEnum");
     if (ref == source.properties.end()) return std::nullopt;
     const auto& source_scope = netlist_.scopes[source.scope];
@@ -196,7 +195,8 @@ class Compiler {
       if (expression.right) {
         if ((op == "==" || op == "!=") &&
             expression.right->operation == "reference") {
-          const auto value = Enumeration(*expression.left, *expression.right);
+          const auto value =
+              Enumeration(node_.logic[term.left], *expression.right);
           if (!value) {
             throw std::runtime_error(
                 "comparison requires a numeric value or matching RefEnum "

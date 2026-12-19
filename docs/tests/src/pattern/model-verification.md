@@ -27,6 +27,24 @@ audit and generator once.
 make -j4 corpuscheck syntaxcheck build/icl-pattern-generation-static
 ```
 
+### Reassemble the current Tessent sources
+
+After `make model-corpus-check`, run
+`python3 tests/src/pattern/test_tessent_icl_sources.py` from the repository root.
+The [ordered regression](../../../../tests/src/pattern/test_tessent_icl_sources.py)
+uses the module identities and order from the [EDA manifest](../../../../tests/cases/eda_sources.json).
+It extracts individual definitions even when a fixture contains several
+modules. It checks the root namespace assumption and checks each resulting
+module list, including duplicate names, against the model inventory.
+
+On 2026-12-20, 559 of the 561 module occurrences in the 120 current Tessent
+sources serialized and reloaded canonically in their original source groups.
+Each of the two `RESET_TDR.icl` examples needs its sibling `TDR_FOR_RESET.icl`.
+With those bindings, all 561 passed. The test also checks each companion
+when loaded with its parent. This checks elaboration and flat ICL.
+See [PDL comparisons](../../tessent-oracle.md#whole-register-enum-comparisons)
+for the separate scheduling results.
+
 ### Routes, callbacks and module selection
 
 The cascaded one-hot example shows how to isolate a fixture declaration

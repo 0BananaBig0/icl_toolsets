@@ -52,6 +52,58 @@ The [standalone client](../../tests/src/pattern/test_client_scan_controls.py)
 and [board regressions](../../tests/src/pattern/test_raw_board_tap.py)
 exercise the corresponding routing fixes without a license.
 
+## Whole-register enum comparisons
+
+On 2026-12-20, Tessent Shell 2026.2 and both generator builds agreed on the
+six positive exports under `test_icl_enum/run_enum_20261220` and
+`test_icl_enum/run_enum_route_20261220` in the [remote experiment area](#remote-test-organization).
+Each reverse comparison matched the ordered apply groups. Both tools rejected
+a narrower selection and a missing enum member.
+
+To reproduce the routing check, use the four-bit scan client from
+[test_tessent_full_range_enum](../../tests/src/pattern/test_pattern_netlist.py).
+After reset, write only the leaf behind the mux. With `LongSetup = 4'b1010`,
+the first apply must load `1010` into the selector for either `value` or
+`value[3:0]`, and `0101` for `value[0:3]`. Check the leaf update in the next
+apply. Strict generation requires the unranged spelling. The
+[source regression](src/pattern/model-verification.md#reassemble-the-current-tessent-sources)
+also checks the real CPU and PIC LBIST module sequences.
+
+### Full-chip LBIST requests
+
+The 12 probes under `test_icl_enum/run_lbist_20261220` use the original files
+whose SHA-256 values appear in the EDA manifest. Each request resets the
+network, writes `LongSetup` to `bist_setup` and applies the write. The
+full-chip cases qualify the target with the instrument instance. Reproduce
+these requests from each case's `source_0.pdl` and the top and ICL path in
+`run.tcl`. Use the matching export with a final `iCall oracle` for reverse
+replay.
+
+| Top | Cases | Tessent 2026.2 | Local result in both builds |
+| --- | ---: | --- | --- |
+| `cpu_top` | 2 | Both exported five applies | Source and reverse scheduling reached a resource limit. Physical replay exceeded the TAP event budget on the IR scan. |
+| `piccpu` | 3 | All exported | The MBIST host interface needs control event scheduling before generation or replay. |
+| Instrument alone | 7 | Two unassigned scan port diagnostics, three unresolved modules and two missing TSDB metadata files | Multiple scan outputs require shared control scheduling. |
+
+The five full-chip exports remain open compatibility cases. The seven
+instrument-only failures do not establish equivalence. Keep the host controls,
+off-path register effects and capture checks when extending replay.
+
+### Procedure arguments in MBIST files
+
+The [PDL corpus](../../tests/cases/pdl_eda/README.md) contains 22 Tessent
+files with a required argument after a default. The reduced procedures in
+`test_pdl_formals/run_formals_20261220` demonstrate how 2026.2 binds them.
+For `iProc check {{a 2} {b }} {...}`, the call `iCall check 3 10` binds
+`a=3` and `b=10`. With zero or one argument Tessent rejects the call.
+Spelling the second formal as `{b ""}` supplies an actual empty default
+and permits a zero-argument call. Local validation enforces IEEE 1687-2014
+§7.9.5(a) in both profiles. It rejects the first declaration before any
+call. See the remote logs for the bindings. Omit the diagnostic Tcl
+`puts` when testing local execution because the generator provides no
+standard output channel to PDL. These probes test only the declaration
+and call, independently of the MBIST tool environment.
+
 ## Protected scheduling comparison
 
 Use Tessent Shell 2026.2 with the generator's local-reset artifact. The
