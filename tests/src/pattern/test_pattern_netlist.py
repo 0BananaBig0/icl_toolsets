@@ -565,6 +565,19 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
                 self.assertNotEqual(bad, BANK)
                 self.check_flat_binding(bad, BANK, 'address and enable must share')
 
+    def test_parent_address_order(self):
+        folder = cli.ROOT / 'tests/cases/ours/pattern_generation/address_domains'
+        source = (folder / 'leaf.icl').read_text() + (folder / 'explicit_parent.icl').read_text()
+        source = source.replace('Module ExplicitParentAddress', 'Module Chains')
+        commands = 'iPDLLevel 1\niReset\niWrite child.r 9; iApply\n'
+        expected = self.replay(source, commands)
+        self.assertIn(b'iWrite address 0b00000101', expected)
+        inherited = source.replace('InputPort a = address;', '')
+        self.assertEqual(expected, self.replay(inherited, commands))
+        for bits in ('address[0:7]', 'address[6:0],address[0]'):
+            bad = source.replace('a = address;', f'a = {bits};')
+            self.check_flat_binding(bad, source, 'partial or reordered parent')
+
     def test_address_instance_enables(self):
         read_only = """Module Leaf {AddressPort a; ReadEnPort re; DataOutPort q;}
           Module Chains {AddressPort a; ReadEnPort re;
