@@ -51,7 +51,26 @@ class RawTapIrScan(unittest.TestCase):
           ScanInterface second {Port i; Port z; Port t;}
           ScanMux n SelectedBy ir {1'b0: b; 1'b1: a;}
           ScanRegister a''')
-        for good in (design, other, overlap.replace('Source m;', 'Source a;'),
+        # A child IR selector can switch two registers without implementing
+        # the instruction decoder or BYPASS path of a complete controller.
+        child = 'Module Mode { TMSPort t; ToIRSelectPort ir; } ' + design.replace(
+            'ToIRSelectPort ir;', 'Instance fsm Of Mode { InputPort t = t; }').replace(
+                'SelectedBy ir', 'SelectedBy fsm.ir')
+        # An enumerated mode register can also select ordinary data paths.
+        modes = """Module Mode { TCKPort clk; TMSPort t; ToIRSelectPort ir; }
+        Module Top {
+          TCKPort clk; TMSPort t; ShiftEnPort se; UpdateEnPort ue;
+          Instance fsm Of Mode { InputPort clk = clk; InputPort t = t; }
+          ScanInPort i; ScanOutPort o { Source m; }
+          ScanInterface tap { Port i; Port o; Port t; Port clk; }
+          Enum Modes { A = 1'b0; B = 1'b1; }
+          ScanRegister a { ScanInSource i; }
+          ScanRegister c { ScanInSource i; }
+          ScanRegister b { ScanInSource i; RefEnum Modes; ResetValue 1'b0; }
+          ScanMux d SelectedBy b { 1'b0: a; 1'b1: c; }
+          ScanMux m SelectedBy fsm.ir { 1'b0: d; 1'b1: b; }
+        }"""
+        for good in (design, child, modes, other, overlap.replace('Source m;', 'Source a;'),
                      indirect('1', "2'bxx: b; 2'b00: a;"),
                      indirect('0', "2'b00: a; 2'b01: b;", "2'b01"),
                      indirect('1', "2'b00: b;"),

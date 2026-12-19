@@ -1216,29 +1216,77 @@ on separate named TAP interfaces require ordinary `iApply`. A request to
 commit both writes with `iApply -together` reports that the writes require
 different scan loads.
 
-Tessent's DFT-inserted `mentor::ijtag_node` / `tap_controller` family carries
-its instruction encodings, IR capture and reset, BYPASS route, and state
-encoding in ICL. Load the controller module together with its matching FSM
-module. These inputs suffice for an IR capture or BYPASS scan without a BSDL
-file. For example, the chip and CPU corpus controllers each accept the following
-PDL with `--physical_pdl`.
+### Operating a TAP from ICL alone
 
-```tcl
+Load the controller module together with its child state machine. The
+generator recognizes Tessent's DFT-inserted `mentor::ijtag_node` /
+`tap_controller` family and controllers with the same wiring and no vendor
+attributes. It uses its [native TAP model](pattern-retargeting-references.md#native-tap-controller-timing)
+to execute the scans. A [standard AccessLink](pattern-retargeting-references.md#accesslink-and-external-bsdl-dependency)
+that references a BSDL entity still needs its matching device description.
+Boundary Scan Description Language (BSDL) is part of IEEE 1149.1.
+IEEE 1687-2014 §6.4.17 specifies how ICL links to that description.
+
+For an untagged controller, check the following connections.
+
+1. Provide one scalar client TAP interface with scan input and output,
+   TCK, TMS and optional TRST. Connect those controls directly to a child
+   state machine with `ToIRSelectPort` and `ToResetPort`.
+2. Drive the serial output from a `ScanMux` selected by the child's
+   `ToIRSelectPort`. Select the instruction register's serial bit on one
+   and the data mux on zero. Use the entire instruction register to select
+   the data mux.
+3. Use an instruction register at least two bits wide with a binary capture
+   value ending in `01`, an all-ones reset value and a `RefEnum` with an
+   all-ones `BYPASS` opcode. Route that opcode
+   explicitly to a one-bit register that captures zero. Both registers
+   shift from the client scan input. A wildcard alone cannot identify BYPASS.
+4. Expose reset, capture, shift and update outputs. For each host path,
+   match the host select decoder to the instruction codes that route its
+   return. Any declared instruction or BYPASS register must match the wiring.
+
+Run this example from the repository root with the built generator.
+It removes the Tessent attributes from a temporary copy of the controller.
+
+```sh
+corpus=tests/cases/pass/tessent/eda
+top=chip_top_rtl1_tessent_tap_main
+work=$(mktemp -d)
+sed '/^[[:space:]]*Attribute tessent_/d' \
+  "$corpus/${top}_fb33604de4d0ce75.icl" > "$work/controller.icl"
+cat > "$work/source.pdl" <<'PDL'
 iPDLLevel 1
 iReset
 iScan -ir tap_client 4 -si 15 -so 1
 iApply
 iScan tap_client 1 -si 1 -so 0
 iApply
+iNote [iGetReadData tap_client -bin]
+PDL
+build/icl-pattern-generation --top_module "$top" \
+  --icl "$work/controller.icl" "$corpus/${top}_fsm_bf20eb113a8d5606.icl" \
+  --pdl "$work/source.pdl" --physical_pdl --model_readback \
+  --output "$work/result.pdl"
+cat "$work/result.pdl"
 ```
 
-The first operation checks IR capture and loads the all-ones BYPASS opcode.
-The second checks that the one-bit BYPASS register captured zero.
+After reset, the first scan checks IR capture against `0001` and loads
+the all-ones BYPASS opcode. The second checks that the one-bit BYPASS
+register captured zero before shifting in one. Look for `iNote 0b0` in the
+output. This value comes from the model. Reading a physical device requires
+a hardware adapter.
+
 The same operations work at the `tap` interface of the complete Tessent
 `chip_top` design. For these internal scans, the generator checks that
 external scan receivers stay inactive and that writable data registers have
 independent clocks. A receiver with a forced or ambiguous select, or a
 functional clock wired to TAP stimulus, can prevent the transaction.
+
+The structural check runs when both `tessent_instrument_type` and
+`tessent_instrument_subtype` are absent. A file with either attribute
+uses the existing vendor checks. A client interface alone, or an IR
+selector switching two ordinary registers, does not establish a controller.
+See the [remaining TAP work](remaining-work.md#scan-topology-and-controller-events).
 
 ### Legacy device binding and tester rates
 

@@ -86,16 +86,35 @@ std::set<std::string> Decoder(const Netlist& netlist, size_t id, size_t ir) {
   return codes;
 }
 
+size_t BypassRegister(const InstanceScope& scope, const NetlistNode& dr,
+                      size_t width) {
+  if (scope.attributes.count("tessent_bypass_reg") ||
+      scope.attributes.count("tessent_instrument_type")) {
+    return scope.members.at(Attribute(scope, "tessent_bypass_reg"));
+  }
+  // A wildcard default cannot establish which register implements BYPASS.
+  const std::string bypass(width, '1');
+  for (const auto& choice : dr.AuthoredChoices()) {
+    for (const auto& code : choice.codes) {
+      if (code.data == bypass && choice.source.size() == 1) {
+        return choice.source.front().node;
+      }
+    }
+  }
+  throw std::runtime_error(dr.origin + ": " + dr.name +
+                           ": missing explicit BYPASS route");
+}
+
 void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
                   TapRuntimeModel tap) {
+  tap.inserted_controller = true;
   const auto& ir = netlist->nodes.at(tap.instruction_register);
   auto& dr = netlist->nodes.at(dr_id);
-  const auto bypass_id =
-      scope.members.at(Attribute(scope, "tessent_bypass_reg"));
+  const auto bypass_id = BypassRegister(scope, dr, ir.Width());
   const auto& bypass = netlist->nodes.at(bypass_id);
   for (const auto id : {tap.instruction_register, bypass_id}) {
     const auto& reg = netlist->nodes.at(id);
-    Require(reg.kind == "ScanRegister" &&
+    Require(reg.scope == ir.scope && reg.kind == "ScanRegister" &&
                 Whole(reg.inputs.at("ScanInSource"),
                       netlist->nodes.at(tap.scan_input), tap.scan_input),
             reg, "invalid TAP serial input");
@@ -279,8 +298,10 @@ void BindTessentIclTaps(Netlist* netlist) {
     try {
       BindInserted(netlist, scope, input.data_mux, std::move(input.tap));
     } catch (const std::out_of_range&) {
-      throw std::runtime_error("incomplete Tessent inserted TAP model " +
-                               scope.definition.name());
+      const char* reason = scope.attributes.count("tessent_instrument_type")
+                               ? "incomplete Tessent inserted TAP model "
+                               : "incomplete ICL TAP model ";
+      throw std::runtime_error(reason + scope.definition.name());
     }
   }
 }

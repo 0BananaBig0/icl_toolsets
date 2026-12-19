@@ -150,8 +150,10 @@ Synopsys and open-source tools by default. For a portability check, pass
 `--strict-ieee` to a formatter or add it to the language server's launch
 arguments. The current tools offer these two modes.
 
-The [conflict policy](docs/requirements.md#language-conformance-and-references)
-is **IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
+Across all tools, follow [the reference order](docs/requirements.md#language-conformance-and-references)
+**IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
+Use this order both to resolve conflicts and to decide how to implement
+behavior the standard leaves open, including TAP operation.
 Both modes keep IEEE syntax that a tool supports only in part. For example,
 repeated `Source` items in a `ToTMSPort` and repeated `DefaultLoadValue` items
 in a `ScanInterface` or `Chain` produce a Tessent portability warning.
@@ -527,8 +529,12 @@ TMS pins so the other TAPs can stay in idle. Mixed data access, AccessTogether
 aliases, end-state defaults and `--local_reset` remain unsupported.
 
 The generator also accepts Tessent's hierarchical TAP exports on a chip or
-board. Supply the BSDL entity for each BSDL-derived export. DFT-inserted
-chip and CPU TAP controllers carry their IR and BYPASS descriptions in ICL. The
+board. Supply the BSDL entity for each BSDL-derived export. For a standalone
+controller with a typed child state machine and explicit IR and BYPASS
+routes, the generator can build its own model from ICL without vendor
+attributes. The
+[ICL-only example](docs/src/pattern/pattern-generation.md#operating-a-tap-from-icl-alone)
+resets a TAP, loads BYPASS and checks the captured bit without BSDL. The
 [worked two-chip example](docs/src/pattern/pattern-generation.md#tessent-generated-tap-controllers)
 replays a Tessent procedure on two separate TCK pins.
 
