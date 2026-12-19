@@ -186,7 +186,7 @@ int64_t Constant::AsInteger() const {
 }
 
 __uint128_t Constant::AsWideInteger() const {
-  if (is_string || data.empty()) {
+  if (is_string || data.empty() || NeedsContext()) {
     throw std::runtime_error("integer parameter required");
   }
   __uint128_t value = 0;
@@ -202,12 +202,29 @@ __uint128_t Constant::AsWideInteger() const {
   return value;
 }
 
+size_t Constant::MinimumWidth() const {
+  const auto first = data.find('1', prefix_bits);
+  const auto end = data.size() - suffix_bits;
+  return prefix_bits + suffix_bits + (first < end ? end - first : 1);
+}
+
 Constant Constant::Sized(size_t width) const {
   if (is_string) {
     throw std::runtime_error("numeric value required for bit sizing");
   }
   if (sized && data.size() != width) {
     throw std::runtime_error("sized ICL value width does not match target");
+  }
+  if (NeedsContext()) {
+    const size_t fixed = prefix_bits + suffix_bits;
+    if (width <= fixed || width > kMaxValueBits) {
+      throw std::runtime_error("invalid ICL concatenation width");
+    }
+    auto part = data.substr(prefix_bits, data.size() - fixed);
+    Resize(&part, width - fixed);
+    return {false, true,
+            data.substr(0, prefix_bits) + part +
+                data.substr(data.size() - suffix_bits)};
   }
   Constant result = *this;
   Resize(&result.data, width);
@@ -218,7 +235,7 @@ Constant Constant::Sized(size_t width) const {
 Constant EvaluateConstant(
     const std::vector<icl::SourceToken>& tokens, size_t begin, size_t end,
     const std::function<Constant(const std::string&)>& parameter,
-    size_t context_width, size_t max_string_bytes) {
+    size_t context_width, size_t max_string_bytes, ConstantUse use) {
   if (begin >= end || end > tokens.size()) {
     throw std::runtime_error("empty ICL constant");
   }
@@ -257,7 +274,8 @@ Constant EvaluateConstant(
     inversions.push_back(invert);
     first = last + 1;
   }
-  if (unsized > 1 || (parts.size() > 1 && unsized && !context_width)) {
+  if (unsized > 1 || (parts.size() > 1 && unsized && !context_width &&
+                      use != ConstantUse::kEnumMember)) {
     throw std::runtime_error(
         "unsized ICL concatenation needs one unsized element and a known "
         "width");
@@ -272,6 +290,9 @@ Constant EvaluateConstant(
     auto& part = parts[i];
     if (!part.sized && context_width) {
       part = part.Sized(context_width - fixed_width);
+    } else if (!part.sized && parts.size() > 1) {
+      result.prefix_bits = result.data.size();
+      result.suffix_bits = fixed_width - result.prefix_bits;
     }
     if (inversions[i]) {
       if (part.is_string || (!part.sized && !context_width)) {

@@ -1073,10 +1073,9 @@ logic_body
   : comment_nodes logic_expr SEMICOLON comment_nodes
     {
       if ($2.has_unknown) {
-        error(
-            @2,
+        driver.ReportConstraint(
+            SpanOf(@2, @2),
             "unknown digits are allowed only in a comparison's right operand");
-        YYERROR;
       }
       $$ = std::move($1);
       $$.push_back(driver.MakeLogicStatement(std::move($2), SpanOf(@2, @3)));
@@ -1189,11 +1188,16 @@ logic_compare
     {
       $$.expression = driver.unit().MakeLogicExpression(SpanOf(@1, @4), $2,
                                            $1.expression, $4.expression);
-      if ($1.has_unknown || !($4.is_numeric_concat || $4.is_enum)) {
+      if (!($4.is_numeric_concat || $4.is_enum)) {
         error(@2,
               "comparison requires numeric or enum right operand and no "
               "unknown left operand");
         YYERROR;
+      }
+      if ($1.has_unknown) {
+        driver.ReportConstraint(SpanOf(@2, @2),
+                                "comparison requires numeric or enum right "
+                                "operand and no unknown left operand");
       }
       if ($4.is_enum) {
         driver.unit().EnumComparisons().push_back(
@@ -1342,8 +1346,8 @@ alias_item
   | IAPPLYENDSTATE token_gap legacy_number_list SEMICOLON
     {
       if ($3.has_definite_unknown) {
-        error(@3, "iApplyEndState cannot contain unknown digits");
-        YYERROR;
+        driver.ReportConstraint(SpanOf(@3, @3),
+                                "iApplyEndState cannot contain unknown digits");
       }
       $$ = driver.MakeStatement("iApplyEndState " + $2 + $3.text + ";",
                                 SpanOf(@1, @4));

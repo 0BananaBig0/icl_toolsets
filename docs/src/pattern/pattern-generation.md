@@ -38,9 +38,11 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
   --output result/Top.pdl --debug --log result/run.log
 ```
 
-- Supply ICL and PDL in execution order. A later ICL definition replaces the
-  matching module with a warning. PDL procedure replacements affect subsequent
-  calls.
+- Supply ICL and PDL in execution order. A later ICL definition replaces a
+  module of the same name in the same namespace with a warning. In
+  `--strict-ieee` mode, local constraints such as duplicate properties and
+  unknown bits in `iApplyEndState` apply to the surviving module. Every
+  definition must still parse. PDL procedure replacements affect subsequent calls.
 - Omit `--top_module` when there is one uninstantiated module. Use `::Top`
   for root scope or `library::Top` for a named namespace. An unqualified name
   must be unique. [Qualified namespace example](pattern-retargeting-references.md#qualified-root-module-selection)
@@ -136,10 +138,12 @@ against the selected declaration's `RefEnum`, with the actual instance
 parameters. An alias needs its own enum declaration. A numeric operand or enum
 must fit the selected width without losing significant bits.
 
-An unsized enum member takes the width of the register that uses it.
+An unsized enum member takes the width of the register, port or alias using it.
 For example, two registers of widths 2 and 4 can share
 `Enum E { Run = 1; }`. Their `DefaultLoadValue Run;` values are
-`2'b01` and `4'b0001`. An explicitly sized member must match the
+`2'b01` and `4'b0001`. In `Run = 1'b1,0;`, only the unsized zero expands
+to fill the remaining bits, producing `2'b10` and `4'b1000`. The unsized
+element needs at least one bit. An explicitly sized member must match the
 register width. The same sizing applies to reset and capture values,
 logic comparisons and broadcast writes. A broadcast write still needs
 the width of the longest register in the group.

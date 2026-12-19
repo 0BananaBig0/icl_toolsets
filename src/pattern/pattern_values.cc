@@ -160,6 +160,10 @@ std::string PdlDataValue(z3::context& context, const Netlist& netlist,
     throw std::runtime_error(node.origin + ": unknown enum value " + text +
                              " in " + table.name + " for " + node.name);
   }
+  if (value->second.NeedsContext()) {
+    return ResizePdlBits(value->second.Sized(node.Width()).data,
+                         target.bits.size());
+  }
   return ResizePdlBits(value->second.data, target.bits.size());
 }
 PdlTarget ResolvePdlTarget(const Netlist& netlist, const std::string& text) {

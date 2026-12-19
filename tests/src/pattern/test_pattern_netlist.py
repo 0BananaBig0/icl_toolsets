@@ -280,8 +280,16 @@ class GeneratorProfile(unittest.TestCase):
                 ('6.4.8(t)', scan, 'CaptureSource V;', '1', '0001', read),
                 ('6.4.9(b)', data, '', '1', '0001', write),
                 ('6.4.9(f)', data, 'DefaultLoadValue V;', '1', '0001', partial),
-                ('6.4.9(p)', data, 'ResetValue V;', '1', '0001', read)):
-            with self.subTest(rule=rule):
+                ('6.4.9(p)', data, 'ResetValue V;', '1', '0001', read),
+                ('6.3.8(i)', scan, 'ResetValue V;', "1'b0,'bX1", '0xx1', NOTE),
+                ('6.3.8(l)', data, 'DefaultLoadValue V;', "0,1'b1", '0001', partial),
+                ('6.3.12(l)', data, '', "3'b000,1", '0001', write),
+                ('6.4.8(e)', scan, 'DefaultLoadValue V;', "1'b0,0,1'b1", '0001', partial),
+                ('6.4.8(f)', scan, '', "0,~1'b0", '0001', write),
+                ('6.4.8(t)', scan, 'CaptureSource V;', "0,1'b1", '0001', read),
+                ('6.4.9(b)', data, '', "1'b0,1", '0001', write),
+                ('6.4.9(p)', data, 'ResetValue V;', "1'b0,1", '0001', read)):
+            with self.subTest(rule=rule, value=value):
                 source = ('Module Chains { Enum E { V = VALUE; } ' +
                           model.replace('PROPERTIES', props) + ' }')
                 expected = self.replay(source.replace('VALUE', "4'b" + bits), command)
@@ -310,12 +318,33 @@ class GeneratorProfile(unittest.TestCase):
         for rule, value, action, port, result in (
                 ('6.4.9(i)', '1', 'iState r 15; iReset', 'q', '0001'),
                 ('6.4.10(b)', '1', 'iState r 3', 'out', '0'),
-                ('6.4.10(i)', "'bX1", 'iState r 3', 'out', '1')):
-            with self.subTest(rule=rule):
+                ('6.4.10(i)', "'bX1", 'iState r 3', 'out', '1'),
+                ('6.4.10(b)', "1'b1,0", 'iState r 8', 'out', '1')):
+            with self.subTest(rule=rule, value=value):
                 commands = (f'iPDLLevel 1\n{action}; iRead {port} 0; iApply; '
                             f'iNote [iGetReadData {port} -bin]\n')
                 output = self.replay(source.replace('VALUE', value), commands)
                 self.assertTrue(output.endswith(f'iNote 0b{result}\n'.encode()), output)
+
+    def test_concatenated_port_enums(self):
+        for rule, ports, command, expected in (
+                ('6.4.6.6(b)', 'DataInPort d[3:0] { RefEnum E; }', 'iWrite d V', 'iWrite d'),
+                ('6.4.6.7(d)', 'DataInPort d[3:0]; DataOutPort q[3:0] { Source d; RefEnum E; }',
+                 'iRead q V', 'iRead q'),
+                ('6.5.2(c)', 'DataInPort d[3:0]; Alias a[3:0] = d { RefEnum E; }',
+                 'iWrite a V', 'iWrite d')):
+            with self.subTest(rule=rule):
+                source = ("Module Chains { Parameter A = 0; Enum E { V = 1'b1,$A; Z = 4'b0; } "
+                          + ports + ' }')
+                commands = f'iPDLLevel 1\n{command}; iApply\n'
+                control = self.replay(source.replace("1'b1,$A", "4'b1000"), commands)
+                self.assertIn((expected + ' 0b1000\n').encode(), control)
+                self.assertEqual(control, self.replay(source, commands))
+                for bad in ("4'b0000,$A", "1'b1,8", "0,$A", "1'b1,~$A", "3'b000"):
+                    path = self.root / 'source.icl'
+                    path.write_text(source.replace("1'b1,$A", bad))
+                    self.run_tool(path, self.root / 'source.pdl', ok=False)
+                    self.assertEqual(control, (self.root / 'result.pdl').read_bytes())
 
     def test_shared_register_enum(self):
         source = """Module Chains {
@@ -334,6 +363,11 @@ class GeneratorProfile(unittest.TestCase):
                 path.write_text(source.replace('V = 1', 'V = ' + bad))
                 self.run_tool(path, self.root / 'source.pdl', ok=False)
                 self.assertEqual(flat, (self.root / 'debug/Chains.icl').read_text())
+        # The same unsized element occupies one bit in a and three in b.
+        self.replay(source.replace('V = 1', "V = 1'b1,0"), NOTE)
+        flat = (self.root / 'debug/Chains.icl').read_text()
+        for bits in ('10', '1000'):
+            self.assertIn(f"DefaultLoadValue {len(bits)}'b{bits};", flat)
 
     def test_child_reset_sources(self):
         commands = 'iPDLLevel 1\niWrite p 1; iApply\n'
