@@ -558,6 +558,13 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.check_flat_binding(disconnected.replace('WriteEnPort we;', ''), BANK,
                                 'expected one WriteEnPort')
 
+    def test_address_enable_domain(self):
+        for control in ('re=bus[6]', 'we=bus[5]'):
+            with self.subTest(control=control):
+                bad = BANK.replace(control, control[:3] + 'obs[2]')
+                self.assertNotEqual(bad, BANK)
+                self.check_flat_binding(bad, BANK, 'address and enable must share')
+
     def test_address_instance_enables(self):
         read_only = """Module Leaf {AddressPort a; ReadEnPort re; DataOutPort q;}
           Module Chains {AddressPort a; ReadEnPort re;
