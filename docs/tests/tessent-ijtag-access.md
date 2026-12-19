@@ -1,0 +1,159 @@
+# Full-chip IJTAG access queue
+
+All five compatibility requests passed direct generation and reverse replay
+in both builds on 2026-12-20. The [corpus manifest](../../tests/cases/eda_sources.json)
+identifies each original ICL. The [Tessent procedure](tessent-oracle.md#full-chip-lbist-requests)
+identifies the archived 2026.2 requests and exports.
+
+| Case | Original ICL SHA-256 | Direct | Reverse | Physical |
+| --- | --- | --- | --- | --- |
+| `test_2_cpu_top` | `7f61d3821c033dbc1b0166419e7e7e46dc8c20b782e74cd7babacd213796c1d9` | Generated | 5 applies match | 5 applies match |
+| `test_4_cpu_top` | `511cad61810124b8e13b598cba638d1142e91cc128a1b2f77133c5d2e3728c44` | Generated | 5 applies match | 5 applies match |
+| `test_73_piccpu` | `3533e9ea760238fee45e864cbbbd77d2e0014161b73e2529db225e4fec1ca826` | Generated | 4 applies match | No TAP |
+| `test_74_piccpu` | `a7433089cf943a5eed57e58b0d40db00082c1b694c7f42c736aedce8067e51fe` | Generated | 4 applies match | No TAP |
+| `test_76_piccpu` | `7f233e40b5b2f42af531ef0c3ee7487392717a4d977eb39f7b3b9c7d790b9d66` | Generated | 4 applies match | No TAP |
+
+Each request resets the network, opens the SRI, endpoint and control SIBs
+in sequence, then loads `001` into the selected `bist_setup`. The vendor
+requests compare its preceding capture with `000`. PIC shifts 2, 8, 15
+and 25 bits. Its top is a scan client. At the first apply (export line 10)
+`--physical_pdl` requires an exact TAP capture, shift and update sequence.
+A physical test would need the enclosing TAP, opcode and port bindings.
+No instrument behavior or hardware response was verified.
+
+## Baseline at `7fcc6b0e`
+
+Both CPU runs hit the scheduler limit at source line 5 and at vendor apply 2 (line 14). Physical replay rejected the IR at apply 1 (line 8) for excess event work. All PIC modes stopped before the first apply at the shift-only host (reassembled line 480, original line 489).
+
+Each cell gives elapsed seconds and peak KiB for one dynamic run using GNU time, with debug output enabled. The failed runs produced no usable patterns.
+
+| Case | Direct | Reverse | Physical |
+| --- | --- | --- | --- |
+| test_2_cpu_top | 17.77 / 883764 | 18.85 / 900548 | 0.07 / 76996 |
+| test_4_cpu_top | 17.70 / 883816 | 19.18 / 900648 | 0.07 / 77088 |
+| test_73_piccpu | 0.02 / 35436 | 0.03 / 52700 | 0.03 / 52556 |
+| test_74_piccpu | 0.02 / 35432 | 0.03 / 52552 | 0.03 / 52708 |
+| test_76_piccpu | 0.02 / 35488 | 0.03 / 52644 | 0.03 / 52528 |
+
+## Host and client controls at `54c84cb8`
+
+The host sends `toBist[0]`, accepts `fromBist[0]` and connects the
+source-less `ToShiftEnPort BIST_HOLD` to the receiving `ShiftEnPort`.
+The return mux selects that input only for `100`. In all five requests
+the upstream STI SIB resets to zero and stays closed. The receiver
+therefore gets no capture, shift or update. The shift enable is inactive
+even on the rising TCK edges that shift the selected branch. Shared
+clock and reset connections remain effective, including the active-low
+reset forwarded to the host.
+
+IEEE 1687-2014 §§6.4.6.8, 6.4.6.11, 6.4.16 and 6.7(a) distinguish
+shift enable from select. For a directly wired non-broadcast pair with
+no separate select, the active serial path qualifies the implicit shift.
+Nested implicit selects follow the selected segment. Explicit drivers
+still govern their own controls. Sections 6.4.6.17–18 and 6.8 govern
+clock forwarding and polarity. The standalone client accepts an unlisted
+nested scalar TCK only when it traces to the same root clock without
+inversion.
+
+[ClientScanControls](../../tests/src/pattern/test_client_scan_controls.py)
+covers the PIC route in `test_nested_sib_client`. The reduced
+`test_host_shift_control_isolation` compares a bypassed branch with
+the same network without that branch, opens and closes it, checks
+reset and readback, and rejects inverted, missing and unknown connections
+while preserving previous output.
+
+## Inserted TAP at `516ef921`
+
+The CPU's scan-only request now uses the existing exact inserted TAP
+replay. It recomputes the selected path after each update and validates
+prerequisites on a trial state. A gate-level trace had 2,690 work units
+per cycle. Using the maximum width plus one would charge 2,334,920
+units even for the IR. Each selected scan instead charges its width
+plus six navigation cycles against the unchanged 1,048,576 limit.
+
+Both CPU exports have the following scan order. Each scan starts and
+ends in Run-Test/Idle. The entry TMS bits are `1100` for IR and `100`
+for DR. TMS rises on the last shift and `10` completes the update and
+return to idle. TDI and expected TDO are in time order. An `x` marks
+an uncared comparison.
+
+| Scan | Prior IR | Bits | Work bound | TDI | Expected TDO | Update |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| IR | 1111 | 4 | 26,900 | `0000` | `1000` | Select IJTAG |
+| DR | 0000 | 2 | 21,520 | `10` | `00` | Open SRI |
+| DR | 0000 | 6 | 32,280 | `100010` | `100000` | Open endpoint |
+| DR | 0000 | 13 | 51,110 | `1000100100000` | `1000100000000` | Open control SIB |
+| DR | 0000 | 22 | 75,320 | `1000100101000000000000` | `10001000x0000000000000` | Write `001`, retain route |
+
+The four DR scans update 2, 6, 13 and 19 registers respectively.
+The sibling register SIB stays closed and `bist_en` stays zero.
+Consequently `capture_phase_size` receives no capture, shift or update.
+Untouched registers retain first-load or previous-load fill independently
+of unknown modeled contents, subject to reset (IEEE 1687-2014 §6.4.8 m–o).
+
+[MultipleTaps](../../tests/src/pattern/test_multiple_tap_scheduling.py)
+covers first-load fill and closing the SIB on the target update in
+`test_inserted_nested_sib_first_load`. The pre-update comparison survives.
+In `test_inserted_short_ir_with_long_inactive_branch` a four-bit IR
+succeeds with 1,100 bypassed bits. Selecting the excessive scan or
+corrupting the IR comparison still fails. The reduced run stopped at
+the first scan before the fix (0.10 s, 67,240 KiB). The complete test
+including both negatives took 0.21 s and 84,564 KiB after the fix.
+
+## Reproduction and results
+
+Use `materialize_origin` in [tessent_oracle.py](../../tests/tessent_oracle.py)
+with the manifest path for each hash. Run the request and reverse replay
+separately with `--debug`. Repeat reverse replay with `--physical_pdl`.
+For each successful mode, repeating the request on the flat model and
+replaying generated PDL on the source reproduced both output files
+byte for byte. The two builds also agreed. Compare reverse results with
+`grouped` in [tessent_roundtrip.py](../../tests/tessent_roundtrip.py),
+using entry `oracle` for the export and the empty entry for local output.
+The original request omits the vendor's explicit DR comparisons.
+
+Changing the vendor target read to `001` failed CPU physical replay at
+serial bit 9 and preserved the prior PDL and flat ICL. Strict generation
+rejected all five ranged `RefEnum` inputs in both builds. This check
+used the original spelling throughout.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| CPU export | `b768cdf6bacb6f86535bddeb942f355de34ef397333b0a988b44a4f709370ee6` |
+| CPU direct | `dce2f393dbd37c7b6aee9b6608e6d9ee5a24abeacb507308df454cc0c52c87f2` |
+| CPU reverse and physical | `e9427662a5f22ce674ff9e3fbddd9d659bcff9d023ab7af4a43e12ddde69aea2` |
+| PIC export | `26b0a1c8aae290c3407b09a3d5e9bd8778bdc860dc35c2c01bff4b4fdff4163c` |
+| PIC direct | `b13706fa68f62a7d67d5959aa6ad2ee3114e260266a7887e9255d55814d8925d` |
+| PIC reverse | `94e7c27023e33ed80984b37ead67ce6fcc1c943b807e487601a5a78cafa1f485` |
+| Dynamic generator | `86b23968ba32c6a878964dc0523d143c19c0d7506419c40800bdd278b790693a` |
+| Static generator | `3fb90a6c0c26708a7586654cab9c332e8ef2260e1da0093c0d21473175136e7b` |
+
+One dynamic run with the same units as the baseline follows. The CPU
+requests now complete in 47 shifted bits each. The three PIC requests
+each shift 50 bits. PIC physical timings cover the diagnostic only.
+These samples include concurrent test load.
+
+| Case | Direct | Reverse | Physical |
+| --- | --- | --- | --- |
+| test_2_cpu_top | 0.95 / 135876 | 0.56 / 95728 | 0.54 / 95576 |
+| test_4_cpu_top | 0.86 / 135880 | 0.50 / 95784 | 0.54 / 95648 |
+| test_73_piccpu | 1.87 / 85492 | 1.72 / 82108 | 0.07 / 69944 |
+| test_74_piccpu | 1.59 / 85632 | 1.76 / 82100 | 0.06 / 69804 |
+| test_76_piccpu | 1.80 / 85500 | 1.73 / 82260 | 0.07 / 69936 |
+
+## Regression checks
+
+The dynamic and static runs each passed 1,995 generator tests across
+103 scripts with no skips, including
+`ArgumentResetSources.test_physical_route_trace_and_work_limit_causes`.
+With eight scripts in parallel, `test_multiple_tap_scheduling.py` hit
+solver limits on both builds and `test_ordinary_read_scope.py` exceeded
+the ten-second limit at 1,024 bits (13.54 s dynamic, 10.69 s static).
+Each complete script passed when rerun separately at the original limits.
+The slowest corresponding sparse reads were 6.09 s and 4.77 s.
+
+Both builds passed the TAP, scheduler, flatten and symbolic checks.
+The model corpus, ordered Tessent sources, seven offline Tessent goldens
+and 81 directional round trips passed. The five exports here were the
+remaining exceptions among 43 exports from 71 historical probes. The
+other 38 archived comparisons were outside this rerun.
