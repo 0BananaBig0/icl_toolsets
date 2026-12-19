@@ -7,15 +7,15 @@ let s:save_cpo = &cpo
 set cpo&vim
 syntax case match
 
-" Keep the expected name across intervening comments, including keyword names.
+" Keep the expected name across comments and CR bytes missed by skipwhite.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
-let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'
+let s:gap = '\%(\_[ \t\r]\|//.*\n\|' . s:block . '\)*'
 for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol', 'iclPayload',
       \ 'iclEntity', 'iclInstruction', 'iclInstructionBody',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclMuxName', 'iclMuxSelector', 'iclLogicName', 'iclValueBody', 'iclInterface', 'iclCallbackType', 'iclCallbackTail']
   execute 'syntax cluster ' . s:target . ' contains=' . s:target . ',' . s:target . 'Comment'
-  execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
+  execute 'syntax match ' . s:target . 'Comment contained transparent #\r\+\|//.*\|' . s:block
         \ . '# contains=iclLineComment,iclBlockComment nextgroup=@' . s:target . ' skipwhite skipnl skipempty'
 endfor
 unlet s:target

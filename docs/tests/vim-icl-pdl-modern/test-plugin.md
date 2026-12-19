@@ -33,6 +33,7 @@ exercise the following context-sensitive cases in addition to the keyword invent
 
 | Rule | Expected result in Vim and Neovim |
 |---|---|
+| 6.3.2–8 | Insert a carriage return inside a line between a declaration and a keyword-shaped name, around a comment, between a width and its base, and before a period unit. The name, number and comment groups must survive. |
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
 | 6.4.7, 6.4.11 and the LiU examples | In [Listing 8](../../../tests/cases/pass/published/liu_sib_and_chip_icl.icl), `sr` in `ScanMux mux1 sr` and the first port of `PortGroup tap_side` use `iclName`. IEEE `SelectedBy` remains a property. Check [keyword-shaped members](../../../tests/cases/ours/module/portgroup_keyword.icl) and all three [broadcast names](../../../tests/cases/ours/instance/broadcast_list.icl). |
 | 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. Apostrophes in separate generic payloads must leave any declaration between them visible. A double-quoted brace stays in `iclString`. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
@@ -41,6 +42,7 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Either endpoint can be a formal argument, as in `r[$hi:0b1]` or `bus[0b11:$lo]`. A separate `[$cmd]` remains a Tcl substitution. |
 | 7.6(k), 7.9.21 | A nested or multiline braced note can include a semicolon, a literal quote, an escaped brace or a command spelling. Check the next switch and the next command after 24 nested pairs. An unfinished note followed by a command and another declaration must leave both visible. |
 | 7.6(k), Level 1 and P4 | Check `{iRead} r 0b11`, `"iProc" run {iReset} {# body` and `set x ["iGetStatus" -clear]`. The same quoted words in Tcl expressions and loop data keep their string group. An unknown quoted command must leave the next line visible. |
+| 7.9.3, 7.9.16–17 and Tessent | Check `-version {STD_1687_2014}`, `-time {1.0e-3s}` and `iClockOverride ck -period {400ns}`. Include literal list expansion and line continuations. In `iNote {400ns}` and `iNote {wait 2.0ps}`, the suffix stays plain. |
 | 7.9.12, 8.4.3 and Tessent | The option must end at a word boundary. Check `-si.bad`, `-clear-pending` and `-after$delay` against their complete forms. Only the complete scan switch activates grouped vector highlighting. |
 | K04 | In `{*}{{iGetStatus} -clear}` the switch retains its group inside a substitution. Check the body of an expanded `iProc` and reject false option colors after an unknown command. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
@@ -209,8 +211,13 @@ The first statement after an unfinished `proc helper {arg` or
 In `proc ns::helper {{iReset {iApply}}} {iRead pin}`, only the body
 executes PDL. Compare quoted first elements in braced data with native
 Tcl. The brackets in `set x {"[iGetStatus -clear]"}` must resolve to
-the native Tcl embedded statement color. Remove the outer braces and
-verify that the command and option receive their PDL colors.
+the native Tcl embedded statement color. Repeat after another list item,
+with a braced option, in a loop list, a procedure default and a note.
+Check that the next command is visible. Remove the outer braces and
+verify that the command and option receive their PDL colors, including
+in a quoted argument list supplied to `iProc`. In
+`set a [list [iGetStatus -clear] {iWrite}]`, the substitution runs
+and the next list item remains literal.
 
 In `eval [list iRead r]` and `{*}[list iRead r]`, the first literal item
 receives command highlighting, including inside a Tcl substitution. In
@@ -320,7 +327,9 @@ times on the same host and editor because load affects the measurements.
 The longer case has 20,000 braced identifiers followed by a nested item
 and a command after the semicolon. Check the last identifier, nested
 data and following command. The syntax rule groups at most 128 simple
-items per match to bound the regex stack.
+items per match to bound the regex stack. Alternate plain and braced
+words up to this boundary, then check a variable, a quoted value, another
+braced word and a command after a semicolon.
 A second list places 5,000 plain words before a braced value to exercise
 the default pattern memory limit. Also check 5,000 leading spaces before
 a verb, a list expansion and a line continuation.

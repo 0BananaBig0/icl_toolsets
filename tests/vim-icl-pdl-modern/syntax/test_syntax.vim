@@ -90,6 +90,21 @@ let icl_comments = &comments
 execute b:undo_ftplugin
 call assert_equal(&g:comments, &comments)
 
+" 6.3.2-8. A CR inside a line is lexer whitespace, including in NUMGAP.
+call setline(1, ["Module\r/* type */\rDataInPort {",
+      \ "  ScanRegister\rModule { ResetValue 3\r'b100; }",
+      \ "  ClockPort\rClockMux { Period 10\rns; }",
+      \ "  Instance\rSource\rof\rEnum;", "}"])
+call CheckGroup(1, 'type', 'iclBlockComment')
+call CheckGroup(1, 'DataInPort', 'iclTypeName')
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(2, "\r'b", 'iclNumber')
+call CheckGroup(3, 'ClockMux', 'iclName')
+call CheckGroup(3, 'ns', 'iclNumber')
+call CheckGroup(4, 'Source', 'iclName')
+call CheckGroup(4, 'of', 'iclTypeReference')
+call CheckGroup(4, 'Enum', 'iclTypeName')
+
 call setline(1, ['Instance u Of ::Leaf;', 'Instance x Of Generic;',
       \ 'AccessLink tap Of Generic {}', 'AccessLink al Of STD_1149_1_2001 {}'])
 call CheckGroup(1, '::Leaf', 'iclTypeName')
@@ -475,6 +490,35 @@ call CheckGroup(2, 'ns', 'pdlNumber')
 call CheckGroup(3, '1.0ms', 'tclString')
 call CheckGroup(4, '400ns', 'tclComment')
 call CheckGroup(5, 'nsuffix', '')
+
+" 7.9.3, 7.9.17 and Tessent. Braces can wrap one literal argument.
+call setline(1, ['iPDLLevel 1 -version {STD_1687_2014}',
+      \ 'iPDLLevel {*}{{1} {-version} {STD_1687_2014}}',
+      \ 'iRunLoop -time {1.0e-3s}', 'iClockOverride ck -period {400ns}',
+      \ 'iRunLoop {*}[list -time {2.0ps}]', 'iNote {wait 2.0ps}',
+      \ 'iNote {see STD_1687_2014}', 'set t {400ns}', 'iRunLoop -time {2.0psuffix}',
+      \ 'iNote -comment {STD_1687_2014}', 'iNote {400ns}',
+      \ 'iRunLoop {-time} {4.0ms}', 'iClockOverride clk -period {3.0ns}'])
+for n in [1, 2]
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+call CheckGroup(3, 'e-3s', 'pdlNumber')
+call CheckGroup(4, 'ns', 'pdlNumber')
+call CheckGroup(5, 'ps', 'pdlNumber')
+call CheckGroup(6, 'ps', '')
+call CheckGroup(7, 'STD_1687_2014', '')
+call CheckGroup(8, 'ns', '')
+call CheckGroup(9, 'psuffix', '')
+call CheckGroup(10, 'STD_1687_2014', '')
+call CheckGroup(11, 'ns', '')
+call CheckGroup(12, 'ms', 'pdlNumber')
+call CheckGroup(13, 'ns', 'pdlNumber')
+
+call setline(1, ['iRunLoop -time \', '  {3.0ns}', 'iPDLLevel 1 -version \', '  {STD_1687_2014}'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, 'ns', 'pdlNumber')
+call CheckGroup(3, '\', 'tclLineContinue')
+call CheckGroup(4, 'STD_1687_2014', 'pdlConstant')
 
 " Grouped iScan values use a radix prefix, even after a continued line.
 call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
@@ -1536,8 +1580,17 @@ call CheckGroup(9, 'play', 'pdlProcedure')
 " Braces protect a quoted bracket expression from PDL evaluation.
 call setline(1, ['set x {"[iGetStatus -clear]"}',
       \ 'set y {"[list [iGetStatus -clear]]"}',
-      \ 'set x "[iGetStatus -clear]"', 'iApply'])
-for n in [1, 2]
+      \ 'set x "[iGetStatus -clear]"', 'iApply',
+      \ 'set x {first "second" "[iGetStatus -clear]"}',
+      \ 'foreach v {one "[iGetStatus -clear]"} {iApply}',
+      \ 'proc f {{v "[iGetStatus -clear]"}} {iReset}',
+      \ 'iProc f {{v "[iGetStatus -clear]"}} {iRead r}',
+      \ 'iNote {prefix "[iGetStatus -clear]"}; iApply',
+      \ 'iNote {"[iGetStatus -clear]"}; iApply',
+      \ 'iProc f "[iGetStatus -clear]" {iApply}',
+      \ 'set x {prefix "[iGetStatus {-clear}]"}; iReset',
+      \ 'set x {prefix "a {b} [iGetStatus -clear]"}; iReset', 'iApply'])
+for n in [1, 2, 5, 6, 7, 8, 9, 10, 12, 13]
   for token in ['iGetStatus', '-clear']
     let group = synID(n, stridx(getline(n), token) + 1, 1)
     call assert_equal(synIDtrans(hlID('tclEmbeddedStatement')), synIDtrans(group), token)
@@ -1547,6 +1600,32 @@ call CheckGroup(2, 'list', 'tclCommand')
 call CheckGroup(3, 'iGetStatus', 'pdlCommand')
 call CheckGroup(3, '-clear', 'pdlOption')
 call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'iReset', 'pdlCommand')
+call CheckGroup(8, 'iRead', 'pdlCommand')
+call CheckGroup(9, 'iApply', 'pdlCommand')
+call CheckGroup(10, 'iApply', 'pdlCommand')
+call CheckGroup(11, 'iGetStatus', 'pdlCommand')
+call CheckGroup(11, '-clear', 'pdlOption')
+call CheckGroup(12, 'iReset', 'pdlCommand')
+call CheckGroup(13, 'iReset', 'pdlCommand')
+call CheckGroup(14, 'iApply', 'pdlCommand')
+
+" A Tcl substitution can supply a list item before a literal braced word.
+call setline(1, ['set a [list [iRead r] {iApply}]; iReset',
+      \ 'set a [list first [iGetStatus -clear] {iWrite}]; iApply',
+      \ 'set a [list [set x] {iRead} {iReset}]; iApply'])
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iGetStatus', 'pdlCommand')
+call CheckGroup(2, '-clear', 'pdlOption')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'set x', 'tclCommand')
+call CheckGroup(3, 'iRead', '')
+call CheckGroup(3, 'iReset', '')
+call CheckGroup(3, 'iApply', 'pdlCommand')
 
 " Editing an unfinished Tcl list must leave later commands visible.
 for opener in ['proc helper {arg', 'foreach x {a b', 'lmap x {a b']
@@ -1683,9 +1762,19 @@ let words = 'set payload [list ' . repeat('word ', 5000) . '{iApply}]'
 call setline(1, words)
 call CheckGroup(1, 'iApply', '')
 
+" Keep Tcl variables, commands and quotes on either side of a batch boundary.
+let mixed = 'set data [list ' . repeat('item {iRead} ', 64) . 'v$idx "iApply" {iWrite}]; iReset'
+call setline(1, mixed)
+call CheckGroup(1, '$idx', 'tclVarRef')
+call CheckGroup(1, 'iApply', 'tclString')
+call CheckGroup(1, 'iWrite', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+unlet mixed
+
 " Test each command opener after a long run of whitespace.
 let indent = repeat(' ', 5000)
 call setline(1, [indent . 'iApply', indent . '{*}{iReset}', indent . '\', '  iRead r'])
+call CheckGroup(1, ' ', '')
 call CheckGroup(1, 'iApply', 'pdlCommand')
 call CheckGroup(2, 'iReset', 'pdlCommand')
 call CheckGroup(3, '\', 'tclLineContinue')

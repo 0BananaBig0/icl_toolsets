@@ -17,6 +17,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   without `SelectedBy`. The standard form keeps its property highlighting.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
+  A single braced version or duration keeps its color, as in
+  `iPDLLevel 1 -version {STD_1687_2014}` and `iRunLoop -time {1.0ns}`.
 - PDL vector ranges with numeric or argument endpoints, including
   `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
   Braced values and multiline notes keep nested text such as
@@ -52,7 +54,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   `foreach name {iRead iWrite} {iCall $name}`, both names are list data
   and only `iCall` is a PDL command. This also applies to `lmap`.
   Nested list data and ordinary Tcl `proc` arguments can contain PDL
-  command names. The tests cover 24 nested braces and 20,000 list items.
+  command names. In `set data {one "[iGetStatus -clear]"}`, the brackets
+  hold literal text. In `set data "[iGetStatus -clear]"`, the command and
+  option get PDL colors. The tests cover 24 nested braces and 20,000 list items.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
