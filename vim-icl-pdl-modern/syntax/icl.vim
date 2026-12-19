@@ -50,7 +50,10 @@ syntax match iclProtocol contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
 syntax match iclProtocol contained transparent /\<Generic\>/
       \ contains=iclConstant nextgroup=@iclPayload skipwhite skipnl skipempty
 syntax match iclProtocol contained transparent /\<STD_1149_1_\%(2001\|2013\)\>/ contains=iclConstant
+" Recover after an unfinished link only when a simple final module consumes
+" all remaining braces. A bare Module line can itself be valid payload text.
 syntax region iclPayload contained transparent start=/{/ end=/}/
+      \ end=#^\zeModule\s\+[A-Za-z]\w*\_s*{\%(\_[^{}"/]\|{\_[^{}"/]*}\)*}\_s*\%$#
       \ contains=iclPayload,iclString,iclLineComment,iclBlockComment
 " Origen's lowercase of applies only after an instance name.
 syntax keyword iclDeclaration Instance nextgroup=@iclInstanceName skipwhite skipnl skipempty
@@ -106,14 +109,16 @@ syntax match iclNumber /\<[0-9][0-9_]*\>/
 let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'
 execute 'syntax match iclNumber #\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\># contains=iclBlockComment,iclLineComment'
 let s:based = '\%(\%(\<[0-9][0-9_]*\|\$[A-Za-z][A-Za-z0-9_]*\)' . s:gap . '\)\='
-execute "syntax match iclNumber #" . s:based . "'[bB]" . s:gap . '[01xX][01xX_]*\># contains=iclBlockComment,iclLineComment'
-execute "syntax match iclNumber #" . s:based . "'[hH]" . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*\># contains=iclBlockComment,iclLineComment'
-execute "syntax match iclNumber #" . s:based . "'[dD]" . s:gap . '[0-9][0-9_]*\># contains=iclBlockComment,iclLineComment'
+" Match the optional width and interleaved comments once for all three bases.
+let s:digits = '[bB]' . s:gap . '[01xX][01xX_]*'
+      \ . '\|[hH]' . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*'
+      \ . '\|[dD]' . s:gap . '[0-9][0-9_]*'
+execute "syntax match iclNumber #" . s:based . "'\\%(" . s:digits . '\)\># contains=iclBlockComment,iclLineComment'
 " After a jump deep into an enum, the previous terminator and the next
 " assignment identify a member even when the opening brace is out of range.
 execute 'syntax match iclEnumSep transparent #;\ze' . s:gap . '[A-Za-z][A-Za-z0-9_]*'
       \ . s:gap . '=# nextgroup=@iclName skipwhite skipnl skipempty'
-unlet s:block s:gap s:based
+unlet s:block s:gap s:based s:digits
 syntax match iclOperator /[+*%\/<>-]/
 syntax match iclOperator /[~!&|^=]/ nextgroup=@iclName skipwhite skipnl skipempty
 " A path component, concatenation term or mux arm may reuse any keyword.

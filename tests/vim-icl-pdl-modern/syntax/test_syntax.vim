@@ -239,6 +239,22 @@ call CheckGroup(8, 'READ', 'iclName')
 call CheckGroup(8, 'ActiveSignals', 'iclProperty')
 call CheckGroup(9, 'DataInPort', 'iclPort')
 
+" Recover a complete final module only if the controller has no closing brace.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished-link.icl')
+call setline(1, ['Module First {', '  AccessLink a Of Generic {', '    raw { x }',
+      \ 'Module Next {', '  DataInPort pin;', '  DataOutPort q { Source pin; }', '}'])
+call CheckGroup(4, 'Module', 'iclTypeKeyword')
+call CheckGroup(4, 'Next', 'iclTypeName')
+call CheckGroup(5, 'DataInPort', 'iclPort')
+call CheckGroup(6, 'Source', 'iclProperty')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/controller-text.icl')
+call setline(1, ['Module Top {', '  AccessLink link Of Custom {',
+      \ 'Module Fake { DataInPort hidden; }', '  }', '  DataInPort visible;', '}'])
+call CheckGroup(3, 'Module', '')
+call CheckGroup(3, 'DataInPort', '')
+call CheckGroup(5, 'DataInPort', 'iclPort')
+
 " In R05-keyword the instruction itself is called ScanInterface.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/accesslink.icl')
 call setline(1, ['AccessLink tap Of STD_1149_1_2013 {', '  BSDLEntity Chip;',
@@ -580,6 +596,13 @@ call CheckGroup(2, 'iWrite', 'pdlCommand')
 call CheckGroup(3, 'iApply', 'pdlCommand')
 call CheckGroup(4, 'iRead', 'pdlCommand')
 
+call setline(1, ['iProc CheckInstr {', '  iNote -comment {A};', '  iApply;', '}',
+      \ 'iProc CheckIf {', '  if {$ok} { iWrite In 0x1; iApply; }', '}'])
+call CheckGroup(2, 'iNote', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iWrite', 'pdlCommand')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+
 " Tcl code in a PDL file should have exactly the editor's native syntax.
 function! TclGroups(lines) abort
   call setline(1, a:lines)
@@ -603,7 +626,8 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ 'puts {iRead r 0b10}', 'set commands [list {iApply; iReset}]',
       \ 'set words [list {iRead} {iApply}]', 'set words [list cmd {iWrite r}]',
       \ 'puts -nonewline {iRead r 0b10}', 'puts -nonewline stderr {iApply}',
-      \ 'set data {outer {iWrite pin; iApply} tail}', 'set data {escaped \}; iReset}']
+      \ 'set data {outer {iWrite pin; iApply} tail}', 'set data {escaped \}; iReset}',
+      \ 'set data [list {iRead} x {iWrite} $arg {iApply}]']
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.tcl')
 let native = TclGroups(script)
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.pdl')
@@ -748,6 +772,72 @@ for opener in ['{*}{', '{*}[list ']
   call CheckGroup(3, 'iRead', 'pdlCommand')
 endfor
 
+" 7.9.5 and level 1. Variable names and argument lists still introduce bodies.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/computed.pdl')
+call setline(1, ['iProc $name {iApply} {# body', ' iRead r', '}',
+      \ 'iTopProc run $args {# top', ' iApply', '}',
+      \ 'iProc ${ns::procName} $::args {# first', ' iWrite r 0b1', '}',
+      \ 'iProc run {{a {{iWrite}}}} {# nested', ' iApply', '}'])
+call CheckGroup(1, '$name', 'tclVarRef')
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(4, '$args', 'tclVarRef')
+call CheckGroup(7, '${ns::procName}', 'tclVarRef')
+call CheckGroup(7, '$::args', 'tclVarRef')
+call CheckGroup(10, 'iWrite', '')
+for n in [1, 4, 7, 10]
+  call CheckGroup(n, '#', 'tclComment')
+  call CheckGroup(n + 1, 'i', 'pdlCommand')
+endfor
+
+call setline(1, ['iProc run {iApply \', '  {iWrite 0b1}} {# start', '  iRead r', '}'])
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, '#', 'tclComment')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+
+" A literal list supplies a command only where Tcl actually runs it.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/dispatch.pdl')
+call setline(1, ['{*}[list iRead reg 0b1]', 'eval [list iRunLoop -time 1.0ms]',
+      \ 'if {$ok} { eval [list iCall run $arg] }',
+      \ 'set cmd [list iWrite r 0b1]', 'puts {*}[list iRead r 0b1]',
+      \ 'set result [list iApply]', 'set x [eval [list iGetStatus -clear]]',
+      \ 'set data {eval [list iWrite r 0b1]}', 'eval [list $cmd iRead -time]'])
+call CheckGroup(1, 'list', 'tclCommand')
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(2, 'iRunLoop', 'pdlCommand')
+call CheckGroup(2, '-time', 'pdlOption')
+call CheckGroup(3, 'run', 'pdlProcedure')
+call CheckGroup(3, '$arg', 'tclVarRef')
+call CheckGroup(4, 'iWrite', '')
+call CheckGroup(5, 'iRead', '')
+call CheckGroup(6, 'iApply', '')
+call CheckGroup(7, 'iGetStatus', 'pdlCommand')
+call CheckGroup(7, '-clear', 'pdlOption')
+call CheckGroup(8, 'iWrite', '')
+call CheckGroup(9, 'iRead', '')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/quoted-list.pdl')
+call setline(1, ['set words [list {foo} x "z" {iApply}]', 'iApply',
+      \ 'set words [list {foo} "z" {iRead}]', 'iRead r'])
+for n in [1, 3]
+  call CheckGroup(n, 'z', 'tclString')
+  call CheckGroup(n, n == 1 ? 'iApply' : 'iRead', '')
+  call CheckGroup(n + 1, 'i', 'pdlCommand')
+endfor
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/embedded-list.pdl')
+call setline(1, ['set x "[eval [list iGetStatus -clear]] tail"',
+      \ 'iWrite r [{*}[list iGetStatus -clear]] 0b01', 'iRead r'])
+for n in [1, 2]
+  call CheckGroup(n, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(n, '-clear', 'pdlOption')
+endfor
+call CheckGroup(1, 'tail', 'tclString')
+call CheckGroup(2, '0b01', 'pdlNumber')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
@@ -806,8 +896,18 @@ for line in range(1, line('$'))
   call assert_equal('pdlCommand', synIDattr(synID(line, 1, 1), 'name'), getline(line))
 endfor
 
+" Long braced lists must preserve native Tcl data out to the final item.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/long-list.pdl')
+setlocal synmaxcol=0
+let items = 'set payload [list ' . repeat('{iApply} ', 1600) . ']'
+call setline(1, [items, 'iRead r 0b1'])
+let started = reltime()
+call assert_equal('', synIDattr(synID(1, strridx(items, 'iApply') + 1, 1), 'name'))
+let list_time = printf('Tcl list bytes=%d seconds=%s', strlen(items), reltimestr(reltime(started)))
+call CheckGroup(2, 'iRead', 'pdlCommand')
+
 " Force syntax queries across representative ~1 MB buffers, not just file loading.
-let timings = []
+let timings = [list_time]
 for language in ['icl', 'pdl']
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/large.' . language)
   let sample = language ==# 'icl'
