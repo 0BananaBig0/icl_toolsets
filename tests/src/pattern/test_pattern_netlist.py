@@ -569,6 +569,12 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.check_flat_binding(writable.replace('WriteEnPort we;\n', ''), writable,
                                 'expected one WriteEnPort')
 
+    def test_addressed_instance_requires_address(self):
+        source = """Module C {DataOutPort q {Source 1'b0; Enable 1'b1;}}
+          Module Chains {DataInPort d; OneHotDataGroup g {Instance u Of C;}}"""
+        self.check_flat_binding(source, source.replace('Of C;', 'Of C {AddressValue 0;}'),
+                                'nested Instance requires AddressValue')
+
     def test_address_read_enable(self):
         commands = 'iPDLLevel 1\niReset\niRead bank.a 0; iApply\n'
         self.assertIn(b'iRead bank.a 0b0000', self.replay(BANK, commands))

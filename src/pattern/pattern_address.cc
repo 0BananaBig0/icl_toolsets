@@ -35,6 +35,15 @@ std::string Add(const std::string& left, const std::string& right) {
 void CheckIeeeAddressBindings(const Netlist& netlist) {
   std::optional<AddressResolver> resolver;
   for (const auto& node : netlist.nodes) {
+    if (node.kind == "OneHotDataGroup") {
+      for (const auto& source : node.one_hot_sources) {
+        if (source.kind == OneHotSourceKind::kInstance &&
+            !netlist.scopes.at(source.object).address_value) {
+          throw std::runtime_error(node.origin + ": " + node.name +
+                                   ": nested Instance requires AddressValue");
+        }
+      }
+    }
     if (node.kind == "DataRegister" && node.constants.count("AddressValue") &&
         node.inputs.count("WriteDataSource")) {
       if (!resolver) resolver.emplace(netlist);
