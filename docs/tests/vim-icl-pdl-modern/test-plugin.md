@@ -34,7 +34,9 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | Rule | Expected result in Vim and Neovim |
 |---|---|
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
+| 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
 | 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
+| 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Brackets containing a Tcl command still introduce a substitution. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
 | 7.6(k)(5) | The first `#` immediately inside a procedure body starts a comment, including after continued whitespace. [The comments fixture](../../../tests/cases/ours/pdl/golden/comments.pdl) also checks a literal `#` in quoted text. |
 | 7.6(k)(2) | In P53, `iRead iWrite` treats `iWrite` as an operand. This also applies to Tessent spellings such as `iTopProc`. |
@@ -55,6 +57,17 @@ that PDL options stop at the command boundary and survive line continuations.
 The [literal data fixture](../../../tests/cases/ours/pdl/golden/literal_data.pdl)
 contains a literal `iWrite` inside a Tcl assignment. The Origen `0x1` probe
 checks native `tclNumber` while PDL binary and unknown digits use `pdlNumber`.
+
+The [level-1 expansion cases](../src/pdl/pdl-block-review.md#literal-level-1-commands)
+cover S02 and T11. In `iGetStatus {*}{-clear}`, Tcl highlights `{*}` and PDL
+highlights `-clear`. K04 also checks braced words and `{*}[list ...]` in
+`iPDLLevel`. A plain Tcl `list` outside the PDL command keeps its native
+syntax. Check braced scan switches, multiline lists, and recovery on the
+next command after an unfinished expansion.
+
+The Tcl comparison includes nested braced data, later list elements and
+`puts -nonewline` with a channel. A comment within a data word must not
+hide the next command.
 
 ### Extension checks
 

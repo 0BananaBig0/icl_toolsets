@@ -214,6 +214,31 @@ call CheckGroup(2, 'Module', 'iclName')
 call CheckGroup(4, 'Module', 'iclTypeKeyword')
 call CheckGroup(4, 'DataInPort', 'iclPort')
 
+" IEEE 6.4.17, R05-generic-opaque. Only standard TAP bodies contain ICL.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/generic.icl')
+call setline(1, ['AccessLink a Of Generic /* before */ {',
+      \ '  Module Foo { "escaped \" }" /* } */ Source $x; }',
+      \ '  // { ignored', '  Attribute ignored;', '}',
+      \ 'AccessLink b Of Custom { ActiveSignals { mode[$missing]; } }',
+      \ 'AccessLink c Of STD_1149_1_2001 { BSDLEntity Chip;',
+      \ '  READ { ActiveSignals { x; } } }', 'DataInPort after;'])
+call CheckGroup(1, 'Generic', 'iclConstant')
+call CheckGroup(1, 'before', 'iclBlockComment')
+call CheckGroup(2, 'Module', '')
+call CheckGroup(2, 'escaped', 'iclString')
+call CheckGroup(2, '/*', 'iclBlockComment')
+call CheckGroup(2, 'Source', '')
+call CheckGroup(2, '$x', '')
+call CheckGroup(3, 'ignored', 'iclLineComment')
+call CheckGroup(4, 'Attribute', '')
+call CheckGroup(6, 'Custom', 'iclTypeName')
+call CheckGroup(6, 'ActiveSignals', '')
+call CheckGroup(6, '$missing', '')
+call CheckGroup(7, 'BSDLEntity', 'iclProperty')
+call CheckGroup(8, 'READ', 'iclName')
+call CheckGroup(8, 'ActiveSignals', 'iclProperty')
+call CheckGroup(9, 'DataInPort', 'iclPort')
+
 " In R05-keyword the instruction itself is called ScanInterface.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/accesslink.icl')
 call setline(1, ['AccessLink tap Of STD_1149_1_2013 {', '  BSDLEntity Chip;',
@@ -575,7 +600,10 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ '# TODO iWrite -hex', 'puts \', '  -status',
       \ 'proc check {arg} { return [string length $arg] }',
       \ 'set payload {  iWrite bogus', '  unmatched [ is literal data  }',
-      \ 'puts {iRead r 0b10}', 'set commands [list {iApply; iReset}]']
+      \ 'puts {iRead r 0b10}', 'set commands [list {iApply; iReset}]',
+      \ 'set words [list {iRead} {iApply}]', 'set words [list cmd {iWrite r}]',
+      \ 'puts -nonewline {iRead r 0b10}', 'puts -nonewline stderr {iApply}',
+      \ 'set data {outer {iWrite pin; iApply} tail}', 'set data {escaped \}; iReset}']
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.tcl')
 let native = TclGroups(script)
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.pdl')
@@ -583,6 +611,10 @@ let overlay = TclGroups(script)
 for i in range(len(script))
   call assert_equal(native[i], overlay[i], script[i])
 endfor
+
+call setline(len(script) + 1, 'set data {iApply}; if {$ok} {iRead r 0b1}')
+call CheckGroup(len(script) + 1, 'iApply', '')
+call CheckGroup(len(script) + 1, 'iRead', 'pdlCommand')
 
 " Boundaries between PDL arguments, Tcl commands and command substitutions.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mixed.pdl')
@@ -635,6 +667,86 @@ call CheckGroup(10, '#', 'tclComment')
 call CheckGroup(11, 'iGetStatus', 'pdlCommand')
 call CheckGroup(11, '-clear', 'pdlOption')
 call CheckGroup(12, '#', 'tclComment')
+
+
+" Level 1, S02 and T11. Literal expansions provide PDL arguments.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expanded.pdl')
+call setline(1, ['iGetStatus {*}{-clear}', 'iRunLoop {*}{-time 2.0ps}',
+      \ 'iPDLLevel {*}{0\', '  -version STD_1687_2014}',
+      \ 'iPDLLevel 0 {*}[list -version STD_1687_2014]',
+      \ 'iScan {*}{port 4 -si {0b11 00} -stable}',
+      \ 'iNote {*}{-comment {iWrite r; iApply}}; iRead r',
+      \ 'iApply {*}$args', 'set flags [list -version STD_1687_2014]',
+      \ 'iNote {-time 400ns}', 'iApply {*}[get_flags -version]'])
+call CheckGroup(1, '{*}', 'tclExpand')
+call CheckGroup(1, '-clear', 'pdlOption')
+call CheckGroup(2, '-time', 'pdlOption')
+call CheckGroup(2, '2.0ps', 'pdlNumber')
+for n in [4, 5]
+  call CheckGroup(n, '-version', 'pdlOption')
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+call CheckGroup(5, 'list', 'tclCommand')
+call CheckGroup(6, '-si', 'pdlOption')
+call CheckGroup(6, '00}', 'pdlNumber')
+call CheckGroup(6, '-stable', 'pdlOption')
+call CheckGroup(7, 'iWrite', '')
+call CheckGroup(7, 'iApply', '')
+call CheckGroup(7, 'iRead', 'pdlCommand')
+call CheckGroup(8, '$args', 'tclVarRef')
+call CheckGroup(9, '-version', '')
+call CheckGroup(10, '-time', '')
+call CheckGroup(11, '-version', 'tclEmbeddedStatement')
+
+
+" IEEE 7.5.3, 7.8 and M07. A numeric vector index is not a Tcl command.
+call setline(1, ['iRunLoop 2 -sck a[0b1:0x1]', 'iRead data[0B11] 0b01',
+      \ 'iRead data[0x7:0b0] 0xFF', 'iWrite r [iGetReadData r -hex]',
+      \ 'iWrite r [list 0b1]', 'iRead data[$msb:0] 0b1'])
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(1, '0x1', 'tclNumber')
+call CheckGroup(2, '0B11', 'pdlNumber')
+call CheckGroup(3, '0b0', 'pdlNumber')
+call CheckGroup(4, 'iGetReadData', 'pdlCommand')
+call CheckGroup(4, '-hex', 'pdlOption')
+call CheckGroup(5, '0b1', 'tclEmbeddedStatement')
+call CheckGroup(6, '$msb', 'tclVarRef')
+
+
+" K04. Braces may surround one command word or option in a literal list.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/braced-words.pdl')
+call setline(1, ['{*}{{iPDLLevel} 1 {-version} STD_1687_2014}',
+      \ 'iPDLLevel "0" {-version} "STD_1687_2014"',
+      \ 'iGetStatus {*}{{-clear}}', 'iNote {-time 1ns}; set x {-version}'])
+call CheckGroup(1, 'iPDLLevel', 'pdlCommand')
+call CheckGroup(1, '-version', 'pdlOption')
+call CheckGroup(1, 'STD_1687_2014', 'pdlConstant')
+call CheckGroup(2, '-version', 'pdlOption')
+call CheckGroup(2, 'STD_1687_2014', 'tclString')
+call CheckGroup(3, '-clear', 'pdlOption')
+call CheckGroup(4, '-time', '')
+call CheckGroup(4, '-version', '')
+
+
+" A Tcl comment inside a data word must not hide subsequent PDL commands.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/recovery.pdl')
+call setline(1, ['set data {foo; #comment}', 'iApply',
+      \ 'set data {outer {a; #inner} tail', '  iRead literal}', 'iReset',
+      \ 'iScan {*}{{port} 4 {-si} {0b11 00} {-so} "0b00 11" -stable}'])
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(4, 'iRead', '')
+call CheckGroup(5, 'iReset', 'pdlCommand')
+call CheckGroup(6, '00}', 'pdlNumber')
+call CheckGroup(6, '11"', 'pdlNumber')
+call CheckGroup(6, '-stable', 'pdlOption')
+
+" Recover on the next command while typing a list with a missing delimiter.
+for opener in ['{*}{', '{*}[list ']
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished.pdl')
+  call setline(1, ['iApply ' . opener . '-after 1ns', 'iApply', 'iRead r 0b1'])
+  call CheckGroup(2, 'iApply', 'pdlCommand')
+  call CheckGroup(3, 'iRead', 'pdlCommand')
+endfor
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'

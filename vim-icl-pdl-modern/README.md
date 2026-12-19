@@ -9,8 +9,12 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   placeholders such as `<D>` and `<R>`.
 - Keyword-like ICL names in paths, concatenations, logic, enum values and
   AccessLink selections. PDL command names can also appear as operands.
+- Generic ICL AccessLink bodies preserve controller text, including nested
+  braces. Standard TAP links highlight their instructions and selections.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
+- Numeric PDL vector indices and options supplied through literal Tcl list
+  expansion, such as `iGetStatus {*}{-clear}`.
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   An odd number of trailing backslashes continues a PDL comment.
 - PDL loads the editor's `syntax/tcl.vim` for control flow, variables, strings,
@@ -25,7 +29,9 @@ No other plugin, compiler, executable or language server is required. This is a
 keyword/regex highlighter, not a parser or a syntax checker. ICL keywords may
 also be names, so keyword-like references can retain keyword colors. Computed
 PDL/Tcl scripts and opaque braced data inherit the builtin Tcl highlighter's
-heuristics. Use `icl-lsp`/`pdl-lsp` separately if you also want diagnostics,
+heuristics. A missing closing brace in a generic AccessLink can hide later
+ICL declarations because controller text may itself contain `Module`.
+Use `icl-lsp`/`pdl-lsp` separately if you also want diagnostics,
 formatting and navigation.
 
 ## Compatibility

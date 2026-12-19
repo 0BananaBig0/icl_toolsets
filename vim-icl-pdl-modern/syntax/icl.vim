@@ -9,16 +9,15 @@ syntax case match
 
 " Keep the expected name across intervening comments, including keyword names.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
-for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
+for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol', 'iclPayload',
       \ 'iclEntity', 'iclInstruction', 'iclInstructionBody',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclLogicName', 'iclValueBody', 'iclInterface', 'iclCallbackType', 'iclCallbackTail']
-  let s:groups = s:target ==# 'iclProtocol' ? 'iclConstant,iclTypeName' : s:target
-  execute 'syntax cluster ' . s:target . ' contains=' . s:groups . ',' . s:target . 'Comment'
+  execute 'syntax cluster ' . s:target . ' contains=' . s:target . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
         \ . '# contains=iclLineComment,iclBlockComment nextgroup=@' . s:target . ' skipwhite skipnl skipempty'
 endfor
-unlet s:target s:groups
+unlet s:target
 
 " In enum, logic and AccessLink selection bodies, words are operands.
 syntax keyword iclTypeKeyword Enum nextgroup=@iclEnumName skipwhite skipnl skipempty
@@ -44,6 +43,15 @@ syntax keyword iclDeclaration AccessLink nextgroup=@iclLinkName skipwhite skipnl
 syntax match iclLinkName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclName nextgroup=@iclLinkOf skipwhite skipnl skipempty
 syntax keyword iclLinkOf contained Of nextgroup=@iclProtocol skipwhite skipnl skipempty
+" IEEE 6.4.17: only a standard TAP has an ICL instruction list. A custom
+" controller owns its payload, with balanced braces outside strings/comments.
+syntax match iclProtocol contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclTypeName nextgroup=@iclPayload skipwhite skipnl skipempty
+syntax match iclProtocol contained transparent /\<Generic\>/
+      \ contains=iclConstant nextgroup=@iclPayload skipwhite skipnl skipempty
+syntax match iclProtocol contained transparent /\<STD_1149_1_\%(2001\|2013\)\>/ contains=iclConstant
+syntax region iclPayload contained transparent start=/{/ end=/}/
+      \ contains=iclPayload,iclString,iclLineComment,iclBlockComment
 " Origen's lowercase of applies only after an instance name.
 syntax keyword iclDeclaration Instance nextgroup=@iclInstanceName skipwhite skipnl skipempty
 syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/

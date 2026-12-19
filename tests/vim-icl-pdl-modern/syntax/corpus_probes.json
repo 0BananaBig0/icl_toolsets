@@ -1,4 +1,12 @@
 {
+  "tests/cases/ours/access_link/generic_raw.icl": [
+    ["custom @ #tag", "<D>", ""],
+    ["custom @ #tag", "$var", ""]
+  ],
+  "tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl": [
+    ["BSDLEntity Chip", "BSDLEntity", "iclProperty"],
+    ["Attribute after", "after", "iclName"]
+  ],
   "tests/cases/pass/ours/module_ref_global_namespace.icl": [
     ["Instance i Of ::M;", "::M", "iclTypeName"]
   ],

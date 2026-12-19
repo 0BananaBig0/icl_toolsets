@@ -13,13 +13,13 @@ syntax case match
 " substitution may have consumed the opening bracket before this match.
 syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\zei[A-Z]/
       \ nextgroup=pdlCommand containedin=tclEmbeddedStatement
-syntax keyword pdlCommand contained nextgroup=pdlArguments
+syntax keyword pdlCommand contained nextgroup=pdlArguments,pdlCommandClose
       \ iPDLLevel iProcsForModule iUseProcNameSpace iPrefix
       \ iReset iRead iWrite iScan iOverrideScanInterface iApply iClock
       \ iClockOverride iRunLoop iMerge iTake iRelease iNote iState
       \ iGetReadData iGetMiscompares iGetStatus iSetFail
 " Tessent Shell commands and spellings observed in generated PDL.
-syntax keyword pdlCommand contained nextgroup=pdlArguments
+syntax keyword pdlCommand contained nextgroup=pdlArguments,pdlCommandClose
       \ iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
       \ iResumePdlRetargeting iEvent iGoToTapState
 syntax keyword pdlCommand contained iCall nextgroup=@pdlProcName skipwhite
@@ -28,6 +28,8 @@ syntax cluster pdlDefinition contains=pdlDefName,pdlDefContinue
 syntax match pdlDefContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlDefinition skipwhite skipnl
 syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue,pdlDynamic
+" In {*}{{iPDLLevel} ...}, the first close brace ends just the command name.
+syntax match pdlCommandClose contained transparent /\%({\*}{\s*{i[A-Z]\w*\)\@<=}/ nextgroup=pdlArguments
 " A computed or quoted procedure name is itself a Tcl argument.
 syntax match pdlDynamic contained transparent /\ze[{$"[]/ nextgroup=pdlArguments
 syntax match pdlProcContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
@@ -57,37 +59,58 @@ syntax cluster pdlBody contains=pdlBodyContinue,tclComment
 syntax match pdlBodyContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlBody skipwhite skipnl
 
-" A simple braced Tcl value is data. Preserve native groups but suppress
-" command starts inside it, including after a semicolon or newline.
-syntax match pdlLiteral transparent
-      \ /\%(\<\%(set\|append\|lappend\)\s\+\S\+\s\+\|\<\%(puts\|list\|return\)\s\+\)\@<={\_[^{}]*}/
-      \ contains=TOP,pdlStart
+" Braced Tcl data can contain command spellings, nested braces and newlines.
+" Suppress PDL starts while retaining the editor's native Tcl syntax groups.
+let s:data = '\%(set\|append\|lappend\)\s\+\S\+\|return'
+      \ . '\|puts\%(\s\+-nonewline\)\=\%(\s\+\S\+\)\='
+      \ . '\|list\%(\s\+[^][;{}[:space:]]\+\)*'
+execute 'syntax match pdlLiteralStart transparent /\%(\%(^\|[;{[]\)\s*\%('
+      \ . s:data . '\)\s\+\)\@<=\ze{/ nextgroup=pdlLiteral'
+unlet s:data
+syntax region pdlLiteral contained transparent keepend extend start=/{/ skip=/\\./ end=/}/
+      \ contains=TOP,pdlStart containedin=pdlLiteral nextgroup=pdlLiteral skipwhite
 
 " Only a PDL command introduces PDL options and literals. Tcl handles quoting,
 " ordinary numbers, variables and nested bracket substitutions in its arguments.
 syntax region pdlArguments contained transparent start=/\s/ start=/\ze[{$"[]/ end=/\ze[;}\]]\|$/
-      \ contains=tclString,tclNumber,tclVarRef,tclEmbeddedStatement,tclSpecial,pdlArgContinue,pdlEscape
+      \ contains=tclString,tclNumber,tclVarRef,tclEmbeddedStatement,tclSpecial,pdlArgContinue,pdlEscape,pdlExpansion
+" Level 1: only literal lists expanded into a PDL command supply PDL options.
+" Keep Tcl's {*} highlight and leave other command substitutions to Tcl.
+syntax match pdlExpansion contained transparent /\s{\*}\ze\S/ contains=tclExpand nextgroup=pdlExpanded
+syntax region pdlExpanded contained transparent matchgroup=Delimiter
+      \ start=/{/ end=/}/ end=/\ze\n\s*i[A-Z]/
+      \ contains=tclNumber,tclString,tclLineContinue,pdlValue,pdlOption,pdlConstant
+syntax region pdlExpanded contained transparent matchgroup=Delimiter
+      \ start=/\[\zelist\>/ end=/\]/ end=/\ze\n\s*i[A-Z]/
+      \ contains=tclCommand,tclNumber,tclString,tclVarRef,tclEmbeddedStatement,tclLineContinue,pdlValue,pdlOption,pdlConstant
 " Consume escaped backslashes in pairs before Tcl tests for an escaped bracket.
 syntax match pdlEscape contained transparent /\\[\\;]/ contains=NONE
 syntax match pdlValue contained transparent /{\_[^{}]*}/ containedin=pdlArguments
       \ contains=tclNumber,tclVarRef,tclString
+" IEEE 7.5.3 treats numeric vector indices as data. Other brackets stay Tcl.
+syntax match pdlIndex contained transparent /\[[0-9][0-9a-fA-FxX:]*\]/
+      \ containedin=pdlArguments,pdlExpanded contains=tclNumber
+" A braced single switch is still an option. Longer note text remains data.
+syntax match pdlOptionWord contained transparent /{-\w\+}/ containedin=pdlArguments,pdlExpanded contains=pdlOption
 syntax keyword pdlConstant STD_1687_2014 contained containedin=pdlArguments
-syntax match pdlNumber contained /\<0[xX]\x*[xX][0-9a-fA-FxX]*\>/ containedin=pdlArguments,pdlArgList,pdlValue
-syntax match pdlNumber contained /\<0[bB][01xX]\+\>/ containedin=pdlArguments,pdlArgList,pdlValue
+syntax match pdlNumber contained /\<0[xX]\x*[xX][0-9a-fA-FxX]*\>/ containedin=pdlArguments,pdlArgList,pdlValue,pdlExpanded,pdlIndex
+syntax match pdlNumber contained /\<0[bB][01xX]\+\>/ containedin=pdlArguments,pdlArgList,pdlValue,pdlExpanded,pdlIndex
 " IEEE fractional times and integer times found in vendor patterns.
-syntax match pdlNumber contained /\<\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s\>/ containedin=pdlArguments
+syntax match pdlNumber contained /\<\d\+\%(\.\d\+\%(e-\d\+\)\=\)\=[afpnum]\=s\>/ containedin=pdlArguments,pdlExpanded
 let s:options = 'version iProcNameSpace sync ir chain stable capture update broadcast'
       \ . ' together source freqMultiplier freqDivider tck sck time begin end comment'
       \ . ' status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
       \ . ' period error_on_conflict after release not_persistent'
-execute 'syntax match pdlOption contained /\S\@<!-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
+execute 'syntax match pdlOption contained /\%(\S\@<!\|{\@<=\)-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
       \ . '\)\>/ containedin=pdlArguments'
 unlet s:options s:tessent
 
 " Only -si and -so introduce grouped scan data. Leave dynamic values to Tcl.
 syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue
-syntax match pdlOption contained /\S\@<!-s[io]\>/ containedin=pdlArguments nextgroup=@pdlScanData skipwhite
+syntax match pdlOptionWord contained transparent /{-s[io]}/ containedin=pdlArguments,pdlExpanded
+      \ contains=pdlOption nextgroup=@pdlScanData skipwhite
+syntax match pdlOption contained /\%(\S\@<!\|{\@<=\)-s[io]\>/ containedin=pdlArguments nextgroup=@pdlScanData skipwhite
 syntax match pdlScanContinue contained transparent /\\$/ contains=tclLineContinue nextgroup=@pdlScanData skipwhite skipnl
 let s:space = '\%(\_s\|\\\n\)*'
 let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
