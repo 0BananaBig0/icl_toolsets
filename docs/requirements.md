@@ -84,6 +84,18 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   Compare real vendor outputs where the vendor supports the feature. Use
   IEEE-derived cases and independent models for the other features. Measure
   representative scale before making performance claims.
+- **G6 — Native TAP operation from ICL.** When the controller and any
+  referenced state machine are fully described in ICL, build an internal
+  TAP model without requiring a separate BSDL file. Bind the client interface
+  and pins, establish instruction register width, capture and reset behavior,
+  and map instruction encodings to data paths, including BYPASS. Use the
+  model to execute `iReset`, `iScan -ir`, data scans and `iApply`, and verify
+  capture and replay. Diagnose missing or ambiguous information before
+  executing an affected operation. Never guess opcodes from pin names.
+  A [standard AccessLink](src/pattern/pattern-retargeting-references.md#accesslink-and-external-bsdl-dependency)
+  that names a `BSDLEntity` still requires the matching BSDL model.
+  Apply [L3](#language-conformance-and-references) to controller behavior
+  that IEEE 1687-2014 leaves open.
 
 ## Language conformance and references
 
@@ -109,8 +121,10 @@ acceptance targets. The review records which ones still need work.
   tests; it does not use ICL Flex/Bison tokens or grammar. Never evaluate source
   during formatting or analysis. The two PDL tools share their entire language
   pipeline; transport/CLI infrastructure may be shared across languages.
-- **L3 — Reference authority.** Resolve conflicts in this order for ICL and
-  PDL parsing, formatting, language services and pattern generation.
+- **L3 — Reference authority.** Apply the following order to every
+  implementation decision, both when sources conflict and when IEEE 1687-2014
+  leaves behavior unspecified. This includes ICL and PDL parsing, formatting,
+  language services, pattern generation and TAP modeling.
   **IEEE 1687-2014 > Tessent > Synopsys > open-source tools.**
   Follow the normative IEEE productions, rules and permissions. Informative
   examples help interpret them. A lower-priority source may supply an
@@ -549,6 +563,7 @@ acceptance targets. The review records which ones still need work.
 | T1 | `make gramcov` and `make coverage`, with distinct rule/line/branch results. |
 | T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |
 | G1–G5 | Dynamic and static generator checks, flat and reset replay, modeled observations, scheduler tests and offline Tessent goldens. |
+| G6 | [ICL-only TAP example](src/pattern/pattern-generation.md#operating-a-tap-from-icl-alone) and [controller, replay and invalid routing tests](../tests/src/pattern/test_multiple_tap_scheduling.py). |
 | D1–D3 | Dynamic/static builds where supported, `make dist`, extracted archive build with generators disabled, installed-path smoke tests. |
 | D4 | README/docs link checks, package contents, license/provenance review. |
 | D5 | `git worktree list`, ignored-report checks and the Makefile cleanup regression. |

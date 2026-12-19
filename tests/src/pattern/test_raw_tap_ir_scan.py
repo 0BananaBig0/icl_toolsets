@@ -51,7 +51,12 @@ class RawTapIrScan(unittest.TestCase):
           ScanInterface second {Port i; Port z; Port t;}
           ScanMux n SelectedBy ir {1'b0: b; 1'b1: a;}
           ScanRegister a''')
-        for good in (design, other, overlap.replace('Source m;', 'Source a;'),
+        # A child IR selector can switch two registers without implementing
+        # the instruction decoder or BYPASS path of a complete controller.
+        child = 'Module Mode { TMSPort t; ToIRSelectPort ir; } ' + design.replace(
+            'ToIRSelectPort ir;', 'Instance fsm Of Mode { InputPort t = t; }').replace(
+                'SelectedBy ir', 'SelectedBy fsm.ir')
+        for good in (design, child, other, overlap.replace('Source m;', 'Source a;'),
                      indirect('1', "2'bxx: b; 2'b00: a;"),
                      indirect('0', "2'b00: a; 2'b01: b;", "2'b01"),
                      indirect('1', "2'b00: b;"),

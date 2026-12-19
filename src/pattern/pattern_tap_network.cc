@@ -638,10 +638,6 @@ void BindStateOutputs(const Netlist& netlist, TapRuntimeModel* tap) {
   if (netlist.nodes[tap->ir_select].kind != "ToIRSelectPort") return;
   const auto& scope =
       netlist.scopes.at(netlist.nodes[tap->instruction_register].scope);
-  const auto subtype = scope.attributes.find("tessent_instrument_subtype");
-  tap->inserted_controller = subtype != scope.attributes.end() &&
-                             subtype->second && subtype->second->is_string &&
-                             subtype->second->data == "tap_controller";
   for (const auto& [name, id] : scope.members) {
     const auto& port = netlist.nodes[id];
     const auto modifier = port.attributes.find("function_modifier");

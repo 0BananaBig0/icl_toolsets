@@ -278,11 +278,22 @@ class MultipleTaps(unittest.TestCase):
         self.assertEqual((self.root / 'result.pdl').read_text(), output)
 
     def test_inserted_controller_ir_and_bypass_without_bsdl(self):
+        self.check_controller_scans(untagged=False)
+
+    def test_untagged_controller_scans(self):
+        self.check_controller_scans(untagged=True)
+
+    def check_controller_scans(self, untagged):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         for chip, controller, fsm in (('chip', 'fb33604de4d0ce75', 'bf20eb113a8d5606'),
                                       ('cpu', 'b7af6fb4632f65f4', 'd07eb7cc9449614a')):
             top = chip + '_top_rtl1_tessent_tap_main'
-            self.inputs = ['--top_module', top, '--icl', str(corpus / (top + '_' + controller + '.icl')),
+            model = corpus / (top + '_' + controller + '.icl')
+            if untagged:
+                source = re.sub(r'^ *Attribute tessent_.*\n', '', model.read_text(), flags=re.M)
+                model = self.root / 'controller.icl'
+                model.write_text(re.sub(r'\bbypass\b', 'short_path', re.sub(r'\binstruction\b', 'opcode', source)))
+            self.inputs = ['--top_module', top, '--icl', str(model),
                            str(corpus / (top + '_fsm_' + fsm + '.icl'))]
             main = self.root / 'source.pdl'
             main.write_text('iPDLLevel 1\niReset\niScan -ir tap_client 4 -si 15 -so 1\niApply\n'
@@ -328,6 +339,69 @@ Module Instrument {{
                                                       extra=opts))
                 self.assertEqual(bound, self.run_tool(main, 'socket-flat.pdl',
                                                       inputs=['--icl', 'debug/Socket.icl'], extra=opts))
+
+    def test_plain_tap_requires_clock(self):
+        model = self.root / 'plain.icl'
+        source = """Module StateMachine {
+  TCKPort ck; TMSPort ms; ToIRSelectPort mode; ToResetPort reset;
+}
+Module Plain {
+  TCKPort ck; TMSPort ms; ScanInPort si;
+  ScanOutPort so { Source route; }
+  ScanInterface client { Port ck; Port ms; Port si; Port so; }
+  ToResetPort reset_out; ToCaptureEnPort capture; ToShiftEnPort shift; ToUpdateEnPort update;
+  Instance control Of StateMachine { InputPort ck = ck; InputPort ms = ms; }
+  Enum Commands { BYPASS = 3'b111; }
+  ScanRegister command[2:0] {
+    ScanInSource si; CaptureSource 3'b001; ResetValue 3'b111; RefEnum Commands;
+  }
+  ScanRegister short_path { ScanInSource si; CaptureSource 1'b0; }
+  ScanMux route SelectedBy control.mode { 1'b1 : command[0]; 1'b0 : data; }
+  ScanMux data SelectedBy command { 3'b111 : short_path; 3'bxxx : short_path; }
+}"""
+        model.write_text(source)
+        self.inputs = ['--icl', model]
+        main = self.root / 'plain.pdl'
+        main.write_text('iPDLLevel 1\niReset\niScan -ir client 3 -si 7 -so 1\niApply\n'
+                        'iScan client 1 -si 1 -so 0\niApply\niNote [iGetReadData client -bin]\n')
+        opts = ('--strict-ieee', '--physical_pdl', '--model_readback')
+        expected = self.run_tool(main, extra=('--debug', *opts))
+        self.assertIn('iNote 0b0', expected)
+        self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'flat.pdl',
+                                                 inputs=['--icl', 'debug/Plain.icl'], extra=opts))
+        model.write_text(source.replace('TCKPort ck;', '').replace('Port ck;', '').replace('InputPort ck = ck;', ''))
+        self.assertIn('requires a TCKPort', self.run_tool(main, extra=opts, ok=False))
+        self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
+    def test_untagged_controller_binding(self):
+        corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
+        top = 'chip_top_rtl1_tessent_tap_main'
+        source = (corpus / (top + '_fb33604de4d0ce75.icl')).read_text()
+        model = self.root / 'controller.icl'
+        self.inputs = ['--icl', model, corpus / (top + '_fsm_bf20eb113a8d5606.icl')]
+        main = self.root / 'source.pdl'
+        main.write_text('iPDLLevel 1\niReset\niScan -ir tap_client 4 -si 15 -so 1\niApply\n'
+                        'iScan tap_client 1 -si 1 -so 0\niApply\n')
+        opts = ('--physical_pdl',)
+        model.write_text(source)
+        expected = self.run_tool(main, extra=opts)
+        source = re.sub(r'^ *Attribute tessent_instrument_(?:type|subtype) = .*\n', '', source, flags=re.M)
+        model.write_text(source)
+        self.assertEqual(expected, self.run_tool(main, extra=opts))
+        plain = re.sub(r'^ *Attribute tessent_.*\n', '', source, flags=re.M)
+        for text, error in (
+                (source.replace('tessent_instruction_reg = "instruction"', 'tessent_instruction_reg = "bypass"'),
+                 'IR select does not switch'),
+                (source.replace('tessent_bypass_reg = "bypass"', 'tessent_bypass_reg = "instruction"'),
+                 'invalid inserted TAP'),
+                (plain.replace("4'b1111 : bypass;", ''), 'BYPASS route'),
+                (plain.replace('instruction == HOSTIJTAG_1;', 'instruction == CLAMP;'), 'decoder and DR mux disagree'),
+                (plain.replace('ToShiftEnPort shift_dr_en;', 'ToShiftEnPort shift_dr_en; ToShiftEnPort other;'),
+                 'ambiguous TAP control')):
+            with self.subTest(error=error):
+                model.write_text(text)
+                self.assertIn(error, self.run_tool(main, extra=opts, ok=False))
+                self.assertEqual(expected, (self.root / 'result.pdl').read_text())
 
     def test_fullchip_inserted_sri_sib(self):
         cases = helpers.ROOT / 'tests/cases'

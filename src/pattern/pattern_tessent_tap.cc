@@ -433,22 +433,81 @@ void BindRegisters(const Netlist& netlist, const InstanceScope& wrapper,
           "incomplete exported DR routing");
 }
 
+// A client interface alone may be a board boundary. Only follow a local
+// serial mux driven by a child FSM. BindIr and BindInserted check both arms.
+bool HasIclTapMux(const Netlist& netlist, size_t scope_id) {
+  const auto& scope = netlist.scopes[scope_id];
+  if (scope.children.empty()) return false;
+  const auto driver = [&](const NetlistNode& node,
+                          const char* key) -> const NetlistNode* {
+    const auto it = node.inputs.find(key);
+    if (it == node.inputs.end() || it->second.size() != 1 ||
+        !Direct(it->second.front())) {
+      return nullptr;
+    }
+    return &netlist.nodes.at(it->second.front().node);
+  };
+  for (const auto& [name, id] : scope.members) {
+    const auto& interface = netlist.nodes[id].scan_interface;
+    if (!interface || interface->kind != ScanInterfaceKind::kClientTap) {
+      continue;
+    }
+    for (const auto& ref : interface->ports) {
+      const auto& pin = netlist.nodes[ref.node];
+      if (pin.kind != "ScanOutPort") continue;
+      const auto* mux = driver(pin, "Source");
+      if (!mux || mux->scope != scope_id || mux->kind != "ScanMux") continue;
+      const auto* select = driver(*mux, "SelectedBy");
+      if (!select || select->kind != "ToIRSelectPort" ||
+          select->inputs.count("Source") ||
+          netlist.scopes.at(select->scope).parent != scope_id) {
+        continue;
+      }
+      // An IR selector may also switch ordinary scan paths. Look for the
+      // instruction register feeding the other arm's data path selector.
+      std::optional<size_t> ir, dr;
+      for (const auto& arm : mux->choices) {
+        if (arm.source.size() != 1 || !Direct(arm.source.front())) continue;
+        const auto id = arm.source.front().node;
+        const auto& node = netlist.nodes.at(id);
+        if (node.scope != scope_id) continue;
+        if (node.kind == "ScanRegister" && node.enumeration) ir = id;
+        if (node.kind == "ScanMux") dr = id;
+      }
+      if (ir && dr) {
+        const auto& data = netlist.nodes[*dr];
+        const auto by = data.inputs.find("SelectedBy");
+        if (by != data.inputs.end() &&
+            WholeRegister(netlist, by->second, *ir)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 size_t BindIr(const Netlist& netlist, const InstanceScope& wrapper,
               const Pins& local, TapRuntimeModel* tap) {
   tap->scan_input = local.at("tap_scan_in");
   tap->scan_output = local.at("tap_scan_out");
-  tap->instruction_register =
-      wrapper.members.at(Attribute(wrapper, "tessent_instruction_reg"));
   const auto& ir_mux =
       netlist.nodes.at(Driver(netlist, netlist.nodes[tap->scan_output]));
   tap->ir_select = Driver(netlist, ir_mux, "SelectedBy");
   const auto routes = MuxRoutes(netlist, ir_mux);
-  Require(ir_mux.scope == netlist.nodes[tap->scan_input].scope &&
-              routes.size() == 2 &&
-              routes.at("1") == tap->instruction_register &&
-              netlist.nodes.at(routes.at("0")).scope == ir_mux.scope,
-          "IR select does not switch between the declared instruction and data "
-          "paths");
+  tap->instruction_register = routes.at("1");
+  if (wrapper.attributes.count("tessent_instruction_reg") ||
+      wrapper.attributes.count("tessent_instrument_type")) {
+    tap->instruction_register =
+        wrapper.members.at(Attribute(wrapper, "tessent_instruction_reg"));
+  }
+  Require(
+      ir_mux.scope == netlist.nodes[tap->scan_input].scope &&
+          routes.size() == 2 && routes.at("1") == tap->instruction_register &&
+          netlist.nodes.at(tap->instruction_register).scope == ir_mux.scope &&
+          netlist.nodes.at(routes.at("0")).scope == ir_mux.scope,
+      "IR select does not switch between the declared instruction and data "
+      "paths");
   BindFsm(netlist, local, tap);
   return routes.at("0");
 }
@@ -471,13 +530,20 @@ std::vector<TessentIclTapInput> FindTessentIclTapInputs(
   std::optional<BoundaryPins> boundary;
   for (size_t id = 0; id < netlist.scopes.size(); ++id) {
     const auto& scope = netlist.scopes[id];
-    if (Attribute(scope, "tessent_instrument_type") != "mentor::ijtag_node" ||
-        Attribute(scope, "tessent_instrument_subtype") != "tap_controller") {
+    if (scope.attributes.count("tessent_instrument_type") ||
+        scope.attributes.count("tessent_instrument_subtype")) {
+      if (Attribute(scope, "tessent_instrument_type") != "mentor::ijtag_node" ||
+          Attribute(scope, "tessent_instrument_subtype") != "tap_controller") {
+        continue;
+      }
+    } else if (!HasIclTapMux(netlist, id)) {
       continue;
     }
     try {
       TapRuntimeModel tap;
       const auto local = ClientPins(netlist, scope);
+      Require(local.count("tap_scan_clock"),
+              scope.definition.name() + ": TAP operation requires a TCKPort");
       if (scope.path.empty()) {
         tap.pins = local;
         for (const auto& [role, pin_id] : local) {
@@ -495,8 +561,10 @@ std::vector<TessentIclTapInput> FindTessentIclTapInputs(
       const auto mux = BindIr(netlist, scope, local, &tap);
       result.push_back({id, mux, std::move(tap)});
     } catch (const std::out_of_range&) {
-      throw std::runtime_error("incomplete Tessent inserted TAP model " +
-                               scope.definition.name());
+      const char* reason = scope.attributes.count("tessent_instrument_type")
+                               ? "incomplete Tessent inserted TAP model "
+                               : "incomplete ICL TAP model ";
+      throw std::runtime_error(reason + scope.definition.name());
     }
   }
   return result;

@@ -40,6 +40,14 @@ until there is evidence for the intended bit association.
 
 ## Scan topology and controller events
 
+- [Native TAP operation](../../requirements.md#pattern-generator) now supports
+  the [typed controller and child FSM](pattern-generation.md#operating-a-tap-from-icl-alone)
+  with or without Tessent identification attributes. Other controller
+  structures, such as explicit next-state logic or an IDCODE reset path,
+  need separate binding and replay checks. Preserve the BSDL requirement
+  for standard AccessLinks. Follow the
+  [project reference order](../../requirements.md#language-conformance-and-references)
+  for decisions IEEE 1687-2014 leaves open.
 - Extend [strict generator checks](pattern-generation.md#ieee-generator-checks)
   to full handoff validation against a matching simulation model. Compare
   implicit and explicit controls, independent select paths and host outputs
