@@ -243,6 +243,38 @@ call CheckGroup(23, '-skip_model_state_simulation', 'tclComment')
 call assert_equal('# %s', &commentstring)
 call assert_equal([3, 6, 0], [&shiftwidth, &tabstop, &expandtab])
 
+for unit in ['as', 'fs', 'ps', 'ns', 'us', 'ms', 's']
+  call setline(1, 'iRunLoop -time 1.0' . unit . ';')
+  call CheckGroup(1, '1.0', 'pdlNumber')
+  call CheckGroup(1, 's;', 'pdlNumber')
+endfor
+call setline(1, ['iRunLoop -time 1.0e-3s', 'iRunLoop -time 400ns',
+      \ 'iNote "1.0ms"', '# 400ns', 'iRunLoop -time 12nsuffix'])
+call CheckGroup(1, 'e-3s', 'pdlNumber')
+call CheckGroup(2, 'ns', 'pdlNumber')
+call CheckGroup(3, '1.0ms', 'tclString')
+call CheckGroup(4, '400ns', 'tclComment')
+call CheckGroup(5, 'nsuffix', '')
+
+" Grouped iScan values use a radix prefix, even after a continued line.
+call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
+      \ 'iScan tap 16 -so { 0xAB', '  CD } -si "\', '  0b11110000 \', '  0000xxxx"',
+      \ 'iApply', 'iNote "0b11 00"', 'iScan tap 4 -so "12 34"',
+      \ 'iScan tap 4 -si "0b10 $bits"', 'iScan tap 4 -si {0b01', 'iApply'])
+call CheckGroup(1, '0b1111', 'pdlNumber')
+call CheckGroup(1, 'xxxx', 'pdlNumber')
+call CheckGroup(1, '5}', 'pdlNumber')
+call CheckGroup(1, '-stable', 'pdlOption')
+call CheckGroup(2, '0xAB', 'pdlNumber')
+call CheckGroup(3, 'CD', 'pdlNumber')
+call CheckGroup(4, '0b1111', 'pdlNumber')
+call CheckGroup(5, '0000xxxx', 'pdlNumber')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, '0b11', 'tclString')
+call CheckGroup(8, '12', 'tclString')
+call CheckGroup(9, '$bits', 'tclVarRef')
+call CheckGroup(11, 'iApply', 'pdlCommand')
+
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)
 call setline(1, 'iWrite register 0b1')
