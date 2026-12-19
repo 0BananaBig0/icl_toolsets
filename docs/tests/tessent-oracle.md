@@ -7,6 +7,51 @@ operation traces on reviewed inputs. Their strict comparator exposes differences
 in operations and end state. Use [supported models](../src/pattern/pattern-model-coverage.md)
 for the current generator boundary.
 
+## Nine design-dependent rules
+
+Apply the [software and design acceptance requirements](../requirements.md#software-acceptance-and-hardware-verification)
+independently. On 2026-12-20 we tested the following IEEE 1687-2014
+rules with Tessent Shell 2026.2. The probes loaded ICL during setup in
+the IJTAG pattern context and ran PDL in analysis with explicit initial
+reset. Of 45 runs, 28 exported PDL, 16 returned diagnostics and one
+crashed. Both local builds replayed all 28 exports in compatibility mode
+with equal ordered apply groups. These are reverse comparisons. No offline
+goldens were added or replaced.
+
+| Rule | Software observations | Evidence still needed for a particular device |
+| --- | --- | --- |
+| 6.4.5(k) | A consistent port rename passed. Tessent reported ICL103 for an unassigned extra scan input. Strict generation rejected it. Default generation retained the usable client. Tessent and default generation also accepted a missing shift control that strict generation rejects. | Compare all handoff names and functions with the simulation model. |
+| 6.4.6.15(b) | Removing TMS from the TAP interface failed on both tools. Keeping the reference while removing the declaration passed with the bound BSDL in Tessent and default generation. Strict generation rejected the undefined signal. | Check for omitted TAP inputs against the pin map. |
+| 6.4.6.16(f) | Direct and inferred TMS forwarding through a board bridge passed. Both tools rejected a reference to a missing bridge output. | Check which host TAP outputs exist in the implementation. |
+| 6.4.6.19(a) | Both tools rejected a missing or data-only clock target. Tessent needed the root clock configured in setup for the two-cycle wait. | Check the actual clock port and connectivity. |
+| 6.4.6.22(a) | A standalone `ToTRSTPort` without a reset input passed. An unknown explicit source failed. | Verify power-up assertion and release with a circuit model and startup trace. |
+| 6.4.8(h) | After a write of 10 and reset, Tessent exported a comparison against 0 with `ResetValue` and 10 without it. Local modeled readback independently returned those values. Both tools rejected a duplicate property. | Identify which registers actually respond to reset and with what values. |
+| 6.4.16(c) | Tessent exported the visible path controls and rejected the opaque path as unconfigured. Local opaque replay preserves serial bit order. | Check net inversion using an internal path or measured serial trace. |
+| 6.4.17(c) | One link passed. Duplicate `BSDLEntity` failed parsing. Two links on one TAP triggered a local multiple-driver diagnostic. Tessent exited 139 during elaboration, so that vendor comparison remains unresolved. | Check link ownership against the complete device interface map. |
+| 6.7(c) | An implicit output without a TMS source failed. For an explicit constant output with no TMS input, Tessent and default generation accepted the model. Strict generation required the input. | Compare all TMS pins with the design inventory. |
+
+For the bridge checks, default generation accepts the exported chip's
+TRST-to-reset connection. Strict generation rejects that source type on
+the unmodified chip as well. Keep the profiles distinct when reproducing
+the comparison. A successful export alone cannot establish whether an
+undeclared pin exists.
+
+The [remote workspace](#remote-test-organization) retains the inputs,
+`SHA256SUMS`, per-case logs under `logs/tessent` and exported procedures
+under `out/tessent` in `test_ieee1687_rules9/`. Use `run_20261220` for
+the original cases, `run_bridges_20261220` for the board and pin controls,
+and `run_clock_20261220` for the identical clock input with a 100 ns source.
+Inspect the per-case log for the first diagnostic. The original summary
+can include the echoed error handler. Avoid rerunning the two-link crash.
+
+To check a successful export, use the same top, ICL and BSDL bindings.
+Load the exported procedure followed by a PDL file containing `iCall oracle`.
+Compare the vendor procedure and generated entry sequence with the
+[ordered apply group comparator](tessent-goldens.md#ordered-apply-groups).
+The [standalone client](../../tests/src/pattern/test_client_scan_controls.py)
+and [board regressions](../../tests/src/pattern/test_raw_board_tap.py)
+exercise the corresponding routing fixes without a license.
+
 ## Protected scheduling comparison
 
 Use Tessent Shell 2026.2 with the generator's local-reset artifact. The

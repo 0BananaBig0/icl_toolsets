@@ -404,9 +404,11 @@ server for diagnostics and navigation.
 
 ## Scope and limitations
 
-The editor tools target IEEE 1687-2014 and retain documented compatibility cases
-from Tessent, Synopsys and open-source projects. Vendor design checks remain
-necessary.
+The tools target IEEE 1687-2014 and retain documented compatibility cases
+from Tessent, Synopsys and open-source projects. We check language conformance
+and Tessent compatibility separately. Neither requires physical silicon.
+Verifying that a particular chip matches its ICL needs independent design
+evidence. See the [acceptance requirements](docs/requirements.md#software-acceptance-and-hardware-verification).
 
 - ICL editor analysis does not fully elaborate connectivity, arithmetic-derived
   widths, or child-module parameter overrides. Generic AccessLink payloads are opaque.

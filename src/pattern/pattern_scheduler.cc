@@ -610,12 +610,18 @@ class ScanScheduler::Impl {
       }
     }
     // Vector ports without a client interface must not hide declared controls.
+    std::optional<bool> isolated;
     for (size_t id = 0; id < netlist.nodes.size(); ++id) {
       const auto& node = netlist.nodes[id];
       if (serial_scopes.count(node.scope) &&
           (roles.count(node.kind) || node.kind == "TMSPort" ||
            node.kind == "TRSTPort") &&
           !bound_controls.count(id)) {
+        if (!node.scope && node.Width() == 1 && !clients.empty() &&
+            (node.kind == "TMSPort" || node.kind == "TRSTPort")) {
+          if (!isolated) isolated = IsolatedTapPins();
+          if (*isolated) continue;
+        }
         throw std::runtime_error(
             node.origin +
             ": interface controls require event scheduling integration");
@@ -658,6 +664,42 @@ class ScanScheduler::Impl {
                              {{"", interval.default_load}}}));
       }
     }
+  }
+
+  // A standalone client can share a module with unused TAP inputs or
+  // direct pin forwarding. Any other use still needs event scheduling.
+  bool IsolatedTapPins() const {
+    const auto pin = [&](const BitReference& bit) {
+      if (bit.node == kMissing) return false;
+      const auto& node = netlist_.nodes.at(bit.node);
+      return !node.scope &&
+             (node.kind == "TMSPort" || node.kind == "TRSTPort" ||
+              node.kind == "ToTMSPort" || node.kind == "ToTRSTPort");
+    };
+    const auto uses_pin = [&](const auto& bits) {
+      return std::any_of(bits.begin(), bits.end(), pin);
+    };
+    for (const auto& node : netlist_.nodes) {
+      if (node.reset && pin(*node.reset)) return false;
+      for (const auto& [role, bits] : node.inputs) {
+        if (!uses_pin(bits)) continue;
+        if (node.scope || role != "Source" || bits.size() != 1 ||
+            bits.front().inverted ||
+            node.kind != "To" + netlist_.nodes.at(bits.front().node).kind) {
+          return false;
+        }
+      }
+      for (const auto& row : node.choices) {
+        if (uses_pin(row.source)) return false;
+      }
+      for (const auto& term : node.logic) {
+        if (uses_pin(term.signals)) return false;
+      }
+      for (const auto& source : node.one_hot_sources) {
+        if (uses_pin(source.bits)) return false;
+      }
+    }
+    return true;
   }
 
   bool HasOnlyImplicitScanReset(const ScanInterface& client) {

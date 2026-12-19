@@ -63,6 +63,31 @@ class ClientScanControls(unittest.TestCase):
             self.assertEqual(original, self.run_tool(icl, self.root / 'reset.pdl', 'reset/result.pdl'))
         return original
 
+    def test_unrelated_tap_pins(self):
+        expected = self.replay(NETWORK)
+        for pins in ('TMSPort m;', 'TMSPort m; ToTMSPort o { Source m; }',
+                     'TMSPort m; ToTMSPort o;',
+                     'TRSTPort n; ToTRSTPort tr { Source n; }'):
+            with self.subTest(pins=pins):
+                model = NETWORK.replace(PORTS, pins + PORTS)
+                self.assertEqual(expected, self.replay(model))
+                self.assertEqual(expected, self.run_tool(
+                    self.root / 'source.icl', self.root / 'source.pdl',
+                    'strict.pdl', extra=('--strict-ieee',)))
+
+        # Retain the guard for vectors and signals consumed by another module.
+        for pins in ('TMSPort m[1:0];', 'TMSPort m; Instance u Of Child {InputPort x=m;}',
+                     'TRSTPort n; Instance u Of Child {InputPort x=n;}'):
+            with self.subTest(pins=pins):
+                model = NETWORK.replace(PORTS, pins + PORTS)
+                if 'Instance' in pins:
+                    model += 'Module Child { ' + pins.split()[0] + ' x; }'
+                icl = self.root / 'used.icl'
+                icl.write_text(model)
+                self.assertIn('interface controls require event scheduling integration',
+                              self.run_tool(icl, self.root / 'source.pdl', ok=False))
+                self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+
     def test_nested_host_branch_selection(self):
         # Every module of this ordered EDA input has one canonical source file.
         origin = 'test/tessent_ijtag/test_multi_from_so_sib/chip_top.icl'

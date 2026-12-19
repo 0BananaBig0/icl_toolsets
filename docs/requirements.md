@@ -12,9 +12,31 @@ source without executing it. See [supported models](src/pattern/pattern-model-co
 [generator verification](src/pattern/pattern-generation.md#current-verification),
 and [open requirements](src/pattern/remaining-work.md) for the current boundaries.
 
-Generator vendor acceptance uses either directional round trip with identical
-ordered `iApply` groups: local output re-exported by Tessent, or Tessent's source
-export replayed locally. Independent writes within a group may reorder; changed
+## Software acceptance and hardware verification
+
+Record three separate results for each applicable rule or feature.
+
+1. **IEEE 1687-2014 conformance.** Check the ICL and PDL rules at the
+   stage that can decide them. Apply [L3](#language-conformance-and-references)
+   when the standard leaves a choice open.
+2. **Tessent compatibility.** Require reproducible comparisons for supported
+   workflows. Run a valid case and a contrasting case with the same top,
+   bindings and initial state. Record the Tessent release, options, inputs,
+   stage reached, acceptance or rejection, and diagnostic reason. Compare
+   observable behavior through execution and replay when applicable. Document
+   intentional profile differences. A crash, unavailable license or missing
+   prerequisite leaves the affected vendor comparison unresolved.
+3. **Design correspondence.** Report separately whether ICL matches a
+   specific implementation. Use matching RTL, a netlist, design inventories,
+   simulation or measured traces. For example, a missing reference can be
+   diagnosed from ICL alone. Detecting a pin omitted from both the
+   declarations and references needs an independent port inventory.
+   Software acceptance does not require physical silicon. Keep unverified
+   hardware obligations open even when both software checks pass.
+
+For generator acceptance, require either directional round trip with identical
+ordered `iApply` groups. Re-export local output in Tessent or replay Tessent's
+source export locally. Independent writes within a group may reorder. Changed
 values, overlapping effects, waits, resets and apply boundaries remain significant.
 Independent local/vendor schedules from the original PDL need not agree. A target
 must be selected at its update; closing its SIB on that same edge is permitted.
@@ -22,7 +44,8 @@ Record directions separately and preserve formatter PDL/testbench qualification.
 Flat single-TAP output must retain instruction scans and capture comparisons;
 exported instruction-register operations must be accepted on replay. Unknown
 reset opcode bits must never be silently filled into an unrelated instruction.
-See [certification and offline regression](tests/tessent-goldens.md).
+See [certification and offline regression](tests/tessent-goldens.md) and
+the [Tessent comparison for nine design-dependent rules](tests/tessent-oracle.md#nine-design-dependent-rules).
 
 
 Generator component models describe observable ports, behavior/state and
@@ -564,6 +587,7 @@ acceptance targets. The review records which ones still need work.
 
 | Requirements | Main evidence/checks |
 |---|---|
+| [Software acceptance and hardware verification](#software-acceptance-and-hardware-verification) | [IEEE assessments](tests/src/ieee1687-rules.md), [Tessent comparisons](tests/tessent-oracle.md#nine-design-dependent-rules) and separate, design-specific evidence where available. |
 | P1, L1–L4 | Conformance and Honza comparison records; `make check-dynamic`, golden and CLI tests. |
 | L5–L8 | [Two-mode CLI and LSP checks](tests/src/ieee1687-review.md#verification), [rule assessments](tests/src/ieee1687-rules.md), [ICL corpus](../tests/cases/EDA_CORPUS.md) and [PDL corpus](../tests/cases/pdl_eda/README.md). |
 | P2–P3 | LSP semantic/protocol suites; `make coccheck`; `make nvimcheck` when claiming that client. |
