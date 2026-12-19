@@ -34,13 +34,16 @@ execute 'syntax match pdlOption /\%(^\|\s\)\zs-\%(' . join(split(s:options . ' '
       \ . '\)\>/ containedin=tclEmbeddedStatement'
 unlet s:options s:tessent
 
-" Only -si and -so introduce grouped scan data. Require the closing delimiter
-" so a partial vector cannot consume a following command or Tcl substitution.
-syntax match pdlOption /\%(^\|\s\)\zs-s[io]\>/ containedin=tclEmbeddedStatement nextgroup=pdlNumber,tclString skipwhite
+" Only -si and -so introduce grouped scan data. Leave dynamic values to Tcl.
+syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue
+syntax match pdlOption /\%(^\|\s\)\zs-s[io]\>/ containedin=tclEmbeddedStatement nextgroup=@pdlScanData skipwhite
+syntax match pdlScanContinue contained transparent /\\$/ contains=tclLineContinue nextgroup=@pdlScanData skipwhite skipnl
 let s:space = '\%(\_s\|\\\n\)*'
 let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
       \ . '\|[xX]\%(' . s:space . '[0-9a-fA-FxX]\)\+\)' . s:space
 execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
+" An unfinished quoted vector should not turn the next PDL command into text.
+execute 'syntax match pdlNumber contained /"' . s:scan . '\ze\n\s*i[A-Z]/'
 execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
 unlet s:space s:scan
 " Recover grouped scan data when scrolling back into a continuation.
