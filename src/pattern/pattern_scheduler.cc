@@ -693,6 +693,29 @@ class ScanScheduler::Impl {
     return true;
   }
 
+  std::vector<bool> ReachableScanPins() const {
+    std::vector<bool> reachable(graph_.size());
+    std::map<size_t, const MuxChoice*> fixed;
+    for (size_t root : roots_) reachable[root] = true;
+    for (auto it = order_.rbegin(); it != order_.rend(); ++it) {
+      const auto& vertex = graph_[*it];
+      if (!reachable[*it] || vertex.edges.empty()) continue;
+      const auto& node = netlist_.nodes.at(vertex.bit.node);
+      const MuxChoice* selected = nullptr;
+      if (node.kind == "ScanMux") {
+        auto [entry, inserted] = fixed.try_emplace(vertex.bit.node, nullptr);
+        if (inserted) entry->second = node.FixedMuxChoice();
+        selected = entry->second;
+      }
+      for (const auto& edge : vertex.edges) {
+        if (!selected || &node.choices.at(edge.choice) == selected) {
+          reachable[edge.next] = true;
+        }
+      }
+    }
+    return reachable;
+  }
+
   std::set<Key> HostBranchSelects(
       const std::vector<ScanInterfaceBinding>& interfaces,
       size_t root_clients) const {
@@ -754,6 +777,7 @@ class ScanScheduler::Impl {
       }
     }
     std::set<Key> inferred;
+    std::vector<bool> reachable;
     size_t work = 1048576;
     for (const auto& binding : interfaces) {
       if (!host(binding)) continue;
@@ -794,7 +818,11 @@ class ScanScheduler::Impl {
             bit->virtual_signal == VirtualSignal::kNone &&
             bit->constant == (inverted != bit->inverted ? '1' : '0')) {
           for (const auto* kind : {"ScanInPort", "ScanOutPort"}) {
-            if (ports.count(kind) && ids_.count(ports.at(kind))) {
+            if (!ports.count(kind)) continue;
+            const auto pin = ids_.find(ports.at(kind));
+            if (pin == ids_.end()) continue;
+            if (reachable.empty()) reachable = ReachableScanPins();
+            if (reachable[pin->second]) {
               throw std::runtime_error(binding.origin +
                                        ": scan path uses a tied off host");
             }

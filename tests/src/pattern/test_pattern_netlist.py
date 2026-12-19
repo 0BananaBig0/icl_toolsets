@@ -455,12 +455,20 @@ class GeneratorProfile(unittest.TestCase):
         inherited = source.replace("ToShiftEnPort t {Source 1'b0;",
                                    "ShiftEnPort en; ToShiftEnPort t {Source en;").replace(
                                        'InputPort i=si;', "InputPort i=si; InputPort en=1'b0;")
-        for model in (source, inherited):
-            self.assertEqual(expected, self.replay(model, commands))
-            bad = self.root / 'bad.icl'
-            bad.write_text(model.replace('ScanInSource si;', 'ScanInSource h.o;'))
-            self.assertIn('tied off', self.run_tool(bad, self.root / 'source.pdl', ok=False))
-            self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+        routed = source.replace('ScanInSource si;', 'ScanInSource m;').replace(
+            'ScanRegister value', "DataInPort d; ScanMux m SelectedBy CODE { 1'b0: si; 1'b1: h.o; } ScanRegister value")
+        bad = self.root / 'bad.icl'
+        for flags in ((), ('--strict-ieee',)):
+            with self.subTest(flags=flags):
+                self.flags = flags
+                for model in (source, inherited, routed.replace('CODE', "1'b0")):
+                    self.assertEqual(expected, self.replay(model, commands))
+                for model in (source.replace('ScanInSource si;', 'ScanInSource h.o;'),
+                              inherited.replace('ScanInSource si;', 'ScanInSource h.o;'),
+                              routed.replace('CODE', "1'b1"), routed.replace('CODE', 'd')):
+                    bad.write_text(model)
+                    self.assertIn('tied off', self.run_tool(bad, self.root / 'source.pdl', ok=False))
+                    self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
 
     def test_handoff_scan_ports(self):
         # §6.4.16(a) applies to the selected handoff, including vector lanes.

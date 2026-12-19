@@ -53,13 +53,6 @@ const MuxChoice* MatchingMuxChoice(const NetlistNode& mux,
   return nullptr;
 }
 
-const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
-  const auto& bits = mux.inputs.at("SelectedBy");
-  std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
-  return MatchingMuxChoice(mux, selector);
-}
-
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
     throw std::runtime_error("mux expansion bit limit exceeded");
@@ -545,7 +538,7 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
         mux.left >= mux.right ? mux.left - bit.index : bit.index - mux.left;
     const auto selected = [&] {
       auto [it, inserted] = fixed_choices.try_emplace(bit.node, nullptr);
-      if (inserted) it->second = FixedMuxChoice(mux);
+      if (inserted) it->second = mux.FixedMuxChoice();
       return it->second;
     };
     if (port.kind == "ToShiftEnPort") {
@@ -3474,6 +3467,13 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
 }
 
 }  // namespace
+
+const MuxChoice* NetlistNode::FixedMuxChoice() const {
+  const auto& bits = inputs.at("SelectedBy");
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+  return MatchingMuxChoice(*this, selector);
+}
 
 const std::vector<BitReference>* NetlistNode::SharedDataMuxPayload() const {
   const auto& proof = shared_data_mux_proof;
