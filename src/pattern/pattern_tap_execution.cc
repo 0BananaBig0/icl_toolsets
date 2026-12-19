@@ -41,6 +41,66 @@ char Match(const std::string& bits, const std::string& code) {
   return result;
 }
 }  // namespace
+std::map<ScanPin, ScanPin> ImplicitShiftReceivers(
+    const Netlist& netlist,
+    const std::vector<ScanInterfaceBinding>& interfaces) {
+  if (!netlist.broadcast_declarations_known ||
+      std::any_of(netlist.scopes.begin(), netlist.scopes.end(),
+                  [](const auto& scope) {
+                    return !scope.broadcast_interfaces.empty();
+                  }))
+    return {};
+  const auto source = [&](ScanPin pin) -> ScanPin {
+    const auto& node = netlist.nodes[pin.first];
+    const auto input = node.inputs.find("Source");
+    if (input == node.inputs.end()) return {kMissing, 0};
+    const auto& bit =
+        input->second.at(node.left >= pin.second ? node.left - pin.second
+                                                 : pin.second - node.left);
+    if (bit.inverted) return {kMissing, 0};
+    return {bit.node, bit.index};
+  };
+  // 6.4.6.8 and 6.7(a). With no separate select, the receiver's
+  // implicit select qualifies shift on the active serial path only.
+  using Link = std::tuple<ScanPin, ScanPin, ScanPin>;
+  std::map<Link, ScanPin> clients, hosts;
+  std::map<ScanPin, size_t> uses;
+  for (const auto& binding : interfaces) {
+    const auto& lane = binding.interface;
+    const bool host = lane.kind == ScanInterfaceKind::kHost;
+    if (!host && lane.kind != ScanInterfaceKind::kClient) continue;
+    ScanPin input{kMissing, 0}, output{kMissing, 0}, shift{kMissing, 0};
+    bool selected = false;
+    for (const auto& bit : lane.ports) {
+      const auto& node = netlist.nodes[bit.node];
+      const ScanPin pin{bit.node, bit.index};
+      if (node.kind == "ScanInPort") input = pin;
+      if (node.kind == "ScanOutPort") output = pin;
+      if (node.kind == "SelectPort") selected = true;
+      if (node.kind == "ShiftEnPort") {
+        shift = pin;
+        ++uses[pin];
+      }
+      if (node.kind == "ToShiftEnPort" && !node.inputs.count("Source"))
+        shift = pin;
+    }
+    if (selected || input.first == kMissing || output.first == kMissing ||
+        shift.first == kMissing || !lane.chains.empty())
+      continue;
+    if (!host) {
+      clients.emplace(Link{source(input), output, source(shift)}, shift);
+    } else if (lane.ports.size() == 3 && !lane.default_load) {
+      hosts.emplace(Link{output, source(input), shift}, input);
+    }
+  }
+  std::map<ScanPin, ScanPin> result;
+  for (const auto& [link, input] : hosts) {
+    const auto client = clients.find(link);
+    if (client != clients.end() && uses.at(client->second) == 1)
+      result.emplace(input, client->second);
+  }
+  return result;
+}
 TapExecution::TapExecution(const Netlist& netlist)
     : netlist_(netlist), state_(netlist) {
   for (const auto& [name, tap] : netlist.taps) {
@@ -75,7 +135,11 @@ TapExecution::TapExecution(const Netlist& netlist)
   }
   // Associate only SelectPorts listed by an interface containing this register.
   // A stand-alone SelectPort has DataInPort semantics (IEEE 6.4.6.11).
-  for (const auto& interface : EffectiveScanInterfaces(netlist)) {
+  const auto interfaces = EffectiveScanInterfaces(netlist);
+  std::set<ScanPin> implicit_shifts;
+  for (const auto& [ret, pin] : ImplicitShiftReceivers(netlist, interfaces))
+    implicit_shifts.insert(pin);
+  for (const auto& interface : interfaces) {
     // Forwarding to a downstream client does not give the host's serial
     // output a second set of capture, shift or update controls.
     if (netlist.taps.empty() &&
@@ -108,6 +172,10 @@ TapExecution::TapExecution(const Netlist& netlist)
           const auto& node = netlist.nodes.at(port.node);
           controls[node.kind].insert({port.node, port.index});
         }
+        const auto shift = controls.find("ShiftEnPort");
+        if (shift != controls.end() && shift->second.size() == 1 &&
+            implicit_shifts.count(*shift->second.begin()))
+          controls.erase(shift);
         register_ports_[id].push_back(std::move(controls));
       }
     };
