@@ -59,6 +59,9 @@
     ["iRunLoop -time 400ns", "iRunLoop", "pdlCommand"],
     ["iRunLoop -time 400ns", "-time", "pdlOption"]
   ],
+  "tests/cases/pass/syn_slm/eda/DELAY_SEL_LOOP_DELAY_SELECT_61c9a1ae5847dd1f.icl": [
+    ["Attribute synopsys_access", "synopsys_access", "iclName"]
+  ],
   "tests/cases/pdl_eda/syn_slm/SIB_LOOP_SEL_8e49ca05bc6b56a1.pdl": [
     ["iProc write_Value", "write_Value", "pdlProcedure"],
     ["iWrite Value", "iWrite", "pdlCommand"],
