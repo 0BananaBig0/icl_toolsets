@@ -10,7 +10,7 @@ syntax case match
 " Keep the expected name across intervening comments, including keyword names.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
 for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
-      \ 'iclInstanceName', 'iclTypeReference']
+      \ 'iclInstanceName', 'iclTypeReference', 'iclScope']
   let s:groups = s:target ==# 'iclProtocol' ? 'iclConstant,iclTypeName' : s:target
   execute 'syntax cluster ' . s:target . ' contains=' . s:groups . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
@@ -20,7 +20,9 @@ unlet s:target s:groups
 
 syntax keyword iclTypeKeyword Module Enum nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclTypeReference Of RefEnum nextgroup=@iclTypeName skipwhite skipnl skipempty
-syntax match iclTypeName contained /\%(\%(\<[A-Za-z][A-Za-z0-9_]*\)\=::\)\=\<[A-Za-z][A-Za-z0-9_]*\>/
+syntax match iclTypeName contained /\<[A-Za-z][A-Za-z0-9_]*\>/ nextgroup=@iclScope skipwhite skipnl skipempty
+syntax match iclTypeName contained /::/ nextgroup=@iclTypeName skipwhite skipnl skipempty
+syntax match iclScope contained transparent /::/ contains=iclTypeName nextgroup=@iclTypeName skipwhite skipnl skipempty
 " AccessLink selects a protocol, while Instance can name a module called Generic.
 syntax keyword iclDeclaration AccessLink nextgroup=@iclLinkName skipwhite skipnl skipempty
 syntax match iclLinkName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
@@ -53,7 +55,7 @@ syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Risi
 syntax match iclInclude /#include\>/
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
 " Origen compatibility. Later IEEE number matches win at the same apostrophe.
-syntax match iclString /'\%([^'\\]\|\\.\)*'/
+syntax match iclString /\w\@<!'\%([^'\\]\|\\.\)*'\w\@!/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
 let s:gap = '\%(\_s\|//.*\n\|' . s:block . '\)*'

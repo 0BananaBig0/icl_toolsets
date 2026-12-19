@@ -164,6 +164,21 @@ call CheckGroup(3, "'b01", 'iclNumber')
 call CheckGroup(3, "4'd7", 'iclNumber')
 call CheckGroup(5, 'Next', 'iclTypeName')
 
+call setline(1, ["Attribute x = 'hA5'; Parameter y = 8'hFF;",
+      \ "Attribute a = 'unfinished; Parameter p = 4'd7;"])
+call CheckGroup(1, 'Parameter', 'iclDeclaration')
+call CheckGroup(1, "8'hFF", 'iclNumber')
+call CheckGroup(2, 'Parameter', 'iclDeclaration')
+call CheckGroup(2, "4'd7", 'iclNumber')
+
+call setline(1, ['Instance x Of :: /* pause */ Module;',
+      \ 'Instance y Of ns /* note */ :: Source;'])
+call CheckGroup(1, 'pause', 'iclBlockComment')
+call CheckGroup(1, 'Module', 'iclTypeName')
+call CheckGroup(2, 'ns /*', 'iclTypeName')
+call CheckGroup(2, 'note', 'iclBlockComment')
+call CheckGroup(2, 'Source', 'iclTypeName')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
@@ -341,6 +356,21 @@ call CheckGroup(3, '-updateEn', '')
 call setline(1, ['iRunLoop 4 -tck', 'iRunLoop -tck 4'])
 call CheckGroup(1, '-tck', 'pdlOption')
 call CheckGroup(2, '-tck', 'pdlOption')
+
+call setline(1, ['iScan tap 4 -si \', '  "0b11 00" -so \', '  {0b00 11}', 'iApply'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, '00"', 'pdlNumber')
+call CheckGroup(3, '11}', 'pdlNumber')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+
+call setline(1, ['iScan tap 4 -si "0b01', 'iApply',
+      \ 'iScan tap 4 -so "0xA', 'iRead r', 'iScan tap 4 -si "0b01', '11"'])
+call CheckGroup(1, '-si', 'pdlOption')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, '-so', 'pdlOption')
+call CheckGroup(4, 'iRead', 'pdlCommand')
+call CheckGroup(5, '-si', 'pdlOption')
+call CheckGroup(6, '11', 'pdlNumber')
 
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)
