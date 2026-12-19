@@ -298,7 +298,9 @@ Module ClientTop {
         model = source.replace('Parameter W=4;', "Parameter W=4; Enum Values {Full=4'b0010;}", 1)
         model = model.replace('ScanInSource si;', 'ScanInSource si; RefEnum Values;')
         body = self.broadcast + 'on; iWrite a.value Full; iApply'
-        self.replay(model, 'iPDLLevel 1\niReset; ' + body + '\n')
+        commands = 'iPDLLevel 1\niReset; ' + body + '\n'
+        expected = self.replay(model, commands)
+        self.assertEqual(expected, self.replay(model.replace("4'b0010", "2"), commands))
         self.override_error(model.replace("4'b0010", "2'b10"), body, 'width')
 
     def multi_model(self):

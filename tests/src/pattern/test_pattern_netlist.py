@@ -201,6 +201,27 @@ class GeneratorProfile(unittest.TestCase):
                 good = fixtures[key + '-ok']['source'].replace('Module M ', 'Module Chains ')
                 self.check_flat_binding(bad, good, 'ToShiftEnPort tied high')
 
+    def test_single_scope_flat_declarations(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        for rule, key, change in (
+                ('6.4.5(b)', 'I03', ('Parameter W', 'DataInPort d; Parameter W')),
+                ('6.4.6.8(d)', 'S01-one', None),
+                ('6.3.11(a)', 'S01-forward', None),
+                ('6.4.10(d)', 'S01-reference', None),
+                ('6.4.10(e)', 'S01-boolean', None),
+                ('6.4.9(k)', 'A05-regs', ('=u,v', '=d,e')),
+                ('6.4.9(t)', 'A07-logic', ('q { z', 'q { 0')),
+                ('6.4.9(u)', 'O02-later-bad', ("3'h1", "3'h2")),
+                ('6.4.9(x)', 'S06-read-data', None),
+                ('6.4.16(b)', 'I-implicit', ('Port so; }', "Port so; DefaultLoadValue 1'b0; }")),
+                ('6.5.3(a)', 'B03-mixed', ('A=2', 'A=1'))):
+            with self.subTest(rule=rule, key=key):
+                case = fixtures[key]
+                bad = case['source']
+                good = bad.replace(*change) if change else fixtures[key + '-ok']['source']
+                self.check_flat_binding(bad.replace('Module M ', 'Module Chains '),
+                                        good.replace('Module M ', 'Module Chains '), case['strict'])
+
     def test_flat_port_bindings(self):
         scan = 'Module Chains { ScanInPort si; ScanOutPort so; ShiftEnPort se; }'
         for rule, missing in [('6.4.6.1(a)', 'ScanInPort'), ('6.4.6.2(a)', 'ScanOutPort')]:
@@ -236,6 +257,83 @@ class GeneratorProfile(unittest.TestCase):
             DataInPort b[1:0] { RefEnum E; }
         }"""
         self.check_flat_binding(shared.replace('A = 1', 'A = 2'), shared, 'truncates')
+
+    def test_unsized_register_enums(self):
+        scan = """ScanInPort si; ShiftEnPort se; CaptureEnPort ce; UpdateEnPort ue;
+            SelectPort sel; TCKPort t; DataInPort V[3:0];
+            ScanRegister r[3:0] { ScanInSource si; RefEnum E; PROPERTIES }
+            ScanOutPort so { Source r[0]; }"""
+        data = """DataInPort d[3:0]; DataInPort en;
+            DataRegister r[3:0] { WriteDataSource d; WriteEnSource en; RefEnum E; PROPERTIES }
+            DataOutPort q[3:0] { Source r; }"""
+        read = 'iPDLLevel 1\niReset; iRead r V; iApply\n'
+        write = 'iPDLLevel 1\niWrite r V; iApply\n'
+        partial = 'iPDLLevel 1\niWrite r(1) 1; iApply\n'
+        for rule, model, props, value, bits, command in (
+                ('6.3.8(i)', scan, 'ResetValue V;', "'bX1", 'xxx1', NOTE),
+                ('6.3.8(j)', scan, 'ResetValue V;', "'hX1", '0001', read),
+                ('6.3.8(l)', data, 'DefaultLoadValue V;', '1', '0001', write),
+                ('6.4.8(e)', scan, 'DefaultLoadValue V;', '1', '0001', write),
+                ('6.4.8(f)', scan, '', '1', '0001', write),
+                ('6.4.8(g)', scan, 'ResetValue V; CaptureSource r;', '1', '0001', read),
+                ('6.4.8(m)', scan, 'DefaultLoadValue V;', '1', '0001', partial),
+                ('6.4.8(t)', scan, 'CaptureSource V;', '1', '0001', read),
+                ('6.4.9(b)', data, '', '1', '0001', write),
+                ('6.4.9(f)', data, 'DefaultLoadValue V;', '1', '0001', partial),
+                ('6.4.9(p)', data, 'ResetValue V;', '1', '0001', read)):
+            with self.subTest(rule=rule):
+                source = ('Module Chains { Enum E { V = VALUE; } ' +
+                          model.replace('PROPERTIES', props) + ' }')
+                expected = self.replay(source.replace('VALUE', "4'b" + bits), command)
+                self.assertEqual(expected, self.replay(source.replace('VALUE', value), command))
+                flat = (self.root / 'debug/Chains.icl').read_text()
+                if props.startswith('CaptureSource'):
+                    self.assertIn("CaptureSource 1'b0, 1'b0, 1'b0, 1'b1;", flat)
+                elif props:
+                    self.assertIn(props.split()[0] + " 4'b" + bits + ";", flat)
+                if command == partial:
+                    port = 'r' if model == scan else 'd'
+                    self.assertIn(f'iWrite {port} 0b0011\n'.encode(), expected)
+                elif command != NOTE:
+                    self.assertIn(b'0b0001', expected)
+
+    def test_register_enum_observations(self):
+        self.flags += ('--model_readback',)
+        source = """Module Chains {
+            DataInPort d[3:0]; DataInPort en;
+            Enum E { V = VALUE; }
+            DataRegister r[3:0] { RefEnum E; WriteDataSource d; WriteEnSource en; ResetValue V; }
+            DataOutPort q[3:0] { Source r; }
+            LogicSignal hit { r == V; }
+            DataOutPort out { Source hit; }
+        }"""
+        for rule, value, action, port, result in (
+                ('6.4.9(i)', '1', 'iState r 15; iReset', 'q', '0001'),
+                ('6.4.10(b)', '1', 'iState r 3', 'out', '0'),
+                ('6.4.10(i)', "'bX1", 'iState r 3', 'out', '1')):
+            with self.subTest(rule=rule):
+                commands = (f'iPDLLevel 1\n{action}; iRead {port} 0; iApply; '
+                            f'iNote [iGetReadData {port} -bin]\n')
+                output = self.replay(source.replace('VALUE', value), commands)
+                self.assertTrue(output.endswith(f'iNote 0b{result}\n'.encode()), output)
+
+    def test_shared_register_enum(self):
+        source = """Module Chains {
+            Enum E { V = 1; }
+            DataInPort d[3:0];
+            DataRegister a[1:0] { RefEnum E; WriteDataSource d[1:0]; DefaultLoadValue V; }
+            DataRegister b[3:0] { RefEnum E; WriteDataSource d; DefaultLoadValue V; }
+        }"""
+        self.replay(source, NOTE)
+        flat = (self.root / 'debug/Chains.icl').read_text()
+        for bits in ('01', '0001'):
+            self.assertIn(f"DefaultLoadValue {len(bits)}'b{bits};", flat)
+        for bad in ('4', "4'b0001", "1'b1"):
+            with self.subTest(bad=bad):
+                path = self.root / 'source.icl'
+                path.write_text(source.replace('V = 1', 'V = ' + bad))
+                self.run_tool(path, self.root / 'source.pdl', ok=False)
+                self.assertEqual(flat, (self.root / 'debug/Chains.icl').read_text())
 
     def test_child_reset_sources(self):
         commands = 'iPDLLevel 1\niWrite p 1; iApply\n'

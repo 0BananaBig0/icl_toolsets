@@ -1117,12 +1117,13 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
 
 // Validate the same winning definitions used for binding. An isolated file
 // can hide a cross-file error or retain a definition replaced by a later file.
-void ValidateSources(const Design& design, const ModuleDefinition* restored) {
+void ValidateSources(const Design& design, const ModuleDefinition* restored,
+                     bool flat_only = false) {
   icl::IclDriver diagnostics;
   // Even a sole companion file can contain a shadowed copy of the flat top.
   const auto& modules = design.modules();
   const auto& first = modules.begin()->second;
-  if (!restored &&
+  if ((!restored || (flat_only && modules.size() == 1)) &&
       std::all_of(modules.begin(), modules.end(), [&](const auto& entry) {
         return entry.second.document == first.document;
       })) {
@@ -1138,7 +1139,7 @@ void ValidateSources(const Design& design, const ModuleDefinition* restored) {
   std::string_view definition_ns, lookup_ns;
   std::map<size_t, const ModuleDefinition*> origins;
   for (const auto& [name, module] : design.modules()) {
-    if (&module == restored) continue;
+    if ((&module == restored) != flat_only) continue;
     const auto& decl = module.declaration();
     const auto& uses =
         module.document->namespace_uses().at(module.declaration_index);
@@ -1214,7 +1215,7 @@ class Elaborator {
     CheckAliasConsumers();
     ConnectAddressedRegisters();
     const bool strict_flat = restored && netlist_.strict_ieee;
-    if (strict_flat) CheckFlatEnums();
+    CheckEnumWidths(strict_flat);
     ValidateInterfaces(strict_flat);
     CheckCombinationalConnections(netlist_);
     CheckSignalSources(netlist_, terminal, strict_flat);
@@ -1247,6 +1248,12 @@ class Elaborator {
         node.shared_data_mux_proof =
             ProveSharedDataMux(node, mux_proof_bits_remaining_);
       }
+    }
+    // With one scope the flat declarations retain their original roles.
+    // Check them separately so encoded names never bind to authored libraries.
+    // In a flattened hierarchy child inputs can instead be synthetic outputs.
+    if (strict_flat && netlist_.scopes.size() == 1) {
+      ValidateSources(design_, &module, true);
     }
     return std::move(netlist_);
   }
@@ -1889,20 +1896,29 @@ class Elaborator {
 
   // A fully unsized table may serve several widths. Compute the minimum
   // once per table without expanding every value to every consumer's width.
-  void CheckFlatEnums() const {
+  void CheckEnumWidths(bool strict_flat) const {
     struct Width {
       size_t fixed = 0;
       size_t minimum = 0;
     };
     std::map<size_t, Width> widths;
     for (const auto& node : netlist_.nodes) {
-      if (!node.enumeration) continue;
+      if (!node.enumeration ||
+          (!strict_flat && node.model != ModelKind::kRegister)) {
+        continue;
+      }
       const size_t id = *node.enumeration;
       const auto entry = widths.try_emplace(id);
       auto& width = entry.first->second;
       if (entry.second) {
         for (const auto& [name, value] : netlist_.nodes.at(id).constants) {
-          if (value.sized) width.fixed = value.data.size();
+          if (value.sized) {
+            if (width.fixed && width.fixed != value.data.size()) {
+              throw std::runtime_error(node.origin +
+                                       ": Enum member widths must match");
+            }
+            width.fixed = value.data.size();
+          }
           const auto first = value.data.find('1');
           if (first != std::string::npos) {
             width.minimum = std::max(width.minimum, value.data.size() - first);
@@ -1910,6 +1926,10 @@ class Elaborator {
         }
       }
       if (width.fixed && width.fixed != node.Width()) {
+        if (node.model == ModelKind::kRegister) {
+          throw std::runtime_error(node.origin + ": " + node.name +
+                                   ": enum value width mismatch");
+        }
         throw std::runtime_error(node.origin +
                                  ": RefEnum width does not match " + node.kind);
       }
@@ -2481,39 +2501,21 @@ class Elaborator {
         }
       }
     }
-    const auto ref = node.properties.find("RefEnum");
-    if (ref == node.properties.end()) return;
-    const auto& tokens = SourceTokens(netlist_, node.scope);
-    const auto& table = netlist_.NodeAt(
-        Path(netlist_.scopes[node.scope].path, tokens[ref->second.begin].text));
-    if (table.model != ModelKind::kEnum) {
-      throw std::runtime_error("RefEnum does not name an Enum");
-    }
-    for (const auto& entry : table.constants) {
-      if (entry.second.data.size() != node.Width()) {
-        throw std::runtime_error("enum value width mismatch");
-      }
-    }
   }
 
   std::optional<Constant> EnumValue(const NetlistNode& node,
                                     const Expression& value) const {
-    const auto ref = node.properties.find("RefEnum");
-    if (ref == node.properties.end() || value.end != value.begin + 1) {
+    if (!node.enumeration || value.end != value.begin + 1) {
       return std::nullopt;
     }
     const auto& tokens = SourceTokens(netlist_, node.scope);
-    const auto& table = netlist_.NodeAt(
-        Path(netlist_.scopes[node.scope].path, tokens[ref->second.begin].text));
-    if (table.model != ModelKind::kEnum) {
-      throw std::runtime_error("RefEnum does not name an Enum");
-    }
+    const auto& table = netlist_.nodes.at(*node.enumeration);
     const auto found = table.constants.find(tokens[value.begin].text);
     if (found == table.constants.end()) return std::nullopt;
-    if (found->second.data.size() != node.Width()) {
+    if (found->second.sized && found->second.data.size() != node.Width()) {
       throw std::runtime_error("enum value width mismatch");
     }
-    return found->second;
+    return found->second.Sized(node.Width());
   }
 
   Constant ConstantValue(const NetlistNode& node,

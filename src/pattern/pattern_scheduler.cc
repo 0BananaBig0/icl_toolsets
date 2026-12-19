@@ -1276,9 +1276,11 @@ class ScanScheduler::Impl {
           supplied = high == std::string::npos ? 1 : width - high;
         } else {
           const auto target = ResolvePdlTarget(netlist_, op.arguments.at(0));
-          const auto table = netlist_.nodes.at(target.declaration).enumeration;
-          if (table) {
-            supplied = netlist_.nodes.at(*table).constants.at(text).data.size();
+          const auto& object = netlist_.nodes.at(target.declaration);
+          if (object.enumeration) {
+            const auto& table = netlist_.nodes.at(*object.enumeration);
+            const auto& value = table.constants.at(text);
+            supplied = value.sized ? value.data.size() : object.Width();
           }
         }
         if (bits.size() != width || supplied != width ||

@@ -136,6 +136,14 @@ against the selected declaration's `RefEnum`, with the actual instance
 parameters. An alias needs its own enum declaration. A numeric operand or enum
 must fit the selected width without losing significant bits.
 
+An unsized enum member takes the width of the register that uses it.
+For example, two registers of widths 2 and 4 can share
+`Enum E { Run = 1; }`. Their `DefaultLoadValue Run;` values are
+`2'b01` and `4'b0001`. An explicitly sized member must match the
+register width. The same sizing applies to reset and capture values,
+logic comparisons and broadcast writes. A broadcast write still needs
+the width of the longest register in the group.
+
 The trailing option `-ignore_when_value_already_present auto|off|on` retains
 the original write operand and the generator's explicit-load policy. For
 example, `iWrite data 1 -ignore_when_value_already_present off` requests
@@ -346,8 +354,10 @@ total formal counts. This limit also applies to a final formal named
 In a level-0 library containing only declarations, explicit bit ranges
 and scan lengths can expose an oversized literal before execution.
 Executable streams keep width errors at the command or apply boundary
-so Tcl can catch them. If any file lacks a version header, the generator
-treats the stream as fragments and keeps its ordered runtime checks.
+so Tcl can catch them. Empty files and files containing only comments
+or separators leave the stream's version checks in effect. If a file
+contains commands without a version header, the generator treats the
+stream as fragments and keeps its ordered runtime checks.
 This also permits generated PDL replay.
 
 The option checks authored ICL modules together, including libraries
@@ -388,6 +398,9 @@ when the source checker could not determine it. If Tcl catches a failed
 When replaying a generated flat top, keep the same authored library files
 and input order. The generator checks the restored top on the assembled
 graph and runs shared source checks on the remaining definitions.
+When the restored top has a single scope, its declarations also undergo
+source checks in isolation. In a hierarchy, flattened child inputs can
+appear as output ports, so the original port roles come from the graph.
 The graph retains scan port pairs, address and enable sources, enum
 widths and control mux inputs. A fixed selector that always bypasses
 the required control input fails even when an earlier wildcard row
