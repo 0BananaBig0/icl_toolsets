@@ -1150,6 +1150,14 @@ selector, for example a constant `LogicSignal` or a bridge data input
 wired to a literal. A writable input's default value cannot guarantee
 the route throughout reset and normal operation.
 
+A scalar bridge can also forward TMS or TRST directly from its corresponding
+input. A single unambiguous TMS input can supply an implicit `ToTMSPort`
+source. The board connection must preserve polarity and reach a matching
+pin. A standalone scan client can coexist with unused scalar TMS or TRST
+inputs at the top level, including direct forwarding to unused outputs.
+The generator checks for other consumers before ignoring those pins.
+See the [Tessent comparisons](../../tests/tessent-oracle.md#nine-design-dependent-rules).
+
 The fixture below uses separate scan inputs and returns for each chip.
 From the repository root, replay the two-chip Tessent procedure with these
 commands.

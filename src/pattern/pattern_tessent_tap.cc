@@ -60,8 +60,16 @@ size_t Driver(const Netlist& netlist, const NetlistNode& node,
 // asynchronous reset. Never infer that from a writable pin's initial value.
 size_t ControlDriver(const Netlist& netlist, size_t at,
                      const std::string& kind) {
-  const bool forwarded = netlist.nodes[at].kind == "To" + kind;
-  if (forwarded) at = Driver(netlist, netlist.nodes[at]);
+  const auto& port = netlist.nodes[at];
+  const bool forwarded = port.kind == "To" + kind;
+  if (forwarded) {
+    at = Driver(netlist, port);
+    const auto& input = netlist.nodes[at];
+    if (input.kind == kind && input.Width() == 1 && input.scope == port.scope &&
+        port.Width() == 1 && port.scope != 0) {
+      return Driver(netlist, input);
+    }
+  }
   const auto& mux = netlist.nodes[at];
   if (mux.kind != "DataMux" || mux.Width() != 1) return at;
   const auto& select = Bits(mux, "SelectedBy");

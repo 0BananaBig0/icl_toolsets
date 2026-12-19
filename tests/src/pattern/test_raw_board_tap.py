@@ -210,6 +210,31 @@ iScan IFB 4 -si 10 -so 0; iApply
                 self.assertEqual(stil.read_bytes(), waveform)
         return text
 
+    def test_forwarded_board_controls(self):
+        self.board('boardA')
+        source = self.source('iScan -ir IFA 4 -si 3 -so 1; iApply')
+        expected = self.midpoint_replay(source)
+        board = (FIXTURE / 'boardA/board.icl').read_text()
+        bridge = '''Module Link {
+          TMSPort ms; ToTMSPort out { Source ms; }
+          TRSTPort rst; ToTRSTPort tr { Source rst; }
+        }
+        '''
+        wired = board.replace('Instance cA', '''Instance bridge Of Link {
+          InputPort ms = MSA; InputPort rst = RSA;
+        }
+        Instance cA''').replace('TMSA = MSA', 'TMSA = bridge.out').replace(
+            'TRSTA = RSA', 'TRSTA = bridge.tr')
+        design = self.root / 'forward.icl'
+        self.inputs[self.inputs.index(FIXTURE / 'boardA/board.icl')] = design
+        for link in (bridge, bridge.replace(' { Source ms; }', ';')):
+            design.write_text(link + wired)
+            self.assertEqual(expected, self.midpoint_replay(source))
+        for pin in ('ms', 'rst'):
+            design.write_text(bridge.replace('Source ' + pin, 'Source ~' + pin) + wired)
+            self.assertIn('non-inverted', self.run_tool(source, ok=False))
+            self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
     def test_fixed_tap_control_routes(self):
         model = (FIXTURE / 'singleA/complete.icl').read_text().replace('Module ChipA {', 'Module Board {')
         design = self.root / 'board.icl'
