@@ -178,10 +178,11 @@ until there is evidence for the intended bit association.
 ## Corpus and directional qualification
 
 - Preserve the [ordered Tessent source check](../../tests/src/pattern/model-verification.md#reassemble-the-current-tessent-sources)
-  when extending the [five full-chip LBIST cases](../../tests/tessent-oracle.md#full-chip-lbist-requests).
-  Check the IR and the selected scan path at each apply, including any
-  simultaneous events on unselected registers. Establish how the MBIST
-  host drives `BIST_HOLD` before accepting a replay that depends on it.
+  when extending the [five verified full-chip requests](../../tests/tessent-ijtag-access.md).
+  All five keep the shift-only `BIST_HOLD` branch bypassed. For requests
+  that open it, check each selected path, shared reset, clock and off-path
+  event against the actual host and receiver. Physical PIC replay needs
+  a TAP wrapper with the IR decode and serial and control bindings.
 - Preserve the [MBIST argument diagnostics](../../tests/tessent-oracle.md#procedure-arguments-in-mbist-files)
   when testing Tessent-specific PDL. Fourteen of the 90 vendor PDL files
   also contain `iTopProc` and `iForcePort`. Three contain `iComparePort`.

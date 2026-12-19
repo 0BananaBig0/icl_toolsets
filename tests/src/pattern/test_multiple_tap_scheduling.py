@@ -500,6 +500,80 @@ Module Socket {
         error = self.run_tool(call, inputs=self.inputs + ['--pdl', changed], extra=physical, ok=False)
         self.assertIn('TAP capture comparison differs at serial bit 0: expected 1, observed 0', error)
 
+    def test_inserted_nested_sib_first_load(self):
+        cases = helpers.ROOT / 'tests/cases'
+        manifest = json.loads((cases / 'eda_sources.json').read_text())
+        chip = next(item for item in manifest['sources'] if item['path'].endswith(
+            '/cpu_top_gate.dft_inserted_design/cpu_top.icl'))
+        modules = {item['id']: item['path'] for item in manifest['modules']}
+        self.inputs = ['--top_module', 'cpu_top', '--icl',
+                       *(cases / modules[mid] for mid in chip['modules'])]
+        endpoint = 'cpu_top_rtl2_tessent_lbist_inst'
+        main = self.root / 'source.pdl'
+        main.write_text(f'iPDLLevel 1\niReset\niWrite {endpoint}.bist_setup LongSetup\niApply\n')
+        output = self.run_tool(main, extra=('--debug',))
+        groups = output.split('iApply\n')
+        self.assertEqual(len(groups), 6)
+        self.assertIn(f'iWrite {endpoint}.ijtag_so_ff 0b0', groups[3])
+        self.assertNotIn(f'{endpoint}.capture_phase_size', output)
+        self.assertNotIn(f'{endpoint}.bist_setup', groups[3])
+        self.assertIn(f'iWrite {endpoint}.bist_setup 0b001', groups[4])
+        self.assertEqual(output, self.run_tool(main, 'flat.pdl',
+                                               inputs=['--icl', 'debug/cpu_top.icl']))
+        generated = self.root / 'result.pdl'
+        self.assertEqual(output, self.run_tool(generated, 'replay.pdl'))
+        # Capture precedes the update that closes the innermost SIB.
+        sib = f'{endpoint}.cpu_top_rtl2_tessent_lbist_sib_control_registers_i.sib'
+        groups[4] = groups[4].replace(f'iWrite {sib} 0b1', f'iWrite {sib} 0b0')
+        groups[4] += f'iRead {endpoint}.bist_setup 0b000\n'
+        main.write_text('iApply\n'.join(groups))
+        closed = self.run_tool(main, 'closed.pdl', extra=('--physical_pdl',))
+        self.assertIn(f'iWrite {sib} 0b0', closed.split('iApply\n')[4])
+        self.assertIn(f'iRead {endpoint}.bist_setup 0b000', closed)
+
+    def test_inserted_short_ir_with_long_inactive_branch(self):
+        corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
+        top = 'chip_top_rtl1_tessent_tap_main'
+        wrapper = self.root / 'socket.icl'
+        self.inputs = ['--top_module', 'Socket', '--icl',
+                       corpus / (top + '_fb33604de4d0ce75.icl'),
+                       corpus / (top + '_fsm_bf20eb113a8d5606.icl'), wrapper]
+        wrapper.write_text(f"""Module Socket {{
+  TCKPort ck; TMSPort ms; TRSTPort rst; ScanInPort si;
+  ScanOutPort so {{ Source controller.tdo; }}
+  ScanInterface boundary {{ Port ck; Port ms; Port rst; Port si; Port so; }}
+  Instance controller Of {top} {{
+    InputPort tck = ck; InputPort tms = ms; InputPort trst = rst; InputPort tdi = si;
+    InputPort host_1_from_so = branch.so;
+  }}
+  Instance branch Of Branch {{ InputPort si = si; }}
+}}
+Module Branch {{
+  ScanInPort si;
+  ScanRegister payload[1099:0] {{ ScanInSource si; ResetValue 0; }}
+  ScanMux mux SelectedBy sib {{ 1'b0: si; 1'b1: payload[0]; }}
+  ScanRegister sib {{ ScanInSource mux; CaptureSource sib; ResetValue 0; }}
+  ScanOutPort so {{ Source sib; }}
+}}""")
+        main = self.root / 'source.pdl'
+        request = ('iPDLLevel 1\niReset\niWrite controller.instruction 0\n'
+                   'iRead controller.instruction 1\niApply\n'
+                   'iWrite branch.sib 1\niRead branch.sib 0\niApply\n')
+        main.write_text(request)
+        opts = ('--physical_pdl', '--debug')
+        output = self.run_tool(main, extra=opts)
+        self.assertEqual(output.count('iApply\n'), 2)
+        flat = self.root / 'debug/Socket.icl'
+        previous = flat.read_bytes()
+        for program, error in (
+                (request.replace('iRead controller.instruction 1', 'iRead controller.instruction 0'),
+                 'TAP capture comparison differs at serial bit 0'),
+                (request + 'iWrite branch.payload 0\niApply\n', 'event-work limit exceeded')):
+            main.write_text(program)
+            self.assertIn(error, self.run_tool(main, extra=opts, ok=False))
+            self.assertEqual(output, (self.root / 'result.pdl').read_text())
+            self.assertEqual(previous, flat.read_bytes())
+
     def test_inserted_internal_scans_preserve_external_data_register(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         top = 'chip_top_rtl1_tessent_tap_main'

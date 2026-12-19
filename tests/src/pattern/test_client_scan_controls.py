@@ -118,6 +118,68 @@ class ClientScanControls(unittest.TestCase):
             self.assertIn('interface controls require event scheduling integration', error)
             self.assertEqual(original, generated.read_bytes())
 
+    def test_nested_sib_client(self):
+        origin = ('tessent_2026.2_usage_examples/tessent_example_hybrid_tk_lbist_flow_v2026.2/'
+                  'tsdb_outdir/dft_inserted_designs/piccpu_gate1.dft_inserted_design/piccpu.icl')
+        icl, pdl = self.root / 'network.icl', self.root / 'source.pdl'
+        icl.write_bytes(b'\n'.join((ROOT / 'tests/cases' / item['path']).read_bytes()
+                                   for item in origin_files(ROOT, origin)))
+        target = 'piccpu_rtl2_tessent_lbist_inst.bist_setup'
+        pdl.write_text(f'iPDLLevel 1\niReset\niWrite {target} LongSetup\niApply\n')
+        result = self.run_tool(icl, pdl, top='piccpu')
+        self.assertEqual(result.count(b'iApply\n'), 4)
+        self.assertIn(f'iWrite {target} 0b001'.encode(), result)
+        flat = self.root / 'debug/piccpu.icl'
+        self.assertEqual(result, self.run_tool(flat, pdl, 'flat/result.pdl', top='piccpu'))
+        self.assertEqual(flat.read_bytes(), (self.root / 'flat/debug/piccpu.icl').read_bytes())
+        self.assertEqual(result, self.run_tool(icl, self.root / 'result.pdl',
+                                               'replay/result.pdl', top='piccpu'))
+
+    def test_host_shift_control_isolation(self):
+        # The downstream client has shift enable, no select, and a shared active-low reset.
+        reset = 'ResetPort rst { ActivePolarity 0; }'
+        source = f'''Module Host {{ {PORTS} {reset}
+          ScanInPort ret; ScanOutPort send {{ Source si; }} ToShiftEnPort hold;
+          ScanMux branch SelectedBy opened {{ 1'b1: ret; 1'b0: si; }}
+          ScanRegister opened {{ ScanInSource branch; CaptureSource opened; ResetValue 0; }}
+          ScanOutPort so {{ Source opened; }} {INTERFACE}
+          ScanInterface host {{ Port send; Port ret; Port hold; }}
+        }}
+        Module Side {{ ScanInPort si; ShiftEnPort se; TCKPort ck; {reset}
+          ScanRegister value {{ ScanInSource si; CaptureSource value; ResetValue 1; }}
+          ScanOutPort so {{ Source value; }}
+          ScanInterface client {{ Port si; Port so; Port se; Port ck; Port rst; }}
+        }}
+        Module ClientTop {{ {PORTS} {reset}
+          Instance h Of Host {{ InputPort si = si; InputPort sel = sel; InputPort ce = ce;
+            InputPort se = se; InputPort ue = ue; InputPort ck = ck; InputPort rst = rst;
+            InputPort ret = side.so; }}
+          Instance side Of Side {{ InputPort si = h.send; InputPort se = h.hold;
+            InputPort ck = ck; InputPort rst = rst; }}
+          ScanOutPort so {{ Source h.so; }} {INTERFACE}
+        }}'''
+        first = 'iReset; iRead h.opened 0; iWrite h.opened 1; iApply; '
+        plain = source[:source.index('Instance side')] + source[source.index('ScanOutPort so { Source h.so;'):]
+        plain = plain.replace('InputPort ret = side.so;', '').replace('1\'b1: ret;', "1'b1: si;")
+        plain = plain.replace('ScanInterface host { Port send; Port ret; Port hold; }', '')
+        self.assertEqual(self.replay(plain, first), self.replay(source, first))
+        body = first + ('iRead side.value 1; iWrite side.value 0; iApply; '
+                        'iRead side.value 0; iWrite h.opened 0; iApply; '
+                        'iReset; iWrite h.opened 1; iApply; iRead side.value 1; iApply; '
+                        'iNote [iGetStatus];')
+        result = self.replay(source, body)
+        self.assertIn(b'iNote 0\n', result)
+        flat = self.root / 'debug/ClientTop.icl'
+        before = flat.read_bytes()
+        for bad in (source.replace('se = h.hold', 'se = ~h.hold'),
+                    source.replace('ret = side.so', 'ret = si'),
+                    source.replace('hold;', "hold { Source 1'bx; }", 1)):
+            icl = self.root / 'bad.icl'
+            icl.write_text(bad)
+            self.run_tool(icl, self.root / 'source.pdl', extra=('--model_readback',), ok=False)
+            self.assertEqual(result, (self.root / 'result.pdl').read_bytes())
+            self.assertEqual(before, flat.read_bytes())
+
     def test_nested_host_without_a_receiver(self):
         host = '''Module Host {
           ScanInPort ret; ScanOutPort send { Source value[0]; }

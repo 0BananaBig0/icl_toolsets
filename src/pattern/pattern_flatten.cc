@@ -185,17 +185,17 @@ bool DefaultInput(const NetlistNode& node) {
          node.constants.count("DefaultLoadValue");
 }
 
-bool HasImplicitHostSelect(const Netlist& netlist, const NetlistNode& node) {
+bool HasImplicitHostControl(const Netlist& netlist, const NetlistNode& node) {
   if (!node.scope || !node.scan_interface ||
-      node.scan_interface->kind != ScanInterfaceKind::kHost ||
-      node.scan_interface->ports.size() != 2) {
+      node.scan_interface->kind != ScanInterfaceKind::kHost) {
     return false;
   }
   bool returned = false, implicit = false;
   for (const auto& bit : node.scan_interface->ports) {
     const auto& port = netlist.nodes.at(bit.node);
     returned |= port.kind == "ScanInPort";
-    implicit |= port.kind == "ToSelectPort" && !port.inputs.count("Source");
+    implicit |= (port.kind == "ToSelectPort" || port.kind == "ToShiftEnPort") &&
+                !port.inputs.count("Source");
   }
   return returned && implicit;
 }
@@ -244,7 +244,7 @@ Json Metadata(const Netlist& netlist) {
     const auto& node = netlist.nodes.at(entry.second);
     if (!save_broadcasts && netlist.broadcast_declarations_known &&
         netlist.taps.empty()) {
-      save_broadcasts = HasImplicitHostSelect(netlist, node);
+      save_broadcasts = HasImplicitHostControl(netlist, node);
     }
     for (size_t i = 0; i < node.one_hot_sources.size(); ++i) {
       const auto& source = node.one_hot_sources[i];

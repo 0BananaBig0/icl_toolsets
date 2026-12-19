@@ -617,6 +617,19 @@ class ScanScheduler::Impl {
           (roles.count(node.kind) || node.kind == "TMSPort" ||
            node.kind == "TRSTPort") &&
           !bound_controls.count(id)) {
+        // A nested scalar TCK omitted from the interface may still be
+        // wired directly to the root scan clock (6.4.6.17-18).
+        if (node.kind == "TCKPort" && node.scope && node.Width() == 1 &&
+            clients.size() == 1 && node.inputs.count("Source")) {
+          const auto root = std::find_if(
+              client_clocks_.begin(), client_clocks_.end(),
+              [&](Key pin) { return !netlist.nodes[pin.first].scope; });
+          if (root != client_clocks_.end()) {
+            const auto clock = EndStateSource({id, node.left}, root->first);
+            if (!clock.inverted && Key{clock.node, clock.index} == *root)
+              continue;
+          }
+        }
         if (!node.scope && node.Width() == 1 && !clients.empty() &&
             (node.kind == "TMSPort" || node.kind == "TRSTPort")) {
           if (!isolated) isolated = IsolatedTapPins();
@@ -818,7 +831,8 @@ class ScanScheduler::Impl {
         }
       }
     }
-    std::set<Key> inferred;
+    const auto shifts = ImplicitShiftReceivers(netlist_, interfaces);
+    std::set<Key> inferred, nested;
     std::vector<bool> reachable;
     size_t work = 1048576;
     for (const auto& binding : interfaces) {
@@ -844,6 +858,9 @@ class ScanScheduler::Impl {
         return true;
       };
       const auto ports = lane(binding);
+      if (ports.size() == 3 && ports.count("ToShiftEnPort") &&
+          ports.count("ScanInPort") && shifts.count(ports.at("ScanInPort")))
+        continue;
       // A tied-off host needs no receiver, but its serial pins must stay
       // outside the potential scan paths (IEEE 1687 6.4.6.8(c)).
       if (ports.count("ToShiftEnPort")) {
@@ -881,26 +898,45 @@ class ScanScheduler::Impl {
       const auto gate = ports.at("ToSelectPort");
       const auto* driver = source(gate);
       const bool implicit = !driver;
+      const auto& owner = clients[binding.scope].front();
+      const auto* ingress = source(owner.input);
+      if (implicit && (!netlist_.broadcast_declarations_known ||
+                       clients[0].size() != 1 || !select_uses[gate]))
+        fail();
+      if (implicit && !select_wire(owner.select, clients[0].front().select))
+        nested.insert(owner.select);
+      if (driver && driver->node == kMissing && driver->constant != '0' &&
+          driver->constant != '1')
+        fail();
       Key send;
-      if (implicit) {
-        const auto& owner = clients[binding.scope].front();
-        if (!netlist_.broadcast_declarations_known || ports.size() != 2 ||
-            select_uses[gate] != 1 || clients[0].size() != 1 ||
-            !select_wire(owner.select, clients[0].front().select)) {
+      if (ports.count("ScanOutPort")) {
+        send = ports.at("ScanOutPort");
+        const auto* wire = source(send);
+        if (!wire || wire->node == kMissing || (!implicit && ports.size() != 3))
           fail();
-        }
-        const auto* ingress = source(owner.input);
+        if (implicit &&
+            (wire->inverted || Key{wire->node, wire->index} != owner.input ||
+             !ports.count("ToShiftEnPort")))
+          fail();
+      } else {
         if (!ingress || ingress->inverted || ingress->node == kMissing) fail();
         send = {ingress->node, ingress->index};
-      } else {
-        if (ports.size() != 3 || !ports.count("ScanOutPort") ||
-            (driver->node == kMissing && driver->constant != '0' &&
-             driver->constant != '1')) {
-          fail();
+        // A nested SIB may return storage in its containing module.
+        // No downstream select is inferred from a driven output.
+        if (!implicit) {
+          const auto* returned = source(ports.at("ScanInPort"));
+          if (!returned || returned->node == kMissing) fail();
+          const auto& node = netlist_.nodes[returned->node];
+          if (node.kind == "ScanOutPort") {
+            const auto& peers = receivers[{returned->node, returned->index}];
+            if (peers.size() != 1 || !select_wire(peers.front().select, gate))
+              fail();
+          } else if (node.scope != netlist_.scopes[binding.scope].parent ||
+                     (node.kind != "ScanRegister" && node.kind != "ScanMux")) {
+            fail();
+          }
+          continue;
         }
-        send = ports.at("ScanOutPort");
-        const auto* ingress = source(send);
-        if (!ingress || ingress->node == kMissing) fail();
       }
       const auto start = ids_.find(ports.at("ScanInPort")),
                  stop = ids_.find(send);
@@ -922,6 +958,7 @@ class ScanScheduler::Impl {
       };
       const auto branch = segment(start->second, stop->second);
       bool connected = false;
+      std::set<Key> destinations;
       for (size_t id : branch) {
         const auto bit = graph_[id].bit;
         const auto found = receivers.find({bit.node, bit.index});
@@ -933,19 +970,35 @@ class ScanScheduler::Impl {
               !branch.count(input->second)) {
             continue;
           }
-          const auto* driver = source(receiver.select);
-          if (implicit &&
-              (!driver || Key{driver->node, driver->index} != gate)) {
-            continue;
+
+          // The return of a nested SIB can share its upstream serial
+          // source with the SIB's own input.
+          if (!select_wire(receiver.select, gate)) continue;
+          auto end = input;
+          if (implicit) {
+            const auto* wire = source(receiver.input);
+            if (!wire || wire->node == kMissing) fail();
+            end = ids_.find({wire->node, wire->index});
           }
-          if (select_wire(receiver.select, gate) &&
-              !segment(id, input->second).empty()) {
+          if (end != ids_.end() && !segment(id, end->second).empty()) {
             connected = true;
-            if (implicit) inferred.insert(receiver.select);
+            if (implicit) {
+              inferred.insert(receiver.select);
+              const auto* direct = source(receiver.select);
+              if (direct && Key{direct->node, direct->index} == gate)
+                destinations.insert(receiver.select);
+            }
           }
         }
       }
-      if (!connected) fail();
+      if (!connected || (implicit && destinations.size() != select_uses[gate]))
+        fail();
+    }
+    for (const auto& pin : nested) {
+      if (!inferred.count(pin))
+        throw std::runtime_error(
+            netlist_.nodes[pin.first].origin +
+            ": interface controls require event scheduling integration");
     }
     return inferred;
   }
@@ -5942,7 +5995,14 @@ class ScanScheduler::Impl {
         step.writes.emplace(name, step.loads.at(name));
         fill[id] = exact ? run->State().Value(id) : step.loads.at(name);
       }
-      if (exact) {
+      if (inserted_access) {
+        // Internal replay excludes off-path CSU. Preserve first-load and
+        // previous-load fill for untouched segments (6.4.8 m-o).
+        for (const auto id : resets) {
+          if (!controls.count(id) && fill.count(id))
+            fill[id] = physical ? run->State().Value(id) : ResetFill(id);
+        }
+      } else if (exact) {
         // Bypassed storage can update to X without a binary control event.
         for (size_t id : registers_) fill.at(id) = run->State().Value(id);
       }
@@ -9165,7 +9225,8 @@ class ScanScheduler::Impl {
       const std::set<size_t>& required, bool together,
       const std::map<size_t, std::string>& preserved,
       const std::map<size_t, std::string>& desired, bool physical,
-      const Observation& observe) {
+      const Observation& observe,
+      const std::map<size_t, std::string>& fixed_loads, size_t max_steps) {
     const auto ir = tap_->instruction_register;
     const auto& lane = netlist_.taps.begin()->first;
     Impl trial(*this);
@@ -9200,6 +9261,19 @@ class ScanScheduler::Impl {
       };
     }
     scan(goals, expected, required, together, physical, sample);
+    // Greedy batches can include constraints for selectors behind closed
+    // SIBs. Check every selector actually shifted before committing the trial.
+    if (steps.size() > max_steps)
+      throw std::runtime_error("inserted TAP step limit");
+    for (const auto& step : steps) {
+      for (const auto& [name, bits] : step.loads) {
+        const auto id = netlist_.node_ids.at(name);
+        const auto fixed = fixed_loads.find(id);
+        if (fixed != fixed_loads.end() && fixed->second != bits)
+          throw std::runtime_error("inserted TAP prerequisite differs for " +
+                                   name);
+      }
+    }
     state_.Restore(trial.state_);
     execution_ = std::move(trial.execution_);
     fill_ = std::move(trial.fill_);
@@ -10410,19 +10484,21 @@ class ScanScheduler::Impl {
       }
     }
     if (tap_ && tap_->inserted_controller && netlist_.taps.size() == 1 &&
-        !required.empty() && !data_plan.order.empty() && data_reads.empty() &&
+        !required.empty() &&
+        (!data_plan.order.empty() || (!mixed && !permitted_tap_data)) &&
+        data_reads.empty() &&
         std::all_of(goals.begin(), goals.end(),
                     [&](const auto& goal) {
                       return netlist_.nodes[goal.first].kind == "ScanRegister";
                     }) &&
-        end_states_.empty() && fixed_loads.empty() &&
+        end_states_.empty() &&
         std::all_of(groups.begin(), groups.end(), [](const auto& group) {
           return group.first.first == kMissing;
         })) {
       try {
-        auto steps =
-            SolveInserted(goals, expected, required, together, preserved,
-                          desired_preserved, physical, observe);
+        auto steps = SolveInserted(goals, expected, required, together,
+                                   preserved, desired_preserved, physical,
+                                   observe, fixed_loads, max_steps);
         if (scoped_reads) {
           auto& reads = steps.back().expected;
           reads.clear();

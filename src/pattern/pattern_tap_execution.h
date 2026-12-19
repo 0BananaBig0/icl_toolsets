@@ -10,6 +10,12 @@
 #include "pattern/pattern_tap.h"
 
 namespace pattern {
+// Source-less shift outputs on direct, non-broadcast host/client pairs.
+using ScanPin = std::pair<size_t, int64_t>;
+std::map<ScanPin, ScanPin> ImplicitShiftReceivers(
+    const Netlist& netlist,
+    const std::vector<ScanInterfaceBinding>& interfaces);
+
 // Observed pin events execute the TAPs driven by those clocks. The immutable
 // netlist must outlive the executor. This is hardware replay, not pattern
 // scheduling.

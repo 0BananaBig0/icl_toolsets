@@ -81,13 +81,15 @@ replay.
 
 | Top | Cases | Tessent 2026.2 | Local result in both builds |
 | --- | ---: | --- | --- |
-| `cpu_top` | 2 | Both exported five applies | Source and reverse scheduling reached a resource limit. Physical replay exceeded the TAP event budget on the IR scan. |
-| `piccpu` | 3 | All exported | The MBIST host interface needs control event scheduling before generation or replay. |
+| `cpu_top` | 2 | Both exported five applies | Direct generation passed. Reverse and physical replay matched all five applies. |
+| `piccpu` | 3 | All exported four applies | Direct generation passed. Reverse replay matched all four applies. Physical mode requires a TAP wrapper. |
 | Instrument alone | 7 | Two unassigned scan port diagnostics, three unresolved modules and two missing TSDB metadata files | Multiple scan outputs require shared control scheduling. |
 
-The five full-chip exports remain open compatibility cases. The seven
-instrument-only failures do not establish equivalence. Keep the host controls,
-off-path register effects and capture checks when extending replay.
+The [full-chip access queue](tessent-ijtag-access.md) records the baseline,
+input and output hashes, control decisions and per-mode checks for these
+five compatibility cases. Strict mode still rejects the ranged `RefEnum`
+spelling. The seven instrument-only results above are historical diagnostics
+and provide no equivalence evidence.
 
 ### Procedure arguments in MBIST files
 
