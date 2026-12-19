@@ -74,9 +74,10 @@ syntax keyword iclProperty Source CaptureSource ScanInSource ReadDataSource
 syntax keyword iclProperty BSDLEntity nextgroup=@iclEntity skipwhite skipnl skipempty
 syntax region iclEntity contained transparent start=/\<[A-Za-z]/ end=/;/ end=/\ze[{}]/
       \ contains=iclName,iclBlockComment,iclLineComment nextgroup=@iclInstruction skipwhite skipnl skipempty
-syntax match iclInstruction contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+syntax match iclInstruction contained transparent /\<\%(Module\s\+[A-Za-z]\)\@![A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclName nextgroup=@iclInstructionBody skipwhite skipnl skipempty
-syntax region iclInstructionBody contained transparent start=/{/ end=/}/
+" Module { ... } is an instruction, but Module name starts a new definition.
+syntax region iclInstructionBody contained transparent start=/{/ end=/}/ end=/^\s*\zeModule\s\+[A-Za-z]/
       \ contains=iclDeclaration,iclProperty,iclBlockComment,iclLineComment
       \ nextgroup=@iclInstruction skipwhite skipnl skipempty
 
@@ -114,8 +115,8 @@ syntax region iclString start=/"/ skip=/\\\\\|\\"/ end=/"/
 syntax keyword iclTodo TODO FIXME XXX NOTE contained
 syntax region iclBlockComment start=/\/\*/ end=/\*\// contains=iclTodo,@Spell
 syntax match iclLineComment /\/\/.*/ contains=iclTodo,@Spell
-" Reconstruct nextgroup across nearby line breaks when redrawing mid-buffer.
-syntax sync ccomment iclBlockComment minlines=10
+" Reconstruct multiline names and enum bodies on jumps without rescanning the file.
+syntax sync ccomment iclBlockComment minlines=100
 
 highlight default link iclTypeKeyword Structure
 highlight default link iclTypeReference Keyword

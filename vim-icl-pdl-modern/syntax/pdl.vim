@@ -22,10 +22,16 @@ syntax keyword pdlCommand contained iForcePort iComparePort iPulseClock iSuspend
       \ iResumePdlRetargeting iEvent iGoToTapState
 syntax keyword pdlCommand contained iProc iCall iTopProc nextgroup=@pdlProcName skipwhite
 syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue
-syntax match pdlProcContinue contained transparent /\\$/ contains=tclLineContinue
+syntax match pdlProcContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlProcName skipwhite skipnl
-" Continued arguments can begin in column one without starting a new command.
-syntax match tclLineContinue /\\$/ nextgroup=pdlContinuedWord skipwhite skipnl
+" Only carry pending arguments onto a nonblank line. A continuation at
+" command start (including after a semicolon or bracket) still expects a verb.
+syntax match tclLineContinue /\\\@<!\%(\\\\\)*\\\ze\n\s*\S/
+      \ nextgroup=pdlContinuedWord,pdlArgContinue skipwhite skipnl
+syntax match pdlArgContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
+      \ nextgroup=pdlContinuedWord,pdlArgContinue skipwhite skipnl
+syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\\$/ contains=tclLineContinue
+      \ nextgroup=pdlCommand skipwhite skipnl containedin=tclEmbeddedStatement
 syntax match pdlContinuedWord contained transparent /i[A-Z]\w*/ contains=NONE
 syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement

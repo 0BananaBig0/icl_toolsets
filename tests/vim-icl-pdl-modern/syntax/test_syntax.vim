@@ -229,6 +229,27 @@ call CheckGroup(4, 'Source', 'iclName')
 call CheckGroup(6, 'Module', 'iclTypeKeyword')
 call CheckGroup(8, 'DataInPort', 'iclPort')
 
+" Unfinished AccessLink instructions must not consume a later module.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished.icl')
+call setline(1, ['AccessLink tap Of STD_1149_1_2013 { BSDLEntity Chip;',
+      \ '  Module { ActiveSignals { Source; } }',
+      \ '  TEST { ActiveSignals { Module; }',
+      \ 'Module Next { DataInPort d; }', 'Module More { ScanInPort si; }'])
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(3, 'ActiveSignals', 'iclProperty')
+call CheckGroup(4, 'Module', 'iclTypeKeyword')
+call CheckGroup(4, 'Next', 'iclTypeName')
+call CheckGroup(4, 'DataInPort', 'iclPort')
+call CheckGroup(5, 'Module', 'iclTypeKeyword')
+
+" Jump into an enum before any of its earlier members have been drawn.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/enum-jump.icl')
+call setline(1, ['Enum State {'] + map(range(1, 80), '"  V" . v:val . " = " . v:val . ";"')
+      \ + ['  Module = 88;', 'Source = 99;', '}'])
+call CheckGroup(82, 'Module', 'iclName')
+call CheckGroup(83, 'Source', 'iclName')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/numbers.icl')
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
@@ -435,6 +456,20 @@ call CheckGroup(9, 'iReset', 'tclComment')
 call CheckGroup(10, 'iRead', 'pdlCommand')
 call CheckGroup(11, '#', 'tclString')
 call CheckGroup(12, 'TODO', 'tclTodo')
+
+" Continue command position and argument position separately.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/command-start.pdl')
+call setline(1, ['iApply; \', '  iReset', 'if {$ok} { \', '  iApply }',
+      \ 'set x foo\\', 'iApply', 'iWrite \', '  \', '  iReset 0b1',
+      \ 'iApply;\', 'iRead r', 'set v [\', '  iGetStatus]'])
+for [n, word] in [[2, 'iReset'], [4, 'iApply'], [6, 'iApply'], [11, 'iRead'], [13, 'iGetStatus']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+call CheckGroup(9, 'iReset', '')
+
+call setline(1, ['iCall \', '   ', 'iApply', 'iWrite \', '   ', 'iReset'])
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iReset', 'pdlCommand')
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
