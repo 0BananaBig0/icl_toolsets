@@ -1316,7 +1316,13 @@ Declare `IDCODE` in the instruction register's `RefEnum` and set the
 register's `ResetValue` to that opcode. The matching data mux arm must
 select the serial output bit of a local 32-bit `ScanRegister` driven by
 the TAP scan input. Supply its binary `CaptureSource` with bit 0 set to
-one. If present, `tessent_device_id_reg` must name that register.
+one. If present, `tessent_device_id_reg` requires an explicit `IDCODE`
+opcode and must name that register.
+
+For a single inserted TAP with external data registers, use
+`--physical_pdl` to scan the ID directly. The generator checks that
+the scan leaves external storage unchanged. It rejects a data clock
+driven by TCK or an active or unknown external scan event.
 
 The [example controller](../../../tests/cases/ours/pattern_generation/icl_idcode/model.icl)
 uses a three-bit instruction register. Reset loads `010`, so the first

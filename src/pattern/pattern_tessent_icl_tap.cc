@@ -146,6 +146,8 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
     Require(reset_code == model.opcodes.at("IDCODE").front(), ir,
             "TAP reset must select IDCODE");
   } else {
+    Require(!scope.attributes.count("tessent_device_id_reg"), ir,
+            "tessent_device_id_reg requires an IDCODE opcode");
     Require(reset_code == std::string(ir.Width(), '1'), ir,
             "invalid inserted TAP IR, reset, bypass or DR selector");
   }
