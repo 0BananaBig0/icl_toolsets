@@ -174,6 +174,8 @@ language. The [ICL](../../vim-icl-pdl-modern/ftplugin/icl.vim) and
 [PDL](../../vim-icl-pdl-modern/ftplugin/pdl.vim) filetype plugins set buffer
 options. The [ICL syntax](../../vim-icl-pdl-modern/syntax/icl.vim) and
 [PDL syntax](../../vim-icl-pdl-modern/syntax/pdl.vim) files implement highlighting.
-These scripts work independently of the C++ language servers.
+PDL loads the editor's `syntax/tcl.vim` first, then adds
+[PDL-specific rules](../vim-icl-pdl-modern/vim-icl-pdl-modern.md#pdl-syntax-highlighting).
+ICL has its own syntax rules. Both runtimes work independently of the C++ language servers.
 Use [plugin verification](../tests/vim-icl-pdl-modern/test-plugin.md) to
 check loading, file types and syntax groups in both editors.

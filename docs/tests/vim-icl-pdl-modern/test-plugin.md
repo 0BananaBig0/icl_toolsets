@@ -43,6 +43,11 @@ exercise the following context-sensitive cases in addition to the keyword invent
 
 ### Tcl inheritance
 
+For [requirement P4](../../requirements.md#product-behavior), pair each new
+[PDL highlighting rule](../../vim-icl-pdl-modern/vim-icl-pdl-modern.md#pdl-syntax-highlighting)
+with a PDL example and a Tcl example that must retain its native groups.
+For example, check `-time` in both `iRunLoop -time 400ns` and `set flag -time`.
+
 The same script is opened with native Tcl syntax and with PDL syntax. The
 tests compare each character's syntax group, including in braced data,
 nested substitutions, comments and ordinary Tcl options. They also check

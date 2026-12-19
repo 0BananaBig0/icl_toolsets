@@ -48,6 +48,12 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   versions, request/notification semantics and error responses. Malformed input
   must not corrupt subsequent messages or leave stale document results. Keep
   diagnostics off protocol stdout. Bound resource use for hostile input.
+- **P4 — PDL syntax highlighting.** In Vim and Neovim, `vim-icl-pdl-modern`
+  must load the editor's built-in Tcl syntax for PDL buffers and preserve
+  native highlighting for ordinary Tcl code. Add rules only for PDL syntax
+  the Tcl runtime does not cover. Scope those rules to the relevant PDL
+  context and leave standalone `.tcl` buffers unchanged. Apply L3 to
+  [PDL highlighting extensions](vim-icl-pdl-modern/vim-icl-pdl-modern.md#pdl-syntax-highlighting).
 
 ## Pattern generator
 
@@ -545,6 +551,7 @@ acceptance targets. The review records which ones still need work.
 | P1, L1–L4 | Conformance and Honza comparison records; `make check-dynamic`, golden and CLI tests. |
 | L5–L8 | [Two-mode CLI and LSP checks](tests/src/ieee1687-review.md#verification), [rule assessments](tests/src/ieee1687-rules.md), [ICL corpus](../tests/cases/EDA_CORPUS.md) and [PDL corpus](../tests/cases/pdl_eda/README.md). |
 | P2–P3 | LSP semantic/protocol suites; `make coccheck`; `make nvimcheck` when claiming that client. |
+| P4 | Run `make vim-plugin-check` to verify [Tcl inheritance](tests/vim-icl-pdl-modern/test-plugin.md#tcl-inheritance) and PDL-specific groups in Vim and Neovim. |
 | A1–A4 | Source review, before-and-after regression results, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |
 | T1 | `make gramcov` and `make coverage`, with distinct rule/line/branch results. |
 | T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |

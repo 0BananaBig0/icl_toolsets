@@ -25,6 +25,31 @@ implementation. Online retrieval failed; the installed copy supplied the actual
 README and syntax files. The ICL lexical inventory follows IEEE 1687 clause 6
 and `src/icl/icl_lexer.l`; PDL follows clauses 7–8 and its separate command table.
 
+## PDL syntax highlighting
+
+[Requirement P4](../requirements.md#product-behavior) applies to both Vim and
+Neovim. Before adding a rule, check how the editor highlights the same text
+in a Tcl buffer. [PDL syntax](../../vim-icl-pdl-modern/syntax/pdl.vim) must
+load `runtime! syntax/tcl.vim` first. Reuse Tcl's groups for control flow,
+strings, variables, substitutions, comments and ordinary numbers.
+
+Add a PDL rule only where the Tcl runtime lacks the required context. Match
+commands at command boundaries, distinguish procedure names from arguments
+and restrict options and literals to PDL contexts. Keep any extra handling
+of comments and continuations local to PDL buffers.
+
+| Input | Expected highlighting |
+|---|---|
+| `set flag -time` | Preserve the editor's Tcl groups. |
+| `iRunLoop -time 400ns` | Use `pdlOption` for `-time` and `pdlNumber` for `400ns`. |
+| `iRead bus[7:0] 0xFF` | Keep `0xFF` in `tclNumber`. |
+| `iWrite r 0xAX` | Use `pdlNumber` for the value with an unknown digit. |
+| `set result [iGetReadData reg -hex]` | Recognize the PDL command and option inside the Tcl substitution. |
+
+Follow IEEE 1687-2014 first, then Tessent, Synopsys and open-source extensions.
+A tool's subset must never disable a standard spelling. Highlighting cannot
+resolve commands built at runtime.
+
 ## Verification and packaging
 
 See the [editor test procedures](../tests/vim-icl-pdl-modern/test-plugin.md) for
