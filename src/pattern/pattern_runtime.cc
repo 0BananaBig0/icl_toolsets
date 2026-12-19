@@ -117,19 +117,28 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
   pdl::ParseContext raw;
   raw.analyze = false;
   std::string stream;
+  std::vector<size_t> source_files;
   for (size_t i = 0; i < texts.size(); ++i) {
     const pdl::Document file(texts[i], false, raw);
+    // Comments and separators contribute no commands to the stream (§7.9.3).
+    if (file.ok() &&
+        std::none_of(file.commands().begin(), file.commands().end(),
+                     [](const auto& c) { return !c.words.empty(); })) {
+      continue;
+    }
     if (!VersionedInput(file)) return false;
     if (!LevelZeroLibrary(file)) {
       context.widths = toolsets::WidthChecks::kDuringGeneration;
     }
-    if (i) {
+    if (!source_files.empty()) {
       context.file_breaks.push_back(stream.size());
       // A synthetic LF could finish a trailing backslash-CR continuation.
       stream += ' ';
     }
+    source_files.push_back(i);
     stream += texts[i];
   }
+  if (source_files.empty()) return false;
   context.strict_ieee = true;
   context.defer_binding = true;
   const pdl::Document checked(std::move(stream), false, context);
@@ -139,11 +148,12 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
     const auto pos = std::lower_bound(breaks.begin(), breaks.end(), at);
     const auto index = pos - breaks.begin();
     const auto offset = at - (index ? *(pos - 1) + 1 : 0);
-    const auto& text = texts.at(index);
+    const auto file = source_files.at(index);
+    const auto& text = texts.at(file);
     const auto line = 1 + std::count(text.begin(), text.begin() + offset, '\n');
     const auto start = offset ? text.rfind('\n', offset - 1) + 1 : 0;
-    throw std::runtime_error(paths.at(index) + ":" + std::to_string(line) +
-                             ":" + std::to_string(offset - start + 1) + ": " +
+    throw std::runtime_error(paths.at(file) + ":" + std::to_string(line) + ":" +
+                             std::to_string(offset - start + 1) + ": " +
                              checked.error_message());
   }
   return true;

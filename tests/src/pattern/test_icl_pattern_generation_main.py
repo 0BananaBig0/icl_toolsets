@@ -2119,12 +2119,15 @@ class VersionedPdl(GeneratorCli):
         self.output = self.root / "result.pdl"
 
     def check_pair(self, invalid, valid, diagnostic):
-        # A second versioned file must not disable any source checks.
+        # Neither a second header nor a file without commands changes the checks.
         extra = self.root / "library.pdl"
         extra.write_text(valid.split("\n", 1)[0] + "\n")
+        notes = self.root / "notes.pdl"
+        notes.write_text("  # build notes\r\n\n")
         self.source.write_text(invalid)
         self.run_tool(*self.args)
-        for args in (self.args, (*self.args, "--pdl", extra)):
+        for args in (self.args, (*self.args, "--pdl", extra),
+                     ("--pdl", notes, *self.args)):
             self.source.write_text(valid)
             self.run_tool(*args, "--strict-ieee")
             self.source.write_text(invalid)
@@ -2224,6 +2227,22 @@ class VersionedPdl(GeneratorCli):
         self.assertIn("tail.pdl:2:", result.stdout)
         self.assertIn("iWrite value exceeds", result.stdout)
 
+    def test_empty_library_between_definitions_and_calls(self):
+        empty = self.root / "empty.pdl"
+        empty.write_bytes(b"")
+        tail = self.root / "tail.pdl"
+        args = (*self.args, "--strict-ieee", "--pdl", empty, "--pdl", tail)
+        self.source.write_text(self.header + self.binding + "iProc run {} {iWrite p 1; iApply}\n")
+        tail.write_text(self.header + "iCall run\n")
+        self.run_tool(*args)
+        self.assertIn(b"iWrite p 0b1\niApply", self.output.read_bytes())
+        tail.write_text(self.header + "  iReset\n")
+        result = self.run_tool(*args, ok=False)
+        self.assertIn("tail.pdl:2:3: iReset requires an iProc", result.stdout)
+        self.source.write_text(self.header + self.binding + "iReset\n")
+        result = self.run_tool(*self.args, "--strict-ieee", "--pdl", empty, ok=False)
+        self.assertIn("source.pdl:3:1: iReset requires an iProc", result.stdout)
+
     def test_runtime_level(self):
         for clause, invalid, valid, reason in (
                 ('7.6(a)', 'iGetStatus -clear', 'iNote okay', 'level-0: iGetStatus'),
@@ -2299,6 +2318,10 @@ class VersionedPdl(GeneratorCli):
 
     def test_call_context(self):
         bound = self.header + self.binding
+        with self.subTest(rule="7.9.18(a)"):
+            merge = bound + "iProc p {} {iMerge -begin; %s; iMerge -end}\n"
+            self.check_pair(merge % "iRead q", merge % "iNote ok",
+                            "only iCall and iNote are permitted inside iMerge")
         with self.subTest(rule="7.9.8(b)"):
             caller = "iProc p {} {iCall f}\n"
             self.check_pair(bound + caller, bound + "iProc f {} {iApply}\n" + caller,
