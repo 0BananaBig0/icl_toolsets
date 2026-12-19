@@ -3099,9 +3099,12 @@ class ScanScheduler::Impl {
                 : Observation{};
     std::vector<ScanStep> steps;
     const auto& owner = netlist_.taps.at(request.lane);
+    const auto device_id = owner.data_registers.find("DEVICE_ID");
     const bool internal =
         physical && netlist_.taps.size() == 1 && owner.inserted_controller &&
         (request.instruction ||
+         (device_id != owner.data_registers.end() &&
+          request.permitted == device_id->second) ||
          execution_->SelectedBuiltinBypass(request.lane) != std::nullopt);
     if (netlist_.taps.size() > 1 || internal) {
       if (!internal && !state_.DataRegisters().order.empty()) {
@@ -5680,7 +5683,7 @@ class ScanScheduler::Impl {
     const bool cascade = lane && !netlist_.serial_taps.empty();
     const bool exact = physical || permitted_tap_data.has_value() || cascade ||
                        inserted_access;
-    // An isolated IR/BYPASS scan traverses one known register and at most
+    // An isolated internal scan traverses one known register and at most
     // six TAP navigation cycles, irrespective of the inactive chain lengths.
     const auto cycles =
         internal && required.size() == 1
@@ -5813,7 +5816,8 @@ class ScanScheduler::Impl {
       if (internal) {
         for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
           if (netlist_.nodes[id].reset && id != tap.instruction_register &&
-              id != tap.data_registers.at("BYPASS") && !instrument.count(id)) {
+              id != tap.data_registers.at("BYPASS") &&
+              id != permitted_tap_data && !instrument.count(id)) {
             external_reset_storage.emplace(id, state_.Value(id));
           }
         }

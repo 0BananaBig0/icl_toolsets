@@ -17,6 +17,10 @@ char And(char a, char b) {
 char Or(char a, char b) {
   return a == '1' || b == '1' ? '1' : a == '0' && b == '0' ? '0' : 'x';
 }
+bool IdcodeSelected(const TapRuntimeModel& tap, const NetworkState& state) {
+  return tap.bsdl.idcode && state.Value(tap.instruction_register) ==
+                                tap.bsdl.opcodes.at("IDCODE").front();
+}
 std::set<std::pair<size_t, int64_t>> SerialIngress(const Netlist& netlist,
                                                    const TapRuntimeModel& tap) {
   if (!tap.serial_predecessor) return {};
@@ -690,8 +694,9 @@ std::map<size_t, ScanControl> TapExecution::Controls(
   const auto active = Active(
       tap, internal && !instrument_route_.empty() ? &active_pins : nullptr);
   const bool isolated =
-      internal && (builtin_bypass_.at(tap.instruction_register) ||
-                   state_.Value(tap.ir_select) == "1");
+      internal &&
+      (builtin_bypass_.at(tap.instruction_register) ||
+       state_.Value(tap.ir_select) == "1" || IdcodeSelected(tap, state_));
   std::map<size_t, ScanControl> result;
   const std::vector<InterfacePorts> empty;
   const auto add = [&](size_t id, const std::vector<InterfacePorts>& ports,
@@ -712,9 +717,11 @@ std::map<size_t, ScanControl> TapExecution::Controls(
           }
           return state_.Read(pin);
         });
-    // The inserted BYPASS is one capture/shift flip-flop in Tessent RTL.
-    // Its Update-DR transition never clocks an instrument DataRegister.
-    if (tap.inserted_controller && id == tap.data_registers.at("BYPASS")) {
+    // Inserted BYPASS and IDCODE only capture and shift. Update-DR for
+    // either register must never clock an instrument DataRegister.
+    if (tap.inserted_controller &&
+        (id == tap.data_registers.at("BYPASS") ||
+         (tap.bsdl.idcode && id == tap.data_registers.at("DEVICE_ID")))) {
       control.update = '0';
     }
     result.emplace(id, control);
@@ -759,7 +766,7 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   }
   const auto& tap = netlist_.taps.begin()->second;
   // Physical raw scans drive TDI/TMS as well as TCK. An event on an
-  // instrument data clock is outside the internal IR/BYPASS contract.
+  // instrument data clock is outside the internal scan contract.
   const auto check = [&](size_t port, bool data) {
     size_t id = port;
     std::set<size_t> visited;
@@ -807,7 +814,7 @@ void TapExecution::PrepareInternalScan(const std::set<size_t>& instruments) {
   }
   // IEEE 1687-2014 6.4.6.11(c): an undefined select on an inactive
   // interface is assumed inactive. Prove membership in a host return branch
-  // of this controller, outside its internal IR/BYPASS scan interface.
+  // of this controller, outside its internal scan interface.
   if (!netlist_.broadcast_declarations_known ||
       std::any_of(netlist_.scopes.begin(), netlist_.scopes.end(),
                   [](const auto& scope) {
@@ -1052,9 +1059,10 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
     }
   } else if (internal) {
     const auto& tap = netlist_.taps.begin()->second;
-    const auto bypass = tap.data_registers.at("BYPASS");
+    const auto selected = tap.data_registers.at(
+        IdcodeSelected(tap, state_) ? "DEVICE_ID" : "BYPASS");
     for (const auto& [id, event] : controls) {
-      if (id == bypass) continue;
+      if (id == selected) continue;
       if (rising ? event.capture != '0' || event.shift != '0'
                  : event.update != '0') {
         throw std::runtime_error(
@@ -1063,9 +1071,9 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
             netlist_.nodes[id].name);
       }
     }
-    const auto bypass_event = controls.at(bypass);
+    const auto selected_event = controls.at(selected);
     controls.clear();
-    controls.emplace(bypass, bypass_event);
+    controls.emplace(selected, selected_event);
   }
   GlobalReset();
   state_.Clock(controls, rising, check,

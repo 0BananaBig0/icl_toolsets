@@ -120,8 +120,6 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
             reg, "invalid TAP serial input");
   }
   Require(ir.enumeration && bypass.Width() == 1 && Capture(bypass) == "0" &&
-              ir.constants.at("ResetValue").Sized(ir.Width()).data ==
-                  std::string(ir.Width(), '1') &&
               dr.kind == "ScanMux" && dr.Width() == 1 &&
               Whole(dr.inputs.at("SelectedBy"), ir, tap.instruction_register),
           ir, "invalid inserted TAP IR, reset, bypass or DR selector");
@@ -142,6 +140,16 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
             "nonbinary TAP opcode");
     model.opcodes.emplace(name, std::vector<std::string>{code});
     enum_codes.insert(code);
+  }
+  const auto reset_code = ir.constants.at("ResetValue").Sized(ir.Width()).data;
+  if (model.opcodes.count("IDCODE")) {
+    Require(reset_code == model.opcodes.at("IDCODE").front(), ir,
+            "TAP reset must select IDCODE");
+  } else {
+    Require(!scope.attributes.count("tessent_device_id_reg"), ir,
+            "tessent_device_id_reg requires an IDCODE opcode");
+    Require(reset_code == std::string(ir.Width(), '1'), ir,
+            "invalid inserted TAP IR, reset, bypass or DR selector");
   }
   const auto defaults = std::string(ir.Width(), 'x');
   // A final all-X BYPASS arm denotes the other instructions. Flat ICL
@@ -191,8 +199,25 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
       dr, "missing named opcode or BYPASS route");
   tap.data_registers.emplace("BYPASS", bypass_id);
   for (const auto& [name, codes] : model.opcodes) {
-    size_t id = routes.at(codes.front());
-    if (id == bypass_id) {
+    const size_t id = routes.at(codes.front());
+    if (name == "IDCODE") {
+      const auto& reg = netlist->nodes.at(id);
+      if (scope.attributes.count("tessent_device_id_reg")) {
+        const auto declared =
+            scope.members.find(Attribute(scope, "tessent_device_id_reg"));
+        Require(declared != scope.members.end() && declared->second == id, reg,
+                "IDCODE route conflicts with tessent_device_id_reg");
+      }
+      Require(reg.kind == "ScanRegister" && reg.scope == ir.scope &&
+                  reg.Width() == 32 && id != tap.instruction_register &&
+                  Whole(reg.inputs.at("ScanInSource"),
+                        netlist->nodes.at(tap.scan_input), tap.scan_input),
+              reg, "invalid IDCODE register or serial input");
+      model.idcode = Capture(reg);
+      Require(model.idcode->back() == '1', reg, "IDCODE capture must end in 1");
+      tap.data_registers.emplace("DEVICE_ID", id);
+      model.registers.emplace(name, BsdlRegister{"DEVICE_ID", 32});
+    } else if (id == bypass_id) {
       model.registers.emplace(name, BsdlRegister{"BYPASS", 1});
     } else {
       host_codes[id].insert(codes.front());
@@ -281,7 +306,7 @@ void BindInserted(Netlist* netlist, const InstanceScope& scope, size_t dr_id,
   }
   for (const auto& [name, codes] : model.opcodes) {
     const size_t id = routes.at(codes.front());
-    if (id != bypass_id) {
+    if (!model.registers.count(name)) {
       tap.instruction_selects.emplace(name, decoders.at(id));
       tap.scan_returns.emplace(name, id);
     }

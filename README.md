@@ -528,14 +528,21 @@ name the root TAP interface in each raw scan. A shared TCK requires separate
 TMS pins so the other TAPs can stay in idle. Mixed data access, AccessTogether
 aliases, end-state defaults and `--local_reset` remain unsupported.
 
+For controller-driven patterns, the generator assumes each controller is
+an IEEE 1149.1 TAP. The same state machine applies to every TAP on a board.
+Standalone scan paths remain supported. The generator needs the actual
+instruction encodings and register connections for each device.
+
 The generator also accepts Tessent's hierarchical TAP exports on a chip or
 board. Supply the BSDL entity for each BSDL-derived export. For a standalone
 controller with a typed child state machine and explicit IR and BYPASS
 routes, the generator can build its own model from ICL without vendor
 attributes. The
 [ICL-only example](docs/src/pattern/pattern-generation.md#operating-a-tap-from-icl-alone)
-resets a TAP, loads BYPASS and checks the captured bit without BSDL. The
-[worked two-chip example](docs/src/pattern/pattern-generation.md#tessent-generated-tap-controllers)
+resets a TAP, loads BYPASS and checks the captured bit without BSDL.
+When the TAP declares IDCODE, reset selects its 32-bit identification
+register. Try the [IDCODE example](docs/src/pattern/pattern-generation.md#reading-idcode-after-reset).
+The [worked two-chip example](docs/src/pattern/pattern-generation.md#tessent-generated-tap-controllers)
 replays a Tessent procedure on two separate TCK pins.
 
 The PDL must contain `iReset` before the first TAP transaction. `iReset -sync`

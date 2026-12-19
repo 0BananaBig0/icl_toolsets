@@ -373,6 +373,61 @@ Module Plain {
         self.assertIn('requires a TCKPort', self.run_tool(main, extra=opts, ok=False))
         self.assertEqual(expected, (self.root / 'result.pdl').read_text())
 
+    def test_icl_idcode_reset(self):
+        model = self.root / 'plain.icl'
+        self.inputs = ['--icl', model]
+        fixture = helpers.ROOT / 'tests/cases/ours/pattern_generation/icl_idcode'
+        source = (fixture / 'model.icl').read_text()
+        model.write_text(source)
+        main = fixture / 'source.pdl'
+        opts = ('--strict-ieee', '--physical_pdl', '--model_readback')
+        expected = self.run_tool(main, extra=('--debug', *opts))
+        self.assertEqual(expected.count('iNote 0b00010000000000000000000000000011'), 3)
+        self.assertEqual(expected, self.run_tool(self.root / 'result.pdl', 'again.pdl', extra=opts))
+        self.assertEqual(expected, self.run_tool(main, 'flat.pdl', inputs=['--icl', 'debug/Plain.icl'], extra=opts))
+        for old, new, error in (
+                ("ResetValue 3'b010", "ResetValue 3'b111", 'IDCODE'),
+                ("identity[31:0] { ScanInSource si; CaptureSource 32'h",
+                 "identity[30:0] { ScanInSource si; CaptureSource 31'h", 'IDCODE'),
+                ('10000003', '10000002', 'IDCODE'),
+                ('identity[0]', 'short_path', 'IDCODE'),
+                ('identity[0]', 'identity[1]', 'DR return bit'),
+                ('identity[31:0] { ScanInSource si', 'identity[31:0] { ScanInSource short_path', 'IDCODE'),
+                ('Module Plain {', 'Module Plain { Attribute tessent_device_id_reg = "short_path";', 'IDCODE')):
+            with self.subTest(replacement=new):
+                self.assertIn(old, source)
+                model.write_text(source.replace(old, new))
+                self.assertIn(error, self.run_tool(main, extra=opts, ok=False))
+                self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
+        # The explicit device-ID declaration rules out a BYPASS-only reset.
+        no_opcode = source.replace("IDCODE = 3'b010;", '').replace("3'b010 : identity[0];", '').replace(
+            "ResetValue 3'b010", "ResetValue 3'b111")
+        bypass = self.root / 'bypass.pdl'
+        bypass.write_text('iPDLLevel 1\niReset\niScan client 1 -si 0 -so 0\niApply\n')
+        for name in ('identity', 'absent'):
+            model.write_text(no_opcode.replace('Module Plain {', 'Module Plain { '
+                                               f'Attribute tessent_device_id_reg = "{name}";'))
+            self.assertIn('requires an IDCODE opcode', self.run_tool(bypass, extra=opts, ok=False))
+            self.assertEqual(expected, (self.root / 'result.pdl').read_text())
+
+        model.write_text(source.replace('Module Plain {', """Module Plain {
+  Attribute tessent_instrument_type = "mentor::ijtag_node";
+  Attribute tessent_instrument_subtype = "tap_controller";
+  Attribute tessent_instruction_reg = "command";
+  Attribute tessent_bypass_reg = "short_path";
+  Attribute tessent_device_id_reg = "identity";""") + """
+Module Socket {
+  TCKPort ck; TMSPort ms; ScanInPort si;
+  ScanOutPort so { Source controller.so; }
+  ScanInterface client { Port ck; Port ms; Port si; Port so; }
+  Instance controller Of Plain { InputPort ck = ck; InputPort ms = ms; InputPort si = si; }
+}""")
+        board = self.run_tool(main, 'board.pdl', extra=('--debug', *opts))
+        self.assertEqual(expected.replace('iProcsForModule Plain', 'iProcsForModule Socket'), board)
+        self.assertEqual(board, self.run_tool(main, 'board-flat.pdl', inputs=['--icl', 'debug/Socket.icl'],
+                                              extra=opts))
+
     def test_untagged_controller_binding(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
         top = 'chip_top_rtl1_tessent_tap_main'
@@ -523,6 +578,21 @@ Module Side {{
         self.assertIn('iRead side.value 0b1', instrument_output)
         self.assertEqual(instrument_output, self.run_tool(instrument, 'instrument-flat.pdl',
                                                           inputs=flat, extra=opts))
+        with_id = self.root / 'with-id.icl'
+        chip = (corpus / (top + '_fb33604de4d0ce75.icl')).read_text()
+        with_id.write_text(chip.replace('Enum instruction_opcodes {',
+                                        "Enum instruction_opcodes { IDCODE = 4'b1000;").replace(
+            "ResetValue 4'b1111;", "ResetValue 4'b1000;").replace('ScanRegister bypass {', """
+   ScanRegister identity[31:0] { ScanInSource tdi; CaptureSource 32'h10000003; }
+   ScanRegister bypass {""").replace("4'b1111 : bypass;", "4'b1000 : identity[0]; 4'b1111 : bypass;"))
+        id_inputs = [*self.inputs[:3], with_id, *self.inputs[4:]]
+        read_id = self.root / 'read-id.pdl'
+        read_id.write_text('iPDLLevel 1\niReset\niTake side.sentinel\n'
+                           'iScan boundary 32 -si 0 -so 0x10000003\niApply\n'
+                           'iNote [iGetReadData boundary -bin]\n')
+        ident = self.run_tool(read_id, 'ident.pdl', inputs=id_inputs, extra=('--debug', *opts))
+        self.assertIn('iNote 0b00010000000000000000000000000011', ident)
+        self.assertEqual(ident, self.run_tool(read_id, 'ident-flat.pdl', inputs=flat, extra=opts))
         for old, new, diagnostic in (
                 ('functional = functional', 'functional = ck', 'data clock'),
                 ('sel = branch.gate', "sel = 1'b1", 'external scan event'),
@@ -531,6 +601,7 @@ Module Side {{
             with self.subTest(new=new):
                 wrapper.write_text(source.replace(old, new))
                 self.assertIn(diagnostic, self.run_tool(main, extra=opts, ok=False))
+                self.assertIn(diagnostic, self.run_tool(read_id, inputs=id_inputs, extra=opts, ok=False))
                 self.assertIn(diagnostic if diagnostic == "data clock" else "scan event differs",
                               self.run_tool(instrument, extra=opts, ok=False))
                 self.assertEqual(generated.read_text(), output)
