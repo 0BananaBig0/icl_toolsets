@@ -463,15 +463,18 @@ bool HasIclTapMux(const Netlist& netlist, size_t scope_id) {
           netlist.scopes.at(select->scope).parent != scope_id) {
         continue;
       }
-      // An IR selector may also switch ordinary scan paths. Look for the
-      // instruction register feeding the other arm's data path selector.
+      // An enumerated mode register can select ordinary scan paths too.
+      // Require a named BYPASS instruction before claiming this controller.
       std::optional<size_t> ir, dr;
       for (const auto& arm : mux->choices) {
         if (arm.source.size() != 1 || !Direct(arm.source.front())) continue;
         const auto id = arm.source.front().node;
         const auto& node = netlist.nodes.at(id);
         if (node.scope != scope_id) continue;
-        if (node.kind == "ScanRegister" && node.enumeration) ir = id;
+        if (node.kind == "ScanRegister" && node.enumeration &&
+            netlist.nodes.at(*node.enumeration).constants.count("BYPASS")) {
+          ir = id;
+        }
         if (node.kind == "ScanMux") dr = id;
       }
       if (ir && dr) {

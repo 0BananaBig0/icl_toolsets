@@ -1236,8 +1236,9 @@ For an untagged controller, check the following connections.
    `ToIRSelectPort`. Select the instruction register's serial bit on one
    and the data mux on zero. Use the entire instruction register to select
    the data mux.
-3. Give the instruction register a binary capture value, an all-ones reset
-   value and a `RefEnum` with an all-ones `BYPASS` opcode. Route that opcode
+3. Use an instruction register at least two bits wide with a binary capture
+   value ending in `01`, an all-ones reset value and a `RefEnum` with an
+   all-ones `BYPASS` opcode. Route that opcode
    explicitly to a one-bit register that captures zero. Both registers
    shift from the client scan input. A wildcard alone cannot identify BYPASS.
 4. Expose reset, capture, shift and update outputs. For each host path,
