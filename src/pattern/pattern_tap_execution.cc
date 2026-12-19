@@ -779,7 +779,10 @@ std::map<size_t, ScanControl> TapExecution::Controls(
               if (isolated) return '0';
               if (!instrument_route_.empty()) {
                 const auto gate = active_pins.find(host->second);
-                return gate == active_pins.end() ? '0' : gate->second;
+                // An implicit select follows the active serial segment,
+                // including any nested muxes inside the receiver (6.4.6.11).
+                return gate == active_pins.end() ? '0'
+                                                 : And(selected, gate->second);
               }
             }
           }

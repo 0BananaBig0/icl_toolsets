@@ -5995,7 +5995,14 @@ class ScanScheduler::Impl {
         step.writes.emplace(name, step.loads.at(name));
         fill[id] = exact ? run->State().Value(id) : step.loads.at(name);
       }
-      if (exact) {
+      if (inserted_access) {
+        // Internal replay excludes off-path CSU. Preserve first-load and
+        // previous-load fill for untouched segments (6.4.8 m-o).
+        for (const auto id : resets) {
+          if (!controls.count(id) && fill.count(id))
+            fill[id] = physical ? run->State().Value(id) : ResetFill(id);
+        }
+      } else if (exact) {
         // Bypassed storage can update to X without a binary control event.
         for (size_t id : registers_) fill.at(id) = run->State().Value(id);
       }
@@ -9218,7 +9225,8 @@ class ScanScheduler::Impl {
       const std::set<size_t>& required, bool together,
       const std::map<size_t, std::string>& preserved,
       const std::map<size_t, std::string>& desired, bool physical,
-      const Observation& observe) {
+      const Observation& observe,
+      const std::map<size_t, std::string>& fixed_loads, size_t max_steps) {
     const auto ir = tap_->instruction_register;
     const auto& lane = netlist_.taps.begin()->first;
     Impl trial(*this);
@@ -9253,6 +9261,19 @@ class ScanScheduler::Impl {
       };
     }
     scan(goals, expected, required, together, physical, sample);
+    // Greedy batches can include constraints for selectors behind closed
+    // SIBs. Check every selector actually shifted before committing the trial.
+    if (steps.size() > max_steps)
+      throw std::runtime_error("inserted TAP step limit");
+    for (const auto& step : steps) {
+      for (const auto& [name, bits] : step.loads) {
+        const auto id = netlist_.node_ids.at(name);
+        const auto fixed = fixed_loads.find(id);
+        if (fixed != fixed_loads.end() && fixed->second != bits)
+          throw std::runtime_error("inserted TAP prerequisite differs for " +
+                                   name);
+      }
+    }
     state_.Restore(trial.state_);
     execution_ = std::move(trial.execution_);
     fill_ = std::move(trial.fill_);
@@ -10463,19 +10484,21 @@ class ScanScheduler::Impl {
       }
     }
     if (tap_ && tap_->inserted_controller && netlist_.taps.size() == 1 &&
-        !required.empty() && !data_plan.order.empty() && data_reads.empty() &&
+        !required.empty() &&
+        (!data_plan.order.empty() || (!mixed && !permitted_tap_data)) &&
+        data_reads.empty() &&
         std::all_of(goals.begin(), goals.end(),
                     [&](const auto& goal) {
                       return netlist_.nodes[goal.first].kind == "ScanRegister";
                     }) &&
-        end_states_.empty() && fixed_loads.empty() &&
+        end_states_.empty() &&
         std::all_of(groups.begin(), groups.end(), [](const auto& group) {
           return group.first.first == kMissing;
         })) {
       try {
-        auto steps =
-            SolveInserted(goals, expected, required, together, preserved,
-                          desired_preserved, physical, observe);
+        auto steps = SolveInserted(goals, expected, required, together,
+                                   preserved, desired_preserved, physical,
+                                   observe, fixed_loads, max_steps);
         if (scoped_reads) {
           auto& reads = steps.back().expected;
           reads.clear();
