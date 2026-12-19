@@ -56,7 +56,10 @@ syntax match iclProtocol contained transparent /\<STD_1149_1_\%(2001\|2013\)\>/ 
 " all remaining braces. A bare Module line can itself be valid payload text.
 syntax region iclPayload contained transparent start=/{/ end=/}/
       \ end=#^\zeModule\s\+[A-Za-z]\w*\_s*{\%(\_[^{}"/]\|{\_[^{}"/]*}\)*}\_s*\%$#
-      \ contains=iclPayload,iclString,iclLineComment,iclBlockComment
+      \ contains=iclPayload,iclPayloadString,iclLineComment,iclBlockComment
+" Only double quotes protect braces in IEEE controller text. Let the
+" normal string region extend this opener without enabling Origen quotes.
+syntax match iclPayloadString contained transparent /"/ contains=iclString
 " Origen's lowercase of applies only after an instance name.
 syntax keyword iclDeclaration Instance nextgroup=@iclInstanceName skipwhite skipnl skipempty
 syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/

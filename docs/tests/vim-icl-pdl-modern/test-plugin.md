@@ -35,11 +35,13 @@ exercise the following context-sensitive cases in addition to the keyword invent
 |---|---|
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
 | 6.4.7, 6.4.11 and the LiU examples | In [Listing 8](../../../tests/cases/pass/published/liu_sib_and_chip_icl.icl), `sr` in `ScanMux mux1 sr` and the first port of `PortGroup tap_side` use `iclName`. IEEE `SelectedBy` remains a property. Check [keyword-shaped members](../../../tests/cases/ours/module/portgroup_keyword.icl) and all three [broadcast names](../../../tests/cases/ours/instance/broadcast_list.icl). |
-| 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
+| 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. Apostrophes in separate generic payloads must leave any declaration between them visible. A double-quoted brace stays in `iclString`. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
 | 6.4.17, incomplete input | A simple final `Module` at column one can restore highlighting after an unfinished generic link. The check allows one level of nested braces and excludes quotes, slashes and trailing declarations. A complete controller can contain a literal module. |
 | 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
 | 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Either endpoint can be a formal argument, as in `r[$hi:0b1]` or `bus[0b11:$lo]`. A separate `[$cmd]` remains a Tcl substitution. |
 | 7.6(k), 7.9.21 | A nested or multiline braced note can include a semicolon, a literal quote, an escaped brace or a command spelling. Check the next switch and the next command after 24 nested pairs. An unfinished note followed by a command and another declaration must leave both visible. |
+| 7.6(k), Level 1 and P4 | Check `{iRead} r 0b11`, `"iProc" run {iReset} {# body` and `set x ["iGetStatus" -clear]`. The same quoted words in Tcl expressions and loop data keep their string group. An unknown quoted command must leave the next line visible. |
+| 7.9.12, 8.4.3 and Tessent | The option must end at a word boundary. Check `-si.bad`, `-clear-pending` and `-after$delay` against their complete forms. Only the complete scan switch activates grouped vector highlighting. |
 | K04 | In `{*}{{iGetStatus} -clear}` the switch retains its group inside a substitution. Check the body of an expanded `iProc` and reject false option colors after an unknown command. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
 | 7.9.5, Tessent and Origen | Check `iProc $name`, `iTopProc run $args`, continued arguments and 24 braced levels inside a default. In the Origen form with no formal list, `iNote -comment {A}`, `iNote {before {nested} after}` and `if {$ok} { ... }` start body code. |
@@ -183,7 +185,11 @@ commands and arguments split between expansions. With `puts {*}{iRead r}`,
 the list supplies data. With `{*}{iRead r}`, the first word is a command.
 For K04 and K05, keep vertical tabs and form feeds on the original physical
 line. Strict level 0 rejects some of these inputs. Compatibility highlighting
-still shows the command and options.
+still shows the command and options. Test both separators before a comment,
+procedure target, formal list and scan value. Check that a dynamic quoted
+vector keeps its Tcl string and variable groups, while a literal grouped
+vector receives the PDL number group. D11 and K05 describe the stricter
+level-0 separator rules.
 
 The Tcl comparison includes nested braced data, list items separated by
 plain words or variables and `puts -nonewline` with a channel. A quoted

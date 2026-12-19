@@ -10,7 +10,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - Keyword-like ICL names in paths, concatenations, logic, enum values and
   AccessLink selections. PDL command names can also appear as operands.
 - Generic ICL AccessLink bodies preserve controller text, including nested
-  braces. Standard TAP links highlight their instructions and selections.
+  braces. Inside a controller, double quotes protect braces and single
+  quotes are ordinary text. Standard TAP links highlight their instructions
+  and selections.
 - Published LiU examples with `PortGroup` and a `ScanMux` selector written
   without `SelectedBy`. The standard form keeps its property highlighting.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
@@ -38,7 +40,12 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   comments, substitutions and ordinary numbers. In `set flag -time`, Tcl
   controls the colors. In `iRunLoop -time 400ns`, PDL highlights the option
   and duration. Longer Tcl command names such as `iRead-other` retain
-  their Tcl groups. ICL uses a separate syntax definition.
+  their Tcl groups. A longer word such as `-clear-pending` does not
+  activate `-clear`. ICL uses a separate syntax definition.
+- Tcl Level 1 allows a literal command word such as `"iWrite"` or
+  `{iRead}`. The following arguments still use PDL highlighting.
+  In `if {"iRead" eq $cmd} {iApply}`, the comparison uses a Tcl string
+  and the body invokes a PDL command.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.

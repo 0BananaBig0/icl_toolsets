@@ -239,6 +239,21 @@ call CheckGroup(8, 'READ', 'iclName')
 call CheckGroup(8, 'ActiveSignals', 'iclProperty')
 call CheckGroup(9, 'DataInPort', 'iclPort')
 
+" Generic controller text treats single quotes as ordinary characters.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/opaque-quotes.icl')
+call setline(1, ["AccessLink a Of Generic { ' } Attribute a; AccessLink b Of Generic { ' }",
+      \ "AccessLink c Of Custom { ' } Parameter Width = 4; AccessLink d Of Custom { ' }",
+      \ 'AccessLink e Of Custom { "}" '' /* } */ } DataInPort after;',
+      \ "Attribute label = 'Origen string';"])
+call CheckGroup(1, 'Attribute', 'iclDeclaration')
+call CheckGroup(1, 'AccessLink b', 'iclDeclaration')
+call CheckGroup(2, 'Parameter', 'iclDeclaration')
+call CheckGroup(2, 'Width', 'iclName')
+call CheckGroup(3, '"}"', 'iclString')
+call CheckGroup(3, '/*', 'iclBlockComment')
+call CheckGroup(3, 'DataInPort', 'iclPort')
+call CheckGroup(4, 'Origen', 'iclString')
+
 " Published LiU forms. IEEE keyword spellings are also ICL identifiers.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/published.icl')
 call setline(1, ['PortGroup /*kw*/ Source /*name*/ { Module[1:0], Instance, AccessLink }',
@@ -1294,6 +1309,119 @@ call CheckGroup(5, 'iRead', '')
 call CheckGroup(5, '#', 'tclComment')
 call CheckGroup(8, 'iWrite', '')
 call CheckGroup(8, '#', 'tclComment')
+
+" Level 1 accepts command words quoted as a whole. Ordinary data stays Tcl.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/command-words.pdl')
+call setline(1, ['{iRead} r 0b11', '"iWrite" r 0b01', 'if {$ok} { {iCall} read 0b1 }',
+      \ '"iProc" run {iReset} {# body', ' iApply', '}',
+      \ 'set x ["iGetStatus" -clear]', 'set x [{iGetStatus} -clear]',
+      \ 'puts "iRead"', 'set x {iApply}', 'set x "iGetStatus -clear"',
+      \ '"iRead-more" r 0b11', '"iRead"$mode r 0b11'])
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(1, '0b11', 'pdlNumber')
+call CheckGroup(2, 'iWrite', 'pdlCommand')
+call CheckGroup(2, '0b01', 'pdlNumber')
+call CheckGroup(3, 'read', 'pdlProcedure')
+call CheckGroup(3, '0b1', 'pdlNumber')
+call CheckGroup(4, 'run', 'pdlProcedure')
+call CheckGroup(4, 'iReset', '')
+call CheckGroup(4, '#', 'tclComment')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+for n in [7, 8]
+  call CheckGroup(n, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(n, '-clear', 'pdlOption')
+endfor
+call CheckGroup(9, 'iRead', 'tclString')
+call CheckGroup(10, 'iApply', '')
+call CheckGroup(11, '-clear', 'tclString')
+call CheckGroup(12, 'iRead', 'tclString')
+call CheckGroup(13, 'iRead', 'tclString')
+
+" PDL switches are complete words, including scan switches.
+call setline(1, ['iGetStatus -clear-pending', 'iApply -after$delay',
+      \ 'iScan tap 4 -si.bad "0b11 00"', 'iScan tap 4 -si "0b11 00"',
+      \ 'iApply -after 2ns; iGetStatus -clear'])
+call CheckGroup(1, '-clear', '')
+call CheckGroup(2, '-after', '')
+call CheckGroup(2, '$delay', 'tclVarRef')
+call CheckGroup(3, '-si', '')
+call CheckGroup(3, '00', 'tclString')
+call CheckGroup(4, '-si', 'pdlOption')
+call CheckGroup(4, '00', 'pdlNumber')
+call CheckGroup(5, '-after', 'pdlOption')
+call CheckGroup(5, '-clear', 'pdlOption')
+
+" K05 and D11. Tcl Level 1 permits additional physical word separators.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/level-one-space.pdl')
+for gap in ["\x0b", "\x0c"]
+  call setline(1, [gap . '# iWrite', 'iApply;' . gap . '# iReset',
+        \ 'iWrite' . gap . 'r' . gap . '0b11',
+        \ 'iGetStatus' . gap . '-clear',
+        \ 'iCall' . gap . 'read 0b01',
+        \ 'iProc' . gap . 'f' . gap . '{iReset}' . gap . '{' . gap . '# body',
+        \ ' iApply', '}', 'iScan tap 4 -si' . gap . '{0b11 00}',
+        \ 'iNote {a;' . gap . '# literal}', 'set note "# comment"'])
+  call CheckGroup(1, 'iWrite', 'tclComment')
+  call CheckGroup(2, 'iReset', 'tclComment')
+  call CheckGroup(3, '0b11', 'pdlNumber')
+  call CheckGroup(4, '-clear', 'pdlOption')
+  call CheckGroup(5, 'read', 'pdlProcedure')
+  call CheckGroup(5, '0b01', 'pdlNumber')
+  call CheckGroup(6, 'f', 'pdlProcedure')
+  call CheckGroup(6, 'iReset', '')
+  call CheckGroup(6, '#', 'tclComment')
+  call CheckGroup(7, 'iApply', 'pdlCommand')
+  call CheckGroup(9, '00', 'pdlNumber')
+  call CheckGroup(10, '#', '')
+  call CheckGroup(11, '#', 'tclString')
+endfor
+
+" Only known literal PDL words may take the opening quote from Tcl.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unrelated-words.pdl')
+call setline(1, ['"iUnknown" 0b1', 'iApply', 'set x ["iOther" 0b1]', 'iReset'])
+call CheckGroup(1, 'iUnknown', 'tclString')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iOther', 'tclString')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+
+" A Tcl string still needs its leading separator after a PDL command.
+for gap in ["\x0b", "\x0c"]
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/quoted-separator.pdl')
+  call setline(1, ['iCall' . gap . '"read" 0b1', 'iApply',
+        \ 'iProc' . gap . '"name" {x} {# body', ' iApply', '}',
+        \ 'iProc f' . gap . '"x" {# body', ' iApply', '}',
+        \ 'iScan tap 4 -si' . gap . '"0b11 $bits"',
+        \ 'iScan tap 4 -so' . gap . '"0b11 00"', 'iApply'])
+  call CheckGroup(1, 'read', 'tclString')
+  call CheckGroup(1, '0b1', 'pdlNumber')
+  call CheckGroup(3, 'name', 'tclString')
+  call CheckGroup(3, '#', 'tclComment')
+  call CheckGroup(6, 'x', 'tclString')
+  call CheckGroup(6, '#', 'tclComment')
+  call CheckGroup(9, '0b11', 'tclString')
+  call CheckGroup(9, '$bits', 'tclVarRef')
+  call CheckGroup(10, '00', 'pdlNumber')
+  for n in [2, 4, 7, 11]
+    call CheckGroup(n, 'iApply', 'pdlCommand')
+  endfor
+endfor
+
+" Quoted words in Tcl expressions and foreach data are not executable.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expression-strings.pdl')
+call setline(1, ['if {"iCall" eq $cmd} {iApply}',
+      \ 'set y [expr {"iApply" eq $cmd}]',
+      \ 'while { "iRead" eq $x } {iReset}',
+      \ 'foreach word {"iRead" iApply} {iRead $word}',
+      \ 'if {[iGetStatus -clear]} { "iWrite" pin 0b1 }'])
+call CheckGroup(1, 'iCall', 'tclString')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'tclString')
+call CheckGroup(3, 'iRead', 'tclString')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(4, 'iRead', 'tclString')
+call CheckGroup(4, 'iRead $word', 'pdlCommand')
+call CheckGroup(5, 'iGetStatus', 'pdlCommand')
+call CheckGroup(5, 'iWrite', 'pdlCommand')
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
