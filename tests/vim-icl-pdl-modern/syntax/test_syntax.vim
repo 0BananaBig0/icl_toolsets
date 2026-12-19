@@ -313,6 +313,11 @@ call CheckGroup(2, '-not_persistent', 'tclComment')
 call CheckGroup(3, '-captureEn', '')
 call CheckGroup(3, '-updateEn', '')
 
+" IEEE count-first and the option-first spelling in Synopsys SLM patterns.
+call setline(1, ['iRunLoop 4 -tck', 'iRunLoop -tck 4'])
+call CheckGroup(1, '-tck', 'pdlOption')
+call CheckGroup(2, '-tck', 'pdlOption')
+
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)
 call setline(1, 'iWrite register 0b1')
