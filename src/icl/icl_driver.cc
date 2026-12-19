@@ -120,7 +120,7 @@ ParsedValue IclDriver::NumberLiteral(const std::string& source, int line) {
   // Parameter defaults are checked at module close, after forward references.
   if (text[0] == '$' || text[0] == '\'') return value;
   if (value.width && !FitsWidth(digits, base, value.width)) {
-    SetParseDiagnostic(line, "sized number truncates significant bits");
+    ReportConstraint(line, "sized number truncates significant bits");
   }
   return value;
 }

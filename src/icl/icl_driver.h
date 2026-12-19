@@ -43,7 +43,7 @@ class IclDriver {
         generation_(generation) {}
   void WidthError(SourceSpan span, const std::string& message) {
     if (widths_ == toolsets::WidthChecks::kImmediate) {
-      SetParseDiagnostic(span, message);
+      ReportConstraint(span, message);
     }
   }
   bool StrictIeee() const { return strict_ieee_; }
@@ -244,9 +244,18 @@ class IclDriver {
                            const std::vector<AstNode*>& body);
 
   struct ModuleError {
-    int line;
+    SourceSpan span;
     std::string message;
   };
+  // Keep local constraints with their definition until 6.4.5(a) replacement
+  // is resolved. Scanner and grammar failures still invalidate the document.
+  void ReportConstraint(SourceSpan span, const std::string& message) {
+    if (StrictTokens() && pending_module_) {
+      module_errors_.try_emplace(pending_module_, ModuleError{span, message});
+    } else {
+      SetParseDiagnostic(span, message);
+    }
+  }
   const ModuleError* ErrorFor(const AstBlock* module) const {
     const auto it = module_errors_.find(module);
     return it == module_errors_.end() ? nullptr : &it->second;
@@ -332,14 +341,8 @@ class IclDriver {
   std::string AstToString() const;
 
  private:
-  // Never defer scanner or grammar failures. A malformed definition cannot
-  // participate in ordered replacement.
   void ReportConstraint(int line, const std::string& message) {
-    if (generation_ == GenerationMode::kStrict && pending_module_) {
-      module_errors_.try_emplace(pending_module_, ModuleError{line, message});
-    } else {
-      SetParseDiagnostic(line, message);
-    }
+    ReportConstraint(SourceSpan{line, line, 0, 0}, message);
   }
   std::unordered_map<const AstBlock*, ModuleError> module_errors_;
   struct DeferredWidth {

@@ -437,7 +437,7 @@ class Validator {
         decl_(doc_.declarations()),
         items_(decl_.size()),
         ranges_(decl_.size()) {}
-  void Run(IclDriver& driver);
+  bool Run(IclDriver& driver);
   SourceSpan Span() const {
     const auto& starts = doc_.line_starts();
     const auto& token = tokens_[where_];
@@ -4404,7 +4404,7 @@ void Validator::EndStates() {
   }
 }
 
-void Validator::Run(IclDriver& driver) {
+bool Validator::Run(IclDriver& driver) {
   std::map<size_t, Id> ids;
   for (Id i = 0; i < decl_.size(); ++i) {
     auto& d = decl_[i];
@@ -4417,7 +4417,20 @@ void Validator::Run(IclDriver& driver) {
       enums_[d.module][d.name] = i;
     }
   }
-  for (auto* node : doc_.driver().unit().top_level()) Index(node, -1, ids);
+  for (auto* node : doc_.driver().unit().top_level()) {
+    if (const auto* block = dynamic_cast<const AstBlock*>(node)) {
+      if (const auto* error = doc_.driver().ErrorFor(block)) {
+        const Id id = ids.at(doc_.Range(block->span()).begin);
+        const auto& d = decl_[id];
+        if (modules_.at({d.name_space, d.name}) == id) {
+          driver.SetParseDiagnostic(error->span, error->message);
+          return false;
+        }
+        continue;
+      }
+    }
+    Index(node, -1, ids);
+  }
   for (auto [key, m] : modules_) {
     Values(m);
     for (Id id : items_[m].children) {
@@ -4532,16 +4545,16 @@ void Validator::Run(IclDriver& driver) {
     where_ = *incomplete_address_;
     driver.GroupAddressWarning(Span());
   }
+  return true;
 }
 }  // namespace
 bool ValidateIcl(const ParsedDocument& document, IclDriver& driver) {
   Validator validator(document);
   try {
-    validator.Run(driver);
+    return validator.Run(driver);
   } catch (const std::runtime_error& error) {
     driver.SetParseDiagnostic(validator.Span(), error.what());
     return false;
   }
-  return true;
 }
 }  // namespace icl

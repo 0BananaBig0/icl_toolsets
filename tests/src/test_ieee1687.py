@@ -92,6 +92,38 @@ def profile(build, language, folder, cases):
     assert run(command + ['-w', path], '').returncode == 2 and path.read_text() == bad
 
 
+def replacements(cases):
+    # 6.4.5(a) replaces a definition within its namespace. Keep the same
+    # defect active by swapping the order or changing only the namespace.
+    keys = """H16-ScanOut I120 I33 H16-ToShiftEn H16-ToCaptureEn H16-ToUpdateEn
+              I106 H16-ToReset I135 I57 H16-differential I58 H16-ToTRST I22
+              I118 I119 I77 I79 I83 I85 I75 I86 I36 I87 I37 I38 I35
+              R01-outer-default I73 I59 I12 I47 I92 O01-width-zero O01-truncated
+              O01-literal"""
+    examples = {k: (cases[k]['source'], cases[k]['strict']) for k in keys.split()}
+    link = cases['R06-adjacent']['source'].replace('mode[6]', 'mode[5]')
+    examples['instruction'] = (link.replace('OFF {', 'ON {'), 'duplicate AccessLink instruction')
+    for key, item in [('enum', 'Enum E { V = 1,0; }'),
+                      ('end-state', 'Alias a[1:0] = d { iApplyEndState 0,1; }'),
+                      ('selector', 'DataMux out SelectedBy d { 0,1: d[0]; }')]:
+        examples[key] = ('Module M { DataInPort d[1:0]; ' + item + ' }', 'multiple unsized numbers')
+    for kind, value, error in [('string', '"s"', 'cannot concatenate'),
+                               ('unsized', '0', 'unsized number in concatenation')]:
+        examples[kind] = (f"Module M {{ DataInPort p; Parameter A={value}; Parameter B=$A,1'b1; }}",
+                          error)
+    for key, (source, error) in examples.items():
+        module = source.split()[1]
+        new = f'Module {module} {{ DataInPort pin; }}\n'
+        for variant, text, expected in [('overwritten', source + new, None),
+                                        ('last', new + source, error),
+                                        ('distinct', source + 'NameSpace other; ' + new, error)]:
+            yield key + '-' + variant, dict(language='icl', source=text, strict=expected)
+    for key in ('I142', 'H16-missing-end', 'I45', 'O01-width-invalid'):
+        source = cases[key]['source']
+        yield key, dict(language='icl', strict=cases[key]['strict'],
+                        source=source + f'Module {source.split()[1]} {{ DataInPort pin; }}')
+
+
 def strict_buffers(client, language, folder, cases, build):
     # A corrected buffer must clear the diagnostic, including UTF-16 offsets.
     uri = (folder / ('corrected.' + language)).as_uri()
@@ -209,7 +241,10 @@ def main():
                             warning, = result['params']['diagnostics']
                             assert warning['severity'] == 2 and cases[key]['warning'] in warning['message'], warning
                     uri = (folder / ('live.' + language)).as_uri()
-                    for version, (key, case) in enumerate(subset, 1):
+                    checks = subset
+                    if strict and language == 'icl' and args.group in (None, 'profile'):
+                        checks = subset + list(replacements(cases))
+                    for version, (key, case) in enumerate(checks, 1):
                         count += 1
                         try:
                             check(case, strict, args.build, client, uri, version)

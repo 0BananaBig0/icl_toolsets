@@ -39,6 +39,19 @@ std::string FlatName(const std::string& name) {
 
 std::string Literal(const Constant& value) {
   if (value.is_string) return Quote(value.data);
+  if (value.NeedsContext()) {
+    const auto left = value.prefix_bits, right = value.suffix_bits;
+    const auto end = value.data.size() - right;
+    std::string result;
+    if (left) {
+      result += Literal({false, true, value.data.substr(0, left)}) + ", ";
+    }
+    result += "'b" + value.data.substr(left, end - left);
+    if (right) {
+      result += ", " + Literal({false, true, value.data.substr(end)});
+    }
+    return result;
+  }
   return (value.sized ? std::to_string(value.data.size()) : "") + "'b" +
          value.data;
 }

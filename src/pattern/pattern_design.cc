@@ -83,7 +83,9 @@ void Design::AddIcl(const std::string& path, const std::string& text,
     }
     if (const auto* error = document->driver().ErrorFor(module.ast)) {
       module_errors_[key] =
-          path + ":" + std::to_string(error->line) + ":1: " + error->message;
+          path + ":" + std::to_string(error->span.first_line) + ":" +
+          std::to_string(std::max(1, error->span.first_column)) + ": " +
+          error->message;
     } else {
       module_errors_.erase(key);
     }

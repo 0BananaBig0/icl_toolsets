@@ -1919,10 +1919,7 @@ class Elaborator {
             }
             width.fixed = value.data.size();
           }
-          const auto first = value.data.find('1');
-          if (first != std::string::npos) {
-            width.minimum = std::max(width.minimum, value.data.size() - first);
-          }
+          width.minimum = std::max(width.minimum, value.MinimumWidth());
         }
       }
       if (width.fixed && width.fixed != node.Width()) {
@@ -2258,7 +2255,14 @@ class Elaborator {
       for (const auto& member : node.properties) {
         auto expression = member.second;
         ++expression.begin;
-        node.constants.emplace(member.first, netlist_.Value(expression));
+        const auto& scope = netlist_.scopes.at(expression.scope);
+        node.constants.emplace(
+            member.first,
+            EvaluateConstant(
+                SourceTokens(netlist_, expression.scope), expression.begin,
+                expression.end,
+                [&](const std::string& name) { return Parameter(scope, name); },
+                0, 0, ConstantUse::kEnumMember));
       }
     }
     for (const auto& binding : bindings_) {
