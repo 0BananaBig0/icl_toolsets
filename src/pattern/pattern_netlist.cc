@@ -42,10 +42,8 @@ void ApplyMuxPriority(NetlistNode& node, size_t& remaining);
 char LiteralSignalBit(const BitReference& bit);
 bool CompatibleMuxCode(std::string_view code, std::string_view selector);
 
-const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
-  const auto& bits = mux.inputs.at("SelectedBy");
-  std::string selector(bits.size(), 'x');
-  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+const MuxChoice* MatchingMuxChoice(const NetlistNode& mux,
+                                   std::string_view selector) {
   if (selector.find('x') != std::string::npos) return nullptr;
   for (const auto& choice : mux.choices) {
     for (const auto& code : choice.codes) {
@@ -53,6 +51,13 @@ const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
     }
   }
   return nullptr;
+}
+
+const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
+  const auto& bits = mux.inputs.at("SelectedBy");
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+  return MatchingMuxChoice(mux, selector);
 }
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
@@ -2977,6 +2982,84 @@ void CheckHandoffPorts(const Netlist& netlist) {
                              ": every handoff scan port needs a ScanInterface");
   }
 }
+
+// IEEE 1687 6.4.6.23(c). Only compare complete paths to the paired input.
+// Never infer reachability by taking the union of unresolved mux arms.
+void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
+  size_t work = kMaxMuxBits;
+  for (const auto& binding : EffectiveScanInterfaces(netlist)) {
+    const auto& tap = binding.interface;
+    if (tap.kind != ScanInterfaceKind::kClientTap) continue;
+    std::set<size_t> modes[2];
+    const auto lane = [&](const std::vector<BitReference>& ports) {
+      BitReference input, output;
+      for (const auto& bit : ports) {
+        const auto& kind = netlist.nodes.at(bit.node).kind;
+        if (kind == "ScanInPort") input = bit;
+        if (kind == "ScanOutPort") output = bit;
+      }
+      for (int high : {0, 1}) {
+        bool selected = false;
+        std::set<std::pair<size_t, int64_t>> visited;
+        std::set<size_t> registers;
+        auto bit = output;
+        while (bit.node < netlist.nodes.size() && work) {
+          --work;
+          if (!visited.emplace(bit.node, bit.index).second) break;
+          if (bit.node == input.node && bit.index == input.index) {
+            if (selected) {
+              modes[high].insert(registers.begin(), registers.end());
+            }
+            break;
+          }
+          const auto& node = netlist.nodes[bit.node];
+          const auto pos = node.left >= node.right ? node.left - bit.index
+                                                   : bit.index - node.left;
+          if (node.kind == "ScanRegister") {
+            registers.insert(bit.node);
+            bit = node.inputs.at("ScanInSource").front();
+          } else if (node.kind == "ScanMux") {
+            const auto& bits = node.inputs.at("SelectedBy");
+            if (bits.size() != 1) break;
+            const auto key = terminal(bits.front());
+            char value = LiteralSignalBit(key);
+            if (key.node < netlist.nodes.size()) {
+              const auto& driver = netlist.nodes[key.node];
+              if (driver.scope != binding.scope ||
+                  driver.kind != "ToIRSelectPort") {
+                break;
+              }
+              selected = true;
+              value = high != key.inverted ? '1' : '0';
+            }
+            const auto* match =
+                MatchingMuxChoice(node, std::string_view(&value, 1));
+            if (!match) break;
+            bit = match->source.at(pos);
+          } else {
+            const auto enable = node.inputs.find("Enable");
+            if (enable != node.inputs.end() &&
+                LiteralSignalBit(enable->second.front()) != '1') {
+              break;
+            }
+            const auto source = node.inputs.find("Source");
+            if (source == node.inputs.end()) break;
+            bit = source->second.at(pos);
+          }
+        }
+      }
+    };
+    if (tap.chains.empty()) lane(tap.ports);
+    for (const auto& chain : tap.chains) lane(chain.ports);
+    for (auto id : modes[0]) {
+      if (modes[1].count(id)) {
+        throw std::runtime_error(binding.origin + ": " +
+                                 netlist.nodes[id].name +
+                                 " on both IR and DR scan paths");
+      }
+    }
+  }
+}
 }  // namespace
 
 void CheckIeeeBindings(const Netlist& netlist) {
@@ -2992,9 +3075,12 @@ void CheckIeeeBindings(const Netlist& netlist) {
   std::set<std::pair<size_t, std::set<std::pair<size_t, int64_t>>>> selectors;
   bool scan = false, shift = false;
   std::set<size_t> addressed;
+  bool ir = false;
   for (const auto& node : netlist.nodes) {
+    ir |= node.kind == "ToIRSelectPort";
     if (node.constants.count("AddressValue")) addressed.insert(node.scope);
   }
+  if (ir) CheckIrPaths(netlist, terminal);
   for (size_t id = 1; id < netlist.scopes.size(); ++id) {
     if (netlist.scopes[id].address_value) {
       addressed.insert(netlist.scopes[id].parent);

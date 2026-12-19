@@ -442,6 +442,26 @@ class GeneratorProfile(unittest.TestCase):
         self.reject(CLIENT.replace('ShiftEnPort se;', '').replace('Port se;', ''),
                     'ShiftEnPort', commands)
 
+    def test_tied_off_host(self):
+        commands = 'iPDLLevel 1\niReset\niWrite value 9; iApply\niRead value 9; iApply\n'
+        expected = self.replay(CLIENT, commands)
+        host = """Module Host {
+          ScanInPort i; ScanOutPort o {Source i;}
+          ToShiftEnPort t {Source 1'b0;}
+          ScanInterface off {Port i; Port o; Port t;}
+        }"""
+        source = host + CLIENT.replace('Module Chains {',
+                                       'Module Chains { Instance h Of Host {InputPort i=si;}')
+        inherited = source.replace("ToShiftEnPort t {Source 1'b0;",
+                                   "ShiftEnPort en; ToShiftEnPort t {Source en;").replace(
+                                       'InputPort i=si;', "InputPort i=si; InputPort en=1'b0;")
+        for model in (source, inherited):
+            self.assertEqual(expected, self.replay(model, commands))
+            bad = self.root / 'bad.icl'
+            bad.write_text(model.replace('ScanInSource si;', 'ScanInSource h.o;'))
+            self.assertIn('tied off', self.run_tool(bad, self.root / 'source.pdl', ok=False))
+            self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+
     def test_handoff_scan_ports(self):
         # §6.4.16(a) applies to the selected handoff, including vector lanes.
         self.replay(cli.NETWORK, cli.PDL)
@@ -529,6 +549,81 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.replay(BANK, NOTE)
         self.reject(BANK.replace('Instance bank', 'LogicSignal x {bus[0];} Instance bank')
                     .replace('data=bus[3:0]', 'data=bus[3:1],x'), 'direct')
+
+    def test_address_write_enable(self):
+        commands = 'iPDLLevel 1\niReset\niWrite bank.a 9; iApply\n'
+        self.assertIn(b'iWrite bus 0b0101001', self.replay(BANK, commands))
+        disconnected = BANK.replace('InputPort we=bus[5];', '')
+        self.check_flat_binding(disconnected, BANK, 'disconnected WriteEnPort')
+        self.check_flat_binding(disconnected.replace('WriteEnPort we;', ''), BANK,
+                                'expected one WriteEnPort')
+
+    def test_address_enable_domain(self):
+        for control in ('re=bus[6]', 'we=bus[5]'):
+            with self.subTest(control=control):
+                bad = BANK.replace(control, control[:3] + 'obs[2]')
+                self.assertNotEqual(bad, BANK)
+                self.check_flat_binding(bad, BANK, 'address and enable must share')
+
+    def test_unused_read_enable_domain(self):
+        unused = BANK.replace('DataOutPort out[3:0] {Source group;}', '').replace(
+            'CaptureSource bank.out;', '')
+        self.check_flat_binding(unused.replace('re=bus[6]', 're=obs[2]'), unused,
+                                'address and enable must share')
+
+    def test_explicit_enable_requires_parent_declaration(self):
+        for kind, data in [('ReadEnPort', ''), ('WriteEnPort', 'DataInPort d;')]:
+            with self.subTest(kind=kind):
+                source = f"""Module Leaf {{AddressPort a; {kind} en; {data} DataOutPort q;}}
+                  Module Chains {{AddressPort a; {data} {kind} parent;
+                    ShiftEnPort se; ScanInPort i; ScanRegister bus {{ScanInSource i;}}
+                    ScanOutPort o {{Source bus;}}
+                    OneHotDataGroup g {{Instance u Of Leaf {{AddressValue 0; InputPort en=bus;}}}}
+                    DataOutPort q {{Source g;}}}}"""
+                self.check_flat_binding(source.replace(f'{kind} parent;', ''), source,
+                                        f'expected one {kind}')
+
+    def test_parent_address_order(self):
+        folder = cli.ROOT / 'tests/cases/ours/pattern_generation/address_domains'
+        source = (folder / 'leaf.icl').read_text() + (folder / 'explicit_parent.icl').read_text()
+        source = source.replace('Module ExplicitParentAddress', 'Module Chains')
+        commands = 'iPDLLevel 1\niReset\niWrite child.r 9; iApply\n'
+        expected = self.replay(source, commands)
+        self.assertIn(b'iWrite address 0b00000101', expected)
+        inherited = source.replace('InputPort a = address;', '')
+        self.assertEqual(expected, self.replay(inherited, commands))
+        for bits in ('address[0:7]', 'address[6:0],address[0]'):
+            bad = source.replace('a = address;', f'a = {bits};')
+            self.check_flat_binding(bad, source, 'partial or reordered parent')
+
+    def test_address_instance_enables(self):
+        read_only = """Module Leaf {AddressPort a; ReadEnPort re; DataOutPort q;}
+          Module Chains {AddressPort a; ReadEnPort re;
+            OneHotDataGroup g {Instance u Of Leaf {AddressValue 0;}}
+            DataOutPort q {Source g;}}"""
+        self.check_flat_binding(read_only.replace('ReadEnPort re;\n', ''), read_only,
+                                'expected one ReadEnPort')
+        writable = read_only.replace('ReadEnPort re;', 'DataInPort d; WriteEnPort we;')
+        self.check_flat_binding(writable.replace('WriteEnPort we;\n', ''), writable,
+                                'expected one WriteEnPort')
+
+    def test_addressed_instance_requires_address(self):
+        source = """Module C {DataOutPort q {Source 1'b0; Enable 1'b1;}}
+          Module Chains {DataInPort d; OneHotDataGroup g {Instance u Of C;}}"""
+        self.check_flat_binding(source, source.replace('Of C;', 'Of C {AddressValue 0;}'),
+                                'nested Instance requires AddressValue')
+
+    def test_address_read_enable(self):
+        commands = 'iPDLLevel 1\niReset\niRead bank.a 0; iApply\n'
+        self.assertIn(b'iRead bank.a 0b0000', self.replay(BANK, commands))
+        disconnected = BANK.replace('InputPort re=bus[6];', '')
+        self.check_flat_binding(disconnected, BANK, 'disconnected ReadEnPort')
+        missing = disconnected.replace('ReadEnPort re;', '')
+        self.check_flat_binding(missing, BANK, 'expected one ReadEnPort')
+        write_only = missing.replace('DataOutPort out[3:0] {Source group;}', '').replace(
+            'CaptureSource bank.out;', '')
+        self.assertIn(b'iWrite bus 0b0101001', self.replay(
+            write_only, 'iPDLLevel 1\niReset\niWrite bank.a 9; iApply\n'))
 
     def test_address_data_fanout(self):
         self.replay(BANK, NOTE)

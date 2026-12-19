@@ -32,6 +32,82 @@ std::string Add(const std::string& left, const std::string& right) {
 }
 }  // namespace
 
+void CheckIeeeAddressBindings(const Netlist& netlist) {
+  std::optional<AddressResolver> resolver;
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "OneHotDataGroup") {
+      for (const auto& source : node.one_hot_sources) {
+        if (source.kind == OneHotSourceKind::kInstance &&
+            !netlist.scopes.at(source.object).address_value) {
+          throw std::runtime_error(node.origin + ": " + node.name +
+                                   ": nested Instance requires AddressValue");
+        }
+      }
+    }
+    if (node.kind == "DataRegister" && node.constants.count("AddressValue") &&
+        node.inputs.count("WriteDataSource")) {
+      if (!resolver) resolver.emplace(netlist);
+      resolver->Resolve(node.name, AddressOperation::kWrite);
+    } else if ((node.kind == "WriteEnPort" || node.kind == "ReadEnPort") &&
+               netlist.scopes[node.scope].address_value) {
+      if (!resolver) resolver.emplace(netlist);
+      try {
+        resolver->ResolveEnable(node.scope, node.kind == "WriteEnPort"
+                                                ? AddressOperation::kWrite
+                                                : AddressOperation::kRead);
+      } catch (const std::runtime_error& error) {
+        throw std::runtime_error(node.origin + ": " + node.name + ": " +
+                                 error.what());
+      }
+    }
+  }
+  if (!resolver) return;
+
+  // An observed group requires a read enable. A declared enable must
+  // share the address domain even if the group is never observed.
+  std::vector<bool> read(netlist.scopes.size());
+  std::vector<bool> seen(netlist.nodes.size());
+  std::vector<size_t> pending;
+  const auto follow = [&](const std::vector<BitReference>& bits) {
+    for (const auto& bit : bits) {
+      if (bit.node != kMissing && !seen.at(bit.node)) {
+        seen[bit.node] = true;
+        pending.push_back(bit.node);
+      }
+    }
+  };
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "ReadEnPort") read[node.scope] = true;
+    if (node.kind == "DataOutPort" && node.inputs.count("Source")) {
+      follow(node.inputs.at("Source"));
+    }
+    if (node.inputs.count("CaptureSource")) {
+      follow(node.inputs.at("CaptureSource"));
+    }
+  }
+  while (!pending.empty()) {
+    const auto& node = netlist.nodes[pending.back()];
+    pending.pop_back();
+    if (node.model == ModelKind::kRegister) continue;
+    for (const auto& source : node.one_hot_sources) {
+      if (source.kind == OneHotSourceKind::kRegister) {
+        read[netlist.nodes.at(source.object).scope] = true;
+      } else {
+        follow(source.bits);
+      }
+    }
+    if (node.inputs.count("Source")) follow(node.inputs.at("Source"));
+    for (const auto& choice : node.choices) follow(choice.source);
+    for (const auto& term : node.logic) follow(term.signals);
+  }
+  for (const auto& node : netlist.nodes) {
+    if (node.kind == "DataRegister" && node.constants.count("AddressValue") &&
+        read[node.scope]) {
+      resolver->Resolve(node.name, AddressOperation::kRead);
+    }
+  }
+}
+
 AddressResolver::AddressResolver(const Netlist& netlist)
     : netlist_(netlist),
       ports_(netlist.scopes.size()),
@@ -225,6 +301,13 @@ BitReference AddressResolver::ResolveEnable(size_t scope_id,
                                             ? ports_[scope.parent].write
                                             : ports_[scope.parent].read)
                                      : ports;
+      // An explicit scan driver does not replace the containing module's
+      // declaration for an addressable instance (6.4.6.25/26).
+      if (netlist_.strict_ieee && scope.address_value &&
+          parent_ports.size() != 1) {
+        throw std::runtime_error(std::string("expected one ") + kind +
+                                 " in parent module");
+      }
       if (scope_id && parent_ports.size() == 1 &&
           bit.node == parent_ports.front() && !bit.inverted) {
         scope_id = scope.parent;

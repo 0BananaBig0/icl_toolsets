@@ -11,6 +11,8 @@
 #include "pattern/pattern_netlist.h"
 
 namespace pattern {
+void CheckIeeeAddressBindings(const Netlist& netlist);
+
 enum class AddressOperation { kWrite, kRead };
 struct AddressRequirement {
   std::shared_ptr<const std::vector<BitReference>> signals;
