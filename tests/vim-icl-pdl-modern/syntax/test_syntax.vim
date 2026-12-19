@@ -179,6 +179,56 @@ call CheckGroup(2, 'ns /*', 'iclTypeName')
 call CheckGroup(2, 'note', 'iclBlockComment')
 call CheckGroup(2, 'Source', 'iclTypeName')
 
+" IEEE 6.3.3(b). Keyword spellings remain names in signal and value positions.
+call setline(1, ['Source ~ /* inverted */ Module[1];', 'CaptureSource a, // next',
+      \ '  child.Source[7:0];', 'Alias A = Instance.Module;',
+      \ 'LogicSignal s { Module & (Source | DataInPort); }',
+      \ 'Enum E { Module = 0; Source = 1; }',
+      \ 'ScanMux m SelectedBy Module { 0: Source; }',
+      \ 'InputPort Module = Source;', 'Chain Module { Port Source; }',
+      \ 'ReadCallBack ::Module::Source Instance <D>;',
+      \ 'LogicSignal f { a ? Source[1:0] : Module; }',
+      \ 'AccessLink tap Of STD_1149_1_2013 { BSDLEntity Module;',
+      \ '  TEST { ScanInterface { Source; } ActiveSignals { Module; } } }',
+      \ 'DataOutPort d { Enable Module; Source a, ~Source; }'])
+for [n, name] in [[1, 'Module'], [3, 'Source'], [4, 'Instance'], [4, 'Module'],
+      \ [5, 'Module'], [5, 'Source'], [5, 'DataInPort'], [6, 'Module'], [6, 'Source'],
+      \ [7, 'Module'], [7, 'Source'], [8, 'Module'], [8, 'Source'], [9, 'Module'],
+      \ [9, 'Source'], [10, 'Instance'], [11, 'Source'], [11, 'Module'],
+      \ [12, 'Module'], [13, 'Source'], [13, 'Module'], [14, 'Module'], [14, 'Source;']]
+  call CheckGroup(n, name, 'iclName')
+endfor
+call CheckGroup(1, 'inverted', 'iclBlockComment')
+call CheckGroup(2, 'next', 'iclLineComment')
+call CheckGroup(3, '7', 'iclNumber')
+call CheckGroup(10, 'Module', 'iclTypeName')
+call CheckGroup(10, '<D>', 'iclConstant')
+call CheckGroup(11, ':0', '')
+call CheckGroup(11, ': Module', 'iclOperator')
+call CheckGroup(14, 'Source a', 'iclProperty')
+
+call setline(1, ['LogicSignal s[0] { Module; }', 'ScanInterface /* gap */ Module { Port Source; }',
+      \ 'LogicSignal incomplete { a & b;', 'Module Recovered { DataInPort x; }'])
+call CheckGroup(1, 'Module', 'iclName')
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(4, 'Module', 'iclTypeKeyword')
+call CheckGroup(4, 'DataInPort', 'iclPort')
+
+" In R05-keyword the instruction itself is called ScanInterface.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/accesslink.icl')
+call setline(1, ['AccessLink tap Of STD_1149_1_2013 {', '  BSDLEntity Chip;',
+      \ '  ScanInterface { ActiveSignals { BSDLEntity; ActiveSignals; ScanInterface; } }',
+      \ '  /* next */ Module { ScanInterface { child.Source; } }', '}',
+      \ 'Module M { /* multi', ' // comment', ' */ DataInPort d; }'])
+call CheckGroup(3, 'ScanInterface {', 'iclName')
+call CheckGroup(3, 'ActiveSignals {', 'iclProperty')
+call CheckGroup(3, 'ActiveSignals;', 'iclName')
+call CheckGroup(4, 'Module', 'iclName')
+call CheckGroup(4, 'ScanInterface', 'iclDeclaration')
+call CheckGroup(4, 'Source', 'iclName')
+call CheckGroup(6, 'Module', 'iclTypeKeyword')
+call CheckGroup(8, 'DataInPort', 'iclPort')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
@@ -334,6 +384,57 @@ call CheckGroup(1, 'iTopProc', 'pdlCommand')
 call CheckGroup(1, 'init', 'pdlProcedure')
 call CheckGroup(2, 'iEvent', 'tclString')
 call CheckGroup(3, 'iForcePort', 'tclComment')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/operands.pdl')
+" IEEE 7.6(k)(2). A command word can also be a target, enum or procedure.
+call setline(1, ['iWrite iApply 0b1; iRead block.iWrite[2] 0b0',
+      \ 'iWrite iTopProc SomeEnum; iApply', 'iScan iEvent 8 -si 0xFF',
+      \ 'iOverrideScanInterface iRead iWrite -capture on',
+      \ 'iProcsForModule iApply', 'iWrite r iCall', 'iCall iApply',
+      \ 'set result "[iGetReadData r -hex]"', 'if {$ok} { iRead x; iApply }',
+      \ 'iWrite \', '  iReset 0b1', 'iApply', 'set result iWrite'])
+for [n, word] in [[1, 'iApply'], [1, 'iWrite['], [2, 'iTopProc'], [2, 'SomeEnum'],
+      \ [3, 'iEvent'], [4, 'iRead'], [4, 'iWrite'], [5, 'iApply'], [6, 'iCall'],
+      \ [11, 'iReset'], [13, 'iWrite']]
+  call CheckGroup(n, word, '')
+endfor
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'iApply', 'pdlProcedure')
+call CheckGroup(8, 'iGetReadData', 'pdlCommand')
+call CheckGroup(9, 'iRead', 'pdlCommand')
+call CheckGroup(9, 'iApply', 'pdlCommand')
+call CheckGroup(12, 'iApply', 'pdlCommand')
+
+" IEEE 7.6(k)(6). Only a continued newline carries a pending procedure.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/procedures.pdl')
+call setline(1, ['iCall \', '  child.ns::helper', 'iProc \', '  \', '  iApply {} {',
+      \ '  iCall\', 'helper', '}', 'iTopProc \', '  init {} {}',
+      \ 'iCall', 'iApply', 'set x "[iCall \', '  ns::read]"'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, 'child', 'pdlProcedure')
+call CheckGroup(2, 'helper', 'pdlProcedure')
+call CheckGroup(4, '\', 'tclLineContinue')
+call CheckGroup(5, 'iApply', 'pdlProcedure')
+call CheckGroup(7, 'helper', 'pdlProcedure')
+call CheckGroup(10, 'init', 'pdlProcedure')
+call CheckGroup(12, 'iApply', 'pdlCommand')
+call CheckGroup(14, 'ns::read', 'pdlProcedure')
+
+" IEEE 7.6(k)(5–6), H15. A pair of backslashes leaves the newline intact.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/comments.pdl')
+call setline(1, ['iApply; # even\\', 'iReset', '  # odd\\\', 'iWrite ignored 1',
+      \ 'iRead r', '# even\\\\', 'iApply', 'iApply; # odd\', 'iReset',
+      \ 'iRead r', 'iNote -comment "text; # literal"', '  # TODO'])
+call CheckGroup(1, '#', 'tclComment')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(4, 'iWrite', 'tclComment')
+call CheckGroup(5, 'iRead', 'pdlCommand')
+call CheckGroup(7, 'iApply', 'pdlCommand')
+call CheckGroup(9, 'iReset', 'tclComment')
+call CheckGroup(10, 'iRead', 'pdlCommand')
+call CheckGroup(11, '#', 'tclString')
+call CheckGroup(12, 'TODO', 'tclTodo')
 
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'

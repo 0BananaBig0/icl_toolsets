@@ -7,8 +7,12 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - ICL parameters, based numbers, clock periods, strings and C-style comments.
 - Global and qualified module references, names after comments, and callback
   placeholders such as `<D>` and `<R>`.
+- Keyword-like ICL names in paths, concatenations, logic, enum values and
+  AccessLink selections. PDL command names can also appear as operands.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
+- Continued procedure calls and declarations, including Tessent `iTopProc`.
+  An odd number of trailing backslashes continues a PDL comment.
 - PDL builds on the editor's builtin Tcl highlighting for control flow, variables,
   strings, comments and substitutions. ICL uses a separate syntax definition.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean

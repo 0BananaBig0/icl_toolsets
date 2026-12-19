@@ -10,7 +10,9 @@ syntax case match
 " Keep the expected name across intervening comments, including keyword names.
 let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
 for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
-      \ 'iclInstanceName', 'iclTypeReference', 'iclScope']
+      \ 'iclEntity', 'iclInstruction', 'iclInstructionBody',
+      \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
+      \ 'iclLogicName', 'iclValueBody', 'iclInterface', 'iclCallbackType', 'iclCallbackTail']
   let s:groups = s:target ==# 'iclProtocol' ? 'iclConstant,iclTypeName' : s:target
   execute 'syntax cluster ' . s:target . ' contains=' . s:groups . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent #//.*\|' . s:block
@@ -18,7 +20,21 @@ for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProto
 endfor
 unlet s:target s:groups
 
-syntax keyword iclTypeKeyword Module Enum nextgroup=@iclTypeName skipwhite skipnl skipempty
+" In enum, logic and AccessLink selection bodies, words are operands.
+syntax keyword iclTypeKeyword Enum nextgroup=@iclEnumName skipwhite skipnl skipempty
+syntax match iclEnumName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclTypeName nextgroup=@iclValueBody skipwhite skipnl skipempty
+syntax keyword iclDeclaration LogicSignal nextgroup=@iclLogicName skipwhite skipnl skipempty
+syntax match iclLogicName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclValueBody skipwhite skipnl skipempty
+syntax cluster iclValues contains=iclName,iclOperator,iclNumber,iclParameter,iclBlockComment,iclLineComment,iclConditional
+syntax cluster iclValueBody add=iclLogicIndex
+syntax region iclLogicIndex contained transparent start=/\[/ end=/\]/ end=/\ze[;{}]/
+      \ contains=iclNumber,iclParameter,iclOperator,iclLineComment,iclBlockComment
+      \ nextgroup=@iclValueBody skipwhite skipnl skipempty
+syntax region iclValueBody contained transparent start=/{/ end=/}/
+      \ end=/^\s*\zeModule\s\+[A-Za-z]/ contains=@iclValues
+syntax keyword iclTypeKeyword Module nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclTypeReference Of RefEnum nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax match iclTypeName contained /\<[A-Za-z][A-Za-z0-9_]*\>/ nextgroup=@iclScope skipwhite skipnl skipempty
 syntax match iclTypeName contained /::/ nextgroup=@iclTypeName skipwhite skipnl skipempty
@@ -35,8 +51,8 @@ syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
 syntax keyword iclTypeReference contained of nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclName of
 syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias
-      \ ScanRegister DataRegister LogicSignal ScanMux DataMux ClockMux
-      \ OneHotScanGroup OneHotDataGroup ScanInterface PortGroup
+      \ ScanRegister DataRegister ScanMux DataMux ClockMux
+      \ OneHotScanGroup OneHotDataGroup PortGroup
       \ NameSpace UseNameSpace nextgroup=@iclName skipwhite skipnl skipempty
 syntax keyword iclPort ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEnPort
       \ SelectPort ResetPort TCKPort ClockPort ToClockPort TMSPort TRSTPort
@@ -44,13 +60,33 @@ syntax keyword iclPort ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEn
       \ ToResetPort ToSelectPort ToIRSelectPort AddressPort WriteEnPort ReadEnPort
       \ DataInPort DataOutPort nextgroup=@iclName skipwhite skipnl skipempty
 syntax match iclName contained /\<[A-Za-z][A-Za-z0-9_]*\>/
-syntax keyword iclProperty AllowBroadcastOnScanInterface AccessTogether
-      \ ActivePolarity ActiveSignals AddressValue BSDLEntity Chain
-      \ DefaultLoadValue DifferentialInvOf Enable FreqDivider FreqMultiplier Period
-      \ InputPort Port ReadCallBack ResetValue
-      \ WriteCallBack iApplyEndState LaunchEdge SelectedBy
+syntax cluster iclInterface add=iclName,iclValueBody
+syntax keyword iclDeclaration ScanInterface nextgroup=@iclInterface skipwhite skipnl skipempty
+syntax keyword iclProperty ActiveSignals nextgroup=@iclValueBody skipwhite skipnl skipempty
+syntax keyword iclProperty AccessTogether ActivePolarity AddressValue
+      \ FreqDivider FreqMultiplier Period iApplyEndState LaunchEdge
 syntax keyword iclProperty Source CaptureSource ScanInSource ReadDataSource
-      \ WriteDataSource WriteEnSource nextgroup=@iclName skipwhite skipnl skipempty
+      \ WriteDataSource WriteEnSource AllowBroadcastOnScanInterface Chain
+      \ DifferentialInvOf Enable InputPort Port SelectedBy DefaultLoadValue ResetValue
+      \ nextgroup=@iclName skipwhite skipnl skipempty
+
+" In an IEEE AccessLink, the instruction name may itself be ScanInterface.
+syntax keyword iclProperty BSDLEntity nextgroup=@iclEntity skipwhite skipnl skipempty
+syntax region iclEntity contained transparent start=/\<[A-Za-z]/ end=/;/ end=/\ze[{}]/
+      \ contains=iclName,iclBlockComment,iclLineComment nextgroup=@iclInstruction skipwhite skipnl skipempty
+syntax match iclInstruction contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclInstructionBody skipwhite skipnl skipempty
+syntax region iclInstructionBody contained transparent start=/{/ end=/}/
+      \ contains=iclDeclaration,iclProperty,iclBlockComment,iclLineComment
+      \ nextgroup=@iclInstruction skipwhite skipnl skipempty
+
+" Callback module and optional namespaces precede a procedure name or parameter.
+syntax keyword iclProperty ReadCallBack WriteCallBack nextgroup=@iclCallbackType skipwhite skipnl skipempty
+syntax match iclCallbackType contained transparent /::/ contains=iclTypeName nextgroup=@iclCallbackType skipwhite skipnl skipempty
+syntax match iclCallbackType contained transparent /\$\=[A-Za-z][A-Za-z0-9_]*/
+      \ contains=iclTypeName,iclParameter nextgroup=@iclCallbackTail skipwhite skipnl skipempty
+syntax match iclCallbackTail contained transparent /::/ contains=iclTypeName nextgroup=@iclCallbackType skipwhite skipnl skipempty
+syntax match iclCallbackTail contained transparent /\$\=[A-Za-z][A-Za-z0-9_]*/ contains=iclName,iclParameter
 syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Rising Falling
 syntax match iclInclude /#include\>/
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
@@ -65,10 +101,13 @@ execute "syntax match iclNumber #" . s:based . "'[bB]" . s:gap . '[01xX][01xX_]*
 execute "syntax match iclNumber #" . s:based . "'[hH]" . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*\># contains=iclBlockComment,iclLineComment'
 execute "syntax match iclNumber #" . s:based . "'[dD]" . s:gap . '[0-9][0-9_]*\># contains=iclBlockComment,iclLineComment'
 unlet s:block s:gap s:based
-syntax match iclOperator /[~!&|^=+*%\/<>-]/
+syntax match iclOperator /[+*%\/<>-]/
+syntax match iclOperator /[~!&|^=]/ nextgroup=@iclName skipwhite skipnl skipempty
+" A path component, concatenation term or mux arm may reuse any keyword.
+syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Tessent LogicSignal expressions. Skip namespace and range colons.
 syntax region iclConditional transparent matchgroup=iclOperator start=/?/
-      \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=TOP
+      \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=@iclValues nextgroup=@iclName skipwhite skipnl skipempty
 syntax region iclConditionalRange contained containedin=iclConditional transparent start=/\[/ end=/\]/ end=/\ze[;}]/ contains=TOP
 syntax match iclConstant /<[DR]>/
 syntax region iclString start=/"/ skip=/\\\\\|\\"/ end=/"/

@@ -9,16 +9,24 @@ let s:save_cpo = &cpo
 set cpo&vim
 syntax case match
 
-syntax keyword pdlCommand iPDLLevel iProcsForModule iUseProcNameSpace iPrefix
+" IEEE 7.6(k). Only the first word of a command is a PDL verb. A Tcl
+" substitution may have consumed the opening bracket before this match.
+syntax match pdlStart transparent /\%(^\|[;{[]\@<=\)\s*\zei[A-Z]/
+      \ nextgroup=pdlCommand containedin=tclEmbeddedStatement
+syntax keyword pdlCommand contained iPDLLevel iProcsForModule iUseProcNameSpace iPrefix
       \ iReset iRead iWrite iScan iOverrideScanInterface iApply iClock
       \ iClockOverride iRunLoop iMerge iTake iRelease iNote iState
       \ iGetReadData iGetMiscompares iGetStatus iSetFail
-      \ containedin=tclEmbeddedStatement
 " Tessent Shell commands and spellings observed in generated PDL.
-syntax keyword pdlCommand iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
-      \ iResumePdlRetargeting iEvent iGoToTapState containedin=tclEmbeddedStatement
-syntax keyword pdlCommand iProc iCall iTopProc nextgroup=pdlProcedure skipwhite skipnl
-      \ containedin=tclEmbeddedStatement
+syntax keyword pdlCommand contained iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
+      \ iResumePdlRetargeting iEvent iGoToTapState
+syntax keyword pdlCommand contained iProc iCall iTopProc nextgroup=@pdlProcName skipwhite
+syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue
+syntax match pdlProcContinue contained transparent /\\$/ contains=tclLineContinue
+      \ nextgroup=@pdlProcName skipwhite skipnl
+" Continued arguments can begin in column one without starting a new command.
+syntax match tclLineContinue /\\$/ nextgroup=pdlContinuedWord skipwhite skipnl
+syntax match pdlContinuedWord contained transparent /i[A-Z]\w*/ contains=NONE
 syntax match pdlProcedure contained /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
 syntax match pdlNumber /\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
@@ -46,6 +54,11 @@ execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
 execute 'syntax match pdlNumber contained /"' . s:scan . '\ze\n\s*i[A-Z]/'
 execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
 unlet s:space s:scan
+" Only an odd run of trailing backslashes continues a comment.
+" Override the Tcl runtime only in this buffer, retaining its TODO and spell groups.
+syntax region tclComment start=/^\s*#/ skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
+syntax region tclComment start=/;\s*#/hs=s+1 skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
+
 " Recover grouped scan data when scrolling back into a continuation.
 syntax sync minlines=50
 

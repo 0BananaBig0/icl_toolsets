@@ -1,5 +1,59 @@
 # Vim and Neovim verification
 
+## IEEE 1687 rule coverage
+
+Use the [clause index](../../../tests/cases/ieee1687/rules.csv) with
+[the validation examples](../../../tests/cases/ieee1687/validation.json).
+Its 509 entries include 492 rules, 12 permissions and five recommendations.
+The index describes the parser. A parser finding does not establish the
+highlighting result. For each row, use its clause below for the visible
+syntax and its example IDs for source text. An empty examples field has no
+direct fixture. See [the compatibility review](../src/ieee1687-review.md#compatibility)
+for the priority of the dialects.
+
+| Clauses | What the editor checks | Outside highlighting |
+|---|---|---|
+| 6.3.2–7 | Case, tokens, keyword spellings, comments and gaps between names | Grammar validity and recommendations |
+| 6.3.8–9 | Numeric bases, sizes, underscores, unknown digits, time units, strings and escapes | Value fitting and evaluation |
+| 6.3.10–12 | Scalar, parameter, indexed and dotted names, inversion and concatenation | Reference binding and widths |
+| 6.4.3–5 | Namespace and module declarations, scoped names | Namespace lookup and module completeness |
+| 6.4.6.1–26 | All 26 port keywords, names, sources, enables and clock properties | Property cardinality and electrical behavior |
+| 6.4.7–9 | Instances, input connections, registers, callbacks and placeholders | Connections, reset semantics and procedure execution |
+| 6.4.10–15 | Logic operands, operators, mux selectors and arms, one-hot ports | Selection priority, widths and exclusivity |
+| 6.4.16–17 | Interfaces, chains, access protocols, instructions and selected names | BSDL lookup and scan connectivity |
+| 6.5.2–5 | Aliases, enum symbols, parameters and attributes | Cycles, uniqueness and value resolution |
+| 6.7–8 | No additional tokens | Implicit hardware and active values |
+| 7.1, 7.3.2 | No additional tokens | Purpose and read/write behavior |
+| 7.6–8 | Command boundaries, comments, continuations, operands and numbers | Runtime state and significant overflow |
+| 7.9.2–22 | Procedure names, 20 level-0 commands, options, scan data and times | Binding, arity, queues and command sequencing |
+| 8.4.1–4 | Four level-1 commands, options and Tcl substitutions | Runtime results and dynamically constructed scripts |
+
+The [editor assertions](../../../tests/vim-icl-pdl-modern/syntax/test_syntax.vim)
+exercise four context-sensitive cases in addition to the keyword inventory.
+
+| Rule | Expected result in Vim and Neovim |
+|---|---|
+| 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
+| 7.6(k)(2) | In P53, `iRead iWrite` treats `iWrite` as an operand. This also applies to Tessent spellings such as `iTopProc`. |
+| 7.6(k)(6) | A backslash-newline after `iCall`, `iProc` or `iTopProc` carries procedure highlighting. A bare newline ends the command. |
+| 7.6(k)(5–6) | H15-even-cr and H15-odd-cr distinguish escaped backslashes from comment continuations at the start of a line or after a semicolon. |
+
+### Extension checks
+
+- [Tessent examples](../../../tests/cases/pdl_eda/README.md#compatibility-evidence)
+  and the 2023.4 Shell reference add six commands, plus `iEvent` and
+  `iGoToTapState` in generated files. The option tests cover `-end_in_pause`,
+  `-persistent`, `-ignore_when_value_already_present`, `-skip_model_state_simulation`,
+  `-period`, `-error_on_conflict`, `-after`, `-release` and `-not_persistent`.
+  ICL tests distinguish the conditional colon from ranges and namespace scope.
+- Synopsys SLM fixtures exercise `iRunLoop -tck 4` alongside IEEE count-first
+  order. The corpus probes check `synopsys_access` as an attribute name.
+- [Origen examples](../../../tests/cases/pass/origen/README.md) exercise
+  `#include` and lowercase `of`. IEEE based numbers take precedence over
+  ambiguous single quotes. The [Honza255 comparison](../src/icl/honza-icl-comparison.md)
+  records grammar differences. A vendor or open-source subset never removes
+  an IEEE spelling from the highlighting tests.
+
 ## Verification and packaging
 
 ```sh
