@@ -63,7 +63,7 @@ class IclDriver {
     }
   }
   void Conditional(SourceSpan span) {
-    if (strict_ieee_) {
+    if (StrictTokens()) {
       SetParseDiagnostic(span,
                          "Tessent conditional ?: is absent from the IEEE "
                          "1687-2014 6.4.10 grammar");

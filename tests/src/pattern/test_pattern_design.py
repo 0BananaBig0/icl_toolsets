@@ -285,6 +285,10 @@ def lexical_cases():
     attr = model.replace('DataInPort', r'Attribute a="x\\q"; DataInPort')
     yield '6.3.9(a)', attr, attr.replace(r'\\q', r'\q'), 'string escape'
     # Replacing a module supersedes its local constraints, but not its syntax.
+    gate = model.replace('DataOutPort', 'LogicSignal g { p; } DataOutPort').replace('Source p;', 'Source g;')
+    conditional = gate.replace('{ p; }', '{ p ? p : p; }')
+    for replacement in ('', '\n' + model):
+        yield '6.4.10(j)', gate + replacement, conditional + replacement, 'Tessent conditional'
     prefix = "Module Old { DataInPort d; Attribute a=8'h /* gap */AA; }\n"
     suffix = 'Module Old { DataInPort d; }\n' + model
     for clause, gap in (('6.3.8(a)', ' '), ('6.3.6(a)', "/* ' */")):
