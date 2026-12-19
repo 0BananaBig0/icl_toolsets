@@ -15,10 +15,16 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   without `SelectedBy`. The standard form keeps its property highlighting.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
-- Numeric PDL vector indices and options supplied through literal Tcl list
-  expansion, such as `iGetStatus {*}{-clear}`. In `eval [list iRead r]` and
+- PDL vector ranges with numeric or argument endpoints, including
+  `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
+  Braced PDL values and notes handle escaped braces and up to four levels
+  of braces including the outer pair.
+- Options supplied through literal Tcl list expansion, such as
+  `iGetStatus {*}{-clear}`. In `eval [list iRead r]` and
   `{*}[list iRead r]`, the first list item is a command. In
-  `set words [list iRead r]`, it stays a Tcl value.
+  `set words [list iRead r]`, it stays a Tcl value. For a braced verb
+  such as `{*}{{iGetStatus} -clear}`, the highlighter looks back up to
+  64 bytes from the verb's closing brace to find the expansion marker.
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
   Tcl variables can supply procedure names or argument lists. Braced
   defaults can contain two nested levels of data inside a parameter pair.

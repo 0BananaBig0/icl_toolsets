@@ -661,7 +661,11 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ 'set words [list {iRead} {iApply}]', 'set words [list cmd {iWrite r}]',
       \ 'puts -nonewline {iRead r 0b10}', 'puts -nonewline stderr {iApply}',
       \ 'set data {outer {iWrite pin; iApply} tail}', 'set data {escaped \}; iReset}',
-      \ 'set data [list {iRead} x {iWrite} $arg {iApply}]']
+      \ 'set data [list {iRead} x {iWrite} $arg {iApply}]',
+      \ 'lappend names {iWrite}', 'append name {iRead}', 'return {iApply}',
+      \ 'set $long_variable_name {iWrite}', 'set data [list $key {iReset}]',
+      \ 'set ${var} {iRead}', 'puts ${channel} {iApply}', 'set {name} {iWrite}',
+      \ 'set x "[list $y {iRead}]"', 'set "name" {iRead}', 'set b [list "key" {iWrite}]']
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.tcl')
 let native = TclGroups(script)
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.pdl')
@@ -988,6 +992,72 @@ for n in [1, 3, 6, 8, 10]
   call CheckGroup(n + 1, 'i', 'pdlCommand')
 endfor
 
+" 7.6(k) and 7.9.21. Nested text and escaped braces stay in the note.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/nested-note.pdl')
+call setline(1, ['iNote -comment {outer [iRead r] {inner}; iApply}; iReset',
+      \ 'iNote {literal \} ; iWrite r} -status; iRead x 0b1',
+      \ 'iNote {before {nested {detail}}', '  iReset; after} -status',
+      \ 'iCall f {value {nested}} 0b11', 'iNote -status "[iGetStatus -clear]"'])
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, '-status', 'pdlOption')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+call CheckGroup(4, 'iReset', '')
+call CheckGroup(4, '-status', 'pdlOption')
+call CheckGroup(5, '0b11', 'pdlNumber')
+call CheckGroup(6, 'iGetStatus', 'pdlCommand')
+call CheckGroup(6, '-clear', 'pdlOption')
+
+" 7.5.3 and 7.8. Either endpoint can be a formal argument.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mixed-index.pdl')
+call setline(1, ['iRead r[$hi:0b1] 0b0', 'iWrite bus[0b11:$lo] 0x0',
+      \ 'set x [iGetReadData r[$hi:0b1] -hex]', 'iState r[$hi:$lo] 0b0',
+      \ 'iWrite r [$cmd 0b1]', 'set x [$cmd 0b1]'])
+call CheckGroup(1, '$hi', 'tclVarRef')
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(2, '0b11', 'pdlNumber')
+call CheckGroup(2, '$lo', 'tclVarRef')
+call CheckGroup(3, '0b1', 'pdlNumber')
+call CheckGroup(3, '-hex', 'pdlOption')
+call CheckGroup(4, '$lo', 'tclVarRef')
+call CheckGroup(5, '$cmd', 'tclVarRef')
+call CheckGroup(5, '0b1', 'tclEmbeddedStatement')
+call CheckGroup(6, '0b1', '')
+
+" A data word ends before the next command, even without a space.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/literal-boundaries.pdl')
+call setline(1, ['puts {hello};iCall {read} 0b1; iApply',
+      \ 'puts {iApply};if {$x} { iRead r; iReset }', 'puts {iRead} {iApply}',
+      \ 'iWrite r [$cmd] 0b1', 'iRead r[$bit] 0b1',
+      \ 'iNote -comment {x {nested} " y}; iApply', 'iReset'])
+call CheckGroup(1, 'read', 'pdlProcedure')
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(3, 'iRead', '')
+call CheckGroup(3, 'iApply', '')
+call CheckGroup(4, '[', 'tclEmbeddedStatement')
+call CheckGroup(4, ']', 'tclEmbeddedStatement')
+call CheckGroup(5, '[', '')
+call CheckGroup(5, '$bit', 'tclVarRef')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'iReset', 'pdlCommand')
+
+" K04. A braced command name still dispatches to its own syntax.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/braced-verb.pdl')
+call setline(1, ['{*}{{iProc} run {} { iWrite a 0b1; iApply }}',
+      \ 'set x "[{*}{{iGetStatus} -clear}]"', 'iWrite r [{*}{{iGetStatus} -clear}]',
+      \ '{*}{{iUnknown} -time 0b1}'])
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, '-clear', 'pdlOption')
+call CheckGroup(3, '-clear', 'pdlOption')
+call CheckGroup(4, '-time', '')
+call CheckGroup(4, '0b1', '')
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
@@ -1056,8 +1126,33 @@ call assert_equal('', synIDattr(synID(1, strridx(items, 'iApply') + 1, 1), 'name
 let list_time = printf('Tcl list bytes=%d seconds=%s', strlen(items), reltimestr(reltime(started)))
 call CheckGroup(2, 'iRead', 'pdlCommand')
 
+" Long lists of ordinary words must fit the editor's default maxmempattern.
+let words = 'set payload [list ' . repeat('word ', 5000) . '{iApply}]'
+call setline(1, words)
+call CheckGroup(1, 'iApply', '')
+
+" Test each command opener after a long run of whitespace.
+let indent = repeat(' ', 5000)
+call setline(1, [indent . 'iApply', indent . '{*}{iReset}', indent . '\', '  iRead r'])
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(3, '\', 'tclLineContinue')
+call CheckGroup(4, 'iRead', 'pdlCommand')
+
+" Multiple scripts on one line must keep their final command and data groups.
+let scripts = repeat('if {$x} {iApply}; ', 400) . 'set value {iRead}'
+let notes = repeat('iNote {hello}; iApply; ', 400) . 'iRead r 0b1'
+call setline(1, [scripts, notes, 'foreach x $list {iRead r}', 'set data [list cmd {iWrite}]'])
+let started = reltime()
+call assert_equal('pdlCommand', synIDattr(synID(1, strridx(scripts, 'iApply') + 1, 1), 'name'))
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+let script_time = printf('Tcl scripts bytes=%d seconds=%s', strlen(scripts) + strlen(notes), reltimestr(reltime(started)))
+call CheckGroup(3, 'iRead', 'pdlCommand')
+call CheckGroup(4, 'iWrite', '')
+
 " Force syntax queries across representative ~1 MB buffers, not just file loading.
-let timings = [list_time]
+let timings = [list_time, script_time]
 for language in ['icl', 'pdl']
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/large.' . language)
   let sample = language ==# 'icl'

@@ -38,7 +38,9 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
 | 6.4.17, incomplete input | A simple final `Module` at column one can restore highlighting after an unfinished generic link. The check allows one level of nested braces and excludes quotes, slashes and trailing declarations. A complete controller can contain a literal module. |
 | 6.5.3 | A direct jump to a member after 200 entries still treats `Module = 201` as an assignment, including intervening comments. |
-| 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Brackets containing a Tcl command still introduce a substitution. |
+| 7.5.3, 7.8 | In M07, `a[0b1:0x1]` uses `pdlNumber` for the binary index and `tclNumber` for the hex index. Either endpoint can be a formal argument, as in `r[$hi:0b1]` or `bus[0b11:$lo]`. A separate `[$cmd]` remains a Tcl substitution. |
+| 7.6(k), 7.9.21 | A nested or multiline braced note can include a semicolon, a literal quote, an escaped brace or a command spelling. Check the next switch and the next command. |
+| K04 | In `{*}{{iGetStatus} -clear}` the switch retains its group inside a substitution. Check the body of an expanded `iProc` and reject false option colors after an unknown command. |
 | 7.6(k)(2), 7.9.5 | Names and defaults in a braced procedure argument list remain data even if they spell `iApply`, `iCall` or `iTopProc`. Tcl variables and quoted Tessent defaults keep their own groups. The following body starts a new command. |
 | 7.9.5, Tessent and Origen | Check `iProc $name`, `iTopProc run $args`, continued arguments and two braced levels inside a default. In the Origen form with no formal list, `iNote -comment {A}` and `if {$ok} { ... }` start body code. |
 | 7.9.5, Q01 and Q03 | Quoted procedure names, `"$formals"` and `[list a b]` preserve Tcl groups and the initial body comment. A PDL command after a semicolon inside a substitution is still a command. |
@@ -48,6 +50,111 @@ exercise the following context-sensitive cases in addition to the keyword invent
 | 7.6(k)(2) | In P53, `iRead iWrite` treats `iWrite` as an operand. This also applies to Tessent spellings such as `iTopProc`. |
 | 7.6(k)(6) | A backslash-newline after `iCall`, `iProc` or `iTopProc` carries procedure highlighting. A bare newline ends the command. |
 | 7.6(k)(5–6) | H15-even-cr and H15-odd-cr distinguish escaped backslashes from comment continuations at the start of a line or after a semicolon. |
+
+### Provisions without parser examples
+
+The 155 entries with an empty examples field share 80 checks in
+[the corpus probes](../../../tests/vim-icl-pdl-modern/syntax/corpus_probes.json).
+Each link opens the source for a related token. The probes identify its line
+and check the group in both editors. For example, the editor can color a
+register's `ResetValue` property. It cannot establish what happens at reset.
+Grouped letters refer to separate entries in the clause index.
+
+| Clause and letters | Token in fixture | Expected group |
+|---|---|---|
+| 6.3.3(c) | [`PortGroup`](../../../tests/cases/ours/module/portgroup_keyword.icl) | `iclDeclaration` |
+| 6.4.4(f) | [`UseNameSpace`](../../../tests/cases/standard/module/namespace_file1.icl) | `iclDeclaration` |
+| 6.4.5(i) | [`ScanInPort`](../../../tests/cases/standard/scan_in_port/example.icl) | `iclPort` |
+| 6.4.5(j) | [`ShiftEnPort`](../../../tests/cases/standard/shift_en_port/example.icl) | `iclPort` |
+| 6.4.5(k, l) | [`Module`](../../../tests/cases/standard/scan_register/example.icl) | `iclTypeKeyword` |
+| 6.4.6.3(a, b) | [`ShiftEnPort`](../../../tests/cases/standard/shift_en_port/example.icl) | `iclPort` |
+| 6.4.6.6(d) | [`DefaultLoadValue`](../../../tests/cases/standard/data_in_port/examples.icl) | `iclProperty` |
+| 6.4.6.7(e) | [`DataOutPort`](../../../tests/cases/standard/data_out_port/status.icl) | `iclPort` |
+| 6.4.6.8(c) | [`ToShiftEnPort`](../../../tests/cases/standard/to_shift_en_port/example.icl) | `iclPort` |
+| 6.4.6.11(b, c) | [`SelectPort`](../../../tests/cases/standard/select_port/example.icl) | `iclPort` |
+| 6.4.6.13(a, b, c) | [`ResetPort`](../../../tests/cases/standard/reset_port/example.icl) | `iclPort` |
+| 6.4.6.14(c, e, f) | [`ToResetPort`](../../../tests/cases/standard/to_reset_port/example.icl) | `iclPort` |
+| 6.4.6.15(b) | [`TMSPort`](../../../tests/cases/standard/tms_port/example.icl) | `iclPort` |
+| 6.4.6.16(c, f) | [`ToTMSPort`](../../../tests/cases/standard/to_tms_port/example.icl) | `iclPort` |
+| 6.4.6.17(a) | [`TCKPort`](../../../tests/cases/standard/tck_port/example.icl) | `iclPort` |
+| 6.4.6.18(b) | [`ToTCKPort`](../../../tests/cases/standard/to_tck_port/example.icl) | `iclPort` |
+| 6.4.6.19(a) | [`ClockPort`](../../../tests/cases/standard/clock_port/example.icl) | `iclPort` |
+| 6.4.6.20(f) | [`Period`](../../../tests/cases/standard/to_clock_port/example.icl) | `iclProperty` |
+| 6.4.6.20(h) | [`FreqMultiplier`](../../../tests/cases/standard/to_clock_port/example.icl) | `iclProperty` |
+| 6.4.6.20(i) | [`FreqDivider`](../../../tests/cases/standard/to_clock_port/example.icl) | `iclProperty` |
+| 6.4.6.20(j) | [`3400ps`](../../../tests/cases/standard/to_clock_port/example.icl) | `iclNumber` |
+| 6.4.6.21(a) | [`TRSTPort`](../../../tests/cases/standard/trst_port/example.icl) | `iclPort` |
+| 6.4.6.22(a, d, f, g) | [`ToTRSTPort`](../../../tests/cases/standard/to_trst_port/example.icl) | `iclPort` |
+| 6.4.6.23(c) | [`ToIRSelectPort`](../../../tests/cases/standard/to_ir_select_port/example.icl) | `iclPort` |
+| 6.4.6.25(b) | [`WriteEnPort`](../../../tests/cases/standard/write_en_port/example.icl) | `iclPort` |
+| 6.4.6.26(b, c) | [`ReadEnPort`](../../../tests/cases/standard/read_en_port/example.icl) | `iclPort` |
+| 6.4.7(r, x) | [`AllowBroadcastOnScanInterface`](../../../tests/cases/standard/instance/ieee_examples.icl) | `iclProperty` |
+| 6.4.7(t, u) | [`Instance`](../../../tests/cases/standard/instance/ieee_examples.icl) | `iclDeclaration` |
+| 6.4.8(a, j, k, l, m, n, o, r) | [`ScanRegister`](../../../tests/cases/standard/scan_register/example.icl) | `iclDeclaration` |
+| 6.4.8(h, q) | [`ResetValue`](../../../tests/cases/standard/alias/standard_examples.icl) | `iclProperty` |
+| 6.4.9(f, g, h, i, o) | [`DataRegister`](../../../tests/cases/standard/data_register/selectable.icl) | `iclDeclaration` |
+| 6.4.9(l) | [`AddressValue`](../../../tests/cases/standard/data_register/addressable.icl) | `iclProperty` |
+| 6.4.9(n) | [`WriteDataSource`](../../../tests/cases/standard/data_register/selectable.icl) | `iclProperty` |
+| 6.4.9(y) | [`<D>`](../../../tests/cases/standard/data_register/callback.icl) | `iclConstant` |
+| 6.4.9(z) | [`<R>`](../../../tests/cases/standard/data_register/callback.icl) | `iclConstant` |
+| 6.4.10(i) | [`LogicSignal`](../../../tests/cases/standard/logic_signal/examples.icl) | `iclDeclaration` |
+| 6.4.11(c) | [`ScanMux`](../../../tests/cases/standard/scan_mux/compare.icl) | `iclDeclaration` |
+| 6.4.13(c) | [`ClockMux`](../../../tests/cases/standard/clock_mux/clock_select.icl) | `iclDeclaration` |
+| 6.4.14(c, d) | [`OneHotScanGroup`](../../../tests/cases/ours/one_hot_scan_group/repeat.icl) | `iclDeclaration` |
+| 6.4.15(e) | [`OneHotDataGroup`](../../../tests/cases/standard/one_hot_data_group/addressed.icl) | `iclDeclaration` |
+| 6.4.16(a, m) | [`ScanInterface`](../../../tests/cases/standard/scan_interface/interfaces.icl) | `iclDeclaration` |
+| 6.4.16(c) | [`Chain`](../../../tests/cases/standard/scan_interface/interfaces.icl) | `iclProperty` |
+| 6.5.2(i) | [`AccessTogether`](../../../tests/cases/standard/alias/standard_examples.icl) | `iclProperty` |
+| 6.7(a) | [`ShiftEnPort`](../../../tests/cases/standard/shift_en_port/example.icl) | `iclPort` |
+| 6.7(b) | [`AllowBroadcastOnScanInterface`](../../../tests/cases/standard/instance/ieee_examples.icl) | `iclProperty` |
+| 6.7(c) | [`TMSPort`](../../../tests/cases/standard/tms_port/example.icl) | `iclPort` |
+| 6.8(a, b) | [`ActivePolarity`](../../../tests/cases/standard/reset_port/example.icl) | `iclProperty` |
+| 7.1(a) | [`iProcsForModule`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.3.2(a) | [`iRead`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.3.2(b) | [`iWrite`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(c) | [`iWrite`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(d) | [`iRead`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(e) | [`iState`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(f) | [`0Bxx01`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlNumber` |
+| 7.6(g, h) | [`iApply`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(i) | [`iScan`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.6(l) | [`iReset`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.8(a) | [`0Bxx01`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlNumber` |
+| 7.8(b) | [`0X1A`](../../../tests/cases/standard/pdl/commands.pdl) | `tclNumber` |
+| 7.9.5(c) | [`iProc`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.8(j) | [`iCall`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.9(a, c) | [`iReset`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.9(e) | [`-sync`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.10(d, e, f) | [`iRead`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.11(d, e, f) | [`iWrite`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.12(d) | [`-si`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.12(e) | [`-so`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.12(f) | [`iScan`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.12(i) | [`-stable`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.13(c) | [`-capture`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.13(f) | [`-update`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.13(h, i, k, l, m, n) | [`-broadcast`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.13(o, p) | [`iOverrideScanInterface`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.14(a, b) | [`iApply`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.14(d) | [`-together`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.15(b) | [`iClock`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.16(e) | [`-source`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.17(f) | [`iRunLoop`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.18(b) | [`-begin`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.18(e, h, i, j) | [`iMerge`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.18(g) | [`-end`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.19(b, c, d, e, f) | [`iTake`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.20(b, c, d, e, f) | [`iRelease`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.21(b) | [`iNote`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.21(c) | [`-comment`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.21(d) | [`-status`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 7.9.22(d, i) | [`iState`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 7.9.22(e) | [`-LastWrittenValue`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 8.4.1(d, e, i, j, k, n) | [`iGetReadData`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 8.4.1(l, m) | [`-hex`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 8.4.2(a, e) | [`iGetMiscompares`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
+| 8.4.2(h) | [`-bin`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlOption` |
+| 8.4.3(a, c) | [`iGetStatus`](../../../tests/cases/standard/pdl/commands.pdl) | `pdlCommand` |
 
 ### Tcl inheritance
 
@@ -162,3 +269,9 @@ and tests ICL keywords, PDL options and substitutions. It also times a
 single line of 1,600 braced Tcl list items with `synmaxcol=0`. The final
 `iApply` stays data and the next line starts a PDL command. Compare elapsed
 times on the same host and editor because load affects the measurements.
+A second list places 5,000 plain words before a braced value to exercise
+the default pattern memory limit. Also check 5,000 leading spaces before
+a verb, a list expansion and a line continuation.
+The script timing covers two long lines
+with 400 Tcl conditionals and 400 PDL notes respectively. Check the last
+command and the data after it to catch incomplete highlighting.

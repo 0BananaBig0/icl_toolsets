@@ -1,6 +1,7 @@
 {
   "tests/cases/ours/module/portgroup_keyword.icl": [
-    ["PortGroup /*kw*/", "Module[", "iclName"]
+    ["PortGroup /*kw*/", "Module[", "iclName"],
+    ["PortGroup /*kw*/", "PortGroup", "iclDeclaration"]
   ],
   "tests/cases/pass/published/liu_sib_and_chip_icl.icl": [
     ["ScanMux mux1 sr", "sr", "iclName"],
@@ -24,7 +25,9 @@
   ],
   "tests/cases/standard/data_register/callback.icl": [
     ["ReadCallBack $callback_namespace", "<D>", "iclConstant"],
-    ["ReadCallBack $callback_namespace", "<R>", "iclConstant"]
+    ["ReadCallBack $callback_namespace", "<R>", "iclConstant"],
+    ["WriteCallBack $callback_namespace", "<D>", "iclConstant"],
+    ["WriteCallBack $callback_namespace", "<R>", "iclConstant"]
   ],
   "tests/cases/pass/origen/e3.icl": [
     ["Instance p1 of SRegP1", "of", "iclTypeReference"],
@@ -44,7 +47,44 @@
   "tests/cases/standard/pdl/commands.pdl": [
     ["0011} -so", "0011", "pdlNumber"],
     ["0011} -so", "0bxxxx", "pdlNumber"],
-    ["iRunLoop -time 1.0ms", "ms", "pdlNumber"]
+    ["iRunLoop -time 1.0ms", "ms", "pdlNumber"],
+    ["iProcsForModule Demo", "iProcsForModule", "pdlCommand"],
+    ["iRead", "iRead", "pdlCommand"],
+    ["iWrite", "iWrite", "pdlCommand"],
+    ["iState control", "iState", "pdlCommand"],
+    ["0Bxx01", "0Bxx01", "pdlNumber"],
+    ["iApply", "iApply", "pdlCommand"],
+    ["iScan", "iScan", "pdlCommand"],
+    ["iReset", "iReset", "pdlCommand"],
+    ["0X1A", "0X1A", "tclNumber"],
+    ["iProc setup", "iProc", "pdlCommand"],
+    ["iCall", "iCall", "pdlCommand"],
+    ["-sync", "-sync", "pdlOption"],
+    ["-si {0b", "-si", "pdlOption"],
+    ["-so \"0b", "-so", "pdlOption"],
+    ["-stable", "-stable", "pdlOption"],
+    ["-capture", "-capture", "pdlOption"],
+    ["-update", "-update", "pdlOption"],
+    ["-broadcast", "-broadcast", "pdlOption"],
+    ["iOverrideScanInterface", "iOverrideScanInterface", "pdlCommand"],
+    ["-together", "-together", "pdlOption"],
+    ["iClock clock", "iClock", "pdlCommand"],
+    ["-source", "-source", "pdlOption"],
+    ["iRunLoop 10", "iRunLoop", "pdlCommand"],
+    ["-begin", "-begin", "pdlOption"],
+    ["iMerge -begin", "iMerge", "pdlCommand"],
+    ["iMerge -end", "-end", "pdlOption"],
+    ["iTake", "iTake", "pdlCommand"],
+    ["iRelease", "iRelease", "pdlCommand"],
+    ["iNote -comment", "iNote", "pdlCommand"],
+    ["iNote -comment", "-comment", "pdlOption"],
+    ["iNote -status", "-status", "pdlOption"],
+    ["-LastWrittenValue", "-LastWrittenValue", "pdlOption"],
+    ["iGetReadData", "iGetReadData", "pdlCommand"],
+    ["-hex", "-hex", "pdlOption"],
+    ["iGetMiscompares", "iGetMiscompares", "pdlCommand"],
+    ["-bin", "-bin", "pdlOption"],
+    ["iGetStatus", "iGetStatus", "pdlCommand"]
   ],
   "tests/cases/pdl_eda/tessent/MemoryBist_P1_cf287d5769dfa8f6.pdl": [
     ["iTopProc go_nogo_initial_settings", "iTopProc", "pdlCommand"],
@@ -76,7 +116,8 @@
     ["Module Example", "ScanInPort", "iclPort"],
     ["Module Example", "ScanRegister", "iclDeclaration"],
     ["Module Example", "TDR", "iclName"],
-    ["Module Example", "ScanInSource", "iclProperty"]
+    ["Module Example", "ScanInSource", "iclProperty"],
+    ["Module Example", "Module", "iclTypeKeyword"]
   ],
   "tests/cases/pass/tessent/tessent_merged_icl.icl": [
     ["Module wrapped_pmm_ip {", "wrapped_pmm_ip", "iclTypeName"],
@@ -128,5 +169,103 @@
     ["iProc gps_baseband {}", "gps_baseband", "pdlProcedure"],
     ["iNote \"Activate selection for scan mux", "iNote", "pdlCommand"],
     ["iNote \"Activate selection for scan mux", "Activate", "tclString"]
+  ],
+  "tests/cases/standard/module/namespace_file1.icl": [
+    ["UseNameSpace;", "UseNameSpace", "iclDeclaration"]
+  ],
+  "tests/cases/standard/scan_in_port/example.icl": [
+    ["ScanInPort ", "ScanInPort", "iclPort"]
+  ],
+  "tests/cases/standard/shift_en_port/example.icl": [
+    ["ShiftEnPort ", "ShiftEnPort", "iclPort"]
+  ],
+  "tests/cases/standard/data_in_port/examples.icl": [
+    ["DefaultLoadValue", "DefaultLoadValue", "iclProperty"]
+  ],
+  "tests/cases/standard/data_out_port/status.icl": [
+    ["DataOutPort ", "DataOutPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_shift_en_port/example.icl": [
+    ["ToShiftEnPort toSe ", "ToShiftEnPort", "iclPort"]
+  ],
+  "tests/cases/standard/select_port/example.icl": [
+    ["SelectPort ", "SelectPort", "iclPort"]
+  ],
+  "tests/cases/standard/reset_port/example.icl": [
+    ["ResetPort ", "ResetPort", "iclPort"],
+    ["ActivePolarity", "ActivePolarity", "iclProperty"]
+  ],
+  "tests/cases/standard/to_reset_port/example.icl": [
+    ["ToResetPort ", "ToResetPort", "iclPort"]
+  ],
+  "tests/cases/standard/tms_port/example.icl": [
+    ["TMSPort ", "TMSPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_tms_port/example.icl": [
+    ["ToTMSPort ", "ToTMSPort", "iclPort"]
+  ],
+  "tests/cases/standard/tck_port/example.icl": [
+    ["TCKPort ", "TCKPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_tck_port/example.icl": [
+    ["ToTCKPort ", "ToTCKPort", "iclPort"]
+  ],
+  "tests/cases/standard/clock_port/example.icl": [
+    ["ClockPort ", "ClockPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_clock_port/example.icl": [
+    ["ToClockPort FastCLK", "Period", "iclProperty"],
+    ["ToClockPort FastCLK", "FreqMultiplier", "iclProperty"],
+    ["ToClockPort FastCLK", "FreqDivider", "iclProperty"],
+    ["ToClockPort FastCLK", "3400ps", "iclNumber"]
+  ],
+  "tests/cases/standard/trst_port/example.icl": [
+    ["TRSTPort ", "TRSTPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_trst_port/example.icl": [
+    ["ToTRSTPort ", "ToTRSTPort", "iclPort"]
+  ],
+  "tests/cases/standard/to_ir_select_port/example.icl": [
+    ["ToIRSelectPort ", "ToIRSelectPort", "iclPort"]
+  ],
+  "tests/cases/standard/write_en_port/example.icl": [
+    ["WriteEnPort ", "WriteEnPort", "iclPort"]
+  ],
+  "tests/cases/standard/read_en_port/example.icl": [
+    ["ReadEnPort ", "ReadEnPort", "iclPort"]
+  ],
+  "tests/cases/standard/instance/ieee_examples.icl": [
+    ["AllowBroadcastOnScanInterface A", "AllowBroadcastOnScanInterface", "iclProperty"],
+    ["Instance Inst1", "Instance", "iclDeclaration"]
+  ],
+  "tests/cases/standard/alias/standard_examples.icl": [
+    ["ScanRegister TDR1", "ResetValue", "iclProperty"],
+    ["AccessTogether", "AccessTogether", "iclProperty"]
+  ],
+  "tests/cases/standard/data_register/selectable.icl": [
+    ["DataRegister Reg1", "DataRegister", "iclDeclaration"],
+    ["DataRegister Reg1", "WriteDataSource", "iclProperty"]
+  ],
+  "tests/cases/standard/data_register/addressable.icl": [
+    ["DataRegister R1 { AddressValue 'h3001", "AddressValue", "iclProperty"]
+  ],
+  "tests/cases/standard/logic_signal/examples.icl": [
+    ["LogicSignal ctl { e1 ==", "LogicSignal", "iclDeclaration"]
+  ],
+  "tests/cases/standard/scan_mux/compare.icl": [
+    ["ScanMux compare_out", "ScanMux", "iclDeclaration"]
+  ],
+  "tests/cases/standard/clock_mux/clock_select.icl": [
+    ["ClockMux ck", "ClockMux", "iclDeclaration"]
+  ],
+  "tests/cases/ours/one_hot_scan_group/repeat.icl": [
+    ["OneHotScanGroup g", "OneHotScanGroup", "iclDeclaration"]
+  ],
+  "tests/cases/standard/one_hot_data_group/addressed.icl": [
+    ["OneHotDataGroup M1", "OneHotDataGroup", "iclDeclaration"]
+  ],
+  "tests/cases/standard/scan_interface/interfaces.icl": [
+    ["ScanInterface Client", "ScanInterface", "iclDeclaration"],
+    ["Chain c1", "Chain", "iclProperty"]
   ]
 }
