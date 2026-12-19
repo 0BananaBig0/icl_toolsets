@@ -43,6 +43,8 @@ let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
 execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
 execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
 unlet s:space s:scan
+" Recover grouped scan data when scrolling back into a continuation.
+syntax sync minlines=50
 
 highlight default link pdlCommand Statement
 highlight default link pdlProcedure Function

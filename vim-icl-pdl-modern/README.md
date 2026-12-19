@@ -4,8 +4,11 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 [bfrg/vim-c-cpp-modern](https://github.com/bfrg/vim-c-cpp-modern).
 
 - ICL modules, enums, ports, declarations, properties and referenced type names.
-- ICL parameters, apostrophe-based numbers, strings and C-style comments.
-- All 24 IEEE 1687 PDL commands, procedure names, options and PDL binary/hex values.
+- ICL parameters, based numbers, clock periods, strings and C-style comments.
+- Global and qualified module references, names after comments, and callback
+  placeholders such as `<D>` and `<R>`.
+- All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
+  values, including quoted and braced scan data split across lines.
 - PDL builds on the editor's builtin Tcl highlighting for control flow, variables,
   strings, comments and substitutions. ICL uses a separate syntax definition.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
@@ -18,6 +21,21 @@ also be names, so keyword-like references can retain keyword colors. Computed
 PDL/Tcl scripts and opaque braced data inherit the builtin Tcl highlighter's
 heuristics. Use `icl-lsp`/`pdl-lsp` separately if you also want diagnostics,
 formatting and navigation.
+
+## Compatibility
+
+IEEE 1687-2014 takes priority, followed by Tessent, Synopsys and open-source
+extensions. A tool's restrictions do not remove standard highlighting.
+
+- Tessent Shell 2023.4 additions include `iTopProc`, `iForcePort`, `iComparePort`,
+  `iPulseClock`, `iSuspendPdlRetargeting`, `iResumePdlRetargeting` and switches
+  such as `-error_on_conflict`. Generated Tessent files also use `iEvent` and
+  `iGoToTapState`. ICL conditional expressions follow the Tessent 2026.2 examples.
+- Synopsys SLM examples use `iRunLoop -tck 4`. The standard count-first form
+  also works. Attribute names such as `synopsys_access` use ICL name colors.
+- Origen compatibility covers `#include`, lowercase `of` in instances and
+  unambiguous single-line, single-quoted strings. IEEE based numbers win when
+  spellings overlap. Highlighting an extension does not imply parser support.
 
 ## vim-plug installation
 

@@ -34,6 +34,7 @@ HIGHLIGHT GROUPS                                *icl-pdl-modern-groups*
 Group                  Default link
 iclTypeKeyword         Structure
 iclTypeReference       Keyword
+iclLinkOf              iclTypeReference
 iclTypeName            Type
 iclDeclaration         Keyword
 iclPort                Type
@@ -54,6 +55,11 @@ pdlConstant            Constant
 pdlNumber              Number
 pdlOption              PreProc
 
+iclTypeName includes global and qualified module names. iclConstant includes
+callback placeholders and standard AccessLink protocols. pdlNumber includes
+time values and complete grouped binary or hex data after -si and -so.
+Tessent commands and options use the same groups as IEEE commands and options.
+
 PDL also uses the editor's tcl* highlight groups. Default links respect existing
 custom links; use a ColorScheme autocmd to restore overrides after theme changes.
 
@@ -66,6 +72,11 @@ reliably; PDL inherits the builtin Tcl highlighter's heuristics. Highlighted
 options are not a guarantee that an option is valid for the preceding command.
 Malformed source is displayed without parser diagnostics. Use an optional
 language server for syntax checking and navigation.
+
+IEEE 1687-2014 takes priority over Tessent, Synopsys and then open-source
+extensions. Single-quoted Origen strings must close on one line and yield to
+IEEE based numbers. Redrawing in the middle of a very long multiline construct
+can lose context. Use :syntax sync fromstart for that buffer if needed.
 
 Maintained in icl_toolsets. Inspired by bfrg/vim-c-cpp-modern; original MIT code.
 

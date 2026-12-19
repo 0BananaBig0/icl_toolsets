@@ -1,4 +1,24 @@
 {
+  "tests/cases/pass/ours/module_ref_global_namespace.icl": [
+    ["Instance i Of ::M;", "::M", "iclTypeName"]
+  ],
+  "tests/cases/standard/data_register/callback.icl": [
+    ["ReadCallBack $callback_namespace", "<D>", "iclConstant"],
+    ["ReadCallBack $callback_namespace", "<R>", "iclConstant"]
+  ],
+  "tests/cases/pass/origen/e3.icl": [
+    ["Instance p1 of SRegP1", "of", "iclTypeReference"],
+    ["Instance p1 of SRegP1", "SRegP1", "iclTypeName"]
+  ],
+  "tests/cases/standard/pdl/commands.pdl": [
+    ["0011} -so", "0011", "pdlNumber"],
+    ["0011} -so", "0bxxxx", "pdlNumber"],
+    ["iRunLoop -time 1.0ms", "ms", "pdlNumber"]
+  ],
+  "tests/cases/pdl_eda/tessent/MemoryBist_P1_cf287d5769dfa8f6.pdl": [
+    ["iTopProc go_nogo_initial_settings", "iTopProc", "pdlCommand"],
+    ["iTopProc go_nogo_initial_settings", "go_nogo_initial_settings", "pdlProcedure"]
+  ],
   "tests/cases/pass/warptap/wsp1500_chain.icl": [
     ["Enum blk_ops {", "blk_ops", "iclTypeName"],
     ["Instance u1 Of blk2", "blk2", "iclTypeName"],
@@ -57,7 +77,8 @@
   ],
   "tests/cases/tessent/pdl/block_review/integer_time.pdl": [
     ["iRunLoop -time 400ns", "iRunLoop", "pdlCommand"],
-    ["iRunLoop -time 400ns", "-time", "pdlOption"]
+    ["iRunLoop -time 400ns", "-time", "pdlOption"],
+    ["iRunLoop -time 400ns", "400ns", "pdlNumber"]
   ],
   "tests/cases/pass/syn_slm/eda/DELAY_SEL_LOOP_DELAY_SELECT_61c9a1ae5847dd1f.icl": [
     ["Attribute synopsys_access", "synopsys_access", "iclName"]
