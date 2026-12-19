@@ -691,6 +691,12 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ 'set $long_variable_name {iWrite}', 'set data [list $key {iReset}]',
       \ 'set ${var} {iRead}', 'puts ${channel} {iApply}', 'set {name} {iWrite}',
       \ 'set x "[list $y {iRead}]"', 'set "name" {iRead}', 'set b [list "key" {iWrite}]',
+      \ 'set names {"iRead" iWrite}', 'puts {"iApply" "iWrite"}',
+      \ 'set names [list {"iRead" iApply}]', 'set tags {{"iReset" x} y}',
+      \ 'proc helper {iRead iApply} {puts $iRead}',
+      \ 'proc test {{iApply 0b1}} {puts $iApply}',
+      \ 'proc ns::helper {{iReset {iApply}}} {puts $iReset}',
+      \ 'foreach x {{{{iRead}}}} {puts $x}', 'lmap x {{{{{iReset}}}}} y {iWrite} {puts $y}',
       \ 'foreach word {iRead iWrite} {puts $word}', 'lmap {x y} {iCall read} {list $x $y}',
       \ 'foreach x {iRead iWrite} y {iApply iReset} {puts $y}',
       \ 'foreach x {foo {iRead} bar} {puts $x}', 'set x [list "iRead" {iWrite}]',
@@ -1505,6 +1511,94 @@ for gap in ["\x0b", "\x0c"]
   call CheckGroup(8, 'read', 'pdlProcedure')
 endfor
 
+" P4. Deep list items and ordinary Tcl formals are data. The body runs.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/list-boundaries.pdl')
+let nested = repeat('{', 24) . 'iRead' . repeat('}', 24)
+call setline(1, ['foreach x ' . nested . ' y {iReset} {iApply}',
+      \ 'lmap {x y} ' . nested . ' {iWrite pin 0b11}',
+      \ 'proc helper {iRead iApply} {iWrite pin 0b01}',
+      \ 'proc ns::helper {{iReset {iApply}}} {iRead pin}',
+      \ 'set names {"iRead" x}; iApply', 'iCall play 0b1',
+      \ 'foreach x {{{{iWrite', 'iRead}}}} {iApply}',
+      \ 'proc worker {iWrite} {iCall play 0b01}'])
+for [n, word] in [[1, 'iRead'], [1, 'iReset'], [2, 'iRead'],
+      \ [3, 'iRead'], [3, 'iApply'], [4, 'iReset'], [4, 'iApply'],
+      \ [7, 'iWrite'], [8, 'iRead'], [9, 'iWrite']]
+  call CheckGroup(n, word, '')
+endfor
+for [n, word] in [[1, 'iApply'], [2, 'iWrite'], [3, 'iWrite'],
+      \ [4, 'iRead'], [5, 'iApply'], [6, 'iCall'], [8, 'iApply'], [9, 'iCall']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+call CheckGroup(5, 'iRead', 'tclString')
+call CheckGroup(9, 'play', 'pdlProcedure')
+
+" Braces protect a quoted bracket expression from PDL evaluation.
+call setline(1, ['set x {"[iGetStatus -clear]"}',
+      \ 'set y {"[list [iGetStatus -clear]]"}',
+      \ 'set x "[iGetStatus -clear]"', 'iApply'])
+for n in [1, 2]
+  for token in ['iGetStatus', '-clear']
+    let group = synID(n, stridx(getline(n), token) + 1, 1)
+    call assert_equal(synIDtrans(hlID('tclEmbeddedStatement')), synIDtrans(group), token)
+  endfor
+endfor
+call CheckGroup(2, 'list', 'tclCommand')
+call CheckGroup(3, 'iGetStatus', 'pdlCommand')
+call CheckGroup(3, '-clear', 'pdlOption')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+
+" Editing an unfinished Tcl list must leave later commands visible.
+for opener in ['proc helper {arg', 'foreach x {a b', 'lmap x {a b']
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished-' . split(opener)[0] . '.pdl')
+  call setline(1, [opener, 'iApply', 'iProc p {} { iRead r; iApply }', 'iWrite x 0b1'])
+  call CheckGroup(2, 'iApply', 'pdlCommand')
+  call CheckGroup(3, 'iProc', 'pdlCommand')
+  call CheckGroup(3, 'iRead', 'pdlCommand')
+  call CheckGroup(4, 'iWrite', 'pdlCommand')
+endfor
+
+" 7.9.5 and 7.9.8. Only a complete literal target names a procedure.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/procedure-paths.pdl')
+call setline(1, ['iCall run-other 0b1', 'iCall u.run$mode 0b1',
+      \ 'iCall run[set mode] 0b1', 'iCall u.top.ns::run 0b1',
+      \ 'iCall run:: 0b1', 'iCall u..run 0b1',
+      \ 'iProc run$mode {iReset} {iApply}', 'iCall {*}[list u..run 0b1]',
+      \ 'iCall {u.top.ns::run} 0b1', 'iCall {*}[list u.top.ns::run 0b1]'])
+for n in [1, 2, 3, 5, 6, 7, 8]
+  call CheckGroup(n, 'run', '')
+endfor
+call CheckGroup(2, '$mode', 'tclVarRef')
+call CheckGroup(3, 'set', 'tclCommand')
+call CheckGroup(7, '$mode', 'tclVarRef')
+call CheckGroup(7, 'iReset', '')
+call CheckGroup(7, 'iApply', 'pdlCommand')
+for n in [4, 9, 10]
+  call CheckGroup(n, 'u.top.ns::run', 'pdlProcedure')
+endfor
+for n in [2, 3, 4, 9, 10]
+  call CheckGroup(n, '0b1', 'pdlNumber')
+endfor
+
+call setline(1, ['iProc run[set suffix] {iReset} {iApply}',
+      \ 'iTopProc run[format "%s" $x] {iWrite} {iRead pin}'])
+call CheckGroup(1, 'run', '')
+call CheckGroup(1, 'set', 'tclCommand')
+call CheckGroup(1, 'iReset', '')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, '$x', 'tclVarRef')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+for gap in ["\x0b", "\x0c"]
+  call setline(1, ['foreach x' . gap . nested . ' {iApply}',
+        \ 'proc f' . gap . '{iWrite} {iRead r}'])
+  call CheckGroup(1, 'iRead', '')
+  call CheckGroup(1, 'iApply', 'pdlCommand')
+  call CheckGroup(2, 'iWrite', '')
+  call CheckGroup(2, 'iRead', 'pdlCommand')
+endfor
+unlet nested
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
@@ -1574,6 +1668,15 @@ let started = reltime()
 call assert_equal('', synIDattr(synID(1, strridx(items, 'iApply') + 1, 1), 'name'))
 let list_time = printf('Tcl list bytes=%d seconds=%s', strlen(items), reltimestr(reltime(started)))
 call CheckGroup(2, 'iRead', 'pdlCommand')
+
+" Bound repeated matches and leave the following command executable.
+let many = 'set x [list ' . repeat('{iRead} ', 20000) . '{iApply {iReset}}]; iWrite pin 0b1'
+call setline(1, many)
+call CheckGroup(1, 'iRead', '')
+call assert_equal('', synIDattr(synID(1, strridx(many, 'iRead') + 1, 1), 'name'))
+call CheckGroup(1, 'iReset', '')
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+unlet many
 
 " Long lists of ordinary words must fit the editor's default maxmempattern.
 let words = 'set payload [list ' . repeat('word ', 5000) . '{iApply}]'

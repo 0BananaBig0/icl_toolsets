@@ -35,7 +35,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   defaults use recursive syntax regions. The tests cover 13 bracket
   pairs and 24 levels of braced data inside a default.
   Quoted names keep their Tcl groups. In `iCall {*}[list u.proc 0b1]`, the
-  literal target uses procedure colors. An odd number of trailing backslashes
+  literal target uses procedure colors. The same rule covers paths such as
+  `u.top.ns::run`. For `iCall run$mode 0b1`, Tcl highlights the variable
+  and PDL highlights the argument. An odd number of trailing backslashes
   continues a PDL comment.
 - PDL loads the editor's `syntax/tcl.vim` for control flow, variables, strings,
   comments, substitutions and ordinary numbers. In `set flag -time`, Tcl
@@ -48,7 +50,9 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   In `if {"iRead" eq $cmd} {iApply}`, the comparison uses a Tcl string
   and the body invokes a PDL command. In
   `foreach name {iRead iWrite} {iCall $name}`, both names are list data
-  and only `iCall` is a command. This also applies to `lmap`.
+  and only `iCall` is a PDL command. This also applies to `lmap`.
+  Nested list data and ordinary Tcl `proc` arguments can contain PDL
+  command names. The tests cover 24 nested braces and 20,000 list items.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.

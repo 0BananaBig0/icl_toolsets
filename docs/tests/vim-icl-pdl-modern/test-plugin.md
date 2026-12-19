@@ -201,7 +201,16 @@ Compare `foreach` and `lmap` list values with native Tcl, including
 multiline lists, nested data and a second variable and list pair.
 The loop body can start with a PDL command. In
 `foreach [iGetStatus] {1 2} {iApply}`, both commands must be visible.
-A procedure named `foreach` still has a script body.
+A procedure named `foreach` still has a script body. Repeat with 24
+nested braces, a second list and vertical tab or form feed separators.
+The first statement after an unfinished `proc helper {arg` or
+`foreach x {a b` must remain visible.
+
+In `proc ns::helper {{iReset {iApply}}} {iRead pin}`, only the body
+executes PDL. Compare quoted first elements in braced data with native
+Tcl. The brackets in `set x {"[iGetStatus -clear]"}` must resolve to
+the native Tcl embedded statement color. Remove the outer braces and
+verify that the command and option receive their PDL colors.
 
 In `eval [list iRead r]` and `{*}[list iRead r]`, the first literal item
 receives command highlighting, including inside a Tcl substitution. In
@@ -223,6 +232,8 @@ at the indicated word. Tcl substitutions remain unevaluated.
 | 7.9.5, P4 | `iProc f [getargs 0b1] {iApply}` | The number keeps its Tcl group. In `iProc f {{x 0b1}} {iApply}` it uses `pdlNumber`. Also check nested substitutions and initial body comments. |
 | K04, S02 and T11 | `{*}{} "iGetStatus" -clear`, `{*}[list {iCall}] read 0b01` | A wrapped command keeps its next field even when the list ends before the field. An unknown quoted word stays a Tcl string. |
 | 7.6(k), P4 | `set x "[eval [list {iGetStatus} -clear]]"` | Check the command and option inside the quoted substitution. An ordinary Tcl list keeps its data groups. |
+| 7.9.5, Q03 | `iProc run$mode {iReset} {iApply}`, `iTopProc run[format "%s" $x] {iWrite} {iRead pin}` | Preserve the substitution, the formal list and the executable body when a computed name starts with a literal prefix. |
+| 7.9.8 | `iCall u.top.ns::run 0b1`, `iCall u.run$mode 0b1` | Highlight the complete literal procedure path. Keep the computed prefix plain, the variable in its Tcl group and the argument in `pdlNumber`. |
 | 7.9.8, S02 | `iCall {*}[list run-other 0b1]` | The prefix `run` must not receive a procedure color. |
 | 7.9.8, S02 | `{*}[list iCall] read 0b1` | The literal target uses `pdlProcedure`. Quoted and braced expansions also retain the target and argument colors. |
 | 7.9.3, K04 and T11 | `{*}{{iRunLoop} 4} -tck` | The switch belongs to the command. A continued list also retains its switches and version marker. |
@@ -306,6 +317,10 @@ and tests ICL keywords, PDL options and substitutions. It also times a
 single line of 1,600 braced Tcl list items with `synmaxcol=0`. The final
 `iApply` stays data and the next line starts a PDL command. Compare elapsed
 times on the same host and editor because load affects the measurements.
+The longer case has 20,000 braced identifiers followed by a nested item
+and a command after the semicolon. Check the last identifier, nested
+data and following command. The syntax rule groups at most 128 simple
+items per match to bound the regex stack.
 A second list places 5,000 plain words before a braced value to exercise
 the default pattern memory limit. Also check 5,000 leading spaces before
 a verb, a list expansion and a line continuation.
