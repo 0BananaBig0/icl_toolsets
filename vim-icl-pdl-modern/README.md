@@ -57,6 +57,11 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   command names. In `set data {one "[iGetStatus -clear]"}`, the brackets
   hold literal text. In `set data "[iGetStatus -clear]"`, the command and
   option get PDL colors. The tests cover 24 nested braces and 20,000 list items.
+- In `switch -- $op {iRead {iWrite r 0b1} default {iReset}}`, the first
+  `iRead` is a pattern. The bodies run `iWrite` and `iReset`. Braced names
+  in comparisons and dictionary values also stay literal. In
+  `set x [list [iGetStatus -clear] tail {iWrite}]`, the substitution is
+  executable and the final list item is data.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
@@ -65,7 +70,9 @@ No other plugin, compiler, executable or language server is required. This is a
 keyword/regex highlighter, not a parser or a syntax checker. ICL keywords may
 also be names, so keyword-like references can retain keyword colors. Computed
 PDL/Tcl scripts and opaque braced data inherit the builtin Tcl highlighter's
-heuristics. In an unfinished multiline note, a line starting with a PDL
+heuristics. The `switch` rules cover common literal pattern and body
+lists. Deeply nested scripts, generated patterns and escaped list words
+can fall back to ordinary Tcl highlighting. In an unfinished multiline note, a line starting with a PDL
 command before another opening brace can restart command highlighting.
 Origen procedures without a formal list can also look like declarations
 with defaults. If a generic AccessLink is missing a closing brace, the highlighter

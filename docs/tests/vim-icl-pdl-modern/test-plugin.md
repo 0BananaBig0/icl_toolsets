@@ -223,6 +223,24 @@ In `eval [list iRead r]` and `{*}[list iRead r]`, the first literal item
 receives command highlighting, including inside a Tcl substitution. In
 `puts {*}[list iRead r]` it remains data. No test executes the commands.
 
+### Tcl control flow and data in Level 1
+
+Check the [PDL frontend](../../src/pdl/pdl-tools.md) for the distinction
+between expression operands, literal lists and script bodies. Compare
+these cases with Tcl syntax in each editor.
+
+| Context | Expected result |
+|---|---|
+| `switch -- $op {iRead {iWrite pin 0b1} default {iReset}}` | The pattern stays literal, `default` retains `tclLabel` and both bodies start PDL commands. Repeat with quoted and braced patterns, a fall-through dash, multiline cases, `-glob` and `-regexp -matchvar`. |
+| `switch` comments | A leading comment belongs to its script. In `string length {#data}` inside a case, `#data` is an argument. Check the next case and subsequent lines. |
+| `if {$name eq {iRead}} {iApply}` | Keep the comparison operand plain and highlight the body. Check leading comments after `if`, `elseif` and `while`. A word such as `if` inside `concat` must leave a subsequent `{#value}` literal. |
+| `dict set d op {iRead}` | Braced values are data. In `dict for {k v} $d {iApply}` the final word is a body. |
+| `set a [list [list [iRead a]] {iApply}]` | The inner command remains executable. A nested substitution or intervening list item must leave the following braced value literal. |
+
+Direct PDL commands and literal expansions share the `pdlWords` syntax
+cluster. Check both paths for options, indices, constants and braced values.
+Tcl substitutions and variables still depend on the enclosing command.
+
 ### Procedure declarations and expanded commands
 
 The [procedure cases](../src/pdl/pdl-block-review.md#procedure-declarations-across-levels)

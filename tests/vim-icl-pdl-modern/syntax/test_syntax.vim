@@ -1460,6 +1460,106 @@ for gap in ["\x0b", "\x0c"]
   endfor
 endfor
 
+" P4 and Level 1. Tcl switch patterns are data, each body is a script.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/switch.pdl')
+call setline(1, ['switch $op {iRead {iWrite pin 0b1} iApply {iReset}}; iRelease pin',
+      \ 'switch -glob -- $op {', '  iRead -', '  iWrite {iCall read 0b1}',
+      \ '  {iReset} {iApply}', '  default {iRead r}', '}', 'iApply',
+      \ 'switch -regexp -matchvar m -- $op {iWrite {iGetStatus -clear}}',
+      \ 'switch $op {iRead {if {$ok} {iApply}} iWrite {iReset}}',
+      \ 'switch $op {iRead {iNote {done}; iWrite r 0b1} default {iApply}}'])
+for [n, word] in [[1, 'iRead'], [1, 'iApply'], [3, 'iRead'], [4, 'iWrite'],
+      \ [5, 'iReset'], [9, 'iWrite'], [10, 'iRead'], [10, 'iWrite'], [11, 'iRead']]
+  call CheckGroup(n, word, '')
+endfor
+for [n, word] in [[1, 'iWrite'], [1, 'iReset'], [1, 'iRelease'], [4, 'iCall'],
+      \ [5, 'iApply'], [6, 'iRead'], [8, 'iApply'], [9, 'iGetStatus'],
+      \ [10, 'iApply'], [10, 'iReset'], [11, 'iNote'], [11, 'iWrite'], [11, 'iApply']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(4, 'read', 'pdlProcedure')
+call CheckGroup(9, '-clear', 'pdlOption')
+
+call setline(1, ['switch -- $op {{iRead} {iWrite r 0b1} "iReset" {iApply}}',
+      \ 'switch $op {iRead iReset default iApply}',
+      \ 'switch $op {iWrite "iRead pin" default {iApply}}',
+      \ 'switch $op {iRead {# iApply', '  iWrite r 0b1', '} iReset {iApply}}',
+      \ 'if {$x eq {iRead}} {# iApply', '  iReset', '}', 'iRead r'])
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(4, 'iApply', 'tclComment')
+call CheckGroup(5, 'iWrite', 'pdlCommand')
+call CheckGroup(6, 'iReset', '')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'iApply', 'tclComment')
+call CheckGroup(8, 'iReset', 'pdlCommand')
+call CheckGroup(10, 'iRead', 'pdlCommand')
+
+call setline(1, ['switch $op {a "puts ok" b {iReset}}', 'iApply'])
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+
+call setline(1, ['switch $op {a {string length {#data}; iApply} b {iReset}}; iRead r',
+      \ 'iApply', 'iWrite x 0b1', 'iReset',
+      \ 'switch -- $op {a {iCall f} default {iRead r}}'])
+call CheckGroup(1, '#data', '')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iWrite', 'pdlCommand')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'default', 'tclLabel')
+
+call setline(1, ['set x [concat if {args} {#value}]; iRead r',
+      \ 'concat while {arg} {#value}; iApply',
+      \ 'if {$x} {iRead r} elseif {$y} {# iApply', '  iReset', '}'])
+call CheckGroup(1, '#value', '')
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'tclComment')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+
+" A Tcl value can contain PDL names, even after a substitution.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-values.pdl')
+call setline(1, ['dict set d key {iApply}; iRead pin',
+      \ 'set d [dict create op {iWrite} next {iReset}]; iApply',
+      \ 'dict for {key value} $d {iApply}',
+      \ 'set a [list [iGetStatus -clear] tail {iWrite}]; iReset',
+      \ 'set b [list [list [iRead a]] {iApply}]; iReset',
+      \ 'if {$name eq {iRead}} {iApply}', 'while {$name ne {iWrite}} {iReset}',
+      \ 'if {[iGetStatus -clear] && $name eq {iWrite}} {iApply}',
+      \ 'if {$ok} {# iApply', ' iReset', '}'])
+for [n, word] in [[1, 'iApply'], [2, 'iWrite'], [2, 'iReset'], [4, 'iWrite'],
+      \ [5, 'iApply'], [6, 'iRead'], [7, 'iWrite'], [8, 'iWrite']]
+  call CheckGroup(n, word, '')
+endfor
+for [n, word] in [[1, 'iRead'], [2, 'iApply'], [3, 'iApply'], [4, 'iGetStatus'],
+      \ [4, 'iReset'], [5, 'iRead'], [5, 'iReset'], [6, 'iApply'], [7, 'iReset'],
+      \ [8, 'iGetStatus'], [8, 'iApply'], [10, 'iReset']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+call CheckGroup(8, '-clear', 'pdlOption')
+call CheckGroup(9, 'iApply', 'tclComment')
+
+" Semicolons inside keys and substitutions do not end a dictionary command.
+call setline(1, ['dict set d "a;b" {iApply}; iReset',
+      \ 'dict create [set x 1; set x] {iWrite}; iApply',
+      \ 'dict set d a\;b {iRead}; iReset'])
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iRead', '')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+
 " Quoted words in Tcl expressions and foreach data are not executable.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expression-strings.pdl')
 call setline(1, ['if {"iCall" eq $cmd} {iApply}',
