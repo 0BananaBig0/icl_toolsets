@@ -32,9 +32,10 @@ syntax cluster iclValueBody add=iclLogicIndex
 syntax region iclLogicIndex contained transparent start=/\[/ end=/\]/ end=/\ze[;{}]/
       \ contains=iclNumber,iclParameter,iclOperator,iclLineComment,iclBlockComment
       \ nextgroup=@iclValueBody skipwhite skipnl skipempty
-" Two adjacent identifiers begin a declaration after an unfinished body.
-syntax region iclValueBody contained transparent start=/{/ end=/}/
-      \ end=/^\s*\ze[A-Za-z]\w*\s\+[A-Za-z]/ contains=@iclValues
+" PortGroup permits adjacent names. Look for declaration punctuation
+" outside comments, including a module brace on the next line.
+execute 'syntax region iclValueBody contained transparent start=/{/ end=/}/'
+      \ . ' end=#^\s*\ze[A-Za-z]\w*\s\+[A-Za-z]\%([^/{};=]*\)\@>' . s:gap . '[;{=]# contains=@iclValues'
 syntax keyword iclTypeKeyword Module nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax keyword iclTypeReference Of RefEnum nextgroup=@iclTypeName skipwhite skipnl skipempty
 syntax match iclTypeName contained /\<[A-Za-z][A-Za-z0-9_]*\>/ nextgroup=@iclScope skipwhite skipnl skipempty

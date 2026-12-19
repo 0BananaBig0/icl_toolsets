@@ -15,6 +15,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   and selections.
 - Published LiU examples with `PortGroup` and a `ScanMux` selector written
   without `SelectedBy`. The standard form keeps its property highlighting.
+  A `PortGroup` can list several members per line without commas, even
+  when a port name matches an ICL keyword.
 - All 24 IEEE 1687 PDL commands, procedure names, options, times and binary/hex
   values, including quoted and braced scan data split across lines.
   A single braced version or duration keeps its color, as in
@@ -61,7 +63,11 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   `iRead` is a pattern. The bodies run `iWrite` and `iReset`. Braced names
   in comparisons and dictionary values also stay literal. In
   `set x [list [iGetStatus -clear] tail {iWrite}]`, the substitution is
-  executable and the final list item is data.
+  executable and the final list item is data. The same distinction holds
+  for a computed switch subject such as `switch [iGetStatus -clear]`.
+  Glob classes, escaped spaces and semicolons can occur in literal
+  patterns. Leading comments in braced `then` and `else` bodies retain
+  Tcl comment colors.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
@@ -71,9 +77,10 @@ keyword/regex highlighter, not a parser or a syntax checker. ICL keywords may
 also be names, so keyword-like references can retain keyword colors. Computed
 PDL/Tcl scripts and opaque braced data inherit the builtin Tcl highlighter's
 heuristics. The `switch` rules cover common literal pattern and body
-lists. Deeply nested scripts, generated patterns and escaped list words
-can fall back to ordinary Tcl highlighting. In an unfinished multiline note, a line starting with a PDL
-command before another opening brace can restart command highlighting.
+lists. Deeply nested scripts, generated patterns and complex escapes
+can fall back to ordinary Tcl highlighting. In an unfinished multiline
+note, a line starting with a PDL command before another opening brace
+can restart command highlighting.
 Origen procedures without a formal list can also look like declarations
 with defaults. If a generic AccessLink is missing a closing brace, the highlighter
 can recover at a simple final `Module` starting in column one. More complex

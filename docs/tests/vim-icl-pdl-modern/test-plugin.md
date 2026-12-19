@@ -35,6 +35,7 @@ exercise the following context-sensitive cases in addition to the keyword invent
 |---|---|
 | 6.3.2–8 | Insert a carriage return inside a line between a declaration and a keyword-shaped name, around a comment, between a width and its base, and before a period unit. The name, number and comment groups must survive. |
 | 6.3.3(b), 6.3.11 | `Source ~Module` and `Source a, Module` keep `Module` in `iclName`. In R05-keyword the instruction named `ScanInterface` leaves the nested `ActiveSignals` property intact. |
+| LiU `PortGroup` | Start a new line with `Module Port ScanInPort` and check all three as `iclName`. Check a range, a comment containing a semicolon and the following declaration. An unfinished body should recover at `Instance u Of Target;`, a `ScanMux` with `SelectedBy` or a `Module` whose opening brace starts the next line. |
 | 6.4.7, 6.4.11 and the LiU examples | In [Listing 8](../../../tests/cases/pass/published/liu_sib_and_chip_icl.icl), `sr` in `ScanMux mux1 sr` and the first port of `PortGroup tap_side` use `iclName`. IEEE `SelectedBy` remains a property. Check [keyword-shaped members](../../../tests/cases/ours/module/portgroup_keyword.icl) and all three [broadcast names](../../../tests/cases/ours/instance/broadcast_list.icl). |
 | 6.4.17 | In [generic controller text](../../../tests/cases/ours/access_link/generic_raw.icl), `<D>` and `$var` stay literal. Apostrophes in separate generic payloads must leave any declaration between them visible. A double-quoted brace stays in `iclString`. The [following standard link](../../../tests/cases/ours/syntax_edges/access_link/generic_then_standard.icl) regains its ICL groups. |
 | 6.4.17, incomplete input | A simple final `Module` at column one can restore highlighting after an unfinished generic link. The check allows one level of nested braces and excludes quotes, slashes and trailing declarations. A complete controller can contain a literal module. |
@@ -232,10 +233,20 @@ these cases with Tcl syntax in each editor.
 | Context | Expected result |
 |---|---|
 | `switch -- $op {iRead {iWrite pin 0b1} default {iReset}}` | The pattern stays literal, `default` retains `tclLabel` and both bodies start PDL commands. Repeat with quoted and braced patterns, a fall-through dash, multiline cases, `-glob` and `-regexp -matchvar`. |
+| `switch [iGetStatus -clear] {iRead {iWrite r 0b1}}` | The subject has a command and an option. The pattern stays plain and the body has a command and a number. Repeat with a nested substitution. |
+| Literal case patterns | Keep `[ab]*`, `a\ b` and `a;b` together. Check a following braced pattern such as `{iRead}`, a quoted body with leading whitespace and the next command. |
 | `switch` comments | A leading comment belongs to its script. In `string length {#data}` inside a case, `#data` is an argument. Check the next case and subsequent lines. |
 | `if {$name eq {iRead}} {iApply}` | Keep the comparison operand plain and highlight the body. Check leading comments after `if`, `elseif` and `while`. A word such as `if` inside `concat` must leave a subsequent `{#value}` literal. |
+| `then` and `else` | Check a leading comment in each script. A semicolon inside a body preserves the branch. In `if {$x} {iApply}; concat {data} else {#value}; iRead r`, the first separator ends the conditional and the final command stays visible. |
 | `dict set d op {iRead}` | Braced values are data. In `dict for {k v} $d {iApply}` the final word is a body. |
 | `set a [list [list [iRead a]] {iApply}]` | The inner command remains executable. A nested substitution or intervening list item must leave the following braced value literal. |
+
+Check list items and dictionary keys containing quoted and escaped
+semicolons after a substitution. In
+`dict create [set x [list 1]; set x] {iWrite}; iReset`, the nested
+bracket must leave `iWrite` literal and `iReset` executable.
+Compare `["iOther" 0b1]` with `["iGetStatus" -clear]` inside a list.
+Only the known command gets PDL colors. Check the following line too.
 
 Direct PDL commands and literal expansions share the `pdlWords` syntax
 cluster. Check both paths for options, indices, constants and braced values.

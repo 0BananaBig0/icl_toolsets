@@ -291,6 +291,18 @@ call CheckGroup(8, 'A,', 'iclName')
 call CheckGroup(8, 'Module', 'iclName')
 call CheckGroup(8, 'B;', 'iclName')
 
+" LiU PortGroup members may be separated by whitespace alone.
+call setline(1, ['PortGroup P {', '  Module Port ScanInPort', '  Source Alias[1:0] // names',
+      \ '  ScanInterface /* gap */ AccessLink', '}', 'DataInPort next;'])
+call CheckGroup(1, 'PortGroup', 'iclDeclaration')
+for [n, word] in [[2, 'Module'], [2, 'Port'], [2, 'ScanInPort'], [3, 'Source'],
+      \ [3, 'Alias'], [4, 'ScanInterface'], [4, 'AccessLink']]
+  call CheckGroup(n, word, 'iclName')
+endfor
+call CheckGroup(3, '1:0', 'iclNumber')
+call CheckGroup(4, '/*', 'iclBlockComment')
+call CheckGroup(6, 'DataInPort', 'iclPort')
+
 " A missing legacy body must not absorb the next declaration.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/missing-body.icl')
 call setline(1, ['ScanMux m[0]', 'DataInPort a;', 'ScanMux m',
@@ -302,6 +314,24 @@ call CheckGroup(4, 'Module', 'iclTypeKeyword')
 call CheckGroup(4, 'Next', 'iclTypeName')
 call CheckGroup(6, 'DataInPort', 'iclPort')
 call CheckGroup(6, 'b;', 'iclName')
+
+call setline(1, ['PortGroup P {', 'Instance u Of Target;', 'Enum E {',
+      \ 'ScanMux m SelectedBy k { 0 : a; }', 'PortGroup Q {',
+      \ '  Module Source Of // still names;', '  Port Instance /* ; */ ScanMux', '}'])
+call CheckGroup(1, 'PortGroup', 'iclDeclaration')
+call CheckGroup(2, 'Instance', 'iclDeclaration')
+call CheckGroup(2, 'Target', 'iclTypeName')
+call CheckGroup(4, 'ScanMux', 'iclDeclaration')
+call CheckGroup(4, 'SelectedBy', 'iclProperty')
+call CheckGroup(6, 'Module', 'iclName')
+call CheckGroup(6, 'Of', 'iclName')
+call CheckGroup(7, 'ScanMux', 'iclName')
+
+call setline(1, ['PortGroup P {', 'Module Foo', '{ DataInPort x; }'])
+call CheckGroup(1, 'PortGroup', 'iclDeclaration')
+call CheckGroup(2, 'Module', 'iclTypeKeyword')
+call CheckGroup(2, 'Foo', 'iclTypeName')
+call CheckGroup(3, 'DataInPort', 'iclPort')
 
 " Recover a complete final module only if the controller has no closing brace.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/unfinished-link.icl')
@@ -1559,6 +1589,113 @@ call CheckGroup(2, 'iWrite', '')
 call CheckGroup(2, 'iApply', 'pdlCommand')
 call CheckGroup(3, 'iRead', '')
 call CheckGroup(3, 'iReset', 'pdlCommand')
+
+" Protected separators do not turn a later argument into a script.
+call setline(1, ['set a [list "a;b" {iRead}]; iApply',
+      \ 'set a [list a\;b {iReset}]; iWrite r 0b1',
+      \ 'set a [list [set key 1; set key] {iApply}]; iRead r',
+      \ 'dict exists $d {iRead}; iApply', 'dict keys $d {iReset}; iRead pin',
+      \ 'dict update d k v {iApply}', 'list a; if {$ok} {iReset}'])
+for [n, word] in [[1, 'iRead'], [2, 'iReset'], [3, 'iApply'], [4, 'iRead'], [5, 'iReset']]
+  call CheckGroup(n, word, '')
+endfor
+for [n, word] in [[1, 'iApply'], [2, 'iWrite'], [3, 'iRead'], [4, 'iApply'],
+      \ [5, 'iRead'], [6, 'iApply'], [7, 'iReset']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+
+" P4. A substituted subject is executable. Escaped spaces stay in a pattern.
+call setline(1, ['switch [iGetStatus -clear] {iRead {iWrite r 0b1} default {iReset}}',
+      \ 'switch $op {a\ b {iApply} iRead {iReset}}; iWrite r 0b1',
+      \ 'switch $op {a " iRead r" default {iReset}}',
+      \ 'switch $op {a {iApply} iWrite {iReset}}; iRead pin'])
+call CheckGroup(1, 'iGetStatus', 'pdlCommand')
+call CheckGroup(1, '-clear', 'pdlOption')
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, '0b1', 'pdlNumber')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iWrite', 'pdlCommand')
+call CheckGroup(3, 'iRead', 'pdlCommand')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(4, 'iWrite', '')
+call CheckGroup(4, 'iRead', 'pdlCommand')
+
+call setline(1, ['switch [list [iGetStatus -clear]] {iRead {iReset} default {iApply}}',
+      \ 'set x ["iOther" 0b1]; if {$x} {iRead r}', 'iApply'])
+call CheckGroup(1, 'iGetStatus', 'pdlCommand')
+call CheckGroup(1, '-clear', 'pdlOption')
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iOther', 'tclString')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+
+" A glob character class and a semicolon are literal in the case list.
+call setline(1, ['switch -glob $x {[ab]* {iApply} {iRead} {iReset}}',
+      \ 'switch $op {a;b {iReset} {iRead} {iApply}}',
+      \ 'switch $x {a {iRead} [ab] {iWrite} {iApply} {iReset}}'])
+call CheckGroup(1, 'glob', 'tclCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iWrite', 'pdlCommand')
+call CheckGroup(3, 'iApply', '')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+
+" Tcl permits then and else before braced scripts.
+call setline(1, ['if {$x} then {# iRead', '  iApply', '} elseif {$y} then {# iWrite',
+      \ '  iReset', '} else {# iCall', '  iWrite r 0b1', '}',
+      \ 'concat {data} else {#value}; iRead r', 'concat then {#value}; iApply'])
+call CheckGroup(1, 'iRead', 'tclComment')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iWrite', 'tclComment')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'iCall', 'tclComment')
+call CheckGroup(6, 'iWrite', 'pdlCommand')
+call CheckGroup(8, '#value', '')
+call CheckGroup(8, 'iRead', 'pdlCommand')
+call CheckGroup(9, 'iApply', 'pdlCommand')
+
+call setline(1, ['if {$x} {iApply}; concat {data} else {#value}; iRead r',
+      \ 'if {$ok} {iWrite r 0b1; iApply} else {# iRead', '  iReset', '}',
+      \ 'dict set d [set k x] "a;b" {iRead}; iApply',
+      \ 'dict set d [set k x] a\;b {iWrite}; iReset',
+      \ 'set x [list ["iOther" 0b1] {iRead}]; iApply', 'iReset'])
+call CheckGroup(1, '#value', '')
+call CheckGroup(1, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iRead', 'tclComment')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'iRead', '')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iWrite', '')
+call CheckGroup(6, 'iReset', 'pdlCommand')
+call CheckGroup(7, 'iOther', 'tclString')
+call CheckGroup(7, 'iRead', '')
+call CheckGroup(7, 'iApply', 'pdlCommand')
+call CheckGroup(8, 'iReset', 'pdlCommand')
+
+call setline(1, ['dict create [set x [list 1]; set x] {iWrite}; iReset',
+      \ 'set a [list ["iGetStatus" -clear] {iRead}]; iApply'])
+call CheckGroup(1, 'iWrite', '')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iGetStatus', 'pdlCommand')
+call CheckGroup(2, '-clear', 'pdlOption')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+
+" A quoted or braced closing bracket does not terminate a substitution.
+call setline(1, ['list [list {]}] {iRead}; iApply',
+      \ 'list [format "%s];" foo] {iWrite}; iReset'])
+call CheckGroup(1, 'iRead', '')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iWrite', '')
+call CheckGroup(2, 'iReset', 'pdlCommand')
 
 " Quoted words in Tcl expressions and foreach data are not executable.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expression-strings.pdl')
