@@ -879,7 +879,7 @@ class Validator {
     std::map<std::string, SplitPort> split;
     size_t tokens = 0;
     bool top_only = false, addressed = false, black_box = true;
-    bool has_shift_output = false;
+    bool has_shift_output = false, ambiguous_reset = false;
   };
   std::map<Id, Scope> scopes_;
   Slice Property(Id id, const std::string& name) const {
@@ -2679,6 +2679,7 @@ void Validator::Hierarchy() {
         }
       }
     };
+    scope.ambiguous_reset = reset_sources > 1;
     require_source("ToResetPort", reset_sources);
     require_source("ToTRSTPort", trst_sources);
   }
@@ -2895,6 +2896,22 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
 }
 void Validator::Ports(Id m, const Binding* local) {
   CheckEnums(m, local);
+  const auto& ports = scopes_[m].ports;
+  for (const std::string input : {"TMSPort", "ResetPort", "TRSTPort"}) {
+    const auto& sources = ports.at(input);
+    const auto outputs = ports.find("To" + input);
+    if (sources.size() != 1 || outputs == ports.end()) continue;
+    const auto width = BoundRange(sources.front(), local).Width();
+    // Scalar controls fan out. A vector has no implicit bit selection.
+    if (width == 1) continue;
+    for (Id output : outputs->second) {
+      if (!Property(output, "Source").Size() &&
+          BoundRange(output, local).Width() != width) {
+        Fail(items_[output].head.begin, "ambiguous implicit To" + input +
+                                            " source, specify a bit selection");
+      }
+    }
+  }
   for (Id id : scopes_[m].objects) {
     const auto& k = decl_[id].kind;
     size_t width = BoundRange(id, local).Width();
@@ -3352,7 +3369,7 @@ void Validator::Primitives(Id m, const Binding* local) {
       const auto& name = T(s.begin);
       Slice rhs{s.begin + 1, s.end};
       if (name == "ResetValue") {
-        if (scopes_[m].ports["ResetPort"].size() > 1) {
+        if (scopes_[m].ambiguous_reset) {
           Fail(s.begin, "ambiguous ResetPort for " + k);
         }
         reset = Choice(id, rhs, local);

@@ -137,6 +137,14 @@ def more_cases():
 
 def bound_cases():
     # Contradictions that require the instantiated declaration.
+    for clause, kind in (('6.4.6.14(c)', 'Reset'), ('6.4.6.16(c)', 'TMS'),
+                         ('6.4.6.22(d)', 'TRST')):
+        child = (f'Module C {{ Parameter W=2; {kind}Port pin[0:$W-1]; '
+                 f'To{kind}Port out[3:2]; }}')
+        parent = 'Module M { DataInPort p; Instance u Of C { Parameter W=3; } }'
+        yield clause, 'ambiguous implicit To' + kind, [child, parent], [
+            child, parent.replace('W=3', 'W=2')]
+
     child = 'Module C { DataOutPort q; }'
     parent = 'Module M { Instance u Of C; DataOutPort z { Source u.missing; } }'
     yield '6.3.10.5(e)', 'unknown child port missing', [child, parent], [child, parent.replace('missing', 'q')]
@@ -261,6 +269,14 @@ def lexical_cases():
     yield '6.3.7(a)', model + '//end\r\n', model + '//end', 'terminating newline'
     attr = model.replace('DataInPort', r'Attribute a="x\\q"; DataInPort')
     yield '6.3.9(a)', attr, attr.replace(r'\\q', r'\q'), 'string escape'
+    # Replacing a module supersedes its local constraints, but not its syntax.
+    prefix = "Module Old { DataInPort d; Attribute a=8'h /* gap */AA; }\n"
+    suffix = 'Module Old { DataInPort d; }\n' + model
+    for clause, gap in (('6.3.8(a)', ' '), ('6.3.6(a)', "/* ' */")):
+        yield clause, prefix + suffix, prefix.replace("8'", "8" + gap + "'") + suffix, 'adjacent'
+    path = 'Module Old { Instance u Of Ext; Alias a=u.p[0+1] /* after */; }\n'
+    for bad in ('u.p [0+1]', 'u.p[0 +1]', 'u.p[0+1/* end */]'):
+        yield '6.3.10.5(a)', path + suffix, path.replace('u.p[0+1]', bad) + suffix, 'hierarchical'
 
 
 def comment_cases():

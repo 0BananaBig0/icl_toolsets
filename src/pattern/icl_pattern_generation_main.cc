@@ -1333,8 +1333,9 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
                   pattern::Runtime& runtime, std::vector<std::string>& sources,
                   pattern::TapStil* stil) {
   const auto execute = [&](const std::string& origin, const std::string& text,
-                           bool check_versioned = false) {
-    runtime.Execute(origin, text, check_versioned);
+                           pattern::SourceCheck check =
+                               pattern::SourceCheck::kFragment) {
+    runtime.Execute(origin, text, check);
     if (!options.local_reset.empty()) sources.push_back(text);
   };
   const auto at_root = [&](const std::string& origin, std::string text) {
@@ -1344,11 +1345,23 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
     }
     execute(origin, text);
   };
+  auto check = pattern::SourceCheck::kFragment;
+  std::vector<std::string> inputs;
+  if (options.strict_ieee && options.pdl.size() == 1) {
+    check = pattern::SourceCheck::kStandalone;
+  } else if (options.strict_ieee && !options.pdl.empty()) {
+    for (const auto& path : options.pdl) inputs.push_back(Read(path));
+    if (pattern::ValidateVersionedStream(options.pdl, inputs)) {
+      check = pattern::SourceCheck::kValidated;
+    }
+  }
   size_t file = 0;
   const auto files_until = [&](size_t limit) {
     while (file < limit) {
-      const auto& path = options.pdl[file++];
-      execute(path, Read(path), options.strict_ieee && options.pdl.size() == 1);
+      const auto& path = options.pdl[file];
+      execute(path, inputs.empty() ? Read(path) : std::move(inputs[file]),
+              check);
+      ++file;
     }
   };
   PhaseCheckpoint phase;

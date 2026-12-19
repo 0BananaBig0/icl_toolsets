@@ -39,6 +39,8 @@ struct ParseContext {
   bool allow_note_tcl = true;
   // A generator can check binding at iProc execution, after Tcl control flow.
   bool defer_binding = false;
+  // Offsets of synthetic LF separators. Tcl must parse each file independently.
+  std::vector<size_t> file_breaks = {};
 };
 
 struct ByteRange {

@@ -9,6 +9,7 @@
 #include <bitset>
 #include <climits>
 #include <functional>
+#include <iterator>
 #include <queue>
 #include <set>
 #include <sstream>
@@ -848,7 +849,25 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   if (source_.find("\\\r\n") != std::string::npos) {
     parser_source_ = NormalizeContinuations(source_);
   }
-  commands_ = Parse(0, source_.size(), 0);
+  if (initial.file_breaks.empty()) {
+    commands_ = Parse(0, source_.size(), 0);
+  } else {
+    size_t begin = 0;
+    for (size_t i = 0; i <= initial.file_breaks.size(); ++i) {
+      const size_t end = i == initial.file_breaks.size()
+                             ? source_.size()
+                             : initial.file_breaks[i];
+      if (end < begin || end > source_.size() ||
+          (i < initial.file_breaks.size() &&
+           (end == source_.size() || source_[end] != '\n'))) {
+        throw std::invalid_argument("invalid PDL file boundary");
+      }
+      auto part = Parse(begin, end, 0);
+      commands_.insert(commands_.end(), std::make_move_iterator(part.begin()),
+                       std::make_move_iterator(part.end()));
+      begin = end + 1;
+    }
+  }
   if (!initial.analyze) return;
   Context context;
   context.level = initial.level;
@@ -2827,7 +2846,7 @@ static bool LiteralProcedures(const std::vector<Command>& commands) {
     if (top.words.empty()) continue;
     if (!literal(top)) return false;
     const auto& name = top.words[0].value;
-    if (!header) {
+    if (!header || name == "iPDLLevel") {
       if (name != "iPDLLevel" || top.words.size() != 4 ||
           top.words[1].value != "1") {
         return false;

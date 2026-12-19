@@ -163,6 +163,69 @@ class GeneratorProfile(unittest.TestCase):
                     for artifact in sentinels:
                         self.assertEqual(artifact.read_bytes(), b'keep')
 
+    def check_flat_binding(self, bad, good, reason):
+        self.replay(good, NOTE)
+        source, commands = self.root / 'source.icl', self.root / 'source.pdl'
+        source.write_text(bad)
+        cli.SimultaneousChains.run_tool(self, source, commands)
+        flat = self.root / 'debug/Chains.icl'
+        output = self.root / 'flat/result.pdl'
+        output.write_bytes(b'keep')
+        for design in (source, flat):
+            with self.subTest(design=design.name):
+                self.assertIn(reason, self.run_tool(design, commands, 'flat/result.pdl', ok=False))
+                self.assertEqual(output.read_bytes(), b'keep')
+
+    def test_flat_control_inputs(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        changes = {'H03-both': ('1:r;', '1:d;'), 'H03-one': ('0:r;', '0:r; 1:d;'),
+                   'H03-three': ('2:d;', ''), 'H12-two': ('1:c,d;', '1:0,d;')}
+        cases = [k for k, v in fixtures.items() if v['group'] == 'S07' and v['strict']]
+        for key in cases + list(changes):
+            case = fixtures[key]
+            with self.subTest(case=key, rule=case['clause']):
+                bad = case['source']
+                good = (bad.replace(*changes[key]) if key in changes else
+                        fixtures[key + '-ok']['source'])
+                self.check_flat_binding(bad.replace('Module M ', 'Module Chains '),
+                                        good.replace('Module M ', 'Module Chains '), 'DataMux')
+
+    def test_flat_port_bindings(self):
+        scan = 'Module Chains { ScanInPort si; ScanOutPort so; ShiftEnPort se; }'
+        for rule, missing in [('6.4.6.1(a)', 'ScanInPort'), ('6.4.6.2(a)', 'ScanOutPort')]:
+            with self.subTest(rule=rule):
+                port = missing + (' si;' if missing == 'ScanInPort' else ' so;')
+                bad = scan.replace(port, '')
+                if missing == 'ScanInPort':
+                    bad = bad.replace('ShiftEnPort se;', '')
+                self.check_flat_binding(bad, scan, 'requires ' + missing)
+        tms = "Module Chains { TMSPort t; ToTMSPort q { Source 1'b0; } }"
+        self.check_flat_binding(tms.replace('TMSPort t;', ''), tms, 'requires TMSPort')
+        for rule, kind in [('6.4.6.25(a)', 'WriteEnPort'), ('6.4.6.26(a)', 'ReadEnPort')]:
+            with self.subTest(rule=rule):
+                good = 'Module Chains { ' + kind + ' w; }'
+                self.check_flat_binding(good.replace('}', kind + ' v; }'), good, 'duplicate ' + kind)
+        for rule, kind in [('6.4.6.24(b)', 'AddressPort'), ('6.4.6.25(c)', 'WriteEnPort'),
+                           ('6.4.6.26(d)', 'ReadEnPort')]:
+            good = ('Module Chains { ' + kind + ' d; Instance u Of C { InputPort x=d; } } '
+                    'Module C { ' + kind + ' x; }')
+            for bad in (good.replace(kind, 'DataInPort', 1), good.replace('x=d', 'x=~d')):
+                with self.subTest(rule=rule, source=bad):
+                    self.check_flat_binding(bad, good, 'direct parent port or ScanRegister')
+
+    def test_flat_enum_widths(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        for key in ('N02-pin', 'N02-pout', 'N02-alias-enum'):
+            with self.subTest(case=key, rule=fixtures[key]['clause']):
+                bad = fixtures[key]['source'].replace('Module Root ', 'Module Chains ')
+                good = fixtures[key + '-ok']['source'].replace('Module Root ', 'Module Chains ')
+                self.check_flat_binding(bad, good, 'RefEnum width')
+        shared = """Module Chains {
+            Enum E { A = 1; } DataInPort a { RefEnum E; }
+            DataInPort b[1:0] { RefEnum E; }
+        }"""
+        self.check_flat_binding(shared.replace('A = 1', 'A = 2'), shared, 'truncates')
+
     def test_child_reset_sources(self):
         commands = 'iPDLLevel 1\niWrite p 1; iApply\n'
         flat = self.root / 'debug/Chains.icl'
@@ -236,6 +299,19 @@ class GeneratorProfile(unittest.TestCase):
         self.reject(CLIENT.replace('ShiftEnPort se;', '').replace('Port se;', ''),
                     'ShiftEnPort', commands)
 
+    def test_handoff_scan_ports(self):
+        # §6.4.16(a) applies to the selected handoff, including vector lanes.
+        self.replay(cli.NETWORK, cli.PDL)
+        self.replay(network(), NOTE)
+        for source in (
+                CLIENT.replace('ScanInPort si;', 'ScanInPort extra; ScanInPort si;'),
+                CLIENT.replace('ScanOutPort so', 'ScanOutPort extra {Source value[0];} ScanOutPort so'),
+                CLIENT.replace('ScanInPort si;', 'ScanInPort si[1:0];').replace(
+                    'Port si;', 'Port si[0];').replace('ScanInSource si;', 'ScanInSource si[0];'),
+                cli.NETWORK.replace('si[3:2]', 'si[3:1]')):
+            with self.subTest(source=source):
+                self.reject(source, 'ScanInterface')
+
     def test_broadcast_select(self):
         model = CHILD.replace('InputPort si=si;', 'AllowBroadcastOnScanInterface client; InputPort si=si;')
         self.replay(model, NOTE)
@@ -268,6 +344,22 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.replay(DATA, commands)
         self.reject(DATA.replace('WriteEnSource en2;', 'WriteEnSource en;'),
                     'independently', commands)
+
+    def test_register_reset_sources(self):
+        for rule, model in [('6.4.8(i)', CLIENT), ('6.4.9(q)', DATA)]:
+            for kind in ('ToResetPort', 'ToTRSTPort'):
+                with self.subTest(rule=rule, kind=kind):
+                    provider = 'Module Provider { ' + kind + ' rst; }\n'
+                    source = provider + model.replace(
+                        'Module Chains {', 'Module Chains { Instance u Of Provider;')
+                    self.replay(source, NOTE)
+                    for second in (['ResetPort pin;'] if kind == 'ToResetPort' else
+                                   ['ResetPort pin;', 'Instance v Of Provider;']):
+                        with self.subTest(second=second):
+                            ambiguous = source.replace('Instance u', second + ' Instance u')
+                            self.reject(ambiguous, 'ambiguous ResetPort')
+                            self.replay(ambiguous.replace("ResetValue 4'b0;", '').replace(
+                                'ResetValue 0;', ''), NOTE)
 
     def test_reset_parameter(self):
         model = CLIENT.replace('ScanInPort si;', "Parameter W=4'b0; ScanInPort si;").replace(

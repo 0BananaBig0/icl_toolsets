@@ -111,6 +111,43 @@ std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
 }
 }  // namespace
 
+bool ValidateVersionedStream(const std::vector<std::string>& paths,
+                             const std::vector<std::string>& texts) {
+  pdl::ParseContext context;
+  pdl::ParseContext raw;
+  raw.analyze = false;
+  std::string stream;
+  for (size_t i = 0; i < texts.size(); ++i) {
+    const pdl::Document file(texts[i], false, raw);
+    if (!VersionedInput(file)) return false;
+    if (!LevelZeroLibrary(file)) {
+      context.widths = toolsets::WidthChecks::kDuringGeneration;
+    }
+    if (i) {
+      context.file_breaks.push_back(stream.size());
+      stream += '\n';
+    }
+    stream += texts[i];
+  }
+  context.strict_ieee = true;
+  context.defer_binding = true;
+  const pdl::Document checked(std::move(stream), false, context);
+  if (!checked.ok()) {
+    const auto at = checked.ErrorRange().begin;
+    const auto& breaks = context.file_breaks;
+    const auto pos = std::lower_bound(breaks.begin(), breaks.end(), at);
+    const auto index = pos - breaks.begin();
+    const auto offset = at - (index ? *(pos - 1) + 1 : 0);
+    const auto& text = texts.at(index);
+    const auto line = 1 + std::count(text.begin(), text.begin() + offset, '\n');
+    const auto start = offset ? text.rfind('\n', offset - 1) + 1 : 0;
+    throw std::runtime_error(paths.at(index) + ":" + std::to_string(line) +
+                             ":" + std::to_string(offset - start + 1) + ": " +
+                             checked.error_message());
+  }
+  return true;
+}
+
 class Runtime::Impl {
  public:
   Impl(const Design& design, const std::string& top,
@@ -175,7 +212,7 @@ class Runtime::Impl {
   }
 
   void Execute(const std::string& path, const std::string& text,
-               bool check_versioned) {
+               SourceCheck check) {
     if (failed_) {
       throw std::runtime_error("PDL runtime cannot resume after an error");
     }
@@ -189,8 +226,10 @@ class Runtime::Impl {
                                std::to_string(document->error_line()) + ": " +
                                document->error_message());
     }
-    strict_source_ = check_versioned && VersionedInput(*document);
-    if (strict_source_) {
+    strict_source_ =
+        check == SourceCheck::kValidated ||
+        (check == SourceCheck::kStandalone && VersionedInput(*document));
+    if (check == SourceCheck::kStandalone && strict_source_) {
       // The strict parser folds literal lists for analysis. Instrument the
       // original words below so Tcl still performs its own substitutions.
       pdl::ParseContext context;
@@ -2874,8 +2913,8 @@ Runtime::Runtime(const Design& design, const Netlist& netlist,
           std::move(history_readback), active_tck_period)) {}
 Runtime::~Runtime() = default;
 void Runtime::Execute(const std::string& path, const std::string& text,
-                      bool check_versioned) {
-  impl_->Execute(path, text, check_versioned);
+                      SourceCheck check) {
+  impl_->Execute(path, text, check);
 }
 bool Runtime::HasPending() const { return impl_->HasPending(); }
 const std::string& Runtime::TopPrefix() const { return impl_->TopPrefix(); }

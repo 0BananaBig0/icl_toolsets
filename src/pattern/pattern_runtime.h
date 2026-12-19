@@ -72,6 +72,12 @@ struct ReadbackUpdates {
   std::vector<ScanReadbackUpdate> scans{};
 };
 
+enum class SourceCheck { kFragment, kStandalone, kValidated };
+
+// Check declarations together while retaining file-local Tcl boundaries.
+bool ValidateVersionedStream(const std::vector<std::string>& paths,
+                             const std::vector<std::string>& texts);
+
 // Only the generator evaluates PDL. Editor tools continue using Document alone.
 class Runtime {
  public:
@@ -92,9 +98,8 @@ class Runtime {
   ~Runtime();
   Runtime(const Runtime&) = delete;
   Runtime& operator=(const Runtime&) = delete;
-  // Whole-file IEEE checks require a standalone, explicitly versioned input.
   void Execute(const std::string& path, const std::string& text,
-               bool check_versioned = false);
+               SourceCheck check = SourceCheck::kFragment);
   // Validate the complete ordered stream, allowing queues across input files.
   bool HasPending() const;
   const std::string& TopPrefix() const;

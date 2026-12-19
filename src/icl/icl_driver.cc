@@ -485,7 +485,8 @@ bool IclDriver::Parse(const std::string& text, std::string* error) {
   return true;
 }
 
-void IclDriver::RecordMatch(const char* text, size_t size, bool icl) {
+void IclDriver::RecordMatch(const char* text, size_t size, bool icl,
+                            SourceSpan span) {
   const size_t begin = scan_offset_;
   scan_offset_ += size;
   if (!icl || !size || text[0] == ' ' || text[0] == '\t' || text[0] == '\r' ||
@@ -494,7 +495,19 @@ void IclDriver::RecordMatch(const char* text, size_t size, bool icl) {
       (size == 3 && static_cast<unsigned char>(text[0]) == 0xEF)) {
     return;
   }
-  unit_.tokens().push_back({std::string(text, size), begin, scan_offset_});
+  auto& tokens = unit_.tokens();
+  if (StrictTokens()) {
+    // Gaps are significant through the closing bracket of a dotted path.
+    if (text[0] == '[') {
+      hierarchical_index_ =
+          tokens.size() >= 2 && tokens[tokens.size() - 2].text == ".";
+    }
+    if (hierarchical_index_ && tokens.back().end != begin) {
+      SetParseDiagnostic(span, "whitespace inside hierarchical identifier");
+    }
+    if (text[0] == ']') hierarchical_index_ = false;
+  }
+  tokens.push_back({std::string(text, size), begin, scan_offset_});
 }
 
 std::string IclDriver::Render(int indent_width) const {

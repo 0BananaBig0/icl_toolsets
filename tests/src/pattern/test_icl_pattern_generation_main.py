@@ -2118,16 +2118,72 @@ class VersionedPdl(GeneratorCli):
         self.output = self.root / "result.pdl"
 
     def check_pair(self, invalid, valid, diagnostic):
-        self.source.write_text(valid)
-        self.run_tool(*self.args, "--strict-ieee")
+        # A second versioned file must not disable any source checks.
+        extra = self.root / "library.pdl"
+        extra.write_text(valid.split("\n", 1)[0] + "\n")
         self.source.write_text(invalid)
         self.run_tool(*self.args)
-        for path in (self.flat, self.output):
-            path.write_bytes(b"keep")
-        result = self.run_tool(*self.args, "--strict-ieee", ok=False)
-        self.assertRegex(result.stdout, r"source\.pdl:\d+:\d+: .*" + re.escape(diagnostic))
-        for path in (self.flat, self.output):
-            self.assertEqual(path.read_bytes(), b"keep")
+        for args in (self.args, (*self.args, "--pdl", extra)):
+            self.source.write_text(valid)
+            self.run_tool(*args, "--strict-ieee")
+            self.source.write_text(invalid)
+            for path in (self.flat, self.output):
+                path.write_bytes(b"keep")
+            result = self.run_tool(*args, "--strict-ieee", ok=False)
+            self.assertRegex(result.stdout, r"source\.pdl:\d+:\d+: .*" + re.escape(diagnostic))
+            for path in (self.flat, self.output):
+                self.assertEqual(path.read_bytes(), b"keep")
+
+    def test_conditional_formals(self):
+        # §7.9.5(a) constrains the literal declaration even in an uncalled branch.
+        prefix = self.header + self.binding
+        invalid = prefix + "if 0 {iProc p {{x 0} y} {iApply}}\n"
+        valid = invalid.replace("{x 0} y", "y {x 0}")
+        self.check_pair(invalid, valid, "required iProc argument follows a default")
+
+    def test_ordered_libraries(self):
+        tail = self.root / "tail.pdl"
+        strict = ("--strict-ieee", "--pdl", tail)
+        prefix = self.header + self.binding
+        self.source.write_text(prefix + "iProc f {x y} {}\niProc g {} {iCall f 1}")
+        # A definition can replace an earlier one and inherit the first file's binding.
+        tail.write_text(self.header + "iProc f {x} { iWrite p $x; iApply }\n")
+        self.run_tool(*self.args, *strict)
+        tail.write_text(self.header + "iProc f {} { iApply }\n")
+        result = self.run_tool(*self.args, *strict, ok=False)
+        self.assertIn("source.pdl:4:", result.stdout)
+        self.assertIn("wrong number of iCall arguments", result.stdout)
+        tail.write_text(self.header + "iProc f {x} { iWrite p $x; iApply }\niCall g\n")
+        self.run_tool(*self.args, *strict)
+        expected, flat = self.output.read_bytes(), self.flat.read_bytes()
+        self.assertIn(b'iWrite p 0b1\niApply', expected)
+        self.run_tool("--icl", self.flat, "--pdl", self.source, *strict, "--debug",
+                      "--output", "reload/result.pdl")
+        self.assertEqual((self.root / "reload/debug/M.icl").read_bytes(), flat)
+        self.assertEqual((self.root / "reload/result.pdl").read_bytes(), expected)
+        self.run_tool("--icl", "source.icl", "--top_module", "M", "--pdl", self.output,
+                      "--strict-ieee", "--output", "replay.pdl")
+        self.assertEqual((self.root / "replay.pdl").read_bytes(), expected)
+        tail.write_text(self.header + "  if 1 { iReset }\n")
+        result = self.run_tool(*self.args, *strict, ok=False)
+        self.assertIn("tail.pdl:2:", result.stdout)
+        self.assertIn("iReset requires an iProc", result.stdout)
+
+    def test_library_boundaries(self):
+        zero = self.header.replace("Level 1", "Level 0")
+        tail = self.root / "tail.pdl"
+        strict = ("--strict-ieee", "--pdl", tail)
+        tail.write_text(zero + "iProc run {} { iApply; }\n")
+        for missing in ("iProcsForModule M", "iProcsForModule M\n# end"):
+            self.source.write_text(zero + missing)
+            result = self.run_tool(*self.args, *strict, ok=False)
+            self.assertIn("source.pdl:", result.stdout)
+            self.source.write_text(zero + missing + "\n")
+            self.run_tool(*self.args, *strict)
+        tail.write_text(zero + "iProc f {} { iWrite p(0) 2; }\n")
+        result = self.run_tool(*self.args, *strict, ok=False)
+        self.assertIn("tail.pdl:2:", result.stdout)
+        self.assertIn("iWrite value exceeds", result.stdout)
 
     def test_runtime_level(self):
         for clause, invalid, valid, reason in (
@@ -2177,7 +2233,11 @@ class VersionedPdl(GeneratorCli):
             S03-last-after S03-required S03-total S03-nested S03-flatten
             S03-effective S03-prefix S03-prefix-clear S03-queue S03-data
             S03-independent S03-dirty S03-reset T11-terminator T11-typed
-            S02-7-9-7a S02-7-9-10c S02-7-9-11c S02-7-9-12a S02-7-9-12b
+            S02-sync S02-7-9-10a S02-7-9-11a S02-7-9-12g S02-7-9-12h
+            S02-7-9-13a S02-7-9-13b S02-7-9-13d S02-7-9-13e S02-7-9-13g
+            S02-7-9-13j S02-7-9-14c S02-7-9-17b S02-7-9-22f S02-7-9-22g
+            S02-7-9-22h S02-8-4-1f S02-8-4-2b S02-8-4-2f S02-8-4-2g
+            S02-8-4-3b S02-8-4-4a S02-7-9-7a S02-7-9-10c S02-7-9-11c S02-7-9-12a S02-7-9-12b
             S02-7-9-15a S02-7-9-16a S02-7-9-16b S02-7-9-16c S02-7-9-16d
             S02-7-9-17a S02-7-9-17c S02-7-9-17d S02-merge S02-7-9-19a
             S02-7-9-20a S02-7-9-22a S02-7-9-22c S02-8-4-1a S02-8-4-1b
@@ -2186,11 +2246,11 @@ class VersionedPdl(GeneratorCli):
 
         def source(key):
             text = cases[key]["source"]
-            if not key.startswith("S02-"):
+            if not key.startswith("S02-") or key.startswith("S02-sync"):
                 return text
             # Check literal list expansion even when Tcl never calls f.
             header, body = text.split("\n", 1)
-            if key.startswith("S02-7-9-17a"):
+            if key.startswith(("S02-7-9-17a", "S02-7-9-17b")):
                 body = "iClock clk\n" + body
             return header + "\n" + self.binding + "iProc f {} {\n" + body + "}\n"
 

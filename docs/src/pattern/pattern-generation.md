@@ -316,10 +316,13 @@ Add `--strict-ieee` to generation and both replays to check a narrower
 IEEE 1687-2014 profile. Omitting the option retains compatibility with
 inferred controls, coupled enables and variable opaque scan lengths.
 
-For one PDL file starting with `iPDLLevel 0 -version STD_1687_2014` or
-`iPDLLevel 1 -version STD_1687_2014`, the generator also checks the source
-before running Tcl. For example, declare a reset in a procedure for the
-target module. A module binding alone does not allow a top-level `iReset`.
+When each PDL file starts with `iPDLLevel 0 -version STD_1687_2014` or
+`iPDLLevel 1 -version STD_1687_2014`, the generator checks the ordered
+stream before running Tcl. Each file must finish its own commands and
+comments. A module binding carries into the next file and later procedure
+definitions can replace earlier ones. Diagnostics use file-local positions.
+For example, declare a reset in a procedure for the target module.
+A module binding alone does not allow a top-level `iReset`.
 
 ```tcl
 iPDLLevel 1 -version STD_1687_2014
@@ -338,8 +341,9 @@ and the active call frame on reset, including inside Tcl branches.
 In a level-0 library containing only declarations, explicit bit ranges
 and scan lengths can expose an oversized literal before execution.
 Executable streams keep width errors at the command or apply boundary
-so Tcl can catch them. Multiple input files and unversioned fragments,
-including generated PDL, keep their ordered runtime checks.
+so Tcl can catch them. If any file lacks a version header, the generator
+treats the stream as fragments and keeps its ordered runtime checks.
+This also permits generated PDL replay.
 
 The option checks authored ICL modules together, including libraries
 outside the selected hierarchy. The last definition of each qualified
@@ -350,10 +354,12 @@ namespace defaults. Errors refer to the original input locations.
 
 In strict generation every supplied definition must parse. Use `Of`
 for an instance, end a line comment with LF or CRLF and escape only
-quotes or backslashes in ICL strings. A keyword such as `of` can still
-be a name. Checks for duplicate properties, incompatible access types
-and local name conflicts apply to the surviving definition, even when
-the top never uses it. Without `--strict-ieee`, the generator keeps
+quotes or backslashes in ICL strings. Keep a numeric width next to its
+quote and omit whitespace inside a hierarchical identifier, including
+its index. A keyword such as `of` can still be a name. Checks for duplicate
+properties, incompatible access types and local name conflicts apply
+to the surviving definition, even when the top never uses it.
+Without `--strict-ieee`, the generator keeps
 its existing spelling extensions and checks each file immediately.
 
 A single vector `ResetPort` or `TRSTPort` can feed an equally
@@ -364,6 +370,8 @@ inverts each bit if the active polarities differ. Count direct child
 outputs as well. A child's `ToTRSTPort` can supply either reset family,
 and its `ToResetPort` can supply a reset. Give an explicit source if
 there are several candidates or to use a vector in compatibility mode.
+Registers with a `ResetValue` also need an unambiguous reset. A local
+reset and a direct child reset output count as two candidates.
 
 In a versioned strict PDL stream, a level change built from Tcl arguments
 must include the version. The new level takes effect at execution, even
@@ -373,9 +381,18 @@ when the source checker could not determine it. If Tcl catches a failed
 When replaying a generated flat top, keep the same authored library files
 and input order. The generator checks the restored top on the assembled
 graph and runs shared source checks on the remaining definitions.
+The graph retains scan port pairs, address and enable sources, enum
+widths and control mux inputs. A fixed selector that always bypasses
+the required control input fails even when an earlier wildcard row
+hides that input. Keep the source files for checks that require the
+original spelling or the full set of module definitions.
 Editor syntax options are separate. A pass
 covers the checks below and carries no general conformance guarantee.
 
+- At a handoff with multiple scan inputs or outputs, associate every
+  scan endpoint with a scan interface or a named chain. The generator
+  accounts for pins bound to a TAP controller. A single pair can still
+  use an implicit interface.
 - The target needs a shift input for standalone scan access and a capture
   input for a top scan register with explicit capture data. A bound TAP
   supplies its own controls. Check instance inputs, broadcast selects,
