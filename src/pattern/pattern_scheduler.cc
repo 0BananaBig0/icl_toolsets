@@ -778,6 +778,30 @@ class ScanScheduler::Impl {
         return true;
       };
       const auto ports = lane(binding);
+      // A tied-off host needs no receiver, but its serial pins must stay
+      // outside the potential scan paths (IEEE 1687 6.4.6.8(c)).
+      if (ports.count("ToShiftEnPort")) {
+        const auto* bit = source(ports.at("ToShiftEnPort"));
+        bool inverted = false;
+        while (bit && bit->node != kMissing) {
+          debit();
+          const auto& kind = netlist_.nodes.at(bit->node).kind;
+          if (kind != "ShiftEnPort" && kind != "DataInPort") break;
+          inverted ^= bit->inverted;
+          bit = source({bit->node, bit->index});
+        }
+        if (bit && bit->node == kMissing &&
+            bit->virtual_signal == VirtualSignal::kNone &&
+            bit->constant == (inverted != bit->inverted ? '1' : '0')) {
+          for (const auto* kind : {"ScanInPort", "ScanOutPort"}) {
+            if (ports.count(kind) && ids_.count(ports.at(kind))) {
+              throw std::runtime_error(binding.origin +
+                                       ": scan path uses a tied off host");
+            }
+          }
+          continue;
+        }
+      }
       if (binding.scope == 0 || root_clients != 1 || roots_.size() != 1 ||
           opaque_model_ || broadcast || binding.interface.default_load ||
           !ports.count("ScanInPort") || !ports.count("ToSelectPort") ||

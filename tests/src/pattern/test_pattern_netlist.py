@@ -442,6 +442,26 @@ class GeneratorProfile(unittest.TestCase):
         self.reject(CLIENT.replace('ShiftEnPort se;', '').replace('Port se;', ''),
                     'ShiftEnPort', commands)
 
+    def test_tied_off_host(self):
+        commands = 'iPDLLevel 1\niReset\niWrite value 9; iApply\niRead value 9; iApply\n'
+        expected = self.replay(CLIENT, commands)
+        host = """Module Host {
+          ScanInPort i; ScanOutPort o {Source i;}
+          ToShiftEnPort t {Source 1'b0;}
+          ScanInterface off {Port i; Port o; Port t;}
+        }"""
+        source = host + CLIENT.replace('Module Chains {',
+                                       'Module Chains { Instance h Of Host {InputPort i=si;}')
+        inherited = source.replace("ToShiftEnPort t {Source 1'b0;",
+                                   "ShiftEnPort en; ToShiftEnPort t {Source en;").replace(
+                                       'InputPort i=si;', "InputPort i=si; InputPort en=1'b0;")
+        for model in (source, inherited):
+            self.assertEqual(expected, self.replay(model, commands))
+            bad = self.root / 'bad.icl'
+            bad.write_text(model.replace('ScanInSource si;', 'ScanInSource h.o;'))
+            self.assertIn('tied off', self.run_tool(bad, self.root / 'source.pdl', ok=False))
+            self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
+
     def test_handoff_scan_ports(self):
         # §6.4.16(a) applies to the selected handoff, including vector lanes.
         self.replay(cli.NETWORK, cli.PDL)
