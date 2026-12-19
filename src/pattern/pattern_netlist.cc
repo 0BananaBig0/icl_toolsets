@@ -3007,8 +3007,9 @@ void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
           --work;
           if (!visited.emplace(bit.node, bit.index).second) break;
           if (bit.node == input.node && bit.index == input.index) {
-            if (selected)
+            if (selected) {
               modes[high].insert(registers.begin(), registers.end());
+            }
             break;
           }
           const auto& node = netlist.nodes[bit.node];
@@ -3025,8 +3026,9 @@ void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
             if (key.node < netlist.nodes.size()) {
               const auto& driver = netlist.nodes[key.node];
               if (driver.scope != binding.scope ||
-                  driver.kind != "ToIRSelectPort")
+                  driver.kind != "ToIRSelectPort") {
                 break;
+              }
               selected = true;
               value = high != key.inverted ? '1' : '0';
             }
@@ -3037,8 +3039,9 @@ void CheckIrPaths(const Netlist& netlist, AliasResolver& terminal) {
           } else {
             const auto enable = node.inputs.find("Enable");
             if (enable != node.inputs.end() &&
-                LiteralSignalBit(enable->second.front()) != '1')
+                LiteralSignalBit(enable->second.front()) != '1') {
               break;
+            }
             const auto source = node.inputs.find("Source");
             if (source == node.inputs.end()) break;
             bit = source->second.at(pos);

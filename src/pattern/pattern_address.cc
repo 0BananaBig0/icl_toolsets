@@ -79,8 +79,9 @@ void CheckIeeeAddressBindings(const Netlist& netlist) {
     if (node.kind == "DataOutPort" && node.inputs.count("Source")) {
       follow(node.inputs.at("Source"));
     }
-    if (node.inputs.count("CaptureSource"))
+    if (node.inputs.count("CaptureSource")) {
       follow(node.inputs.at("CaptureSource"));
+    }
   }
   while (!pending.empty()) {
     const auto& node = netlist.nodes[pending.back()];
