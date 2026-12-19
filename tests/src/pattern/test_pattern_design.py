@@ -437,6 +437,16 @@ class StrictLibraries(unittest.TestCase):
     def test_split_child_controls(self):
         self.check_split(child_control_cases())
 
+    def test_ir_selector_replacement(self):
+        fixtures = json.loads((cli.ROOT / 'tests/cases/ieee1687/validation.json').read_text())
+        good = fixtures['D09']['source']
+        cases = []
+        for key in ('D09-mixed', 'D09-reversed'):
+            case = fixtures[key]
+            bad = case['source']
+            cases.append((key, case['clause'], case['strict'], [good, bad], [bad, good]))
+        self.check_split(cases)
+
     def check_split(self, cases):
         top = self.root / 'top.icl'
         top.write_text('Module Chains { DataInPort p; DataOutPort q { Source p; } }')

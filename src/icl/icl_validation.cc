@@ -2056,7 +2056,14 @@ Validator::SignalLayout Validator::Signals(
         if (split || broadcast || mux) {
           connections.push_back({std::move(*ref), start, total});
         } else {
-          Source(*ref, start, role, local, receiver);
+          // The IR select exception applies to the entire selector, not
+          // individual terms of a data concatenation (6.4.6.23, 6.4.11).
+          const bool ir_select = role == "selector" && i == s.begin &&
+                                 end == s.end && width == 1 &&
+                                 decl_[ref->id].kind == "ToIRSelectPort" &&
+                                 decl_[receiver].kind == "ScanMux" &&
+                                 items_[receiver].properties.size() == 2;
+          if (!ir_select) Source(*ref, start, role, local, receiver);
           if (forwards || trace) {
             connections.push_back({std::move(*ref), start, total, last_gap});
           }
@@ -2843,11 +2850,6 @@ std::string Validator::SourcePart(Id id, bool child, size_t at,
                        kind == "OneHotDataGroup" || alias);
   std::string type = role;
   if (role.compare(0, 10, "InputPort ") == 0) type = role.substr(10);
-  if (kind == "ToIRSelectPort" && role == "selector" && receiver != SIZE_MAX &&
-      decl_[receiver].kind == "ScanMux" &&
-      items_[receiver].properties.size() == 2) {
-    return {};
-  }
   if (type == "ScanOutPort" || type == "ScanInPort" || type == "ScanInSource" ||
       type == "ScanMux" || type == "OneHotScanGroup") {
     if (scan) return {};
