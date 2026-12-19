@@ -194,6 +194,27 @@ In `eval [list iRead r]` and `{*}[list iRead r]`, the first literal item
 receives command highlighting, including inside a Tcl substitution. In
 `puts {*}[list iRead r]` it remains data. No test executes the commands.
 
+### Procedure declarations and expanded commands
+
+The [procedure cases](../src/pdl/pdl-block-review.md#procedure-declarations-across-levels)
+and [literal expansions](../src/pdl/pdl-block-review.md#literal-level-1-commands)
+exercise several ways to supply the same field. The checks use the group
+at the indicated word. Tcl substitutions remain unevaluated.
+
+| Rule or control | Input | Expected groups |
+|---|---|---|
+| 7.6(k)(2) | `iRead-other`, `iReset::helper`, `iApply$mode` | Preserve native Tcl groups across the entire line, including switches. |
+| 7.9.5, Q03 | `iProc {read} {iApply} {iRead r}` | `read` is a procedure, `iApply` is a formal and `iRead` is a command. Apply the same test to Tessent `iTopProc`. |
+| 7.9.5, Q01 | `iProc f {iRead} $body` | `iRead` remains data with a variable, quoted or computed body. The Origen form with no formal list still starts a script. |
+| 7.9.5, Q01 | `iProc f {*}$empty {iRead} {iApply}` | The two explicit fields supply formals and body. With only one remaining field the expansion can supply formals. |
+| 7.9.5, P4 | `iProc f [getargs 0b1] {iApply}` | The number keeps its Tcl group. In `iProc f {{x 0b1}} {iApply}` it uses `pdlNumber`. Also check nested substitutions and initial body comments. |
+| 7.9.8, S02 | `{*}[list iCall] read 0b1` | The literal target uses `pdlProcedure`. Quoted and braced expansions also retain the target and argument colors. |
+| 7.9.3, K04 and T11 | `{*}{{iRunLoop} 4} -tck` | The switch belongs to the command. A continued list also retains its switches and version marker. |
+
+The syntax suite checks each of the 32 command spellings in seven positions
+and each of the 39 switches after three different prefixes. These inventory
+tests deliberately combine tokens without checking command signatures.
+
 ### Extension checks
 
 - [Tessent examples](../../../tests/cases/pdl_eda/README.md#compatibility-evidence)

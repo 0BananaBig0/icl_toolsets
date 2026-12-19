@@ -480,11 +480,21 @@ call CheckGroup(8, '12', 'tclString')
 call CheckGroup(9, '$bits', 'tclVarRef')
 call CheckGroup(11, 'iApply', 'pdlCommand')
 
-let commands = ['iForcePort', 'iComparePort', 'iPulseClock',
-      \ 'iSuspendPdlRetargeting', 'iResumePdlRetargeting', 'iEvent', 'iGoToTapState']
-call setline(1, commands)
-for i in range(len(commands))
-  call CheckGroup(i + 1, commands[i], 'pdlCommand')
+" Exercise each literal verb at a command boundary and as ordinary data.
+let commands = split('iPDLLevel iProcsForModule iProc iUseProcNameSpace iPrefix iCall'
+      \ . ' iReset iRead iWrite iScan iOverrideScanInterface iApply iClock'
+      \ . ' iClockOverride iRunLoop iMerge iTake iRelease iNote iState'
+      \ . ' iGetReadData iGetMiscompares iGetStatus iSetFail'
+      \ . ' iTopProc iForcePort iComparePort iPulseClock'
+      \ . ' iSuspendPdlRetargeting iResumePdlRetargeting iEvent iGoToTapState')
+for [pattern, group] in [['%s', 'pdlCommand'], ['{*}{{%s}}', 'pdlCommand'],
+      \ ['{*}[list %s]', 'pdlCommand'], ['iProc {%s} {} {}', 'pdlProcedure'],
+      \ ['iProc f {%s} $body', ''], ['set data [list {%s}]', ''], ['%s-other', '']]
+  call setline(1, map(copy(commands), 'printf(pattern, v:val)'))
+  for i in range(len(commands))
+    let col = stridx(pattern, '%s') + 1
+    call assert_equal(group, synIDattr(synID(i + 1, col, 1), 'name'), getline(i + 1))
+  endfor
 endfor
 call setline(1, ['iTopProc init {} {', '  iNote "iEvent"', '  # iForcePort', '}'])
 call CheckGroup(1, 'iTopProc', 'pdlCommand')
@@ -665,7 +675,10 @@ let script = ['set value 0xFF', 'set mask 0b1x', 'set wait 400ns',
       \ 'lappend names {iWrite}', 'append name {iRead}', 'return {iApply}',
       \ 'set $long_variable_name {iWrite}', 'set data [list $key {iReset}]',
       \ 'set ${var} {iRead}', 'puts ${channel} {iApply}', 'set {name} {iWrite}',
-      \ 'set x "[list $y {iRead}]"', 'set "name" {iRead}', 'set b [list "key" {iWrite}]']
+      \ 'set x "[list $y {iRead}]"', 'set "name" {iRead}', 'set b [list "key" {iWrite}]',
+      \ 'iRead-other r 0b1', 'iReset::helper -sync', 'iApply$mode -time 0b1',
+      \ 'set x [iGetStatus-debug -clear]', 'eval [list iRead-debug r 0b1]',
+      \ '{*}[list iRead-debug] r 0b1', '{*}{iRead-debug} r 0b1']
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.tcl')
 let native = TclGroups(script)
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/native.pdl')
@@ -1058,15 +1071,156 @@ call CheckGroup(3, '-clear', 'pdlOption')
 call CheckGroup(4, '-time', '')
 call CheckGroup(4, '0b1', '')
 
+" 7.9.5 and Q03. A literal procedure name can be a braced Tcl word.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/declaration-words.pdl')
+call setline(1, ['iProc {read} {iApply} {iRead r}', 'iTopProc {iReset} {iWrite} {iApply}',
+      \ 'iProc {*}{ {run} {iNote} { iWrite a 0b1 }}',
+      \ 'iProc [format "%s" $name] {iReset} {iApply}',
+      \ 'iProc [iGetReadData reg -hex] {iWrite} {iRead x}',
+      \ 'iProc [choose] {{iRead 0b1}} {iReset}', 'set name [format "%s" $name]'])
+for [n, name, formal, body] in [[1, 'read', 'iApply', 'iRead'], [2, 'iReset', 'iWrite', 'iApply'],
+      \ [3, 'run', 'iNote', 'iWrite'], [4, '', 'iReset', 'iApply'],
+      \ [5, '', 'iWrite', 'iRead'], [6, '', 'iRead', 'iReset']]
+  if !empty(name)
+    call CheckGroup(n, name, 'pdlProcedure')
+  endif
+  call CheckGroup(n, formal, '')
+  call CheckGroup(n, body, 'pdlCommand')
+endfor
+for n in [4, 7]
+  call CheckGroup(n, 'format', 'tclCommand')
+  call CheckGroup(n, '%s', 'tclString')
+  call CheckGroup(n, '$name', 'tclVarRef')
+endfor
+call CheckGroup(5, 'iGetReadData', 'pdlCommand')
+call CheckGroup(5, '-hex', 'pdlOption')
+call CheckGroup(6, '0b1', 'pdlNumber')
+
+" K04, S02 and T11. A command expansion can end before the next field.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/split-commands.pdl')
+call setline(1, ['{*}{iCall} read 0b1', '{*}{{iCall} read 0b1}',
+      \ '{*}"iCall" read 0b1', '{*}[list iCall] read 0b1',
+      \ '{*}{iProc} run {iReset} {iApply}', '{*}{{iProc} run {iReset} {iApply}}',
+      \ '{*}"iTopProc" run {iReset} {iApply}', '{*}[list iProc] run {iReset} {iApply}',
+      \ '{*}{iProc run} {iReset} {iApply}', '{*}{{iProc}} run {iReset} {iApply}',
+      \ '{*}{iProc run {iReset}} {iApply}', '{*}[list iRunLoop] -time 1.0ms',
+      \ '{*}{{iRunLoop}} -time 1.0ms', 'set x "[{*}{{iCall} read 0b1}]"',
+      \ '{*}{iUnknown} -time 0b1', '{*}"iUnknown" -time 0b1',
+      \ '{*}{iUnknown x} -time 0b1', 'puts {*}[list iCall] read 0b1'])
+for n in [1, 2, 3, 4, 14]
+  call CheckGroup(n, 'iCall', 'pdlCommand')
+  call CheckGroup(n, 'read', 'pdlProcedure')
+  call CheckGroup(n, '0b1', 'pdlNumber')
+endfor
+for n in range(5, 11)
+  call CheckGroup(n, 'run', 'pdlProcedure')
+  call CheckGroup(n, 'iReset', '')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+for n in [12, 13]
+  call CheckGroup(n, 'iRunLoop', 'pdlCommand')
+  call CheckGroup(n, '-time', 'pdlOption')
+  call CheckGroup(n, '1.0ms', 'pdlNumber')
+endfor
+for n in [15, 16, 17]
+  call CheckGroup(n, '0b1', '')
+endfor
+call CheckGroup(18, 'iCall', '')
+call CheckGroup(18, 'read', 'tclCommand')
+
+" Q01 and Q03. The argument list and body can follow nested substitutions.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/computed-fields.pdl')
+call setline(1, ['iProc [format %s [choose]] {iWrite} {iRead r}',
+      \ 'iProc [choose [iGetStatus -clear]] {iReset} {iApply}',
+      \ 'iProc f [get_args] {# head', ' iRead r', '}',
+      \ 'iProc f [list [format %s iWrite]] {# head', ' iApply', '}',
+      \ '{*}{iProc f {iWrite}} {# head', ' iApply', '}',
+      \ 'iProc f {{x [choose]}} {iApply}', 'iProc [broken', 'iRead r'])
+call CheckGroup(1, 'format', 'tclCommand')
+call CheckGroup(1, 'iWrite', '')
+call CheckGroup(2, 'iGetStatus', 'pdlCommand')
+call CheckGroup(2, '-clear', 'pdlOption')
+call CheckGroup(2, 'iReset', '')
+call CheckGroup(6, 'iWrite', '')
+call CheckGroup(12, 'choose', '')
+call CheckGroup(14, 'iRead', 'pdlCommand')
+for n in [3, 6, 9]
+  call CheckGroup(n, '#', 'tclComment')
+  call CheckGroup(n + 1, 'i', 'pdlCommand')
+endfor
+
+" 7.9.5, Q01. A body supplied by Tcl still follows a literal formal list.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/body-words.pdl')
+call setline(1, ['iProc f {iRead} $body', 'iProc f {iRead} [choose]',
+      \ 'iProc f {iRead} "puts $arg"', 'iProc f {iRead} {*}$body',
+      \ 'iProc f {*}$empty {iRead} {iApply}', 'iProc f {*}$fields {iReset}',
+      \ 'iProc f {*}$empty {iRead} $body', 'iProc f { iWrite r 0b1 }'])
+for n in [1, 2, 3, 4, 5, 7]
+  call CheckGroup(n, 'iRead', '')
+endfor
+call CheckGroup(1, '$body', 'tclVarRef')
+call CheckGroup(3, 'puts', 'tclString')
+call CheckGroup(5, '{*}', 'tclExpand')
+call CheckGroup(5, '$empty', 'tclVarRef')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iReset', 'pdlCommand')
+call CheckGroup(8, 'iWrite', 'pdlCommand')
+
+" P4. Only literal PDL defaults receive PDL number highlighting.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/formal-tcl.pdl')
+call setline(1, ['iProc f [getargs 0b1] {iApply}', 'iProc f [list [list x 0b1]] {iApply}',
+      \ 'set args [list [list x 0b1]]', 'iProc f {{x 0b1}} {iApply}'])
+for n in [1, 2, 3]
+  call CheckGroup(n, '0b1', '')
+endfor
+call CheckGroup(4, '0b1', 'pdlNumber')
+
+" Switches and procedure fields after a partial command list.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/command-prefix.pdl')
+call setline(1, ['{*}"iProc run" {iReset} {iApply}', '{*}[list iProc run] {iReset} {iApply}',
+      \ '{*}[list iRunLoop 4] -tck', '{*}{{iRunLoop} 4} -tck',
+      \ '{*}[list iCall read] 0b1', '{*}{{iCall} read} 0b1',
+      \ '{*}[list iUnknown 4] -time 0b1', 'set c [list iRunLoop 4]'])
+for n in [1, 2]
+  call CheckGroup(n, 'run', 'pdlProcedure')
+  call CheckGroup(n, 'iReset', '')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+for n in [3, 4]
+  call CheckGroup(n, 'iRunLoop', 'pdlCommand')
+  call CheckGroup(n, '-tck', 'pdlOption')
+endfor
+for n in [5, 6]
+  call CheckGroup(n, 'read', 'pdlProcedure')
+  call CheckGroup(n, '0b1', 'pdlNumber')
+endfor
+call CheckGroup(7, '0b1', '')
+call CheckGroup(8, 'iRunLoop', '')
+
+" T11-level. A continued expansion still supplies the command's arguments.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/continued-prefix.pdl')
+call setline(1, ['{*}{iPDLLevel \', '  1 -version STD_1687_2014}',
+      \ '{*}{iRunLoop 4 \', ' -tck}', '{*}[list iRunLoop 4 \', ' -tck]',
+      \ '{*}"iRunLoop 4 \', ' -tck"', 'iApply'])
+call CheckGroup(2, '-version', 'pdlOption')
+call CheckGroup(2, 'STD_1687_2014', 'pdlConstant')
+for n in [4, 6, 8]
+  call CheckGroup(n - 1, '\', 'tclLineContinue')
+  call CheckGroup(n, '-tck', 'pdlOption')
+endfor
+call CheckGroup(9, 'iApply', 'pdlCommand')
+
 " The syntax inventory includes IEEE options even where tools omit them.
 let options = split('version iProcNameSpace sync ir chain si so stable capture update'
       \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
       \ . ' comment status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
       \ . ' end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
       \ . ' period error_on_conflict after release not_persistent')
-call setline(1, map(copy(options), '"iApply -" . v:val'))
-for i in range(len(options))
-  call CheckGroup(i + 1, '-' . options[i], 'pdlOption')
+for prefix in ['iApply ', '{*}[list iApply arg] ', '{*}{{iApply} arg} ']
+  call setline(1, map(copy(options), 'prefix . "-" . v:val'))
+  for i in range(len(options))
+    call CheckGroup(i + 1, '-' . options[i], 'pdlOption')
+  endfor
 endfor
 call setline(1, ['iNote "-after -period"', '# -not_persistent',
       \ 'iOverrideScanInterface s -captureEn on -updateEn off'])

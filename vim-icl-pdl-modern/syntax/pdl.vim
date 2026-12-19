@@ -13,35 +13,39 @@ syntax case match
 " substitution may have consumed the opening bracket before this match.
 " All three openers check one ASCII separator. The backtracking engine
 " with an atomic boundary checks it before scanning long whitespace runs.
-syntax match pdlStart transparent /\%#=1\%(^\|[;{[]\@1<=\)\@>[[:space:]]*\zei[A-Z]/
-      \ nextgroup=pdlCommand containedin=tclEmbeddedStatement
+" Vim keyword boundaries split Tcl words such as iRead-other, iRead::f
+" and iRead$mode. Require the entire literal command up to its delimiter.
+let s:wordEnd = '\%([];}"[:space:]]\|\\\=$\)'
+let s:literal = 'i[A-Z]\w*' . s:wordEnd
+execute 'syntax match pdlStart transparent /\%#=1\%(^\|[;{[]\@1<=\)\@>[[:space:]]*\ze' . s:literal
+      \ . '/ nextgroup=pdlCommand containedin=tclEmbeddedStatement'
 " A literal command in eval [list ...] or command-position {*}[list ...].
 " Plain lists and computed command names stay under the Tcl runtime.
-syntax match pdlStart transparent /\%(\%(^\|[;{[]\)\s*\%({\*}\|eval\s\+\)\)\@<=\[list\ze\s\+i[A-Z]/
-      \ contains=tclCommand nextgroup=pdlCommand skipwhite
+execute 'syntax match pdlStart transparent /\%#=1\%(\%(^\|[;{[]\)\s*\%({\*}\|eval\s\+\)\)\@<=\[list\ze\s\+' . s:literal
+      \ . '/ contains=tclCommand nextgroup=pdlCommand skipwhite'
 " Inside a substitution Tcl owns the brackets. Only check the space after
 " list in this context, avoiding a backward search at every top-level word.
-syntax match pdlStart contained transparent /\%(\%(^\|[;{[]\)\s*\%({\*}\|eval\s\+\)\[list\)\@<=\s\+\zei[A-Z]/
-      \ nextgroup=pdlCommand containedin=tclEmbeddedStatement
-syntax keyword pdlCommand contained nextgroup=pdlArguments,pdlCommandClose
-      \ iPDLLevel iProcsForModule iUseProcNameSpace iPrefix
-      \ iReset iRead iWrite iScan iOverrideScanInterface iApply iClock
-      \ iClockOverride iRunLoop iMerge iTake iRelease iNote iState
-      \ iGetReadData iGetMiscompares iGetStatus iSetFail
-" Tessent Shell commands and spellings observed in generated PDL.
-syntax keyword pdlCommand contained nextgroup=pdlArguments,pdlCommandClose
-      \ iForcePort iComparePort iPulseClock iSuspendPdlRetargeting
-      \ iResumePdlRetargeting iEvent iGoToTapState
+execute 'syntax match pdlStart contained transparent /\%(\%(^\|[;{[]\)\s*\%({\*}\|eval\s\+\)\[list\)\@<=\s\+\ze' . s:literal
+      \ . '/ nextgroup=pdlCommand containedin=tclEmbeddedStatement'
+" Share the fixed vocabulary with literal list expansions below. The last
+" seven actions are Tessent Shell or generated-file spellings.
+let s:actions = 'iPDLLevel iProcsForModule iUseProcNameSpace iPrefix'
+      \ . ' iReset iRead iWrite iScan iOverrideScanInterface iApply iClock'
+      \ . ' iClockOverride iRunLoop iMerge iTake iRelease iNote iState'
+      \ . ' iGetReadData iGetMiscompares iGetStatus iSetFail'
+      \ . ' iForcePort iComparePort iPulseClock iSuspendPdlRetargeting'
+      \ . ' iResumePdlRetargeting iEvent iGoToTapState'
+let s:action = '\%(' . join(split(s:actions), '\|') . '\)'
+let s:definition = 'i\%(Top\)\=Proc'
+let s:dispatch = [[s:action, 'pdlArguments'], ['iCall', '@pdlProcName skipwhite'],
+      \ [s:definition, '@pdlDefinition skipwhite']]
+execute 'syntax keyword pdlCommand contained nextgroup=pdlArguments ' . s:actions
 syntax keyword pdlCommand contained iCall nextgroup=@pdlProcName skipwhite
 syntax keyword pdlCommand contained iProc iTopProc nextgroup=@pdlDefinition skipwhite
 syntax cluster pdlDefinition contains=pdlDefName,pdlDefContinue
 syntax match pdlDefContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlDefinition skipwhite skipnl
 syntax cluster pdlProcName contains=pdlProcedure,pdlProcContinue,pdlDynamic
-syntax match pdlQuoteStart contained transparent /"\s*\zei[A-Z]/ nextgroup=pdlCommand
-" In {*}{{iPDLLevel} ...} the first closing brace ends only the verb.
-" Bound the backward search at each } to the verb and nearby list opener.
-syntax match pdlCommandClose contained transparent /\%({\*}{\s*{i[A-Z]\w*\)\@64<=}/ nextgroup=pdlArguments
 " A computed or quoted procedure name is itself a Tcl argument.
 syntax match pdlDynamic contained transparent /\ze[{$"[]/ nextgroup=pdlArguments
 " Preserve Tcl's whitespace-sensitive quote and expansion openers.
@@ -54,11 +58,14 @@ syntax match pdlProcContinue contained transparent /\\\ze\n\s*\S/ contains=tclLi
 syntax match pdlArgContinue transparent /\\\@<!\%(\\\\\)*\\$/ contains=tclLineContinue
       \ nextgroup=pdlContinuedWord,pdlArgContinue skipwhite skipnl
 syntax match pdlStart transparent /\%#=1\%(^\|[;{[]\@1<=\)\@>\s*\\$/ contains=tclLineContinue
-      \ nextgroup=pdlCommand,tclComment skipwhite skipnl containedin=tclEmbeddedStatement
+      \ nextgroup=pdlStart,tclComment skipnl containedin=tclEmbeddedStatement
 syntax match pdlContinuedWord contained transparent /i[A-Z]\w*/ contains=NONE
 syntax match pdlProcedure contained nextgroup=pdlArguments /\<[A-Za-z][A-Za-z0-9_.:]*\>/
 " Calls accept braced values. Only declarations introduce a script body.
 syntax match pdlDefName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=pdlProcedure nextgroup=@pdlArgs skipwhite
+" A braced procedure name is literal, including Tcl and PDL keywords.
+syntax match pdlDefName contained transparent /{[A-Za-z][A-Za-z0-9_]*}/
       \ contains=pdlProcedure nextgroup=@pdlArgs skipwhite
 " A literal expansion may supply the name, formal list and body together.
 " Hand the first actual word back to the normal declaration rules.
@@ -66,16 +73,13 @@ syntax match pdlDefName contained transparent /\s\+{\*}\ze\$/ contains=tclExpand
 syntax match pdlDefName contained transparent /\s\+{\*}{/ contains=tclExpand nextgroup=@pdlDefinition skipwhite
 " Tcl can supply the procedure name or its arguments without changing the body.
 syntax match pdlDefName contained transparent /\$\S\+/ contains=tclVarRef nextgroup=@pdlArgs skipwhite
-syntax cluster pdlArgs contains=pdlArgList,pdlListContinue
+syntax cluster pdlArgs contains=pdlArgList,pdlComputedArgs,pdlListContinue
 syntax match pdlListContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlArgs skipwhite skipnl
 syntax match pdlArgList contained transparent /\$\S\+/ contains=tclVarRef nextgroup=@pdlBody skipwhite
 " Keep the preceding space so Tcl recognizes the opening quote.
 syntax match pdlDefName contained transparent /\s\+"\%([^"\\]\|\\.\)*"/ contains=tclString nextgroup=@pdlArgs skipwhite
 syntax match pdlArgList contained transparent /\s\+"\%([^"\\]\|\\.\)*"/ contains=tclString nextgroup=@pdlBody skipwhite
-syntax match pdlArgList contained transparent /\[list\>\%([^][\\]\|\\\_.\)*\]/
-      \ contains=tclCommand,tclString,tclNumber,tclVarRef,tclLineContinue,pdlStart,pdlLiteralStart
-      \ nextgroup=@pdlBody skipwhite
 syntax match pdlArgList contained transparent /\s\+{\*}\ze\S/ contains=tclExpand nextgroup=pdlArgList,pdlArgOpen
 syntax match pdlArgOpen contained transparent /{/ nextgroup=pdlArgList,pdlSingleArg skipwhite
 syntax match pdlSingleArg contained transparent /[A-Za-z][A-Za-z0-9_]*/ contains=NONE nextgroup=@pdlBody skipwhite
@@ -83,13 +87,25 @@ syntax match pdlSingleArg contained transparent /[A-Za-z][A-Za-z0-9_]*/ contains
 " its first statement may itself contain braces. Allow two nested levels
 " of braced data inside a {name default} pair.
 let s:braced = '{\%(\_[^{}\\]\|\\\_.\)*}'
+let s:sub = '\[\%([^][\\]\|\\\_.\)*\]'
 for s:depth in range(3)
   let s:braced = '{\%(\_[^{}\\]\|\\\_.\|' . s:braced . '\)*}'
+  let s:sub = '\[\%([^][\\]\|\\\_.\|' . s:sub . '\)*\]'
 endfor
-execute 'syntax match pdlArgList contained transparent /' . s:braced . '\ze\%(\s\|\\\n\)*{/'
+" A bracket substitution supplies one declaration field. Keep native Tcl
+" syntax inside it and stop at an unescaped newline while editing.
+execute 'syntax match pdlDefName contained transparent /' . s:sub . '/ contains=TOP nextgroup=@pdlArgs skipwhite'
+execute 'syntax match pdlComputedArgs contained transparent /' . s:sub . '/ contains=TOP nextgroup=@pdlBody skipwhite'
+" Q01. With two explicit fields left, a preceding expansion has to be
+" empty. With one field left it can supply the formals itself.
+let s:body = '\%(\s\|\\\n\)\+[{$"[]'
+execute 'syntax match pdlArgList contained transparent /\s\+{\*}\$\S\+\ze\s\+' . s:braced . s:body . '/'
+      \ . ' contains=tclExpand,tclVarRef nextgroup=@pdlArgs skipwhite'
+execute 'syntax match pdlArgList contained transparent /' . s:braced . '}\=\ze' . s:body . '/'
       \ . ' contains=tclNumber,tclLineContinue,tclString,tclVarRef nextgroup=@pdlBody skipwhite'
-unlet s:depth
-syntax cluster pdlBody contains=pdlBodyContinue,tclComment
+unlet s:depth s:sub s:body
+syntax cluster pdlBody contains=pdlBodyContinue,tclComment,pdlQuotedBody
+syntax match pdlQuotedBody contained transparent /\s\+"\%([^"\\]\|\\.\)*"/ contains=tclString
 syntax match pdlBodyContinue contained transparent /\\\ze\n\s*\S/ contains=tclLineContinue
       \ nextgroup=@pdlBody skipwhite skipnl
 
@@ -107,13 +123,37 @@ unlet s:verb
 " position an empty list leaves the next word in charge, and a nonempty
 " literal list may be followed by additional arguments.
 syntax match pdlLiteralStart transparent /\s{\*}\ze{/ contains=tclExpand nextgroup=pdlLiteral
-syntax match pdlStart transparent /\%#=1\%(^\|[;{[]\@1<=\)\@>\s*{\*}\ze[{"]/
-      \ contains=tclExpand nextgroup=pdlListCommand,pdlEmpty
-syntax match pdlEmpty contained transparent /{}\ze\s\+i[A-Z]/ nextgroup=pdlCommand skipwhite
-syntax match pdlListCommand contained transparent /{\s*i[A-Z]\w*\%([^{}\\]\|\\\_.\)*}/
-      \ contains=pdlStart,tclLineContinue,tclNumber nextgroup=pdlArguments
+syntax match pdlStart transparent /\%#=1\%(^\|[;{[]\@1<=\)\@>\s*{\*}\ze[{"[]/
+      \ contains=tclExpand nextgroup=pdlListCommand,pdlEmpty containedin=tclEmbeddedStatement
+execute 'syntax match pdlEmpty contained transparent /{}\ze\s\+' . s:literal
+      \ . '/ nextgroup=pdlCommand skipwhite'
+" Keep the closing quote of an unknown list command out of the next line.
 syntax match pdlListCommand contained transparent /"\s*i[A-Z]\w*\%([^"\\]\|\\\_.\)*"/
-      \ contains=pdlStart,pdlQuoteStart,tclLineContinue,tclVarRef,tclEmbeddedStatement nextgroup=pdlArguments
+      \ contains=tclLineContinue,tclVarRef,tclEmbeddedStatement
+" A list that supplies arguments can also be followed by more arguments.
+" Only recognized commands switch on PDL option and number highlighting.
+let s:command = '\%(' . s:action . '\|iCall\|' . s:definition . '\)' . s:wordEnd . '\@='
+" The wrappers differ, but dispatch depends on how many words they
+" supply. A complete prefix resumes at the next field of the command.
+for [s:open, s:close, s:char] in [['{\s*', '}', '[^{}\\]'], ['"\s*', '"', '[^"\\]'], ['\[list\s\+', '\]', '[^][\\]']]
+  let s:start = 'syntax match pdlListCommand contained transparent /' . s:open
+  let s:end = s:close . '/ contains=pdlCommand,tclCommand,tclLineContinue,tclNumber nextgroup='
+  execute s:start . s:command . '\%(' . s:char . '\|\\\_.\)*' . s:end . 'pdlArguments'
+  " Only a standalone quoted iCall needs to stop its child at the quote.
+  " keepend on longer lists would cut off backslash-newline arguments.
+  execute s:start . 'iCall\s*' . s:end . '@pdlProcName skipwhite keepend'
+  execute s:start . s:definition . '\s*' . s:end . '@pdlDefinition skipwhite'
+  execute s:start . s:definition . '\s\+[A-Za-z]\w*\s*' . s:end . '@pdlArgs skipwhite'
+endfor
+" In {*}{{iCall} read ...} the inner brace ends only the command word.
+" A second brace immediately after the first closes a one-item list.
+for [s:word, s:next] in s:dispatch
+  execute 'syntax match pdlListCommand contained transparent /{\s*{' . s:word . '}}\=/ contains=pdlCommand nextgroup=' . s:next
+  execute 'syntax match pdlBracedVerb contained transparent /{' . s:word . '}/ contains=pdlCommand nextgroup=' . s:next
+endfor
+execute 'syntax match pdlListCommand contained transparent /{\s*{' . s:command . '}\s\+[^{}]*}/'
+      \ . ' contains=pdlBracedVerb nextgroup=pdlArguments'
+unlet s:literal s:actions s:action s:definition s:dispatch s:wordEnd s:command s:word s:next s:open s:close s:char s:start s:end
 syntax region pdlLiteral contained transparent keepend extend start=/{/ skip=/\\./ end=/}/
       \ contains=TOP,pdlStart,pdlLiteralStart containedin=pdlLiteral
       \ nextgroup=pdlLiteralWord
@@ -173,7 +213,7 @@ let s:options = 'version iProcNameSpace sync ir chain stable capture update broa
       \ . ' status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
       \ . ' period error_on_conflict after release not_persistent'
-execute 'syntax match pdlOption contained /[^{[:space:]]\@<!-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
+execute 'syntax match pdlOption contained /\%#=1[^{[:space:]]\@<!-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
       \ . '\)\>/ containedin=pdlArguments'
 unlet s:options s:tessent
 
@@ -181,7 +221,7 @@ unlet s:options s:tessent
 syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue
 syntax match pdlOptionWord contained transparent /{-s[io]}/ containedin=pdlArguments,pdlExpanded
       \ contains=pdlOption nextgroup=@pdlScanData skipwhite
-syntax match pdlOption contained /[^{[:space:]]\@<!-s[io]\>/ containedin=pdlArguments nextgroup=@pdlScanData skipwhite
+syntax match pdlOption contained /\%#=1[^{[:space:]]\@<!-s[io]\>/ containedin=pdlArguments nextgroup=@pdlScanData skipwhite
 syntax match pdlScanContinue contained transparent /\\$/ contains=tclLineContinue nextgroup=@pdlScanData skipwhite skipnl
 let s:space = '\%(\_s\|\\\n\)*'
 let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
@@ -193,7 +233,7 @@ execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
 unlet s:space s:scan
 " Only an odd run of trailing backslashes continues a comment.
 " Bound the native Tcl comment only where its continuation may run too far.
-syntax region pdlCommentEnd transparent keepend start=/\%(^\|;\)\s*#\ze.*\\$/
+syntax region pdlCommentEnd transparent keepend start=/\%#=1\%(^\|;\)\s*#\ze.*\\$/
       \ skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclComment
 syntax region tclComment contained start=/{\s*#/hs=s+1 skip=/\\\@<!\%(\\\\\)*\\$/ end=/$/ contains=tclTodo,@Spell
 

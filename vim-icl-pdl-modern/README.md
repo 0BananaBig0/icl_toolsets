@@ -22,19 +22,23 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
 - Options supplied through literal Tcl list expansion, such as
   `iGetStatus {*}{-clear}`. In `eval [list iRead r]` and
   `{*}[list iRead r]`, the first list item is a command. In
-  `set words [list iRead r]`, it stays a Tcl value. For a braced verb
-  such as `{*}{{iGetStatus} -clear}`, the highlighter looks back up to
-  64 bytes from the verb's closing brace to find the expansion marker.
+  `set words [list iRead r]`, it stays a Tcl value. A list can also
+  supply part of a command. In `{*}[list iCall] read 0b1`, `read` is
+  the procedure and `0b1` is its argument.
 - Continued procedure calls and declarations, including Tessent `iTopProc`.
-  Tcl variables can supply procedure names or argument lists. Braced
-  defaults can contain two nested levels of data inside a parameter pair.
+  A braced procedure name such as `{read}` uses the procedure group.
+  Tcl variables and bracket substitutions can supply names and argument
+  lists. The declaration rules handle up to four nested bracket pairs
+  on a logical line. Braced defaults can contain two nested levels of
+  data inside a parameter pair.
   Quoted names keep their Tcl groups. In `iCall {*}[list u.proc 0b1]`, the
   literal target uses procedure colors. An odd number of trailing backslashes
   continues a PDL comment.
 - PDL loads the editor's `syntax/tcl.vim` for control flow, variables, strings,
   comments, substitutions and ordinary numbers. In `set flag -time`, Tcl
   controls the colors. In `iRunLoop -time 400ns`, PDL highlights the option
-  and duration. ICL uses a separate syntax definition.
+  and duration. Longer Tcl command names such as `iRead-other` retain
+  their Tcl groups. ICL uses a separate syntax definition.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.
