@@ -140,7 +140,9 @@ An unsized enum member takes the width of the register that uses it.
 For example, two registers of widths 2 and 4 can share
 `Enum E { Run = 1; }`. Their `DefaultLoadValue Run;` values are
 `2'b01` and `4'b0001`. An explicitly sized member must match the
-register width. The same sizing applies to reset and capture values.
+register width. The same sizing applies to reset and capture values,
+logic comparisons and broadcast writes. A broadcast write still needs
+the width of the longest register in the group.
 
 The trailing option `-ignore_when_value_already_present auto|off|on` retains
 the original write operand and the generator's explicit-load policy. For

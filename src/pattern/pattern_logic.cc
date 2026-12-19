@@ -203,8 +203,12 @@ class Compiler {
                 "symbol");
           }
           term.right = node_.logic.size();
-          Append(
-              {LogicOperation::kLiteral, 0, 0, value->data.size(), *value, {}});
+          Append({LogicOperation::kLiteral,
+                  0,
+                  0,
+                  value->sized ? value->data.size() : 0,
+                  *value,
+                  {}});
         } else {
           term.right = Build(*expression.right, depth + 1,
                              comparison_value || op == "==" || op == "!=");
