@@ -177,6 +177,15 @@ until there is evidence for the intended bit association.
 
 ## Corpus and directional qualification
 
+- Preserve the [ordered Tessent source check](../../tests/src/pattern/model-verification.md#reassemble-the-current-tessent-sources)
+  when extending the [five full-chip LBIST cases](../../tests/tessent-oracle.md#full-chip-lbist-requests).
+  Check the IR and the selected scan path at each apply, including any
+  simultaneous events on unselected registers. Establish how the MBIST
+  host drives `BIST_HOLD` before accepting a replay that depends on it.
+- Preserve the [MBIST argument diagnostics](../../tests/tessent-oracle.md#procedure-arguments-in-mbist-files)
+  when testing Tessent-specific PDL. Fourteen of the 90 vendor PDL files
+  also contain `iTopProc` and `iForcePort`. Three contain `iComparePort`.
+  Preserving Tcl text in an editor does not establish retargeting support.
 - Extend default elaboration and specialization coverage using IEEE-derived
   inputs and real ordered companion file sets. Record each unresolved case
   at the stage that fails. Recheck source connectivity and terminal kinds,

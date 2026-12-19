@@ -305,6 +305,30 @@ class GeneratorProfile(unittest.TestCase):
                 elif command != NOTE:
                     self.assertIn(b'0b0001', expected)
 
+    def test_tessent_full_range_enum(self):
+        # Tessent LBIST uses the explicit range. IEEE §6.4.10(k) omits it.
+        source = CLIENT.replace('ScanInSource si;', 'RefEnum Mode; ScanInSource si;')
+        source = source.replace('ScanOutPort so {Source value[0];}', """
+            Enum Mode { LongSetup = 4'b1010; }
+            LogicSignal enabled { valueRANGE == LongSetup; }
+            ScanRegister leaf { ScanInSource value[0]; CaptureSource leaf; ResetValue 0; }
+            ScanMux path SelectedBy enabled { 1'b0: value[0]; 1'b1: leaf; }
+            ScanOutPort so { Source path; }""")
+        commands = 'iPDLLevel 1\niProcsForModule Chains\niReset\niWrite leaf 1\niApply\n'
+        self.reject(source.replace('RANGE', '[3:0]'), 'single unranged signal', commands)
+        self.flags = ()
+        for select, bits in (('', '1010'), ('[3:0]', '1010'), ('[0:3]', '0101')):
+            with self.subTest(select=select):
+                result = self.replay(source.replace('RANGE', select), commands)
+                self.assertIn(f'iWrite value 0b{bits}\niApply\niWrite leaf 0b1'.encode(), result)
+        for select, member, reason in (('[2:0]', 'LongSetup', 'subrange'),
+                                       ('[3:0]', 'Missing', 'matching RefEnum')):
+            bad = source.replace('RANGE', select).replace('== LongSetup', '== ' + member)
+            icl = self.root / 'source.icl'
+            icl.write_text(bad)
+            self.assertIn(reason, self.run_tool(icl, self.root / 'source.pdl', ok=False))
+            self.assertEqual(result, (self.root / 'result.pdl').read_bytes())
+
     def test_register_enum_observations(self):
         self.flags += ('--model_readback',)
         source = """Module Chains {
