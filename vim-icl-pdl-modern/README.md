@@ -21,6 +21,12 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   values, including quoted and braced scan data split across lines.
   A single braced version or duration keeps its color, as in
   `iPDLLevel 1 -version {STD_1687_2014}` and `iRunLoop -time {1.0ns}`.
+  Level 1 can quote a switch or supply it through a literal list.
+  In `iScan tap 4 "-si" {0b11 00}`, the switch keeps its Tcl string
+  color and the full vector has PDL number coloring. In
+  `iRunLoop {*}[list "-time"] {400ns}`, the duration keeps its number
+  color outside the expansion. Quoted durations and versions stay Tcl
+  strings. Dynamic lists and widely separated words can fall back to Tcl.
 - PDL vector ranges with numeric or argument endpoints, including
   `r[$hi:0b1]`. A separate `[$cmd]` keeps Tcl substitution highlighting.
   Braced values and multiline notes keep nested text such as

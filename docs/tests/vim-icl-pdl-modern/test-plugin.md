@@ -183,6 +183,23 @@ highlights `-clear`. K04 also checks braced words and `{*}[list ...]` in
 syntax. Check braced scan switches, multiline lists, and recovery on the
 next command after an unfinished expansion.
 
+For 7.9.3, 7.9.12, 7.9.17 and the Tessent period option, check literal
+`"-version"`, `"-si"`, `"-so"`, `"-time"` and `"-period"`. The switches
+keep `tclString`. When checking against the strict parser, start with
+`iPDLLevel 1 -version STD_1687_2014`. It accepts a quoted version
+switch in a subsequent Level 1 command and rejects it in the initial
+declaration. Check the following braced version, vector or duration
+against its unquoted switch. Only a complete grouped scan vector takes
+precedence over Tcl string coloring. Include `"-si.bad"`, `"-si$mode"`,
+`"0b11 $bits"` and ordinary Tcl lists as controls.
+
+Repeat with the switch as the last list item, the value as the first
+item of a second list, and a backslash continuation before the list.
+In `iScan tap 4 {*}{-si} {*}{{0b11 00}} -stable`, check both halves of
+the vector and the final switch. The expansion rules look back at most
+32 bytes for the adjacent option. Check Tcl variables, commands after
+semicolons and the line following the expansion.
+
 K04 and T11 exercise empty and nonempty command expansions, quoted
 commands and arguments split between expansions. With `puts {*}{iRead r}`,
 the list supplies data. With `{*}{iRead r}`, the first word is a command.

@@ -550,6 +550,108 @@ call CheckGroup(2, 'ns', 'pdlNumber')
 call CheckGroup(3, '\', 'tclLineContinue')
 call CheckGroup(4, 'STD_1687_2014', 'pdlConstant')
 
+" Level 1. A literal quoted switch still introduces a typed PDL argument.
+call setline(1, ['iScan tap 4 "-si" {0b10 10} "-so" "0b01 11"',
+      \ 'iPDLLevel 1 "-version" {STD_1687_2014}',
+      \ 'iRunLoop "-time" {1.0e-3s}', 'iClockOverride ck "-period" {400ns}',
+      \ 'iScan tap 4 {*}[list "-si" {0b11 00}]',
+      \ 'iScan tap 4 {*}{"-so" {0b00 01}}', 'iScan tap 4 "-si" \', '  "0b10 01"',
+      \ 'iScan tap 4 "-si" "0b11 $bits"; iApply',
+      \ 'iScan tap 4 "-si$mode" "0b11 00"', 'iNote -comment "-si"; iRead pin',
+      \ 'iRunLoop "-time" {2.0nsuffix}', 'iApply'])
+for [n, word] in [[1, '-si'], [1, '-so'], [2, '-version'], [3, '-time'], [4, '-period'],
+      \ [5, '-si'], [6, '-so'], [7, '-si'], [9, '0b11'], [10, '00'], [11, '-si']]
+  call CheckGroup(n, word, 'tclString')
+endfor
+for [n, word] in [[1, '10}'], [1, '11"'], [3, 'e-3s'], [4, 'ns'], [5, '00}'],
+      \ [6, '01}'], [8, '01"']]
+  call CheckGroup(n, word, 'pdlNumber')
+endfor
+call CheckGroup(2, 'STD_1687_2014', 'pdlConstant')
+call CheckGroup(7, '\', 'tclLineContinue')
+call CheckGroup(9, '$bits', 'tclVarRef')
+call CheckGroup(9, 'iApply', 'pdlCommand')
+call CheckGroup(10, '$mode', 'tclVarRef')
+call CheckGroup(11, 'iRead', 'pdlCommand')
+call CheckGroup(12, 'nsuffix', '')
+call CheckGroup(13, 'iApply', 'pdlCommand')
+
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/continued-switch.pdl')
+call setline(1, ['iScan tap 4 \', '"-si" {0b11 00}', 'iScan tap 4 "-si.bad" "0b11 00"',
+      \ 'set words [list "-si" "0b01 10"]', 'iNote "-time {1.0ns}"; iApply'])
+call CheckGroup(2, '-si', 'tclString')
+call CheckGroup(2, '00', 'pdlNumber')
+call CheckGroup(3, '00', 'tclString')
+call CheckGroup(4, '10', 'tclString')
+call CheckGroup(5, 'ns', 'tclString')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+
+" K04 and T11. An option and its argument can straddle an expansion.
+call setline(1, ['iScan tap 4 {*}{-si} {0b00 11} -stable; iApply',
+      \ 'iScan tap 4 {*}[list "-so"] "0b11 00"', 'iRunLoop {*}[list "-time"] {400ns}',
+      \ 'iPDLLevel {*}{1 -version} {STD_1687_2014}',
+      \ 'iClockOverride clk {*}{{-period}} {1.0ns}',
+      \ 'iScan tap 4 -si {*}{{0b00 11}} -so 0b1100',
+      \ 'iScan tap 4 "-so" {*}[list "0b10 01" -stable]; iApply',
+      \ 'iRunLoop -time {*}[list {1.0ns}]', 'iPDLLevel 1 -version {*}{{STD_1687_2014}}',
+      \ 'iScan tap 4 {*}{-si.bad} "0b11 00"', 'set x [list "-si" {0b11 00}]',
+      \ 'iScan tap 4 {*}{-si} "0b01 $bits"; iApply'])
+for [n, word] in [[1, '11}'], [2, '00"'], [3, 'ns'], [5, 'ns'], [6, '11}'], [7, '01"'], [8, 'ns']]
+  call CheckGroup(n, word, 'pdlNumber')
+endfor
+for n in [4, 9]
+  call CheckGroup(n, 'STD_1687_2014', 'pdlConstant')
+endfor
+for n in [1, 7]
+  call CheckGroup(n, '-stable', 'pdlOption')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(2, '-so', 'tclString')
+call CheckGroup(6, '{*}', 'tclExpand')
+call CheckGroup(6, '-so', 'pdlOption')
+call CheckGroup(7, 'list', 'tclCommand')
+call CheckGroup(10, '00', 'tclString')
+call CheckGroup(11, '00', 'tclNumber')
+call CheckGroup(12, '$bits', 'tclVarRef')
+call CheckGroup(12, 'iApply', 'pdlCommand')
+
+call setline(1, ['iScan tap 4 {*}{-si} {*}{{0b11 00}} -stable',
+      \ 'iRunLoop {*}[list "-time"] {*}[list {1.0ns}]',
+      \ 'iScan tap 4 -si {*}[list "0b11 $bits"]; iApply',
+      \ 'iScan tap 4 {*}[list "-so"] \', '  {0b10 01}; iApply'])
+call CheckGroup(1, '00', 'pdlNumber')
+call CheckGroup(2, 'ns', 'pdlNumber')
+call CheckGroup(3, '0b11', 'tclString')
+call CheckGroup(3, '$bits', 'tclVarRef')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(4, '\', 'tclLineContinue')
+call CheckGroup(5, '01', 'pdlNumber')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+
+" Only grouped scan vectors override a quoted value's Tcl string group.
+call setline(1, ['iRunLoop {*}{-time} "1.0ns"; iApply',
+      \ 'iPDLLevel {*}{1 -version} "STD_1687_2014"; iApply',
+      \ 'iRunLoop -time {*}[list "1.0ns"]; iApply',
+      \ 'iPDLLevel 1 -version {*}[list "STD_1687_2014"]; iApply'])
+for n in [1, 2, 3, 4]
+  call CheckGroup(n, n % 2 ? 'ns' : 'STD_1687_2014', 'tclString')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+
+call setline(1, ['iScan tap 4 -si \', '{*}[list {0b00 11}]; iApply',
+      \ 'iScan tap 4 -so \', '  {*}[list "0b11 00"]; iApply',
+      \ 'iRunLoop -time \', '  {*}{{1.0ns}}; iApply',
+      \ 'iPDLLevel 1 -version \', '{*}{{STD_1687_2014}}; iApply'])
+for n in [2, 4, 6, 8]
+  call CheckGroup(n - 1, '\', 'tclLineContinue')
+  call CheckGroup(n, '{*}', 'tclExpand')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(2, '11', 'pdlNumber')
+call CheckGroup(4, '00', 'pdlNumber')
+call CheckGroup(6, 'ns', 'pdlNumber')
+call CheckGroup(8, 'STD_1687_2014', 'pdlConstant')
+
 " Grouped iScan values use a radix prefix, even after a continued line.
 call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
       \ 'iScan tap 16 -so { 0xAB', '  CD } -si "\', '  0b11110000 \', '  0000xxxx"',

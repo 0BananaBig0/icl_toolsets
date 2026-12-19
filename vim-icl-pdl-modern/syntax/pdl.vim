@@ -144,11 +144,13 @@ let s:quoted = '"\%([^"\\]\|\\.\)*"'
 let s:last = '\%([^][{}"\\]*\%({[^][{}\\]*}\s*\)\=\]\s*\%([];}]\|$\)\)\@!'
 let s:data = '[^][;{}"\\]*\%(\%(' . s:quoted . '\|\\.\)[^][;{}"\\]*\)*\%({\|\[' . s:last . '\)'
 for s:verb in ['set', 'append', 'lappend', 'return', 'puts', 'list']
+  " In set name [command] the substitution is already the last argument.
+  let s:guard = s:verb ==# 'set' ? '\%([^][;{}"\\[:space:]]\+\s\+\[\)\@!' : ''
   execute 'syntax match pdlLiteralStart transparent /\%#=1' . s:verb
-        \ . '\%(\%(^\|[;{[]\)\s*' . s:verb . '\)\@<=\ze[[:space:]]' . s:data . '/lc=' . strlen(s:verb)
+        \ . '\%(\%(^\|[;{[]\)\s*' . s:verb . '\)\@<=\ze[[:space:]]' . s:guard . s:data . '/lc=' . strlen(s:verb)
         \ . ' containedin=tclEmbeddedStatement nextgroup=pdlLiteralWord'
 endfor
-unlet s:verb
+unlet s:verb s:guard
 " Only data operations. Commands such as dict for and dict update run scripts.
 execute 'syntax match pdlLiteralStart transparent /\%#=1dict\%(\%(^\|[;{[]\)\s*dict\)\@<=\ze\s\+'
       \ . '\%(create\|set\|get\|lappend\|append\|exists\|keys\|values\|remove\|replace\|unset\|merge\|size\|info\|incr\)\>'
@@ -329,16 +331,23 @@ syntax cluster pdlWords contains=tclNumber,tclString,pdlValue,pdlOption,pdlOptio
 " ordinary numbers, variables and nested bracket substitutions in its arguments.
 syntax region pdlArguments contained transparent start=/\%#=1[[:space:]]\|\ze[{$"[]\|\ze\\$/ end=/\ze[;}\]]\|$/
       \ contains=@pdlWords,tclVarRef,tclEmbeddedStatement,tclSpecial,pdlArgContinue,pdlEscape,pdlExpansion
+" Start at the verb so ordinary words inside long notes are skipped.
+for s:verb in ['iRead', 'iWrite']
+  execute 'syntax match pdlArguments contained transparent /\%#=1' . s:verb
+        \ . '\s\+[A-Za-z][[:alnum:]_.]*\%(\[\d\+\%(:\d\+\)\=\]\)\=\%(\s\+\w\+\)\=\s*\ze\%([;}\]]\|$\)/lc='
+        \ . strlen(s:verb) . ' contains=tclNumber,pdlIndex,pdlConstant'
+endfor
+unlet s:verb
 " Level 1: only literal lists expanded into a PDL command supply PDL options.
 " Keep Tcl's {*} highlight and leave other command substitutions to Tcl.
 syntax match tclExpand contained /[\x0b\x0c]{\*}/
 syntax match pdlExpansion contained transparent /\%#=1[[:space:]]{\*}\ze\S/ contains=tclExpand nextgroup=pdlExpanded
 syntax region pdlExpanded contained transparent matchgroup=Delimiter
       \ start=/{/ end=/}/ end=/\ze\n\s*i[A-Z]/
-      \ contains=@pdlWords,tclLineContinue,pdlCallTarget
+      \ contains=@pdlWords,tclLineContinue,pdlCallTarget,pdlExpandedValue nextgroup=pdlAfterExpansion
 syntax region pdlExpanded contained transparent matchgroup=Delimiter
       \ start=/\[\zelist\>/ end=/\]/ end=/\ze\n\s*i[A-Z]/
-      \ contains=@pdlWords,tclCommand,tclVarRef,tclEmbeddedStatement,tclLineContinue,pdlCallTarget
+      \ contains=@pdlWords,tclCommand,tclVarRef,tclEmbeddedStatement,tclLineContinue,pdlCallTarget,pdlExpandedValue nextgroup=pdlAfterExpansion
 " Consume escaped backslashes in pairs before Tcl tests for an escaped bracket.
 syntax match pdlEscape contained transparent /\\[\\;]/ contains=NONE
 " Recurse into braced data. If another command appears before the
@@ -358,9 +367,10 @@ unlet s:flat s:braced s:nested
 " such as read can also be used as procedure names. Leave later items alone.
 let s:list = '{\*}\%({\|\[list\>\)'
 let s:call = '\%(^\|[;{[]\)\s*iCall\%([[:space:]]\|\\\n\)\+' . s:list
-execute 'syntax match pdlCallTarget contained transparent /\%(' . s:list . '\)\@8<='
+" Start at the final byte of { or [list before checking the iCall prefix.
+execute 'syntax match pdlCallTarget contained transparent /\%#=1[{t]\%(' . s:list . '\)\@8<='
       \ . '\%(' . s:call . '\)\@<=[[:space:]]*\%({'
-      \ . s:proc . '}\|' . s:proc . '\)\ze' . s:wordEnd . '/ contains=pdlProcedure'
+      \ . s:proc . '}\|' . s:proc . '\)\ze' . s:wordEnd . '/lc=1 contains=pdlProcedure'
 unlet s:list s:call s:proc
 " IEEE 7.5.3 allows numbers and argument references on either side of a
 " vector range. Leave scripts with command words or spaces to Tcl.
@@ -389,21 +399,37 @@ let s:options = 'iProcNameSpace sync ir chain stable capture update broadcast'
       \ . ' status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
       \ . ' error_on_conflict after release not_persistent'
-execute 'syntax match pdlOption contained excludenl /\%#=1[^{[:space:]]\@<!-\%(' . join(split(s:options . ' ' . s:tessent), '\|')
+execute 'syntax match pdlOption contained excludenl /\%#=1-\%([^{[:space:]]-\)\@2<!\%(' . join(split(s:options . ' ' . s:tessent), '\|')
       \ . '\)' . s:wordEnd . '\@=/'
 unlet s:options s:tessent
 
 " Only -si and -so introduce grouped scan data. Leave dynamic values to Tcl.
-syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue
+syntax cluster pdlScanData contains=pdlNumber,tclString,pdlScanContinue,pdlExpansion
+let s:separator = '\%([[:space:]]\|\\\n\)\+'
 for [s:option, s:field] in [['s[io]', '@pdlScanData skipwhite'], ['version', 'pdlVersionValue'],
       \ ['\%(time\|period\)', 'pdlTimeValue']]
+  " A literal list can supply either the switch or the next argument.
+  " Limit the lookbehind to the adjacent switch and expansion delimiter.
+  let s:value = s:option ==# 's[io]' ? '[{"]' : '{'
+  let s:typed = '[[:space:]{]\%(-' . s:option . '\|{-' . s:option . '}\|"-' . s:option . '"\)'
+  execute 'syntax match pdlAfterExpansion contained transparent /\%#=1\%(' . s:typed
+        \ . '\s*[]}]\)\@32<=\ze' . s:separator . s:value . '/ nextgroup=pdlExpansion,' . s:field
+  " lc=1 checks the last character of the consumed { or [list opener.
+  execute 'syntax match pdlExpandedValue contained transparent /\%#=1[{t]\%(' . s:typed
+        \ . '\%(\s*[]}]\)\=' . s:separator . '{\*}\%({\|\[list\)\)\@32<=\ze[[:space:]]*'
+        \ . s:value . '/lc=1 nextgroup=' . s:field
+  " Keep the string color on an exact quoted switch, including its quotes.
+  execute 'syntax region pdlOptionWord contained matchgroup=tclString'
+        \ . ' start=/\%#=1"\%([^[:space:]{]"\)\@2<!-' . s:option . '\ze"' . s:wordEnd . '/ end=/"/ nextgroup=' . s:field
   execute 'syntax match pdlOptionWord contained transparent /{-' . s:option . '}/'
         \ . ' contains=pdlOption nextgroup=' . s:field
-  execute 'syntax match pdlOption contained excludenl /\%#=1[^{[:space:]]\@<!-' . s:option . s:wordEnd
+  execute 'syntax match pdlOption contained excludenl /\%#=1-\%([^{[:space:]]-\)\@2<!' . s:option . s:wordEnd
         \ . '\@=/ nextgroup=' . s:field
 endfor
-unlet s:wordEnd s:option s:field
+unlet s:wordEnd s:option s:field s:typed s:value s:separator
 syntax match pdlScanContinue contained transparent /\\$/ contains=tclLineContinue nextgroup=@pdlScanData skipwhite skipnl
+syntax match pdlExpansion contained transparent /\%#=1\\\n[[:space:]]*{\*}\ze\S/
+      \ contains=tclLineContinue,tclExpand nextgroup=pdlExpanded
 let s:space = '\%(\_[[:space:]]\|\\\n\)*'
 let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
       \ . '\|[xX]\%(' . s:space . '[0-9a-fA-FxX]\)\+\)' . s:space
