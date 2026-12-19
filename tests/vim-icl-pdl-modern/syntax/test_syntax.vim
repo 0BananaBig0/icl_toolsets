@@ -1592,6 +1592,72 @@ for gap in ["\x0b", "\x0c"]
   endfor
 endfor
 
+" Level 1. A global Tcl command keeps the same data and script positions.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/global.pdl')
+call setline(1, ['::set x {iRead}; iApply', '::::set x {iApply}', '::dict set d key {iReset}',
+      \ 'set x [::list [iGetStatus -clear] {iWrite}]', '::foreach x {iRead iWrite} {iReset}',
+      \ '::lmap x {iApply} {iWrite r 0b1}', '::proc f {iReset} {iApply}',
+      \ '::switch $op {iRead {iApply} default {iReset}}',
+      \ 'set x [::switch [iGetStatus -clear] {iWrite {iRead r}}]',
+      \ '::if {$ok} {# first', ' iApply', '}',
+      \ '::if {$x} {iReset} else {# second', ' iWrite r 0b1', '}',
+      \ '::while {$ok} {# loop', ' iRead r', '}',
+      \ '::iWrite r 0b1', 'tools::set x {iApply}', '::set x [::list {iCall}]'])
+for [n, word] in [[1, 'iRead'], [2, 'iApply'], [3, 'iReset'], [4, 'iWrite'], [5, 'iRead'],
+      \ [6, 'iApply'], [7, 'iReset'], [8, 'iRead'], [9, 'iWrite'], [19, 'iWrite'], [21, 'iCall']]
+  call CheckGroup(n, word, '')
+endfor
+for [n, word] in [[1, 'iApply'], [4, 'iGetStatus'], [5, 'iReset'], [6, 'iWrite'], [7, 'iApply'],
+      \ [8, 'iApply'], [8, 'iReset'], [9, 'iGetStatus'], [9, 'iRead'], [11, 'iApply'],
+      \ [14, 'iWrite'], [17, 'iRead'], [20, 'iApply']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+for n in [10, 13, 16]
+  call CheckGroup(n, '#', 'tclComment')
+endfor
+call CheckGroup(4, '-clear', 'pdlOption')
+call CheckGroup(6, '0b1', 'pdlNumber')
+call CheckGroup(8, 'switch', 'tclConditional')
+call CheckGroup(9, '-clear', 'pdlOption')
+
+" K04 and T11. Only a literal list constructor supplies commands or options.
+call setline(1, ['::eval [list iRead r]', 'eval [::list iWrite r 0b1]',
+      \ '::eval [::list {iGetStatus} -clear]', 'set x "[::eval [::list iRead r]]"',
+      \ '{*}[::list iGetStatus] -clear', '{*}[::list {iCall}] read 0b1',
+      \ 'iGetStatus {*}[::list -clear]', 'iCall {*}[::list u.ns::run 0b1]',
+      \ 'iScan tap 4 {*}[::list -si] {*}[::list {0b11 00}]',
+      \ 'iRunLoop {*}[::list -time] {1.0ns}', 'set x [::list iRead r]',
+      \ 'iGetStatus {*}[list-other -clear]', 'iGetStatus {*}[list::custom -clear]',
+      \ 'iGetStatus {*}[ns::list -clear]', 'set x [{*}[::list iCall] run 0b1]'])
+for [n, word] in [[1, 'iRead'], [2, 'iWrite'], [3, 'iGetStatus'], [4, 'iRead'],
+      \ [5, 'iGetStatus'], [6, 'iCall'], [15, 'iCall']]
+  call CheckGroup(n, word, 'pdlCommand')
+endfor
+for n in [3, 5, 7]
+  call CheckGroup(n, '-clear', 'pdlOption')
+endfor
+call CheckGroup(6, 'read', 'pdlProcedure')
+call CheckGroup(7, 'list', 'tclCommand')
+call CheckGroup(8, 'u.ns::run', 'pdlProcedure')
+call CheckGroup(9, '-si', 'pdlOption')
+call CheckGroup(9, '00', 'pdlNumber')
+call CheckGroup(10, 'ns', 'pdlNumber')
+call CheckGroup(11, 'iRead', '')
+for n in [12, 13, 14]
+  call CheckGroup(n, '-clear', 'tclEmbeddedStatement')
+endfor
+call CheckGroup(15, 'run', 'pdlProcedure')
+
+call setline(1, ['iGetStatus {*}[list\', ' -clear]', 'iGetStatus {*}[::list\', ' -clear]',
+      \ 'iGetStatus {*}[list] -clear', 'iGetStatus {*}[list\x20 -clear]'])
+for n in [1, 3]
+  call CheckGroup(n, '\', 'tclLineContinue')
+  call CheckGroup(n + 1, '-clear', 'pdlOption')
+endfor
+call CheckGroup(5, ']', 'Delimiter')
+call CheckGroup(5, '-clear', 'pdlOption')
+call CheckGroup(6, '-clear', 'tclEmbeddedStatement')
+
 " P4 and Level 1. Tcl switch patterns are data, each body is a script.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/switch.pdl')
 call setline(1, ['switch $op {iRead {iWrite pin 0b1} iApply {iReset}}; iRelease pin',

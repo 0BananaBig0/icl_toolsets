@@ -74,6 +74,12 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   Glob classes, escaped spaces and semicolons can occur in literal
   patterns. Leading comments in braced `then` and `else` bodies retain
   Tcl comment colors.
+- Global Tcl commands such as `::set`, `::proc`, `::foreach` and `::switch`
+  keep the same distinction between data and scripts. In
+  `::set x [::list {iRead}]`, the name is data. In
+  `::eval [::list iGetStatus -clear]`, it is a PDL command with an option.
+  A custom command such as `ns::list` or `list-other` does not supply
+  literal PDL options through expansion.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
 - Colors follow your colorscheme; indentation preferences are preserved.

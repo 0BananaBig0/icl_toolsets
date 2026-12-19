@@ -258,6 +258,19 @@ these cases with Tcl syntax in each editor.
 | `dict set d op {iRead}` | Braced values are data. In `dict for {k v} $d {iApply}` the final word is a body. |
 | `set a [list [list [iRead a]] {iApply}]` | The inner command remains executable. A nested substitution or intervening list item must leave the following braced value literal. |
 
+For Level 1, repeat these checks with globally qualified Tcl commands.
+The [frontend](../../../src/pdl/pdl_document.cc) recognizes global prefixes
+on builtins such as `::set`, `::proc` and `::switch`. The editor also checks
+the literal list constructors and data commands in the table below.
+
+| Context | Expected result |
+|---|---|
+| `::set x [::list {iRead}]` and `::dict set d key {iRead}` | The value remains data. Keep the Tcl command groups. |
+| `::foreach n {iRead} {iApply}` and `::proc f {iRead} {iApply}` | Only the body invokes a command. Repeat with `::lmap`, a computed `::switch` subject and comments in `::if` and `::while` bodies. |
+| `::eval [::list iGetStatus -clear]` and `{*}[::list iGetStatus] -clear` | Color the verb and option. Repeat in a quoted substitution and with a braced `iCall` and literal procedure name. |
+| `iScan tap 4 {*}[::list -si] {*}[::list {0b11 00}]` | Carry the option across the list boundary. Repeat with a continuation immediately after `list` and an empty list before a switch. |
+| `iGetStatus {*}[list-other -clear]` | Keep the substitution in Tcl. Check `list::custom`, `ns::list` and a backslash escape inside the command word. A qualified `::iWrite` does not introduce a PDL command. |
+
 Check list items and dictionary keys containing quoted and escaped
 semicolons after a substitution. In
 `dict create [set x [list 1]; set x] {iWrite}; iReset`, the nested
