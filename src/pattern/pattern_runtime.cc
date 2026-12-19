@@ -111,6 +111,44 @@ std::optional<BitReference> LogicCallbackInput(const NetlistNode& node) {
 }
 }  // namespace
 
+bool ValidateVersionedStream(const std::vector<std::string>& paths,
+                             const std::vector<std::string>& texts) {
+  pdl::ParseContext context;
+  pdl::ParseContext raw;
+  raw.analyze = false;
+  std::string stream;
+  for (size_t i = 0; i < texts.size(); ++i) {
+    const pdl::Document file(texts[i], false, raw);
+    if (!VersionedInput(file)) return false;
+    if (!LevelZeroLibrary(file)) {
+      context.widths = toolsets::WidthChecks::kDuringGeneration;
+    }
+    if (i) {
+      context.file_breaks.push_back(stream.size());
+      // A synthetic LF could finish a trailing backslash-CR continuation.
+      stream += ' ';
+    }
+    stream += texts[i];
+  }
+  context.strict_ieee = true;
+  context.defer_binding = true;
+  const pdl::Document checked(std::move(stream), false, context);
+  if (!checked.ok()) {
+    const auto at = checked.ErrorRange().begin;
+    const auto& breaks = context.file_breaks;
+    const auto pos = std::lower_bound(breaks.begin(), breaks.end(), at);
+    const auto index = pos - breaks.begin();
+    const auto offset = at - (index ? *(pos - 1) + 1 : 0);
+    const auto& text = texts.at(index);
+    const auto line = 1 + std::count(text.begin(), text.begin() + offset, '\n');
+    const auto start = offset ? text.rfind('\n', offset - 1) + 1 : 0;
+    throw std::runtime_error(paths.at(index) + ":" + std::to_string(line) +
+                             ":" + std::to_string(offset - start + 1) + ": " +
+                             checked.error_message());
+  }
+  return true;
+}
+
 class Runtime::Impl {
  public:
   Impl(const Design& design, const std::string& top,
@@ -175,7 +213,7 @@ class Runtime::Impl {
   }
 
   void Execute(const std::string& path, const std::string& text,
-               bool check_versioned) {
+               SourceCheck check) {
     if (failed_) {
       throw std::runtime_error("PDL runtime cannot resume after an error");
     }
@@ -189,8 +227,10 @@ class Runtime::Impl {
                                std::to_string(document->error_line()) + ": " +
                                document->error_message());
     }
-    strict_source_ = check_versioned && VersionedInput(*document);
-    if (strict_source_) {
+    strict_source_ =
+        check == SourceCheck::kValidated ||
+        (check == SourceCheck::kStandalone && VersionedInput(*document));
+    if (check == SourceCheck::kStandalone && strict_source_) {
       // The strict parser folds literal lists for analysis. Instrument the
       // original words below so Tcl still performs its own substitutions.
       pdl::ParseContext context;
@@ -321,6 +361,7 @@ class Runtime::Impl {
     std::string instance, prefix, procedure_namespace, invocation;
     size_t command = 0;
     int level = 1;
+    bool strict = false;
   };
   static constexpr size_t kRecursionLimit = 128;
   struct Procedure {
@@ -328,6 +369,7 @@ class Runtime::Impl {
     int level;
     std::vector<std::string> parameters;
     size_t minimum_arguments = 0, maximum_arguments = 0;
+    bool strict = false;
   };
   using ProcedureKey = std::tuple<std::string, std::string, std::string>;
   struct MergeCall {
@@ -2175,7 +2217,8 @@ class Runtime::Impl {
     }
     if (!definition.parameters.empty()) call.emplace_back();
     call.insert(call.end(), arguments.begin(), arguments.end());
-    frames_.push_back({instance, "", "", invocation, 0, definition.level});
+    frames_.push_back(
+        {instance, "", "", invocation, 0, definition.level, definition.strict});
     const size_t merge_count = merges_.size();
     const size_t first_operation = operations_.size();
     try {
@@ -2283,7 +2326,9 @@ class Runtime::Impl {
     if (!spec) throw std::runtime_error("unsupported PDL command " + name);
     // A substituted iPDLLevel can leave the source checker without a
     // concrete level. Use the same execution context as the Tcl trace.
-    if (strict_source_ && ActiveLevel() < spec->level) {
+    // A synthetic setup or end call can enter a versioned procedure.
+    const bool strict = strict_source_ || frames_.back().strict;
+    if (strict && ActiveLevel() < spec->level) {
       throw std::runtime_error("command is not permitted in PDL level-0: " +
                                name);
     }
@@ -2297,7 +2342,7 @@ class Runtime::Impl {
       throw std::runtime_error("empty target for " + name);
     }
     Validate(words, site);
-    if (strict_source_ && name == "iReset" && frames_.size() == 1) {
+    if (strict && name == "iReset" && frames_.size() == 1) {
       throw std::runtime_error("iReset requires an iProc");
     }
     if (name == "iReset" && !merges_.empty()) {
@@ -2330,7 +2375,7 @@ class Runtime::Impl {
       return;
     }
     if (name == "iPDLLevel") {
-      if ((strict_source_ && words.size() != 4) ||
+      if ((strict && words.size() != 4) ||
           (words[1] != "0" && words[1] != "1") ||
           (words.size() != 2 && (words.size() != 4 || words[2] != "-version" ||
                                  words[3] != "STD_1687_2014"))) {
@@ -2392,7 +2437,7 @@ class Runtime::Impl {
         if (!valid || fields.empty()) {
           throw std::runtime_error("invalid iProc argument");
         }
-        if (index + 1 == formals.size() && fields[0] == "args") {
+        if (!strict && index + 1 == formals.size() && fields[0] == "args") {
           maximum_arguments = std::numeric_limits<size_t>::max();
         } else if (fields.size() == 1) {
           minimum_arguments = index + 1;
@@ -2418,7 +2463,7 @@ class Runtime::Impl {
       }
       procedures_.insert_or_assign(
           key, Procedure{tcl_name, origin, level_, std::move(parameters),
-                         minimum_arguments, maximum_arguments});
+                         minimum_arguments, maximum_arguments, strict});
       return;
     }
     if (name == "iPrefix") {
@@ -2457,6 +2502,12 @@ class Runtime::Impl {
                                  "::" + procedure);
       }
       const auto definition = found->second;
+      if (definition.strict &&
+          (words.size() - 2 < definition.minimum_arguments ||
+           words.size() - 2 > definition.maximum_arguments)) {
+        throw std::runtime_error("wrong number of iCall arguments for " +
+                                 words[1]);
+      }
       const auto invocation = "iCall " + words[1] + " at " + origin +
                               " (command " +
                               std::to_string(frames_.back().command) + ")";
@@ -2874,8 +2925,8 @@ Runtime::Runtime(const Design& design, const Netlist& netlist,
           std::move(history_readback), active_tck_period)) {}
 Runtime::~Runtime() = default;
 void Runtime::Execute(const std::string& path, const std::string& text,
-                      bool check_versioned) {
-  impl_->Execute(path, text, check_versioned);
+                      SourceCheck check) {
+  impl_->Execute(path, text, check);
 }
 bool Runtime::HasPending() const { return impl_->HasPending(); }
 const std::string& Runtime::TopPrefix() const { return impl_->TopPrefix(); }

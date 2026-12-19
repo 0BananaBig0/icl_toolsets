@@ -90,6 +90,95 @@ let icl_comments = &comments
 execute b:undo_ftplugin
 call assert_equal(&g:comments, &comments)
 
+call setline(1, ['Instance u Of ::Leaf;', 'Instance x Of Generic;',
+      \ 'AccessLink tap Of Generic {}', 'AccessLink al Of STD_1149_1_2001 {}'])
+call CheckGroup(1, '::Leaf', 'iclTypeName')
+call CheckGroup(1, 'Leaf', 'iclTypeName')
+call CheckGroup(2, 'Generic', 'iclTypeName')
+call CheckGroup(3, 'Generic', 'iclConstant')
+call CheckGroup(4, 'STD_1149_1_2001', 'iclConstant')
+
+call setline(1, ['Module /* first */ // second', '  /* third */ DataOutPort {',
+      \ 'ScanInPort // input', '  Source;', 'Instance /* child */ u Of /* type */ ::M;',
+      \ 'AccessLink /* name */ tap /* link */ Of /* protocol */ Generic {}'])
+call CheckGroup(1, 'first', 'iclBlockComment')
+call CheckGroup(1, 'second', 'iclLineComment')
+call CheckGroup(2, 'DataOutPort', 'iclTypeName')
+call CheckGroup(3, 'input', 'iclLineComment')
+call CheckGroup(4, 'Source', 'iclName')
+call CheckGroup(5, 'u Of', 'iclName')
+call CheckGroup(5, '::M', 'iclTypeName')
+call CheckGroup(6, 'Generic', 'iclConstant')
+
+call setline(1, ['Source Source;', 'CaptureSource /* data */ Module;',
+      \ "Source 1'b0;", 'ScanInSource $pin;'])
+call CheckGroup(1, 'Source Source', 'iclProperty')
+call CheckGroup(1, 'Source;', 'iclName')
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(3, "1'b0", 'iclNumber')
+call CheckGroup(4, '$pin', 'iclParameter')
+
+call setline(1, ['ReadCallBack M read_proc <D> <R>;', 'Attribute tag = "<D>"; // <R>'])
+for token in ['<D>', 'D>', '<R>', 'R>', '>;']
+  call CheckGroup(1, token, 'iclConstant')
+endfor
+call CheckGroup(2, '<D>', 'iclString')
+call CheckGroup(2, '<R>', 'iclLineComment')
+
+call setline(1, ['Period 10 ns;', 'Period 10 /* delay */ ps;', 'DataInPort ns;'])
+call CheckGroup(1, 'ns', 'iclNumber')
+call CheckGroup(2, 'ps', 'iclNumber')
+call CheckGroup(2, 'delay', 'iclBlockComment')
+call CheckGroup(3, 'ns', 'iclName')
+
+call setline(1, ['LogicSignal s { a ? vec[7:0] : b; }', 'LogicSignal t { a?b:c; }',
+      \ 'Instance u Of ns::Leaf;', 'Attribute tag = "a ? b : c";'])
+call CheckGroup(1, '?', 'iclOperator')
+call CheckGroup(1, ':0', '')
+call CheckGroup(1, ': b', 'iclOperator')
+call CheckGroup(2, ':c', 'iclOperator')
+call CheckGroup(3, '::Leaf', 'iclTypeName')
+call CheckGroup(4, '?', 'iclString')
+
+call setline(1, ['Instance p1 of SRegP1;', 'Attribute of = 1;',
+      \ 'Instance /* note */ of /* gap */ of /* type */ Generic;',
+      \ 'AccessLink a of Generic {}', 'Source of;'])
+call CheckGroup(1, 'p1', 'iclName')
+call CheckGroup(1, 'of', 'iclTypeReference')
+call CheckGroup(1, 'SRegP1', 'iclTypeName')
+call CheckGroup(2, 'of', 'iclName')
+call CheckGroup(3, 'of /* gap', 'iclName')
+call CheckGroup(3, 'Generic', 'iclTypeName')
+call CheckGroup(4, 'Generic', 'iclConstant')
+call CheckGroup(5, 'of', 'iclName')
+
+" Origen strings are single-line. IEEE based literals take precedence.
+call setline(1, ["#include 'file.icl'", "Attribute label = 'hello // Module';",
+      \ "Parameter x = 'hA5, 'b01; Parameter y = 4'd7;",
+      \ "Attribute a = 'unfinished;", 'Module Next {}'])
+call CheckGroup(1, 'file.icl', 'iclString')
+call CheckGroup(2, 'hello', 'iclString')
+call CheckGroup(2, 'Module', 'iclString')
+call CheckGroup(3, "'hA5", 'iclNumber')
+call CheckGroup(3, "'b01", 'iclNumber')
+call CheckGroup(3, "4'd7", 'iclNumber')
+call CheckGroup(5, 'Next', 'iclTypeName')
+
+call setline(1, ["Attribute x = 'hA5'; Parameter y = 8'hFF;",
+      \ "Attribute a = 'unfinished; Parameter p = 4'd7;"])
+call CheckGroup(1, 'Parameter', 'iclDeclaration')
+call CheckGroup(1, "8'hFF", 'iclNumber')
+call CheckGroup(2, 'Parameter', 'iclDeclaration')
+call CheckGroup(2, "4'd7", 'iclNumber')
+
+call setline(1, ['Instance x Of :: /* pause */ Module;',
+      \ 'Instance y Of ns /* note */ :: Source;'])
+call CheckGroup(1, 'pause', 'iclBlockComment')
+call CheckGroup(1, 'Module', 'iclTypeName')
+call CheckGroup(2, 'ns /*', 'iclTypeName')
+call CheckGroup(2, 'note', 'iclBlockComment')
+call CheckGroup(2, 'Source', 'iclTypeName')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
@@ -201,6 +290,87 @@ call CheckGroup(22, '-skip_model_state_simulation', 'tclString')
 call CheckGroup(23, '-skip_model_state_simulation', 'tclComment')
 call assert_equal('# %s', &commentstring)
 call assert_equal([3, 6, 0], [&shiftwidth, &tabstop, &expandtab])
+
+for unit in ['as', 'fs', 'ps', 'ns', 'us', 'ms', 's']
+  call setline(1, 'iRunLoop -time 1.0' . unit . ';')
+  call CheckGroup(1, '1.0', 'pdlNumber')
+  call CheckGroup(1, 's;', 'pdlNumber')
+endfor
+call setline(1, ['iRunLoop -time 1.0e-3s', 'iRunLoop -time 400ns',
+      \ 'iNote "1.0ms"', '# 400ns', 'iRunLoop -time 12nsuffix'])
+call CheckGroup(1, 'e-3s', 'pdlNumber')
+call CheckGroup(2, 'ns', 'pdlNumber')
+call CheckGroup(3, '1.0ms', 'tclString')
+call CheckGroup(4, '400ns', 'tclComment')
+call CheckGroup(5, 'nsuffix', '')
+
+" Grouped iScan values use a radix prefix, even after a continued line.
+call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
+      \ 'iScan tap 16 -so { 0xAB', '  CD } -si "\', '  0b11110000 \', '  0000xxxx"',
+      \ 'iApply', 'iNote "0b11 00"', 'iScan tap 4 -so "12 34"',
+      \ 'iScan tap 4 -si "0b10 $bits"', 'iScan tap 4 -si {0b01', 'iApply'])
+call CheckGroup(1, '0b1111', 'pdlNumber')
+call CheckGroup(1, 'xxxx', 'pdlNumber')
+call CheckGroup(1, '5}', 'pdlNumber')
+call CheckGroup(1, '-stable', 'pdlOption')
+call CheckGroup(2, '0xAB', 'pdlNumber')
+call CheckGroup(3, 'CD', 'pdlNumber')
+call CheckGroup(4, '0b1111', 'pdlNumber')
+call CheckGroup(5, '0000xxxx', 'pdlNumber')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, '0b11', 'tclString')
+call CheckGroup(8, '12', 'tclString')
+call CheckGroup(9, '$bits', 'tclVarRef')
+call CheckGroup(11, 'iApply', 'pdlCommand')
+
+let commands = ['iForcePort', 'iComparePort', 'iPulseClock',
+      \ 'iSuspendPdlRetargeting', 'iResumePdlRetargeting', 'iEvent', 'iGoToTapState']
+call setline(1, commands)
+for i in range(len(commands))
+  call CheckGroup(i + 1, commands[i], 'pdlCommand')
+endfor
+call setline(1, ['iTopProc init {} {', '  iNote "iEvent"', '  # iForcePort', '}'])
+call CheckGroup(1, 'iTopProc', 'pdlCommand')
+call CheckGroup(1, 'init', 'pdlProcedure')
+call CheckGroup(2, 'iEvent', 'tclString')
+call CheckGroup(3, 'iForcePort', 'tclComment')
+
+" The syntax inventory includes IEEE options even where tools omit them.
+let options = split('version iProcNameSpace sync ir chain si so stable capture update'
+      \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
+      \ . ' comment status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
+      \ . ' end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
+      \ . ' period error_on_conflict after release not_persistent')
+call setline(1, map(copy(options), '"  -" . v:val'))
+for i in range(len(options))
+  call CheckGroup(i + 1, '-' . options[i], 'pdlOption')
+endfor
+call setline(1, ['iNote "-after -period"', '# -not_persistent',
+      \ 'iOverrideScanInterface s -captureEn on -updateEn off'])
+call CheckGroup(1, '-after', 'tclString')
+call CheckGroup(2, '-not_persistent', 'tclComment')
+call CheckGroup(3, '-captureEn', '')
+call CheckGroup(3, '-updateEn', '')
+
+" IEEE count-first and the option-first spelling in Synopsys SLM patterns.
+call setline(1, ['iRunLoop 4 -tck', 'iRunLoop -tck 4'])
+call CheckGroup(1, '-tck', 'pdlOption')
+call CheckGroup(2, '-tck', 'pdlOption')
+
+call setline(1, ['iScan tap 4 -si \', '  "0b11 00" -so \', '  {0b00 11}', 'iApply'])
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, '00"', 'pdlNumber')
+call CheckGroup(3, '11}', 'pdlNumber')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+
+call setline(1, ['iScan tap 4 -si "0b01', 'iApply',
+      \ 'iScan tap 4 -so "0xA', 'iRead r', 'iScan tap 4 -si "0b01', '11"'])
+call CheckGroup(1, '-si', 'pdlOption')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, '-so', 'pdlOption')
+call CheckGroup(4, 'iRead', 'pdlCommand')
+call CheckGroup(5, '-si', 'pdlOption')
+call CheckGroup(6, '11', 'pdlNumber')
 
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)

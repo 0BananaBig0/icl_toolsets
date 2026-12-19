@@ -9,6 +9,7 @@
 #include <bitset>
 #include <climits>
 #include <functional>
+#include <iterator>
 #include <queue>
 #include <set>
 #include <sstream>
@@ -848,30 +849,52 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   if (source_.find("\\\r\n") != std::string::npos) {
     parser_source_ = NormalizeContinuations(source_);
   }
-  commands_ = Parse(0, source_.size(), 0);
-  if (!initial.analyze) return;
   Context context;
   context.level = initial.level;
-  if (strict_ieee_) {
-    const auto first = std::find_if(
-        commands_.begin(), commands_.end(),
-        [](const Command& command) { return !command.words.empty(); });
-    if (first == commands_.end() || first->folded || first->words.size() != 4 ||
-        first->words.front().value != "iPDLLevel" ||
-        !std::all_of(
-            first->words.begin(), first->words.end(),
-            [](const Word& word) { return word.literal && !word.expanded; })) {
-      Error(first == commands_.end() ? ByteRange{} : first->words.front().range,
-            "expected initial iPDLLevel 0|1 -version STD_1687_2014");
-    } else if (first->words[1].value == "0") {
-      // Leading comments and separators are part of the level-0 source.
-      context.level = 0;
-    }
-  }
   context.binding = initial.binding;
   context.has_binding = initial.defer_binding || !initial.binding.empty();
   context.name_space = initial.procedure_namespace;
-  Analyze(&commands_, context, {0, source_.size()});
+  size_t begin = 0;
+  for (size_t i = 0; i <= initial.file_breaks.size(); ++i) {
+    const size_t end = i == initial.file_breaks.size() ? source_.size()
+                                                       : initial.file_breaks[i];
+    if (end < begin || end > source_.size() ||
+        (i < initial.file_breaks.size() &&
+         (end == source_.size() || source_[end] != ' '))) {
+      throw std::invalid_argument("invalid PDL file boundary");
+    }
+    auto part = Parse(begin, end, 0);
+    if (initial.analyze) {
+      if (strict_ieee_) {
+        const auto first = std::find_if(
+            part.begin(), part.end(),
+            [](const Command& command) { return !command.words.empty(); });
+        if (first == part.end() || first->folded || first->words.size() != 4 ||
+            first->words.front().value != "iPDLLevel" ||
+            !std::all_of(first->words.begin(), first->words.end(),
+                         [](const Word& word) {
+                           return word.literal && !word.expanded;
+                         })) {
+          Error(first == part.end() ? ByteRange{begin, begin}
+                                    : first->words.front().range,
+                "expected initial iPDLLevel 0|1 -version STD_1687_2014");
+        } else {
+          // The header also governs leading comments and separators in this
+          // file.
+          context.level = first->words[1].value == "0" ? 0 : 1;
+        }
+      }
+      context = Analyze(&part, std::move(context), {begin, end}, true);
+    }
+    if (commands_.empty()) {
+      commands_ = std::move(part);
+    } else {
+      commands_.insert(commands_.end(), std::make_move_iterator(part.begin()),
+                       std::make_move_iterator(part.end()));
+    }
+    begin = end + 1;
+  }
+  if (!initial.analyze) return;
   if (strict_ieee_ && ok()) ValidateProcedures();
 }
 
@@ -1373,8 +1396,9 @@ DeclarationFields Document::ExpandedProcedure(const std::vector<Word>& words) {
   return common;
 }
 
-void Document::Analyze(std::vector<Command>* commands, Context context,
-                       ByteRange scope) {
+Document::Context Document::Analyze(std::vector<Command>* commands,
+                                    Context context, ByteRange scope,
+                                    bool top_level) {
   contexts_.push_back({scope, context});
   bool merging = false;
   ByteRange merge_range;
@@ -1403,7 +1427,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     }
   };
   size_t previous_end = scope.begin;
-  bool initial_header = commands == &commands_;
+  bool initial_header = top_level;
   for (auto& command : *commands) {
     size_t gap = previous_end;
     previous_end = command.range.end;
@@ -1504,8 +1528,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     };
     const bool expanded =
         HasExpandedArguments(command) || (context.level == 0 && command.folded);
-    if (strict_ieee_ && context.level == 1 && commands == &commands_ &&
-        name == "iReset") {
+    if (strict_ieee_ && context.level == 1 && top_level && name == "iReset") {
       Error(words[0].range, "iReset requires an iProc");
     }
     if (strict_ieee_ && context.level != 0 && name == "iProc" &&
@@ -2083,6 +2106,7 @@ void Document::Analyze(std::vector<Command>* commands, Context context,
     separators({previous_end, scope.end}, true, "command list");
   }
   if (merging) Error(merge_range, "iMerge -begin has no matching -end");
+  return context;
 }
 
 namespace {
@@ -2827,7 +2851,7 @@ static bool LiteralProcedures(const std::vector<Command>& commands) {
     if (top.words.empty()) continue;
     if (!literal(top)) return false;
     const auto& name = top.words[0].value;
-    if (!header) {
+    if (!header || name == "iPDLLevel") {
       if (name != "iPDLLevel" || top.words.size() != 4 ||
           top.words[1].value != "1") {
         return false;

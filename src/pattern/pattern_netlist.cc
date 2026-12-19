@@ -40,6 +40,20 @@ std::shared_ptr<const SharedDataMuxProof> ProveSharedDataMux(
     const NetlistNode& node, size_t& remaining);
 void ApplyMuxPriority(NetlistNode& node, size_t& remaining);
 char LiteralSignalBit(const BitReference& bit);
+bool CompatibleMuxCode(std::string_view code, std::string_view selector);
+
+const MuxChoice* FixedMuxChoice(const NetlistNode& mux) {
+  const auto& bits = mux.inputs.at("SelectedBy");
+  std::string selector(bits.size(), 'x');
+  std::transform(bits.begin(), bits.end(), selector.begin(), LiteralSignalBit);
+  if (selector.find('x') != std::string::npos) return nullptr;
+  for (const auto& choice : mux.choices) {
+    for (const auto& code : choice.codes) {
+      if (CompatibleMuxCode(code.data, selector)) return &choice;
+    }
+  }
+  return nullptr;
+}
 
 void SpendMuxBits(size_t bits, size_t* remaining) {
   if (bits > *remaining) {
@@ -407,7 +421,8 @@ std::optional<bool> ResetPolarity(const Netlist& netlist,
   return node.active_low != bit.inverted;
 }
 
-void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
+void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal,
+                        bool strict_flat) {
   enum class Kind {
     kOther,
     kData,
@@ -513,6 +528,60 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
            : kind == Kind::kTrst    ? kTrstUse
                                     : 0;
   };
+  // The flattened top bypasses Validator::CheckMux. Inspect the restored
+  // port bindings before priority expansion discards shadowed input rows.
+  std::map<size_t, const MuxChoice*> fixed_choices;
+  const auto check_control = [&](const NetlistNode& port,
+                                 const BitReference& bit) {
+    const auto& mux = netlist.nodes.at(bit.node);
+    const auto family = PortControlUse(port.kind);
+    if (mux.kind != "DataMux") return;
+    const size_t pos =
+        mux.left >= mux.right ? mux.left - bit.index : bit.index - mux.left;
+    const auto selected = [&] {
+      auto [it, inserted] = fixed_choices.try_emplace(bit.node, nullptr);
+      if (inserted) it->second = FixedMuxChoice(mux);
+      return it->second;
+    };
+    if (port.kind == "ToShiftEnPort") {
+      if (const auto* choice = selected()) {
+        auto source = terminal(choice->source.at(pos));
+        source.inverted ^= bit.inverted;
+        if (LiteralSignalBit(source) == '1') {
+          throw std::runtime_error(port.origin + ": " + port.name +
+                                   ": ToShiftEnPort tied high");
+        }
+      }
+    }
+    const bool gate = family & (kCaptureUse | kUpdateUse);
+    const auto error = [&] {
+      throw std::runtime_error(port.origin + ": " + port.name +
+                               ": DataMux requires one selectable control arm");
+    };
+    if (mux.choices.size() != 2) {
+      if (family && !gate) error();
+      return;
+    }
+    const auto a = terminal(mux.choices[0].source.at(pos));
+    const auto b = terminal(mux.choices[1].source.at(pos));
+    const auto first = control_use(classify(a));
+    const auto second = control_use(classify(b));
+    if ((first | second) & ~family) {
+      throw std::runtime_error(port.origin + ": " + port.name +
+                               ": DataMux input requires matching control use");
+    }
+    if (!first && !second) {
+      if (gate && IsInputPort(port.kind) && classify(a) == Kind::kConstant &&
+          classify(b) == Kind::kConstant &&
+          (LiteralSignalBit(a) == '0' || LiteralSignalBit(b) == '0')) {
+        error();
+      }
+      return;
+    }
+    if ((first && second) || selected() == &mux.choices[first ? 1 : 0]) {
+      error();
+    }
+  };
   unsigned char mux_control_sources = 0;
   bool intercepted_control_mux = false;
   for (const auto& node : netlist.nodes) {
@@ -575,6 +644,15 @@ void CheckSignalSources(const Netlist& netlist, AliasResolver& terminal) {
       for (const auto& bit : bits) {
         const auto resolved = terminal(bit);
         const auto kind = classify(resolved);
+        if (strict_flat && role == "Source") {
+          if (kind == Kind::kData) check_control(node, resolved);
+          if (addressed && kind != Kind::kUnconnected &&
+              (kind == Kind::kDataPort || resolved.inverted)) {
+            throw std::runtime_error(
+                node.origin + ": " + node.name +
+                " requires a direct parent port or ScanRegister");
+          }
+        }
         // Tessent permits named secondary sources on negative clock inputs.
         const bool secondary_clock_source =
             family == Family::kClock && role == "Source" &&
@@ -1135,9 +1213,11 @@ class Elaborator {
     }
     CheckAliasConsumers();
     ConnectAddressedRegisters();
-    ValidateInterfaces();
+    const bool strict_flat = restored && netlist_.strict_ieee;
+    if (strict_flat) CheckFlatEnums();
+    ValidateInterfaces(strict_flat);
     CheckCombinationalConnections(netlist_);
-    CheckSignalSources(netlist_, terminal);
+    CheckSignalSources(netlist_, terminal, strict_flat);
     size_t priority_bits = kMaxMuxBits;
     for (auto& node : netlist_.nodes) {
       if (node.kind == "ToShiftEnPort" && node.inputs.count("Source")) {
@@ -1807,7 +1887,40 @@ class Elaborator {
                      });
   }
 
-  void ValidateInterfaces() {
+  // A fully unsized table may serve several widths. Compute the minimum
+  // once per table without expanding every value to every consumer's width.
+  void CheckFlatEnums() const {
+    struct Width {
+      size_t fixed = 0;
+      size_t minimum = 0;
+    };
+    std::map<size_t, Width> widths;
+    for (const auto& node : netlist_.nodes) {
+      if (!node.enumeration) continue;
+      const size_t id = *node.enumeration;
+      const auto entry = widths.try_emplace(id);
+      auto& width = entry.first->second;
+      if (entry.second) {
+        for (const auto& [name, value] : netlist_.nodes.at(id).constants) {
+          if (value.sized) width.fixed = value.data.size();
+          const auto first = value.data.find('1');
+          if (first != std::string::npos) {
+            width.minimum = std::max(width.minimum, value.data.size() - first);
+          }
+        }
+      }
+      if (width.fixed && width.fixed != node.Width()) {
+        throw std::runtime_error(node.origin +
+                                 ": RefEnum width does not match " + node.kind);
+      }
+      if (node.Width() < width.minimum) {
+        throw std::runtime_error(node.origin +
+                                 ": RefEnum truncates significant bits");
+      }
+    }
+  }
+
+  void ValidateInterfaces(bool strict_flat) {
     std::map<std::pair<size_t, std::string>, std::vector<size_t>> ports;
     size_t tck_bits = 0;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
@@ -1825,6 +1938,25 @@ class Elaborator {
     }
     inferred_control_bits_remaining_ -= tck_bits;
     for (auto& [key, candidates] : ports) {
+      if (strict_flat) {
+        const size_t scope = key.first;
+        const auto& kind = key.second;
+        const auto& port = netlist_.nodes[candidates.front()];
+        const auto require = [&](const std::string& mate) {
+          if (!ports.count({scope, mate})) {
+            throw std::runtime_error(port.origin + ": " + kind + " requires " +
+                                     mate);
+          }
+        };
+        if (kind == "ScanInPort") require("ScanOutPort");
+        if (kind == "ScanOutPort") require("ScanInPort");
+        if (kind == "ToTMSPort") require("TMSPort");
+        if (kind == "ToTCKPort") require("TCKPort");
+        if ((kind == "WriteEnPort" || kind == "ReadEnPort") &&
+            candidates.size() > 1) {
+          throw std::runtime_error(port.origin + ": duplicate " + kind);
+        }
+      }
       if (key.second != "TCKPort") continue;
       const auto scalar = std::find_if(
           candidates.begin(), candidates.end(),
@@ -1972,6 +2104,12 @@ class Elaborator {
         throw std::runtime_error(node.origin + ": " + node.name + ": " +
                                  error.what());
       }
+    }
+    if (strict_flat) {
+      // The original index uses flattened IDs. Rebind register resets
+      // with the restored scope index even for compatibility exports.
+      kinds_.swap(ports);
+      for (auto& node : netlist_.nodes) InferRegisterReset(node);
     }
   }
 
@@ -2613,8 +2751,8 @@ class Elaborator {
                                              const std::string& input,
                                              const std::string& output,
                                              bool forwarding = false) {
-    // Keep inferred input and register wiring separate from strict output
-    // forwarding. Only the latter can also use a child's ToTRSTPort for reset.
+    // Strict registers and forwarded outputs consider all §6.3.12(b)
+    // sources. Inferred child inputs retain their parent-first lookup.
     const auto key = std::make_pair(scope_id, forwarding ? output : input);
     auto cached = reset_candidates_.find(key);
     if (cached == reset_candidates_.end()) {
@@ -2698,6 +2836,21 @@ class Elaborator {
     return true;
   }
 
+  void InferRegisterReset(NetlistNode& node) {
+    if (node.model != ModelKind::kRegister ||
+        !node.constants.count("ResetValue")) {
+      return;
+    }
+    try {
+      node.reset =
+          ResetSource(ResetCandidates(node.scope, "ResetPort", "ToResetPort",
+                                      netlist_.strict_ieee),
+                      "ResetPort", "register reset signal");
+    } catch (const std::exception& error) {
+      throw std::runtime_error(node.origin + ": " + error.what());
+    }
+  }
+
   void InferResets() {
     size_t inferred_bits = 0;
     size_t tck_bits = 0;
@@ -2723,13 +2876,8 @@ class Elaborator {
     // ToTCK wiring uses the restored port index; debit only early allocations.
     inferred_control_bits_remaining_ -= inferred_bits - tck_bits;
     for (auto& node : netlist_.nodes) {
+      InferRegisterReset(node);
       try {
-        if ((node.kind == "ScanRegister" || node.kind == "DataRegister") &&
-            node.constants.count("ResetValue")) {
-          node.reset = ResetSource(
-              ResetCandidates(node.scope, "ResetPort", "ToResetPort"),
-              "ResetPort", "register reset signal");
-        }
         if (node.inputs.count("Source")) continue;
         for (const std::string type : {"Reset", "TRST", "TMS"}) {
           const auto input = type + "Port", output = "To" + type + "Port";
@@ -2784,9 +2932,49 @@ class Elaborator {
   };
   std::vector<Binding> bindings_;
 };
+
+// §6.4.16(a) permits an implicit single pair at the handoff. Count actual
+// endpoints, since parallel chains can share an interface and clients can
+// share a pin. TAP tester pins already belong to their controller.
+void CheckHandoffPorts(const Netlist& netlist) {
+  size_t inputs = 0, outputs = 0;
+  for (const auto& node : netlist.nodes) {
+    if (node.scope) continue;
+    if (node.kind == "ScanInPort") inputs += node.Width();
+    if (node.kind == "ScanOutPort") outputs += node.Width();
+  }
+  if (inputs <= 1 && outputs <= 1) return;
+  std::set<std::pair<size_t, int64_t>> assigned;
+  const auto record = [&](size_t id, int64_t index) {
+    const auto& port = netlist.nodes.at(id);
+    if (!port.scope &&
+        (port.kind == "ScanInPort" || port.kind == "ScanOutPort")) {
+      assigned.emplace(id, index);
+    }
+  };
+  for (const auto& [name, tap] : netlist.taps) {
+    for (const auto& [role, id] : tap.pins) {
+      record(id, netlist.nodes.at(id).left);
+    }
+  }
+  for (const auto& node : netlist.nodes) {
+    if (node.scope || !node.scan_interface) continue;
+    for (const auto& bit : node.scan_interface->ports) {
+      record(bit.node, bit.index);
+    }
+    for (const auto& chain : node.scan_interface->chains) {
+      for (const auto& bit : chain.ports) record(bit.node, bit.index);
+    }
+  }
+  if (assigned.size() != inputs + outputs) {
+    throw std::runtime_error(netlist.top_module +
+                             ": every handoff scan port needs a ScanInterface");
+  }
+}
 }  // namespace
 
 void CheckIeeeBindings(const Netlist& netlist) {
+  CheckHandoffPorts(netlist);
   AliasResolver terminal(netlist);
   std::set<size_t> instructions, controller_inputs;
   for (const auto& [name, tap] : netlist.taps) {

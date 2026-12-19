@@ -16,10 +16,11 @@ override can change a reserved frequency before release.
 ## Ordered PDL inputs
 
 The [strict source checks](pattern-generation.md#ieee-generator-checks)
-apply to one explicitly versioned file. Checking a stream of partial
-files needs the binding, level, definitions and pending operations at
-each boundary. Test calls before and after a replacement definition,
-including procedures whose clock or prefix comes from the caller.
+apply when every file has an IEEE version header. Mixed streams and
+partial files still need a way to check the binding, level, definitions
+and pending operations at each boundary. Test calls before and after
+a replacement definition, including procedures whose clock or prefix
+comes from the caller.
 Keep generated replay and Tcl error handling intact.
 
 ## Multi-file ICL validation

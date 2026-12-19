@@ -285,7 +285,7 @@ class IclDriver {
     enum_names_.clear();
     access_link_names_.clear();
   }
-  void RecordMatch(const char* text, size_t size, bool icl);
+  void RecordMatch(const char* text, size_t size, bool icl, SourceSpan span);
   bool Parse(const std::string& text, std::string* error);
   std::string Render(int indent_width) const;
 
@@ -351,6 +351,7 @@ class IclDriver {
   std::vector<DeferredWidth> deferred_widths_;
   AstBlock* pending_module_ = nullptr;
   size_t scan_offset_ = 0;
+  bool hierarchical_index_ = false;
   AstUnit unit_;
   std::unordered_set<std::string> enum_members_;
   std::unordered_set<std::string> enum_names_;

@@ -100,7 +100,8 @@ void IclScanEnd() {
 
 #define YY_USER_ACTION             \
   AdvanceLocation(yytext, yyleng); \
-  driver.RecordMatch(yytext, yyleng, YY_START == INITIAL);
+  driver.RecordMatch(yytext, yyleng, YY_START == INITIAL, \
+                     icl::SpanOf(g_location, g_location));
 %}
 
   /* Writes the generated scanner to disk and never calls yywrap(). */
@@ -199,7 +200,11 @@ BASED   (\'[bB]{NUMGAP}*[01xX][01xX_]*|\'[hH]{NUMGAP}*[0-9a-fA-FxX][0-9a-fA-FxX_
      The optional width is a decimal integer or parameter reference. */
 ({WIDTH}{NUMGAP}*)?{BASED} {
   std::string number(yytext);
-
+  if (driver.StrictTokens() &&
+      number.find_first_of(" \t\r\n/") < number.find('\'')) {
+    driver.SetParseDiagnostic(icl::SpanOf(g_location, g_location),
+                              "number width must be adjacent to base");
+  }
   return icl::IclParser::make_NUMBER(number, g_location);
 }
 
