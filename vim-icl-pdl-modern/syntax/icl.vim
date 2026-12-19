@@ -55,6 +55,10 @@ execute "syntax match iclNumber #" . s:based . "'[hH]" . s:gap . '[0-9a-fA-FxX][
 execute "syntax match iclNumber #" . s:based . "'[dD]" . s:gap . '[0-9][0-9_]*\># contains=iclBlockComment,iclLineComment'
 unlet s:block s:gap s:based
 syntax match iclOperator /[~!&|^=+*%\/<>-]/
+" Tessent LogicSignal expressions. Skip namespace and range colons.
+syntax region iclConditional transparent matchgroup=iclOperator start=/?/
+      \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=TOP
+syntax region iclConditionalRange contained containedin=iclConditional transparent start=/\[/ end=/\]/ end=/\ze[;}]/ contains=TOP
 syntax match iclConstant /<[DR]>/
 syntax region iclString start=/"/ skip=/\\\\\|\\"/ end=/"/
 syntax keyword iclTodo TODO FIXME XXX NOTE contained

@@ -131,6 +131,15 @@ call CheckGroup(2, 'ps', 'iclNumber')
 call CheckGroup(2, 'delay', 'iclBlockComment')
 call CheckGroup(3, 'ns', 'iclName')
 
+call setline(1, ['LogicSignal s { a ? vec[7:0] : b; }', 'LogicSignal t { a?b:c; }',
+      \ 'Instance u Of ns::Leaf;', 'Attribute tag = "a ? b : c";'])
+call CheckGroup(1, '?', 'iclOperator')
+call CheckGroup(1, ':0', '')
+call CheckGroup(1, ': b', 'iclOperator')
+call CheckGroup(2, ':c', 'iclOperator')
+call CheckGroup(3, '::Leaf', 'iclTypeName')
+call CheckGroup(4, '?', 'iclString')
+
 " Numbers may span lexer NUMGAP whitespace/comments, which retain their groups.
 call setline(1, ["Module M { Parameter P = 'h", 'A5;',
       \ "Parameter Q = 'h /* comment */ A5;",
@@ -274,6 +283,35 @@ call CheckGroup(7, '0b11', 'tclString')
 call CheckGroup(8, '12', 'tclString')
 call CheckGroup(9, '$bits', 'tclVarRef')
 call CheckGroup(11, 'iApply', 'pdlCommand')
+
+let commands = ['iForcePort', 'iComparePort', 'iPulseClock',
+      \ 'iSuspendPdlRetargeting', 'iResumePdlRetargeting', 'iEvent', 'iGoToTapState']
+call setline(1, commands)
+for i in range(len(commands))
+  call CheckGroup(i + 1, commands[i], 'pdlCommand')
+endfor
+call setline(1, ['iTopProc init {} {', '  iNote "iEvent"', '  # iForcePort', '}'])
+call CheckGroup(1, 'iTopProc', 'pdlCommand')
+call CheckGroup(1, 'init', 'pdlProcedure')
+call CheckGroup(2, 'iEvent', 'tclString')
+call CheckGroup(3, 'iForcePort', 'tclComment')
+
+" The syntax inventory includes IEEE options even where tools omit them.
+let options = split('version iProcNameSpace sync ir chain si so stable capture update'
+      \ . ' broadcast together source freqMultiplier freqDivider tck sck time begin end'
+      \ . ' comment status bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
+      \ . ' end_in_pause persistent ignore_when_value_already_present skip_model_state_simulation'
+      \ . ' period error_on_conflict after release not_persistent')
+call setline(1, map(copy(options), '"  -" . v:val'))
+for i in range(len(options))
+  call CheckGroup(i + 1, '-' . options[i], 'pdlOption')
+endfor
+call setline(1, ['iNote "-after -period"', '# -not_persistent',
+      \ 'iOverrideScanInterface s -captureEn on -updateEn off'])
+call CheckGroup(1, '-after', 'tclString')
+call CheckGroup(2, '-not_persistent', 'tclComment')
+call CheckGroup(3, '-captureEn', '')
+call CheckGroup(3, '-updateEn', '')
 
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)
