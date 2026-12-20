@@ -36,6 +36,18 @@ class FixedScanFanout(unittest.TestCase):
     notes = staticmethod(helpers.SharedScanInputs.notes)
     reject = helpers.SharedScanInputs.reject
 
+    def test_fixed_mux(self):
+        model = SHARED.replace('ScanOutPort ob {Source b[0];}', """
+ ScanMux route SelectedBy 1'b1 {1'b0: a[0]; 1'b1: b[0];}
+ ScanOutPort ob {Source route;}""")
+        self.assert_prefix_notes(model,
+                                 'iReset; iWrite a 13; iWrite b 5; iApply; '
+                                 'iRead a 0; iRead b 0; iApply;\n',
+                                 'iNote [iGetReadData a -dec]; iNote [iGetReadData b -dec]; '
+                                 'iNote [iGetStatus];\n', [b'13', b'5', b'5'])
+        self.reject(model.replace("SelectedBy 1'b1", "SelectedBy a[0]"),
+                    'iWrite b 5; iApply;', 'overlapping-event')
+
     def test_shared_storage_captures_and_once_only_status(self):
         self.assert_prefix_notes(SHARED,
                                  'iReset; iWrite a 13; iWrite b 5; iApply; '

@@ -333,6 +333,7 @@ class ScanScheduler::Impl {
       return std::make_pair(netlist.nodes[left.node].name, left.index) <
              std::make_pair(netlist.nodes[right.node].name, right.index);
     });
+    if (netlist.taps.empty() && roots_.size() > 1) FixScanMuxRoutes();
     if (parallel_chains_) {
       if (netlist.serial_taps.empty()) {
         std::set<size_t> tester_inputs, tester_modes;
@@ -765,7 +766,8 @@ class ScanScheduler::Impl {
         selected = entry->second;
       }
       for (const auto& edge : vertex.edges) {
-        if (!selected || &node.choices.at(edge.choice) == selected) {
+        if (!selected || edge.choice == kMissing ||
+            &node.choices.at(edge.choice) == selected) {
           reachable[edge.next] = true;
         }
       }
@@ -2696,9 +2698,8 @@ class ScanScheduler::Impl {
         const auto& current = graph_[vertex];
         if (current.bit.node == kMissing) fail();
         const auto& node = netlist_.nodes.at(current.bit.node);
-        if (node.model == ModelKind::kMux || node.model == ModelKind::kLogic ||
-            !PermanentlyEnabled(node) || current.edges.size() != 1 ||
-            current.edges[0].choice != kMissing) {
+        if (node.model == ModelKind::kLogic || !PermanentlyEnabled(node) ||
+            current.edges.size() != 1 || current.edges[0].choice != kMissing) {
           fail();
         }
         vertex = current.edges[0].next;
@@ -7393,6 +7394,36 @@ class ScanScheduler::Impl {
     std::vector<Edge> edges;
     bool input = false;
   };
+  // Resolve only routes that cannot change during a shift. Use the same
+  // edge (including inversion) for ownership, scheduling and concrete replay.
+  void FixScanMuxRoutes() {
+    std::map<size_t, const MuxChoice*> routes;
+    for (auto& vertex : graph_) {
+      if (vertex.bit.node == kMissing) continue;
+      const auto& node = netlist_.nodes[vertex.bit.node];
+      if (node.kind != "ScanMux" || node.choices.empty()) continue;
+      auto [route, inserted] = routes.try_emplace(vertex.bit.node, nullptr);
+      if (inserted) {
+        route->second = node.FixedMuxChoice();
+        const auto& rows = node.choices;
+        if (!route->second &&
+            std::all_of(rows.begin(), rows.end(),
+                        [&](const auto& row) {
+                          return row.source == rows.front().source;
+                        }) &&
+            MuxChoicesCoverSelector(
+                rows.data(), rows.size(),
+                std::string(node.inputs.at("SelectedBy").size(), 'x'))) {
+          route->second = &rows.front();
+        }
+      }
+      if (route->second) {
+        auto chosen = vertex.edges.at(route->second - node.choices.data());
+        chosen.choice = kMissing;
+        vertex.edges = {chosen};
+      }
+    }
+  }
   size_t Add(BitReference bit) {
     // Serial graph expansion is iterative: real corpora have long scan chains.
     const Key requested{bit.node, bit.index};
