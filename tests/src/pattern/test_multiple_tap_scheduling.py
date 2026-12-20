@@ -527,9 +527,17 @@ Module Socket {
         groups[4] = groups[4].replace(f'iWrite {sib} 0b1', f'iWrite {sib} 0b0')
         groups[4] += f'iRead {endpoint}.bist_setup 0b000\n'
         main.write_text('iApply\n'.join(groups))
-        closed = self.run_tool(main, 'closed.pdl', extra=('--physical_pdl',))
+        opts = ('--physical_pdl', '--debug')
+        closed = self.run_tool(main, 'closed.pdl', extra=opts)
         self.assertIn(f'iWrite {sib} 0b0', closed.split('iApply\n')[4])
         self.assertIn(f'iRead {endpoint}.bist_setup 0b000', closed)
+        flat = self.root / 'debug/cpu_top.icl'
+        previous = flat.read_bytes()
+        main.write_text(main.read_text() + f'iWrite {endpoint}.bist_setup 0b001\niApply\n')
+        error = self.run_tool(main, 'closed.pdl', extra=opts, ok=False)
+        self.assertIn(f'physical target outside current TAP route: {endpoint}.bist_setup', error)
+        self.assertEqual(closed.encode(), (self.root / 'closed.pdl').read_bytes())
+        self.assertEqual(previous, flat.read_bytes())
 
     def test_inserted_short_ir_with_long_inactive_branch(self):
         corpus = helpers.ROOT / 'tests/cases/pass/tessent/eda'
