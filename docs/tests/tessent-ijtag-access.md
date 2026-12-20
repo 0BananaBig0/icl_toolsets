@@ -34,6 +34,7 @@ reproduction steps and the distinction between software and device evidence.
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. Switched shared storage and missing codes still reject. |
+| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) now pass the 16- and 32-lane cases. Choices without a proof of optimality retain joint optimization. |
 | Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
 
 ## Strict generator follow-up
@@ -439,6 +440,30 @@ Changing the argument in the Python command above to 1024 and timing
 the whole command gave 29.98 s / 156,684 KiB dynamic and 28.45 s /
 162,620 KiB static. Each run used 216,726 ICL bytes and 267 PDL bytes
 and included both replays. Both checked all gate writes and the wait.
+
+### Contended multi-TAP runs
+
+With six processes sharing one CPU, all six baseline runs per build at
+`1a52cf14` failed at both 16 and 32 TAPs with a scan solver resource
+limit. The same requests succeeded in isolation. Reproduce from the
+repository root on a host with CPU 0 available.
+
+```sh
+set -eo pipefail
+for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  export gen
+  seq 1 6 | xargs -P6 -I{} sh -c 'taskset -c 0 python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" MultipleTaps.test_multiple_tap_scale'
+done
+```
+
+For four replays at 16 and 32 TAPs the dynamic baseline took 2.61 and
+4.71 seconds. The first successful contended revision took 0.94 and
+1.44 seconds in isolation, with peak RSS of 83,300 KiB across the two
+scale tests (baseline 83,460 KiB). All six contended runs passed.
+The 4-, 16- and 32-lane PDL matched the baseline byte for byte at
+419, 1,493 and 1,945 bytes, each with two applies. The 16-lane test
+requires routing before the load. The 32-lane request supplies the
+instruction values itself. These measurements depend on host load.
 
 ### Full-chip compatibility
 

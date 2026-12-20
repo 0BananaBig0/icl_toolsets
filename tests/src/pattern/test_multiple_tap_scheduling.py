@@ -945,6 +945,11 @@ Module Side {{
                                             for lane in range(count)) + 'iApply -together;\n'
                 started = time.monotonic()
                 text = self.replay(body, widths, ir_widths)
+                self.assertEqual(text.count('iApply'), 2)
+                # Both routing opcodes reach the same register. Full replay
+                # must choose the smaller one even on the widest board.
+                for lane, width in enumerate(ir_widths):
+                    self.assertIn(f'iWrite tap{lane}.INSTRUCTION 0b{3:0{width}b}\n', text)
                 source, models = network(widths, ir_widths)
                 print(f'multiple TAP scale: taps={count}, model_bytes={len(source) + len(models)}, '
                       f'output_bytes={len(text)}, four_replays_seconds={time.monotonic() - started:.6f}',

@@ -10542,6 +10542,50 @@ class ScanScheduler::Impl {
     return steps;
   }
 
+  // Parallel lanes often need just one load, possibly after selecting the
+  // instrument. Try the smallest concrete routing opcode for each setup IR.
+  // These are assumptions for finding a candidate only, never for proving it.
+  std::optional<z3::model> MinimumTapLoads(const z3::optimize& solver,
+                                           const std::vector<Frame>& frames,
+                                           const z3::expr& cycles,
+                                           const z3::expr& changes) {
+    z3::solver proof(context_);
+    proof.set("timeout", 500u);
+    proof.add(solver.assertions());
+    z3::expr_vector hints(context_);
+    if (frames.size() == 2) {
+      for (const auto& [ir, tap] : instruction_registers_) {
+        const std::string* first = nullptr;
+        for (const auto& [name, output] : tap->scan_returns) {
+          for (const auto& code : tap->bsdl.opcodes.at(name)) {
+            if ((!first || code < *first) &&
+                code.find_first_not_of("01") == std::string::npos) {
+              first = &code;
+            }
+          }
+        }
+        if (first) {
+          hints.push_back(frames.front().loads.at(ir).bits ==
+                          SymbolicValue::Literal(context_, *first).bits);
+        }
+      }
+    }
+    if (proof.check(hints) != z3::sat) return {};
+    const auto candidate = proof.get_model();
+    // If no individual cost can decrease, the candidate also minimizes
+    // the entire lexicographic tuple. Otherwise use the joint optimizer.
+    auto better = cycles < candidate.eval(cycles, true) ||
+                  changes < candidate.eval(changes, true);
+    for (const auto& frame : frames) {
+      for (const auto& [id, value] : frame.loads) {
+        better =
+            better || z3::ult(value.bits, candidate.eval(value.bits, true));
+      }
+    }
+    if (proof.check(1, &better) == z3::unsat) return candidate;
+    return {};
+  }
+
   std::vector<ScanStep> Solve(
       const std::vector<Operation>& operations, bool together,
       size_t max_steps = kMaxSteps,
@@ -11421,6 +11465,15 @@ class ScanScheduler::Impl {
       for (const auto& [id, observed] : read) solver.add(observed);
       for (const auto& [id, observed] : data_read_done) solver.add(observed);
       for (const auto& complete : simultaneous) solver.add(complete);
+      if (horizon <= 2 && netlist_.taps.size() > 1 && !mixed &&
+          read_order.empty()) {
+        if (auto model = MinimumTapLoads(solver, frames, cycles, changes)) {
+          return ReplaySolution(
+              frames, *model, targets, events, preserved, desired_preserved,
+              observe, permitted_tap_data, scoped_reads, read_scope,
+              independent_instructions, client_group, access_context);
+        }
+      }
       solver.minimize(cycles);
       solver.minimize(changes);
       // Deterministic tie-breaking, independent of source/flat node numbering.
