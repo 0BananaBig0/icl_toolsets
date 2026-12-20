@@ -799,7 +799,9 @@ std::string Generate(
     }
   }
   size_t covered = 0;
+  const pattern::Operation* last_reset = nullptr;
   for (size_t index = 0; index < operations.size(); ++index) {
+    std::string preview_failure;
     const auto& operation = operations[index];
     if (operation.command != "iNote") last_root_scan.reset();
     try {
@@ -841,16 +843,24 @@ std::string Generate(
             return op.command == command;
           });
         };
-        if (contains("iState") && (contains("iWrite") || contains("iRead"))) {
+        // On the last rewrite attempt, retain the actual post-reset failure
+        // even if planning before the call fails before reaching the target.
+        const bool diagnose = occurrences && contains("iReset");
+        const bool preview_state = contains("iState");
+        if ((preview_state || diagnose) &&
+            (contains("iWrite") || contains("iRead"))) {
           try {
             ResetEdits strict;
             Generate(netlist, group, nullptr, &strict, nullptr, &scheduler,
                      &reservations, false, &clocks, nullptr, physical, nullptr,
                      modeled_readback, retain_clocks, nullptr, nullptr,
                      active_tck);
-            ready = true;
-          } catch (const std::runtime_error&) {
+            ready = preview_state;
+          } catch (const std::runtime_error& error) {
             // A failed preview leaves the live state for prerequisite planning.
+            if (diagnose)
+              preview_failure =
+                  std::string("\n  original call: ") + error.what();
           }
         }
         const auto prerequisites =
@@ -924,6 +934,7 @@ std::string Generate(
           }
         }
         covered = end;
+        preview_failure.clear();
       }
       if (rewritten) rewritten->push_back(operation);
       if (operation.callback) continue;
@@ -1077,6 +1088,7 @@ std::string Generate(
         if (steps.empty()) result += "iApply\n";
         pending.Clear();
       } else if (operation.command == "iReset") {
+        last_reset = &operation;
         const bool synchronous = !operation.arguments.empty();
         std::vector<pattern::TapVector> vectors;
         scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
@@ -1241,7 +1253,15 @@ std::string Generate(
       for (const auto& frame : operation.call_stack) {
         message += "\n  while " + frame;
       }
-      throw std::runtime_error(message);
+      if (edits && operation.command == "iApply" && last_reset &&
+          !operation.call_stack.empty() && !last_reset->call_stack.empty() &&
+          operation.call_stack.front() == last_reset->call_stack.front()) {
+        message +=
+            "\n  caller-only rewrite cannot insert a release inside "
+            "this call after iReset at " +
+            last_reset->origin;
+      }
+      throw std::runtime_error(message + preview_failure);
     }
   }
   if (!pending.Empty() || !pending_scans.empty()) {
@@ -1427,6 +1447,8 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
     for (const auto& path : options.pdl) inputs.push_back(Read(path));
     if (pattern::ValidateVersionedStream(options.pdl, inputs)) {
       check = pattern::SourceCheck::kValidated;
+    } else {
+      check = pattern::SourceCheck::kStrictFragment;
     }
   }
   size_t file = 0;
@@ -1780,9 +1802,20 @@ int main(int argc, char** argv) {
     });
     std::vector<std::string> sources;
     std::string local_reset;
-    ExecuteInput(options, network.netlist, runtime, sources,
-                 stil ? &*stil : nullptr);
-    runtime.Finish();
+    // Collect only the original execution, including messages before an abort.
+    const auto diagnostics = [&] {
+      for (const auto& warning : design.warnings()) messages += warning + "\n";
+      for (const auto& warning : runtime.warnings()) messages += warning + "\n";
+    };
+    try {
+      ExecuteInput(options, network.netlist, runtime, sources,
+                   stil ? &*stil : nullptr);
+      runtime.Finish();
+    } catch (...) {
+      diagnostics();
+      throw;
+    }
+    diagnostics();
     if (runtime.CallbacksExecuted()) {
       if (options.model_readback &&
           std::any_of(runtime.operations().begin(), runtime.operations().end(),
@@ -2016,8 +2049,6 @@ int main(int argc, char** argv) {
     FinishPattern(pdl, network.netlist.top_module, options.model_readback,
                   options.strict_ieee);
 
-    for (const auto& warning : design.warnings()) messages += warning + "\n";
-    for (const auto& warning : runtime.warnings()) messages += warning + "\n";
     // All parsing, execution, scheduling and replay finish before publication.
     if (!debug.empty()) {
       artifacts.emplace_back(debug, pattern::SerializeIcl(network.netlist));

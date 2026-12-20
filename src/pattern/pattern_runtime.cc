@@ -248,6 +248,8 @@ class Runtime::Impl {
     strict_source_ =
         check == SourceCheck::kValidated ||
         (check == SourceCheck::kStandalone && VersionedInput(*document));
+    // Synthetic setup/end calls can still execute procedures from this stream.
+    if (check != SourceCheck::kFragment) strict_fragment_ = !strict_source_;
     if (check == SourceCheck::kStandalone && strict_source_) {
       // The strict parser folds literal lists for analysis. Instrument the
       // original words below so Tcl still performs its own substitutions.
@@ -265,7 +267,7 @@ class Runtime::Impl {
             checked.error_message());
       }
     }
-    fallback_origin_ = path + ":1:1";
+    frames_.front().fallback_origin = path + ":1:1";
     const auto script = Instrument(path, document, source_count_++);
     Tcl_Time deadline;
     Tcl_GetTime(&deadline);
@@ -380,6 +382,7 @@ class Runtime::Impl {
     size_t command = 0;
     int level = 1;
     bool strict = false;
+    std::string fallback_origin;
   };
   static constexpr size_t kRecursionLimit = 128;
   struct Procedure {
@@ -529,7 +532,7 @@ class Runtime::Impl {
   static int Dispatch(void* data, Tcl_Interp* interpreter, int count,
                       Tcl_Obj* const values[]) {
     auto& self = *static_cast<Impl*>(data);
-    std::string origin = self.fallback_origin_;
+    std::string origin = self.frames_.back().fallback_origin;
     try {
       std::optional<Site> site;
       int start = 0;
@@ -2235,8 +2238,8 @@ class Runtime::Impl {
     }
     if (!definition.parameters.empty()) call.emplace_back();
     call.insert(call.end(), arguments.begin(), arguments.end());
-    frames_.push_back(
-        {instance, "", "", invocation, 0, definition.level, definition.strict});
+    frames_.push_back({instance, "", "", invocation, 0, definition.level,
+                       definition.strict, definition.origin});
     const size_t merge_count = merges_.size();
     const size_t first_operation = operations_.size();
     try {
@@ -2377,10 +2380,15 @@ class Runtime::Impl {
         name != "iCall" && name != "iNote" && name != "iMerge") {
       throw std::runtime_error("only iCall and iNote are allowed in iMerge");
     }
-    if (name == "iSetFail" && count == 2 && words[2] == "-quit") {
+    const bool dynamic_version =
+        name == "iPDLLevel" && count == 3 && strict_fragment_;
+    if (dynamic_version ||
+        (name == "iSetFail" && count == 2 && words[2] == "-quit")) {
       // A normal Tcl error could be caught and let the procedure continue.
       // An enclosing catch can replace Tcl's diagnostic during unwinding.
-      quit_error_ = origin + ": iSetFail: " + words[1];
+      quit_error_ =
+          origin + (dynamic_version ? ": initial iPDLLevel must be literal"
+                                    : ": iSetFail: " + words[1]);
       for (auto it = frames_.rbegin(); it != frames_.rend(); ++it) {
         if (!it->invocation.empty()) {
           quit_error_ += "\n  while " + it->invocation;
@@ -2390,6 +2398,11 @@ class Runtime::Impl {
                          TCL_CANCEL_UNWIND) != TCL_OK) {
         throw std::runtime_error(quit_error_);
       }
+      return;
+    }
+    if (name == "iSetFail") {
+      if (count != 1) throw std::runtime_error("invalid iSetFail option");
+      warnings_.push_back(origin + ": iSetFail: " + words[1]);
       return;
     }
     if (name == "iPDLLevel") {
@@ -2922,10 +2935,11 @@ class Runtime::Impl {
   std::map<ProcedureKey, Procedure> procedures_;
   std::vector<Operation> operations_;
   std::vector<std::string> warnings_;
-  std::string binding_, definition_namespace_, fallback_origin_, quit_error_;
+  std::string binding_, definition_namespace_, quit_error_;
   size_t executed_ = 0, next_procedure_ = 0, pending_operation_ = 0;
   int level_ = 1;
   bool strict_source_ = false;
+  bool strict_fragment_ = false;
   bool pending_ = false, failed_ = false, finished_ = false;
   bool internal_command_ = false;
   std::map<std::string, std::set<std::string>> module_parameters_;

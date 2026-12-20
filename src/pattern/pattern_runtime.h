@@ -72,7 +72,7 @@ struct ReadbackUpdates {
   std::vector<ScanReadbackUpdate> scans{};
 };
 
-enum class SourceCheck { kFragment, kStandalone, kValidated };
+enum class SourceCheck { kFragment, kStrictFragment, kStandalone, kValidated };
 
 // Check declarations together while retaining file-local Tcl boundaries.
 bool ValidateVersionedStream(const std::vector<std::string>& paths,

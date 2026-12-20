@@ -2413,6 +2413,51 @@ class VersionedPdl(GeneratorCli):
         self.assertIn("source.pdl:3:1: iReset requires an iProc", result.stdout)
         self.assertEqual(previous, self.output.read_bytes())
 
+    def test_dynamic_initial_version(self):
+        setup = "set args {1 -version STD_1687_2014}\nset op iPDLLevel\n"
+        tail = self.root / "tail.pdl"
+        strict = (*self.args, "--strict-ieee")
+        for cmd in ("iPDLLevel {*}$args", "$op 1 -version STD_1687_2014",
+                    "if 1 {iPDLLevel 1 -version STD_1687_2014}",
+                    "catch {iPDLLevel {*}$args}"):
+            for split in (False, True):
+                for reset in ("", "iReset\n"):
+                    with self.subTest(cmd=cmd, split=split, reset=reset):
+                        body = cmd + "\n" + self.binding + reset
+                        self.source.write_text(setup if split else setup + body)
+                        tail.write_text(body)
+                        extra = ("--pdl", tail) if split else ()
+                        self.run_tool(*self.args, *extra)
+                        for path in (self.output, self.flat):
+                            path.write_bytes(b"keep")
+                        result = self.run_tool(*strict, *extra, ok=False)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertIn("tail.pdl:" if split else "source.pdl:", result.stdout)
+                        self.assertIn("literal", result.stdout)
+                        for path in (self.output, self.flat):
+                            self.assertEqual(path.read_bytes(), b"keep")
+        self.source.write_text(setup + "if 0 {iPDLLevel {*}$args}\n" + self.binding + "iReset\n")
+        self.run_tool(*strict)
+        self.source.write_text(self.header + setup)
+        tail.write_text("iPDLLevel {*}$args\n" + self.binding + "iWrite p 1; iApply\n")
+        self.run_tool(*strict, "--pdl", tail)
+        self.assertIn("iWrite p 0b1", self.output.read_text())
+
+    def test_computed_command_in_library(self):
+        self.source.write_text(self.binding +
+                               "iProc f {} {set op iPDLLevel; $op 1 -version STD_1687_2014}\n")
+        (self.root / "tail.pdl").write_text("iCall f\n")
+        result = self.run_tool(*self.args, "--strict-ieee", "--pdl", "tail.pdl", ok=False)
+        self.assertIn("source.pdl:2:", result.stdout)
+        self.assertIn("while iCall f at tail.pdl:1:", result.stdout)
+
+    def test_qualified_set_fail_option(self):
+        self.source.write_text(self.header + self.binding + "set op ::iSetFail\n$op alert invalid\n")
+        self.output.write_bytes(b"keep")
+        result = self.run_tool(*self.args, "--strict-ieee", ok=False)
+        self.assertIn("invalid", result.stdout)
+        self.assertEqual(self.output.read_bytes(), b"keep")
+
     def test_mixed_stream(self):
         tail = self.root / "tail.pdl"
         strict = (*self.args, "--strict-ieee", "--pdl", tail)
