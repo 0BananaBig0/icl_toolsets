@@ -2580,6 +2580,12 @@ class Runtime::Impl {
       return;
     }
     Operation operation{name, {words.begin() + 1, words.end()}, origin, {}};
+    if (netlist_ && !frames_.back().instance.empty()) {
+      const auto scope = instance_scopes_.find(frames_.back().instance);
+      if (scope != instance_scopes_.end()) {
+        operation.procedure_scope = scope->second - netlist_->scopes.data();
+      }
+    }
     if (name == "iNote" && netlist_) {
       RestoreCallbackReadInvalidation(operation);
       if (const auto note = ReadModeledChildHistoryNote(*netlist_, operation);

@@ -1847,6 +1847,167 @@ Module Network {
         self.assertIn("iWrite release 0b1\niApply\niWrite child.r 1",
                       (self.root / "reset.pdl").read_text())
 
+    def test_release_only_option_and_replay(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        args = ("--icl", fixture / "nested.icl", "--pdl", fixture / "procedures.pdl",
+                fixture / "main.pdl", "--output", "main.pdl")
+        option = "--only_release_local_reset"
+        self.assertIn(option, self.run_tool("--help").stdout)
+        self.run_tool(*args, option, "reset.pdl")
+        reset = (self.root / "reset.pdl").read_bytes()
+        main = (self.root / "main.pdl").read_bytes()
+        for name in (b"root", b"branch.release"):
+            write = b"iWrite " + name + b" 0b1\n"
+            self.assertEqual(reset.count(write), 1)
+            self.assertEqual(main.count(write), 1)
+        self.assertNotIn(b"iWrite gate", reset)
+        self.assertIn(b"iWrite gate 0b1", main)
+        self.assertFalse((self.root / "main.rpt").exists())
+        self.run_tool(*args, "--local_reset", "old.pdl")
+        self.assertEqual(reset, (self.root / "old.pdl").read_bytes())
+        self.assertEqual(main, (self.root / "main.pdl").read_bytes())
+        self.run_tool(*args, option, "one.pdl", "--local_reset", "two.pdl", ok=False)
+        self.run_tool(*args[:2], "--pdl", "main.pdl", "--output", "again.pdl")
+        self.assertEqual(main, (self.root / "again.pdl").read_bytes())
+
+    def test_reset_reassertion_report(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "lib.pdl").write_text("""iProc block {} {
+  iWrite root 1
+  iWrite root 0
+  iApply
+}
+iProc outer {} { iCall block }
+""")
+        caller = self.root / "calls.pdl"
+        caller.write_text("iCall configure 1\niCall outer\niCall configure 2\niCall configure 3\n")
+        args = ("--icl", fixture / "nested.icl", "--pdl", fixture / "procedures.pdl",
+                "lib.pdl", "calls.pdl", "--output", "run/main.pdl")
+        report = self.root / "run/main.rpt"
+        self.run_tool(*args)
+        first = report.read_text()
+        self.assertIn("root 1 -> 0", first)
+        for detail in ("Network", "branch", "root", "iCall outer", "iCall block", "calls.pdl:2:",
+                       "lib.pdl:3:", "iWrite root 0", "lib.pdl:4:", "iApply"):
+            self.assertIn(detail, first)
+        self.assertNotIn("lib.pdl:2:", first)
+        self.run_tool(*args, "--only_release_local_reset", "released.pdl")
+        self.assertEqual(first, report.read_text())
+        rewritten = (self.root / "released.pdl").read_text()
+        self.assertEqual(rewritten.count("iWrite root 0b1\n"), 2)
+        self.assertEqual(rewritten.count("iWrite branch.release 0b1\n"), 2)
+        old = (self.root / "run/main.pdl").read_bytes()
+        self.run_tool(*args, "--only_release_local_reset", report, ok=False)
+        self.assertEqual(first, report.read_text())
+        self.assertEqual(old, (self.root / "run/main.pdl").read_bytes())
+        caller.write_text("iCall configure 1\niReset\n")
+        self.run_tool(*args)
+        self.assertIn("iReset", report.read_text())
+        self.assertIn("calls.pdl:2:", report.read_text())
+        caller.write_text("iCall configure 1\n")
+        self.run_tool(*args)
+        self.assertNotIn("calls.pdl:2:", report.read_text())
+        report.write_text("independent report\n")
+        caller.write_text("iCall configure 1\niCall outer\n")
+        self.run_tool(*args, ok=False)
+        self.assertEqual(report.read_text(), "independent report\n")
+        report.rename(report.with_suffix(".saved"))
+        report.symlink_to("main.saved")
+        self.run_tool(*args, ok=False)
+        self.assertTrue(report.is_symlink())
+        self.assertEqual(report.read_text(), "independent report\n")
+
+    def test_reset_report_polarity_and_pattern_sets(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        args = ("--icl", fixture / "nested.icl", fixture / "parallel.icl",
+                "--top_module", "ParallelResetNetwork", "--output", "main.pdl")
+        (self.root / "open.pdl").write_text("iWrite b.value 5\niApply\n")
+        (self.root / "block.pdl").write_text("iWrite rb 1\niApply\n")
+        report = self.root / "main.rpt"
+        sets = (*args, "--pattern_set", "open", "--pdl", "open.pdl",
+                "--pattern_set", "next")
+        self.run_tool(*sets, "--pdl", "open.pdl")
+        self.assertFalse(report.exists())
+        self.run_tool(*sets, "--no_initial_ireset", "--pdl", "block.pdl")
+        text = report.read_text()
+        self.assertIn("rb 0 -> 1", text)
+        self.assertIn("block.pdl:1:", text)
+        self.assertNotIn("Reset control = ra", text)
+
+    def test_reset_report_separates_control_bits(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "vector.icl").write_text("""Module Vector {
+  ScanInPort si; ResetPort global;
+  ScanRegister ctrl[1:0] {ScanInSource si; ResetValue 0;}
+  DataMux gateA SelectedBy ctrl[1] {1'b0: 1'b1; 1'b1: global;}
+  DataMux gateB SelectedBy ctrl[0] {1'b0: 1'b1; 1'b1: global;}
+  Instance a Of Leaf {InputPort si=ctrl[0]; InputPort rst=gateA;}
+  Instance b Of Leaf {InputPort si=a.so; InputPort rst=gateB;}
+  ScanOutPort so {Source b.so;}
+}
+""")
+        (self.root / "bits.pdl").write_text(
+            "iReset\niWrite ctrl 2\niApply\niWrite ctrl[1] 0\niWrite ctrl[0] 1\niApply\n")
+        self.run_tool("--top_module", "Vector", "--icl", fixture / "nested.icl",
+                      "vector.icl", "--pdl", "bits.pdl")
+        text = (self.root / "out/Vector.rpt").read_text()
+        self.assertIn("bits.pdl:4:", text)
+        self.assertIn("ctrl[1]", text)
+        self.assertNotIn("bits.pdl:5:", text)
+        self.assertNotIn("b.rst", text)
+
+    def test_reset_report_primary_pin(self):
+        (self.root / "pin.icl").write_text("""Module Leaf {
+  ResetPort rst; ScanInPort si;
+  ScanRegister r {ScanInSource si; ResetValue 0;}
+  ScanOutPort so {Source r;}
+}
+Module Network {
+  ScanInPort si; ResetPort global; DataInPort enable;
+  DataMux gate SelectedBy enable { 1'b0 : 1'b1; 1'b1 : global; }
+  Instance child Of Leaf {InputPort rst = gate; InputPort si = si;}
+  ScanOutPort so {Source child.so;}
+}
+""")
+        (self.root / "pin.pdl").write_text(
+            "iReset\niWrite enable 1\niApply\niWrite child.r 1\niApply\niWrite enable 0\niApply\n")
+        self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl")
+        text = (self.root / "out/Network.rpt").read_text()
+        self.assertIn("enable 1 -> 0", text)
+        self.assertIn("pin.pdl:6:", text)
+        self.assertIn("child.rst", text)
+
+    def test_reset_reassertion_ignores_holds(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "calls.pdl").write_text("""iCall configure 1
+iWrite root 0
+iWrite root 1
+iApply
+iRead root 1
+iApply
+iCall configure 2
+""")
+        self.run_tool("--icl", fixture / "nested.icl", "--pdl", fixture / "procedures.pdl",
+                      "calls.pdl", "--only_release_local_reset", "released.pdl")
+        self.assertFalse((self.root / "out/Network.rpt").exists())
+        self.assertEqual((self.root / "released.pdl").read_text().count("iWrite root 0b1\n"), 1)
+        self.assertEqual((self.root / "out/Network.pdl").read_text().count("iWrite root 0b1\n"), 2)
+
+    def test_release_survives_unchanged_wait(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "wait.pdl").write_text(
+            "iCall configure 1\niRunLoop 5 -tck\niCall configure 2\n")
+        self.run_tool("--icl", fixture / "nested.icl", "--pdl",
+                      fixture / "procedures.pdl", "wait.pdl")
+        main = (self.root / "out/Network.pdl").read_text()
+        self.assertIn("iRunLoop 5 -tck", main)
+        for name in ("root", "branch.release"):
+            self.assertEqual(main.count(f"iWrite {name} 0b1\n"), 1)
+        self.assertFalse((self.root / "out/Network.rpt").exists())
+        self.run_tool("--icl", fixture / "nested.icl", "--pdl",
+                      "out/Network.pdl", "--output", "again.pdl")
+        self.assertEqual(main, (self.root / "again.pdl").read_text())
+
     def test_transitive_local_reset_rewrite_preserves_procedures(self):
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
         self.run_tool("--icl", fixture / "nested.icl", "--pdl",

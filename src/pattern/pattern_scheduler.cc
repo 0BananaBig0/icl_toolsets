@@ -4787,6 +4787,26 @@ class ScanScheduler::Impl {
     return state_.ReadBits(
         ResolvePdlTarget(opaque_model_ ? source_ : netlist_, target).bits);
   }
+  ResetSources LocalResetSources() const {
+    ResetSources result;
+    std::set<std::tuple<size_t, size_t, int64_t, bool>> seen;
+    for (size_t id : reset_order_) {
+      if (id >= source_.nodes.size()) continue;
+      const auto& node = source_.nodes[id];
+      if (!node.reset || node.reset->node == kMissing) continue;
+      const auto& bit = *node.reset;
+      if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second)
+        continue;
+      std::set<Key> visited, controls;
+      std::map<size_t, std::string> unused;
+      CollectControls({bit}, unused, nullptr, visited, &controls);
+      if (!controls.empty()) result.emplace(id, std::move(controls));
+    }
+    return result;
+  }
+  std::string ResetLevels(const std::vector<BitReference>& signals) const {
+    return state_.ReadBits(signals);
+  }
   std::vector<ScanStep> Apply(
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
@@ -7341,11 +7361,12 @@ class ScanScheduler::Impl {
   void CollectControls(std::vector<BitReference> pending,
                        std::map<size_t, std::string>& scan_masks,
                        std::map<size_t, std::string>* data_masks,
-                       std::set<Key>& seen) const {
+                       std::set<Key>& seen,
+                       std::set<Key>* reset = nullptr) const {
     while (!pending.empty()) {
       const auto bit = pending.back();
       pending.pop_back();
-      if (netlist_.taps.size() > 1 &&
+      if (!reset && netlist_.taps.size() > 1 &&
           bit.virtual_signal != VirtualSignal::kNone) {
         throw std::runtime_error(
             "multiple TAPs require explicit reset connectivity");
@@ -7355,6 +7376,12 @@ class ScanScheduler::Impl {
       }
       const auto& node = netlist_.nodes.at(bit.node);
       if (netlist_.IsTapFsmOutput(bit.node)) continue;
+      if (reset && (node.model == ModelKind::kRegister ||
+                    (!node.scope && node.kind == "DataInPort"))) {
+        if (bit.node < source_.nodes.size())
+          reset->insert({bit.node, bit.index});
+        continue;
+      }
       if (data_masks && node.kind == "DataRegister") {
         auto& mask =
             data_masks->try_emplace(bit.node, node.Width(), '0').first->second;
@@ -12085,6 +12112,13 @@ void ScanScheduler::ReplayPrimary(
   impl_->ReplayPrimary(operations, steps, preserved, collect, caller_goals);
   impl_->InvalidateRawRoute();
   for (const auto& [bits, values] : observations) observe(bits, values);
+}
+ScanScheduler::ResetSources ScanScheduler::LocalResetSources() const {
+  return impl_->LocalResetSources();
+}
+std::string ScanScheduler::ResetLevels(
+    const std::vector<BitReference>& signals) const {
+  return impl_->ResetLevels(signals);
 }
 std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
     const std::vector<Operation>& operations,

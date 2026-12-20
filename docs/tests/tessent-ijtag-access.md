@@ -77,7 +77,7 @@ that upstream SIB. The second programmed the requested SIB. The unrelated
 STI SIB stayed closed. The active-low reset comes from the top-level
 interface, so this request needed no local reset write.
 
-#### Open follow-up on local reset reassertion
+#### Local reset reassertion
 
 On `cd2897a2`, the [nested fixture](../../tests/cases/ours/pattern_generation/local_reset/README.md)
 needed one automatic release per control across 64 consecutive
@@ -87,11 +87,39 @@ then needed another release. An explicit `iReset` had the same effect.
 Reading `root`, writing 1 again, or overwriting a queued 0 with 1
 before the apply did not require another release.
 
-The CLI still rejects `--only_release_local_reset` and emits no report
-identifying the user operation that reasserted reset. Check the module,
-instance, procedure, PDL file, line and effective command against the
-original execution. Repeated scan loads that preserve the released
-level must not count as reassertions.
+The [reassertion report](../src/pattern/pattern-generation.md#local-reset-reassertion-report)
+now identifies the affected instances and modules, changed control bits,
+effective commands, PDL files, lines and nested procedure calls. It works
+with `--only_release_local_reset`, its `--local_reset` alias and main output
+alone. The [CLI regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
+cover opposite polarities, separate bits in one register, cascaded resets,
+caller context, explicit resets, automatic pattern boundaries and output
+collisions. Generated standalone PDL omits repeated automatic loads only
+when replay reproduces the full schedule and the same omissions.
+The certified TAP export keeps the original loads.
+
+On 2026-12-20, the 64-call case above reduced the main pattern from
+11,218 to 5,868 bytes against `c8fb61c`. The `root` and `branch.release`
+write counts fell from 129 and 128 to one each. The 375-byte caller
+rewrite stayed identical. Regenerating from the shorter main pattern
+reproduced it byte for byte. Three alternating runs of each dynamic
+binary during regression gave median wall times of 2.30 and 2.87 seconds
+and maximum resident sizes of 61,908 and 62,392 KiB respectively.
+The extra replay trades generation time for fewer redundant loads.
+
+Both builds passed 2,019 tests in 103 generator scripts without skips.
+The dynamic multi-TAP and simultaneous-client scripts and the static
+primary readback script hit resource limits under concurrent load.
+Each full script passed separately with its original limits. Both builds
+also reproduced the five archived patterns on flat and generated PDL
+replay. The seven offline goldens and 81 directional round trips passed.
+
+**Known limit for pin-only controls.** In `test_reset_report_primary_pin`,
+append `iWrite child.r 1` and `iApply` after applying `iWrite enable 0`.
+The main pattern restores `enable=1` and the report identifies the write
+that asserted `child.rst`. The caller rewrite follows register dependencies.
+For this direct pin driver it preserves the input source, so supply the
+release explicitly if that file must stand alone.
 
 ### Selection after reset
 
@@ -105,7 +133,7 @@ writes. These models need both values to select each register alone.
 
 ### Verification commands
 
-The final dynamic generator passed **2,012 tests across 103 pattern
+The original handoff's dynamic generator passed **2,012 tests across 103 pattern
 scripts** with no skips, 11,240 IEEE checks including the 134 K04
 checks, the runtime, flatten, symbolic and scheduler tests, seven
 offline Tessent goldens and 81 directional round trips. An earlier

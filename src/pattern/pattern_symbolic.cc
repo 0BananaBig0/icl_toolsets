@@ -207,7 +207,8 @@ void CheckIndependentSelections(const Netlist& netlist) {
                                                       : "unknown controls") +
                                ")");
     }
-    throw std::runtime_error(prefix + " cannot be independently selected after reset");
+    throw std::runtime_error(prefix +
+                             " cannot be independently selected after reset");
   }
 }
 

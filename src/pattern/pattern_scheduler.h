@@ -159,6 +159,11 @@ class ScanScheduler {
   std::optional<size_t> TapOwner(size_t node) const;
   // Bits that steer scan muxes and (in scan procedures) select interfaces.
   std::map<size_t, std::string> RoutingBits(bool interfaces) const;
+  // One representative register per local reset signal and receiving scope,
+  // mapped to its storage and primary inputs. Read levels in one snapshot.
+  using ResetSources = std::map<size_t, std::set<std::pair<size_t, int64_t>>>;
+  ResetSources LocalResetSources() const;
+  std::string ResetLevels(const std::vector<BitReference>& signals) const;
   // Reset-only control writes, grouped by dependency depth; no SIB setup.
   // Unwritten masks use '1' for taken bits that must not be assigned.
   std::vector<std::vector<Operation>> ResetPrerequisites(

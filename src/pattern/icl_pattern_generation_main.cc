@@ -206,7 +206,8 @@ Options Parse(int argc, char** argv) {
       value = &result.output;
     } else if (option == "--log") {
       value = &result.log;
-    } else if (option == "--local_reset") {
+    } else if (option == "--only_release_local_reset" ||
+               option == "--local_reset") {
       value = &result.local_reset;
     } else if (option == "--local_reset_structure") {
       value = &result.local_reset_structure;
@@ -252,7 +253,9 @@ Options Parse(int argc, char** argv) {
     }
   }
   if (result.physical && !result.local_reset.empty()) {
-    throw std::runtime_error("--physical_pdl cannot use --local_reset");
+    throw std::runtime_error(
+        "--physical_pdl cannot use --local_reset or "
+        "--only_release_local_reset");
   }
   if (!result.stil.empty() && !result.stil_timing) {
     throw std::runtime_error("--stil requires --stil_timing");
@@ -647,6 +650,182 @@ InvocationState InvocationEdits(
   }
   return {setup, cleanup, verify};
 }
+// Only the successful main schedule can publish diagnostics or shorten its
+// logical PDL. Previews, merge retries and reset-only verification are private.
+struct ResetOutput {
+  explicit ResetOutput(const std::vector<std::string>& files) : files(files) {}
+  const std::vector<std::string>& files;
+  std::string report;
+  std::vector<std::pair<size_t, size_t>> holds;
+};
+
+class LocalResetTrace {
+ public:
+  LocalResetTrace(const pattern::Netlist& netlist,
+                  const pattern::ScanScheduler& scheduler, ResetOutput* output)
+      : netlist_(netlist), scheduler_(scheduler), output_(output) {
+    if (!output_) return;
+    output_->report.clear();
+    output_->holds.clear();
+    sources_ = scheduler.LocalResetSources();
+    for (const auto& [id, controls] : sources_) {
+      signals_.push_back(*netlist.nodes[id].reset);
+      for (const auto& bit : controls) {
+        drivers_.emplace(netlist.nodes.at(bit.first).name, bit.first);
+        positions_.emplace(bit, 0);
+      }
+    }
+    for (auto& [bit, position] : positions_) {
+      position = signals_.size();
+      signals_.push_back({bit.first, bit.second});
+    }
+  }
+
+  void Queue(const pattern::Operation& op, const pattern::PdlTarget& target) {
+    if (sources_.empty()) return;
+    accesses_.push_back(&op);
+    if (op.command != "iWrite") return;
+    for (const auto& bit : target.bits) {
+      if (bit.node < netlist_.nodes.size() &&
+          drivers_.count(netlist_.nodes[bit.node].name)) {
+        writes_[{bit.node, bit.index}] = &op;
+      }
+    }
+  }
+
+  // Collect candidate omissions only. The entire shortened pattern must
+  // regenerate the original scan loads before any omission is accepted.
+  void Load(const std::string& name, const std::string& bits, size_t begin,
+            size_t end, bool other_goals) {
+    const auto found = drivers_.find(name);
+    if (found == drivers_.end()) return;
+    const size_t id = found->second;
+    const auto write =
+        writes_.lower_bound({id, std::numeric_limits<int64_t>::min()});
+    const bool explicit_write =
+        write != writes_.end() && write->first.first == id;
+    auto& last = loads_[id];
+    if (!explicit_write && other_goals && last == bits &&
+        bits.find('x') == std::string::npos) {
+      output_->holds.emplace_back(begin, end);
+    }
+    last = bits;
+  }
+
+  void Observe(const pattern::Operation& op,
+               const std::vector<pattern::Operation>& scans = {}) {
+    if (sources_.empty()) return;
+    const auto levels = scheduler_.ResetLevels(signals_);
+    std::set<Key> changed;
+    std::string affected;
+    size_t index = 0;
+    for (const auto& [id, controls] : sources_) {
+      // Reset references are polarity-normalized by the elaborator.
+      if (levels[index] == '1' && !previous_.empty() &&
+          previous_[index] == '0') {
+        const auto& node = netlist_.nodes[id];
+        const auto& scope = netlist_.scopes.at(node.scope);
+        const auto& pin = netlist_.nodes.at(signals_[index].node);
+        affected +=
+            "  Instance = " + (scope.path.empty() ? "<top>" : scope.path) +
+            "  Module = " + scope.definition.name() + "  Reset = " + pin.name +
+            "\n";
+        changed.insert(controls.begin(), controls.end());
+      }
+      ++index;
+    }
+    // Lifecycle resets and routing cleanup have synthetic origins. They
+    // change the next snapshot but are not commands from the user's files.
+    const auto from_input = [&](const pattern::Operation& command) {
+      return std::any_of(
+          output_->files.begin(), output_->files.end(), [&](const auto& file) {
+            return command.origin.compare(0, file.size(), file) == 0 &&
+                   command.origin.size() > file.size() &&
+                   command.origin[file.size()] == ':';
+          });
+    };
+    if (!affected.empty() &&
+        (from_input(op) || (op.command == "iApply" &&
+                            std::any_of(accesses_.begin(), accesses_.end(),
+                                        [&](const auto* access) {
+                                          return from_input(*access);
+                                        })))) {
+      auto& report = output_->report;
+      report += "\nLocal reset reasserted\n" + affected;
+      std::set<const pattern::Operation*> effective;
+      for (const auto& bit : changed) {
+        const auto position = positions_.at(bit);
+        const char before = previous_[position], after = levels[position];
+        if (before == after) continue;
+        const auto& node = netlist_.nodes[bit.first];
+        auto name = node.name;
+        if (node.indexed)
+          name = node.BaseName() + "[" + std::to_string(bit.second) + "]";
+        report +=
+            "  Reset control = " + name + " " + before + " -> " + after + "\n";
+        const auto write = writes_.find(bit);
+        if (write != writes_.end()) effective.insert(write->second);
+      }
+      if (op.command == "iApply") {
+        for (const auto* access : accesses_) {
+          if (effective.count(access))
+            Describe("Command", *access);
+          else if (effective.empty())
+            Describe("Queued", *access);
+        }
+        for (const auto& scan : scans) Describe("Command", scan);
+      }
+      Describe(op.command == "iApply" ? "Applied by" : "Command", op);
+    }
+    if (op.command == "iApply" || op.command == "iReset") {
+      accesses_.clear();
+      writes_.clear();
+    }
+    if (op.command == "iReset" || !scans.empty()) loads_.clear();
+    previous_ = levels;
+    // A wait, state assumption or upstream reset can change the driver
+    // without scanning it. Invalidate only the loads that changed.
+    for (const auto& [bit, position] : positions_) {
+      const auto load = loads_.find(bit.first);
+      if (load == loads_.end()) continue;
+      const auto& node = netlist_.nodes[bit.first];
+      if (load->second.at(std::abs(bit.second - node.left)) !=
+          levels[position]) {
+        loads_.erase(load);
+      }
+    }
+  }
+
+ private:
+  void Describe(const std::string& label, const pattern::Operation& op) {
+    const auto& scope = netlist_.scopes.at(op.procedure_scope);
+    auto& report = output_->report;
+    report += "  " + label + " = " + OperationText(op) +
+              "    Source = " + op.origin +
+              "\n    Module = " + scope.definition.name() + "\n    iProc = ";
+    if (op.call_stack.empty()) {
+      report += "<top-level>\n";
+    } else {
+      report += op.call_stack.back() + "\n";
+      for (size_t i = op.call_stack.size() - 1; i > 0; --i) {
+        report += "    while " + op.call_stack[i - 1] + "\n";
+      }
+    }
+  }
+  const pattern::Netlist& netlist_;
+  const pattern::ScanScheduler& scheduler_;
+  ResetOutput* output_;
+  using Key = std::pair<size_t, int64_t>;
+  pattern::ScanScheduler::ResetSources sources_;
+  std::map<Key, size_t> positions_;
+  std::vector<pattern::BitReference> signals_;
+  std::string previous_;
+  std::map<std::string, size_t> drivers_;
+  std::map<size_t, std::string> loads_;
+  std::vector<const pattern::Operation*> accesses_;
+  std::map<Key, const pattern::Operation*> writes_;
+};
+
 struct PhaseCheckpoint {
   size_t cursor = 0;
   std::unique_ptr<pattern::ScanScheduler> scheduler;
@@ -671,7 +850,8 @@ std::string Generate(
     ResetOccurrences* occurrences = nullptr, bool modeled_readback = false,
     bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
     pattern::TapStil* stil = nullptr,
-    const pattern::ActiveTckTiming& active_tck = {}) {
+    const pattern::ActiveTckTiming& active_tck = {},
+    ResetOutput* reset_output = nullptr) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -753,6 +933,7 @@ std::string Generate(
   std::string result = PatternHeader(netlist.top_module, false);
   // Lifecycle checkpoints need timed state, but final replay emits the stream.
   auto* output_stil = phase ? nullptr : stil;
+  LocalResetTrace resets(netlist, scheduler, reset_output);
   std::optional<std::set<std::pair<size_t, int64_t>>> selects;
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
@@ -773,7 +954,10 @@ std::string Generate(
             continue;
           }
         }
+        const auto begin = result.size();
         result += Command({"iWrite", name, "0b" + bits});
+        resets.Load(name, bits, begin, result.size(),
+                    step.writes.size() > 1 || !step.expected.empty());
       }
       for (const auto& [name, bits] : step.expected) {
         result += Command({"iRead", name, "0b" + bits});
@@ -950,6 +1134,7 @@ std::string Generate(
                               : std::string(target.bits.size(), 'x');
         scheduler.CheckOverride(operation, target.bits);
         pending.Add(operation, target, bits);
+        resets.Queue(operation, target);
       } else if (operation.command == "iScan") {
         auto scan = scheduler.NormalizeScan(operation, true);
         const auto fields = pattern::ReadScanFields(scan);
@@ -1073,6 +1258,7 @@ std::string Generate(
             result += OperationText(note);
           }
           clocks.Invalidate();
+          resets.Observe(operation, scans);
           pending_scans.clear();
           pending_scan_bits = 0;
           continue;
@@ -1086,12 +1272,14 @@ std::string Generate(
         reservations.Assigned(accesses, scheduler);
         append_steps(steps);
         if (steps.empty()) result += "iApply\n";
+        resets.Observe(operation);
         pending.Clear();
       } else if (operation.command == "iReset") {
         last_reset = &operation;
         const bool synchronous = !operation.arguments.empty();
         std::vector<pattern::TapVector> vectors;
         scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
+        resets.Observe(operation);
         if (output_stil) output_stil->Append(vectors, true);
         if (phase) phase->written.clear();
         clocks.Invalidate();
@@ -1187,6 +1375,7 @@ std::string Generate(
           throw std::runtime_error(
               "iRunLoop -time requires absolute period models");
         }
+        resets.Observe(operation);
       } else if (operation.command == "iState") {
         const bool controlling = operation.arguments.size() != 3 ||
                                  operation.arguments[2] == "-LastWrittenValue";
@@ -1200,6 +1389,7 @@ std::string Generate(
               reservations.CallbackConstraints(operation, pending, &scheduler));
           clocks.Invalidate();
           pending.Assume(target, bits);
+          resets.Observe(operation);
           reservations.Assigned({operation}, scheduler);
           result += Command({"iState", name, "0b" + bits});
         } else {
@@ -1301,7 +1491,8 @@ std::string Generate(
 std::string GenerateMerged(const pattern::Netlist& netlist,
                            const std::vector<pattern::Operation>& operations,
                            bool modeled_readback = false, bool combine = true,
-                           const pattern::ActiveTckTiming& active_tck = {}) {
+                           const pattern::ActiveTckTiming& active_tck = {},
+                           ResetOutput* reset_output = nullptr) {
   if (std::any_of(operations.begin(), operations.end(),
                   [](const auto& op) { return op.command == "iMerge"; }) &&
       pattern::ExpandOpaqueChild(netlist)) {
@@ -1332,7 +1523,8 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
   const auto generate = [&](const auto& ordered) {
     return Generate(netlist, ordered, nullptr, nullptr, nullptr, nullptr,
                     nullptr, true, nullptr, nullptr, false, nullptr,
-                    modeled_readback, false, nullptr, nullptr, active_tck);
+                    modeled_readback, false, nullptr, nullptr, active_tck,
+                    reset_output);
   };
   // Inspect raw operations before merging can erase unsupported interactions.
   if (const auto opaque = GenerateOpaque(netlist, operations)) return *opaque;
@@ -1349,6 +1541,40 @@ std::string GenerateMerged(const pattern::Netlist& netlist,
     return generate(pattern::MergeOperations(netlist, operations, false));
   }
 }
+// One replay for the whole candidate, regardless of the number of holds.
+// Re-expand with omissions disabled and compare every ordered scan and read.
+void CompactResetLoads(const pattern::Design& design,
+                       const pattern::Netlist& netlist,
+                       const ResetOutput& resets, std::string& pdl) {
+  if (resets.holds.empty()) return;
+  std::string candidate;
+  size_t offset = 0;
+  for (const auto& [begin, end] : resets.holds) {
+    candidate.append(pdl, offset, begin - offset);
+    offset = end;
+  }
+  candidate.append(pdl, offset);
+  try {
+    auto input = candidate;
+    FinishPattern(input, netlist.top_module, false, netlist.strict_ieee);
+    pattern::Runtime replay(design, netlist);
+    replay.Execute("reset load replay", input,
+                   pattern::SourceCheck::kStandalone);
+    if (netlist.strict_ieee) {
+      replay.Execute("reset load replay entry", "iCall generated_pattern\n");
+    }
+    replay.Finish();
+    ResetOutput check(resets.files);
+    if (GenerateMerged(netlist, replay.operations(), false, true, {}, &check) ==
+            pdl &&
+        check.holds == resets.holds) {
+      pdl = std::move(candidate);
+    }
+  } catch (const std::runtime_error&) {
+    // The original schedule remains valid when a hold cannot be inferred.
+  }
+}
+
 // Reuse the generator's state machine at explicit lifecycle boundaries. Each
 // checkpoint advances only over operations added since the preceding boundary.
 void AdvancePhase(const pattern::Netlist& netlist,
@@ -1658,9 +1884,13 @@ int main(int argc, char** argv) {
            "                       Write JSON mapping instances to local reset "
            "iWrite targets\n"
            "                       (can run without --pdl)\n"
-           "  --local_reset PATH   Insert reset releases into the main "
-           "sequence;\n"
-           "                       preserve procedure definitions\n"
+           "  --only_release_local_reset PATH\n"
+           "                       Insert only required local reset releases "
+           "at caller sites\n"
+           "  --local_reset PATH   Compatibility alias for "
+           "--only_release_local_reset\n"
+           "  Local reset reassertions are reported beside the output "
+           "as <stem>.rpt.\n"
            "Current logical scheduling: standalone client chains, TAP scans,\n"
            "mixed IR/DR groups across distinct TAPs, mixed data access,\n"
            "logic/one-hot paths and local resets.\n"
@@ -1860,13 +2090,14 @@ int main(int argc, char** argv) {
                     [](const auto& set) {
                       return !set.end_state.empty() && set.end_state != "keep";
                     });
+    ResetOutput resets(options.pdl);
     auto pdl = [&] {
       if (stil) {
         const auto export_stil = [&](const auto& operations) {
           return Generate(network.netlist, operations, nullptr, nullptr,
                           nullptr, nullptr, nullptr, true, nullptr, nullptr,
                           options.physical, nullptr, false, false, nullptr,
-                          &*stil, options.active_tck);
+                          &*stil, options.active_tck, &resets);
         };
         if ((!options.sets.empty() || !options.setup.empty() ||
              !options.end.empty()) &&
@@ -1882,11 +2113,12 @@ int main(int argc, char** argv) {
         return Generate(network.netlist, *output_operations, nullptr, nullptr,
                         nullptr, nullptr, nullptr, true, nullptr, nullptr, true,
                         nullptr, options.model_readback, false, nullptr,
-                        nullptr, options.active_tck);
+                        nullptr, options.active_tck, &resets);
       }
-      return GenerateMerged(
-          network.netlist, *output_operations, options.model_readback,
-          !merge_readback_requested && !ordered_phases, options.active_tck);
+      return GenerateMerged(network.netlist, *output_operations,
+                            options.model_readback,
+                            !merge_readback_requested && !ordered_phases,
+                            options.active_tck, &resets);
     }();
     if (!options.local_reset.empty()) {
       const auto verify_source =
@@ -2012,9 +2244,14 @@ int main(int argc, char** argv) {
                 std::remove_if(expected.begin(), expected.end(), is_model_note),
                 expected.end());
           }
-          pdl = GenerateMerged(
-              network.netlist, expected, options.model_readback,
-              !merge_readback_requested && !ordered_phases, options.active_tck);
+          // Callback expansion replaces the schedule. Recompute its load
+          // offsets while keeping provenance from the original PDL.
+          ResetOutput expanded(options.pdl);
+          pdl =
+              GenerateMerged(network.netlist, expected, options.model_readback,
+                             !merge_readback_requested && !ordered_phases,
+                             options.active_tck, &expanded);
+          resets.holds = std::move(expanded.holds);
         }
         return rewritten_source;
       };
@@ -2046,6 +2283,11 @@ int main(int argc, char** argv) {
       }
     }
 
+    // TAP exports retain their full, externally replayable scan loads.
+    if (network.netlist.taps.empty() && !options.physical && !stil &&
+        !options.model_readback && !options.active_tck.period) {
+      CompactResetLoads(design, network.netlist, resets, pdl);
+    }
     FinishPattern(pdl, network.netlist.top_module, options.model_readback,
                   options.strict_ieee);
 
@@ -2055,6 +2297,35 @@ int main(int argc, char** argv) {
     }
     if (!options.local_reset.empty()) {
       artifacts.emplace_back(options.local_reset, local_reset);
+    }
+    const auto report =
+        std::filesystem::path(output).replace_extension(".rpt").string();
+    const std::string heading = "Local reset reassertion report";
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(report, ec);
+    std::string marker;
+    if (std::filesystem::is_regular_file(status)) {
+      std::ifstream prior(report);
+      marker.resize(heading.size() + 1);
+      prior.read(marker.data(), marker.size());
+    }
+    if (!resets.report.empty() || marker == heading + "\n") {
+      log_path.clear();
+      paths.outputs.push_back(report);
+      paths.Check();
+      log_path = options.log;
+      if (status.type() != std::filesystem::file_type::not_found &&
+          marker != heading + "\n") {
+        throw std::runtime_error("unrelated file at reset report path: " +
+                                 report);
+      }
+      if (resets.report.empty()) {
+        resets.report = "No local reset reassertions.\n";
+      } else {
+        messages +=
+            "info: local reset reassertions reported in " + report + "\n";
+      }
+      artifacts.emplace_back(report, heading + "\n" + resets.report);
     }
     if (stil) artifacts.emplace_back(options.stil, stil->Finish());
     artifacts.emplace_back(output, pdl);
