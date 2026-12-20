@@ -326,7 +326,7 @@ signal counts as `crash` even if Tessent first printed the expected
 diagnostic. A timeout also fails the comparison. The [multi-link logs](tessent-ijtag-access.md#reproduction-records)
 show this sequence for exit 139.
 
-`make tessent-oracle-check BISON=/usr/bin/bison` runs 25 Python harness tests and
+`make tessent-oracle-check BISON=/usr/bin/bison` runs 26 Python harness tests and
 17 static-trace tests (including multiple rejection subcases). Checks cover
 original/rewrite routing, expected-error enforcement, timeout handling, stale
 outputs, altered scripts/rewrites, inventory accounting, exact source module
@@ -486,10 +486,20 @@ ICL frontend but is not a verified independent model of the TAP.
 
 The maintained oracle manifest accepts an optional **single** `bsdl` repository
 path per case, matching Tessent's `read_icl -bsdl_file` option. Each such case
-also requires `bsdl_entity`, naming the entity explicitly (`AccessProbe` in the
-maintained fixtures). The harness stages the file as `model.bsdl`, checks its
-hash along with the ICL/PDL/script, and forwards
-`--bsdl ENTITY model.bsdl` to the generator in comparison mode.
+requires `bsdl_entity`, either one name or a nonempty list of names
+unique without regard to case. The harness stages and hashes one
+`model.bsdl`. The generator and trace reader receive one
+`--bsdl ENTITY model.bsdl` per name. See the
+[multiple-TAP manifests](../../tests/cases/ours/pattern_generation/multiple_taps/probe_cases.json)
+and the [observed import limit](tessent-ijtag-access.md#bound-tap-replay).
+
+An optional `active_tck_period_ns` supplies a positive whole nanosecond
+period to the generator and Tessent. The optional Tessent setting
+`compare_constant_capture_values` accepts `on`, `off` or `auto`. Omitting
+either key keeps the tool default. The round-trip checks compare these
+settings, the job outcome and the staged Tcl with the case definition.
+Changing a setting requires a separate run.
+
 Inventory includes explicitly declared inputs regardless of filename extension
 (including `.vhd` BSDL files). A missing, changed or out-of-repository BSDL
 fails staging or validation. Use the remote test directory

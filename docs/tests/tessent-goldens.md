@@ -57,8 +57,8 @@ TAP/SIB fixture to verify this transition and reopening before a later write.
 Directional snapshots under `tests/golden/tessent_roundtrip/` preserve the direction,
 comparison policy, original source hashes, staged inputs/scripts, raw vendor
 export, local output, binary/version provenance and compared trace. Ordinary
-checks never refresh them. The 102 directional certificates cover 68 source
-cases (50 forward and 52 reverse), alongside seven separately stored legacy
+checks never refresh them. The 114 directional certificates cover 78 source
+cases (58 forward and 56 reverse), alongside seven separately stored legacy
 certificates. They include pin/vector cases, TAP/SIB and reset reservations, data
 registers, shadow storage, mixed I/O, computed ports, control ownership and
 merged observations. The fixture descriptions below give each qualification's
@@ -88,6 +88,25 @@ The two TAP schedules can select different encodings of the same path
 when generated independently. The forward check uses the local encoding
 and the reverse check uses the exported encoding. Neither check equates
 different instruction bits, skips comparisons or merges apply boundaries.
+
+### Binding and timing controls
+
+The [follow-up runs](tessent-ijtag-access.md#binding-and-timing-controls)
+added eight forward and four reverse comparisons. A dash means the
+direction was outside that control.
+
+| Case | Forward | Reverse | Scope |
+| --- | --- | --- | --- |
+| `NamedFixedCaptureOff`, `NamedDirectCaptureOff`, `NamedCaredCaptureOff` | Pass | — | Suppress inferred constant comparisons and retain explicit reads |
+| `SharedSelections`, `SharedSelectedMux` | Extra reads | Pass | Shared storage with separate selects, fixed or switched return |
+| `SharedSelectionsCaptureOff`, `SharedSelectedMuxCaptureOff` | Pass | — | Same named paths with inferred constant comparisons disabled |
+| `DoubleReset` | Pass | Pass | Two source resets followed by one TCK and the surviving endpoint operations |
+| `ElapsedClient` | Pass | Different wait | 250 ns minimum at 100 ns per cycle, emitted as three TCKs locally |
+| `SecondEntity` | Pass | Pass | One AccessLink with its own `ProbeB` file |
+
+The shared-return inputs deliberately request zero after writing nonzero
+values. These checks compare the order, targets and expected bits in PDL.
+They do not establish that the expected bits would match a device.
 
 ## TAP and reset qualification
 

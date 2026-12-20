@@ -884,6 +884,134 @@
       ],
       "bsdl": "tests/cases/ours/tessent_golden/limits/Tap1.bsdl",
       "bsdl_entity": "Probe0"
+    },
+    {
+      "id": "NamedFixedCaptureOff",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.pdl"
+      ],
+      "compare_constant_capture_values": "off"
+    },
+    {
+      "id": "NamedDirectCaptureOff",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/pattern_generation/simultaneous_chains/network.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.pdl"
+      ],
+      "compare_constant_capture_values": "off"
+    },
+    {
+      "id": "NamedCaredCaptureOff",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedCared.pdl"
+      ],
+      "compare_constant_capture_values": "off"
+    },
+    {
+      "id": "SharedSelections",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/SharedSelections.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+      ]
+    },
+    {
+      "id": "SharedSelectedMux",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+      ]
+    },
+    {
+      "id": "DoubleReset",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/WaitClient.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/DoubleReset.pdl"
+      ]
+    },
+    {
+      "id": "ElapsedClient",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/WaitClient.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/ElapsedClient.pdl"
+      ],
+      "active_tck_period_ns": 100
+    },
+    {
+      "id": "SecondEntity",
+      "top": "MultiTapTop",
+      "icl": [
+        "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.pdl"
+      ],
+      "bsdl": "tests/cases/ours/tessent_golden/limits/ProbeB.bsdl",
+      "bsdl_entity": "ProbeB",
+      "requires_local_reset": false,
+      "expected": "ok"
+    },
+    {
+      "id": "SharedSelectionsCaptureOff",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/SharedSelections.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+      ],
+      "compare_constant_capture_values": "off"
+    },
+    {
+      "id": "SharedSelectedMuxCaptureOff",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+      ],
+      "compare_constant_capture_values": "off"
     }
   ]
 }

@@ -33,11 +33,12 @@ reproduction steps and the distinction between software and device evidence.
 | Ordered definitions | Fixed deferred operand diagnostics in `c7b2a9c2`. [Joined and split calls](ijtag-pdl-handoff.md#2-pending-operations-across-procedure-replacement) retain their bindings, original error context and later apply location. |
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
-| Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. Switched shared storage and missing codes still reject. |
+| Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
 | Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) pass at 16 and 32 lanes with six workers sharing one CPU. Additional regression load can still exhaust the solver. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Callback waits | A nested write callback can wait on a bound client or a logical TAP and read actual endpoints. The baseline excluded these histories. `test_write_callback_tck` checks a canceled write, the surviving wait and masked storage. `test_callback_endpoint_after_tap_wait` observes both the endpoint and a rotating TAP register. |
 | Wide primary read | `OrdinaryReadScope.test_fixed_primary_read_at_pin_budget` reads one bit of a 4,096-bit mirror. Both original builds exhausted the primary-input solver under load. Fixed read routes now try a frame without drives first. The output keeps the other 4,095 bits unknown and contains no `iWrite`. |
+| Bound TAPs | [Physical replay](#bound-tap-replay) rejected serial register operations on BSDL-bound peers. The generator now accepts a single isolated owner. Tessent still rejects the combined BSDL input. |
 | Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
 
 To reproduce the wide read, run
@@ -47,6 +48,121 @@ with `primary-input solver resource limit reached`. With `eee56ad0` the
 same source took 0.25 s / 110,608 KiB dynamic and 0.24 s / 111,268 KiB
 static. These measurements cover one generator invocation. The regression
 also checks read history after replay.
+
+## Binding and timing controls
+
+On 2026-12-20 Tessent Shell 2026.2 ran 49 additional pattern jobs.
+It exported 35 procedures and reported 14 errors without a crash.
+The total includes two repeated jobs prepared for certification.
+[The offline suite](tessent-goldens.md#binding-and-timing-controls)
+retains 12 matching directions. Three comparisons still differed in the
+qualification batch. Two re-exports added reads and one kept an elapsed
+wait. The checks compare the supplied and returned PDL in each direction.
+For the AccessLink and callback rules see IEEE 1687-2014 §§6.4.17 and
+6.4.8. The Tessent 2023.4 reference topics are `read_icl`,
+`set_ijtag_retargeting_options` and the IJTAG manual's ICL/PDL limitations.
+The observations below use the 2026.2 executable.
+
+- **Shared scan paths.** IEEE 1687-2014 §6.4.16 specifies scan interfaces
+  for handoff. Naming the returns without assigning usable controls
+  failed. A common select for both failed with ICL137. With separate
+  selects the fixed return replayed in two applies. The switched return
+  used three, first setting `a[0]` to select the path through `b`.
+  Tessent's default re-export added constant captures. With
+  `-compare_constant_capture_values off` both re-exports matched and
+  retained the explicit reads. The named disjoint controls agreed too.
+- **Elapsed time.** Under §7.9.17(d) the requested interval is a minimum.
+  At 100 ns per TCK the local client emits three cycles for 250 ns.
+  Tessent accepted this counted output. It retained elapsed time when
+  given the original PDL, including with `-pulse_tck_in_time_loops` set
+  to either `on` or `off`. Keep the two forms distinct in reverse replay.
+- **Callback endpoints.** The read-only and write-only callback probes
+  both failed at `read_icl`. Replacing the callback with inactive write
+  storage allowed import but changed the apply groups. `DoubleReset`
+  checks the concrete endpoint sequence. Both resets occur in the source.
+  This control gives no evidence for callback expansion inside Tessent.
+
+### Bound TAP replay
+
+At `ae16087c` the local harness passed only one entity from a shared
+BSDL file. The explicit two-link probes failed before Tessent with
+`no BSDL model loaded for entity ProbeB`. Supplying both names fixed
+preparation. The implicit-reset variant still fails because the reset
+connection is missing. Reproduce with
+`python3 -B tests/tests/test_tessent_roundtrip.py RoundTrips.test_multiple_tap_manifests_bind_all_entities`.
+
+In Tessent, `TapSecond` requested only `Probe1` from a file starting
+with `Probe0`. Tessent reported that the entity names differed.
+`TapSecondSplit` passed using the second entity alone. `TapList` treated
+a list as one filename and `TapRepeat` rejected the second option.
+The separate `SecondEntity` control used the original `ProbeB` definition
+alone and passed both directions.
+
+For a two-controller control we asked Tessent to expand each link
+separately with `write_icl`. We combined the two exported controllers
+under `MultiTapTop`, retained one common cell definition and TCK, and
+gave each lane a named interface and its own TMS and TRST. This model
+omits BSDL provenance attributes. Tessent could not place both writes
+in the last scan load on `ExpandedPair` or `ExpandedForward`. With plain
+`iApply`, `ExpandedPlain` exported two instruction scans interleaved with
+two data scans. Direct multi-link import and the simultaneous request
+remain unresolved.
+
+The [unchanged export](../../tests/cases/ours/pattern_generation/multiple_taps/expanded_pair.pdl)
+failed on its first apply in both local builds before `e97e02a7`.
+The scheduler restricted owner lookup to exported or inserted controllers.
+With `--physical_pdl` the original unexpanded BSDL model now matches all
+four groups in `pdl_pattern_trace --apply-groups MultiTapTop`. Logical
+scheduling can add peer operations. This cross-model control is separate
+from the 114 offline comparisons.
+
+```sh
+for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" \
+    MultipleTaps.test_physical_replay_of_serial_bound_taps \
+    MultipleTaps.test_physical_peer_retains_reserved_value
+done
+```
+
+Under the [EDA run root](#reproduction-records), inspect
+`run_20261220_bindings/logs/tessent`. The first five batches
+(`bindings`, `controls`, `isolated`, `expanded`, `paired`) have logs and
+`test_<case>/` directories there. The `qualified`, `selected` and
+`ordered` jobs use `<batch>/<direction>/test_<case>/`. The first two
+extra capture controls used the comparison harness (`selected`). We
+reran them with the direction and source hashes recorded before
+execution (`ordered`). Each batch has an archive in `out/tessent`.
+
+### Binding regression measurements
+
+At `e97e02a7` both builds passed the native scheduler, runtime, flatten
+and symbolic checks. All five [compatibility requests](#full-chip-compatibility)
+preserved both output files on strict rejection and reproduced the
+generated PDL on flat-model and generated-input replay.
+
+With nine pattern workers, `IndependentTapPhases` exhausted the solver
+on the four-TAP implicit setup and the two-TAP 256-bit mixed scan in
+both builds. The complete script passed separately at the original limits
+(20 tests per build). The 256-bit request and three replays took 15.51 s
+dynamic and 14.08 s static. To reproduce, run
+`python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen"`.
+Keep this resource limit separate from proof of an impossible route.
+
+Six workers pinned to one CPU completed all [three TAP sizes](#contended-multi-tap-runs)
+on each build. Each measurement includes source, generated, flat source
+and flat generated replay. Times in seconds are the range across workers.
+
+| TAPs | Dynamic | Static | Output bytes |
+| ---: | ---: | ---: | ---: |
+| 4 | 1.73–1.88 | 1.62–1.78 | 419 |
+| 16 | 4.64–4.77 | 4.45–4.57 | 1,493 |
+| 32 | 7.61–7.69 | 7.31–7.45 | 1,945 |
+
+The [reserved sparse merge](#reserved-sparse-merge) at 640 and 1,024
+branches took 4.26 and 10.07 seconds dynamically and 4.13 and 10.30
+seconds statically. Each includes source and two replays. Peak RSS for
+the two sizes together was 156,528 KiB dynamic and 156,976 KiB static.
+These measurements describe the tested workloads only.
 
 ## Live Tessent comparisons on 2026-12-20
 

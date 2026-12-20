@@ -156,7 +156,11 @@ For literal replay of exported TAP patterns, `--physical_pdl` preserves
 the supplied scan loads, including loads discarded by reset. It requires
 one capture, shift and update sequence per nonempty `iApply` and cannot
 be combined with `--only_release_local_reset`. Automatic release applies to retargeting
-logical requests.
+logical requests. For a physical register apply on a multi-TAP model,
+identify one owner from the bindings and verify that its peers can stay
+idle. Preserve instruction capture, data loads and reservations for
+standard BSDL bindings and supported Tessent controllers. Reject mixed
+owners or ambiguous isolation before publication.
 
 #### Selection, clock events and observations
 
@@ -287,6 +291,12 @@ Require identical ordered `iApply` groups. Independent writes within a
 group may reorder. Values, overlapping effects, waits, resets and apply
 boundaries remain significant. Two tools scheduling the original PDL
 independently may choose different valid schedules.
+
+Bind the comparison to the actual BSDL entities, clock period and
+capture options. Record a changed model or nondefault setting as a
+separate control. A match on that control leaves the original failure
+or difference open. Keep explicit comparisons even when Tessent omits
+inferred constant captures.
 
 For a single TAP, preserve instruction scans and capture comparisons in
 flat output. Accept exported instruction-register operations on replay.

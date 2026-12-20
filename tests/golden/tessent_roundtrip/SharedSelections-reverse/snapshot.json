@@ -1,0 +1,252 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "SharedSelections",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/SharedSelections.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/SharedSelections.icl": "903b075c9d513e1c6ea514cd54628f63bf401ff6f649bb0b1c96c234a4c660a3",
+    "tests/cases/ours/tessent_golden/limits/Shared.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4"
+  },
+  "job": {
+    "id": "SharedSelections",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/SharedSelections.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "903b075c9d513e1c6ea514cd54628f63bf401ff6f649bb0b1c96c234a4c660a3",
+      "source_0.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4",
+      "run.tcl": "da3df043ab9065068e4a7a43d656d7d3b1d36432c5f2923f04900bd0198349a3"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/SharedSelections.icl": "903b075c9d513e1c6ea514cd54628f63bf401ff6f649bb0b1c96c234a4c660a3",
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.87689676694572,
+    "outcome": "ok",
+    "result_sha256": "ad79b211f1031eec1cad43b6e169fbdb30ab1ebf0f08ef25174db14e1a8d9b72",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "1"
+          ],
+          [
+            "a",
+            3,
+            "1"
+          ],
+          [
+            "b",
+            0,
+            "1"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "1"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "0"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "0"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "1"
+          ],
+          [
+            "a",
+            3,
+            "1"
+          ],
+          [
+            "b",
+            0,
+            "1"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "1"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "0"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "0"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "1f0bb650e00045f63ca4ac4c55fc921c54e24ce6096bab49d7f48bfac02b6936",
+  "vendor_console_sha256": "956fde4c07b8e9d239be499e0602e520dc5953a7fd5c288409d3e201a45dd902",
+  "artifacts": {
+    "flat.pdl": "8fd8cb9d65eb7b1dcab39bd13735a54351ab2e2442249d1476182e3c3b49cd7c",
+    "vendor.pdl": "ad79b211f1031eec1cad43b6e169fbdb30ab1ebf0f08ef25174db14e1a8d9b72"
+  }
+}

@@ -1,0 +1,11 @@
+iPDLLevel 0
+iProcsForModule MultiTapTop
+iReset
+iWrite tapB.INSTRUCTION 0b0011
+iRead tapB.INSTRUCTION 0b0001
+iApply
+iWrite a.value 0b0101
+iApply
+iWrite a.value 0b0101
+iRead a.value 0b0101
+iApply

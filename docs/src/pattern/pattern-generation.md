@@ -1240,6 +1240,14 @@ fill. Comparisons can mask with X. Literal comparison failures reject replay.
 For qualified physical `--model_readback`, the getter returns actual bits
 and status records comparison failures. Cared STIL comparisons must pass.
 
+For [several BSDL-bound TAPs](../../tests/tessent-ijtag-access.md#bound-tap-replay),
+give one `--bsdl ENTITY FILE` per entity, even when they share a file.
+Use a separate physical apply for each instruction or data scan. All
+registers in one apply must belong to the same TAP. On a common TCK,
+the generator holds the idle peer's TMS low. If both TCK and TMS are
+shared, it cannot isolate that scan. A separate TCK can remain low.
+Ordinary logical scheduling may include peer loads and comparisons.
+
 On a qualified board, each exact raw apply names one target and one full-width
 IR or DR route. Bound DR paths can include ordered instrument registers and
 built-in BYPASS or IDCODE. Separate ordinary accesses from exact scans unless
