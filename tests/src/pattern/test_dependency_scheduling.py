@@ -156,15 +156,15 @@ ScanOutPort so { Source route; }
         self.check_case('wide', 'WideDependencies')
 
     @staticmethod
-    def wider_tree():
+    def wider_tree(count=256):
         source = (FIXTURE / 'wide.icl').read_text().replace(
             '  ScanOutPort so { Source path63; }\n}', '')
-        for i in range(64, 256):
+        for i in range(64, count):
             source += f''' ScanRegister gate{i} {{ ScanInSource path{i - 1}; ResetValue 1'b0; }}
  ScanRegister target{i}[7:0] {{ ScanInSource gate{i}; ResetValue 8'b0; }}
  ScanMux path{i} SelectedBy gate{i} {{ 1'b0: gate{i}; 1'b1: target{i}[0]; }}
 '''
-        return source + ' ScanOutPort so { Source path255; }\n}\n'
+        return source + f' ScanOutPort so {{ Source path{count - 1}; }}\n}}\n'
 
     def test_wider_tree(self):
         source = self.wider_tree()
@@ -323,7 +323,12 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                               ['iWrite a 0b1', 'iWrite b 0b0', 'iWrite c 0b0', 'iWrite t 0b1'])
 
     def test_sparse_merge_preserves_closed_gate_and_wait_boundary(self):
-        model = (FIXTURE / 'wide.icl').read_text().rsplit('}', 1)[0]
+        for count in (64, 704):
+            with self.subTest(count=count):
+                self.check_sparse_merge(count)
+
+    def check_sparse_merge(self, count):
+        model = self.wider_tree(count).rsplit('}', 1)[0]
         (self.directory / 'source.icl').write_text(
             model + ' Alias pair[15:0] = target0, target1 { AccessTogether; }\n}\n')
         (self.directory / 'source.pdl').write_text("""iPDLLevel 1
@@ -334,11 +339,11 @@ iReset
 iTake gate63; iState gate63 0
 iMerge -begin; iCall high; iCall low; iMerge -end
 iRelease gate63
-""")
+""".replace("gate63", f"gate{count - 1}"))
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
         result = (self.directory / 'result.pdl').read_text()
         # Only gates 0 and 1 open. Their first loads become the second scan's fill.
-        gates = [f'iWrite gate{i} 0b{int(i < 2)}' for i in range(64)]
+        gates = [f'iWrite gate{i} 0b{int(i < 2)}' for i in range(count)]
         first, tail = result.split('iApply\n')
         self.assertCountEqual([line for line in first.splitlines() if line.startswith('iWrite ')], gates)
         high, low = tail.split('iRunLoop 2 -tck\n')
@@ -352,20 +357,26 @@ iRelease gate63
 
     def test_selector_tie_uses_unsigned_difference_across_bit_32(self):
         (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
+        # A write to sel is mandatory, but its value is not. Keep the
+        # unsigned tie break when the sparse prerequisite probe runs.
+        wide = self.wider_tree(64).split(' ScanOutPort so')[0]
         for reset, expected in (('000000000', 1), ('100000001', 1 << 32)):
-            with self.subTest(reset=reset):
-                (self.directory / 'source.icl').write_text(padded(f'''
+            route = f'''
 ScanRegister sel[32:0] {{ ScanInSource si; ResetValue 33'h{reset}; }}
 ScanRegister target[7:0] {{ ScanInSource sel[0]; ResetValue 8'b0; }}
 ScanMux route SelectedBy sel[32:0] {{
   33'h000000001: target[0]; 33'h100000000: target[0]; 33'h{reset}: sel[0];
 }}
 ScanOutPort so {{ Source route; }}
-'''))
-                self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
-                text = (self.directory / 'result.pdl').read_text()
-                self.assertEqual(text.count(f'iWrite sel 0b{expected:033b}\n'), 2)
-                self.assertIn('iWrite target 0b10100101\n', text)
+'''
+            extended = wide + route.replace('ScanInSource si;', 'ScanInSource path63;') + '}'
+            for label, network in (('padded', padded(route)), ('wide', extended)):
+                with self.subTest(reset=reset, network=label):
+                    (self.directory / 'source.icl').write_text(network)
+                    self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
+                    text = (self.directory / 'result.pdl').read_text()
+                    self.assertEqual(text.count(f'iWrite sel 0b{expected:033b}\n'), 2)
+                    self.assertIn('iWrite target 0b10100101\n', text)
 
     def test_tap_select_dependencies(self):
         source = '''Module SelectedLeaf {

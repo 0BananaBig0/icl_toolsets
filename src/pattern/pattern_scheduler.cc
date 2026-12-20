@@ -7859,8 +7859,8 @@ class ScanScheduler::Impl {
         const auto gate =
             edge.choice == kMissing
                 ? context_.bool_val(true)
-                : Match(values, netlist_.nodes.at(vertex.bit.node),
-                        edge.choice);
+                : Match(values, netlist_.nodes.at(vertex.bit.node), edge.choice)
+                      .simplify();
         gates[id].push_back(gate);
         viable[id] = viable[id] || (gate && viable[edge.next]);
         lengths[id] = z3::ite(gate, lengths[edge.next], lengths[id]);
@@ -7957,15 +7957,20 @@ class ScanScheduler::Impl {
         }
       }
       for (size_t e = 0; e < vertex.edges.size(); ++e) {
+        // A fixed bypass must not grow the observation formula at every
+        // reconvergence. In particular, all first-frame gates may be known.
+        const auto& gate = gates[id][e];
+        if (gate.is_false() || observed[id].is_false()) continue;
+        const auto enabled =
+            gate.is_true() ? observed[id] : observed[id] && gate;
+        const size_t next = vertex.edges[e].next;
         if (paired_inputs) {
-          solver.add(z3::implies(observed[id] && gates[id][e],
-                                 sources[id] == sources[vertex.edges[e].next]));
+          solver.add(z3::implies(enabled, sources[id] == sources[next]));
         }
-        input_lengths[vertex.edges[e].next] =
-            z3::ite(observed[id] && gates[id][e], input_lengths[id],
-                    input_lengths[vertex.edges[e].next]);
-        observed[vertex.edges[e].next] =
-            observed[vertex.edges[e].next] || (observed[id] && gates[id][e]);
+        input_lengths[next] =
+            z3::ite(enabled, input_lengths[id], input_lengths[next]);
+        observed[next] =
+            observed[next].is_false() ? enabled : observed[next] || enabled;
       }
     }
   }
@@ -8135,6 +8140,45 @@ class ScanScheduler::Impl {
     }
   }
 
+  // Probe sparse configurations by initially forbidding every write. A
+  // singleton unsat core identifies a mandatory drive. Only skip optimization
+  // if every satisfying assignment also agrees on all driven load values.
+  std::optional<z3::model> ForcedPrerequisites(
+      const z3::optimize& solver, const std::map<size_t, z3::expr>& drives,
+      const Values& choices) {
+    if (drives.size() < 32) return std::nullopt;
+    z3::solver proof(context_);
+    proof.set("timeout", 100U);
+    proof.add(solver.assertions());
+    std::vector<z3::expr> off;
+    for (const auto& [id, drive] : drives) off.push_back(!drive);
+    // Bound the extra work before falling back to the full objective.
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+      const auto status = proof.check(off.size(), off.data());
+      if (status == z3::unknown) break;
+      if (status == z3::unsat) {
+        const auto core = proof.unsat_core();
+        if (core.size() != 1) break;
+        off.erase(std::remove_if(
+                      off.begin(), off.end(),
+                      [&](const auto& expr) { return z3::eq(expr, core[0]); }),
+                  off.end());
+        continue;
+      }
+      const auto candidate = proof.get_model();
+      auto same = context_.bool_val(true);
+      for (const auto& [id, drive] : drives) {
+        if (!candidate.eval(drive, true).is_true()) continue;
+        const auto& load = choices.at(id).bits;
+        same = same && drive && load == candidate.eval(load, true);
+      }
+      auto different = !same;
+      if (proof.check(1, &different) == z3::unsat) return candidate;
+      break;
+    }
+    return std::nullopt;
+  }
+
   std::optional<std::vector<ScanStep>> TryGreedy(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& goals,
@@ -8265,14 +8309,17 @@ class ScanScheduler::Impl {
         solver.add(z3::implies(drive, Known(values.Read(*node.reset), false)));
       }
     }
-    solver.minimize(count);
-    MinimizeBits(&solver, ties);
-    if (solver.check() != z3::sat) return std::nullopt;
-    const auto model = solver.get_model();
+    auto model = ForcedPrerequisites(solver, drives, choices);
+    if (!model) {
+      solver.minimize(count);
+      MinimizeBits(&solver, ties);
+      if (solver.check() != z3::sat) return std::nullopt;
+      model = solver.get_model();
+    }
     std::map<size_t, std::string> configuration;
     for (const auto& [id, drive] : drives) {
-      if (model.eval(drive, true).is_true()) {
-        configuration.emplace(id, Decode(model, choices.at(id)));
+      if (model->eval(drive, true).is_true()) {
+        configuration.emplace(id, Decode(*model, choices.at(id)));
       }
     }
 
