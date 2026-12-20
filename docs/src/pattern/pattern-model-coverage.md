@@ -30,11 +30,20 @@ The [finite event checks](remaining-work.md#scan-topology-and-controller-events)
 cover fixed shared storage, unequal disjoint raw lanes and transient
 feedback through two reset sinks. The [indexed clock check](remaining-work.md#indexed-clock-and-resource-operations)
 tracks wait counts before and after release through a forwarded port.
-These checks use modeled observations.
+These checks use modeled observations. The [feedback regression](../../tests/tessent-ijtag-access.md#wait-and-replay-controls)
+also checks two distinct edge orders and refuses an ambiguous simultaneous
+update without replacing the previous pattern.
+
+The [Tessent 2026.2 results](../../tests/tessent-goldens.md#modeled-ijtag-controls)
+cover primary reads through 4,096 bits, selected writes, named scan chains,
+a bound TAP and a counted client wait. Separate physical replay preserves
+four ordered applies on a two-chip board. The [unresolved comparisons](../../tests/tessent-ijtag-access.md#live-tessent-comparisons-on-2026-12-20)
+include callbacks, unnamed shared returns and several AccessLinks in one
+top. No device behavior follows from these PDL results.
 
 Use the [remaining acceptance requirements](remaining-work.md) to plan additional
 coverage and the [reference manual](pattern-retargeting-references.md) to reproduce
-IEEE, Tessent, and independent-model comparisons.
+IEEE checks, Tessent comparisons and local model tests.
 
 ## Logical and physical readback
 

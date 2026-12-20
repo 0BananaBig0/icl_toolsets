@@ -57,12 +57,37 @@ TAP/SIB fixture to verify this transition and reopening before a later write.
 Directional snapshots under `tests/golden/tessent_roundtrip/` preserve the direction,
 comparison policy, original source hashes, staged inputs/scripts, raw vendor
 export, local output, binary/version provenance and compared trace. Ordinary
-checks never refresh them. The 81 directional certificates cover 55 source
-cases (40 forward and 41 reverse), alongside seven separately stored legacy
+checks never refresh them. The 102 directional certificates cover 68 source
+cases (50 forward and 52 reverse), alongside seven separately stored legacy
 certificates. They include pin/vector cases, TAP/SIB and reset reservations, data
 registers, shadow storage, mixed I/O, computed ports, control ownership and
 merged observations. The fixture descriptions below give each qualification's
 scope, comparison result and replay inputs.
+
+## Modeled IJTAG controls
+
+The [2026-12-20 runs](tessent-ijtag-access.md#live-tessent-comparisons-on-2026-12-20)
+added 10 forward and 11 reverse certificates from Tessent Shell 2026.2.
+The [manifest](../../tests/cases/ours/tessent_golden/cases.json) names the
+exact inputs. Run `python3 -B tests/tessent_roundtrip.py check --build build`
+from the repository root to replay the stored directions.
+
+| Source cases | Forward | Reverse | What the comparison preserves |
+| --- | --- | --- | --- |
+| `CopyDifferent`, `ResetEnabled` | Pass | No export | Generated access with unequal reset bits, with and without a reset port |
+| `SeedPair` | Pass | Pass | Explicit state of the pair before the target write |
+| `NamedFixed`, `NamedDirect` | Extra reads | Pass | Tessent added comparisons against zero on both chains when re-exporting the writes |
+| `NamedCared` | Pass | Pass | The fixed-mux request explicitly reads both captures |
+| `Tap1` | Missing option | Pass | Tessent omitted `-together` on re-export. Reverse replay retains Tessent's instruction and two applies |
+| `TapPlain` | Pass | Pass | Same request with plain `iApply` |
+| `WaitClient` | Pass | Pass | A counted wait followed by direct endpoint operations |
+| `Mirror4`, `Mirror4096` | Pass | Pass | Assumed pin state and an unknown top-bit read |
+| `MirrorCare4`, `MirrorCare4096` | Pass | Pass | Top-bit comparison with one, without a pin write |
+
+The two TAP schedules can select different encodings of the same path
+when generated independently. The forward check uses the local encoding
+and the reverse check uses the exported encoding. Neither check equates
+different instruction bits, skips comparisons or merges apply boundaries.
 
 ## TAP and reset qualification
 

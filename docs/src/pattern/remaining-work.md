@@ -3,13 +3,15 @@
 The [model coverage matrix](pattern-model-coverage.md) describes the supported
 subset of the experimental retargeter. The requirements below define additional
 acceptance tests. Keep existing success cases and diagnostic regressions when
-extending a behavior.
+extending a behavior. Use [IEEE 1687-2014 and Tessent](../../requirements.md#l3-reference-authority)
+in that order for external evidence. Device qualification is outside
+these software checks.
 
 ## Indexed clock and resource operations
 
 The [index comparisons](pattern-retargeting-references.md#pdl-target-indices)
-check the selected clock root and emitted wait count. A measured waveform
-is still needed to verify delivered cycles. The reservation cases exercise
+check the selected clock root and emitted wait count. They establish
+no delivered pin cycles. The reservation cases exercise
 indexed scan gates. In [SystemClocks.test_merged_calls_preserve_taken_clock_frequency](../../../tests/src/pattern/test_system_clocks.py),
 the scalar clock holds its divider through two waits before release.
 The indexed variant forwards `child.out(1)` to `root(4)`. The waits
@@ -46,8 +48,8 @@ provides the selected graph. It cannot recover every original source
 declaration for libraries that instantiate the unflattened top.
 
 For [implicit vector resets](pattern-retargeting-references.md#ordered-definitions-reset-vectors-and-runtime-declarations),
-compare the TRST pin with each downstream reset during power-up and
-deassertion on matched hardware. Keep vector-only TCK forwarding separate
+compare the modeled TRST pin with each downstream reset during assertion
+and release. Keep vector-only TCK forwarding separate
 until there is evidence for the intended bit association.
 
 ## Scan topology and controller events
@@ -125,7 +127,7 @@ The following requirements extend beyond these fixtures.
   and reconvergent controls with a model that checks pre-edge sampling,
   post-edge updates and transient reset history. Keep asynchronous TRST,
   synchronous TAP reset and the instrument reset distinct. Use IEEE 1687-2014
-  §§6.4.6–8 and IEEE 1149.1 controller timing as the event reference.
+  §§6.4.6–8 and compare the modeled TAP events with Tessent.
   [Native TAP timing references](pattern-retargeting-references.md#native-tap-controller-timing) · [Independent derived-clock test](pattern-retargeting-references.md#derived-tck-with-a-root-reset)
 
 ## Clocks, elapsed time and physical output
@@ -139,6 +141,13 @@ modeled events. STIL export still requires scan-only storage. With the
 same model, `--stil out.stil` and per-root timing, the exporter rejects
 the DataRegisters before scheduling either the elapsed or counted wait.
 
+The [timing controls](../../tests/tessent-ijtag-access.md#wait-and-replay-controls)
+separate duration from edge order. At a known 100 ns period, three
+cycles cover 250 ns. With two roots, the order of falling edges can
+still change the result. Keep the 70, 75 and 80 ns feedback cases when
+extending the scheduler. Require a unique observable history before
+accepting coincident updates.
+
 - Extend `iRunLoop -time` beyond [one root client TCK with gated or inverted children](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
   to frequency-changing paths, independent clocks and external waveforms.
   Check mixed storage with feedback and asynchronous resets.
@@ -146,8 +155,8 @@ the DataRegisters before scheduling either the elapsed or counted wait.
   interval with clocks running. Establish which clocks advance, their phase
   and actual sampling edges, including coincident edges that currently depend
   on ordering. Check elapsed duration, edge count, sampled values, final
-  TAP/scan state, and earlier readback history. Use a waveform/RTL reference
-  where a vendor timeplate cannot encode the timing.
+  TAP/scan state, and earlier readback history. If Tessent cannot encode
+  the timing, record the comparison as unresolved.
   [Unequal-period comparison](pattern-retargeting-references.md#unequal-period-elapsed-wait) · [Capture-coupled timing test](pattern-retargeting-references.md#capture-coupled-elapsed-waits)
 - Qualify more clock/reset source relationships and assignment forms, including
   ambiguous implicit selection, clock inversion and differential phase
@@ -155,10 +164,9 @@ the DataRegisters before scheduling either the elapsed or counted wait.
   clock paths. Use IEEE 1687 clock port and override rules and exercise both
   explicit and default source/period changes. Preserve negative tests for
   unfixed timing and unsupported source kinds. [Clock and source clause map](pattern-retargeting-references.md#source-terminals-and-oscillator-comparisons)
-- Qualify STIL timing on the intended tester with its real pin map, setup/hold
-  and strobe constraints, and DUT or trusted RTL playback. Check the timeplate
-  and active pin map at every apply/cleanup boundary. A decoded vector stream
-  is evidence for the modeled timing on that fixture.
+- Check the timeplate and modeled pin map at every apply and cleanup
+  boundary. A decoded vector stream establishes modeled timing on that
+  fixture. Actual tester timing requires separate qualification.
   [Independent pin replay](pattern-retargeting-references.md#tessent-hierarchical-tap-and-board-replay)
 
 ## DataRegister and readback
@@ -255,8 +263,8 @@ the joint optimizer when the preliminary proof cannot settle every cost.
   cared captures, side effects, reset and timing when the same source is
   retargeted or re-exported. An independently selected valid route can have a
   different instruction encoding or schedule. Preserve vendor diagnostics
-  when a reference cannot elaborate or export the fixture, then use an
-  independent model where available. [Certification procedures](../../tests/tessent-goldens.md#commands)
+  when Tessent cannot elaborate or export the fixture. Keep local model
+  checks separate from [certified directions](../../tests/tessent-goldens.md#modeled-ijtag-controls).
 
 The project-wide authored-code coverage gate requires 100% lines and 90% raw
 branches. On 2026-12-13 the instrumented GCC run measured 96.41% lines
