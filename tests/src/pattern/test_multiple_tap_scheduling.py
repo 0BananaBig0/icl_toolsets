@@ -179,6 +179,26 @@ class MultipleTaps(unittest.TestCase):
                 self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
+    def test_callback_endpoint_after_tap_wait(self):
+        source, model, program = self.rotating_taps(2)
+        model.write_text(source.replace('Module MultiTapTop {', """Module MultiTapTop {
+ DataInPort p[3:0]; DataOutPort q[3:0] {Source p;}
+ DataRegister command[3:0] {WriteCallBack MultiTapTop store <D>;}"""))
+        program.write_text("""iPDLLevel 1
+iProcsForModule MultiTapTop
+iProc store {value} {iRunLoop 2 -tck; iWrite p $value}
+iReset; iState c0.value 8; iWrite command 9; iApply
+iRead q 9; iRead q0 2; iApply
+iNote [iGetReadData q -dec]; iNote [iGetReadData q0 -dec]; iNote [iGetStatus]
+""")
+        flags = ('--model_readback',)
+        output = self.run_tool(program, extra=('--debug', *flags))
+        self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), ['9', '2', '0'])
+        for inputs in (self.inputs, ['--icl', 'debug/MultiTapTop.icl']):
+            self.assertEqual(output, self.run_tool(program, 'flat.pdl', inputs=inputs, extra=flags))
+            self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                   inputs=inputs, extra=flags))
+
     def test_elapsed_data_register(self):
         source, model, program = self.rotating_taps(2)
         source = source.replace('Module TapCell {', """Module TapCell {

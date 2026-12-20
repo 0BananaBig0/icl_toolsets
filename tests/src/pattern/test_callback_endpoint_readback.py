@@ -195,6 +195,23 @@ if {![catch {iGetStatus}]} {error {postcondition was observed}}
             extra=("--pdl", str(second))))
         self.assertIn(b"iState value", prefix)
 
+    def test_write_callback_tck(self):
+        model = MODEL.replace('Module Chains {', """Module Chains {
+ ScanInPort si; ScanOutPort so { Source r[0]; }
+ ScanRegister r[3:0] {ScanInSource si; CaptureSource r; ResetValue 0;}
+ SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanInterface client { Port si; Port so; Port ck; Port sel; Port ce; Port se; Port ue; }
+ DataOutPort shadow[3:0] {Source value;}""")
+        program = PROCS.replace(' iWrite p $data', ' iCall drive $data') + """
+iProc drive {word} {iRunLoop 1 -tck; iWrite p $word; iApply}
+iReset; iWrite value 6; iReset
+iWrite value 9; iApply; iRead q 0; iRead shadow 0bx; iApply
+iNote [iGetReadData q -dec]; iNote [iGetReadData shadow -bin]; iNote [iGetStatus]
+"""
+        output = self.replay(model, program)
+        self.assertEqual(output.count(b'iRunLoop 1 -tck'), 1)
+        self.assertEqual(self.notes(output), [b'9', b'0bxxxx', b'2'])
+
     def test_unsupported_clock_history_in_write_body_stays_rejected(self):
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         icl.write_text(MODEL)
