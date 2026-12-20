@@ -52,14 +52,17 @@ until there is evidence for the intended bit association.
 
 ## Scan topology and controller events
 
-Three finite checks now delimit the event evidence.
+The following finite checks delimit the event evidence.
 
 - [Shared midpoint](../../../tests/src/pattern/test_fixed_scan_fanout.py)
   shifts all 16 four-bit streams through a two-bit register feeding
-  one-bit and two-bit branches. Both sample the same old output.
+  one-bit and two-bit branches. Both sample the same old output. A fixed
+  mux on the shared return preserves captures of 13 and 5 and counts
+  five mismatches.
 - [Parallel raw](../../../tests/src/pattern/test_modeled_parallel_raw.py)
   checks all 64 words on disjoint four-bit and two-bit chains. Each
   capture returns the preceding load and status counts each mismatch once.
+  Literal selectors and complete identical rows retain inversion.
   A shared raw return still rejects before publication.
 - [Feedback](../../../tests/src/pattern/test_modeled_data_readback.py)
   checks 12 released initial states of a three-bit shift with two sinks.
@@ -91,7 +94,9 @@ The following requirements extend beyond these fixtures.
   required TAP transition, including asynchronous reset. Compare against
   independently measured controller signals for physical claims.
 - Extend input readback beyond direct, ungated output mirrors to switched
-  paths, read callbacks and aliases requiring simultaneous access. Retain
+  paths, read callbacks and aliases requiring simultaneous access.
+  [The 4,096-bit mirror](../../../tests/src/pattern/test_ordinary_read_scope.py)
+  checks a single observed bit and no added drives on a fixed path. Retain
   the existing [independent register and input checks](pattern-retargeting-references.md#mirrored-input-history-and-mixed-reads)
   when qualifying new routes. Verify that two independently enabled paths cannot
   produce conflicting histories for one logical input. Preserve the
@@ -125,6 +130,15 @@ The following requirements extend beyond these fixtures.
 
 ## Clocks, elapsed time and physical output
 
+[Two active TAPs](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+with rotating scan values and enabled data storage now replay a 250 ns
+minimum. At 100 ns on both roots, three cycles leave the saved bits at
+0 and 1. At 100 and 200 ns, four and two cycles leave both at zero.
+A transient change to a reserved bit rejects in either case. These are
+modeled events. STIL export still requires scan-only storage. With the
+same model, `--stil out.stil` and per-root timing, the exporter rejects
+the DataRegisters before scheduling either the elapsed or counted wait.
+
 - Extend `iRunLoop -time` beyond [one root client TCK with gated or inverted children](pattern-generation.md#elapsed-waits-on-a-standalone-scan-client)
   to frequency-changing paths, independent clocks and external waveforms.
   Check mixed storage with feedback and asynchronous resets.
@@ -154,8 +168,10 @@ The following requirements extend beyond these fixtures.
   invariants. The [two-register case](../../../tests/src/pattern/test_pattern_netlist.py)
   distinguishes a stuck chain from a reachable two-apply write in both
   declaration orders. [Feedback pairs](../../tests/tessent-ijtag-access.md#selection-after-reset)
-  also agree with exhaustive enumeration. Joint state relations with no fixed bit
-  and general multi-scan reachability remain open. Preserve explicitly
+  also agree with exhaustive enumeration. The 24 vector cases check
+  shared or independent input bits, inversions and reset differences.
+  Relationships across independently enabled registers and general
+  multi-scan reachability remain open. Preserve explicitly
   coupled compatibility models.
 - Check isolation through implicit downstream callback loads, aliases
   and merged calls. The strict profile separates direct accesses to
@@ -173,8 +189,10 @@ The following requirements extend beyond these fixtures.
 - Extend modeled history to independently timed routes beyond counted TCK
   and single-period waits on [opaque roots and named chains](pattern-generation.md#wait-between-opaque-root-scans)
   and [fixed opaque children](pattern-generation.md#wait-between-scans-of-fixed-opaque-children).
-  Extend [standalone read-callback waits](pattern-generation.md#read-a-modeled-callback-endpoint)
-  to write callbacks and TAPs. Cover the remaining raw interface,
+  [Callback waits](pattern-generation.md#read-a-modeled-callback-endpoint)
+  now cover explicit writes through nested calls and logical TAP endpoint
+  reads. Extend this evidence to automatic serial prerequisites without
+  exposing abstract register values. Cover the remaining raw interface,
   named-chain and shared-path cases. Check requested logical versus incidental
   routed bits, overlapping partial requests, never-read unknown data,
   comparison masks and once-only status clearing across waits, resets,
@@ -187,6 +205,11 @@ The following requirements extend beyond these fixtures.
   [Interactive and pattern-export comparison scope](pattern-retargeting-references.md#remaining-retargeter-work-and-independent-references)
 
 ## Ownership and scheduling scale
+
+The [multi-TAP workload](../../tests/tessent-ijtag-access.md#contended-multi-tap-runs)
+now compares 4, 16 and 32 lanes under contention. Extend the comparison
+to longer schedules with multiple independent cost tradeoffs. Preserve
+the joint optimizer when the preliminary proof cannot settle every cost.
 
 - Expand clock and scan assignment, frequency and TAP/resource ownership
   across pattern-set, setup/end and merge boundaries. Assert the captured or
@@ -241,3 +264,11 @@ branches. On 2026-12-13 the instrumented GCC run measured 96.41% lines
 27,810 branches missed, gcov marked 18,436 as `(throw)`. These exception
 paths count toward the gate. Both thresholds remain unmet.
 [Coverage requirement](../../requirements.md#tests-provenance-and-coverage)
+
+On 2026-12-20 a partial GCC run before the fixed primary read change
+reached 35,376 of 36,543 lines (96.8%) and 60,700 of 93,925 branches
+(64.6%). Six instrumented generator scripts hit time or solver limits.
+The [qualification notes](../../tests/tessent-ijtag-access.md#modeled-ijtag-qualification)
+separate those results from the fresh focused reruns. Reproduce the
+project gate with `make coverage BISON=/usr/bin/bison` in an isolated
+build. Keep the raw branch denominator and both thresholds.

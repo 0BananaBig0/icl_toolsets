@@ -437,6 +437,13 @@ well. To check dependencies, the solver allows simultaneous writes and
 discards any candidate bit that can change. It repeats this test with
 the remaining candidates until all of them stay fixed under every write.
 
+Within one vector, bits loaded from the same source can change together.
+For example, if both reset to zero and copy the same input, neither
+stays fixed but their XOR stays zero. An inverted copy with the opposite
+reset value keeps the XOR at one. The check groups copies only when their
+source, polarity relative to reset and common write event establish the
+relationship. [Enumerated cases](../../tests/tessent-ijtag-access.md#selection-after-reset)
+
 The additional check allows 4,096 bit visits including retries, with
 a two-second budget and a 100 ms limit per solver query. Unknown reset values and unproved
 bits stay unconstrained. A successful binding check does not establish
@@ -633,6 +640,10 @@ forces separate primary and scan writes onto the same update edge is outside
 that frame model. On ordinary primary reads, an output's data fan-in can
 protect held storage while pin changes establish the read route. With
 `--model_readback`, actual read delivery also requires the route to be known.
+For a read with a fixed route and no required final changes, the scheduler
+first tries the current pin values, even without writable data registers.
+If the trial succeeds, only the requested bits enter read history. If it
+fails, the ordinary search can still prepare the route.
 A write-only operation does not take on the logical observation scope of an
 independent read.
 
@@ -955,7 +966,12 @@ under the same width and route checks. Its previous logical raw history
 remains available. Distinct interfaces and arbitrary shared storage need
 separate supported routes.
 
-replaced or spread across PDL files.
+A fixed route can include a ScanMux with a literal selector. If every
+selector value reaches the same source with the same inversion, that
+route also qualifies. The same check applies to shared input and shared
+storage paths without an explicit interface. Parallel raw chains still
+require distinct storage. The generator validates the full table before
+using an identical return with an unknown selector.
 
 Save the following as `model.icl`.
 
@@ -2074,6 +2090,13 @@ start with each participating TCK low and leave TRST inactive. A single TAP
 may use the default period. For an independent group, each modeled controller
 owns its scan storage and has a scalar, exposed root clock and return.
 
+A selected update can also load enabled DataRegisters. The generator
+preserves their most recent definite load or reset for later fills.
+With explicit edge timing, all coincident roots participate in the
+order check when they can clock data storage. A reservation must hold
+through each change, even if the last edge restores the original bit.
+[Counted and timed comparison](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+
 At a common 100 ns period, `iRunLoop -time 250ns` can normalize to
 `iRunLoop 3 -tck`. Use the same period and concurrent group for equipment
 replay. Explicit timing can require a retained elapsed literal. For unequal
@@ -2259,13 +2282,15 @@ any don't-care bits, or the write payload. `<R>` provides the register
 name relative to the callback's module. Query `observed` for modeled
 history. The abstract callback register's history is unavailable.
 
-On a standalone client with read callbacks only, an expanded callback can
-wait for counted TCK cycles before reading an endpoint. The same rule applies
-to [elapsed waits](#elapsed-waits-on-a-standalone-scan-client) lowered to
-cycles. At a 100 ns period, a 101 ns wait advances two root cycles. A reset
-before the apply cancels the pending callback. A read through the abstract
-storage still produces unknown bits. Modeled TCK histories for callback
-designs with a write callback or a TAP remain unsupported.
+An expanded logical read or write callback can wait for counted TCK
+cycles on a bound standalone client or a modeled TAP before accessing
+an endpoint. The same rule applies to
+[elapsed waits](#elapsed-waits-on-a-standalone-scan-client) lowered to
+cycles. At a 100 ns period, a 101 ns wait advances two root cycles.
+A reset before the apply cancels the pending callback. An unused callback
+declaration contributes no operations. Reads through the abstract storage
+still produce unknown bits. Physical callback execution and unexpanded
+scan prerequisites remain unsupported.
 [Tessent comparison](pattern-retargeting-references.md#ieee-callback-register-comparison)
 
 
@@ -2803,6 +2828,16 @@ solver limits are two seconds per query and 15 seconds across an attempt.
 Data routing, feedback settlement, idle edges and physical replay have
 additional work limits. A limit diagnostic describes the search or replay
 performed. It gives no proof the target is unreachable on hardware.
+
+For one or two scan frames across multiple TAPs, a preliminary solver
+can bypass optimization when there are no parallel pin drives or grouped
+read preferences. It may try the smallest concrete routing opcode per
+TAP during setup. A second query drops the opcode assumptions and asks
+whether any cycle, change or unsigned load objective can improve.
+Only an unsatisfiable answer proves the candidate optimal for that horizon.
+Both queries have a 500 ms limit each. An inconclusive result leaves the
+joint optimizer in charge. Concrete replay still checks the full schedule.
+[Contended runs](../../tests/tessent-ijtag-access.md#contended-multi-tap-runs)
 
 #### Primary solver state in callback-heavy models
 

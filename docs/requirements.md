@@ -158,6 +158,28 @@ one capture, shift and update sequence per nonempty `iApply` and cannot
 be combined with `--only_release_local_reset`. Automatic release applies to retargeting
 logical requests.
 
+#### Selection, clock events and observations
+
+For strict independent selection, account for shared data sources when
+a reset and every enabled vector load preserve equality or inversion.
+Use only proved relations. Leave unknown reset bits and unexamined
+relationships free. Keep independent inputs and differing reset values
+as reachability controls.
+
+A fixed serial path may pass through a mux with a known literal selector
+or a complete set of identical returns. Preserve source polarity, shared
+shift storage, per-lane capture and once-only updates. A missing code or
+an ambiguous return cannot establish a fixed route.
+
+For elapsed waits, preserve the last applied observation until another
+read updates it. Check reservations at intermediate events, including
+changes that reverse before the wait ends. When selected updates clock
+data storage, include those effects in coincident edge checks and later
+fill values. Apply these rules to expanded logical callbacks. Only
+actual endpoint observations can provide modeled readback.
+Reading a fixed primary output must retain unrequested history bits.
+Avoid extra pin drives when the applied state already permits the read.
+
 #### Pattern scheduling scalability
 
 For many TDR or SIB requests in one `iApply`, group targets by reset
@@ -173,6 +195,9 @@ Use a graph when dependencies reconverge. Shared signals alone do not
 establish simultaneous scan accessibility. Small exhaustive models remain
 useful as independent test oracles. Report heuristic results and resource
 limits accurately. Claim global minimality only with proof.
+For short parallel TAP schedules, prove candidate costs against the full
+constraints after removing any candidate-specific assumptions. Keep the
+same tie order, replay checks and fallback when a proof is inconclusive.
 
 ### G4. Failures and publication
 

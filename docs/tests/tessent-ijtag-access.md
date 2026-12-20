@@ -24,7 +24,7 @@ No instrument behavior or hardware response was verified.
 ## Remaining software investigations
 
 Follow the [handoff priorities](ijtag-pdl-handoff.md#remaining-software-work).
-The baseline for this investigation is `0851f698`. See the handoff for
+The investigations started at `0851f698` and `1a52cf14`. See the handoff for
 reproduction steps and the distinction between software and device evidence.
 
 | Area | Status and next check |
@@ -34,11 +34,19 @@ reproduction steps and the distinction between software and device evidence.
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. Switched shared storage and missing codes still reject. |
-| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) now pass the 16- and 32-lane cases. Choices without a proof of optimality retain joint optimization. |
+| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) pass at 16 and 32 lanes with six workers sharing one CPU. Additional regression load can still exhaust the solver. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Callback waits | A nested write callback can wait on a bound client or a logical TAP and read actual endpoints. The baseline excluded these histories. `test_write_callback_tck` checks a canceled write, the surviving wait and masked storage. `test_callback_endpoint_after_tap_wait` observes both the endpoint and a rotating TAP register. |
 | Wide primary read | `OrdinaryReadScope.test_fixed_primary_read_at_pin_budget` reads one bit of a 4,096-bit mirror. Both original builds exhausted the primary-input solver under load. Fixed read routes now try a frame without drives first. The output keeps the other 4,095 bits unknown and contains no `iWrite`. |
 | Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
+
+To reproduce the wide read, run
+`python3 -B tests/src/pattern/test_ordinary_read_scope.py "$gen" OrdinaryReadScope.test_fixed_primary_read_at_pin_budget`.
+The first 4,096-bit request under concurrent load failed in both builds
+with `primary-input solver resource limit reached`. With `eee56ad0` the
+same source took 0.25 s / 110,608 KiB dynamic and 0.24 s / 111,268 KiB
+static. These measurements cover one generator invocation. The regression
+also checks read history after replay.
 
 ## Strict generator follow-up
 
@@ -276,6 +284,51 @@ To reproduce the isolated check, run
 The [sparse merge change](#reserved-sparse-merge) does not generalize the
 multi-TAP solver. Treat resource exhaustion as an inconclusive result.
 
+### Modeled IJTAG qualification
+
+The 2026-12-20 run used the [dynamic](#verification-commands) and
+[static](#static-verification) recipes, with the scripts distributed
+across workers. Recheck any script that overlaps linking. For timeouts,
+rerun the complete script with the same executable and limits. The
+[focused command](ijtag-pdl-handoff.md#verification-and-handoff) exercises
+the new cases with the earlier reset, binding and reporting controls.
+
+At `eee56ad0` both builds passed all 2,041 tests in 103 scripts without
+skips. The two native IR scripts that hit solver limits under load
+passed separately. Both builds passed 11,240 IEEE checks, seven offline
+Tessent goldens, 81 directional round trips and the five archived CPU/PIC
+requests including both replays. The strict ranged-enum failures were
+unchanged. No new vendor or hardware results were collected.
+
+The native scheduler, TAP, runtime, flatten and symbolic checks passed
+in both builds. Dynamic readback, opaque access, the runtime dependency
+budget, the four verification model tests, formatting and naming passed.
+
+The [project gate](../src/pattern/remaining-work.md#corpus-and-directional-qualification)
+remains open. A separate GCC build used the commands from `make -n coverage`
+with six workers for the generator scripts. Before `eee56ad0`, 97 of
+103 scripts passed in that run. The failing cases were the sparse merge,
+independent phase scale, native IR primary goal, sparse read, simultaneous
+client scale and wide primary words. The instrumented address test took
+10.41 s directly after a timeout and passed its 10 s wrapper in 8.67 s
+under lighter load. Optimized dynamic and static address tests passed.
+The strict report from the partial run missed both thresholds.
+
+With fresh profiles at `eee56ad0`, ten focused tests passed, including
+the sparse read and the 4,096-bit mirror. The five other failing cases
+passed individually with the original limits. To repeat them, run the
+matching scripts with `build/cov/icl-pattern-generation` and these
+unittest selectors.
+
+| Script under `tests/src/pattern` | Selector |
+| --- | --- |
+| `test_dependency_scheduling.py` | `DependencyScheduling.test_sparse_merge_preserves_closed_gate_and_wait_boundary` |
+| `test_independent_tap_phases.py` | `IndependentTapPhases.test_independent_phase_scale` |
+| `test_native_tap_ir.py` | `NativeTapIr.test_primary_goal_and_end_state_are_not_dropped` |
+| `test_ordinary_read_scope.py` | `OrdinaryReadScope.test_sparse_scale` |
+| `test_simultaneous_client_interfaces.py` | `SimultaneousClients.test_ordinary_control_scale` |
+| `test_word_model_decoding.py` | `WordModelDecoding.test_primary_words_keep_width_and_leading_zeros` |
+
 ### Verification commands
 
 The original handoff's dynamic generator passed **2,012 tests across 103 pattern
@@ -443,6 +496,8 @@ Changing the argument in the Python command above to 1024 and timing
 the whole command gave 29.98 s / 156,684 KiB dynamic and 28.45 s /
 162,620 KiB static. Each run used 216,726 ICL bytes and 267 PDL bytes
 and included both replays. Both checked all gate writes and the wait.
+At `eee56ad0` the same 1,024-branch check on CPU 1 during regression
+took 32.34 s / 156,616 KiB dynamic and 32.09 s / 156,972 KiB static.
 
 ### Contended multi-TAP runs
 
@@ -467,6 +522,14 @@ The 4-, 16- and 32-lane PDL matched the baseline byte for byte at
 419, 1,493 and 1,945 bytes, each with two applies. The 16-lane test
 requires routing before the load. The 32-lane request supplies the
 instruction values itself. These measurements depend on host load.
+
+At `eee56ad0` all six processes passed in each build with no other
+test jobs active. The 32-TAP four-replay runs took 7.60–7.90 s dynamic
+and 7.27–7.40 s static under that contention. Both builds matched the
+baseline PDL at every width. While parallel generator, instrumented and
+native suites were also running, the same six-worker test still reached
+the resource limit at 16 and 32 TAPs. A solver limit cannot establish
+unreachability. Record host load and run the command alone for comparison.
 
 ### Full-chip compatibility
 
