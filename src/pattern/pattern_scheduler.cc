@@ -6327,8 +6327,23 @@ class ScanScheduler::Impl {
       reset_levels.push_back(values->Read(reset));
     }
     const auto& plan = state_.DataRegisters();
+    // With fixed external inputs and no downstream reset state, each
+    // three-valued word determines its successor. After a repeated word
+    // a deterministic cycle cannot reach a new fixed point.
+    size_t rounds = kDataRegisterDeltaLimit;
+    if (group.reset_targets.empty()) {
+      size_t states = 1;
+      for (size_t id : group.nodes) {
+        for (size_t i = 0; i < netlist_.nodes[id].Width() && states < rounds;
+             ++i) {
+          states *= 3;
+        }
+        if (states >= rounds) break;
+      }
+      rounds = std::min(rounds, states);
+    }
     auto stable = context_.bool_val(false);
-    for (size_t round = 0; round < kDataRegisterDeltaLimit; ++round) {
+    for (size_t round = 0; round < rounds; ++round) {
       for (size_t id : group.nodes) {
         const auto width = netlist_.nodes[id].Width();
         if (width > *remaining) {

@@ -745,6 +745,7 @@ Module Chains {
                 ring = model.replace('WriteDataSource en;', 'WriteDataSource b;')
                 open_ring = ring.replace("wr; ResetValue 1'b1", "wr; ResetValue 1'b0")
                 self.replay(open_ring, probe)
+                self.assertEqual(self.replay(open_ring, write).count(b'iApply\n'), 1)
                 held = write.replace('iReset;', 'iReset; iState en 0; iState wr 0;')
                 self.assertEqual(self.replay(open_ring, held).count(b'iApply\n'), 1)
                 self.reject_selection_after_reset(ring, probe)
