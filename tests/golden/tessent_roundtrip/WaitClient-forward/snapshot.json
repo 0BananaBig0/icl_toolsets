@@ -1,0 +1,149 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "forward",
+  "case": {
+    "id": "WaitClient",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/WaitClient.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/WaitClient.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/WaitClient.icl": "e3f945ba5be44d7cb0e3be631be2096746fa99b4a250a9d0c8f85335a79bcf42",
+    "tests/cases/ours/tessent_golden/limits/WaitClient.pdl": "8fb68c23c78e9bed8acaa4d33e6428dbf7481dadee237d279bd810881631ca4a"
+  },
+  "job": {
+    "id": "WaitClient",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/WaitClient.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/WaitClient.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "e3f945ba5be44d7cb0e3be631be2096746fa99b4a250a9d0c8f85335a79bcf42",
+      "source_0.pdl": "8fb68c23c78e9bed8acaa4d33e6428dbf7481dadee237d279bd810881631ca4a",
+      "run.tcl": "17005aa945cf297592a4786d81196425cd5e13b0f01756553f4dc43f1348715d",
+      "ours.pdl": "7cedb1401364d8ea834ed418192894478c475642948da27d7e3443768bf9a037"
+    },
+    "generator_command": [
+      "/home/banana/cpp_workspace/icl-format/build/icl-pattern-generation",
+      "--icl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_WaitClient/design_0.icl",
+      "--pdl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_WaitClient/source_0.pdl",
+      "--top_module",
+      "Chains",
+      "--output",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_WaitClient/ours.pdl"
+    ],
+    "generator_exit": 0,
+    "generator_seconds": 0.06425346099422313,
+    "tessent_pdl_inputs": [
+      "ours.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/WaitClient.icl": "e3f945ba5be44d7cb0e3be631be2096746fa99b4a250a9d0c8f85335a79bcf42",
+      "tests/cases/ours/tessent_golden/limits/WaitClient.pdl": "8fb68c23c78e9bed8acaa4d33e6428dbf7481dadee237d279bd810881631ca4a"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.927616297267377,
+    "outcome": "ok",
+    "result_sha256": "b256c1e5c1b2c90fb01d4ba7571cec2e290101d2a1b3dde3ee8854f7dd71d5bb",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      [
+        "iRunLoop",
+        "1",
+        "-tck"
+      ],
+      {
+        "writes": [
+          [
+            "p",
+            0,
+            "1"
+          ],
+          [
+            "p",
+            1,
+            "0"
+          ],
+          [
+            "p",
+            2,
+            "0"
+          ],
+          [
+            "p",
+            3,
+            "1"
+          ]
+        ],
+        "reads": [],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [],
+        "reads": [
+          [
+            "q",
+            0,
+            "0"
+          ],
+          [
+            "q",
+            1,
+            "0"
+          ],
+          [
+            "q",
+            2,
+            "0"
+          ],
+          [
+            "q",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "46b5ab64a721c80420657d0fb73076ddae5d6a42b5036edc5937f3b881a4d917",
+  "artifacts": {
+    "flat.pdl": "7cedb1401364d8ea834ed418192894478c475642948da27d7e3443768bf9a037",
+    "vendor.pdl": "b256c1e5c1b2c90fb01d4ba7571cec2e290101d2a1b3dde3ee8854f7dd71d5bb"
+  }
+}

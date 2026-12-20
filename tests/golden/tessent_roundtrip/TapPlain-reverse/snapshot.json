@@ -1,0 +1,158 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "TapPlain",
+    "top": "MultiTapTop",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Tap1.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/TapPlain.pdl"
+    ],
+    "bsdl": "tests/cases/ours/tessent_golden/limits/Tap1.bsdl",
+    "bsdl_entity": "Probe0"
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/Tap1.icl": "4ecafd9e9c3a263a0a3af3e5b6c9bdd68fc4424e15610676fcde66d630558e25",
+    "tests/cases/ours/tessent_golden/limits/TapPlain.pdl": "59dd2af436b4adb91a1d1a3a224de900dc8fe71267904fd8c6014d6d644c7000",
+    "tests/cases/ours/tessent_golden/limits/Tap1.bsdl": "93e67fe86b3f4325b40d390a1545c4bbb7698163bf6ed42243c7b332983c031c"
+  },
+  "job": {
+    "id": "TapPlain",
+    "top": "MultiTapTop",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Tap1.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/TapPlain.pdl"
+    ],
+    "bsdl": "tests/cases/ours/tessent_golden/limits/Tap1.bsdl",
+    "bsdl_entity": "Probe0",
+    "inputs": {
+      "design_0.icl": "4ecafd9e9c3a263a0a3af3e5b6c9bdd68fc4424e15610676fcde66d630558e25",
+      "source_0.pdl": "59dd2af436b4adb91a1d1a3a224de900dc8fe71267904fd8c6014d6d644c7000",
+      "model.bsdl": "93e67fe86b3f4325b40d390a1545c4bbb7698163bf6ed42243c7b332983c031c",
+      "run.tcl": "632f9d70599326c103e0b5d3f850ad436f64c956bcf01ac4111526ec336b9c10"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/Tap1.icl": "4ecafd9e9c3a263a0a3af3e5b6c9bdd68fc4424e15610676fcde66d630558e25",
+      "tests/cases/ours/tessent_golden/limits/TapPlain.pdl": "59dd2af436b4adb91a1d1a3a224de900dc8fe71267904fd8c6014d6d644c7000",
+      "tests/cases/ours/tessent_golden/limits/Tap1.bsdl": "93e67fe86b3f4325b40d390a1545c4bbb7698163bf6ed42243c7b332983c031c"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.928313638083637,
+    "outcome": "ok",
+    "result_sha256": "3e73e872f4de34624d48c49d4ef3a1b908c75f6862f1303550d9e93bfc50c263",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "MultiTapTop",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "tap0.INSTRUCTION",
+            0,
+            "0"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            1,
+            "0"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            2,
+            "1"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "tap0.INSTRUCTION",
+            0,
+            "1"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            1,
+            "0"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            2,
+            "0"
+          ],
+          [
+            "tap0.INSTRUCTION",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "c0.value",
+            0,
+            "1"
+          ],
+          [
+            "c0.value",
+            1,
+            "0"
+          ],
+          [
+            "c0.value",
+            2,
+            "0"
+          ],
+          [
+            "c0.value",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "6f45909fc768484307b5d3315fba28e3bc0e856e3e471ba5cec51d3c78f6eca4",
+  "artifacts": {
+    "flat.pdl": "7dc30ffb39bbbc9428a0380ee132b175b3bb88de8e29f83e7296513064dbb278",
+    "vendor.pdl": "3e73e872f4de34624d48c49d4ef3a1b908c75f6862f1303550d9e93bfc50c263"
+  }
+}

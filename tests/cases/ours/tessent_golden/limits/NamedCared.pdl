@@ -1,0 +1,11 @@
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule Chains
+iProc exercise {} {
+ iReset
+ iWrite a 9
+ iWrite b 2
+ iRead a 0
+ iRead b 0
+ iApply
+}
+iCall exercise

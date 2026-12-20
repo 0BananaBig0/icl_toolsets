@@ -1,0 +1,25 @@
+-- Self-constructed BSDL companion for the IEEE 1687 AccessLink probe.
+entity Probe0 is
+  generic (PHYSICAL_PIN_MAP : string := "PACK");
+  port (TDI0, TMS0, TCK, TRST0, PIN : in bit; TDO0 : out bit);
+  use STD_1149_1_2001.all;
+  attribute COMPONENT_CONFORMANCE of Probe0 : entity is "STD_1149_1_2001";
+  attribute PIN_MAP of Probe0 : entity is PHYSICAL_PIN_MAP;
+  constant PACK : PIN_MAP_STRING := "TDI0:1, TMS0:2, TCK:3, TRST0:4, PIN:5, TDO0:6";
+  attribute TAP_SCAN_IN of TDI0 : signal is true;
+  attribute TAP_SCAN_OUT of TDO0 : signal is true;
+  attribute TAP_SCAN_MODE of TMS0 : signal is true;
+  attribute TAP_SCAN_CLOCK of TCK : signal is (10.0e6, BOTH);
+  attribute TAP_SCAN_RESET of TRST0 : signal is true;
+  attribute INSTRUCTION_LENGTH of Probe0 : entity is 4;
+  attribute INSTRUCTION_OPCODE of Probe0 : entity is
+    "BYPASS (1111), EXTEST (0000), SAMPLE (0001), IDCODE (0010), " &
+    "IJTAG_ON (0011), IJTAG_OFF (0100)";
+  attribute INSTRUCTION_CAPTURE of Probe0 : entity is "0001";
+  attribute IDCODE_REGISTER of Probe0 : entity is
+    "0001" & "0000000000000000" & "00000000001" & "1";
+  attribute REGISTER_ACCESS of Probe0 : entity is
+    "BOUNDARY (EXTEST, SAMPLE), BYPASS (BYPASS), DEVICE_ID (IDCODE)";
+  attribute BOUNDARY_LENGTH of Probe0 : entity is 1;
+  attribute BOUNDARY_REGISTER of Probe0 : entity is "0 (BC_1, PIN, input, X)";
+end Probe0;

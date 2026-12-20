@@ -48,6 +48,71 @@ same source took 0.25 s / 110,608 KiB dynamic and 0.24 s / 111,268 KiB
 static. These measurements cover one generator invocation. The regression
 also checks read history after replay.
 
+## Live Tessent comparisons on 2026-12-20
+
+Tessent Shell 2026.2 ran 57 jobs for the six follow-up areas. It exported
+37 procedures, returned 10 ordinary errors and crashed 10 times. These
+counts exclude 13 local preparation failures. A successful export still
+needs an ordered comparison. The [offline results](tessent-goldens.md#modeled-ijtag-controls)
+add 21 passing directions across 13 inputs. The board exports below
+have a separate physical replay check.
+
+| Area | Observation and remaining question |
+| --- | --- |
+| Selection | After reset, writing `target=1` requires the two copies of `data` to differ. Both tools refused the equal-reset controls `CopySame` and `ResetLocked`. Tessent also failed the original unequal-reset requests at `iApply` within its search limit of 64. It accepted both generated schedules and the explicit `iState pair 0b01` control. The tool diagnostic alone cannot prove unreachability. |
+| Scan routing | `SharedFixed` and `SharedSwitched` stopped at `set_current_design Chains`. Tessent requested explicit scan interfaces for the unnamed returns. The named disjoint controls below test capture comparisons. They leave shared storage unqualified in Tessent. |
+| TAP scheduling | `Tap1` exposed a lost `-together` on Tessent re-export. `TapPlain` retained the two applies. The multi-link jobs stopped before PDL. On a separate two-chip board both tools refused the simultaneous request `BoardLoad`. With plain apply, `BoardFree` produced two local grouped applies and four Tessent applies. |
+| Elapsed waits | `TimedTap` and `CountTap` stopped during multi-link elaboration. The independent board and client controls below compare the actual exported wait commands. |
+| Callback | Tessent rejected `WaitCallback` at `read_icl` with “Call back DataRegister is not yet supported”. `WaitClient` tests only its explicit endpoint wait, write and read. The local callback regression separately checks cancellation and masking. |
+| Primary reads | Four- and 4,096-bit mirrors passed both directions with an assumed input and unknown comparison, and with a cared comparison alone. No extra input drive was needed. |
+
+### Wait and replay controls
+
+IEEE 1687-2014 §7.9.17 specifies a [minimum elapsed interval](../src/pattern/pattern-retargeting-references.md#consecutive-and-concurrent-tck-rates).
+On `BoardWait` and `WaitElapsed`, Tessent retained `-time 250ns` both
+by default and with `add_clocks 0 CKA CKB -pulse_always` (client clock
+`ck` for the standalone case) and `set_ijtag_retargeting_options -tck_period 100ns`.
+It retained `3 -tck` on the counted board control. The local board replay
+preserves the literal wait by default. The stateful client needs a period
+to compute updates. With `--active_tck_period 100`, 250 ns requires three
+whole cycles. Tessent accepted the counted forward output. The elapsed
+and counted commands remain different in the reverse trace.
+
+The [board regression](../../tests/src/pattern/test_raw_board_tap.py)
+binds both BSDL entities and replays the three original exports using
+`--physical_pdl`. It checks B instruction, B data, A instruction and A
+data in order, including both instruction captures. Ordinary logical
+retargeting can add peer loads and comparisons on these four applies.
+Neither serializing a requested simultaneous transfer nor discarding
+those comparisons qualifies a direction.
+
+Run `MultipleTaps.test_coincident_data_feedback_preserves_output` in
+[`test_multiple_tap_scheduling.py`](../../tests/src/pattern/test_multiple_tap_scheduling.py)
+with each generator. With one falling edge at 75 ns, moving the other
+to 70 or 80 ns gives sticky flags (1, 0) or (0, 1). At 75 ns a grouped
+update gives (0, 0). The generator diagnoses the ambiguity and preserves
+the previous output. The two clock periods alone cannot choose an order.
+
+### Reproduction records
+
+On the EDA host the run root is
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_modeled_limits`.
+Inspect `run_20261220_initial`, `run_20261220_controls` and
+`run_20261220_replay`. Each retains `out/tessent/bundles.tar` and
+`logs/tessent/<batch>/test_<case>/` with inputs, `run.tcl`,
+`console.log` and any `result.pdl`. Use the recorded console and
+exit code for crashes. The original summaries predate the
+[crash classification fix](tessent-oracle.md#harness-checks).
+
+The initial `reverse` and `multiple` batches passed source and locally
+generated PDL respectively for `Tap2`, `Tap16`, `Tap32`, `TimedTap`
+and `CountTap`. Local generation required a separate `--bsdl ProbeN model.bsdl`
+per entity. Tessent read the combined file with `-bsdl_file` and stopped
+at `set_current_design MultiTapTop` with “Could not find file”, then
+`SIGSEGV caught.` and exit 139. Use the archived failures for diagnosis.
+The board controls load two exported chip models and cannot resolve the
+original multi-link comparison.
+
 ## Strict generator follow-up
 
 The [2026-12-20 handoff](ijtag-pdl-handoff.md) includes the inputs and

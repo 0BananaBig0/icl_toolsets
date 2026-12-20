@@ -4,6 +4,23 @@ Tessent Shell 2026.2 generated each `singleA/complete.icl` and `singleB/complete
 
 The three board models forward TDI, TDO, TMS, TCK and TRST. The `board_shared` and `board_distinct` cases differ in whether their TCK ports are tied together. The operation resets the design and writes 5 to each participating instrument sequentially. Those two boards exported identical procedures, so `board_shared/result.pdl` serves both. These runs establish the ordered writes for the named wiring. They do not measure independent clock frequency or phase.
 
+The three `board_distinct/Board*.pdl` files are unedited Tessent Shell 2026.2
+exports from the [2026-12-20 controls](../../../../../docs/tests/tessent-ijtag-access.md#reproduction-records),
+batch `reverse`. For each case read `singleA/complete.icl`, `singleB/complete.icl`
+and `board_distinct/board.icl` in that order with `read_icl -force`. Select
+`Board`, enter analysis and open `oracle -no_initial_ireset`. Run a level-0
+`exercise` procedure starting with `iReset`, followed by the commands below.
+Close the pattern set and export it with `write_patterns result.pdl -pdl -pattern_sets oracle`.
+
+| Export | Commands after reset |
+| --- | --- |
+| `BoardFree.pdl` | `iWrite cA.a.value 1`, `iWrite cB.a.value 2`, `iApply` |
+| `BoardWait.pdl` | `iRunLoop -time 250ns` |
+| `BoardCount.pdl` | `iRunLoop 3 -tck` |
+
+Replay the vendor procedures with `RawBoardTap.test_tessent_distinct_clock_exports`
+in `tests/src/pattern/test_raw_board_tap.py`.
+
 To regenerate a case, set `FIXTURE` to the absolute path of this directory and `CASE` to `singleA`, `singleB`, `boardA`, `board_shared` or `board_distinct`. In an empty output directory, run Tessent with the repository's `tests/src/pattern/probe_tessent_hierarchical_tap.tcl` as its dofile. For boards it loads the saved chip exports. Setting `REPLAY` to an absolute generated PDL path executes that PDL in the open pattern set before export.
 
 For the two-board raw oracle, set `REPLAY` to a PDL file containing the commands below. Both clock wirings produced the same `board_shared/raw.pdl` with `-chain default` on each named interface.

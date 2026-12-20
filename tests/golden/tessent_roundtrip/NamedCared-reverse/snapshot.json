@@ -1,0 +1,143 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "NamedCared",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/NamedCared.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/NamedFixed.icl": "80dcf40fac4900dc1112d6f091b4f4bfaac1463b7e2504ec99971c74f78b9eca",
+    "tests/cases/ours/tessent_golden/limits/NamedCared.pdl": "b419735a382ae0570e184db1b6d35831ba0a3a572cde6028e10c44844f67bc86"
+  },
+  "job": {
+    "id": "NamedCared",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/NamedCared.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "80dcf40fac4900dc1112d6f091b4f4bfaac1463b7e2504ec99971c74f78b9eca",
+      "source_0.pdl": "b419735a382ae0570e184db1b6d35831ba0a3a572cde6028e10c44844f67bc86",
+      "run.tcl": "da3df043ab9065068e4a7a43d656d7d3b1d36432c5f2923f04900bd0198349a3"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/NamedFixed.icl": "80dcf40fac4900dc1112d6f091b4f4bfaac1463b7e2504ec99971c74f78b9eca",
+      "tests/cases/ours/tessent_golden/limits/NamedCared.pdl": "b419735a382ae0570e184db1b6d35831ba0a3a572cde6028e10c44844f67bc86"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.727222294546664,
+    "outcome": "ok",
+    "result_sha256": "dfbbf03682960bb166e8831da9446f88f6d329212a352f58f0f17269253c5aaa",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "1"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "1"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "0"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "09b84670995d8477e676033a56b5429bad13edc76e537f783bf0db16044f5ced",
+  "artifacts": {
+    "flat.pdl": "e137a1ed1673b1aca476f56309fc9367d802dc1082c4be2d88c05b5c3e9cec81",
+    "vendor.pdl": "dfbbf03682960bb166e8831da9446f88f6d329212a352f58f0f17269253c5aaa"
+  }
+}

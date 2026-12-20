@@ -210,6 +210,33 @@ iScan IFB 4 -si 10 -so 0; iApply
                 self.assertEqual(stil.read_bytes(), waveform)
         return text
 
+    def test_tessent_distinct_clock_exports(self):
+        self.board('board_distinct')
+        call = self.root / 'call.pdl'
+        call.write_text('iPDLLevel 1\niProcsForModule Board\niCall oracle\n')
+        directory = FIXTURE / 'board_distinct'
+        physical = ('--physical_pdl',)
+        active = (*physical, '--active_tck_period', '100')
+        prefix = 'iPDLLevel 0\niProcsForModule Board\niReset\n'
+        for procedure, flags, wait in (
+                ('BoardWait', physical, '-time 250ns'),
+                ('BoardWait', active, '3 -tck'),
+                ('BoardCount', physical, '3 -tck'),
+                ('BoardCount', active, '3 -tck')):
+            with self.subTest(procedure=procedure, flags=flags):
+                text = self.midpoint_replay(call, flags, directory / (procedure + '.pdl'))
+                self.assertEqual(text, prefix + f'iRunLoop {wait}\n')
+
+        # Tessent scheduled B first. Replaying each exported scan must
+        # leave its peer idle, with no extra load or capture comparison.
+        text = self.midpoint_replay(call, physical, directory / 'BoardFree.pdl')
+        expected = prefix
+        for lane, bits in (('B', '0010'), ('A', '0001')):
+            expected += (f'iWrite c{lane}.tapA.INSTRUCTION 0b0100\n'
+                         f'iRead c{lane}.tapA.INSTRUCTION 0b0001\niApply\n'
+                         f'iWrite c{lane}.a.value 0b{bits}\niApply\n')
+        self.assertEqual(text, expected)
+
     def test_forwarded_board_controls(self):
         self.board('boardA')
         source = self.source('iScan -ir IFA 4 -si 3 -so 1; iApply')

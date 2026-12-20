@@ -234,6 +234,33 @@ iNote [iGetReadData q -dec]; iNote [iGetReadData q0 -dec]; iNote [iGetStatus]
                 self.assertIn('reserved resource c0.saved', self.run_tool(program, extra=flags, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
+    def test_coincident_data_feedback_preserves_output(self):
+        source, model, program = self.rotating_taps(2)
+        model.write_text(source.replace('Module TapCell {', """Module TapCell {
+ LogicSignal sticky { ~value[0] | saved; }
+ DataRegister saved {WriteDataSource sticky; WriteEnSource 1'b1; ResetValue 0;}
+ DataOutPort obs { Source saved; }""").replace('Module MultiTapTop {', """Module MultiTapTop {
+ DataOutPort s0 { Source c0.obs; } DataOutPort s1 { Source c1.obs; }"""))
+        program.write_text("""iPDLLevel 1
+iReset
+iState c0.value 8; iState c1.value 8
+iState c0.saved 0; iState c1.saved 0
+iRunLoop -time 100ns
+iRead s0 0; iRead s1 0; iApply
+iNote [iGetReadData s0 -dec]; iNote [iGetReadData s1 -dec]
+""")
+        timing = ('--model_readback', '--active_tck_period', '100',
+                  '--stil_timing', '100', '25', '75', '20',
+                  '--stil_clock_timing', 'TCK1', '100', '50')
+        # The first update sees the other lane's old low bit and sets
+        # its sticky flag. A grouped update would leave both flags clear.
+        for fall, expected in (('80', ['0', '1']), ('70', ['1', '0'])):
+            output = self.run_tool(program, extra=(*timing, fall, '40'))
+            self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), expected)
+        failure = self.run_tool(program, extra=(*timing, '75', '40'), ok=False)
+        self.assertIn('coincident edges at 75 ns', failure)
+        self.assertEqual((self.root / 'result.pdl').read_text(), output)
+
     def test_active_elapsed_wait_bounds_total_pulses_across_roots(self):
         _, _, program = self.rotating_taps(16)
         flags = ('--model_readback', '--active_tck_period', '100',

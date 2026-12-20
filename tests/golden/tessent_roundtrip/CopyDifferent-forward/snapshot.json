@@ -1,0 +1,111 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "forward",
+  "case": {
+    "id": "CopyDifferent",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/CopySame.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl": "aead10a708b09d7b9bd7e181b8afd70385c04dca84f5691f3fd0cb60be249685",
+    "tests/cases/ours/tessent_golden/limits/CopySame.pdl": "b0ad9c026869e20b3eafc09ffe1308ee40728c9bef38f915642e0a197ca2d642"
+  },
+  "job": {
+    "id": "CopyDifferent",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/CopySame.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "aead10a708b09d7b9bd7e181b8afd70385c04dca84f5691f3fd0cb60be249685",
+      "source_0.pdl": "b0ad9c026869e20b3eafc09ffe1308ee40728c9bef38f915642e0a197ca2d642",
+      "run.tcl": "17005aa945cf297592a4786d81196425cd5e13b0f01756553f4dc43f1348715d",
+      "ours.pdl": "2580c4fbf734b133b6475b12bc990108c78554197762c35c79b199dc0c19ebab"
+    },
+    "generator_command": [
+      "/home/banana/cpp_workspace/icl-format/build/icl-pattern-generation",
+      "--icl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_CopyDifferent/design_0.icl",
+      "--pdl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_CopyDifferent/source_0.pdl",
+      "--top_module",
+      "Chains",
+      "--output",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_CopyDifferent/ours.pdl"
+    ],
+    "generator_exit": 0,
+    "generator_seconds": 0.03213056697859429,
+    "tessent_pdl_inputs": [
+      "ours.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl": "aead10a708b09d7b9bd7e181b8afd70385c04dca84f5691f3fd0cb60be249685",
+      "tests/cases/ours/tessent_golden/limits/CopySame.pdl": "b0ad9c026869e20b3eafc09ffe1308ee40728c9bef38f915642e0a197ca2d642"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.726905493997037,
+    "outcome": "ok",
+    "result_sha256": "d0ccaeeabbf30e5684b45edf1e4fe33ff3b593f0301fd166186b5405787d46b7",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "data",
+            0,
+            "1"
+          ],
+          [
+            "en",
+            0,
+            "0"
+          ],
+          [
+            "sel",
+            0,
+            "1"
+          ]
+        ],
+        "reads": [],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "0a012deea45ba58f30b3176b06a0bcb7ff4455340a4d5a6527587e77c9564a37",
+  "artifacts": {
+    "flat.pdl": "2580c4fbf734b133b6475b12bc990108c78554197762c35c79b199dc0c19ebab",
+    "vendor.pdl": "d0ccaeeabbf30e5684b45edf1e4fe33ff3b593f0301fd166186b5405787d46b7"
+  }
+}
