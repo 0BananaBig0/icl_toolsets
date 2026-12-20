@@ -2379,6 +2379,75 @@ iCall configure 2
         self.run_tool("--icl", "source.icl", "--pdl", "out/Network.pdl", "--output", "replay.pdl")
         self.assertEqual(original, (self.root / "replay.pdl").read_text())
 
+    def test_pending_redefinition(self):
+        (self.root / "network.icl").write_text("""Module Leaf {
+  ScanInPort si; ClockPort ck;
+  ScanRegister r[3:0] { ScanInSource si; ResetValue 4'b0; CaptureSource r; }
+  ScanOutPort so { Source r[0]; }
+}
+Module Top {
+  ScanInPort si; ClockPort root[1:0];
+  Instance a Of Leaf { InputPort si=si; InputPort ck=root[1]; }
+  Instance b Of Leaf { InputPort si=a.so; InputPort ck=root[0]; }
+  ScanOutPort so {Source b.so;}
+}
+""")
+        first = """iPDLLevel 1
+iProcsForModule Leaf
+iProc configure {} {iRead r 0; iWrite r 10}
+iReset
+iPrefix a
+iClock ck
+iCall configure
+"""
+        second = """iProcsForModule Leaf
+iProc configure {} {iRead r 0; iWrite r 3}
+iPrefix b
+iApply
+iPrefix a
+iRunLoop 3 -sck ck
+iPrefix b
+iClock ck
+iCall configure
+iApply
+iRunLoop 2 -sck ck
+"""
+        (self.root / "first.pdl").write_text(first)
+        (self.root / "second.pdl").write_text(second)
+        (self.root / "joined.pdl").write_text(first + second)
+        files = ("first.pdl", "second.pdl")
+        args = ("--output", "main.pdl", "--debug", "--only_release_local_reset", "rewrite.pdl")
+        result = self.run_tool("--icl", "network.icl", "--pdl", *files, *args)
+        self.assertIn("second.pdl:2:1: warning:", result.stdout)
+        self.assertIn("overrides first.pdl:3:1", result.stdout)
+        main = (self.root / "main.pdl").read_text()
+        self.assertIn("iRead a.r 0b0000\niApply\niRunLoop 3 -sck root(1)", main)
+        self.assertIn("iRead b.r 0b0000\niApply\niRunLoop 2 -sck root(0)", main)
+        self.assertEqual(main.count("iWrite a.r 0b1010"), 2)
+        self.assertEqual(main.count("iWrite b.r 0b0011"), 1)
+        for icl, pdl in (("network.icl", ["joined.pdl"]), ("network.icl", ["main.pdl"]),
+                         ("debug/Top.icl", files), ("network.icl", ["rewrite.pdl"])):
+            self.run_tool("--icl", icl, "--pdl", *pdl, "--output", "again/main.pdl", "--debug")
+            for name in ("main.pdl", "debug/Top.icl"):
+                self.assertEqual((self.root / name).read_bytes(), (self.root / "again" / name).read_bytes())
+        (self.root / "main.rpt").write_text("keep")
+        saved = {self.root / name: (self.root / name).read_bytes()
+                 for name in ("main.pdl", "rewrite.pdl", "debug/Top.icl", "main.rpt")}
+        for operand in ("iRead r 0", "iWrite r 10"):
+            for split in (True, False):
+                with self.subTest(operand=operand, split=split):
+                    bad = first.replace(operand, operand.rsplit(" ", 1)[0] + " 31")
+                    (self.root / "bad.pdl").write_text(bad if split else bad + second)
+                    extra = ["second.pdl"] if split else []
+                    result = self.run_tool("--icl", "network.icl", "--pdl", "bad.pdl", *extra, *args, ok=False)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("truncates significant bits", result.stdout)
+                    self.assertIn("iCall configure at bad.pdl:7:", result.stdout)
+                    self.assertIn("bad.pdl:3:", result.stdout.split("error:")[-1])
+                    self.assertIn("second.pdl:4:" if split else "bad.pdl:11:", result.stdout)
+                    for path, data in saved.items():
+                        self.assertEqual(path.read_bytes(), data)
+
     def test_read_obligations_and_staging(self):
         (self.root / "source.pdl").write_text(
             "iState gate 1\niRead target 0b1010\niWrite target 3\niApply\niRead target\niApply\n")

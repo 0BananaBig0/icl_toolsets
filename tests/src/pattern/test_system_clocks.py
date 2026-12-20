@@ -155,7 +155,7 @@ class SystemClocks(unittest.TestCase):
         source = """Module Top {
  ClockPort root; ToClockPort out { Source root; FreqDivider 2; }
 }"""
-        output = self.replay(source, """iProc held {} {
+        commands = """iProc held {} {
  iTake out; iClock out; iRunLoop 3 -sck out
  iRunLoop 4 -sck out; iRelease out
 }
@@ -164,9 +164,23 @@ iProc change {} {
 }
 iProc nested {} { iMerge -begin; iCall held; iCall change; iMerge -end }
 iMerge -begin; iCall nested; iCall held; iMerge -end
-""")
+"""
+        output = self.replay(source, commands)
         waits = [line for line in output.splitlines() if line.startswith('iRunLoop')]
         self.assertEqual(waits, [f'iRunLoop {n} -sck root' for n in (6, 8, 10, 15, 20)])
+
+        forwarded = """Module Child {
+ ClockPort ck[0:1];
+ Alias swapped[1:0] = ck[1], ck[0];
+ ToClockPort out[1:0] { Source swapped; FreqDivider 3; }
+}
+Module Top {
+ ClockPort root[5:4];
+ Instance child Of Child { InputPort ck = root; }
+}"""
+        output = self.replay(forwarded, commands.replace(' out', ' child.out(1)'))
+        waits = [line for line in output.splitlines() if line.startswith('iRunLoop')]
+        self.assertEqual(waits, [f'iRunLoop {n} -sck root(4)' for n in (9, 12, 10, 15, 20)])
 
     def test_invariant_time_wait_scale(self):
         depth = 4096
