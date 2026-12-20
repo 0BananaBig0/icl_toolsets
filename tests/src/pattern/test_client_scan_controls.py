@@ -835,6 +835,17 @@ iRead observed 2; iRead saved 1; iApply; iNote [iGetStatus]
   ScanOutPort so { Source gate; }''')
         self.replay(source, PDL.replace(' value ', ' child.value '))
 
+    def test_unlisted_nested_tck_source(self):
+        # Omit only the child's clock from its interface. The root still lists ck.
+        icl, pdl = self.root / 'source.icl', self.root / 'source.pdl'
+        pdl.write_text('iPDLLevel 1\niReset; iState child.value 8; iRunLoop 1; iRead observed 1; iApply\n')
+        icl.write_text(self.idle_network().replace(' Port ck;', '', 1))
+        self.run_tool(icl, pdl)
+        icl.write_text(self.gated_idle_network().replace(' Port ck;', '', 1))
+        error = self.run_tool(icl, pdl, ok=False)
+        self.assertIn('unsuitable TCK source gated', error)
+        self.assertNotIn('iApplyEndState', error)
+
     def test_inverted_select_and_gated_clock(self):
         # Explicit ToTCKPort Source is the existing lowered-model gate extension.
         body = PDL.replace(' value ', ' child.value ')

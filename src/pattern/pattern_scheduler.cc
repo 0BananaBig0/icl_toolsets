@@ -625,7 +625,8 @@ class ScanScheduler::Impl {
               client_clocks_.begin(), client_clocks_.end(),
               [&](Key pin) { return !netlist.nodes[pin.first].scope; });
           if (root != client_clocks_.end()) {
-            const auto clock = EndStateSource({id, node.left}, root->first);
+            const auto clock =
+                EndStateSource({id, node.left}, root->first, "TCK");
             if (!clock.inverted && Key{clock.node, clock.index} == *root)
               continue;
           }
@@ -1692,13 +1693,14 @@ class ScanScheduler::Impl {
     for (const auto& [bits, values] : observations) observe(bits, values);
     return steps;
   }
-  BitReference EndStateSource(
-      BitReference bit, std::optional<size_t> terminal = std::nullopt) const {
+  BitReference EndStateSource(BitReference bit,
+                              std::optional<size_t> terminal = std::nullopt,
+                              const char* context = "iApplyEndState") const {
     std::set<Key> visited;
     while (bit.node != kMissing) {
       const auto& node = netlist_.nodes.at(bit.node);
       if (!visited.emplace(bit.node, bit.index).second) {
-        throw std::runtime_error("cyclic iApplyEndState source");
+        throw std::runtime_error("cyclic " + std::string(context) + " source");
       }
       if (terminal == std::optional<size_t>{bit.node} ||
           node.kind == "ScanRegister" || node.kind == "DataRegister" ||
@@ -1708,17 +1710,18 @@ class ScanScheduler::Impl {
       if (!(terminal && node.model == ModelKind::kPort) &&
           node.model != ModelKind::kAlias && node.kind != "DataInPort" &&
           node.kind != "DataOutPort") {
-        throw std::runtime_error("unsuitable iApplyEndState source " +
-                                 node.name);
+        throw std::runtime_error("unsuitable " + std::string(context) +
+                                 " source " + node.name);
       }
       if (node.inputs.count("Enable") ||
           node.properties.count("EnableSource")) {
-        throw std::runtime_error("gated iApplyEndState source " + node.name);
+        throw std::runtime_error("gated " + std::string(context) + " source " +
+                                 node.name);
       }
       const auto source = node.inputs.find("Source");
       if (source == node.inputs.end()) {
-        throw std::runtime_error("unconnected iApplyEndState source " +
-                                 node.name);
+        throw std::runtime_error("unconnected " + std::string(context) +
+                                 " source " + node.name);
       }
       auto next = source->second.at(Offset(node, bit.index));
       next.inverted = next.inverted != bit.inverted;
