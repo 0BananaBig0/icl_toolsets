@@ -1,14 +1,13 @@
 # IJTAG pattern generator handoff
 
-Updated 2026-12-20 in `/home/banana/cpp_workspace/icl-format`. The four
-[original findings](#closed-regressions) are closed. Start with the
-[remaining software work](#remaining-software-work).
-
-At review, `master` was at `18f27e78`. The reset report and compatibility
-cleanup are merged in `1338a99d` and `6bb40567`. The repository-wide policy
-in [requirements](../requirements.md#repository-compatibility-policy) and
-this handoff were working-tree edits. Run `git status -sb`, `git diff` and
-`git diff --cached` first. Use the current checkout and preserve local edits.
+Updated 2026-12-20. The four [original regressions](#closed-regressions)
+and the follow-up defects from `0851f698` have regression tests.
+The follow-up covers caller pin releases, deferred operand diagnostics,
+dependent reset invariants, feedback settling and wide sparse merges.
+Start with the
+[remaining acceptance coverage](#4-remaining-acceptance-coverage).
+Check `git status -sb`, `git diff` and `git diff --cached` before continuing.
+Preserve local edits.
 
 ## Scope and invariants
 
@@ -47,7 +46,7 @@ until a small example demonstrates the behavior.
 
 ### 1. Pin-controlled local reset in the caller rewrite
 
-**Reproduced in both builds.** Use the `pin.icl` model and seven PDL lines
+**Fixed in `259a13fc` and `d2ab3b50`.** Reproduced in both baseline builds. Use the `pin.icl` model and seven PDL lines
 in [Generator.test_reset_report_primary_pin](../../tests/src/pattern/test_icl_pattern_generation_main.py).
 Append these two lines to `pin.pdl` after the apply of `iWrite enable 0`.
 
@@ -63,55 +62,62 @@ From the fixture directory, with `gen` set to the absolute binary path, run
   --only_release_local_reset released.pdl
 ```
 
-The main pattern restores `enable=1` before the second child write.
-`main.rpt` identifies `child.rst`, `pin.pdl:6` and its apply on line 7.
-`released.pdl` is byte-identical to the input. This is the documented
-[register-only boundary](../src/pattern/pattern-generation.md#local-reset-output)
-of the caller rewrite. Regenerating the main pattern can hide the omission.
+On the baseline the main pattern restored `enable=1` before the second
+child write. The caller file remained byte-identical to the input.
+Now `released.pdl` contains `iWrite enable 0b1` and `iApply` after line 7,
+before the dependent access. No extra `iReset` appears. The report
+identifies `child.rst`, the effective write on line 6 and apply on line 7.
 
-Compare the rewrite with [G3](../requirements.md#local-reset-tdr-release)
-for a writable modeled pin. Test the caller text directly. Where a release
-is required and safe, place it after reassertion and before the dependent
-access. Check both polarities, a repeat without reassertion, an explicit
-user release, a held reservation, pending reads and an unsafe same-call
-boundary. Keep the report tied to the effective user command. Do not
-synthesize controls outside the model or edit procedure bodies.
+The five [pin release regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
+check the caller text directly. A pending read stays with its original
+apply. Only the required pin slice changes. An explicit release inside a
+call can serve the later access. When the call releases only one of
+several controls, the caller supplies the missing slices. Reassertion followed by access inside
+the same call can leave no safe insertion site. Rejection preserves the
+pattern, report, caller file and flat ICL.
 
 ### 2. Pending operations across procedure replacement
 
-Extend [TestSequentialDefinitions](../../tests/src/pattern/pattern_runtime_test.cc)
-and [Generator.test_reset_and_ordered_redefinition](../../tests/src/pattern/test_icl_pattern_generation_main.py).
-Both existing examples apply before replacement. Leave a read or write
-pending across the file boundary, replace the definition, then apply.
-Check the original target, caller prefix, clock and origin, subsequent
-calls to the new definition, warning locations, error handling and replay.
-Compare joined and ordered split inputs.
+**Fixed in `c7b2a9c2`.** [TestSequentialDefinitions](../../tests/src/pattern/pattern_runtime_test.cc)
+and [Generator.test_pending_redefinition](../../tests/src/pattern/test_icl_pattern_generation_main.py)
+leave a read and write pending across a definition change. The old
+call still operates on `a.r` and the next on `b.r`. Waits of three and two
+use `root(1)` and `root(0)` respectively. Split and joined replay agree.
+With a read pending, a four-bit write of 31 previously reported only
+the later apply. A bad read or write now identifies the line 3 operand,
+the call on line 7 and the apply on line 4 of the continuation or line
+11 of the combined source.
 
 ### 3. Ownership, reachability and reset events
 
-- Start with [clock reservations](../../tests/src/pattern/test_system_clocks.py).
-  The nested scalar merge already preserves the held frequency. Check
-  indexed or forwarded clocks across ownership changes and release.
-- Extend [selection proofs](tessent-ijtag-access.md#selection-cost) to
-  dependent multi-step states. Pair unreachable cases with reachable
-  controls. Keep bounded search exhaustion distinct from impossibility.
-- Check [overlapping routes and controller events](../src/pattern/remaining-work.md#scan-topology-and-controller-events).
-  For ordinary and raw scans verify shared storage, shift counts, single
-  update ownership and return selection. For feedback-driven resets check
-  pre-edge samples, post-edge state and transient assertions. Use a small
-  independent state model where feasible.
+- [Clock reservations](../../tests/src/pattern/test_system_clocks.py)
+  passed the indexed, forwarded merge case before and after the changes.
+  The root retains the held frequency until release.
+- **Fixed in `d7963940` and `5f6e7568`.** The [dependent selection example](tessent-ijtag-access.md#selection-after-reset)
+  now fails strict binding before scheduling. A controllable source
+  reaches the target in two applies. The proof shares only established
+  facts and keeps the existing time and work limits.
+- [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events)
+  compare fixed fanout, unequal raw lanes and feedback pulse histories
+  against short independent calculations. Arbitrary overlap with switched
+  returns and independent updates remains unqualified.
 
 ### 4. Remaining acceptance coverage
 
-Work through the remaining software rows in the backlog, including
-multi-file binding, time and clock modeling, callback/readback history,
-opaque routes, configured corpus replay and scheduling scale. Recheck the
-[640-branch solver variability](../src/pattern/remaining-work.md#ownership-and-scheduling-scale)
-under controlled load. Record evidence and unresolved coverage gaps.
-Separate missing companion inputs, live vendor evidence, tester timing
-and physical measurements from executable software work. Keep the
-[device queue](tessent-ijtag-access.md#device-evidence-follow-up) open
-where evidence is unavailable.
+The [backlog](../src/pattern/remaining-work.md) separates the supported
+examples from open cases. The [reserved merge](tessent-ijtag-access.md#reserved-sparse-merge)
+reproduced a solver timeout under load at 640 branches. The fix in
+`e49ed6ca` passed through 1,024 with the same wait and target values.
+The [feedback case](tessent-ijtag-access.md#selection-after-reset) that
+needed explicit enable assumptions now schedules in one apply.
+
+Check wider competing routes and state correlations where no individual
+bit stays fixed. Keep explicit
+negative controls for shared raw returns, unsupported clock ordering and
+cyclic callbacks. Use the supplied ordered libraries and configured models
+for corpus checks. Missing companion files, live vendor results, tester
+timing and device observations remain in the
+[device queue](tessent-ijtag-access.md#device-evidence-follow-up).
 
 ## Closed regressions
 
@@ -321,10 +327,9 @@ See the [scheduler](../../src/pattern/pattern_scheduler.cc) and
 ## Verification and handoff
 
 From the repository root, [build both generators](../src/pattern/pattern-generation.md#build-and-run)
-if missing or stale. This focused check passed on 2026-12-20 with 10 tests
-per build and 134 K04 checks. It covers the original regressions, reset
-reporting and the scalar clock merge. The extended pin example above
-was checked separately.
+if missing or stale. This focused check passed on 2026-12-20 with 17 tests
+per build and 134 K04 checks. It covers the original regressions, the
+three follow-up fixes and both clock merge variants.
 
 ```sh
 set -eo pipefail
@@ -333,9 +338,13 @@ for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
   python3 -B tests/src/pattern/test_icl_pattern_generation_main.py "$gen" \
     VersionedPdl.test_dynamic_initial_version Generator.test_release_only_option_and_replay \
     Generator.test_reset_reassertion_report Generator.test_reset_reassertion_ignores_holds \
-    Generator.test_reset_report_primary_pin
+    Generator.test_reset_report_primary_pin Generator.test_pin_release_rewrite \
+    Generator.test_pin_release_before_register Generator.test_pin_release_before_pending_read \
+    Generator.test_pin_release_partial_call \
+    Generator.test_pin_release_inside_call_and_reservation Generator.test_pending_redefinition
   python3 -B tests/src/pattern/test_pattern_netlist.py "$gen" \
     GeneratorProfile.test_set_fail GeneratorProfile.test_selection_after_reset \
+    GeneratorProfile.test_dependent_selection \
     GeneratorProfile.test_reset_inside_call GeneratorProfile.test_last_reset_inside_call
   python3 -B tests/src/pattern/test_system_clocks.py "$gen" \
     SystemClocks.test_merged_calls_preserve_taken_clock_frequency
@@ -343,10 +352,11 @@ done
 python3 -B tests/src/test_ieee1687.py --build build --group K04
 ```
 
-The [last full generator run](tessent-ijtag-access.md#compatibility-cleanup)
-passed 2,022 tests in 103 scripts per build, 11,240 IEEE checks, seven offline
-goldens and 81 directional round trips. These are historical results.
-No live vendor tools ran during this handoff.
+The [2026-12-20 qualification](tessent-ijtag-access.md#follow-up-qualification)
+passed 2,032 tests in 103 scripts per build, 11,240 IEEE checks, seven
+offline goldens and 81 directional round trips. Three dynamic multi-TAP
+scale cases reached the solver limit under concurrent load and passed in
+isolation. No live vendor tools ran during this handoff.
 
 For each change, reproduce the gap first and keep a passing control. Check
 the actual output, then replay generated PDL against the original model

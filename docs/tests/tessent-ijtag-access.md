@@ -29,10 +29,11 @@ reproduction steps and the distinction between software and device evidence.
 
 | Area | Status and next check |
 | --- | --- |
-| Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, protected slices, pin-to-register order and unsafe calls with the four `Generator.test_pin_release_*` cases. |
-| Ordered definitions | Joined and split operations retained their bindings. A pending read caused an invalid write to be reported only at the subsequent apply. |
-| Ownership and selection | An indexed forwarded clock retained its divider until release. Strict binding missed a dependent register invariant on source and flat ICL. |
-| Broader coverage | Reconcile the [software backlog](../src/pattern/remaining-work.md) with existing tests. Track device evidence separately. |
+| Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, partial releases, protected slices, pin-to-register order and unsafe calls with the five `Generator.test_pin_release_*` cases. |
+| Ordered definitions | Fixed deferred operand diagnostics in `c7b2a9c2`. [Joined and split calls](ijtag-pdl-handoff.md#2-pending-operations-across-procedure-replacement) retain their bindings, original error context and later apply location. |
+| Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
+| Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
+| Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
 
 ## Strict generator follow-up
 
@@ -139,6 +140,13 @@ The report still identifies the user write on line 6 and apply on line 7.
 The opposite polarity needs a zero. A procedure that asserts the pin and
 accesses the child before returning has no safe caller insertion site.
 
+During qualification a call released `enable[0]` for child a before
+accessing a and b. The initial fix inserted a whole-port write. Adding
+a later apply for c also exposed a redundant write to bit 0. The caller
+preview now collects blocked targets at each apply and checks the proposed
+writes from the entry state. In `Generator.test_pin_release_partial_call`
+the caller writes only bit 1 for b or bits 2:1 for c and b together.
+
 ### Compatibility cleanup
 
 [Reference authority](../requirements.md#l3-reference-authority) follows
@@ -173,6 +181,60 @@ data, reset it to 0 or 1 and use either polarity of its output as the
 target enable. Enumerate all four input combinations. The reachable
 control values are its reset value and the values loaded on enabled
 writes. These models need both values to select each register alone.
+
+In `GeneratorProfile.test_dependent_selection`, both `a` and `b` reset
+to 1. Register `a` only loads its enable when that enable is 1. Register
+`b` can only load `a`. Enumerating the enable and data inputs from reset
+leaves only (1,1), so `~b & sel` can never select the target. Before
+`d7963940`, strict binding accepted the model with a note and a requested
+write reached the scan limit. Source and flat now reject during binding
+in either declaration order. Giving `a` independent data reaches all four
+states and the requested write completes in two applies.
+
+With `a` loading `b` instead, neither bit alone proves the invariant.
+The group proof in `5f6e7568` rejects the equal-one case in either
+order. Both builds agreed with independent enumeration of 32 models.
+Choose both reset bits, each copy's inversion and the polarity of the
+`b` term in the target enable independently. From each reachable pair
+enumerate all four write-enable assignments using the previous pair.
+Repeat until the set stops growing. With `sel` free, the target can be
+selected alone exactly when a reachable `b` has the required polarity.
+
+With reset values (1,0) and unassigned enables, writing the target
+previously reached the primary-input solver limit in both builds.
+Setting `en` and `wr` to zero with `iState` allowed one apply.
+The [feedback bound](../src/pattern/pattern-generation.md#mixed-parallel-and-serial-frames) now limits
+this pair to nine three-valued states. Both forms use one apply, in
+either declaration order. The 380-byte ICL and 121-byte PDL without
+assumptions took 0.06 s in each build (60,780 and 61,160 KiB) against a
+2.12 s resource rejection at `0851f698`. Solver timeouts are unchanged.
+See `GeneratorProfile.test_dependent_selection` for the complete model.
+
+### Follow-up qualification
+
+On 2026-12-20 at `e49ed6ca`, the dynamic and static generators each
+passed 2,032 tests in 103 scripts without skips. Both builds passed
+11,240 IEEE checks, seven offline Tessent goldens and 81 offline
+directional comparisons. The static run
+used the dynamic trace helper specified [below](#static-verification).
+The [five compatibility requests](#full-chip-compatibility) retained their
+strict ranged-enum rejection. No new vendor output was collected.
+
+The [ordered library tests](../../tests/src/pattern/test_pattern_design.py)
+cover split definitions, replaced modules and client control bindings.
+The source audit matched its expected counts for 1,359 parser-accepted
+files and 1,808 effective modules. Of those modules, 1,102 were canonical,
+11 unsupported and 695 failed original elaboration. These are separate
+from the nine [configured TAP programs](../../tests/src/pattern/test_tap_pdl_replay.py)
+that passed direct, flat, generated and combined replay.
+
+During concurrent regression, the dynamic 16-root equivalent-clock case
+and the 16- and 32-TAP scale cases reported a scan solver resource limit.
+With other workers finished, all 39 tests passed under the same limits.
+To reproduce the isolated check, run
+`python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen"`.
+The [sparse merge change](#reserved-sparse-merge) does not generalize the
+multi-TAP solver. Treat resource exhaustion as an inconclusive result.
 
 ### Verification commands
 
@@ -270,6 +332,77 @@ The dependent model incurs additional solver work. These short samples
 include process startup and variable system load. The check proves
 individual invariants within [fixed limits](../src/pattern/pattern-generation.md#strict-icl-bindings).
 General sequential reachability remains open.
+
+### Follow-up measurements
+
+On WSL2 x86-64 with GCC 16.2.1, Tcl 9.0.2 and Z3 4.13.3, three
+alternating dynamic runs used the command above with `taskset -c 0`.
+Other regression workers used CPUs 2–15. The table gives median wall
+seconds and maximum RSS in KiB. The baseline is `0851f698`.
+
+| Case | Input bytes | Baseline | Updated |
+| --- | ---: | ---: | ---: |
+| 512 direct enables | 43,388 ICL | 0.05 / 52,316 | 0.05 / 52,248 |
+| 128 dependent enables | 10,748 ICL | 0.13 / 56,944 | 0.15 / 56,980 |
+| Partial pin release | 645 ICL + 162 PDL | 0.13 / 60,740 | 0.22 / 94,744 |
+
+For the last row use the three-child branch of
+`Generator.test_pin_release_partial_call` with `--only_release_local_reset`
+in the default dialect. The caller supplies bits 2:1 while the procedure
+drives bit 0. The additional previews cost time and memory. The main
+PDL matched the baseline. The caller file gained the required write and
+apply. Short runs include startup and host load.
+
+### Reserved sparse merge
+
+Extend the [64-branch fixture](../../tests/src/pattern/test_dependency_scheduling.py)
+as in `DependencyScheduling.check_sparse_merge`. The last gate is reserved
+closed. Two merged calls write opposite bytes of `pair`, separated by
+`iRunLoop 2 -tck`. The regression runs 64 and 704. To run 640 alone,
+set `gen` to the dynamic or static executable and run from the repository root.
+
+```sh
+PYTHONPATH=tests/src/pattern python3 -B - "$gen" <<'PYTHON'
+from test_dependency_scheduling import DependencyScheduling
+case = DependencyScheduling()
+case.setUp()
+try:
+    case.check_sparse_merge(640)
+finally:
+    case.doCleanups()
+PYTHON
+```
+
+At `0851f698` two light-load 704-branch flat replays took 54.46 s /
+1,418,988 KiB and 24.81 s / 211,232 KiB with identical bytes. Under load,
+`c815e330` rejected the 640-branch source at line 3, column 41 with
+`scan solver resource limit; reachability not proved` after 110.60 s /
+887,996 KiB. The two-second prerequisite optimization expired. Constructing
+the fallback two-scan problem took over 50 seconds on the first attempt.
+The failed run published no pattern.
+
+The following runs used `/usr/bin/time -f '%e %M'` with `--debug`,
+CPU 0 for the generator and parallel regression workers on CPUs 2–15.
+The measured sources use two leading spaces on added register and mux
+lines. PDL is 264 bytes. Entries give elapsed seconds and peak KiB.
+The flat and generated replays use the dynamic generator.
+
+| Branches / ICL bytes | Dynamic source | Static source | Flat | Generated | Flat repeat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 640 / 136,854 | 3.93 / 109,856 | 3.99 / 118,044 | 4.22 / 111,036 | 3.94 / 89,972 | 3.94 / 111,044 |
+| 704 / 150,614 | 4.89 / 112,096 | 4.51 / 120,340 | 4.82 / 113,000 | 4.68 / 92,900 | 5.12 / 113,000 |
+
+All patterns and flat models matched the earlier successful outputs
+byte for byte. Only gates 0 and 1 opened. For N branches, the three
+scans shifted N, N+16 and N+16 bits. The grouped loads were `a500` and
+`a55a`. There is no TAP in the fixture. The [proof and fallback](../src/pattern/pattern-generation.md#dependency-guided-scheduling)
+retain the configured optimization limits. More complex alternatives can
+still exhaust them.
+
+Changing the argument in the Python command above to 1024 and timing
+the whole command gave 29.00 s / 156,552 KiB dynamic and 27.28 s /
+164,736 KiB static. Each run used 216,726 ICL bytes and 267 PDL bytes
+and included both replays. Both checked all gate writes and the wait.
 
 ### Full-chip compatibility
 

@@ -44,7 +44,9 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
   unknown bits in `iApplyEndState` apply to the surviving module. Every
   definition must still parse. A literal zero width such as `0'b0` is an
   invalid size token even in a replaced module (IEEE 1687-2014 §6.3.8,
-  p. 62). PDL procedure replacements affect subsequent calls.
+  p. 62). PDL procedure replacements affect subsequent calls. A read
+  or write queued before replacement retains its original binding and
+  caller. A later apply can report both locations for an invalid value.
 - Omit `--top_module` when there is one uninstantiated module. Use `::Top`
   for root scope or `library::Top` for a named namespace. An unqualified name
   must be unique. [Qualified namespace example](pattern-retargeting-references.md#qualified-root-module-selection)
@@ -429,10 +431,14 @@ take a fast path. For other controls the generator also checks whether
 any enabled write could change a known reset bit. For example, a register
 that resets to 1 and uses `en` for both write data and enable always
 holds or loads 1. Its inverse cannot enable another register after reset.
-This proof allows simultaneous writes when checking how a bit can change.
+If a second bit resets to 1 and only loads the first, it also stays at 1.
+Two bits that reset to 1 and can only copy each other stay at 1 as
+well. To check dependencies, the solver allows simultaneous writes and
+discards any candidate bit that can change. It repeats this test with
+the remaining candidates until all of them stay fixed under every write.
 
-The additional check examines up to 4,096 bits with a two-second budget
-and a 100 ms limit per solver query. Unknown reset values and unproved
+The additional check allows 4,096 bit visits including retries, with
+a two-second budget and a 100 ms limit per solver query. Unknown reset values and unproved
 bits stay unconstrained. A successful binding check does not establish
 reachability for a sequence of operations. The scheduler still has to
 find a route, and a search limit leaves reachability unresolved.
@@ -630,7 +636,11 @@ independent read.
 
 Bounded feedback components settle in simultaneous snapshots, beginning with
 actual pre-event storage. Self-holds retain data, convergent loops may settle,
-and oscillations fail. Feedback can pulse a ScanRegister reset even when its
+and oscillations fail. For a group of N bits with no downstream reset
+state, the solver considers at most the smaller of 32 and 3^N rounds.
+At fixed inputs, a repeated word over 0, 1 and x can only repeat the
+same transitions. Groups with reset sinks retain the 32-round bound.
+Feedback can pulse a ScanRegister reset even when its
 final level is inactive. Qualified interface-free models retain the resulting
 reset on uniquely owned, acyclic scan sinks with no writable-data feedback
 from those sinks. Unknown assertions preserve uncertainty. This is a digital
@@ -848,8 +858,24 @@ dependency-guided planner. It tries a direct scan first, then opens reachable
 SIBs and releases resets in verified batches. Requested partial or X writes
 keep their original controlling fill. The planner respects reservations, and
 retains the bounded solver as a fallback for incompatible prerequisites.
-The maintained fixtures cover 40 nested SIBs and 256 independently gated
-SIB/TDR pairs on one serial path.
+The maintained fixtures cover 40 nested SIBs and up to 704 independently
+gated SIB/TDR pairs on one serial path.
+
+For 32 or more candidate control registers, the planner first tries to
+prove a sparse set of prerequisite writes. Initially it forbids every
+write. If one prohibition alone causes a contradiction, that register
+must be driven. The planner removes the prohibition and tries again.
+Given a feasible candidate, it checks whether any route can omit or
+change one of its writes. If none can, the candidate already minimizes
+the number of writes and fixes every emitted value. Each of at most
+four probes and the final check has a 100 ms solver limit. Alternatives
+or inconclusive results retain the usual write-count and unsigned fill
+objectives. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+
+A closed scan edge contributes no observation, input length or source
+constraint. Folding constant gates keeps a known bypass from duplicating
+the downstream observation expression at every branch. The planner
+still replays each scan against the modeled state.
 Normal scheduling minimizes the horizon within its modeled alternatives.
 [Dependency fixtures](../../../tests/cases/ours/pattern_generation/dependency_scheduling/README.md)
 
@@ -1756,10 +1782,13 @@ verified wrapper can evaluate argument substitutions once and specialize
 releases to the observed argument or invocation sequence. Every candidate is
 re-executed with its original operation order.
 
-The caller rewrite follows register-controlled resets. For a local
-reset driven only by an input pin, the main scheduler can drive that
-pin directly. Include the pin write and apply in the source if the
-reset-only file also needs to drive it explicitly.
+The caller rewrite follows both registers and writable primary inputs.
+For example, when a mux passes the inactive global reset only with
+`enable=1`, the rewrite inserts `iWrite enable 0b1` and `iApply` before
+the dependent group. A pin controlling a reset on a register must be
+released before writing that register. Unchanged pin slices stay out of
+the rewrite. If the procedure already applies the release before use,
+the caller needs no extra write.
 
 If a procedure resets the network and then accesses a target held in local
 reset, a release inserted before the call can be lost. Main generation can

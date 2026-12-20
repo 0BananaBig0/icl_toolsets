@@ -69,7 +69,9 @@ fragments. Keep strict IEEE validation and supported editor protocols.
 3. Execute PDL files in order using the shared PDL frontend. Top-level
    calls define the entry sequence. Identify a procedure by ICL module,
    PDL namespace and procedure name. A replacement affects subsequent
-   calls only. Report the source locations of replacements in both languages.
+   calls only. Pending operations retain their resolved target, caller
+   context and clock across files and replacements. Report the source
+   locations of replacements in both languages.
 
 Keep the default compatibility profile and the existing `--strict-ieee`
 checks. Apply the [reference policy](#language-conformance-and-references)
@@ -116,6 +118,9 @@ comparisons and generated PDL.
 4. For the optional [reset-only rewrite](src/pattern/pattern-generation.md#local-reset-output),
    combine source files in input order. Insert releases before the
    affected caller group without flushing pending operations early.
+   Include writable pin controls and restrict pin writes to the required
+   bits. Reuse an explicit release inside a call when it precedes the
+   dependent access. Reject a rewrite with no safe caller boundary.
    Preserve procedure definitions byte for byte. Replay the rewrite to
    check the original operation sequence before publishing it.
 
@@ -175,6 +180,8 @@ Diagnose invalid inputs, unavailable routes, unsupported operations,
 unresolved reset prerequisites and exhausted work limits. Include the
 relevant source location and call context. Distinguish a search limit
 from proof that a target is unreachable.
+For a deferred operand error, identify the original operation and call
+as well as the apply that exposed the error.
 
 Reject output paths that alias an input or another output. Stage artifacts
 until generation succeeds. If publication requires several renames and
