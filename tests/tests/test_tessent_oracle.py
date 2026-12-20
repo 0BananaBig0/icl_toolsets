@@ -49,6 +49,21 @@ class Oracle(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'directory prefix'):
                     oracle.compare(bundle, Path('/no/trace'))
 
+    def test_empty_bundle_requires_layout_before_publication(self):
+        for index, fields in enumerate(({}, {'case_directory_prefix': ''})):
+            with self.subTest(fields=fields):
+                bundle = self.root / f'empty_{index}'
+                bundle.mkdir()
+                report = json.dumps(dict(mode='comparison', cases=[], **fields))
+                (bundle / 'bundle.json').write_text(report)
+                with self.assertRaisesRegex(ValueError, 'directory prefix'):
+                    oracle.run_bundle(bundle, '/no/tool', 1)
+                self.assertFalse((bundle / 'results.json').exists())
+                (bundle / 'results.json').write_text(report)
+                with self.assertRaisesRegex(ValueError, 'directory prefix'):
+                    oracle.compare(bundle, Path('/no/trace'))
+                self.assertFalse((bundle / 'comparison.json').exists())
+
     def test_run_and_compare_reject_case_directory_symlinks(self):
         bundle = self.root / 'bundle'
         report = oracle.prepare(self.root, [self.case], bundle, reference_only=True)

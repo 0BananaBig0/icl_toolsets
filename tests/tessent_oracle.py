@@ -170,9 +170,13 @@ def tessent_script(top, icl_names, pdl_names, bsdl_name=None, testbench=False):
     return '\n'.join(lines)
 
 
-def case_directory(bundle, report, case):
+def validate_case_layout(report):
     if report.get('case_directory_prefix') != 'test_':
         raise ValueError('unsupported case directory prefix')
+
+
+def case_directory(bundle, report, case):
+    validate_case_layout(report)
     name = case['id']
     if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', name):
         raise ValueError(f'invalid case id: {name}')
@@ -279,6 +283,7 @@ def testbench_hashes(directory):
 
 def run_bundle(bundle, tessent, timeout):
     report = json.loads((bundle / 'bundle.json').read_text())
+    validate_case_layout(report)
     if (bundle / 'results.json').exists():
         raise FileExistsError('results already exist; prepare a fresh bundle')
     seen = set()
@@ -330,6 +335,7 @@ def run_bundle(bundle, tessent, timeout):
 
 def compare(bundle, trace):
     report = json.loads((bundle / 'results.json').read_text())
+    validate_case_layout(report)
     for case in report['cases']:
         directory = case_directory(bundle, report, case)
         if report['mode'] != 'comparison' or not (directory / 'ours.pdl').is_file():

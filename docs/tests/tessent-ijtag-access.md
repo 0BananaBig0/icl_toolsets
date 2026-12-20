@@ -140,8 +140,9 @@ The independent `--local_reset_structure` option still produces JSON.
   writer. Mixed-case BSDL source remains valid. Missing broadcast evidence
   still prevents unsafe assumptions about external scan events.
 - Raw scans use `ApplyRawScans` for both single and parallel results.
-- The [Tessent runner](tessent-oracle.md) requires the current `test_`
-  directory marker. All four certificate schemas occur in checked-in
+- The [Tessent runner and comparison command](tessent-oracle.md) require
+  the current `test_` directory marker. Both reject unmarked empty bundles
+  before writing a report. All four certificate schemas occur in checked-in
   reference results. They remain part of current verification.
 
 After cleanup, the dynamic and static builds each passed **2,022 tests

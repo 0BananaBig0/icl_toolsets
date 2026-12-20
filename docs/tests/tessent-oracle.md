@@ -215,7 +215,8 @@ test_equivalence/
       run.tcl
 ```
 
-The runner and comparison command require this explicit layout marker.
+The runner and comparison command require this explicit layout marker
+even when the case list is empty.
 Prepare a fresh bundle if the marker is missing. Both commands reject
 unsupported prefixes, escaping case IDs and case directory symlinks.
 
@@ -319,7 +320,7 @@ wall time and peak RSS, run:
 
 ## Harness checks
 
-`make tessent-oracle-check BISON=/usr/bin/bison` runs 23 Python harness tests and
+`make tessent-oracle-check BISON=/usr/bin/bison` runs 24 Python harness tests and
 17 static-trace tests (including multiple rejection subcases). Checks cover
 original/rewrite routing, expected-error enforcement, timeout handling, stale
 outputs, altered scripts/rewrites, inventory accounting, exact source module
