@@ -192,6 +192,25 @@ class Oracle(unittest.TestCase):
         self.assertIn('-pdl -pattern_sets oracle', calls)
         self.assertIn('source_0.pdl', calls)
 
+    def test_crash_cannot_satisfy_expected_diagnostic(self):
+        # Tessent Shell 2026.2 emitted a diagnostic before catching SIGSEGV.
+        case = dict(self.case, expected='error', diagnostic='Could not find file')
+        for code, expected in ((139, 'crash'), (1, 'tool_error')):
+            with self.subTest(code=code):
+                bundle = self.root / f'bundle_{code}'
+                oracle.prepare(self.root, [case], bundle, reference_only=True)
+                tool = self.root / 'tessent'
+                tool.write_text('#!/bin/sh\necho "//  Error: Could not find file:"\n'
+                                + ('echo "SIGSEGV caught."\n' if code == 139 else '')
+                                + f'exit {code}\n')
+                tool.chmod(0o700)
+                job = oracle.run_bundle(bundle, str(tool), 5)['cases'][0]
+                self.assertEqual(job['outcome'], expected)
+                self.assertEqual(job['expectation_met'], code == 1)
+                self.assertEqual(job['status'], 'reference_fail' if code == 139 else 'reference_pass')
+        for code in (-11, 139):
+            self.assertEqual(oracle.result_status(code, '', self.root / 'absent'), 'crash')
+
     def test_zero_exit_with_tool_error_cannot_pass(self):
         output = self.root / 'result.pdl'
         output.write_text('iApply')

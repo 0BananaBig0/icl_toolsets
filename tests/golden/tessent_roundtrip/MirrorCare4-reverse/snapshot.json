@@ -1,0 +1,87 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "MirrorCare4",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Mirror4.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/Mirror4.icl": "f06ae97ea169a6647fa38aa34a1dc3108914a06f874f9f413a01175ac65b554e",
+    "tests/cases/ours/tessent_golden/limits/MirrorCare4.pdl": "421d73fc869ed7b270ec01dd9d08d1f61c305919c09560bc7230d32992726d77"
+  },
+  "job": {
+    "id": "MirrorCare4",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Mirror4.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "f06ae97ea169a6647fa38aa34a1dc3108914a06f874f9f413a01175ac65b554e",
+      "source_0.pdl": "421d73fc869ed7b270ec01dd9d08d1f61c305919c09560bc7230d32992726d77",
+      "run.tcl": "da3df043ab9065068e4a7a43d656d7d3b1d36432c5f2923f04900bd0198349a3"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/Mirror4.icl": "f06ae97ea169a6647fa38aa34a1dc3108914a06f874f9f413a01175ac65b554e",
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4.pdl": "421d73fc869ed7b270ec01dd9d08d1f61c305919c09560bc7230d32992726d77"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.727395083755255,
+    "outcome": "ok",
+    "result_sha256": "e4a4dbdb88d786c5bfb70cf52da2785284dbd06c5630c161e7ae0c2af5328e55",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [],
+        "reads": [
+          [
+            "q",
+            3,
+            "1"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "55b021c4eb142a607123c554b93449881d8001e891914580afdca9603450add3",
+  "artifacts": {
+    "flat.pdl": "d6eb45df2c58e9f07a7476c0d5885282989266d7a50f50c2d58d0c4446d72b40",
+    "vendor.pdl": "e4a4dbdb88d786c5bfb70cf52da2785284dbd06c5630c161e7ae0c2af5328e55"
+  }
+}

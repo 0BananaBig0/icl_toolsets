@@ -1,0 +1,8 @@
+iProcsForModule Board
+
+iProc oracle {} {
+
+   iReset
+   iRunLoop 3 -tck
+
+}

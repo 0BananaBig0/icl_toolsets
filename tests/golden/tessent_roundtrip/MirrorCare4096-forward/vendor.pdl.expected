@@ -1,0 +1,10 @@
+iProcsForModule Chains
+
+iProc oracle {} {
+
+   iReset
+   iRead q[4095] 0b1
+   iApply
+
+
+}

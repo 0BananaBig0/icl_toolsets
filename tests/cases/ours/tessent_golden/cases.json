@@ -724,6 +724,166 @@
       ],
       "requires_local_reset": false,
       "expected": "ok"
+    },
+    {
+      "id": "CopyDifferent",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/CopySame.pdl"
+      ]
+    },
+    {
+      "id": "Mirror4",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4.pdl"
+      ]
+    },
+    {
+      "id": "Mirror4096",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4096.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4096.pdl"
+      ]
+    },
+    {
+      "id": "MirrorCare4",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/MirrorCare4.pdl"
+      ]
+    },
+    {
+      "id": "MirrorCare4096",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Mirror4096.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/MirrorCare4096.pdl"
+      ]
+    },
+    {
+      "id": "Tap1",
+      "top": "MultiTapTop",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Tap1.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/Tap1.pdl"
+      ],
+      "bsdl": "tests/cases/ours/tessent_golden/limits/Tap1.bsdl",
+      "bsdl_entity": "Probe0"
+    },
+    {
+      "id": "WaitClient",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/WaitClient.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/WaitClient.pdl"
+      ]
+    },
+    {
+      "id": "NamedFixed",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.pdl"
+      ]
+    },
+    {
+      "id": "ResetEnabled",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/ResetEnabled.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/CopySame.pdl"
+      ]
+    },
+    {
+      "id": "SeedPair",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/CopyDifferent.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/SeedPair.pdl"
+      ]
+    },
+    {
+      "id": "NamedCared",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedCared.pdl"
+      ]
+    },
+    {
+      "id": "NamedDirect",
+      "top": "Chains",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/pattern_generation/simultaneous_chains/network.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/NamedFixed.pdl"
+      ]
+    },
+    {
+      "id": "TapPlain",
+      "top": "MultiTapTop",
+      "requires_local_reset": false,
+      "expected": "ok",
+      "icl": [
+        "tests/cases/ours/tessent_golden/limits/Tap1.icl"
+      ],
+      "pdl": [
+        "tests/cases/ours/tessent_golden/limits/TapPlain.pdl"
+      ],
+      "bsdl": "tests/cases/ours/tessent_golden/limits/Tap1.bsdl",
+      "bsdl_entity": "Probe0"
     }
   ]
 }

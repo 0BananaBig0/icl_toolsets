@@ -320,7 +320,13 @@ wall time and peak RSS, run:
 
 ## Harness checks
 
-`make tessent-oracle-check BISON=/usr/bin/bison` runs 24 Python harness tests and
+An expected error requires a matching diagnostic and an ordinary
+`tool_error`. A subprocess signal or a shell status of 128 plus a valid
+signal counts as `crash` even if Tessent first printed the expected
+diagnostic. A timeout also fails the comparison. The [multi-link logs](tessent-ijtag-access.md#reproduction-records)
+show this sequence for exit 139.
+
+`make tessent-oracle-check BISON=/usr/bin/bison` runs 25 Python harness tests and
 17 static-trace tests (including multiple rejection subcases). Checks cover
 original/rewrite routing, expected-error enforcement, timeout handling, stale
 outputs, altered scripts/rewrites, inventory accounting, exact source module

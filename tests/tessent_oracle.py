@@ -255,6 +255,10 @@ def prepare(root, cases, output, generator=None, reference_only=False, inventory
 def result_status(code, console, output):
     if code == 124:
         return 'timeout'
+    # Direct subprocesses return -signal. The Tessent shell wrapper
+    # returns 128 + signal and may print a diagnostic before crashing.
+    if code < 0 or code - 128 in signal.valid_signals():
+        return 'crash'
     if code or re.search(r'^//\s*Error:|^ICL_TOOLSETS_ORACLE_ERROR:', console, re.M):
         return 'tool_error'
     if MARKER not in console.splitlines():

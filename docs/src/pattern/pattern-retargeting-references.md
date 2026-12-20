@@ -12,8 +12,8 @@ to prepare a comparison. Find the relevant evidence by topic.
 ## Authority
 
 Apply [L3 in requirements](../../requirements.md#language-conformance-and-references)
-in order of authority. Follow IEEE 1687-2014 first, then Tessent, Synopsys
-and finally open-source tools. Compare a minimal case and a control through
+in order of authority. Use only IEEE 1687-2014 and then Tessent as external
+references. Compare a minimal case and a control through
 the stage in question. For scheduling, record whether the tool reached
 `iApply` and exported a pattern. If the evidence remains inconclusive,
 document the chosen behavior, warn when it is used and test the warning.

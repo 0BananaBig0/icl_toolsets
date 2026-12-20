@@ -12,8 +12,8 @@ Preserve local edits.
 ## Scope and invariants
 
 - Follow [G1–G6](../requirements.md#pattern-generator) and
-  [L3](../requirements.md#l3-reference-authority). Reference priority is
-  IEEE 1687-2014, Tessent, Synopsys, then open-source tools. Preserve strict
+  [L3](../requirements.md#l3-reference-authority). Use only IEEE 1687-2014
+  and then Tessent for external evidence. Preserve strict
   IEEE checks and the default external dialects. Do not keep interfaces,
   aliases or readers solely for older repository versions.
 - Only model signals represented by ICL and PDL. Honor existing BSDL
@@ -136,10 +136,12 @@ when extending the checks.
 Check wider competing routes and state correlations across independently
 enabled registers. Keep negative controls for shared raw returns,
 unsupported clock ordering and cyclic callbacks. Use the supplied ordered
-libraries and configured models
-for corpus checks. Missing companion files, live vendor results, tester
-timing and device observations remain in the
-[device queue](tessent-ijtag-access.md#device-evidence-follow-up).
+libraries and configured models for corpus checks.
+The [live comparisons](tessent-ijtag-access.md#live-tessent-comparisons-on-2026-12-20)
+record the six areas above. The original multi-link jobs crashed during
+Tessent elaboration. Callback and unnamed shared-return models failed
+before PDL execution. Keep those cases separate from successful controls.
+Tester timing and device observations are outside software acceptance.
 
 ## Closed regressions
 
@@ -373,7 +375,10 @@ for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
   python3 -B tests/src/pattern/test_modeled_parallel_raw.py "$gen" ModeledParallelRaw.test_fixed_mux
   python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" \
     MultipleTaps.test_multiple_tap_scale MultipleTaps.test_elapsed_data_register \
-    MultipleTaps.test_callback_endpoint_after_tap_wait
+    MultipleTaps.test_callback_endpoint_after_tap_wait \
+    MultipleTaps.test_coincident_data_feedback_preserves_output
+  python3 -B tests/src/pattern/test_raw_board_tap.py "$gen" \
+    RawBoardTap.test_tessent_distinct_clock_exports
   python3 -B tests/src/pattern/test_callback_endpoint_readback.py "$gen" \
     CallbackEndpointReadback.test_write_callback_tck
   python3 -B tests/src/pattern/test_ordinary_read_scope.py "$gen" \
@@ -384,11 +389,13 @@ python3 -B tests/src/test_ieee1687.py --build build --group K04
 
 The [2026-12-20 qualification](tessent-ijtag-access.md#modeled-ijtag-qualification)
 passed 2,041 tests in 103 scripts per build, 11,240 IEEE checks, seven
-offline goldens and 81 directional round trips. The focused command
-passed 27 tests per build and 134 K04 checks. See the
+offline goldens and the original 81 directional round trips.
+The follow-up kept the same generator binaries. Both builds passed
+11,240 IEEE checks, seven legacy goldens and [102 directional checks](tessent-goldens.md#modeled-ijtag-controls).
+The focused command now covers 29 tests per build and 134 K04 checks. See the
 [contention results](tessent-ijtag-access.md#contended-multi-tap-runs)
 before assessing scalability. The project coverage gate remains open.
-No live vendor tools or hardware ran during this handoff.
+The follow-up used Tessent Shell 2026.2. No hardware ran.
 
 For each change, reproduce the gap first and keep a passing control. Check
 the actual output, then replay generated PDL against the original model

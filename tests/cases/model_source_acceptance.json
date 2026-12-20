@@ -1110,6 +1110,10 @@
       "stage": "serialize",
       "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
     },
+    "cases/ours/tessent_golden/limits/Tap1.icl::MultiTapTop": {
+      "stage": "serialize",
+      "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"
+    },
     "cases/standard/access_link/ieee_examples.icl::Top": {
       "stage": "serialize",
       "diagnostic": "unbound IEEE 1149.1 AccessLink: bind the matching BSDL before flat export"

@@ -1,0 +1,101 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "forward",
+  "case": {
+    "id": "MirrorCare4096",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Mirror4096.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4096.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/Mirror4096.icl": "fce693550a51447f2097d1e8c88db27cbf99def4082fb72ca17aaa2bc3e135be",
+    "tests/cases/ours/tessent_golden/limits/MirrorCare4096.pdl": "2c79775522dc78f9302874b854b1e6c0ba58925504ae3bf0a7e94a54747580a9"
+  },
+  "job": {
+    "id": "MirrorCare4096",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/Mirror4096.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4096.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "fce693550a51447f2097d1e8c88db27cbf99def4082fb72ca17aaa2bc3e135be",
+      "source_0.pdl": "2c79775522dc78f9302874b854b1e6c0ba58925504ae3bf0a7e94a54747580a9",
+      "run.tcl": "17005aa945cf297592a4786d81196425cd5e13b0f01756553f4dc43f1348715d",
+      "ours.pdl": "da85456bc178cad01e97c26125e952221af4a4cb1b3c510d4f3070af81396961"
+    },
+    "generator_command": [
+      "/home/banana/cpp_workspace/icl-format/build/icl-pattern-generation",
+      "--icl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_MirrorCare4096/design_0.icl",
+      "--pdl",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_MirrorCare4096/source_0.pdl",
+      "--top_module",
+      "Chains",
+      "--output",
+      "/tmp/ijtag-evidence.9MigmK0p/run_20261220_initial/forward/test_MirrorCare4096/ours.pdl"
+    ],
+    "generator_exit": 0,
+    "generator_seconds": 0.06431308499304578,
+    "tessent_pdl_inputs": [
+      "ours.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/Mirror4096.icl": "fce693550a51447f2097d1e8c88db27cbf99def4082fb72ca17aaa2bc3e135be",
+      "tests/cases/ours/tessent_golden/limits/MirrorCare4096.pdl": "2c79775522dc78f9302874b854b1e6c0ba58925504ae3bf0a7e94a54747580a9"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 8.880905761383474,
+    "outcome": "ok",
+    "result_sha256": "b8907144936345a509d345aa902d9a9a2f706d34b2ea8b72d343206ed17e7fe3",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [],
+        "reads": [
+          [
+            "q",
+            4095,
+            "1"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "5353abee9d06b54aba33d20cd403cf2e015b888c87d2836c5ebb887649389b39",
+  "vendor_console_sha256": "8c26ec97ba45d8ed64149c6c3da3e9613cd7adbeb234b1d07f799ccb5a032b75",
+  "artifacts": {
+    "flat.pdl": "da85456bc178cad01e97c26125e952221af4a4cb1b3c510d4f3070af81396961",
+    "vendor.pdl": "b8907144936345a509d345aa902d9a9a2f706d34b2ea8b72d343206ed17e7fe3"
+  }
+}

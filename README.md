@@ -150,10 +150,10 @@ Synopsys and open-source tools by default. For a portability check, pass
 `--strict-ieee` to a formatter or add it to the language server's launch
 arguments. The current tools offer these two modes.
 
-Across all tools, follow [the reference order](docs/requirements.md#language-conformance-and-references)
-**IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
-Use this order both to resolve conflicts and to decide how to implement
-behavior the standard leaves open, including TAP operation.
+Across all tools, [external evidence](docs/requirements.md#l3-reference-authority)
+comes only from **IEEE 1687-2014 first and Tessent second**. Preserve other
+dialects for interoperability. Use Tessent to investigate behavior the
+standard leaves open, including TAP operation.
 Both modes keep IEEE syntax that a tool supports only in part. For example,
 repeated `Source` items in a `ToTMSPort` and repeated `DefaultLoadValue` items
 in a `ScanInterface` or `Chain` produce a Tessent portability warning.
@@ -749,8 +749,8 @@ See [merge behavior](docs/src/pattern/pattern-generation.md#merge-scheduling).
 
 Three further TAP cases covering computed-port writes, child-enable ownership,
 and merged observations are certified in both directions with Tessent 2026.2.
-The offline suite contains 81 directional certificates across 55 cases
-(40 forward and 41 reverse), plus seven legacy certificates.
+The offline suite contains 102 directional certificates across 68 cases
+(50 forward and 52 reverse), plus seven legacy certificates.
 [Run the comparisons](docs/tests/tessent-goldens.md#commands).
 
 The experimental retargeter supports qualified multi-TAP, system-clock waits,

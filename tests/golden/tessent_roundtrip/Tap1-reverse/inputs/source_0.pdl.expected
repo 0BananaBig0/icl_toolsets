@@ -1,0 +1,8 @@
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule MultiTapTop
+iProc exercise {} {
+ iReset
+ iWrite c0.value 1
+ iApply -together
+}
+iCall exercise
