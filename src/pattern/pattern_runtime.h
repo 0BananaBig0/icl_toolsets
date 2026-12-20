@@ -56,6 +56,10 @@ struct Operation {
   std::weak_ptr<const void> modeled_history_route{};
   // Resolve at Apply, after effective writes and callback dispatch are known.
   std::shared_ptr<CallbackFillProjection> callback_fill{};
+  // ICL scope of the invoking procedure, independent of iPrefix.
+  size_t procedure_scope = 0;
+  // Original commit site of an access combined with a different iApply.
+  std::shared_ptr<const Operation> merged_apply{};
 };
 
 struct ReadbackUpdate {

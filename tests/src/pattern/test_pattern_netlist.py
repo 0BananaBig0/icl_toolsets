@@ -602,7 +602,8 @@ iCall test
         body = HEADER + 'iProc start {} { iReset; iWrite a.value 7; iApply }\niCall start\n'
         pattern = self.replay(RESET_CHAIN, body)
         self.assertIn(b'iReset\niWrite release 0b1\niApply\n'
-                      b'iWrite a.value 0b0111\niWrite release 0b1\niApply\n', pattern)
+                      b'iWrite a.value 0b0111\niApply\n', pattern)
+        self.assertEqual(pattern.count(b'iWrite release 0b1\n'), 1)
         reset = self.root / 'reset.pdl'
         self.flags += ('--local_reset', reset)
         icl, source = self.root / 'source.icl', self.root / 'source.pdl'

@@ -1817,7 +1817,7 @@ Apply `iWrite dest 9` with `--model_readback`. The output route and the
 `SelectedBy 2'b11` control both invoke `store` once with `0b1001`, then
 observe `0b1001` with zero miscompares after `iRead endpoint 9; iApply`.
 The generated PDL matches across source and flat ICL and replays unchanged.
-During `--local_reset` rewriting the `store` definition is preserved.
+During `--only_release_local_reset` rewriting the `store` definition is preserved.
 The negative controls disable an output and drive the selector from a
 runtime input. Neither route invokes the callback for that write, and the
 failed native requests preserve the previous outputs.
@@ -2010,7 +2010,7 @@ With `--model_readback`, `iWrite dest 9; iApply` invokes `store` once with
 `0b1001`. The subsequent `iRead endpoint 9; iApply` observes `0b1001` with
 zero miscompares. The regression changes `choose` during the callback and
 checks a missing row, inverted bits and reversed bit order. Source, flat ICL,
-and generated PDL agree. With `--local_reset`, the rewritten program preserves
+and generated PDL agree. With `--only_release_local_reset`, the rewritten program preserves
 the `store` definition and generates the same output.
 [User-guide model](pattern-generation.md#route-through-several-rows-with-the-same-source) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 
@@ -2109,7 +2109,7 @@ Use the shared-bit `Chains` example and add
 apply `iWrite dest[3:2] 2` with `--model_readback`. The callback is invoked
 once with `0b10xx`. Apply `iRead endpoint 0b10xx` and use the actual-value
 and status getters. Both builds observe `0b1001` with zero miscompares.
-Source, flat ICL, and generated PDL replay agree. `--local_reset` retains
+Source, flat ICL, and generated PDL replay agree. `--only_release_local_reset` retains
 the `store` definition and produces equivalent replay. IEEE 1687-2014
 §6.4.12 defines the ordered wildcard decode, and §7.9.11 describes
 write slices and retaining the controlling state for X bits.
@@ -2149,7 +2149,7 @@ for the control and `iWrite dest 0b10xx` for the masked run. Initialize
 the callback apply and print the actual endpoint and compare status. Both
 native runs invoke `store` once with `0b10xx` and observe `0b1001` with
 zero miscompares. The generated PDL matches. Replaying the masked program
-with `--local_reset` preserves the `store` definition and produces the
+with `--only_release_local_reset` preserves the `store` definition and produces the
 same pattern on source and flat ICL.
 [User-guide operation](pattern-generation.md#mask-a-write-to-shared-callback-bits) · [Maintained regression](../../../tests/src/pattern/test_downstream_write_callbacks.py)
 

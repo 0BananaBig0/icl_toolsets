@@ -19,7 +19,7 @@ case under the requested rule. Independently generated local/vendor schedules
 from the original PDL may choose different routes or schedules. The separate
 strict fixed-point and formatter checks retain their comparison policies.
 
-Forward qualification feeds the **flat output**, never `--local_reset` output,
+Forward qualification feeds the **flat output**, never `--only_release_local_reset` output,
 to Tessent. It can stage source cases requiring automatic local-reset release.
 Reverse qualification feeds original source PDL to Tessent; cases marked as
 requiring local-reset insertion remain blocked in that direction because Tessent

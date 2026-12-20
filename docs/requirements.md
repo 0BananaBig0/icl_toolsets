@@ -66,9 +66,10 @@ The model needs no internal gate or flip-flop wiring.
 | Output | Contents |
 | --- | --- |
 | Main pattern (`--output`) | Deterministic, fully scheduled PDL. Include required local-reset releases and scan-path setup even when the caller requests no other output. |
-| Reset-only rewrite (`--local_reset`) | Additional source PDL with prerequisite reset writes and applies at caller sites. Preserve the original operations and procedure definitions. Do not insert extra writes solely to open a scan path. |
+| Reset-only rewrite (`--only_release_local_reset`) | Additional source PDL with prerequisite reset writes and applies at caller sites. Preserve the original operations and procedure definitions. Do not insert extra writes solely to open a scan path. |
 | Flat model (`--debug`) | Readable flat ICL retaining the identities needed to replay the original PDL. |
 | Reset map (`--local_reset_structure`) | Optional [mapping of instances to reset controls](src/pattern/pattern-generation.md#local-reset-structure). An ICL-only request for this report produces no PDL. |
+| [Local reset reassertion report](src/pattern/pattern-generation.md#local-reset-reassertion-report) | When user PDL reasserts a released local reset, write `<output-stem>.rpt` beside the main PDL. Identify the affected reset, module, instance, controlling value change, PDL file and line, procedure, command and apply site. |
 
 ### G3. State and scheduling
 
@@ -78,6 +79,13 @@ A test data register (TDR) can control the local reset of other registers.
 Determine the release value from the ICL connections, active polarity and
 modeled state. A register's name or `ResetValue` alone cannot identify
 a reset controller.
+
+Reuse each release until an effective PDL operation reasserts that reset.
+An unchanged scan load, ordinary comparison or superseded queued write
+does not count as a reassertion. Preserve explicit user writes. Only omit
+redundant logical loads when replay preserves the full ordered scan loads,
+comparisons and generated PDL. Keep `--local_reset` as a compatibility
+alias for `--only_release_local_reset`.
 
 1. Trace each target's reset sources. If a reset-control TDR has its own
    reset, follow that dependency upstream. Identify which controls need a write.
@@ -125,7 +133,7 @@ hardware adapter and is outside the generation workflow.
 For literal replay of exported TAP patterns, `--physical_pdl` preserves
 the supplied scan loads, including loads discarded by reset. It requires
 one capture, shift and update sequence per nonempty `iApply` and cannot
-be combined with `--local_reset`. Automatic release applies to retargeting
+be combined with `--only_release_local_reset`. Automatic release applies to retargeting
 logical requests.
 
 #### Pattern scheduling scalability

@@ -59,7 +59,7 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
 | Default PDL | Schedule logical requests. Generated PDL expands procedure access and includes prerequisite writes and applies. |
 | `--debug` | Preserve the elaborated topology, hierarchy associations and bound TAP metadata for flat-model replay. |
 | `--local_reset_structure PATH` | Write [local reset controls](#local-reset-structure) as JSON. With ICL alone this produces no PDL. |
-| `--local_reset PATH` | Also write the input program with required reset releases inserted at caller sites. |
+| `--only_release_local_reset PATH` | Also write the input program with required reset releases inserted at caller sites. |
 | `--physical_pdl` | Interpret each qualified nonempty register apply as one exact TAP capture, shift and update. Supply the flag on replay. |
 | `--model_readback` | Enable getters backed by modeled storage and captures on qualified routes. |
 | `--stil PATH` | Also export pin vectors and cared comparisons for qualified TAP patterns. |
@@ -354,7 +354,6 @@ iReset
 iWrite release 0b1
 iApply
 iWrite a.value 0b0111
-iWrite release 0b1
 iApply
 }
 ```
@@ -373,7 +372,7 @@ iPDLLevel 1 -version STD_1687_2014
 iCall generated_pattern
 ```
 
-The optional `--local_reset` file preserves the caller's source form.
+The optional `--only_release_local_reset` file preserves the caller's source form.
 Only the main output uses the level-0 wrapper.
 
 ### Ordered strict inputs
@@ -1207,7 +1206,7 @@ and phase forwarding, inactive immutable resets and compatible reservations.
 Physical PDL and STIL use binary scan input. Physical mode replays the current
 route and rejects
 unsupported features such as mixed data access, `iState`, `iMerge`, alias
-end-state defaults and `--local_reset`. Its qualified waits are described under
+end-state defaults and `--only_release_local_reset`. Its qualified waits are described under
 [clocks and waits](#clocks-and-waits).
 
 ## Tessent-generated TAP controllers
@@ -1725,12 +1724,12 @@ Without `--pdl`, the command writes only the JSON and an optional `--log`.
 With `--pdl`, the report covers the whole elaborated design, including
 instances the program never accesses. The map describes wiring. Release
 values, ordering and whether a write is schedulable depend on the model and
-current state. Use [`--local_reset`](#local-reset-output) to insert and
+current state. Use [`--only_release_local_reset`](#local-reset-output) to insert and
 verify the release sequence for a specific program.
 
 ### Local-reset output
 
-`--local_reset PATH` joins the PDL files in command-line order and also
+`--only_release_local_reset PATH` joins the PDL files in command-line order and also
 publishes source with any needed reset-control writes and applies inserted
 before whole caller groups. It preserves procedure definition bytes and
 retains the original operations. The fully scheduled main output additionally
@@ -1741,9 +1740,12 @@ Releasing a local reset does not insert an `iReset`. In the
 [nested example](../../../tests/cases/ours/pattern_generation/local_reset/README.md),
 the input issues one `iReset`. The reset-only rewrite writes `root=1`
 once, then `branch.release=1` once, each followed by an `iApply`.
-The main pattern writes `root=1` in all three scans because `root` stays
-on the active path. The first update releases the branch. The next two
-reload the same value to keep it released. For automatic resets at
+The next two scans keep `root` at 1. Standalone logical output can omit
+repeated automatic loads if replay reproduces the full ordered scan
+loads and comparisons and repeats the same omissions. Explicit writes,
+TAP, physical, timed, modeled readback and STIL output retain their loads.
+`--local_reset` is a compatibility alias. Supply only one spelling.
+For automatic resets at
 sequence boundaries, see [named sets and setup/end calls](#named-pattern-sets-and-scan-setupend-procedures).
 
 The planner follows transitive reset sources and actual polarity. It releases
@@ -1754,6 +1756,11 @@ rewrite, and held reservations stay protected. For a repeated Tcl caller, a
 verified wrapper can evaluate argument substitutions once and specialize
 releases to the observed argument or invocation sequence. Every candidate is
 re-executed with its original operation order.
+
+The caller rewrite follows register-controlled resets. For a local
+reset driven only by an input pin, the main scheduler can drive that
+pin directly. Include the pin write and apply in the source if the
+reset-only file also needs to drive it explicitly.
 
 If a procedure resets the network and then accesses a target held in local
 reset, a release inserted before the call can be lost. Main generation can
@@ -1766,9 +1773,50 @@ Unresolved reset sources, event dependencies or exhausted solver limits produce
 diagnostics before publication.
 [Reset fixture](../../../tests/cases/ours/pattern_generation/local_reset/README.md)
 
+### Local reset reassertion report
+
+When a PDL operation changes a modeled local reset from released to
+asserted, the generator writes a report beside the main PDL. This works
+with or without `--only_release_local_reset`. For example, use the nested
+fixture from the repository root.
+
+```sh
+d=tests/cases/ours/pattern_generation/local_reset
+work=$(mktemp -d)
+cat > "$work/calls.pdl" <<'PDL'
+iProc block {} {
+    iWrite root 0
+    iApply
+}
+iCall configure 10
+iCall block
+iCall configure 3
+PDL
+build/icl-pattern-generation --icl "$d/nested.icl" \
+  --pdl "$d/procedures.pdl" "$work/calls.pdl" \
+  --output "$work/main.pdl" --only_release_local_reset "$work/released.pdl"
+cat "$work/main.rpt"
+```
+
+The report traces `root 1 -> 0` to `iWrite root 0` in `block` and its
+`iApply`. Reset propagates to the branch and both leaves. The next
+`configure` call needs both releases again. Direct writes are identified
+by the effective changed bits. A merged write retains its original
+`iApply` site. The trace excludes wildcard selector bits and inactive
+mux branches. For indirect effects the report lists the
+queued operations and the committing command. It compares modeled levels
+at operation boundaries. It cannot identify unmodeled signals or pulses
+that settle between those boundaries.
+
+An initial reset, an automatic set boundary and loads that preserve a
+release produce no new report. A later successful run without events
+refreshes an existing generator report with an empty result. Keep
+unrelated files away from the report path. The generator rejects a
+`--log` path that would overwrite an existing reset report.
+
 ### Comparing local-reset designs with Tessent
 
-Generate both artifacts using `--local_reset released.pdl --output native.pdl`.
+Generate both artifacts using `--only_release_local_reset released.pdl --output native.pdl`.
 Give Tessent `released.pdl` to compare against the logical source sequence with
 local resets deasserted. Use `native.pdl` for the separate reverse test of the
 scheduled main pattern. Direct TAP test-logic-reset wiring requires no
@@ -1927,7 +1975,7 @@ build/icl-pattern-generation \
 
 The result contains `iRunLoop 3 -tck`, which takes 300 ns at the specified
 period. The note reports 9. Replay generated counted PDL without the
-period option. Replay the original or `--local_reset` source with the
+period option. Replay the original or `--only_release_local_reset` source with the
 same period. Finish pending requests before waiting. Each wait preserves
 earlier observations. A subsequent read can see changes from capture and
 update edges inside the wait.

@@ -109,7 +109,7 @@ inverted aliases, and the reference indexes after fill removal. Run
 
 Modeled readback replays expanded ordinary writes from the callback body and
 keeps abstract callback storage unknown. Verify endpoint observations with
-`test_callback_endpoint_readback.py` and repeat with `--local_reset` when changing
+`test_callback_endpoint_readback.py` and repeat with `--only_release_local_reset` when changing
 callback replay or reset settlement. [Endpoint readback](pattern-generation.md#actual-endpoint-observations-in-write-callbacks)
 
 For primary-write solver changes, use the callback-state benchmark to compare

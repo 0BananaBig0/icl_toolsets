@@ -154,7 +154,7 @@ python3 tests/tessent_oracle.py prepare \
   --generator build/icl-pattern-generation --output build/local-reset-oracle
 ```
 
-Preparation stages the generator-produced `--local_reset` artifact for
+Preparation stages the generator-produced `--only_release_local_reset` artifact for
 Tessent and the flattened PDL for comparison. The transitive fixture's strict
 trace differs, including the final SIB state. The reference export is PDL
 (`write_patterns -pdl`). Golden qualification can also request
@@ -224,7 +224,7 @@ source bytes, case IDs, or expected vendor outcomes.
 ## Input contract
 
 In comparison mode the generator receives the original ordered ICL and PDL
-inputs, with `--output ours.pdl --local_reset local_reset.pdl`. Tessent receives
+inputs, with `--output ours.pdl --only_release_local_reset local_reset.pdl`. Tessent receives
 the same ICL and **only `local_reset.pdl`**. This preserves the user's requirement
 that Tessent need not discover/release local-reset TDRs itself. Missing generator,
 failed execution or missing rewrite cannot pass as a successful comparison.

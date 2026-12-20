@@ -528,7 +528,7 @@ Physical mode requires binary loads, direct common TAP controls and explicit
 own apply. On a scan-only board with independently controllable TAP lanes,
 name the root TAP interface in each raw scan. A shared TCK requires separate
 TMS pins so the other TAPs can stay in idle. Mixed data access, AccessTogether
-aliases, end-state defaults and `--local_reset` remain unsupported.
+aliases, end-state defaults and `--only_release_local_reset` remain unsupported.
 
 For controller-driven patterns, the generator assumes each controller is
 an IEEE 1149.1 TAP. The same state machine applies to every TAP on a board.
@@ -692,7 +692,12 @@ opposite phases of the same root clock. See the
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset_structure PATH` | Write a [JSON map of instances to local reset controls](docs/src/pattern/pattern-generation.md#local-reset-structure). Each value names an `iWrite` pin or register bit. Works with ICL alone or alongside PDL generation. |
-| `--local_reset PATH` | Write source PDL with transitive local-reset releases before main-level writes, calls, Tcl compounds or whole merge blocks; preserve procedure definitions and combine ordered input files. |
+| `--only_release_local_reset PATH` | Write source PDL with required reset releases at caller sites. Preserve procedure definitions. The older spelling `--local_reset` remains an alias. |
+
+When a PDL operation reasserts a released local reset, the generator
+writes a [report](docs/src/pattern/pattern-generation.md#local-reset-reassertion-report)
+beside the main pattern. For example, `--output run/main.pdl` yields
+`run/main.rpt` with the affected instances, controls and PDL call sites.
 
 To skip child blocks in three selected files, list all five ICL files in their
 read order and use the same path spellings for the selection.
