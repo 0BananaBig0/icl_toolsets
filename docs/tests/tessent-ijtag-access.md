@@ -21,6 +21,40 @@ and 25 bits. Its top is a scan client. At the first apply (export line 10)
 A physical test would need the enclosing TAP, opcode and port bindings.
 No instrument behavior or hardware response was verified.
 
+## Device evidence follow-up
+
+The [nine-rule workflow](ijtag-verification.md#reference-evidence-and-limits)
+now has positive, negative and incomplete reference cases. Device
+qualification remains open for all nine rules. Preserve the successful
+access results above. The new checks do not require instrument algorithms.
+
+On 2026-12-20 the dynamic generator reproduced all five direct hashes
+below. Reverse replay matched all five archived exports. CPU physical
+PDL replay matched both exports and rejected a corrupted comparison
+without changing earlier outputs. PIC physical replay required a TAP.
+Strict generation still rejected the original ranged RefEnum
+before replacing any output. The optional model helper produced these
+compatibility inventories without authorizing any loads.
+
+| Cases | Scopes per case | Scan registers | ScanMux rows | Elapsed seconds | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| CPU 2 and 4 | 101 | 295 | 206 | 0.03 | 17,336–17,460 |
+| PIC 73, 74 and 76 | 36 | 104 | 69 | 0.01 | 11,588–11,744 |
+
+These are counts of modeled objects. For each selected revision, obtain
+the hierarchical port inventory, reviewed access roles, TAP ownership
+and allowed loads. Then compare observed register updates, reset levels,
+selected branches and serial returns. PIC still needs its enclosing TAP
+to establish controller-level behavior.
+
+On x86-64 Linux, GNU time measured `build/ijtag_model` with the original
+ICL, explicit top, compatibility profile, empty BSDL and load lists and
+zero budget. For the [reference run](ijtag-verification.md#run-the-reference-design),
+three invocations of the Python command with `--bench` and a fresh output
+directory took 0.28–0.29 seconds and 38,512–38,724 KiB peak with Python
+3.14.11 and Icarus 14.0. Yosys 0.71+ produced the inventory beforehand.
+No baseline speed comparison was made.
+
 ## Baseline at `7fcc6b0e`
 
 Both CPU runs hit the scheduler limit at source line 5 and at vendor apply 2 (line 14). Physical replay rejected the IR at apply 1 (line 8) for excess event work. All PIC modes stopped before the first apply at the shift-only host (reassembled line 480, original line 489).

@@ -30,6 +30,23 @@ goldens were added or replaced.
 | 6.4.17(c) | One link passed. Duplicate `BSDLEntity` failed parsing. Two links on one TAP triggered a local multiple-driver diagnostic. Tessent exited 139 during elaboration, so that vendor comparison remains unresolved. | Check link ownership against the complete device interface map. |
 | 6.7(c) | An implicit output without a TMS source failed. For an explicit constant output with no TMS input, Tessent and default generation accepted the model. Strict generation required the input. | Compare all TMS pins with the design inventory. |
 
+### Design verification baseline
+
+On 2026-12-20 at `808bc227`, the dynamic generator reproduced the
+acceptance and rejection results for all 45 inputs in both profiles.
+Compatibility mode accepted 31 and strict mode accepted 22. All 28
+archived exports matched on reverse replay using the ordered apply
+group comparator. The three input manifests, 45 vendor logs and 28
+exports matched the recorded hashes. This check used the archived
+Tessent 2026.2 results without running Tessent again.
+
+The [optional verifier](ijtag-verification.md) now exercises all nine
+checks on reference inputs under [G7–G9](../requirements.md#ijtag-network-verification).
+The device results remain partial. The three archived input manifests
+contain ICL, PDL, Tcl and 13 BSDL files. They supply no matching HDL,
+reviewed pin maps or observed traces. Preserve the vendor crash and the
+profile differences above when assessing new evidence.
+
 For the bridge checks, default generation accepts the exported chip's
 TRST-to-reset connection. Strict generation rejects that source type on
 the unmodified chip as well. Keep the profiles distinct when reproducing

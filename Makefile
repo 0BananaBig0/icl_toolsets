@@ -1116,6 +1116,9 @@ check check-static: pattern-symbolic-static-check
 pattern-scheduler-check: $(BUILD_DIR)/pattern_scheduler_test
 	@$(BUILD_DIR)/pattern_scheduler_test
 	@python3 tests/tests/src/pattern/test_benchmark_downstream_write_callbacks.py
+$(BUILD_DIR)/ijtag_model: tests/src/pattern/ijtag_model.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
+
 $(BUILD_DIR)/pattern_scheduler_test: tests/src/pattern/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
@@ -1156,6 +1159,10 @@ $(PATTERN_GENERATOR): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o $(PATTE
 $(PATTERN_GENERATOR_STATIC): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o $(PATTERN_OBJECTS) $(SOLVER_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(BUILD_DIR)/utility/json.o | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
+.PHONY: ijtag-verification-check
+ijtag-verification-check: $(BUILD_DIR)/ijtag_model $(PATTERN_GENERATOR)
+	python3 tests/src/pattern/test_ijtag_verification.py
+
 .PHONY: pattern-generation-check pattern-generation-static-check
 define pattern_generation_tests
 python3 tests/src/pattern/test_icl_pattern_generation_main.py $1
