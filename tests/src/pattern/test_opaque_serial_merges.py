@@ -164,7 +164,7 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
         self.assertEqual(self.notes(reference),[b'0bxxxxxxxx',b'0bxxxxxxxx',b'0',b'0'])
         for source_icl in (icl,self.root/'debug/Chains.icl'):
             reset = self.root/'reset.pdl'
-            result = self.run_tool(source_icl,pdl,'reset/result.pdl',extra=('--local_reset',str(reset)))
+            result = self.run_tool(source_icl,pdl,'reset/result.pdl',extra=('--only_release_local_reset',str(reset)))
             self.assertEqual(result,reference)
             self.assertIn('iProc first',reset.read_text())
             self.assertIn('iMerge -begin',reset.read_text())

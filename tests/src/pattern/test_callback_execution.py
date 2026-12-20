@@ -101,7 +101,7 @@ class CallbackExecution(unittest.TestCase):
         def lower(model, output, rewritten):
             command = [str(cli.BIN), "--icl", str(model), "--top_module", "Chains",
                        "--output", str(self.root / output), "--debug",
-                       "--local_reset", str(self.root / rewritten)]
+                       "--only_release_local_reset", str(self.root / rewritten)]
             for path in inputs:
                 command += ["--pdl", str(path)]
             result = subprocess.run(command, text=True, capture_output=True, timeout=60)

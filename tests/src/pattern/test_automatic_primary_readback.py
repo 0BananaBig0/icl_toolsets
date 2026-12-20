@@ -241,7 +241,7 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
         reference=self.run_tool(icl,pdl,'reference.pdl')
         for model in (icl,self.root/'debug/Chains.icl'):
             reset=self.root/'reset.pdl'
-            self.assertEqual(self.run_tool(model,pdl,'reset/result.pdl',extra=('--local_reset',str(reset))),reference)
+            self.assertEqual(self.run_tool(model,pdl,'reset/result.pdl',extra=('--only_release_local_reset',str(reset))),reference)
             self.assertEqual(reset.read_bytes(),pdl.read_bytes())
             self.assertEqual(self.run_tool(model,reset,'reset/replayed.pdl'),reference)
 
@@ -326,7 +326,7 @@ iNote [iGetReadData remote_out -bin]; iNote [iGetStatus -clear]; iNote [iGetStat
                 for path in artifacts:
                     path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(b'keep output\n')
                 self.assertIn(diagnostic,self.run_tool(icl,pdl,'protected.pdl',ok=False,
-                    extra=('--local_reset',str(artifacts[-1]))))
+                    extra=('--only_release_local_reset',str(artifacts[-1]))))
                 for path in artifacts:self.assertEqual(path.read_bytes(),b'keep output\n')
 
     def test_final_history_rejects_timed_suffix_without_a_getter(self):

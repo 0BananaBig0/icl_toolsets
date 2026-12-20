@@ -141,7 +141,7 @@ iReset; iState p 6; iRead observed 6; iApply; iNote [iGetStatus]
 iRead child.observed 0; iApply; iNote [iGetStatus]
 ''')
         reset = self.root/'reset.pdl'
-        output = self.run_tool(model, first, extra=('--local_reset', str(reset)))
+        output = self.run_tool(model, first, extra=('--only_release_local_reset', str(reset)))
         self.assertEqual(self.notes(output), [b'9', b'2'])
         self.assertIn(load.encode(), reset.read_bytes())
         self.assertEqual(output, self.run_tool(model, reset, 'rewritten/result.pdl'))
@@ -175,7 +175,7 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
                 for path in artifacts:
                     path.parent.mkdir(parents=True, exist_ok=True); path.write_bytes(b'retained\n')
                 diagnostic = self.run_tool(model, pdl, ok=False,
-                    extra=(*extra, '--local_reset', str(self.root/'reset.pdl')))
+                    extra=(*extra, '--only_release_local_reset', str(self.root/'reset.pdl')))
                 self.assertIn(expected, diagnostic)
                 for path in artifacts:
                     self.assertEqual(path.read_bytes(), b'retained\n')
@@ -250,7 +250,7 @@ iNote [iGetReadData q -dec]; iNote [iGetStatus]
                 pdl.write_text(PROCS+body+'iWrite p 9; iApply\n')
                 self.assertIn(b'iWrite p 0b1001\n', self.run_tool(model, pdl, modeled=False))
 
-    def test_standard_and_legacy_prefix_notes_restore_sparse_unavailable_bits(self):
+    def test_tagged_prefix_notes_restore_sparse_unavailable_bits(self):
         model, prefix, suffix = (self.root/name for name in ('source.icl', 'prefix.pdl', 'suffix.pdl'))
         model.write_text(MODEL)
         prefix.write_text(PROCS+'''iState observed 5 -LastReadValue
@@ -269,10 +269,9 @@ iNote [iGetMiscompares observed[3:2] -bin]
 iNote [iGetReadData q -dec]; iNote [iGetStatus]
 ''')
         reference = self.run_tool(model, prefix, 'reference.pdl', extra=('--pdl', str(suffix)))
-        for tag in ('-comment', '-status', 'legacy'):
+        for tag in ('-comment', '-status'):
             with self.subTest(tag=tag):
-                annotation = (b'iNote {'+marker+b'}' if tag=='legacy' else
-                              b'iNote '+tag.encode()+b' "'+marker+b'"')
+                annotation = b'iNote '+tag.encode()+b' "'+marker+b'"'
                 replay = self.root/'replay.pdl'
                 replay.write_bytes(generated.replace(annotations[0], annotation+b'\n'+annotation))
                 for index, source in enumerate((model, self.root/'debug/Chains.icl')):
@@ -282,6 +281,14 @@ iNote [iGetReadData q -dec]; iNote [iGetStatus]
                     self.assertEqual([line for line in output.splitlines() if line.startswith(b'iRead ')],
                                      [line for line in reference.splitlines() if line.startswith(b'iRead ')])
         self.assertEqual(annotations, [b'iNote -comment "'+marker+b'"'])
+
+    def test_untagged_note_does_not_invalidate_history(self):
+        output = self.check("""iState observed 5 -LastReadValue
+iState observed 10 -LastMiscompareValue
+iNote {modeled callback read history unavailable 0011 observed}
+iNote [iGetReadData observed -dec]; iNote [iGetMiscompares observed -dec]
+""")
+        self.assertEqual(self.notes(output), [b'5', b'10'])
 
     def test_direct_merge_notes_precede_history_getters_in_calls(self):
         for tag in ('', '-comment ', '-status '):
@@ -294,7 +301,7 @@ iMerge -begin; iCall probe
 '''+ 'iNote '+tag+'{modeled callback read history unavailable 0011 observed}\n'+'''
 iMerge -end
 ''')
-                self.assertEqual(self.notes(output), [b'unavailable'])
+                self.assertEqual(self.notes(output), [b'unavailable' if tag else b'stale'])
 
     def test_plain_merge_preserves_call_produced_argument_values(self):
         for note in ('', 'iNote -comment {ordinary comment}\n',

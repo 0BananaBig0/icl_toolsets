@@ -327,7 +327,7 @@ iNote [iGetReadData observed -bin]; iNote [iGetStatus -clear]; iNote [iGetStatus
         icl.write_text(source)
         pdl.write_text('iProcsForModule Chains\niReset; iWrite c0.value 13; '
                        'iWrite c1.value 6; iApply -together\n')
-        output = self.run_tool(icl, pdl, extra=('--local_reset', str(self.root / 'reset.pdl')))
+        output = self.run_tool(icl, pdl, extra=('--only_release_local_reset', str(self.root / 'reset.pdl')))
         self.assertEqual(output, self.run_tool(icl, self.root / 'reset.pdl', 'reset-replay.pdl'))
 
     def test_shared_serial_resources_reject_without_publication(self):

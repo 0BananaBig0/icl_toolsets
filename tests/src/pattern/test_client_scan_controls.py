@@ -51,7 +51,7 @@ class ClientScanControls(unittest.TestCase):
         icl, commands = self.root / 'source.icl', self.root / 'source.pdl'
         icl.write_text(source)
         commands.write_text(pdl)
-        extra = ('--local_reset', self.root / 'reset.pdl') if reset else ()
+        extra = ('--only_release_local_reset', self.root / 'reset.pdl') if reset else ()
         if 'iGetReadData' in pdl or 'iGetStatus' in pdl:
             extra += ('--model_readback',)
         original = self.run_tool(icl, commands, extra=extra)
@@ -512,7 +512,7 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
 """)
         active = ('--model_readback', '--active_tck_period', '100')
         reset = self.root/'reset.pdl'
-        output = self.run_tool(icl, pdl, extra=(*active, '--local_reset', reset))
+        output = self.run_tool(icl, pdl, extra=(*active, '--only_release_local_reset', reset))
         self.assertEqual([line for line in output.splitlines() if line.startswith(b'iRunLoop')],
                          [b'iRunLoop %d -tck' % n for n in (3, 0, 2, 3)])
         self.assertEqual([line for line in output.splitlines() if line.startswith(b'iNote ')
@@ -977,7 +977,7 @@ iRead observed 2; iRead saved 1; iApply; iNote [iGetStatus]
                 for path in artifacts:
                     path.write_bytes(b'previous artifact\n')
                 error = self.run_tool(
-                    icl, pdl, extra=('--local_reset', self.root / 'reset.pdl'),
+                    icl, pdl, extra=('--only_release_local_reset', self.root / 'reset.pdl'),
                     ok=False)
                 self.assertTrue(error.strip())
                 for path in artifacts:

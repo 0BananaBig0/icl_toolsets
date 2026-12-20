@@ -21,7 +21,7 @@ class SystemClocks(unittest.TestCase):
         command = [str(BIN), '--icl', str(icl), '--pdl', str(pdl),
                    '--top_module', 'Top', '--output', str(self.root / output), '--debug']
         if reset:
-            command += ['--local_reset', str(self.root / 'reset.pdl')]
+            command += ['--only_release_local_reset', str(self.root / 'reset.pdl')]
         result = subprocess.run(command, text=True, capture_output=True, timeout=45)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / output).read_text() if ok else result.stdout + result.stderr
@@ -597,7 +597,7 @@ Module Top {
         print(f'bound differential pairs={depth} stages={depth} bytes={len(source)} '
               f'waits=1024 forms=5 seconds={time.monotonic() - start:.6f}', flush=True)
 
-    def test_flat_clock_legacy_forwarding(self):
+    def test_flat_clock_requires_typed_forwarding(self):
         for positive, negative, extra, count in [
                 ('root', 'root_n', '', 3),
                 ('root', 'wrapped', 'Alias wrapped = root_n;', 3),
@@ -623,11 +623,10 @@ Module Top {
                     legacy = legacy.replace('ToClockPort ' + name, kind + ' ' + name)
                 path = self.root / 'legacy.icl'
                 path.write_text(legacy)
-                self.assertEqual(result, self.run_tool(path, self.root / 'source.pdl',
-                                                       'legacy/result.pdl'))
-                self.assertEqual(result, self.run_tool(path, self.root / 'result.pdl',
-                                                       'legacy-generated/result.pdl'))
-                self.assertEqual(flat, (self.root / 'legacy/debug/Top.icl').read_text())
+                for pdl in ('source.pdl', 'result.pdl'):
+                    self.assertIn('invalid flat object kind', self.run_tool(
+                        path, self.root / pdl, 'legacy/result.pdl', ok=False))
+                self.assertEqual(flat, (self.root / 'debug/Top.icl').read_text())
 
     # Tessent2026.2 ICL65-1 permits named secondary sources on negative inputs.
     def test_secondary_clock_named_input_sources(self):

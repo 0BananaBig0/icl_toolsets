@@ -96,8 +96,9 @@ void TestGenericAccessLinkRoundTrip() {
     } catch (const std::runtime_error& error) {
       rejected =
           std::string(error.what())
-              .find("unbound IEEE 1149.1 AccessLink: bind the matching BSDL "
-                    "before flat export") != std::string::npos;
+              .find(
+                  "unbound IEEE 1149.1 AccessLink: bind the matching BSDL "
+                  "before flat export") != std::string::npos;
     }
     Require(rejected, "standard TAP source retains its serialization boundary");
   }
@@ -669,20 +670,28 @@ void TestFlatClockInputKinds() {
       Require(at != std::string::npos, "legacy clock declaration exists");
       legacy.replace(at, marker.size(), kind + " " + name);
     }
-    for (const auto& input : {text, legacy}) {
-      pattern::Design serialized;
-      serialized.AddIcl("clock_flat.icl", input);
-      const auto restored = pattern::Elaborate(serialized, "Top");
-      Require(pattern::SerializeIcl(restored) == text,
-              "typed and legacy clock encodings share one canonical form");
-      for (const auto& name :
-           {"child.p", "child.n", "child.leaf.p", "child.leaf.n"}) {
-        Require(restored.NodeAt(name).kind == "ClockPort" &&
-                    restored.NodeAt(name).Width() == 2 &&
-                    restored.NodeAt(name).inputs.count("Source") ==
-                        original.NodeAt(name).inputs.count("Source"),
-                "original clock types, widths and missing bindings survive");
-      }
+    pattern::Design malformed;
+    malformed.AddIcl("clock_wrong_kind.icl", legacy);
+    bool rejected = false;
+    try {
+      pattern::Elaborate(malformed, "Top");
+    } catch (const std::runtime_error& error) {
+      rejected = std::string(error.what()).find("invalid flat object kind") !=
+                 std::string::npos;
+    }
+    Require(rejected, "flat clock inputs require typed output declarations");
+    pattern::Design serialized;
+    serialized.AddIcl("clock_flat.icl", text);
+    const auto restored = pattern::Elaborate(serialized, "Top");
+    Require(pattern::SerializeIcl(restored) == text,
+            "typed clock encodings replay unchanged");
+    for (const auto& name :
+         {"child.p", "child.n", "child.leaf.p", "child.leaf.n"}) {
+      Require(restored.NodeAt(name).kind == "ClockPort" &&
+                  restored.NodeAt(name).Width() == 2 &&
+                  restored.NodeAt(name).inputs.count("Source") ==
+                      original.NodeAt(name).inputs.count("Source"),
+              "original clock types, widths and missing bindings survive");
     }
   }
 }
@@ -693,11 +702,6 @@ void TestFlatClockInputPropertyGuards() {
                 "Module Child { ClockPort p; } Module Top { ClockPort root; "
                 "Instance child Of Child { InputPort p = root; } }");
   auto text = pattern::SerializeIcl(pattern::Elaborate(design, "Top"));
-  const std::string old_kind = "DataOutPort n6368696c642e70";
-  const auto old = text.find(old_kind);
-  if (old != std::string::npos) {
-    text.replace(old, old_kind.size(), "ToClockPort n6368696c642e70");
-  }
   for (const std::string property :
        {"FreqMultiplier 2;", "FreqDivider 3;", "Period 10ns;"}) {
     auto changed = text;

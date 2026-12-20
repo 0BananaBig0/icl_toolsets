@@ -44,9 +44,9 @@ class MergedReadback(unittest.TestCase):
             split = ('--pdl', str(other))
         original_reset, flat_reset = self.root/'reset-source.pdl', self.root/'reset-flat.pdl'
         output = self.run_tool(source, pdl, top=top, inputs=inputs,
-            extra=(*split, *(('--local_reset', str(original_reset)) if reset else ())))
+            extra=(*split, *(('--only_release_local_reset', str(original_reset)) if reset else ())))
         self.assertEqual(output, self.run_tool(self.root/'debug'/f'{top}.icl', pdl,
-            'flat/result.pdl', top, extra=(*split, *(('--local_reset', str(flat_reset)) if reset else ()))))
+            'flat/result.pdl', top, extra=(*split, *(('--only_release_local_reset', str(flat_reset)) if reset else ()))))
         self.assertEqual(output, self.run_tool(source, self.root/'result.pdl',
             'generated/result.pdl', top, inputs))
         if reset:
@@ -69,7 +69,7 @@ class MergedReadback(unittest.TestCase):
         for path in artifacts:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b'retained\n')
-        reset = () if '--physical_pdl' in extra else ('--local_reset', str(artifacts[-1]))
+        reset = () if '--physical_pdl' in extra else ('--only_release_local_reset', str(artifacts[-1]))
         message = self.run_tool(source, pdl, ok=False, extra=(*reset, *extra))
         self.assertIn(diagnostic, message)
         for path in artifacts:

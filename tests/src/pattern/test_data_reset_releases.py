@@ -21,7 +21,7 @@ class DataResetReleases(unittest.TestCase):
         reset.write_bytes(b'previous reset\n')
         args = [str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
                 '--top_module', 'Chains', '--output', str(output),
-                '--local_reset', str(reset), '--debug']
+                '--only_release_local_reset', str(reset), '--debug']
         result = subprocess.run(args, capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         self.assertEqual(pdl.read_text(), body)
@@ -57,7 +57,7 @@ class DataResetReleases(unittest.TestCase):
             str(helpers.BIN), '--icl', str(fixtures / 'data_reset_probe.icl'),
             '--pdl', str(fixtures / 'data_reset_release_request.pdl'),
             '--top_module', 'DataResetProbe', '--output', str(self.root / 'result.pdl'),
-            '--local_reset', str(reset)], capture_output=True, text=True, timeout=45)
+            '--only_release_local_reset', str(reset)], capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(reset.read_bytes(), (fixtures / 'data_reset_release.pdl').read_bytes())
 

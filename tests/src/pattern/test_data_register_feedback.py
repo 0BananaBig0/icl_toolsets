@@ -279,7 +279,7 @@ Module Chains {
         icl, pdl, reset = self.root / "input.icl", self.root / "input.pdl", self.root / "reset.pdl"
         icl.write_text(source)
         pdl.write_text(commands)
-        output = self.run_tool(icl, pdl, extra=("--model_readback", "--local_reset", str(reset)))
+        output = self.run_tool(icl, pdl, extra=("--model_readback", "--only_release_local_reset", str(reset)))
         self.assertIn(b"iNote 0b00\n", output)
         self.assertIn(b"iNote 0b11\n", output)
         self.assertEqual(output, self.run_tool(self.root / "debug/Chains.icl", pdl,

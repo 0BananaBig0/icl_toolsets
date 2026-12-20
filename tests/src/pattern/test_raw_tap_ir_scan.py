@@ -96,7 +96,7 @@ class RawTapIrScan(unittest.TestCase):
 
     def replay(self, body, inputs=None):
         source = self.source(body)
-        text = self.run_tool(source, inputs=inputs, extra=('--debug', '--local_reset', 'reset.pdl'))
+        text = self.run_tool(source, inputs=inputs, extra=('--debug', '--only_release_local_reset', 'reset.pdl'))
         self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'generated.pdl', inputs=inputs))
         flat = ['--icl', 'debug/RawIrTop.icl']
         self.assertEqual(text, self.run_tool(source, 'flat.pdl', inputs=flat))

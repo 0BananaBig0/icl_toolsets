@@ -36,10 +36,10 @@ class RawMergeCalls(unittest.TestCase):
             extra += ['--pdl', str(other)]
         original_reset, flat_reset = self.root/'reset-source.pdl', self.root/'reset-flat.pdl'
         if reset:
-            extra += ['--local_reset', str(original_reset)]
+            extra += ['--only_release_local_reset', str(original_reset)]
         flat_extra = extra.copy()
         if reset:
-            flat_extra[flat_extra.index('--local_reset')+1] = str(flat_reset)
+            flat_extra[flat_extra.index('--only_release_local_reset')+1] = str(flat_reset)
         output = self.run_tool(model, pdl, top=top, inputs=inputs, extra=extra)
         self.assertEqual(output, self.run_tool(self.root/'debug'/f'{top}.icl', pdl,
                          'flat/result.pdl', top, extra=flat_extra))

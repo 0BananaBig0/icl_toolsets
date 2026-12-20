@@ -1005,7 +1005,7 @@ Module Side {{
         source, models = network()
         body = 'iReset; iWrite c0.value 9; iWrite c1.value 85; iApply;\n'
         pdl = self.prepare(source, models, 2, body)
-        text = self.run_tool(pdl, extra=('--local_reset', 'reset.pdl'))
+        text = self.run_tool(pdl, extra=('--only_release_local_reset', 'reset.pdl'))
         rewritten = (self.root / 'reset.pdl').read_text()
         self.assertEqual(rewritten.count('iReset'), 1)
         self.assertNotIn('tap0.INSTRUCTION', rewritten)

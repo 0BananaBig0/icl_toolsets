@@ -1744,7 +1744,6 @@ The next two scans keep `root` at 1. Standalone logical output can omit
 repeated automatic loads if replay reproduces the full ordered scan
 loads and comparisons and repeats the same omissions. Explicit writes,
 TAP, physical, timed, modeled readback and STIL output retain their loads.
-`--local_reset` is a compatibility alias. Supply only one spelling.
 For automatic resets at
 sequence boundaries, see [named sets and setup/end calls](#named-pattern-sets-and-scan-setupend-procedures).
 

@@ -224,7 +224,7 @@ iNote [iGetReadData child.wire -dec]; iNote [iGetStatus]
         command = [str(cli.BIN), "--icl", str(icl), "--pdl", str(first),
                    "--pdl", str(second), "--top_module", "Chains",
                    "--output", str(self.root / "result.pdl"), "--debug",
-                   "--model_readback", "--local_reset", str(self.root / "reset.pdl")]
+                   "--model_readback", "--only_release_local_reset", str(self.root / "reset.pdl")]
         result = subprocess.run(command, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         output = (self.root / "result.pdl").read_bytes()
@@ -317,7 +317,7 @@ iReset; iCall request 9; iApply; iRead child.wire 0; iApply
 iNote [iGetReadData child.wire -dec]
 """)
         output = self.run_tool(icl, self.root / "prefix-result.pdl",
-                               extra=("--pdl", str(body), "--local_reset",
+                               extra=("--pdl", str(body), "--only_release_local_reset",
                                       str(self.root / "reset.pdl")))
         self.assertEqual(output.count(observations.LABEL), 1)
         self.assertEqual(output, self.run_tool(

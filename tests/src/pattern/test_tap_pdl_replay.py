@@ -198,7 +198,7 @@ class TapPdlReplay(unittest.TestCase):
         self.inputs = ['--icl', str(fixture / 'nested.icl'), str(fixture / 'vendor.icl'),
                        '--bsdl', 'AccessProbe', str(FIXTURE / 'simple.bsdl'),
                        '--top_module', 'ResetAccessTop']
-        text = self.run_tool(fixture / 'vendor.pdl', extra=('--local_reset', 'reset.pdl'))
+        text = self.run_tool(fixture / 'vendor.pdl', extra=('--only_release_local_reset', 'reset.pdl'))
         groups = text.split('iApply\n')
         self.assertEqual(text.count('iApply\n'), 4)
         self.assertIn('iWrite core.root 0b1\n', groups[1])
@@ -217,7 +217,7 @@ class TapPdlReplay(unittest.TestCase):
                         'iNote mismatch=[iGetMiscompares core.branch.release -bin];\n')
         for program, name, local in (
                 (fixture / 'vendor.pdl', 'source-history.pdl',
-                 ('--local_reset', 'source-reset.pdl')),
+                 ('--only_release_local_reset', 'source-reset.pdl')),
                 (self.root / 'result.pdl', 'generated-history.pdl', ())):
             output = self.run_tool(program, name,
                                    extra=(*local, '--model_readback', '--pdl', str(tail)))

@@ -527,13 +527,13 @@ iNote [iGetReadData r -dec]; iNote [iGetStatus]
                        "if {![catch {iGetStatus}]} {error {unknown status returned}}")
         self.assertIn(b"iNote 0bxxxxxxxx", self.run_tool(icl, pdl, extra=extra))
 
-    def test_both_legacy_notes_migrate_once(self):
+    def test_only_current_model_label_is_special(self):
         for note in ("modeled combinational PIO readback; no live device",
                      "modeled PIO/DataRegister readback; no live device"):
             output = self.replay(BASE, "iPDLLevel 1; iNote {" + note + "}; "
                                  "iReset; iRead r 0; iApply; iNote [iGetStatus]")
             self.assertEqual(output.count(helpers.LABEL), 1)
-            self.assertNotIn(note.encode(), output)
+            self.assertEqual(output.count(note.encode()), 1)
 
     def test_child_setup_frames_and_first_observation(self):
         child = """Module Child {

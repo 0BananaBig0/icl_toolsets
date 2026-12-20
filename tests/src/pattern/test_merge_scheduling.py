@@ -142,7 +142,7 @@ class MergeScheduling(unittest.TestCase):
     def test_local_reset_hoisted_before_merge(self):
         (self.root / 'source.icl').write_bytes((FIXTURE / 'local_reset.icl').read_bytes())
         text = self.program('iWrite a.value 5; iApply', 'iWrite b.value 10; iApply')
-        self.generate(text, '--local_reset', 'reset.pdl')
+        self.generate(text, '--only_release_local_reset', 'reset.pdl')
         reset = (self.root / 'reset.pdl').read_text()
         self.assertIn('iWrite reset 0b0\niApply\niMerge -begin', reset)
         self.assertIn('iProc first {} {iWrite a.value 5; iApply}', reset)

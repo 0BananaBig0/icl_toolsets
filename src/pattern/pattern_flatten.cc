@@ -801,9 +801,10 @@ void RestoreTaps(Netlist* netlist, const Json& json) {
       std::map<std::string, size_t> seen;
       for (const auto& item : Array(value)) {
         const auto& pair = Array(item, 2);
-        const auto key = CanonicalBsdlName(String(pair[0]));
+        const auto key = String(pair[0]);
         const auto name = String(pair[1]);
-        if ((kind != "ScanRegister" && !tap.bsdl.opcodes.count(key)) ||
+        if (key != CanonicalBsdlName(key) ||
+            (kind != "ScanRegister" && !tap.bsdl.opcodes.count(key)) ||
             result->count(key)) {
           throw std::runtime_error("invalid flat TAP instruction mapping");
         }
@@ -1141,18 +1142,14 @@ bool RestoreFlatOrigins(Netlist* netlist) {
     const bool default_input = internal_input && kind == "DataInPort" &&
                                node.kind == "DataInPort" &&
                                node.constants.count("DefaultLoadValue");
-    const bool flattened_input = internal_input &&
-                                 !node.inputs.count("DifferentialInvOf") &&
-                                 !default_input;
     if (default_input &&
         (Boolean(fields[4]) ? fields.size() != 8 : fields.size() != 9)) {
       throw std::runtime_error("invalid flat default input binding");
     }
     if (!seen.insert(id).second || !names.emplace(original_name, id).second ||
-        (node.kind != FlatKind(kind, internal_input,
-                               node.inputs.count("DifferentialInvOf"),
-                               default_input) &&
-         node.kind != (flattened_input ? "DataOutPort" : kind))) {
+        node.kind != FlatKind(kind, internal_input,
+                              node.inputs.count("DifferentialInvOf"),
+                              default_input)) {
       throw std::runtime_error("invalid flat object kind or duplicate");
     }
     if (internal_input && kind == "ClockPort" && node.kind == "ToClockPort" &&

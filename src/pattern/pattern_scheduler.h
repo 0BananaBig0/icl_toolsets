@@ -112,26 +112,6 @@ class ScanScheduler {
                      const std::vector<BitReference>& bits) const;
   Operation NormalizeScan(const Operation& operation,
                           bool defer_length = false);
-  // Assigned reports explicitly addressed pre-CSU registers only on success.
-  // A preparations output opts into child setup and receives every prefix CSU.
-  Operation ApplyScan(const Operation& operation,
-                      const std::map<size_t, std::string>& preserved = {},
-                      std::set<size_t>* assigned = nullptr,
-                      std::vector<ScanStep>* preparations = nullptr);
-  Operation ApplyScans(const std::vector<Operation>& operations,
-                       const std::map<size_t, std::string>& preserved = {},
-                       std::set<size_t>* assigned = nullptr,
-                       std::vector<ScanStep>* preparations = nullptr);
-  Operation ApplyScan(const Operation& operation,
-                      const std::map<size_t, std::string>& preserved,
-                      std::set<size_t>* assigned,
-                      std::vector<ScanStep>* preparations,
-                      const RawObservation& observe);
-  Operation ApplyScans(const std::vector<Operation>& operations,
-                       const std::map<size_t, std::string>& preserved,
-                       std::set<size_t>* assigned,
-                       std::vector<ScanStep>* preparations,
-                       const RawObservation& observe);
   // Preserve stable knowledge and explicit opaque-child request identity.
   std::vector<Operation> OpaqueScanNotes() const;
   void RestoreOpaqueScanNote(const Operation& note);
@@ -141,19 +121,15 @@ class ScanScheduler {
   // Canonical fields of one raw CSU; the caller emits one following Apply.
   // Parallel fields retain distinct chain names and share concrete hardware
   // state.
+  // Assigned reports explicitly addressed pre-CSU registers on success.
+  // Preparations opts into child setup and receives every prefix CSU.
+  // Vector export requires a TapStil and one exact physical TAP scan.
   std::vector<Operation> ApplyRawScans(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved = {},
       std::set<size_t>* assigned = nullptr,
       std::vector<ScanStep>* preparations = nullptr,
-      const RawObservation& observe = {});
-  // A vector output requires a scheduler constructed with a TapStil. It
-  // selects one exact physical TAP scan and receives the proven pin sequence.
-  std::vector<Operation> ApplyRawScans(
-      const std::vector<Operation>& operations,
-      const std::map<size_t, std::string>& preserved,
-      std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
-      const RawObservation& observe, bool physical,
+      const RawObservation& observe = {}, bool physical = false,
       std::vector<TapVector>* vectors = nullptr, bool together = false);
   std::string Value(const std::string& target) const;
   std::optional<size_t> TapOwner(size_t node) const;

@@ -35,7 +35,7 @@ class Oracle(unittest.TestCase):
         self.assertEqual(report['case_directory_prefix'], 'test_')
 
     def test_run_and_compare_reject_unsafe_directory_prefix(self):
-        for index, prefix in enumerate(('../', '/tmp/', 'other_', None, ['test_'])):
+        for index, prefix in enumerate(('', '../', '/tmp/', 'other_', None, ['test_'])):
             with self.subTest(prefix=prefix):
                 bundle = self.root / f'bundle_{index}'
                 report = oracle.prepare(self.root, [self.case], bundle, reference_only=True)
@@ -201,7 +201,7 @@ class Oracle(unittest.TestCase):
             'b=pathlib.Path(a[a.index("--bsdl")+2])\n'
             'assert b.read_text() == "entity Probe is end Probe;"\n'
             'pathlib.Path(a[a.index("--output")+1]).write_text("iWrite r 1\\niApply\\n")\n'
-            'pathlib.Path(a[a.index("--local_reset")+1]).write_text('
+            'pathlib.Path(a[a.index("--only_release_local_reset")+1]).write_text('
             '"# reset rewrite\\niWrite reset 1\\niApply\\niWrite r 1\\niApply\\n")\n')
         generator.chmod(0o755)
         self.case['requires_local_reset'] = True
@@ -268,9 +268,9 @@ class Oracle(unittest.TestCase):
 
     def test_comparison_cannot_pass_unexpected_vendor_success(self):
         bundle = self.root / 'bundle'
-        (bundle / 'simple').mkdir(parents=True)
-        (bundle / 'simple/ours.pdl').write_text('iApply')
-        report = dict(mode='comparison', cases=[dict(
+        (bundle / 'test_simple').mkdir(parents=True)
+        (bundle / 'test_simple/ours.pdl').write_text('iApply')
+        report = dict(mode='comparison', case_directory_prefix='test_', cases=[dict(
             self.case, status='reference_fail', outcome='ok', expectation_met=False)])
         (bundle / 'results.json').write_text(json.dumps(report))
         result = oracle.compare(bundle, Path('/no/trace'))
@@ -299,37 +299,35 @@ class Oracle(unittest.TestCase):
                          [('scoped', 'scoped'), ('', '')])
 
     def test_run_compare_and_changed_rewrite(self):
-        for prefix in ('test_', ''):
-            with self.subTest(prefix=prefix):
-                bundle = self.root / ('prefixed' if prefix else 'legacy')
-                report = oracle.prepare(self.root, [self.case], bundle, reference_only=True)
-                directory = bundle / 'test_simple'
-                if not prefix:
-                    report.pop('case_directory_prefix', None)
-                    directory.rename(bundle / 'simple')
-                    directory = bundle / 'simple'
-                report['mode'] = 'comparison'
-                for name in ['ours.pdl', 'local_reset.pdl']:
-                    data = b'iProcsForModule M\niWrite r 1\niApply\n'
-                    (directory / name).write_bytes(data)
-                    report['cases'][0]['inputs'][name] = hashlib.sha256(data).hexdigest()
-                report['cases'][0]['tessent_pdl_inputs'] = ['local_reset.pdl']
-                (bundle / 'bundle.json').write_text(json.dumps(report))
-                # Simulated vendor subprocess tests the runner protocol, not retargeting.
-                vendor = self.root / 'vendor'
-                vendor.write_text('#!/usr/bin/env python3\nfrom pathlib import Path\n'
-                    'Path("result.pdl").write_text('
-                    '"iProcsForModule M\\niProc oracle {} {iWrite r 1; iApply}\\n")\n'
-                    'print("Tessent Shell fixture")\n'
-                    'print("ICL_TOOLSETS_ORACLE_COMPLETE")\n')
-                vendor.chmod(0o755)
-                result = oracle.run_bundle(bundle, str(vendor), 10)
-                self.assertEqual(result['cases'][0]['status'], 'reference_pass')
-                compared = oracle.compare(bundle, ROOT / 'build/pdl_pattern_trace')
-                self.assertEqual(compared['cases'][0]['comparison'], 'same_operations')
-                (directory / 'local_reset.pdl').write_text('iReset')
-                with self.assertRaisesRegex(ValueError, 'changed comparison input'):
-                    oracle.compare(bundle, ROOT / 'build/pdl_pattern_trace')
+        bundle = self.root / 'prefixed'
+        report = oracle.prepare(self.root, [self.case], bundle, reference_only=True)
+        directory = bundle / 'test_simple'
+        missing = dict(report)
+        del missing['case_directory_prefix']
+        with self.assertRaisesRegex(ValueError, 'directory prefix'):
+            oracle.case_directory(bundle, missing, self.case)
+        report['mode'] = 'comparison'
+        for name in ['ours.pdl', 'local_reset.pdl']:
+            data = b'iProcsForModule M\niWrite r 1\niApply\n'
+            (directory / name).write_bytes(data)
+            report['cases'][0]['inputs'][name] = hashlib.sha256(data).hexdigest()
+        report['cases'][0]['tessent_pdl_inputs'] = ['local_reset.pdl']
+        (bundle / 'bundle.json').write_text(json.dumps(report))
+        # Simulated vendor subprocess tests the runner protocol, not retargeting.
+        vendor = self.root / 'vendor'
+        vendor.write_text('#!/usr/bin/env python3\nfrom pathlib import Path\n'
+            'Path("result.pdl").write_text('
+            '"iProcsForModule M\\niProc oracle {} {iWrite r 1; iApply}\\n")\n'
+            'print("Tessent Shell fixture")\n'
+            'print("ICL_TOOLSETS_ORACLE_COMPLETE")\n')
+        vendor.chmod(0o755)
+        result = oracle.run_bundle(bundle, str(vendor), 10)
+        self.assertEqual(result['cases'][0]['status'], 'reference_pass')
+        compared = oracle.compare(bundle, ROOT / 'build/pdl_pattern_trace')
+        self.assertEqual(compared['cases'][0]['comparison'], 'same_operations')
+        (directory / 'local_reset.pdl').write_text('iReset')
+        with self.assertRaisesRegex(ValueError, 'changed comparison input'):
+            oracle.compare(bundle, ROOT / 'build/pdl_pattern_trace')
 
     def test_required_testbench_missing_or_hashed(self):
         for exported in (False, True):

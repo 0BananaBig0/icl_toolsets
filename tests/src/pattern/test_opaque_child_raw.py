@@ -27,7 +27,7 @@ class OpaqueChildRaw(unittest.TestCase):
         if modeled:
             command.append("--model_readback")
         if reset:
-            command += ["--local_reset", str(self.root / "reset.pdl")]
+            command += ["--only_release_local_reset", str(self.root / "reset.pdl")]
         result = subprocess.run([*command, *extra], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return (self.root / output).read_text() if ok else result.stdout + result.stderr

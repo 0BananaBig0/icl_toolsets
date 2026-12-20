@@ -201,7 +201,7 @@ corresponds to `/data/workspaces/lianghuaxiao/test/tessent_ijtag` on
 `test_reset_passthrough` and `test_connections`. Use a fresh run directory for
 each execution and keep generated evidence outside Git.
 
-New harness bundles record `case_directory_prefix: "test_"` and place each case
+Harness bundles record `case_directory_prefix: "test_"` and place each case
 in `test_<case-id>`, keeping logical case IDs unchanged. For example:
 
 ```text
@@ -215,11 +215,9 @@ test_equivalence/
       run.tcl
 ```
 
-The runner and comparison command use this explicit layout marker. Archived
-bundles without it retain their original case paths; existing evidence does not
-need renaming or rehashing. Unsupported prefixes, escaping case IDs and case
-symlinks are rejected. The naming change does not alter the prepared Tcl,
-source bytes, case IDs, or expected vendor outcomes.
+The runner and comparison command require this explicit layout marker.
+Prepare a fresh bundle if the marker is missing. Both commands reject
+unsupported prefixes, escaping case IDs and case directory symlinks.
 
 ## Input contract
 
@@ -321,13 +319,13 @@ wall time and peak RSS, run:
 
 ## Harness checks
 
-`make tessent-oracle-check BISON=/usr/bin/bison` runs 22 Python harness tests and
-three static-trace tests (including multiple rejection subcases). Checks cover
+`make tessent-oracle-check BISON=/usr/bin/bison` runs 23 Python harness tests and
+17 static-trace tests (including multiple rejection subcases). Checks cover
 original/rewrite routing, expected-error enforcement, timeout handling, stale
 outputs, altered scripts/rewrites, inventory accounting, exact source module
 reconstruction (including namespace resets), unsafe Tcl substitution and
-ambiguous procedure entries, prefixed and legacy bundle layouts, and unsafe
-case paths.
+ambiguous procedure entries, missing or invalid bundle layout markers and
+unsafe case paths.
 Subprocess protocol fixtures simulate the tools only in unit tests; they are
 not evidence of generator/vendor equivalence. Native generator verification is
 recorded separately in [the generator guide](../src/pattern/pattern-generation.md).

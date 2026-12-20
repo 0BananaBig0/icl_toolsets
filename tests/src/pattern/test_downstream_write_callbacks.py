@@ -76,14 +76,14 @@ class DownstreamWriteCallbacks(unittest.TestCase):
             extra = ("--pdl", str(other))
         output = self.run_tool(
             icl, pdl, modeled=False,
-            extra=(*extra, "--local_reset", str(self.root / "reset.pdl")))
+            extra=(*extra, "--only_release_local_reset", str(self.root / "reset.pdl")))
         rewritten = (self.root / "reset.pdl").read_text()
         for definition in definitions:
             self.assertIn(definition, rewritten)
         self.assertEqual(output, self.run_tool(
             self.root / "debug/Chains.icl", pdl, "flat/result.pdl",
             modeled=False,
-            extra=(*extra, "--local_reset", str(self.root / "flat/reset.pdl"))))
+            extra=(*extra, "--only_release_local_reset", str(self.root / "flat/reset.pdl"))))
         self.assertEqual(output, self.run_tool(
             icl, self.root / "result.pdl", "generated/result.pdl", modeled=False))
         # Rewritten source already includes the second file.

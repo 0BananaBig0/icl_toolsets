@@ -250,7 +250,7 @@ iNote [iGetStatus]; iNote [iGetReadData r -dec]
         pdl.write_text("iPDLLevel 1\niProcsForModule Chains\n" + body +
                        "iState p 15; iCall observe\n")
         output = self.run_tool(
-            icl, pdl, extra=("--local_reset", str(self.root / "reset.pdl")))
+            icl, pdl, extra=("--only_release_local_reset", str(self.root / "reset.pdl")))
         self.assertIn(b"iNote 0b1111", output)
         reset = (self.root / "reset.pdl").read_text()
         self.assertIn(body, reset)

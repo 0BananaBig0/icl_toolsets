@@ -308,9 +308,9 @@ Module EndState {
                       'iState reset_hold 1; iRead observed 1; iApply\n'
                       'iNote [iGetReadData observed -bin]\n'
                       'iRead observed 0; iApply; iNote [iGetReadData observed -bin]\n',
-                      extra=('--model_readback', '--local_reset', 'released.pdl'))
+                      extra=('--model_readback', '--only_release_local_reset', 'released.pdl'))
         replay = self.run_tool(source='result.pdl', output='replay.pdl',
-                               extra=('--model_readback', '--local_reset', 'replayed-release.pdl'))
+                               extra=('--model_readback', '--only_release_local_reset', 'replayed-release.pdl'))
         self.assertIn('iNote 0b1\n', replay)
         self.assertTrue(replay.endswith('iRead observed 0b0\niApply\niNote 0b0\n'))
         self.assertNotIn('iWrite reset_hold', (self.root / 'replayed-release.pdl').read_text())

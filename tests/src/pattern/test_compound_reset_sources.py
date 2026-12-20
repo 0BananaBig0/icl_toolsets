@@ -27,16 +27,16 @@ class CompoundResetSources(unittest.TestCase):
     def check(self, source, expected):
         (self.root / "source.pdl").write_text(source)
         self.run_tool("--icl", FIXTURE, "--pdl", "source.pdl", "--output", "out.pdl",
-                      "--local_reset", "reset.pdl", "--debug")
+                      "--only_release_local_reset", "reset.pdl", "--debug")
         self.assertEqual((self.root / "reset.pdl").read_text(), expected)
         self.run_tool("--icl", FIXTURE, "--pdl", "reset.pdl", "--output", "replay.pdl",
-                      "--local_reset", "again.pdl")
+                      "--only_release_local_reset", "again.pdl")
         self.assertEqual((self.root / "again.pdl").read_text(), expected)
         output = (self.root / "out.pdl").read_bytes()
         self.run_tool("--icl", FIXTURE, "--pdl", "out.pdl", "--output", "fixed.pdl")
         self.assertEqual(output, (self.root / "fixed.pdl").read_bytes())
         self.run_tool("--icl", "debug/Network.icl", "--pdl", "source.pdl",
-                      "--output", "flat.pdl", "--local_reset", "flat-reset.pdl")
+                      "--output", "flat.pdl", "--only_release_local_reset", "flat-reset.pdl")
         self.assertEqual(output, (self.root / "flat.pdl").read_bytes())
         self.assertEqual(expected, (self.root / "flat-reset.pdl").read_text())
 
@@ -71,11 +71,11 @@ class CompoundResetSources(unittest.TestCase):
         (self.root / "first.pdl").write_text(head + body)
         (self.root / "second.pdl").write_text(tail)
         self.run_tool("--icl", FIXTURE, "--pdl", "first.pdl", "second.pdl",
-                      "--output", "out.pdl", "--local_reset", "reset.pdl")
+                      "--output", "out.pdl", "--only_release_local_reset", "reset.pdl")
         expected = head + RELEASE + body + "\n\n" + tail
         self.assertEqual((self.root / "reset.pdl").read_text(), expected)
         self.run_tool("--icl", FIXTURE, "--pdl", "reset.pdl", "--output", "again.pdl",
-                      "--local_reset", "fixed.pdl")
+                      "--only_release_local_reset", "fixed.pdl")
         self.assertEqual((self.root / "fixed.pdl").read_text(), expected)
 
     def test_compound_closes_existing_merge(self):
@@ -121,7 +121,7 @@ class CompoundResetSources(unittest.TestCase):
                 for path in ("out.pdl", "reset.pdl"):
                     (self.root / path).write_text("previous artifact\n")
                 failure = self.run_tool("--icl", FIXTURE, "--pdl", "source.pdl",
-                                        "--output", "out.pdl", "--local_reset", "reset.pdl", ok=False)
+                                        "--output", "out.pdl", "--only_release_local_reset", "reset.pdl", ok=False)
                 self.assertIn("local-reset", failure.stdout)
                 for path in ("out.pdl", "reset.pdl"):
                     self.assertEqual((self.root / path).read_text(), "previous artifact\n")

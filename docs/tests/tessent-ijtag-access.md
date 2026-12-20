@@ -90,8 +90,7 @@ before the apply did not require another release.
 The [reassertion report](../src/pattern/pattern-generation.md#local-reset-reassertion-report)
 now identifies the affected instances and modules, changed control bits,
 effective commands, PDL files, lines and nested procedure calls. It works
-with `--only_release_local_reset`, its `--local_reset` alias and main output
-alone. The [CLI regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
+with or without `--only_release_local_reset`. The [CLI regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
 cover opposite polarities, separate bits in one register, cascaded resets,
 caller context, explicit resets, automatic pattern boundaries and output
 collisions. Generated standalone PDL omits repeated automatic loads only
@@ -114,7 +113,7 @@ inactive mux inputs could appear as effective writes. Both builds now
 preserve the existing report, identify the original apply and exclude
 those inputs in the focused regressions.
 
-After the fixes, each build passed **2,021 tests in 103 generator
+After the local reset fixes, each build passed **2,021 tests in 103 generator
 scripts** without skips. The 1,024-bit read case exceeded the time limit
 under concurrent load. The full 18-test script passed separately in
 each build with unchanged limits. Both builds also reproduced the five
@@ -127,6 +126,30 @@ The main pattern restores `enable=1` and the report identifies the write
 that asserted `child.rst`. The caller rewrite follows register dependencies.
 For this direct pin driver it preserves the input source, so supply the
 release explicitly if that file must stand alone.
+
+### Compatibility cleanup
+
+[Reference authority](../requirements.md#l3-reference-authority) follows
+IEEE 1687-2014, Tessent, Synopsys and open-source tools in that order.
+The CLI accepts only `--only_release_local_reset` for the caller rewrite.
+The independent `--local_reset_structure` option still produces JSON.
+
+- User notes containing retired readback labels remain ordinary text.
+  Only tagged callback markers restore unavailable read history.
+- Flat replay requires the clock kinds and TAP keys emitted by the current
+  writer. Mixed-case BSDL source remains valid. Missing broadcast evidence
+  still prevents unsafe assumptions about external scan events.
+- Raw scans use `ApplyRawScans` for both single and parallel results.
+- The [Tessent runner](tessent-oracle.md) requires the current `test_`
+  directory marker. All four certificate schemas occur in checked-in
+  reference results. They remain part of current verification.
+
+After cleanup, the dynamic and static builds each passed **2,022 tests
+in 103 generator scripts** without skips. Four scripts hit solver or
+time limits under load and passed in isolation with unchanged limits.
+Both builds reproduced all five archived patterns and their replays.
+The 11,240 IEEE checks, seven offline goldens, 81 directional round trips
+and source distribution test passed. No live vendor tools ran.
 
 ### Selection after reset
 

@@ -295,7 +295,7 @@ iScan client 9 -si 0 -so 0bx; iApply
         for source_icl in (icl,self.root/'debug/Chains.icl'):
             reset = self.root/'reset.pdl'
             output = self.run_tool(source_icl,self.root/'prefix.pdl','reset/result.pdl',
-                extra=('--pdl',str(tail),'--local_reset',str(reset)))
+                extra=('--pdl',str(tail),'--only_release_local_reset',str(reset)))
             self.assertEqual(output,reference)
             self.assertIn(definition,reset.read_text())
             self.assertEqual(self.run_tool(source_icl,reset,'reset/replayed.pdl'),reference)

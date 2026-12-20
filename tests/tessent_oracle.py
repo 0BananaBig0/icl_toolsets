@@ -171,14 +171,12 @@ def tessent_script(top, icl_names, pdl_names, bsdl_name=None, testbench=False):
 
 
 def case_directory(bundle, report, case):
-    # Markerless bundles retain their historical directory names.
-    prefix = report.get('case_directory_prefix', '')
-    if prefix not in ('', 'test_'):
+    if report.get('case_directory_prefix') != 'test_':
         raise ValueError('unsupported case directory prefix')
     name = case['id']
     if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]*', name):
         raise ValueError(f'invalid case id: {name}')
-    directory = bundle / (prefix + name)
+    directory = bundle / ('test_' + name)
     if directory.is_symlink():
         raise ValueError(f'{name}: invalid case directory')
     return directory
@@ -230,7 +228,7 @@ def prepare(root, cases, output, generator=None, reference_only=False, inventory
                        *[str(directory / n) for n in pdl_names],
                        '--top_module', case['top'], '--output', str(directory / 'ours.pdl')]
             if not flat_pattern:
-                command += ['--local_reset', str(directory / 'local_reset.pdl')]
+                command += ['--only_release_local_reset', str(directory / 'local_reset.pdl')]
             if bsdl_name:
                 command += ['--bsdl', case['bsdl_entity'], str(directory / bsdl_name)]
             item['generator_command'] = command
