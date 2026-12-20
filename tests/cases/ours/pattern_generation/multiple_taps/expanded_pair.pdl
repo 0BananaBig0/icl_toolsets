@@ -1,0 +1,21 @@
+iProcsForModule MultiTapTop
+
+iProc oracle {} {
+
+   iReset
+   iWrite tap0.INSTRUCTION[3:0] 0b0100
+   iRead  tap0.INSTRUCTION[3:0] 0b0001
+   iApply
+
+   iWrite c0.value[3:0] 0b0001
+   iApply
+
+   iWrite tap1.INSTRUCTION[4:0] 0b00100
+   iRead  tap1.INSTRUCTION[4:0] 0b10001
+   iApply
+
+   iWrite c1.value[4:0] 0b00010
+   iApply
+
+
+}
