@@ -105,6 +105,24 @@ void ConstrainResetBits(const Netlist& netlist,
   const auto deadline = Clock::now() + std::chrono::seconds(2);
   z3::solver proof(selection.ctx());
   proof.set("timeout", 100u);
+  // A bit that can change in isolation may depend on another invariant.
+  // Retry it only after strengthening the proof, in either declaration order.
+  std::vector<std::pair<z3::expr, z3::expr>> pending;
+  bool progress = false;
+  const auto prove = [&](const z3::expr& fixed, z3::expr changes) {
+    if (!changes.is_false()) {
+      const auto result = proof.check(1, &changes);
+      if (result == z3::unknown) return false;
+      if (result == z3::sat) {
+        pending.emplace_back(fixed, changes);
+        return true;
+      }
+    }
+    proof.add(fixed);
+    selection.add(fixed);
+    progress = true;
+    return true;
+  };
   size_t remaining = 4096;
   for (const auto& [id, access] : writes) {
     const auto& node = netlist.nodes[id];
@@ -124,12 +142,16 @@ void ConstrainResetBits(const Netlist& netlist,
       const auto fixed = held.extract(offset, offset) == bit;
       auto changes = (fixed && enabled && (load.known == 0 || load.bits != bit))
                          .simplify();
-      if (!changes.is_false()) {
-        const auto result = proof.check(1, &changes);
-        if (result == z3::unknown) return;
-        if (result == z3::sat) continue;
-      }
-      selection.add(fixed);
+      if (!prove(fixed, changes)) return;
+    }
+  }
+  while (progress && !pending.empty()) {
+    progress = false;
+    std::vector<std::pair<z3::expr, z3::expr>> retry;
+    retry.swap(pending);
+    for (const auto& [fixed, changes] : retry) {
+      if (!remaining-- || Clock::now() >= deadline) return;
+      if (!prove(fixed, changes)) return;
     }
   }
 }
