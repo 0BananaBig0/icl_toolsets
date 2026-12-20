@@ -128,6 +128,62 @@ as atomic behavioral units; internal flip-flop or gate wiring is not required.
   Apply [L3](#language-conformance-and-references) to controller behavior
   that IEEE 1687-2014 leaves open.
 
+### IJTAG network verification
+
+These acceptance targets cover the access network up to each instrument's
+interface. Exclude LBIST, MBIST, EDT, OCC and other instrument algorithms.
+Keep verification optional so existing ICL-only generation, standalone
+clients, TAP operation and both language profiles retain their behavior.
+
+- **G7 — Compare ICL with an independent design.** Bind the ordered ICL
+  inputs, top, parameters and BSDL models to a named implementation revision.
+  Use an independently elaborated port and connection inventory, such as
+  Yosys JSON with a reviewed map of access roles and physical pins. Check
+  both directions for required access ports. Allow extra functional ports.
+  Preserve instance identity, bit indices, direction, width and polarity.
+  Do not infer a role from a spelling or count a generated pin as an
+  authored declaration.
+- **G8 — Generate structural verification patterns.** Use the existing
+  elaborator and scheduler to target each observable scan register and
+  each ScanMux input in the selected network. Respect allowed loads,
+  prerequisites, shared controls and work limits. Record the actual
+  selected paths, shifted lengths, apply boundaries, expected returns
+  and care masks. Distinguish attempted, selected and independently
+  observed targets. Explain every gap, including blocked access,
+  unsupported constructs and exhausted budgets. A selected path alone
+  cannot distinguish two branches with identical observable responses.
+- **G9 — Compare independent observations.** Replay generated probes on
+  matching HDL or compare independently captured traces tied to the same
+  inputs, initialization and stimulus. Check reset, clock edges, capture,
+  shift, update, serial order and cared values at the specified sample
+  points. A SIB may close on the target update. Check the preceding
+  capture and the resulting route separately. Preserve unknowns. Missing
+  observations cannot satisfy a cared comparison.
+
+Apply the following IEEE 1687-2014 checks to each relevant object.
+
+| Rule | Design evidence and acceptance criterion |
+| --- | --- |
+| §6.4.5(k), p. 80 | All handoff access ports have the required functions and exact simulation-model names. |
+| §6.4.6.15(b), p. 99 | An existing TMS input associated with an interface used for retargeting has a TMSPort declaration. |
+| §6.4.6.16(f), p. 100 | An existing forwarded TMS output on such an interface has a ToTMSPort declaration. Check its mapped connection. |
+| §6.4.6.19(a), p. 102 | A functional clock used by `iClock` has the corresponding ClockPort declaration and binding. |
+| §6.4.6.22(a), p. 106 | For ToTRSTPort without TRSTPort, observe assertion after power-up and release by first use at the declared polarity. |
+| §6.4.8(h), p. 114 | Exercise reset from distinguishable prior values. Each reset-responsive ScanRegister declares ResetValue. Compare its observed value with the declaration and test retention separately. |
+| §6.4.16(c), p. 132 | Verify non-inversion across each black-box scan interface with an independent path or a distinguishing serial sequence at the known latency. |
+| §6.4.17(c), p. 135 | Match exactly one standard AccessLink to each device-level IEEE 1149.1 interface, with at most one BSDLEntity per link. Resolve aliases without conflating TAPs that share individual pins. |
+| §6.7(c), p. 142 | Check every existing TMS input against the declarations, including pins absent from all ICL references. |
+
+Record pass, fail, unresolved or not applicable per object and rule. Require
+evidence for exclusions. Keep structural coverage and replay verdicts
+separate from the rule results. A mismatch fails verification. Missing,
+ambiguous or stale evidence and incomplete required coverage prevent
+success. Identify the relevant object, probe, first differing bit or edge,
+expected and observed values, input identities and tool versions. Preserve
+prior valid outputs on failure. Include positive, negative and missing
+evidence cases for each rule. Report fixture results separately from
+qualification of a particular device.
+
 ## Language conformance and references
 
 The [parser review](tests/src/ieee1687-review.md) records the original
@@ -596,6 +652,7 @@ acceptance targets. The review records which ones still need work.
 | T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |
 | G1–G5 | Dynamic and static generator checks, flat and reset replay, modeled observations, scheduler tests and offline Tessent goldens. |
 | G6 | [ICL-only TAP example](src/pattern/pattern-generation.md#operating-a-tap-from-icl-alone) and [controller, replay and invalid routing tests](../tests/src/pattern/test_multiple_tap_scheduling.py). |
+| [G7–G9](#ijtag-network-verification) | [Nine design-dependent rules](tests/tessent-oracle.md#nine-design-dependent-rules), independent implementation inventories, per-route coverage and observed replay results for each qualified design. |
 | D1–D3 | Dynamic/static builds where supported, `make dist`, extracted archive build with generators disabled, installed-path smoke tests. |
 | D4 | README/docs link checks, package contents, license/provenance review. |
 | D5 | `git worktree list`, ignored-report checks and the Makefile cleanup regression. |

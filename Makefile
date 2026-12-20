@@ -1116,6 +1116,9 @@ check check-static: pattern-symbolic-static-check
 pattern-scheduler-check: $(BUILD_DIR)/pattern_scheduler_test
 	@$(BUILD_DIR)/pattern_scheduler_test
 	@python3 tests/tests/src/pattern/test_benchmark_downstream_write_callbacks.py
+$(BUILD_DIR)/ijtag_model: tests/src/pattern/ijtag_model.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
+
 $(BUILD_DIR)/pattern_scheduler_test: tests/src/pattern/pattern_scheduler_test.cc $(SOLVER_OBJECTS) $(TAP_TEST_OBJECTS) $(BUILD_DIR)/pdl/pdl_document.o | check-z3
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $(Z3_CFLAGS) $^ $(TCL_LIBS) $(Z3_LIBS) -o $@
 
