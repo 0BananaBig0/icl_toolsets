@@ -528,6 +528,7 @@ void ValidateResetSources(const pattern::Netlist& netlist) {
     verified.insert(path.begin(), path.end());
   }
 }
+using ResetPreview = pattern::ScanScheduler::ResetPreview;
 using ResetPlan = std::vector<std::vector<pattern::Operation>>;
 using ResetEdits = std::map<std::pair<size_t, size_t>, std::string>;
 using ResetVariants = std::map<std::pair<size_t, size_t>,
@@ -864,7 +865,7 @@ std::string Generate(
     bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
     pattern::TapStil* stil = nullptr,
     const pattern::ActiveTckTiming& active_tck = {},
-    ResetOutput* reset_output = nullptr, std::set<size_t>* blocked = nullptr) {
+    ResetOutput* reset_output = nullptr, ResetPreview* blocked = nullptr) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -1047,8 +1048,7 @@ std::string Generate(
               return op.command == "iApply";
             }) > 1;
         const bool preview_state = contains("iState") || multiple;
-        const auto preview = [&](const auto& commands,
-                                 std::set<size_t>* needed) {
+        const auto preview = [&](const auto& commands, ResetPreview* needed) {
           ResetEdits strict;
           Generate(netlist, commands, nullptr, &strict, nullptr, &scheduler,
                    &reservations, false, &clocks, nullptr, physical, nullptr,
@@ -1060,11 +1060,11 @@ std::string Generate(
         if ((preview_state || diagnose) &&
             (contains("iWrite") || contains("iRead"))) {
           try {
-            // An earlier apply can release a subset of the targets. Collect
+            // An earlier apply or iState may supply some control bits. Collect
             // only those still blocked when their queued access takes effect.
-            std::set<size_t> needed;
-            preview(group, multiple && !contains("iReset") ? &needed : nullptr);
-            if (!needed.empty()) {
+            ResetPreview needed;
+            preview(group, contains("iReset") ? nullptr : &needed);
+            if (!needed.blocked.empty()) {
               prerequisites = scheduler.ResetPrerequisites(
                   group, reservations.Values(), reservations.UnwrittenBits(),
                   &needed);
@@ -1204,14 +1204,16 @@ std::string Generate(
           throw std::runtime_error(
               "raw scans with callback caller goals are unsupported");
         }
-        if (phase) {
+        const auto check_access = [&](const auto& accesses) {
+          if (edits) scheduler.CheckLocalResets(accesses, blocked);
+          if (!phase && !blocked) return;
           const auto [bits, values] = pending.WriteModel();
           for (size_t i = 0; i < bits.size(); ++i) {
-            if (values[i] != 'x') {
-              phase->written.emplace(bits[i].node, bits[i].index);
-            }
+            if (values[i] == 'x') continue;
+            if (phase) phase->written.emplace(bits[i].node, bits[i].index);
+            if (blocked) blocked->written.emplace(bits[i].node, bits[i].index);
           }
-        }
+        };
         const bool together =
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
@@ -1226,7 +1228,7 @@ std::string Generate(
                   netlist, pending_scans.size(), pending_scans.begin()->second);
             }
             const auto& accesses = pending.Operations();
-            if (edits) scheduler.CheckLocalResets(accesses, blocked);
+            check_access(accesses);
             const auto steps = scheduler.Apply(accesses, false, preserved, true,
                                                physical, observe);
             if (exact && (steps.size() != 1 || !steps.front().instruction)) {
@@ -1305,7 +1307,7 @@ std::string Generate(
           continue;
         }
         const auto& accesses = pending.Operations();
-        if (edits) scheduler.CheckLocalResets(accesses, blocked);
+        check_access(accesses);
         const auto steps =
             scheduler.Apply(accesses, together, preserved, true, physical,
                             observe, operation.callback_preserved);
@@ -1430,6 +1432,11 @@ std::string Generate(
               reservations.CallbackConstraints(operation, pending, &scheduler));
           clocks.Invalidate();
           pending.Assume(target, bits);
+          if (blocked) {
+            for (const auto& bit : target.bits) {
+              blocked->written.emplace(bit.node, bit.index);
+            }
+          }
           resets.Observe(operation);
           reservations.Assigned({operation}, scheduler);
           result += Command({"iState", name, "0b" + bits});

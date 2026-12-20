@@ -5253,10 +5253,15 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved,
       const std::map<size_t, std::string>& unwritten,
-      const std::set<size_t>* required) {
+      const ResetPreview* preview) {
     ValidateOpaquePreserved(preserved);
     ValidateOpaquePreserved(unwritten);
-    auto targets = required ? *required : ResetTargets(operations);
+    std::set<size_t> targets;
+    if (preview) {
+      for (const auto& entry : preview->blocked) targets.insert(entry.first);
+    } else {
+      targets = ResetTargets(operations);
+    }
     std::set<size_t> controls;
     std::vector<size_t> pending(targets.begin(), targets.end());
     while (!pending.empty()) {
@@ -5346,7 +5351,23 @@ class ScanScheduler::Impl {
                            global_resets_);
     for (size_t id : targets) {
       const auto& node = netlist_.nodes[id];
-      if (node.reset) solver.add(Known(values.Read(*node.reset), false));
+      if (!node.reset) continue;
+      // Evaluate this access after the call's earlier pin writes. Keep the
+      // caller variables and their reservation constraints at entry values.
+      Values applied, restore;
+      if (preview && preview->blocked.count(id)) {
+        for (const auto& [pin, bits] : preview->blocked.at(id)) {
+          const auto& entry = choices.at(pin);
+          const auto supplied = SymbolicValue::Literal(context_, bits);
+          applied.emplace(
+              pin, SymbolicValue{(entry.bits & ~supplied.known) | supplied.bits,
+                                 entry.known | supplied.known});
+          restore.emplace(pin, entry);
+        }
+      }
+      values.Assign(applied);
+      solver.add(Known(values.Read(*node.reset), false));
+      values.Assign(restore);
     }
     solver.minimize(changes);
     for (const auto& tie : tie_breaks) solver.minimize(tie);
@@ -5459,15 +5480,30 @@ class ScanScheduler::Impl {
     return groups;
   }
   void CheckLocalResets(const std::vector<Operation>& operations,
-                        std::set<size_t>* blocked) const {
+                        ResetPreview* preview) const {
     for (size_t id : ResetTargets(operations)) {
       const auto found = reset_dependencies_.find(id);
       const auto& node = netlist_.nodes[id];
       if ((reset_pins_.count(id) ||
            (found != reset_dependencies_.end() && !found->second.empty())) &&
           node.reset && state_.Read(*node.reset) != '0') {
-        if (blocked) {
-          blocked->insert(id);
+        if (preview) {
+          auto [access, first] = preview->blocked.try_emplace(id);
+          if (first && reset_pins_.count(id)) {
+            for (size_t pin : reset_pins_.at(id)) {
+              const auto& input = netlist_.nodes.at(pin);
+              auto it = preview->written.lower_bound(
+                  {pin, std::numeric_limits<int64_t>::min()});
+              if (it == preview->written.end() || it->first != pin) continue;
+              const auto value = state_.Value(pin);
+              std::string bits(input.Width(), 'x');
+              for (; it != preview->written.end() && it->first == pin; ++it) {
+                const size_t offset = Offset(input, it->second);
+                bits[offset] = value[offset];
+              }
+              access->second.emplace(pin, std::move(bits));
+            }
+          }
           continue;
         }
         throw std::runtime_error(
@@ -10597,6 +10633,13 @@ class ScanScheduler::Impl {
 
     AddScanGoals(targets, together, end_goals);
     const auto& explicit_goals = targets.explicit_goals;
+    // A held pin can accompany a requested scan. A pin-only apply must
+    // actually drive the pins, even when their values already match.
+    const bool pins_only =
+        mixed && required.empty() && data_reads.empty() &&
+        std::all_of(goals.begin(), goals.end(), [&](const auto& goal) {
+          return PrimaryInput(netlist_.nodes[goal.first]);
+        });
     // IEEE 7.9.14(a): matching stored data does not waive UpdateEn on
     // the scan registers controlling an explicit DataRegister write.
     std::set<size_t> data_controllers;
@@ -10976,9 +11019,10 @@ class ScanScheduler::Impl {
           }
         }
         for (const auto& [id, drive] : frame.drives) {
-          const auto held = scan && context_.bool_val(goals.count(id) != 0);
           frame.active.emplace(id, drive);
-          if (touched.count(id)) touched.at(id) = touched.at(id) || held;
+          if (!pins_only && touched.count(id)) {
+            touched.at(id) = touched.at(id) || scan;
+          }
         }
         auto before_update = state;
         if (feedback_resets_) {
@@ -12283,12 +12327,12 @@ std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved,
     const std::map<size_t, std::string>& unwritten,
-    const std::set<size_t>* required) {
-  return impl_->ResetPrerequisites(operations, preserved, unwritten, required);
+    const ResetPreview* preview) {
+  return impl_->ResetPrerequisites(operations, preserved, unwritten, preview);
 }
 void ScanScheduler::CheckLocalResets(const std::vector<Operation>& operations,
-                                     std::set<size_t>* blocked) const {
-  impl_->CheckLocalResets(operations, blocked);
+                                     ResetPreview* preview) const {
+  impl_->CheckLocalResets(operations, preview);
 }
 void ScanScheduler::Override(const Operation& op) { impl_->Override(op); }
 void ScanScheduler::CheckOverride(const Operation& op,

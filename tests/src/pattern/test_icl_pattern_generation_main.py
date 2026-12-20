@@ -2112,6 +2112,42 @@ Module Network""").replace("child Of Leaf {InputPort rst = gate", "child Of Bran
                 self.assertEqual((self.root / "released.pdl").read_text(),
                                  source.replace("iCall run", release + "iCall run"))
 
+    def test_repeated_pin_write(self):
+        (self.root / "pin.icl").write_text(self.PIN)
+        for value in (0, 1):
+            with self.subTest(value=value):
+                writes = f"iWrite enable 0b{value}\niApply\n" * 2
+                source = "iReset\n" + writes
+                (self.root / "pin.pdl").write_text(source)
+                self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl", "--output", "main.pdl",
+                              "--only_release_local_reset", "released.pdl", "--debug")
+                main = (self.root / "main.pdl").read_text()
+                self.assertEqual(main.split("iReset\n")[1], writes)
+                self.assertEqual((self.root / "released.pdl").read_text(), source)
+                self.assertFalse((self.root / "main.rpt").exists())
+                for icl, pdl in (("debug/Network.icl", "pin.pdl"), ("pin.icl", "main.pdl")):
+                    self.run_tool("--icl", icl, "--pdl", pdl, "--output", "again.pdl")
+                    self.assertEqual((self.root / "again.pdl").read_text(), main)
+
+    def test_pin_release_partial_control(self):
+        model = self.PIN.replace("DataInPort enable;", "DataInPort enable[1:0];").replace(
+            "1'b0 : 1'b1; 1'b1 : global", "2'b00 : 1'b1; 2'b01 : 1'b1; 2'b10 : 1'b1; 2'b11 : global")
+        (self.root / "pin.icl").write_text(model)
+        write = "iWrite enable[0] 1; iApply"
+        take = "iTake enable[0]\n"
+        for setup, reservation in ((write, ""), (write, take), (write, take + "iWrite enable[0] 0\niApply\n"),
+                                   ("iState enable[0] 1", "")):
+            with self.subTest(setup=setup, reservation=reservation):
+                source = ("iPDLLevel 1\niProcsForModule Network\n"
+                          f"iProc run {{}} {{ {setup}; iWrite child.r 1; iApply }}\n"
+                          "iReset\n" + reservation + "iCall run\n")
+                (self.root / "pin.pdl").write_text(source)
+                self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl",
+                              "--only_release_local_reset", "released.pdl")
+                release = "iWrite {enable[1]} 0b1\niApply\n"
+                self.assertEqual((self.root / "released.pdl").read_text(),
+                                 source.replace("iCall run", release + "iCall run"))
+
     def test_pin_release_inside_call_and_reservation(self):
         (self.root / "pin.icl").write_text(self.PIN)
         args = ("--icl", "pin.icl", "--pdl", "pin.pdl", "--output", "main.pdl", "--debug",
