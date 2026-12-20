@@ -78,6 +78,32 @@ class RoundTrips(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'execution'):
             rt.check(self.root, snapshot, generator, self.trace)
 
+    def test_rehashed_staged_inputs_must_match_sources(self):
+        generator = self.binaries['icl-pattern-generation']
+        source = rt.ROOT / 'tests/golden/tessent_roundtrip/SecondEntity-reverse'
+        for name in ('design_0.icl', 'source_0.pdl', 'model.bsdl'):
+            with self.subTest(name=name):
+                snapshot = shutil.copytree(source, self.work / name)
+                manifest = snapshot / 'snapshot.json'
+                cert = json.loads(manifest.read_text())
+                staged = snapshot / 'inputs' / (name + '.expected')
+                staged.write_bytes(staged.read_bytes() + b'\n')
+                cert['job']['inputs'][name] = rt.golden.digest(staged)
+                manifest.write_text(json.dumps(cert))
+                with self.assertRaisesRegex(ValueError, 'staged source'):
+                    rt.check(rt.ROOT, snapshot, generator, self.trace)
+
+        report = rt.prepare(self.root, [self.case], self.bundle, generator, 'reverse')
+        staged = self.bundle / 'test_Example/source_0.pdl'
+        staged.write_text('iReset\n')
+        report['cases'][0]['inputs'][staged.name] = rt.golden.digest(staged)
+        (self.bundle / 'bundle.json').write_text(json.dumps(report))
+        self.vendor_evidence(report)
+        with self.assertRaisesRegex(ValueError, 'staged source'):
+            rt.record(self.root, self.bundle, 'Example', 'reverse', self.work / 'bad',
+                      self.trace, generator)
+        self.assertFalse((self.work / 'bad').exists())
+
     def test_directions_certify_separately_and_replay_offline(self):
         self.vendor_evidence(self.prepared())
         for direction in ('forward', 'reverse'):

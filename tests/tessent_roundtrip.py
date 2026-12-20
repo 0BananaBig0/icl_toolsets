@@ -70,6 +70,15 @@ def verify_execution(case, job, directory, suffix=''):
             raise ValueError(f'changed certified execution setting: {key}')
     icl = (['design.icl'] if job.get('icl_origin') else
            [f'design_{i}.icl' for i in range(len(job['icl']))])
+    # An icl_origin is assembled from modules. All other sources are
+    # copied verbatim, even when Tessent executes the generated pattern.
+    copies = dict(zip(icl, case.get('icl', [])))
+    copies.update({f'source_{i}.pdl': path for i, path in enumerate(case['pdl'])})
+    if case.get('bsdl'):
+        copies['model.bsdl'] = case['bsdl']
+    for staged, source in copies.items():
+        if job['inputs'].get(staged) != job['source_hashes'][source]:
+            raise ValueError(f'changed staged source: {staged}')
     expected = oracle.tessent_script(job, icl, job['tessent_pdl_inputs'])
     if oracle.input_path(directory, 'run.tcl' + suffix).read_text() != expected:
         raise ValueError('changed certified vendor execution inputs')

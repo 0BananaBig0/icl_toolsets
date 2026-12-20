@@ -498,6 +498,9 @@ period to the generator and Tessent. The optional Tessent setting
 `compare_constant_capture_values` accepts `on`, `off` or `auto`. Omitting
 either key keeps the tool default. The round-trip checks compare these
 settings, the job outcome and the staged Tcl with the case definition.
+At recording and offline replay, each directly copied ICL, PDL and BSDL
+file must also match its repository source hash. An `icl_origin` design
+is assembled from the manifest modules and has a separate staged hash.
 Changing a setting requires a separate run.
 
 Inventory includes explicitly declared inputs regardless of filename extension
