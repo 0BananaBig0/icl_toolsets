@@ -20,8 +20,12 @@ applies only when a standard AccessLink explicitly names a BSDL entity.
 
 Model the access network through each instrument interface. Include
 anything described in ICL that affects selection, reset, capture, shift
-or update, even inside an instrument module. Exclude the internal
-algorithms of LBIST, MBIST, EDT, OCC and other instruments.
+or update, even inside an instrument module. The generator is responsible
+only for signals represented in the ICL/PDL access model. Do not infer,
+drive or verify signals outside that model. If a modeled access depends
+on a control whose required value cannot be established, report the
+blocked access or unresolved prerequisite. Exclude the internal algorithms
+of LBIST, MBIST, EDT, OCC and other instruments.
 
 This document defines acceptance targets. For current support, see the
 [generator coverage](src/pattern/pattern-model-coverage.md),

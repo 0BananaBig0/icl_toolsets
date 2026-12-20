@@ -77,6 +77,22 @@ that upstream SIB. The second programmed the requested SIB. The unrelated
 STI SIB stayed closed. The active-low reset comes from the top-level
 interface, so this request needed no local reset write.
 
+#### Open follow-up on local reset reassertion
+
+On `cd2897a2`, the [nested fixture](../../tests/cases/ours/pattern_generation/local_reset/README.md)
+needed one automatic release per control across 64 consecutive
+`iCall configure 5` calls. In a separate run, applying `iWrite root 0`
+between calls asserted reset again. Both `root` and `branch.release`
+then needed another release. An explicit `iReset` had the same effect.
+Reading `root`, writing 1 again, or overwriting a queued 0 with 1
+before the apply did not require another release.
+
+The CLI still rejects `--only_release_local_reset` and emits no report
+identifying the user operation that reasserted reset. Check the module,
+instance, procedure, PDL file, line and effective command against the
+original execution. Repeated scan loads that preserve the released
+level must not count as reassertions.
+
 ### Selection after reset
 
 The strict result agreed with a separate enumeration of 48 two-register

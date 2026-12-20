@@ -667,6 +667,8 @@ build/icl-pattern-generation --icl design.icl --pdl procedures.pdl \
 ```
 
 Setup defaults to `reset` and end to `reset_all`. Both accept `keep`.
+Registering either call starts the setup/end sequence with one `iReset`
+after the PDL files run. Use a separate invocation for named pattern sets.
 `reset_all` can also restore explicitly written, unreserved routing bits.
 A persistent setup reservation can constrain the end procedure until final
 cleanup. For qualified TAP models, STIL records the complete ordered stream
@@ -1734,6 +1736,15 @@ before whole caller groups. It preserves procedure definition bytes and
 retains the original operations. The fully scheduled main output additionally
 includes any needed scan-route setup. If a single input needs no rewrite, its
 reset-source output is byte-identical.
+
+Releasing a local reset does not insert an `iReset`. In the
+[nested example](../../../tests/cases/ours/pattern_generation/local_reset/README.md),
+the input issues one `iReset`. The reset-only rewrite writes `root=1`
+once, then `branch.release=1` once, each followed by an `iApply`.
+The main pattern writes `root=1` in all three scans because `root` stays
+on the active path. The first update releases the branch. The next two
+reload the same value to keep it released. For automatic resets at
+sequence boundaries, see [named sets and setup/end calls](#named-pattern-sets-and-scan-setupend-procedures).
 
 The planner follows transitive reset sources and actual polarity. It releases
 ancestors before dependent controls and can batch independent releases.
