@@ -84,6 +84,82 @@ const std::vector<BitReference>* SharedMuxPayload(const NetlistNode& node) {
   return node.SharedDataMuxPayload();
 }
 }  // namespace
+void CheckIndependentSelections(const Netlist& netlist) {
+  // Distinct, directly driven bits already give each register an independent
+  // selection. Opposite polarities of one bit still need the collective test.
+  std::set<std::pair<size_t, int64_t>> direct;
+  bool simple = true;
+  for (const auto& node : netlist.nodes) {
+    if (node.kind != "DataRegister") continue;
+    const auto enable = node.inputs.find("WriteEnSource");
+    if (enable == node.inputs.end()) {
+      if (!node.inputs.count("WriteDataSource")) continue;
+      simple = false;
+      break;
+    }
+    const auto& bit = enable->second.front();
+    if (bit.node == kMissing || netlist.nodes[bit.node].scope != 0 ||
+        netlist.nodes[bit.node].kind != "DataInPort" ||
+        netlist.nodes[bit.node].inputs.count("Source") ||
+        !direct.emplace(bit.node, bit.index).second) {
+      simple = false;
+      break;
+    }
+  }
+  if (simple) return;
+
+  auto writes = DataRegisterPlan(netlist).writes;
+  z3::context context;
+  std::map<size_t, SymbolicValue> inputs;
+  for (size_t id = 0; id < netlist.nodes.size(); ++id) {
+    const auto& node = netlist.nodes[id];
+    if (node.kind == "DataRegister" && node.inputs.count("WriteEnSource") &&
+        !node.inputs.count("WriteDataSource")) {
+      writes.emplace(id,
+                     AddressRequirement{
+                         nullptr, {}, node.inputs.at("WriteEnSource").front()});
+    }
+    if (node.model == ModelKind::kRegister ||
+        (node.scope == 0 && IsInputPort(node.kind) &&
+         !node.inputs.count("Source"))) {
+      const auto bits = context.bv_const(node.name.c_str(), node.Width());
+      inputs.emplace(id, SymbolicValue{bits, ~context.bv_val(0, node.Width())});
+    }
+  }
+  // Share one at-most-one constraint. A pairwise test can miss a target
+  // that always activates one of two different neighbors.
+  SymbolicNetwork values(netlist, context, std::move(inputs));
+  z3::solver solver(context);
+  solver.set("timeout", 2000u);
+  z3::expr_vector selected(context);
+  bool unknown = false;
+  for (const auto& [id, access] : writes) {
+    const auto active = values.Active(access);
+    const auto known = (active.known == 1).simplify();
+    if (!known.is_true()) {
+      unknown = true;
+      solver.add(known);
+    }
+    selected.push_back((active.bits == 1).simplify());
+  }
+  solver.add(z3::atmost(selected, 1));
+  unsigned index = 0;
+  for (const auto& [id, access] : writes) {
+    auto target = selected[index++];
+    const auto result = solver.check(1, &target);
+    if (result == z3::sat) continue;
+    const auto& node = netlist.nodes[id];
+    const auto prefix = node.origin + ": " + node.name;
+    if (result == z3::unknown || unknown) {
+      throw std::runtime_error(prefix + ": independent selection not proved (" +
+                               (result == z3::unknown ? solver.reason_unknown()
+                                                      : "unknown controls") +
+                               ")");
+    }
+    throw std::runtime_error(prefix + " cannot be independently selected");
+  }
+}
+
 SymbolicValue SymbolicValue::Literal(z3::context& context,
                                      const std::string& value) {
   if (value.empty() || value.size() > kMaxBits ||

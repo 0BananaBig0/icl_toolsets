@@ -1,6 +1,8 @@
 # Verify an IJTAG access network
 
-Use this optional repository workflow for [G7–G9](../requirements.md#ijtag-network-verification).
+This optional repository test retains the identifiers G7–G9 for traceability.
+It is separate from [pattern generation and software acceptance](../requirements.md#ijtag-network-verification).
+Its design files, simulators and observations are outside the application interface.
 It compares independently identified access ports, generates authorized scan
 probes and checks observed samples. A pass applies to the supplied design
 revision, reviewed mapping, timing and probes. Keep the [Tessent comparison](tessent-oracle.md#nine-design-dependent-rules)
@@ -123,6 +125,62 @@ For example, the first scan of the reference design has this shape.
 ```json
 {"id":1,"edges":"CSU","so":"0","route":{"a":0,"child.b":0},"state":{"outer":"0","child.inner":"0","child.leaf.payload":"xxx"}}
 ```
+
+## Optional verification criteria
+
+These criteria apply only when running this separate check. Limit the
+comparison to the IJTAG access network and instrument interfaces. Exclude
+instrument algorithms. Preserve ordinary generation, standalone clients,
+TAP operation and both language profiles.
+
+- **G7 — Compare ICL with an independent design.** Bind the ordered ICL
+  inputs, top, parameters and BSDL models to a named implementation revision.
+  Use an independently elaborated port and connection inventory, such as
+  Yosys JSON with a reviewed map of access roles and physical pins. Check
+  both directions for required access ports. Allow extra functional ports.
+  Preserve instance identity, bit indices, direction, width and polarity.
+  Do not infer a role from a spelling or count a generated pin as an
+  authored declaration.
+- **G8 — Generate structural verification patterns.** Use the existing
+  elaborator and scheduler to target each observable scan register and
+  each ScanMux input in the selected network. Respect allowed loads,
+  prerequisites, shared controls and work limits. Record the actual
+  selected paths, shifted lengths, apply boundaries, expected returns
+  and care masks. Distinguish attempted, selected and independently
+  observed targets. Explain every gap, including blocked access,
+  unsupported constructs and exhausted budgets. A selected path alone
+  cannot distinguish two branches with identical observable responses.
+- **G9 — Compare independent observations.** Replay generated probes on
+  matching HDL or compare independently captured traces tied to the same
+  inputs, initialization and stimulus. Check reset, clock edges, capture,
+  shift, update, serial order and cared values at the specified sample
+  points. A SIB may close on the target update. Check the preceding
+  capture and the resulting route separately. Preserve unknowns. Missing
+  observations cannot satisfy a cared comparison.
+
+Apply the following IEEE 1687-2014 checks to each relevant object.
+
+| Rule | Design evidence and acceptance criterion |
+| --- | --- |
+| §6.4.5(k), p. 80 | All handoff access ports have the required functions and exact simulation-model names. |
+| §6.4.6.15(b), p. 99 | An existing TMS input associated with an interface used for retargeting has a TMSPort declaration. |
+| §6.4.6.16(f), p. 100 | An existing forwarded TMS output on such an interface has a ToTMSPort declaration. Check its mapped connection. |
+| §6.4.6.19(a), p. 102 | A functional clock used by `iClock` has the corresponding ClockPort declaration and binding. |
+| §6.4.6.22(a), p. 106 | For ToTRSTPort without TRSTPort, observe assertion after power-up and release by first use at the declared polarity. |
+| §6.4.8(h), p. 114 | Exercise reset from distinguishable prior values. Each reset-responsive ScanRegister declares ResetValue. Compare its observed value with the declaration and test retention separately. |
+| §6.4.16(c), p. 132 | Verify non-inversion across each black-box scan interface with an independent path or a distinguishing serial sequence at the known latency. |
+| §6.4.17(c), p. 135 | Match exactly one standard AccessLink to each device-level IEEE 1149.1 interface, with at most one BSDLEntity per link. Resolve aliases without conflating TAPs that share individual pins. |
+| §6.7(c), p. 142 | Check every existing TMS input against the declarations, including pins absent from all ICL references. |
+
+Record pass, fail, unresolved or not applicable per object and rule. Require
+evidence for exclusions. Keep structural coverage and replay verdicts
+separate from the rule results. A mismatch fails verification. Missing,
+ambiguous or stale evidence and incomplete required coverage prevent
+success. Identify the relevant object, probe, first differing bit or edge,
+expected and observed values, input identities and tool versions. Preserve
+prior valid outputs on failure. Include positive, negative and missing
+evidence cases for each rule. Report fixture results separately from
+qualification of a particular device.
 
 ## Reference evidence and limits
 

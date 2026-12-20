@@ -372,7 +372,8 @@ class StrictLibraries(unittest.TestCase):
         self.assertEqual(original, (self.root / 'flat/debug/Chains.icl').read_bytes())
         self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl', 'again/out.pdl', extra=flags))
         library.write_text(valid.replace(r'\\q', r'\q'))
-        self.assertEqual(expected, self.run_tool(top, commands, 'compat/out.pdl', extra=('--icl', library)))
+        compat = self.run_tool(top, commands, 'compat/out.pdl', extra=('--icl', library))
+        self.assertEqual(expected, cli.strict_pattern(compat))
         for design in (top, flat):
             message = self.run_tool(design, commands, ok=False, extra=flags)
             self.assertIn('link.icl:1:', message)
@@ -396,7 +397,7 @@ class StrictLibraries(unittest.TestCase):
                 self.assertEqual(expected, self.run_tool(top, self.root / 'result.pdl',
                                                          'again/out.pdl', extra=flags))
                 top.write_text(bad)
-                self.assertEqual(expected, self.run_tool(top, commands, 'compat/out.pdl'))
+                self.assertEqual(expected, cli.strict_pattern(self.run_tool(top, commands, 'compat/out.pdl')))
                 message = self.run_tool(top, commands, ok=False, extra=flags)
                 self.assertIn(reason, message)
                 self.assertEqual(expected, (self.root / 'result.pdl').read_bytes())
@@ -475,8 +476,8 @@ class StrictLibraries(unittest.TestCase):
 
                 for path, source in zip(libs, bad):
                     path.write_text(source)
-                self.assertEqual(expected, self.run_tool(top, commands, 'bad/out.pdl',
-                                                         extra=('--icl', *libs)))
+                compat = self.run_tool(top, commands, 'bad/out.pdl', extra=('--icl', *libs))
+                self.assertEqual(expected, cli.strict_pattern(compat))
                 protected = (self.root / 'bad/out.pdl', self.root / 'bad/debug/Chains.icl')
                 for artifact in protected:
                     artifact.write_bytes(b'keep')

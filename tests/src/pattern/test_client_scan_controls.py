@@ -71,9 +71,9 @@ class ClientScanControls(unittest.TestCase):
             with self.subTest(pins=pins):
                 model = NETWORK.replace(PORTS, pins + PORTS)
                 self.assertEqual(expected, self.replay(model))
-                self.assertEqual(expected, self.run_tool(
-                    self.root / 'source.icl', self.root / 'source.pdl',
-                    'strict.pdl', extra=('--strict-ieee',)))
+                strict = self.run_tool(self.root / 'source.icl', self.root / 'source.pdl',
+                                       'strict.pdl', extra=('--strict-ieee',))
+                self.assertEqual(expected.splitlines()[2:], strict.splitlines()[4:-1])
 
         # Retain the guard for vectors and signals consumed by another module.
         for pins in ('TMSPort m[1:0];', 'TMSPort m; Instance u Of Child {InputPort x=m;}',

@@ -81,7 +81,8 @@ class Generator(GeneratorCli):
     def test_help_version(self):
         help_text = self.run_tool("--help").stdout
         self.assertIn("--icl", help_text)
-        self.assertIn("fully versioned PDL streams", help_text)
+        self.assertIn("versioned PDL streams across files", help_text)
+        self.assertIn("level-0 generated_pattern", help_text)
         self.assertIn("--skip_child_blocks", help_text)
         self.assertIn("--skip_child_block ", help_text)
         self.assertIn("--skip ", help_text)
@@ -2168,13 +2169,27 @@ class VersionedPdl(GeneratorCli):
 
     def test_each_file_header(self):
         tail = self.root / "tail.pdl"
-        self.source.write_text(self.header)
         for header in (self.header.rstrip(), self.header.replace(" 1 ", " 0 ").rstrip(),
                        self.header.replace(" 1 ", "\f0 ")):
             with self.subTest(header=header):
+                self.source.write_text(self.header)
                 tail.write_text(header)
                 result = self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, ok=False)
                 self.assertIn("tail.pdl:1:", result.stdout)
+                self.source.write_text(self.header + header)
+                result = self.run_tool(*self.args, "--strict-ieee", ok=False)
+                self.assertIn("source.pdl:2:", result.stdout)
+
+    def test_expanded_switch_across_files(self):
+        tail = self.root / "tail.pdl"
+        for switch in ("iPDLLevel {*}{1 -version STD_1687_2014}",
+                       "iPDLLevel {*}{0\v-version\fSTD_1687_2014}\n"):
+            with self.subTest(switch=switch):
+                self.source.write_text(self.header + switch)
+                self.run_tool(*self.args, "--strict-ieee")
+                self.source.write_text(self.header)
+                tail.write_text(switch)
+                self.run_tool(*self.args, "--strict-ieee", "--pdl", tail)
 
     def test_conditional_formals(self):
         # §7.9.5(a) constrains the literal declaration even in an uncalled branch.
@@ -2388,11 +2403,103 @@ class VersionedPdl(GeneratorCli):
             with self.subTest(prefix=prefix):
                 self.source.write_text(prefix + self.binding + "iReset\n")
                 self.run_tool(*strict)
-                self.assertTrue(self.output.read_text().endswith("iReset\n"))
+                self.assertTrue(self.output.read_text().endswith("iReset\n}\n"))
         self.source.write_text(self.header + self.binding + "iReset\n")
         (self.root / "tail.pdl").write_text("iWrite p 1; iApply\n")
-        self.run_tool(*strict, "--pdl", "tail.pdl")
+        self.run_tool(*self.args, "--pdl", "tail.pdl")
         self.assertIn("iReset\niWrite p 0b1\niApply\n", self.output.read_text())
+        previous = self.output.read_bytes()
+        result = self.run_tool(*strict, "--pdl", "tail.pdl", ok=False)
+        self.assertIn("source.pdl:3:1: iReset requires an iProc", result.stdout)
+        self.assertEqual(previous, self.output.read_bytes())
+
+    def test_mixed_stream(self):
+        tail = self.root / "tail.pdl"
+        strict = (*self.args, "--strict-ieee", "--pdl", tail)
+        self.source.write_text("iNote before\n")
+        tail.write_text(self.header + self.binding + "iReset\n")
+        result = self.run_tool(*strict, ok=False)
+        self.assertIn("source.pdl:1:1:", result.stdout)
+        self.source.write_text(self.header + self.binding)
+        tail.write_text("if 1 {iReset}\n")
+        result = self.run_tool(*strict, ok=False)
+        self.assertIn("tail.pdl:1:", result.stdout)
+        self.assertIn("iReset requires an iProc", result.stdout)
+        tail.write_text("iProc f {} { iReset; iWrite p 1; iApply }\niCall f\n")
+        self.run_tool(*strict)
+        self.assertIn("iReset\niWrite p 0b1\niApply\n", self.output.read_text())
+        self.source.write_text(self.header.replace("Level 1", "Level 0") + self.binding)
+        tail.write_text("iWrite p 1\niApply\n")
+        result = self.run_tool(*strict, ok=False)
+        self.assertIn("tail.pdl:1:1: action outside a level-0 iProc", result.stdout)
+        self.source.write_text(self.binding + "iReset\n")
+        self.run_tool(*strict)
+        self.assertIn("iReset\niWrite p 0b1\niApply\n", self.output.read_text())
+
+    def test_level_switch_at_file_boundary(self):
+        tail = self.root / "tail.pdl"
+        for level in ("$x", "{1}"):
+            with self.subTest(level=level):
+                prefix = self.header + "set x 1\n" + self.binding
+                body = f"iPDLLevel {level} -version STD_1687_2014\niWrite p 1\niApply\n"
+                self.source.write_text(prefix + body)
+                self.run_tool(*self.args, "--strict-ieee")
+                expected = self.output.read_bytes()
+                self.source.write_text(prefix)
+                tail.write_text(body)
+                self.run_tool(*self.args, "--strict-ieee", "--pdl", tail)
+                self.assertEqual(self.output.read_bytes(), expected)
+
+    def test_inherited_level_zero_comments(self):
+        self.source.write_text(self.header.replace("Level 1", "Level 0") + self.binding)
+        tail = self.root / "tail.pdl"
+        strict = (*self.args, "--strict-ieee", "--pdl", tail)
+        for fragment in ("# incomplete", "\f"):
+            with self.subTest(fragment=fragment):
+                tail.write_text(fragment)
+                self.assertIn("tail.pdl:1:", self.run_tool(*strict, ok=False).stdout)
+        tail.write_text("# complete\n")
+        self.run_tool(*strict)
+
+    def test_marked_library_rewrite(self):
+        self.source.write_text(self.header + self.binding + "iWrite p 1\niApply\n")
+        self.run_tool(*self.args, "--strict-ieee")
+        generated = self.output.read_text()
+        self.source.write_text(generated)
+        tail = self.root / "tail.pdl"
+        tail.write_text("# no caller\n")
+        reset = self.root / "reset.pdl"
+        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--local_reset", reset)
+        inactive = self.output.read_text()
+        self.assertNotIn("iWrite", inactive)
+        self.source.write_bytes(reset.read_bytes())
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertEqual(self.output.read_text(), inactive)
+        self.source.write_text(generated)
+        tail.write_text(self.header + "iCall generated_pattern\n")
+        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--local_reset", reset)
+        self.assertEqual(self.output.read_text(), generated)
+
+    def test_strict_note_in_procedure(self):
+        note = 'iNote -comment "literal \\{ and \\[3\\]"\n'
+        self.source.write_text(self.header + self.binding + note)
+        self.run_tool(*self.args, "--strict-ieee")
+        result = self.output.read_text()
+        self.assertIn(note, result)
+        self.source.write_text(result)
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertEqual(result, self.output.read_text())
+
+    def test_strict_library_is_inert(self):
+        self.source.write_text(self.header.replace("Level 1", "Level 0") + self.binding +
+                               "iProc generated_pattern {} { iReset; }\n")
+        self.run_tool(*self.args, "--strict-ieee")
+        empty = self.output.read_text()
+        self.assertNotIn("iReset", empty)
+        self.assertIn("iProc generated_pattern {} {\n;\n}", empty)
+        self.source.write_text(empty)
+        self.run_tool(*self.args, "--strict-ieee")
+        self.assertEqual(empty, self.output.read_text())
 
     def test_execution_and_replay(self):
         self.source.write_text(self.header + self.binding + """\
@@ -2406,9 +2513,13 @@ iProc start {} {
 }
 iCall start
 """)
+        body = "iReset\niWrite p 0b1\niApply\niRead q 0b1\niApply\n"
+        self.run_tool(*self.args)
+        self.assertEqual(self.output.read_text(), "iPDLLevel 0\n" + self.binding + body)
         self.run_tool(*self.args, "--strict-ieee")
-        expected = ("iPDLLevel 0\n" + self.binding +
-                    "iReset\niWrite p 0b1\niApply\niRead q 0b1\niApply\n").encode()
+        expected = (self.header.replace("Level 1", "Level 0") + self.binding +
+                    "# icl-pattern-generation entry\niProc generated_pattern {} {\n" +
+                    body + "}\n").encode()
         self.assertEqual(self.output.read_bytes(), expected)
         flat = self.flat.read_bytes()
         self.run_tool("--icl", self.flat, "--pdl", self.source, "--strict-ieee",

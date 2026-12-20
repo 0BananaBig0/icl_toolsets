@@ -31,6 +31,7 @@
 #include "pattern/pattern_scheduler.h"
 #include "pattern/pattern_state.h"
 #include "pattern/pattern_stil.h"
+#include "pattern/pattern_symbolic.h"
 #include "pattern/pattern_tap.h"
 #include "pattern/pattern_values.h"
 #include "pdl/pdl_document.h"
@@ -318,7 +319,8 @@ std::string Read(const std::string& path) {
   }
   return text;
 }
-std::string Command(const std::vector<std::string>& words) {
+std::string Command(const std::vector<std::string>& words,
+                    bool in_proc = false) {
   if (words.size() == 3 && words[0] == "iNote" &&
       (words[1] == "-comment" || words[1] == "-status")) {
     std::string result = "iNote " + words[1] + " \"";
@@ -330,7 +332,9 @@ std::string Command(const std::vector<std::string>& words) {
       } else if (c == '\t') {
         result += "\\t";
       } else {
-        if (std::string("\\\"$[]").find(c) != std::string::npos) result += '\\';
+        if (std::string("\\\"$[]").find(c) != std::string::npos ||
+            (in_proc && (c == '{' || c == '}')))
+          result += '\\';
         result += c;
       }
     }
@@ -343,6 +347,77 @@ std::string Command(const std::vector<std::string>& words) {
   Tcl_DStringFree(&list);
   return result;
 }
+std::string PatternHeader(const std::string& top, bool strict) {
+  const auto binding = Command({"iProcsForModule", top});
+  if (!strict) return "iPDLLevel 0\n" + binding;
+  return "iPDLLevel 0 -version STD_1687_2014\n" + binding +
+         "# icl-pattern-generation entry\niProc generated_pattern {} {\n";
+}
+
+// §7.5.4 leaves the entry point to the tool. A library, even one declaring
+// the same procedure, must not run implicitly alongside an explicit caller.
+bool StandalonePattern(const std::string& source, const std::string& top) {
+  if (source.rfind(PatternHeader(top, true), 0) != 0) {
+    return false;
+  }
+  pdl::ParseContext raw;
+  raw.analyze = false;
+  const pdl::Document document(source, false, raw);
+  // Combining files adds separators. A marked library followed by a
+  // comment-only file must stay inert when replaying a reset rewrite.
+  return document.ok() && !document.commands().empty() &&
+         !document.commands().back().words.empty() &&
+         document.commands().back().range.end == source.size() &&
+         std::count_if(document.commands().begin(), document.commands().end(),
+                       [](const auto& c) { return !c.words.empty(); }) == 3;
+}
+
+void FinishPattern(std::string& text, const std::string& top, bool modeled,
+                   bool strict) {
+  const auto header = PatternHeader(top, false);
+  if (text.rfind(header, 0) != 0) {
+    throw std::runtime_error("missing generated PDL header");
+  }
+  if (modeled) {
+    text.insert(header.size(),
+                Command({"iNote", pattern::kModeledReadbackNote}));
+  }
+  if (!strict) return;
+  // Tcl list quoting turns indexed targets into {p[3]}. IEEE level 0
+  // needs a bare p(3). Leave literal note payloads alone.
+  if (text.find('[') != std::string::npos) {
+    pdl::ParseContext raw;
+    raw.analyze = false;
+    const pdl::Document commands(text, false, raw);
+    size_t start = 0;
+    text.clear();
+    for (const auto& command : commands.commands()) {
+      if (command.words.empty() || command.words.front().value == "iNote")
+        continue;
+      for (const auto& word : command.words) {
+        if (commands.source()[word.range.begin] != '{' ||
+            word.value.find('[') == std::string::npos)
+          continue;
+        text.append(commands.source(), start, word.range.begin - start);
+        for (char c : word.value) text += c == '[' ? '(' : c == ']' ? ')' : c;
+        start = word.range.end;
+      }
+    }
+    text.append(commands.source(), start);
+  }
+  if (text.size() == header.size()) text += ";\n";
+  text.replace(0, header.size(), PatternHeader(top, true));
+  text += "}\n";
+  pdl::ParseContext context;
+  context.strict_ieee = true;
+  const pdl::Document checked(text, false, context);
+  if (!checked.ok()) {
+    throw std::runtime_error("generated strict PDL at line " +
+                             std::to_string(checked.error_line()) + ": " +
+                             checked.error_message());
+  }
+}
+
 template <typename Predicate>
 void WriteSlices(std::string& out, const pattern::NetlistNode& node,
                  const std::string& bits, Predicate include) {
@@ -376,7 +451,7 @@ bool InformationalNote(const pattern::Operation& operation) {
           !operation.modeled_raw_history);
 }
 std::string OperationText(const pattern::Operation& operation,
-                          bool modeled_named = false) {
+                          bool modeled_named = false, bool in_proc = false) {
   if (operation.command == "iGetStatus") {
     return Command({"iNote", "-comment",
                     pattern::StatusClearNoteText(operation.arguments.at(1))});
@@ -394,17 +469,16 @@ std::string OperationText(const pattern::Operation& operation,
                     {"iNote", "-comment",
                      pattern::RawHistoryOmissionText(operation, modeled_named)})
               : "") +
-         Command(words);
+         Command(words, in_proc);
 }
 std::optional<std::string> GenerateOpaque(
     const pattern::Netlist& netlist,
     const std::vector<pattern::Operation>& operations) {
   const auto lowered = pattern::LowerOpaqueScans(netlist, operations);
   if (!lowered) return std::nullopt;
-  std::string result =
-      "iPDLLevel 0\n" + Command({"iProcsForModule", netlist.top_module});
+  std::string result = PatternHeader(netlist.top_module, false);
   for (const auto& operation : *lowered) {
-    result += OperationText(operation);
+    result += OperationText(operation, false, netlist.strict_ieee);
   }
   const pdl::Document validated(result);
   if (!validated.ok()) {
@@ -676,8 +750,7 @@ std::string Generate(
       pending_scans;
   size_t pending_scan_bits = 0;
   std::optional<pattern::Operation> last_root_scan;
-  std::string result =
-      "iPDLLevel 0\n" + Command({"iProcsForModule", netlist.top_module});
+  std::string result = PatternHeader(netlist.top_module, false);
   // Lifecycle checkpoints need timed state, but final replay emits the stream.
   auto* output_stil = phase ? nullptr : stil;
   std::optional<std::set<std::pair<size_t, int64_t>>> selects;
@@ -1153,7 +1226,7 @@ std::string Generate(
                                       ? "informational " + note.arguments.back()
                                       : note.arguments.back());
         }
-        result += OperationText(note);
+        result += OperationText(note, false, netlist.strict_ieee);
       } else {
         throw std::runtime_error(
             "transaction scheduling is not implemented for " +
@@ -1360,8 +1433,13 @@ void ExecuteInput(const Options& options, const pattern::Netlist& netlist,
   const auto files_until = [&](size_t limit) {
     while (file < limit) {
       const auto& path = options.pdl[file];
-      execute(path, inputs.empty() ? Read(path) : std::move(inputs[file]),
-              check);
+      const auto text = inputs.empty() ? Read(path) : std::move(inputs[file]);
+      execute(path, text, check);
+      if (options.pdl.size() == 1 && options.sets.empty() &&
+          options.setup.empty() && options.end.empty() &&
+          StandalonePattern(text, netlist.top_module)) {
+        runtime.Execute(path + " entry", "iCall generated_pattern\n");
+      }
       ++file;
     }
   };
@@ -1533,7 +1611,8 @@ int main(int argc, char** argv) {
            "output\n"
            "  --strict-ieee        Check IEEE ICL bindings, scan constraints "
            "and\n"
-           "                       fully versioned PDL streams\n"
+           "                       versioned PDL streams across files. Emit a\n"
+           "                       level-0 generated_pattern procedure.\n"
            "  --model_readback     Model register/PIO readback (no live "
            "device)\n"
            "                       Includes raw interface/chain history; "
@@ -1638,6 +1717,7 @@ int main(int argc, char** argv) {
     if (options.strict_ieee) {
       pattern::CheckIeeeBindings(network.netlist);
       pattern::CheckIeeeAddressBindings(network.netlist);
+      pattern::CheckIndependentSelections(network.netlist);
     }
     Artifacts artifacts;
     if (!options.local_reset_structure.empty()) {
@@ -1792,6 +1872,10 @@ int main(int argc, char** argv) {
                 design, network.netlist, false, verified_readback,
                 verified_status, verified_history, options.active_tck.period);
             verified.Execute(options.local_reset, source);
+            if (StandalonePattern(source, network.netlist.top_module)) {
+              verified.Execute(options.local_reset + " entry",
+                               "iCall generated_pattern\n");
+            }
             if (verified.Level() != runtime.Level()) {
               throw std::runtime_error(
                   "local-reset insertion changes final PDL level");
@@ -1929,16 +2013,8 @@ int main(int argc, char** argv) {
       }
     }
 
-    if (options.model_readback) {
-      const auto header =
-          "iPDLLevel 0\n" +
-          Command({"iProcsForModule", network.netlist.top_module});
-      if (pdl.compare(0, header.size(), header) != 0) {
-        throw std::runtime_error("missing generated PDL header");
-      }
-      pdl.insert(header.size(),
-                 Command({"iNote", pattern::kModeledReadbackNote}));
-    }
+    FinishPattern(pdl, network.netlist.top_module, options.model_readback,
+                  options.strict_ieee);
 
     for (const auto& warning : design.warnings()) messages += warning + "\n";
     for (const auto& warning : runtime.warnings()) messages += warning + "\n";

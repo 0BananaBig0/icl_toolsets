@@ -152,7 +152,7 @@ class GeneratorProfile(unittest.TestCase):
                 library.write_text(bad['source'])
                 compat = cli.SimultaneousChains.run_tool(self, flat, commands, 'compat/result.pdl',
                                                          extra=('--icl', library))
-                self.assertEqual(expected, compat)
+                self.assertEqual(expected, cli.strict_pattern(compat))
                 sentinels = (self.root / 'compat/result.pdl', self.root / 'compat/debug/Chains.icl')
                 for artifact in sentinels:
                     artifact.write_bytes(b'keep')
@@ -218,6 +218,12 @@ class GeneratorProfile(unittest.TestCase):
             with self.subTest(rule=rule, key=key):
                 case = fixtures[key]
                 bad = case['source']
+                if key == 'A05-regs':
+                    # Isolate the data-source restriction from §6.4.9(o).
+                    bad = bad.replace('DataInPort d;', 'DataInPort d; DataInPort en[2:0];')
+                    for bit, name in enumerate(('u', 'v', 'r[1:0]')):
+                        bad = bad.replace(name + ' { WriteDataSource',
+                                          name + ' { WriteEnSource en[%d]; WriteDataSource' % bit)
                 good = bad.replace(*change) if change else fixtures[key + '-ok']['source']
                 self.check_flat_binding(bad.replace('Module M ', 'Module Chains '),
                                         good.replace('Module M ', 'Module Chains '), case['strict'])
@@ -348,7 +354,7 @@ class GeneratorProfile(unittest.TestCase):
                 commands = (f'iPDLLevel 1\n{action}; iRead {port} 0; iApply; '
                             f'iNote [iGetReadData {port} -bin]\n')
                 output = self.replay(source.replace('VALUE', value), commands)
-                self.assertTrue(output.endswith(f'iNote 0b{result}\n'.encode()), output)
+                self.assertTrue(output.endswith(f'iNote 0b{result}\n}}\n'.encode()), output)
 
     def test_concatenated_port_enums(self):
         for rule, ports, command, expected in (
@@ -373,9 +379,9 @@ class GeneratorProfile(unittest.TestCase):
     def test_shared_register_enum(self):
         source = """Module Chains {
             Enum E { V = 1; }
-            DataInPort d[3:0];
-            DataRegister a[1:0] { RefEnum E; WriteDataSource d[1:0]; DefaultLoadValue V; }
-            DataRegister b[3:0] { RefEnum E; WriteDataSource d; DefaultLoadValue V; }
+            DataInPort d[3:0]; DataInPort ea; DataInPort eb;
+            DataRegister a[1:0] { RefEnum E; WriteDataSource d[1:0]; WriteEnSource ea; DefaultLoadValue V; }
+            DataRegister b[3:0] { RefEnum E; WriteDataSource d; WriteEnSource eb; DefaultLoadValue V; }
         }"""
         self.replay(source, NOTE)
         flat = (self.root / 'debug/Chains.icl').read_text()
@@ -468,7 +474,6 @@ class GeneratorProfile(unittest.TestCase):
 
     def test_tied_off_host(self):
         commands = 'iPDLLevel 1\niReset\niWrite value 9; iApply\niRead value 9; iApply\n'
-        expected = self.replay(CLIENT, commands)
         host = """Module Host {
           ScanInPort i; ScanOutPort o {Source i;}
           ToShiftEnPort t {Source 1'b0;}
@@ -485,6 +490,7 @@ class GeneratorProfile(unittest.TestCase):
         for flags in ((), ('--strict-ieee',)):
             with self.subTest(flags=flags):
                 self.flags = flags
+                expected = self.replay(CLIENT, commands)
                 for model in (source, inherited, routed.replace('CODE', "1'b0")):
                     self.assertEqual(expected, self.replay(model, commands))
                 for model in (source.replace('ScanInSource si;', 'ScanInSource h.o;'),
@@ -533,6 +539,71 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.replay(DATA, NOTE)
         self.reject(DATA.replace('WriteDataSource p;', 'WriteDataSource p[3:1],other;'),
                     'WriteDataSource')
+
+    def test_strict_nested_release_and_route(self):
+        source = LEAF.replace('ScanInPort si;', 'ScanInPort si; ResetPort rst;') + """
+Module Stage {
+ ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck; ResetPort rst;
+ ScanRegister release {ScanInSource si; CaptureSource release; ResetValue 1'b0;}
+ ScanOutPort so {Source release;}
+ DataOutPort enabled {Source release;}
+}
+Module Chains {
+ ScanInPort si; ResetPort rst; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanRegister gate {ScanInSource si; CaptureSource gate; ResetValue 1'b0;}
+ ScanRegister release {ScanInSource gate; CaptureSource release; ResetValue 1'b0;}
+ DataMux local_rst SelectedBy release {1'b0: 1'b1; 1'b1: rst;}
+ Instance branch Of Stage {InputPort si=release; InputPort rst=local_rst;
+    InputPort sel=sel; InputPort ce=ce; InputPort se=se; InputPort ue=ue; InputPort ck=ck;}
+ LogicSignal ready {release & branch.enabled;}
+ DataMux leaf_rst SelectedBy ready {1'b0: 1'b1; 1'b1: rst;}
+ Instance a Of Leaf {InputPort si=branch.so; InputPort rst=leaf_rst;
+    InputPort sel=sel; InputPort ce=ce; InputPort se=se; InputPort ue=ue; InputPort ck=ck;}
+ ScanMux route SelectedBy gate {1'b0: branch.so; 1'b1: a.so;}
+ ScanOutPort so {Source route;}
+ ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}
+}"""
+        commands = """iPDLLevel 1 -version STD_1687_2014
+iProcsForModule Chains
+iProc init {} { iReset }
+iProc configure {} { iWrite a.value 7; iApply }
+iCall init
+iCall configure
+"""
+        pattern = self.replay(source, commands)
+        before, opened, target, end = pattern.split(b'iApply\n')
+        self.assertIn(b'iProc generated_pattern {} {\niReset\n', before)
+        self.assertIn(b'iWrite release 0b1', before)
+        self.assertIn(b'iWrite branch.release 0b1', opened)
+        self.assertIn(b'iWrite gate 0b1', opened)
+        self.assertIn(b'iWrite a.value 0b0111', target)
+        self.assertEqual(end, b'}\n')
+        reset = self.root / 'reset.pdl'
+        self.flags += ('--local_reset', reset)
+        self.assertEqual(pattern, self.run_tool(self.root / 'source.icl', self.root / 'source.pdl'))
+        self.assertEqual(reset.read_text(), commands.replace(
+            'iCall configure', 'iWrite release 0b1\niApply\niWrite branch.release 0b1\niApply\niCall configure'))
+
+    def test_independent_selections(self):
+        # §6.4.9(o) requires one assignment isolating each register from
+        # every other register, including the addressed write decoder.
+        def decoded(expr):
+            return DATA.replace('DataRegister other',
+                                'LogicSignal decoded { ' + expr + '; } DataRegister other'
+                                ).replace('WriteEnSource en2;', 'WriteEnSource decoded;')
+
+        self.replay(decoded('~en & en2'), NOTE)
+        self.replay(decoded('~en'), NOTE)
+        third = DATA.replace('DataRegister other', """
+ LogicSignal parity { en ^ en2; }
+ DataRegister third {WriteDataSource p[1]; WriteEnSource parity;}
+ DataRegister other""")
+        for label, source in [('and', decoded('en & en2')), ('or', decoded('en | en2')),
+                              ('collective', third), ('disabled', decoded('en & ~en')),
+                              ('address', BANK.replace('we=bus[5]', 'we=bus[4]')),
+                              ('always', DATA.replace('WriteEnSource en;', ''))]:
+            with self.subTest(label=label):
+                self.reject(source, 'independently')
 
     def test_shared_enable(self):
         commands = 'iPDLLevel 1\niReset; iWrite r 9; iApply; iRead q 0; iApply\n'
@@ -723,7 +794,7 @@ Module Chains {DataInPort a; DataInPort b; DataInPort p;
         model = CHILD.replace('DataInPort p;', 'DataInPort p[3:2]; DataInPort p[1:0];').replace(
             'InputPort sel=p;', 'InputPort sel=p[2];')
         result = self.replay(model, 'iPDLLevel 1\niWrite p[3] 1; iApply\n')
-        self.assertIn(b'iWrite {p[3]} 0b1', result)
+        self.assertIn(b'iWrite p(3) 0b1', result)
 
     def test_indirect_select_write(self):
         model = CHILD.replace('DataInPort p;', 'DataInPort p; DataOutPort q {Source p;}')

@@ -9,7 +9,7 @@ for the current generator boundary.
 
 ## Nine design-dependent rules
 
-Apply the [software and design acceptance requirements](../requirements.md#software-acceptance-and-hardware-verification)
+Apply the [software acceptance criteria and evidence limits](../requirements.md#software-acceptance-and-hardware-verification)
 independently. On 2026-12-20 we tested the following IEEE 1687-2014
 rules with Tessent Shell 2026.2. The probes loaded ICL during setup in
 the IJTAG pattern context and ran PDL in analysis with explicit initial
@@ -41,7 +41,9 @@ exports matched the recorded hashes. This check used the archived
 Tessent 2026.2 results without running Tessent again.
 
 The [optional verifier](ijtag-verification.md) now exercises all nine
-checks on reference inputs under [G7–G9](../requirements.md#ijtag-network-verification).
+checks on reference inputs. [G7–G9](ijtag-verification.md#optional-verification-criteria)
+describe those separate tests. They impose no application input or
+software acceptance requirements.
 The device results remain partial. The three archived input manifests
 contain ICL, PDL, Tcl and 13 BSDL files. They supply no matching HDL,
 reviewed pin maps or observed traces. Preserve the vendor crash and the

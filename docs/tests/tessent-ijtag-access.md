@@ -21,6 +21,30 @@ and 25 bits. Its top is a scan client. At the first apply (export line 10)
 A physical test would need the enclosing TAP, opcode and port bindings.
 No instrument behavior or hardware response was verified.
 
+## Strict generator follow-up
+
+The [2026-12-20 handoff](ijtag-pdl-handoff.md) records an open strict
+validation bypass for dynamic initial declarations, nonfatal `iSetFail`
+handling, selection after reset and a caller-only rewrite limitation.
+It includes reproductions and acceptance checks for each.
+
+The five direct compatibility hashes still match. Strict mode continues
+to reject the original ranged enum comparisons. These ICL/PDL checks
+use separate inputs without instrument algorithms.
+
+| Case | Status | Regression |
+| --- | --- | --- |
+| Versioned level-0 output, §7.5.4 and §7.9.9(b) | Fixed. The designated procedure replays once. | [VersionedPdl.test_execution_and_replay](../../tests/src/pattern/test_icl_pattern_generation_main.py) |
+| Mixed ordered inputs, §7.9.3(b) | Fixed. A continuation inherits the level and cannot disable reset checks. | [VersionedPdl.test_mixed_stream](../../tests/src/pattern/test_icl_pattern_generation_main.py) |
+| Independent DataRegister selection, §6.4.9(o) | Fixed for [bound write controls](../src/pattern/pattern-generation.md#strict-icl-bindings). | [GeneratorProfile.test_independent_selections](../../tests/src/pattern/test_pattern_netlist.py) |
+| Reconvergent reset and gated scan access | Verified. The two reset writes precede the leaf access. Only the main pattern opens the scan path. | [GeneratorProfile.test_strict_nested_release_and_route](../../tests/src/pattern/test_pattern_netlist.py) |
+
+On 2026-12-20 the dynamic generator agreed with all 120 truth tables
+formed by choosing two or three write enables from `a`, `b`, `~a`, `~b`,
+`a & b`, `a | b`, `a ^ b`, `a & ~b` and `~a & b`. For each combination,
+the check tried all four input assignments and required a way to activate
+each register alone. This checks selection at one modeled state.
+
 ## Device evidence follow-up
 
 The [nine-rule workflow](ijtag-verification.md#reference-evidence-and-limits)

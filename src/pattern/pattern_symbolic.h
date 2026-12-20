@@ -16,6 +16,9 @@
 #include "pattern/pattern_netlist.h"
 
 namespace pattern {
+// IEEE 1687-2014 §6.4.9(o), evaluated on the bound ICL controls.
+void CheckIndependentSelections(const Netlist& netlist);
+
 struct SymbolicValue {
   z3::expr bits;
   z3::expr known;

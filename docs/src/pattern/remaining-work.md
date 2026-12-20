@@ -16,11 +16,9 @@ override can change a reserved frequency before release.
 ## Ordered PDL inputs
 
 The [strict source checks](pattern-generation.md#ieee-generator-checks)
-apply when every file has an IEEE version header. Mixed streams and
-partial files still need a way to check the binding, level, definitions
-and pending operations at each boundary. Test calls before and after
-a replacement definition, including procedures whose clock or prefix
-comes from the caller.
+now retain the declared level and binding across headerless continuations.
+Extend coverage of pending operations across replacement definitions,
+including procedures whose clock or prefix comes from the caller.
 Keep generated replay and Tcl error handling intact.
 
 ## Multi-file ICL validation
@@ -121,10 +119,10 @@ until there is evidence for the intended bit association.
 
 ## DataRegister and readback
 
-- Generalize §6.4.9(o) beyond identical write enables. Prove that
-  each register can be selected alone even with correlated expressions,
-  address decoding and indirect enables. Preserve explicitly coupled
-  compatibility models.
+- The [§6.4.9(o) check](pattern-generation.md#strict-icl-bindings)
+  covers correlated enables and address decoding at a single modeled
+  state. Extend reachability checks for storage assignments that require
+  several dependent scans. Preserve explicitly coupled compatibility models.
 - Check isolation through implicit downstream callback loads, aliases
   and merged calls. The strict profile separates direct accesses to
   distinct registers in a callback apply. Compatibility mode retains

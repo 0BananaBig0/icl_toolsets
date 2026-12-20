@@ -338,11 +338,53 @@ Add `--strict-ieee` to generation and both replays to check a narrower
 IEEE 1687-2014 profile. Omitting the option retains compatibility with
 inferred controls, coupled enables and variable opaque scan lengths.
 
-When each PDL file starts with `iPDLLevel 0 -version STD_1687_2014` or
-`iPDLLevel 1 -version STD_1687_2014`, the generator checks the ordered
-stream before running Tcl. Each file must finish its own commands and
-comments. A module binding carries into the next file and later procedure
-definitions can replace earlier ones. Diagnostics use file-local positions.
+### Strict output and replay
+
+The main pattern uses a versioned level-0 procedure. The generator checks
+the complete output with the strict PDL parser before publishing it.
+For example, a local reset controlled by a single active-low TDR could yield
+
+```tcl
+iPDLLevel 0 -version STD_1687_2014
+iProcsForModule Chains
+# icl-pattern-generation entry
+iProc generated_pattern {} {
+iReset
+iWrite release 0b1
+iApply
+iWrite a.value 0b0111
+iWrite release 0b1
+iApply
+}
+```
+
+IEEE 1687-2014 §7.5.4 leaves entry selection to the tool. Pass the generated
+file alone with the same top and options to replay it. The exact header,
+marker comment and sole procedure identify the entry. Keep the end of the
+file as generated, with no extra comments or blank lines after the closing
+brace. An unmarked procedure library remains inert. When loading the
+pattern with other PDL files, a pattern set or explicit setup or end
+calls, invoke the procedure explicitly.
+For example, a separate caller file can contain
+
+```tcl
+iPDLLevel 1 -version STD_1687_2014
+iCall generated_pattern
+```
+
+The optional `--local_reset` file preserves the caller's source form.
+Only the main output uses the level-0 wrapper.
+
+### Ordered strict inputs
+
+A versioned stream must start with `iPDLLevel 0 -version STD_1687_2014` or
+`iPDLLevel 1 -version STD_1687_2014`. The generator checks the stream before
+running Tcl. Each file must finish its own commands and comments. Later
+files may inherit the level and module binding. End an explicit top-level
+`iPDLLevel` declaration with a semicolon, LF or CRLF. In level 1, a
+later switch using `{*}` list expansion follows Tcl syntax. Later
+definitions can replace earlier procedures.
+Diagnostics use file-local positions.
 For example, declare a reset in a procedure for the target module.
 A module binding alone does not allow a top-level `iReset`.
 
@@ -369,10 +411,20 @@ In a level-0 library containing only declarations, explicit bit ranges
 and scan lengths can expose an oversized literal before execution.
 Executable streams keep width errors at the command or apply boundary
 so Tcl can catch them. Empty files and files containing only comments
-or separators leave the stream's version checks in effect. If a file
-contains commands without a version header, the generator treats the
-stream as fragments and keeps its ordered runtime checks.
-This also permits generated PDL replay.
+or separators leave the stream's version checks in effect. Appending a
+headerless caller cannot disable those checks. Leading commands before
+the first version declaration are an error. Entirely unversioned inputs
+retain the existing fragment behavior and ordered runtime checks.
+
+### Strict ICL bindings
+
+Under §6.4.9(o), each selectable or addressable DataRegister needs a
+control assignment that selects it alone. The generator checks write
+enables and address decodes together. For example, `en` and `en & en2`
+cannot select the second register alone. The check uses the bound ICL
+inputs and stored bits as independent variables. Actual reachability
+from reset still depends on the scheduler. Unresolved controls and
+solver limits can prevent a proof.
 
 The option checks authored ICL modules together, including libraries
 outside the selected hierarchy. The last definition of each qualified

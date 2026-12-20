@@ -855,6 +855,7 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
   context.has_binding = initial.defer_binding || !initial.binding.empty();
   context.name_space = initial.procedure_namespace;
   size_t begin = 0;
+  bool need_header = strict_ieee_;
   for (size_t i = 0; i <= initial.file_breaks.size(); ++i) {
     const size_t end = i == initial.file_breaks.size() ? source_.size()
                                                        : initial.file_breaks[i];
@@ -865,23 +866,32 @@ Document::Document(std::string source, bool is_icl, const ParseContext& initial)
     }
     auto part = Parse(begin, end, 0);
     if (initial.analyze) {
-      if (strict_ieee_) {
+      // §7.9.3(b) scopes the declaration to the stream. File boundaries
+      // end Tcl parsing, but do not reset the active level or binding.
+      if (need_header) {
         const auto first = std::find_if(
             part.begin(), part.end(),
             [](const Command& command) { return !command.words.empty(); });
-        if (first == part.end() || first->folded || first->words.size() != 4 ||
-            first->words.front().value != "iPDLLevel" ||
-            !std::all_of(first->words.begin(), first->words.end(),
-                         [](const Word& word) {
-                           return word.literal && !word.expanded;
-                         })) {
-          Error(first == part.end() ? ByteRange{begin, begin}
-                                    : first->words.front().range,
-                "expected initial iPDLLevel 0|1 -version STD_1687_2014");
-        } else {
-          // The header also governs leading comments and separators in this
-          // file.
-          context.level = first->words[1].value == "0" ? 0 : 1;
+        if (first != part.end() || i == initial.file_breaks.size()) {
+          need_header = false;
+          if (first == part.end() || first->folded ||
+              first->words.size() != 4 ||
+              first->words.front().value != "iPDLLevel" ||
+              !std::all_of(first->words.begin(), first->words.end(),
+                           [](const Word& word) {
+                             return word.literal && !word.expanded;
+                           })) {
+            Error(first == part.end() ? ByteRange{begin, begin}
+                                      : first->words.front().range,
+                  "expected initial iPDLLevel 0|1 -version STD_1687_2014");
+          } else {
+            for (const auto& word : first->words) {
+              if (word.range.begin != word.content.begin) {
+                Error(word.range, "unexpected quoting in iPDLLevel");
+              }
+            }
+            context.level = first->words[1].value == "0" ? 0 : 1;
+          }
         }
       }
       context = Analyze(&part, std::move(context), {begin, end}, true);
@@ -1427,7 +1437,6 @@ Document::Context Document::Analyze(std::vector<Command>* commands,
     }
   };
   size_t previous_end = scope.begin;
-  bool initial_header = top_level;
   for (auto& command : *commands) {
     size_t gap = previous_end;
     previous_end = command.range.end;
@@ -1462,10 +1471,11 @@ Document::Context Document::Analyze(std::vector<Command>* commands,
     auto& words = command.words;
     const auto name = RecognizedCommand(words[0].value);
     const auto spec = Specs().find(name);
-    // The initial declaration precedes Tcl. Later switches use the lexical
-    // rules of the preceding level and always require a valid version.
-    if (strict_ieee_ && (context.level == 0 || initial_header)) {
-      initial_header = false;
+    // An explicit declaration needs a terminator (§7.9.3). A level-1
+    // list expansion is Tcl syntax, including its internal separators.
+    if (strict_ieee_ &&
+        (context.level == 0 || (top_level && name == "iPDLLevel" &&
+                                !HasExpandedArguments(command)))) {
       for (const auto& word : words) {
         separators({gap, word.range.begin}, true, name);
         gap = word.range.end;
@@ -1487,6 +1497,8 @@ Document::Context Document::Analyze(std::vector<Command>* commands,
           IsEscaped(source_, end - (crlf ? 2 : 1))) {
         Error(words[0].range, "missing command terminator for " + name);
       }
+    }
+    if (strict_ieee_ && context.level == 0) {
       for (size_t i = 0; i < words.size(); ++i) {
         if ((name == "iProc" && i >= 2) || (name == "iNote" && i > 0)) continue;
         if (name == "iScan" && i > 1 &&

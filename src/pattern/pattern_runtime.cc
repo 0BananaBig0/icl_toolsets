@@ -43,9 +43,11 @@ std::string CommandName(std::string name) {
 bool VersionedInput(const pdl::Document& document) {
   for (const auto& command : document.commands()) {
     const auto& words = command.words;
-    if (words.empty()) continue;
-    return words.size() == 4 && words[0].value == "iPDLLevel" &&
-           words[2].value == "-version" && words[3].value == "STD_1687_2014";
+    // A later declaration cannot retroactively turn leading fragments
+    // into a valid stream. Let the strict parser diagnose the first command.
+    if (words.size() > 2 && CommandName(words[0].value) == "iPDLLevel") {
+      return true;
+    }
   }
   return false;
 }
@@ -117,28 +119,34 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
   pdl::ParseContext raw;
   raw.analyze = false;
   std::string stream;
-  std::vector<size_t> source_files;
+  bool first_command = true;
+  bool versioned = false;
   for (size_t i = 0; i < texts.size(); ++i) {
     const pdl::Document file(texts[i], false, raw);
-    // Comments and separators contribute no commands to the stream (§7.9.3).
-    if (file.ok() &&
-        std::none_of(file.commands().begin(), file.commands().end(),
-                     [](const auto& c) { return !c.words.empty(); })) {
-      continue;
+    // Preserve empty and comment-only files for level-0 lexical checks.
+    // The initial declaration governs even comments in a preceding file.
+    if (first_command) {
+      for (const auto& command : file.commands()) {
+        if (command.words.empty()) continue;
+        first_command = false;
+        if (command.words.size() > 1 && command.words[0].value == "iPDLLevel" &&
+            command.words[1].value == "0")
+          context.level = 0;
+        break;
+      }
     }
-    if (!VersionedInput(file)) return false;
+    versioned = versioned || VersionedInput(file);
     if (!LevelZeroLibrary(file)) {
       context.widths = toolsets::WidthChecks::kDuringGeneration;
     }
-    if (!source_files.empty()) {
+    if (i) {
       context.file_breaks.push_back(stream.size());
       // A synthetic LF could finish a trailing backslash-CR continuation.
       stream += ' ';
     }
-    source_files.push_back(i);
     stream += texts[i];
   }
-  if (source_files.empty()) return false;
+  if (!versioned) return false;
   context.strict_ieee = true;
   context.defer_binding = true;
   const pdl::Document checked(std::move(stream), false, context);
@@ -148,7 +156,7 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
     const auto pos = std::lower_bound(breaks.begin(), breaks.end(), at);
     const auto index = pos - breaks.begin();
     const auto offset = at - (index ? *(pos - 1) + 1 : 0);
-    const auto file = source_files.at(index);
+    const auto file = static_cast<size_t>(index);
     const auto& text = texts.at(file);
     const auto line = 1 + std::count(text.begin(), text.begin() + offset, '\n');
     const auto start = offset ? text.rfind('\n', offset - 1) + 1 : 0;

@@ -134,7 +134,7 @@ Module Chains {DataInPort e[1:0];
     yield ("6.4.6.7(e)", PIO.replace("Source p;", "Source p; Enable en;").replace(
            "DataInPort p", "DataInPort en; DataInPort p"),
            "iWrite p 10; iApply; iRead q(0x3:0b10) 0; iApply; iNote [iGetReadData q(3:2)]",
-           "iWrite en 0b1\niRead {q[3:2]} 0b00\niApply\niNote 0b10")
+           "iWrite en 0b1\niRead q(3:2) 0b00\niApply\niNote 0b10")
     yield ("7.9.8(f)", PIO, "iProc setbits {{v 3}} "
            "{iWrite p(0x2:0b1) $v; iApply}\niCall setbits", "iWrite p 0b1110")
 
@@ -172,7 +172,7 @@ def scan_access():
     prepare = "iReset; iWrite child.r 9; iApply; iState b 0; iRead child.r 9; "
     later = "\niApply\niWrite b 0b00\niWrite child.r 0b1001\niRead child.r 0b1001\niApply\n"
     yield ("7.9.10(f)", chains, invoke(prepare + "iRead b(0b0) 1; iApply; iNote [iGetStatus]"),
-           "iWrite b 0b01\niRead {b[0]} 0b1" + later + "iNote 1")
+           "iWrite b 0b01\niRead b(0) 0b1" + later + "iNote 1")
     yield ("8.4.1(i)", chains, invoke(prepare + "iRead b 1; iApply; iNote [iGetReadData b(0x0)]"),
            "iWrite b 0b01\niRead b 0b01" + later + "iNote 0b0")
 

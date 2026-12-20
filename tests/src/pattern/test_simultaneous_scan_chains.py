@@ -27,6 +27,12 @@ iRead a 6; iRead b 1; iApply -together
 '''
 
 
+def strict_pattern(compat):
+    header, binding, body = compat.split(b'\n', 2)
+    return (header + b' -version STD_1687_2014\n' + binding +
+            b'\n# icl-pattern-generation entry\niProc generated_pattern {} {\n' + body + b'}\n')
+
+
 class SimultaneousChains(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
