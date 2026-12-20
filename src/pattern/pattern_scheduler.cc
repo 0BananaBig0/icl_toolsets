@@ -5238,10 +5238,11 @@ class ScanScheduler::Impl {
   std::vector<std::vector<Operation>> ResetPrerequisites(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved,
-      const std::map<size_t, std::string>& unwritten) {
+      const std::map<size_t, std::string>& unwritten,
+      const std::set<size_t>* required) {
     ValidateOpaquePreserved(preserved);
     ValidateOpaquePreserved(unwritten);
-    auto targets = ResetTargets(operations);
+    auto targets = required ? *required : ResetTargets(operations);
     std::set<size_t> controls;
     std::vector<size_t> pending(targets.begin(), targets.end());
     while (!pending.empty()) {
@@ -5443,13 +5444,18 @@ class ScanScheduler::Impl {
     }
     return groups;
   }
-  void CheckLocalResets(const std::vector<Operation>& operations) const {
+  void CheckLocalResets(const std::vector<Operation>& operations,
+                        std::set<size_t>* blocked) const {
     for (size_t id : ResetTargets(operations)) {
       const auto found = reset_dependencies_.find(id);
       const auto& node = netlist_.nodes[id];
       if ((reset_pins_.count(id) ||
            (found != reset_dependencies_.end() && !found->second.empty())) &&
           node.reset && state_.Read(*node.reset) != '0') {
+        if (blocked) {
+          blocked->insert(id);
+          continue;
+        }
         throw std::runtime_error(
             node.origin + ": local-reset remains active or unknown for " +
             node.name +
@@ -12194,12 +12200,13 @@ std::string ScanScheduler::ResetLevels(
 std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved,
-    const std::map<size_t, std::string>& unwritten) {
-  return impl_->ResetPrerequisites(operations, preserved, unwritten);
+    const std::map<size_t, std::string>& unwritten,
+    const std::set<size_t>* required) {
+  return impl_->ResetPrerequisites(operations, preserved, unwritten, required);
 }
-void ScanScheduler::CheckLocalResets(
-    const std::vector<Operation>& operations) const {
-  impl_->CheckLocalResets(operations);
+void ScanScheduler::CheckLocalResets(const std::vector<Operation>& operations,
+                                     std::set<size_t>* blocked) const {
+  impl_->CheckLocalResets(operations, blocked);
 }
 void ScanScheduler::Override(const Operation& op) { impl_->Override(op); }
 void ScanScheduler::CheckOverride(const Operation& op,

@@ -147,8 +147,12 @@ class ScanScheduler {
   std::vector<std::vector<Operation>> ResetPrerequisites(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved = {},
-      const std::map<size_t, std::string>& unwritten = {});
-  void CheckLocalResets(const std::vector<Operation>& operations) const;
+      const std::map<size_t, std::string>& unwritten = {},
+      const std::set<size_t>* required = nullptr);
+  // A caller preview collects blocked targets at their actual apply sites.
+  // Without a collector, reject the first blocked access.
+  void CheckLocalResets(const std::vector<Operation>& operations,
+                        std::set<size_t>* blocked = nullptr) const;
 
  private:
   Operation ApplyScansWithMode(const std::vector<Operation>& operations,

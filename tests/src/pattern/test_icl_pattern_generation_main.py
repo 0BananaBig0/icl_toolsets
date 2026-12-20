@@ -2083,6 +2083,35 @@ Module Network""").replace("child Of Leaf {InputPort rst = gate", "child Of Bran
         self.assertEqual((self.root / "released.pdl").read_text(),
                          prefix + "iWrite {enable[1]} 0b1\niApply\n" + queue)
 
+    def test_pin_release_partial_call(self):
+        model = self.PIN.split("Module Network")[0] + """Module Network {
+  ScanInPort si; ResetPort global; DataInPort enable[2:0];
+  DataMux first SelectedBy enable[0] { 1'b0 : 1'b1; 1'b1 : global; }
+  DataMux second SelectedBy enable[1] { 1'b0 : 1'b1; 1'b1 : global; }
+  DataMux third SelectedBy enable[2] { 1'b0 : 1'b1; 1'b1 : global; }
+  Instance a Of Leaf {InputPort rst = first; InputPort si = si;}
+  Instance b Of Leaf {InputPort rst = second; InputPort si = a.so;}
+  Instance c Of Leaf {InputPort rst = third; InputPort si = b.so;}
+  ScanOutPort so {Source c.so;}
+}
+"""
+        (self.root / "pin.icl").write_text(model)
+        for bit, before, after, required in (
+                (0, "", "", "1"), (1, "", "", "0"),
+                (0, "iWrite b.r 1; iApply; ", "", "1"),
+                (0, "", "iWrite c.r 1; iApply; ", "2:1")):
+            with self.subTest(bit=bit, before=before, after=after):
+                source = ("iPDLLevel 1\niProcsForModule Network\n"
+                          f"iProc run {{}} {{ {before}iWrite enable[{bit}] 1; iApply; "
+                          f"iWrite a.r 1; iWrite b.r 1; iApply; {after}}}\niReset\niCall run\n")
+                (self.root / "pin.pdl").write_text(source)
+                self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl",
+                              "--only_release_local_reset", "released.pdl")
+                value = "11" if after else "1"
+                release = f"iWrite {{enable[{required}]}} 0b{value}\niApply\n"
+                self.assertEqual((self.root / "released.pdl").read_text(),
+                                 source.replace("iCall run", release + "iCall run"))
+
     def test_pin_release_inside_call_and_reservation(self):
         (self.root / "pin.icl").write_text(self.PIN)
         args = ("--icl", "pin.icl", "--pdl", "pin.pdl", "--output", "main.pdl", "--debug",
