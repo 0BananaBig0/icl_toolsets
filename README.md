@@ -382,6 +382,10 @@ remain unresolved.
 detection without coc.nvim, a compiler, or the executables. It follows your
 colorscheme and leaves indentation preferences to you.
 
+If your Vimscript checks exact syntax group names, review the
+[syntax group settings](vim-icl-pdl-modern/README.md#vimscript-syntax-groups)
+when upgrading.
+
 With [vim-plug](https://github.com/junegunn/vim-plug), add this between your
 existing `plug#begin()` and `plug#end()` calls:
 

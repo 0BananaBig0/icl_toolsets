@@ -81,12 +81,18 @@ Copy this directory alone into a `pack/plugins/start/` directory on your
 `~/.local/share/nvim/site/pack/plugins/start/vim-icl-pdl-modern` for Neovim.
 Enable `syntax enable` and `filetype plugin on` in your editor configuration.
 
-## Vimscript compatibility
+## Vimscript syntax groups
 
-By default, scripts using `synID()` see `iclTypeReference` for `Of` in an
-`AccessLink` and `tclString` for quoted binary and hex scan data after `-si`
-or `-so`. To use `iclLinkOf` and `pdlNumber` respectively, set this before
-opening files:
+Settings and syntax group names can change between releases. If your
+scripts check exact names with `synID()`, review these groups when
+upgrading. A colorscheme can give different groups the same color.
+
+| Token | Default group | Opt-in group |
+| --- | --- | --- |
+| `Of` in `AccessLink` | `iclTypeReference` | `iclLinkOf` |
+| Quoted binary or hex scan data after `-si` or `-so` | `tclString` | `pdlNumber` |
+
+To use the opt-in groups, add this to your vimrc before opening files.
 
 ```vim
 let g:icl_pdl_modern_syntax_groups = 1

@@ -25,6 +25,18 @@ implementation. Online retrieval failed; the installed copy supplied the actual
 README and syntax files. The ICL lexical inventory follows IEEE 1687 clause 6
 and `src/icl/icl_lexer.l`; PDL follows clauses 7–8 and its separate command table.
 
+## Vimscript settings and syntax groups
+
+Follow the [repository compatibility policy](../requirements.md#repository-compatibility-policy).
+When changing settings or syntax groups, update the plugin help,
+[group names](../../vim-icl-pdl-modern/README.md#vimscript-syntax-groups)
+and tests together.
+
+Test the exact names returned by `synID()` in each supported mode.
+A highlight link can preserve a color while changing the group name.
+Reloading filetype detection must preserve custom autocommands and
+register each detector only once.
+
 ## Verification and packaging
 
 See the [editor test procedures](../tests/vim-icl-pdl-modern/test-plugin.md) for

@@ -17,6 +17,12 @@ The tests are included in `make check-dynamic`.
 The full check runs them after corpus-generating tests have finished, including
 under parallel Make, so fixtures cannot be rewritten during the editor scan.
 
+The [Vimscript checks](../../vim-icl-pdl-modern/vim-icl-pdl-modern.md#vimscript-settings-and-syntax-groups)
+compare exact syntax group names with the default settings and with
+`g:icl_pdl_modern_syntax_groups = 1`. They also reload filetype detection
+twice and check that custom hooks and filetype detection each run once
+per new ICL or PDL buffer.
+
 The corpus tests recursively discover **every `.icl` and `.pdl` file currently
 under `tests/`**, including negative fixtures, golden outputs, and any generated
 cases present at run time. They open each file read-only in both Vim and Neovim,
