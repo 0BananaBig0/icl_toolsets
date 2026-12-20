@@ -210,10 +210,18 @@ class Merger {
         Operation apply;
         for (auto [id, position] : active) {
           auto& stream = batch[id];
+          const auto begin = result.size();
           while (stream[position].command != "iApply") {
             result.push_back(std::move(stream[position++]));
           }
           apply = std::move(stream[position++]);
+          if (active.size() > 1) {
+            auto site = std::make_shared<Operation>(apply);
+            for (size_t i = begin; i < result.size(); ++i) {
+              // A nested merge already recorded the original apply.
+              if (!result[i].merged_apply) result[i].merged_apply = site;
+            }
+          }
           if (position != stream.size()) next.emplace_back(id, position);
         }
         result.push_back(std::move(apply));

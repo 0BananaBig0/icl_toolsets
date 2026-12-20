@@ -1801,7 +1801,9 @@ cat "$work/main.rpt"
 The report traces `root 1 -> 0` to `iWrite root 0` in `block` and its
 `iApply`. Reset propagates to the branch and both leaves. The next
 `configure` call needs both releases again. Direct writes are identified
-by the effective changed bits. For indirect effects the report lists the
+by the effective changed bits. A merged write retains its original
+`iApply` site. The trace excludes wildcard selector bits and inactive
+mux branches. For indirect effects the report lists the
 queued operations and the committing command. It compares modeled levels
 at operation boundaries. It cannot identify unmodeled signals or pulses
 that settle between those boundaries.
@@ -1809,7 +1811,8 @@ that settle between those boundaries.
 An initial reset, an automatic set boundary and loads that preserve a
 release produce no new report. A later successful run without events
 refreshes an existing generator report with an empty result. Keep
-unrelated files away from the report path.
+unrelated files away from the report path. The generator rejects a
+`--log` path that would overwrite an existing reset report.
 
 ### Comparing local-reset designs with Tessent
 

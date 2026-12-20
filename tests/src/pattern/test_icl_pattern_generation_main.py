@@ -1900,6 +1900,10 @@ iProc outer {} { iCall block }
         self.run_tool(*args, "--only_release_local_reset", report, ok=False)
         self.assertEqual(first, report.read_text())
         self.assertEqual(old, (self.root / "run/main.pdl").read_bytes())
+        caller.write_text("iCall missing\n")
+        self.run_tool(*args, "--log", report, ok=False)
+        self.assertEqual(first, report.read_text())
+        self.assertEqual(old, (self.root / "run/main.pdl").read_bytes())
         caller.write_text("iCall configure 1\niReset\n")
         self.run_tool(*args)
         self.assertIn("iReset", report.read_text())
@@ -1916,6 +1920,42 @@ iProc outer {} { iCall block }
         self.run_tool(*args, ok=False)
         self.assertTrue(report.is_symlink())
         self.assertEqual(report.read_text(), "independent report\n")
+
+    def test_reset_report_merged_calls(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "merge.pdl").write_text("""iProc block {} { iWrite root 0; iApply }
+iProc other {} { iWrite gate 1; iApply }
+iCall configure 3
+iMerge -begin
+iCall block
+iCall other
+iMerge -end
+""")
+        self.run_tool("--icl", fixture / "nested.icl", "--pdl",
+                      fixture / "procedures.pdl", "merge.pdl")
+        report = (self.root / "out/Network.rpt").read_text()
+        self.assertIn("Command = iWrite root 0", report)
+        self.assertIn("Applied by = iApply\n    Source = merge.pdl:1:", report)
+        self.assertNotIn("iCall other", report)
+
+    def test_reset_report_ignores_inactive_mux_inputs(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        definition = (fixture / "nested.icl").read_text()
+        (self.root / "switch.pdl").write_text(
+            "iWrite root 1\niWrite gate 0\niApply\niWrite root 0\niWrite gate 1\niApply\n")
+        for mux in ("root, gate { 2'b0x: 1'b1; 2'b1x: rst; }",
+                    "root { 1'b0: 1'b1; 1'b1: aux; }"):
+            with self.subTest(mux=mux):
+                (self.root / "switch.icl").write_text(definition.replace(
+                    "root { 1'b0: 1'b1; 1'b1: rst; }", mux).replace(
+                    "  DataMux branch_reset", "  DataMux aux SelectedBy gate "
+                    "{ 1'b0: rst; 1'b1: 1'b1; }\n  DataMux branch_reset"))
+                self.run_tool("--icl", "switch.icl", "--pdl",
+                              fixture / "procedures.pdl", "switch.pdl")
+                report = (self.root / "out/Network.rpt").read_text()
+                self.assertIn("Command = iWrite root 0", report)
+                self.assertNotIn("gate", report)
+                self.assertNotIn("switch.pdl:5:", report)
 
     def test_reset_report_polarity_and_pattern_sets(self):
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"

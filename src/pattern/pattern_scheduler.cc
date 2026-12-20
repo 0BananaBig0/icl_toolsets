@@ -4797,12 +4797,16 @@ class ScanScheduler::Impl {
       const auto& bit = *node.reset;
       if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second)
         continue;
-      std::set<Key> visited, controls;
-      std::map<size_t, std::string> unused;
-      CollectControls({bit}, unused, nullptr, visited, &controls);
+      auto controls = ResetDrivers(bit, false);
       if (!controls.empty()) result.emplace(id, std::move(controls));
     }
     return result;
+  }
+  ResetControls ResetDrivers(const BitReference& bit, bool active) const {
+    std::set<Key> visited, controls;
+    std::map<size_t, std::string> unused;
+    CollectControls({bit}, unused, nullptr, visited, &controls, active);
+    return controls;
   }
   std::string ResetLevels(const std::vector<BitReference>& signals) const {
     return state_.ReadBits(signals);
@@ -7361,8 +7365,8 @@ class ScanScheduler::Impl {
   void CollectControls(std::vector<BitReference> pending,
                        std::map<size_t, std::string>& scan_masks,
                        std::map<size_t, std::string>* data_masks,
-                       std::set<Key>& seen,
-                       std::set<Key>* reset = nullptr) const {
+                       std::set<Key>& seen, std::set<Key>* reset = nullptr,
+                       bool active = false) const {
     while (!pending.empty()) {
       const auto bit = pending.back();
       pending.pop_back();
@@ -7380,6 +7384,31 @@ class ScanScheduler::Impl {
                     (!node.scope && node.kind == "DataInPort"))) {
         if (bit.node < source_.nodes.size())
           reset->insert({bit.node, bit.index});
+        continue;
+      }
+      if (reset && node.model == ModelKind::kMux) {
+        // Snapshot all possible drivers, then attribute a transition only
+        // through the selected rows and the selector bits those rows use.
+        const auto& selectors = node.inputs.at("SelectedBy");
+        const auto values = active ? state_.ReadBits(selectors)
+                                   : std::string(selectors.size(), 'x');
+        for (const auto& row : node.choices) {
+          bool selected = false;
+          for (const auto& code : row.codes) {
+            if (!std::equal(code.data.begin(), code.data.end(), values.begin(),
+                            values.end(), [](char pattern, char value) {
+                              return pattern == 'x' || value == 'x' ||
+                                     pattern == value;
+                            }))
+              continue;
+            selected = true;
+            for (size_t i = 0; i < selectors.size(); ++i) {
+              if (code.data[i] != 'x') pending.push_back(selectors[i]);
+            }
+          }
+          if (selected)
+            pending.push_back(row.source.at(Offset(node, bit.index)));
+        }
         continue;
       }
       if (data_masks && node.kind == "DataRegister") {
@@ -12115,6 +12144,10 @@ void ScanScheduler::ReplayPrimary(
 }
 ScanScheduler::ResetSources ScanScheduler::LocalResetSources() const {
   return impl_->LocalResetSources();
+}
+ScanScheduler::ResetControls ScanScheduler::ActiveResetControls(
+    const BitReference& reset) const {
+  return impl_->ResetDrivers(reset, true);
 }
 std::string ScanScheduler::ResetLevels(
     const std::vector<BitReference>& signals) const {

@@ -107,12 +107,19 @@ binary during regression gave median wall times of 2.30 and 2.87 seconds
 and maximum resident sizes of 61,908 and 62,392 KiB respectively.
 The extra replay trades generation time for fewer redundant loads.
 
-Both builds passed 2,019 tests in 103 generator scripts without skips.
-The dynamic multi-TAP and simultaneous-client scripts and the static
-primary readback script hit resource limits under concurrent load.
-Each full script passed separately with its original limits. Both builds
-also reproduced the five archived patterns on flat and generated PDL
-replay. The seven offline goldens and 81 directional round trips passed.
+Independent review reproduced three additional failures. A failed call
+could replace a previous report with the error log. A merged request could
+attribute the apply to an unrelated caller. Wildcard selector bits and
+inactive mux inputs could appear as effective writes. Both builds now
+preserve the existing report, identify the original apply and exclude
+those inputs in the focused regressions.
+
+After the fixes, each build passed **2,021 tests in 103 generator
+scripts** without skips. The 1,024-bit read case exceeded the time limit
+under concurrent load. The full 18-test script passed separately in
+each build with unchanged limits. Both builds also reproduced the five
+archived patterns on flat and generated PDL replay. The seven offline
+goldens and 81 directional round trips passed.
 
 **Known limit for pin-only controls.** In `test_reset_report_primary_pin`,
 append `iWrite child.r 1` and `iApply` after applying `iWrite enable 0`.

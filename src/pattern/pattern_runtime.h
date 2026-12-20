@@ -58,6 +58,8 @@ struct Operation {
   std::shared_ptr<CallbackFillProjection> callback_fill{};
   // ICL scope of the invoking procedure, independent of iPrefix.
   size_t procedure_scope = 0;
+  // Original commit site of an access combined with a different iApply.
+  std::shared_ptr<const Operation> merged_apply{};
 };
 
 struct ReadbackUpdate {

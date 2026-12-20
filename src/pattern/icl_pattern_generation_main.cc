@@ -730,7 +730,12 @@ class LocalResetTrace {
             "  Instance = " + (scope.path.empty() ? "<top>" : scope.path) +
             "  Module = " + scope.definition.name() + "  Reset = " + pin.name +
             "\n";
-        changed.insert(controls.begin(), controls.end());
+        if (controls.size() == 1) {
+          changed.insert(*controls.begin());
+        } else {
+          const auto active = scheduler_.ActiveResetControls(signals_[index]);
+          changed.insert(active.begin(), active.end());
+        }
       }
       ++index;
     }
@@ -767,15 +772,19 @@ class LocalResetTrace {
         if (write != writes_.end()) effective.insert(write->second);
       }
       if (op.command == "iApply") {
+        std::set<const pattern::Operation*> applied;
         for (const auto* access : accesses_) {
-          if (effective.count(access))
-            Describe("Command", *access);
-          else if (effective.empty())
-            Describe("Queued", *access);
+          if (!effective.empty() && !effective.count(access)) continue;
+          Describe(effective.empty() ? "Queued" : "Command", *access);
+          const auto* site = access->merged_apply.get();
+          if (site && applied.insert(site).second)
+            Describe("Applied by", *site);
         }
         for (const auto& scan : scans) Describe("Command", scan);
+        if (applied.empty()) Describe("Applied by", op);
+      } else {
+        Describe("Command", op);
       }
-      Describe(op.command == "iApply" ? "Applied by" : "Command", op);
     }
     if (op.command == "iApply" || op.command == "iReset") {
       accesses_.clear();
@@ -1784,6 +1793,14 @@ void ArtifactPaths::Check() const {
     previous.push_back(canonical);
   }
 }
+const std::string kResetHeading = "Local reset reassertion report\n";
+bool IsResetReport(const std::string& path) {
+  std::error_code ec;
+  if (!std::filesystem::is_regular_file(path, ec)) return false;
+  std::ifstream prior(path);
+  std::string marker(kResetHeading.size(), '\0');
+  return prior.read(marker.data(), marker.size()) && marker == kResetHeading;
+}
 void WriteLog(const ArtifactPaths& paths, const std::string& path,
               const std::string& text) {
   const auto parent = std::filesystem::path(path).parent_path();
@@ -1936,6 +1953,12 @@ int main(int argc, char** argv) {
     paths.outputs = {options.output, options.log, options.local_reset,
                      options.local_reset_structure, options.stil};
     paths.Check();
+    // A failed parse or execution can write the log before the main output
+    // name is known. Protect reports from earlier runs, including aliases.
+    if (!options.log.empty() && IsResetReport(options.log)) {
+      throw std::runtime_error("log aliases a local reset report: " +
+                               options.log);
+    }
     // Log output becomes writable only after alias validation.
     log_path = options.log;
     pattern::Design design;
@@ -2300,22 +2323,16 @@ int main(int argc, char** argv) {
     }
     const auto report =
         std::filesystem::path(output).replace_extension(".rpt").string();
-    const std::string heading = "Local reset reassertion report";
     std::error_code ec;
     const auto status = std::filesystem::symlink_status(report, ec);
-    std::string marker;
-    if (std::filesystem::is_regular_file(status)) {
-      std::ifstream prior(report);
-      marker.resize(heading.size() + 1);
-      prior.read(marker.data(), marker.size());
-    }
-    if (!resets.report.empty() || marker == heading + "\n") {
+    const bool existing =
+        std::filesystem::is_regular_file(status) && IsResetReport(report);
+    if (!resets.report.empty() || existing) {
       log_path.clear();
       paths.outputs.push_back(report);
       paths.Check();
       log_path = options.log;
-      if (status.type() != std::filesystem::file_type::not_found &&
-          marker != heading + "\n") {
+      if (status.type() != std::filesystem::file_type::not_found && !existing) {
         throw std::runtime_error("unrelated file at reset report path: " +
                                  report);
       }
@@ -2325,7 +2342,7 @@ int main(int argc, char** argv) {
         messages +=
             "info: local reset reassertions reported in " + report + "\n";
       }
-      artifacts.emplace_back(report, heading + "\n" + resets.report);
+      artifacts.emplace_back(report, kResetHeading + resets.report);
     }
     if (stil) artifacts.emplace_back(options.stil, stil->Finish());
     artifacts.emplace_back(output, pdl);
