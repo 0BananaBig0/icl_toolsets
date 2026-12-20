@@ -189,8 +189,8 @@ report and both replay directions.
 
 ### Compatibility cleanup
 
-[Reference authority](../requirements.md#l3-reference-authority) follows
-IEEE 1687-2014, Tessent, Synopsys and open-source tools in that order.
+[Reference authority](../requirements.md#l3-reference-authority) is limited
+to IEEE 1687-2014 first and Tessent second.
 The CLI accepts only `--only_release_local_reset` for the caller rewrite.
 The independent `--local_reset_structure` option still produces JSON.
 

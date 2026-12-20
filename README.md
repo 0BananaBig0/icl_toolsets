@@ -150,10 +150,10 @@ Synopsys and open-source tools by default. For a portability check, pass
 `--strict-ieee` to a formatter or add it to the language server's launch
 arguments. The current tools offer these two modes.
 
-Across all tools, follow [the reference order](docs/requirements.md#language-conformance-and-references)
-**IEEE 1687-2014 > Tessent > Synopsys > open-source tools**.
-Use this order both to resolve conflicts and to decide how to implement
-behavior the standard leaves open, including TAP operation.
+Across all tools, [external evidence](docs/requirements.md#l3-reference-authority)
+comes only from **IEEE 1687-2014 first and Tessent second**. Preserve other
+dialects for interoperability. Use Tessent to investigate behavior the
+standard leaves open, including TAP operation.
 Both modes keep IEEE syntax that a tool supports only in part. For example,
 repeated `Source` items in a `ToTMSPort` and repeated `DefaultLoadValue` items
 in a `ScanInterface` or `Chain` produce a Tessent portability warning.

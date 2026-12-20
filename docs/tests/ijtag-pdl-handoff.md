@@ -12,8 +12,8 @@ Preserve local edits.
 ## Scope and invariants
 
 - Follow [G1–G6](../requirements.md#pattern-generator) and
-  [L3](../requirements.md#l3-reference-authority). Reference priority is
-  IEEE 1687-2014, Tessent, Synopsys, then open-source tools. Preserve strict
+  [L3](../requirements.md#l3-reference-authority). Use only IEEE 1687-2014
+  and then Tessent for external evidence. Preserve strict
   IEEE checks and the default external dialects. Do not keep interfaces,
   aliases or readers solely for older repository versions.
 - Only model signals represented by ICL and PDL. Honor existing BSDL

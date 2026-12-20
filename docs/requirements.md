@@ -53,8 +53,8 @@ tests and documentation together. Document any required configuration
 changes or artifact regeneration. Preserve current functionality, replay
 and verification evidence.
 
-Follow [L3](#l3-reference-authority) for interoperability with IEEE
-1687-2014, Tessent, Synopsys and open-source tools. The default
+Use only IEEE 1687-2014 and Tessent as external authorities under
+[L3](#l3-reference-authority), in that order. The default
 compatibility mode covers external language dialects and editing
 fragments. Keep strict IEEE validation and supported editor protocols.
 
@@ -225,8 +225,9 @@ following byte-for-byte matches for supported workflows.
 
 Also check state, capture, ordering and rollback. Use independent replay
 on small models. Maintain an inventory of IEEE ICL primitives, PDL commands
-and observed vendor defaults with supported, rejected and unresolved cases.
-Compare real vendor outputs where supported. Use IEEE-derived cases and
+and observed Tessent defaults with supported, rejected and unresolved cases.
+Compare exported PDL using the [Tessent round trips](#tessent-round-trips).
+Use IEEE-derived cases and
 independent models elsewhere. Measure representative scale before making
 performance claims.
 
@@ -257,8 +258,9 @@ controller's next-state logic is outside scope.
 ## Software acceptance and hardware verification
 
 Evaluate **IEEE 1687-2014 conformance** and **Tessent compatibility**
-separately. The application requires no HDL files, HDL simulator or
-physical device for either check.
+separately. These are the only external sources of evidence for software
+acceptance. Neither check requires HDL files, simulation, tester waveforms
+or a physical device. Keep local tests for correctness and replay.
 
 - **IEEE 1687-2014.** Check each ICL or PDL rule at the stage that can
   decide it. Use [L3](#language-conformance-and-references) where the
@@ -384,7 +386,7 @@ pipeline. Transport/CLI infrastructure may be shared across languages.
 
 ### L3. Reference authority
 
-**IEEE 1687-2014 > Tessent > Synopsys > open-source tools.**
+**IEEE 1687-2014 > Tessent.** These are the only external authorities.
 
 Apply this order to every implementation decision, including cases where
 sources conflict or IEEE 1687-2014 leaves behavior unspecified. It covers ICL
@@ -405,10 +407,9 @@ or mirrors.
 
 When IEEE leaves a point open, consult the applicable Tessent IJTAG, ATPG,
 user and command reference manuals. Where possible, run a minimal case
-and a control in Tessent. If that evidence is missing or inconclusive,
-check relevant Synopsys documentation, tool results or source files,
-then compare an applicable open-source tool at a recorded revision.
-Record the clause, manual topic, release or revision, input, stage reached
+and a control in Tessent. If evidence is missing or inconclusive,
+mark the Tessent comparison unresolved. Do not use another tool to
+settle the question. Record the clause, manual topic, release, input, stage reached
 and outcome. Distinguish an observed input from a successful tool run.
 Import alone cannot establish evaluation or retargeting behavior.
 
@@ -420,15 +421,11 @@ and a control that stays quiet. See the
 
 ### L4. Independent comparison
 
-Compare our tests, keywords and grammar or regular-expression matching
-capabilities with [Honza255/icl_parser](https://github.com/Honza255/icl_parser).
-Identify what we lack in each category. Check each gap
-against IEEE 1687, implement justified missing support and record dispositions
-in the [comparison](tests/src/icl/honza-icl-comparison.md). A keyword count alone is not a
-grammar audit.
-For pattern generation, also inspect its retargeting implementation and tests
-for applicable ideas, verifying its actual capabilities before relying on it.
-Third-party implementation behavior is not normative authority.
+Retain the [existing grammar comparison](tests/src/icl/honza-icl-comparison.md),
+Synopsys and open-source examples, provenance and compatibility tests.
+They demonstrate inputs the tools should continue to handle. They cannot
+establish IEEE conformance, supply missing semantics or qualify a Tessent
+round trip. No new comparison with those tools is required.
 
 ### IEEE 1687-2014 parser requirements
 
@@ -924,7 +921,7 @@ checkouts. Cleanup must not remove sibling checkouts or archived reports.
 | Requirements | Main evidence/checks |
 |---|---|
 | [Software acceptance](#software-acceptance-and-hardware-verification) | [IEEE assessments](tests/src/ieee1687-rules.md) and [directional Tessent comparisons](tests/tessent-goldens.md). |
-| P1, L1–L4 | Conformance and Honza comparison records, `make check-dynamic`, golden and CLI tests. |
+| P1, L1–L4 | IEEE rule assessments, Tessent comparisons, `make check-dynamic`, golden and CLI tests. |
 | L5–L8 | [Two-mode CLI and LSP checks](tests/src/ieee1687-review.md#verification), [rule assessments](tests/src/ieee1687-rules.md), [ICL corpus](../tests/cases/EDA_CORPUS.md) and [PDL corpus](../tests/cases/pdl_eda/README.md). |
 | P2–P3 | LSP semantic and protocol suites, `make coccheck` and, when claiming support for that client, `make nvimcheck`. |
 | A1–A4 | Source review, before-and-after regression results, shared AST/unit checks, performance measurements, `make formatcheck`, `make namingcheck`. |

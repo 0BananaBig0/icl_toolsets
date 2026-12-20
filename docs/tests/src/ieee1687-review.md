@@ -1731,7 +1731,8 @@ Use the default mode for the documented dialects. Use `--strict-ieee`
 on the formatter or in the server launch arguments for a portability
 check. The modes have distinct acceptance sets. The
 [L3 conflict policy](../../requirements.md#language-conformance-and-references)
-ranks IEEE 1687-2014 first, then Tessent, Synopsys and open-source tools.
+uses only IEEE 1687-2014 and Tessent, in that order. Other dialects
+remain compatibility inputs.
 An extension adds a form to the default language. A subset describes a
 tool that supports fewer IEEE forms. Both parser modes retain those forms.
 Before changing these checks, exercise both modes under
