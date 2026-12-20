@@ -50,6 +50,35 @@ applied `release=1`. The subsequent call's own `iReset` undid that release.
 Removing only that second reset allowed the rewrite. A procedure that
 performs its own release after reset also succeeded without edits.
 
+### Reset and selection during access
+
+The [main pattern](../requirements.md#local-reset-tdr-release) schedules
+the controls needed for the requested SIB or TDR. For a `ResetPort` with
+`ActivePolarity 0`, the released level is 1. For an active-high reset it
+is 0. A selected client needs its `SelectPort` high during the transfer.
+The generator follows the ICL connections to find the necessary writes.
+The names `ijtag_reset` and `ijtag_sel` alone imply no writable controls.
+The SIB can [close on the target update](../../tests/src/pattern/pattern_scheduler_test.cc).
+If ICL ties the target's active-low reset or select to 0, opening a SIB
+cannot enable the transfer. The [reset-only output](../src/pattern/pattern-generation.md#local-reset-output)
+omits writes that only open the scan path.
+
+For a compatibility probe on `test_73_piccpu`, use the
+[full-chip commands](#full-chip-compatibility) with this write in place of
+the setup request.
+
+```tcl
+iWrite piccpu_rtl2_tessent_sib_lbist_inst.sib 1
+```
+
+The requested SIB receives `ijtag_sel` from
+`piccpu_rtl1_tessent_sib_sri_inst.ijtag_to_sel`. The first apply opened
+that upstream SIB. The second programmed the requested SIB. The unrelated
+STI SIB stayed closed. The active-low reset comes from the top-level
+interface, so this request needed no local reset write.
+
+### Selection after reset
+
 The strict result agreed with a separate enumeration of 48 two-register
 models. For each of `en`, `~en`, `en & data`, `en | data`, `en ^ data`
 and `data & ~en`, choose either input as the control register's write
@@ -67,8 +96,7 @@ offline Tessent goldens and 81 directional round trips. An earlier
 parallel 32-TAP run hit a solver limit. Its complete script passed
 separately at the original limit. The final run also isolated the
 wide-read script. Two callback scripts interrupted during relinking
-passed on the rebuilt binary. Static tests were unrun because this
-checkout supplies a shared Z3 library only.
+passed on the rebuilt binary.
 
 From the repository root, use the local Z3 4.13.3 shared library.
 The pattern scripts run separately from the rest of `check-dynamic`.
@@ -93,6 +121,49 @@ python3 -B tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-g
 python3 -B tests/src/pattern/test_ordinary_read_scope.py build/icl-pattern-generation
 ```
 
+### Static verification
+
+On `a22a8f3a` the rebuilt static generator passed **2,012 tests across
+103 scripts** with no skips. The parallel run covered 1,955 tests.
+The separate multiple-TAP and wide-read runs passed 39 and 18 tests
+respectively at the original limits. The runtime, flatten, scheduler
+and symbolic checks passed. All 11,240 IEEE checks, seven offline
+goldens and 81 directional round trips passed.
+
+The follow-up used a private build of the
+[pinned Z3 4.13.3 source](../../Makefile) and
+[Tcl 9.0.2](../src/pdl/pdl-tools.md#builds). Set `w` to the temporary directory
+containing the two build directories. The links let the IEEE and offline
+Tessent runners find the static binaries by their usual names. The
+`pdl_pattern_trace` helper is the ordinary build.
+
+```sh
+export TCL_STATIC_LIB="$w/tcl-static/libtcl9.0.a" Z3_STATIC_LIB="$w/z3-build/libz3.a"
+unset Z3_LIBS
+export PYTHONDONTWRITEBYTECODE=1
+make -j3 -W build/pdl/pdl_document.o -W build/pattern/pattern_design.o \
+  icl-static pdl-static pattern-state-static-check pattern-address-static-check \
+  pattern-access-link-static-check pattern-bsdl-static-check pattern-tap-static-check
+make -j4 build/icl-pattern-generation-static
+file build/icl-pattern-generation-static
+make -j4 -o pattern-generation-static-check check-static pattern-runtime-static-check pattern-flatten-static-check
+mkdir -p "$w/bin"
+for f in icl-format icl-lsp pdl-format pdl-lsp icl-pattern-generation; do
+  ln -s "$PWD/build/$f-static" "$w/bin/$f"
+done
+ln -s "$PWD/build/pdl_pattern_trace" "$w/bin/pdl_pattern_trace"
+python3 -B tests/src/test_ieee1687.py --build "$w/bin"
+export GOLDEN_BUILD="$w/bin"
+python3 -B tests/tests/test_tessent_golden.py
+python3 -B tests/tessent_golden.py check --build "$w/bin"
+python3 -B tests/tests/test_tessent_roundtrip.py
+python3 -B tests/tessent_roundtrip.py check --build "$w/bin"
+```
+
+Run the last three pattern commands from [the dynamic run](#verification-commands)
+with `pattern-generation-static-check` and `build/icl-pattern-generation-static`.
+Use `set -o pipefail` for the parallel command.
+
 ### Selection cost
 
 Three GNU time runs on x86-64 Linux used the reset-and-note request from
@@ -115,14 +186,16 @@ General sequential reachability remains open.
 
 ### Full-chip compatibility
 
-For the five ICL sources above, the dynamic generator reproduced the
+For the five ICL sources above, both generators reproduced the
 direct compatibility hashes with the following request and commands.
 Use [materialize_origin](../../tests/tessent_oracle.py) with each manifest
 path and `build/icl_corpus_inventory` to write `$work/in.icl` in a fresh
 directory. Set `top` to `cpu_top` or `piccpu` as appropriate. The strict
 run rejected each original ranged `RefEnum` with exit 2 and preserved both
-files. These probes exercised only ICL/PDL access. No live Tessent run
-was performed.
+files. Repeat with `gen=build/icl-pattern-generation-static` in a fresh
+directory. Both builds reproduced the pattern and flat ICL byte for byte
+on flat-model and generated-PDL replay. These probes exercised only
+ICL/PDL access. No live Tessent run was performed.
 
 ```sh
 cat > "$work/source.pdl" <<EOF
@@ -313,7 +386,7 @@ These samples include concurrent test load.
 
 ## Regression checks
 
-The dynamic and static runs each passed 1,995 generator tests across
+Before the handoff, both builds passed 1,995 generator tests across
 103 scripts with no skips, including
 `ArgumentResetSources.test_physical_route_trace_and_work_limit_causes`.
 With eight scripts in parallel, `test_multiple_tap_scheduling.py` hit
