@@ -29,14 +29,17 @@ qualification remains open for all nine rules. Preserve the successful
 access results above. The new checks do not require instrument algorithms.
 
 On 2026-12-20 the dynamic generator reproduced all five direct hashes
-below. Strict generation still rejected the original ranged RefEnum
+below. Reverse replay matched all five archived exports. CPU physical
+PDL replay matched both exports and rejected a corrupted comparison
+without changing earlier outputs. PIC physical replay required a TAP.
+Strict generation still rejected the original ranged RefEnum
 before replacing any output. The optional model helper produced these
 compatibility inventories without authorizing any loads.
 
 | Cases | Scopes per case | Scan registers | ScanMux rows | Elapsed seconds | Peak KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| CPU 2 and 4 | 101 | 295 | 206 | 0.02–0.03 | 17,200–17,336 |
-| PIC 73, 74 and 76 | 36 | 104 | 69 | 0.01 | 11,580–11,676 |
+| CPU 2 and 4 | 101 | 295 | 206 | 0.03 | 17,336–17,460 |
+| PIC 73, 74 and 76 | 36 | 104 | 69 | 0.01 | 11,588–11,744 |
 
 These are counts of modeled objects. For each selected revision, obtain
 the hierarchical port inventory, reviewed access roles, TAP ownership
@@ -48,7 +51,7 @@ On x86-64 Linux, GNU time measured `build/ijtag_model` with the original
 ICL, explicit top, compatibility profile, empty BSDL and load lists and
 zero budget. For the [reference run](ijtag-verification.md#run-the-reference-design),
 three invocations of the Python command with `--bench` and a fresh output
-directory took 0.25–0.28 seconds and 38,536–38,724 KiB peak with Python
+directory took 0.28–0.29 seconds and 38,512–38,724 KiB peak with Python
 3.14.11 and Icarus 14.0. Yosys 0.71+ produced the inventory beforehand.
 No baseline speed comparison was made.
 

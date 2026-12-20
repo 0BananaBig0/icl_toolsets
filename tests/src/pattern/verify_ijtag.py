@@ -183,6 +183,11 @@ def structure(out, config, model, rtl):
         )
         for key in ('iclock', 'low', 'retarget'):
             require(names(info.get(key, [])), f'invalid {scope} {key} inventory')
+        retarget = set(info.get('retarget', []))
+        require(
+            all(roles[k] in ('TMSPort', 'ToTMSPort') for k in retarget & roles.keys()),
+            f'conflicting retarget role in {scope}',
+        )
         ports = {}
         complete = info.get('complete') is True
         try:
@@ -199,6 +204,7 @@ def structure(out, config, model, rtl):
             not complete
             or not {'low', 'iclock', 'retarget'} <= info.keys()
             or ports.keys() - roles.keys()
+            or (retarget | set(info.get('low', [])) | set(info.get('iclock', []))) - roles.keys()
         ):
             for rule in (HANDOFF, TMS, FORWARD, CLOCK, STARTUP, ALL):
                 out.record(rule, scope, GAP, reason='incomplete port inventory')
@@ -237,16 +243,14 @@ def structure(out, config, model, rtl):
             if not parts and role == 'functional' and groups == [HANDOFF]:
                 continue
             for rule in groups:
+                if complete and parts and not pin:
+                    out.record(rule, full, FAIL, reason='missing RTL pin')
+                    continue
                 if role is None or (not pin and not complete):
                     out.record(rule, full, GAP, reason='missing mapping')
                     continue
-                if not pin or not parts:
-                    out.record(
-                        rule,
-                        full,
-                        FAIL,
-                        reason='missing RTL pin' if not pin else 'missing ICL declaration',
-                    )
+                if not parts:
+                    out.record(rule, full, FAIL, reason='missing ICL declaration')
                     continue
                 if len(parts) != 1:
                     out.record(rule, full, GAP, reason='segmented port')
@@ -364,17 +368,50 @@ def events_for(out, model, config, startup):
     return events
 
 
+def validate_sample(event, row, widths, muxes):
+    fields = {
+        'power': {'state'},
+        'scan': {'state', 'so', 'route'},
+        'reset': {'state', 'asserted'},
+        'shift': {'so'},
+    }
+    kind = event['kind']
+    require(row.keys() <= fields[kind] | {'id', 'edges'}, 'unexpected observation')
+    if 'edges' in row:
+        require(isinstance(row['edges'], str), 'invalid edges')
+    if kind == 'power':
+        widths = {k: len(v) for k, v in event['levels'].items()}
+    for field in ('state', 'asserted'):
+        for key, bits in row.get(field, {}).items():
+            require(
+                key in widths
+                and isinstance(bits, str)
+                and len(bits) == widths[key]
+                and not set(bits) - set('01xz'),
+                f'invalid {field} sample {key}',
+            )
+    if 'so' in row:
+        bits = row['so']
+        require(
+            isinstance(bits, str) and len(bits) == len(event['so']) and not set(bits) - set('01xz'),
+            'invalid SO sample',
+        )
+    for key, branch in row.get('route', {}).items():
+        require(
+            key in muxes and (branch is None or type(branch) is int and 0 <= branch < muxes[key]),
+            f'invalid branch sample {key}',
+        )
+
+
 def compare(out, model, events, rows, points):
+    widths = model.get('widths') or {k: len(v) for k, v in model['registers'].items()}
     priors = defaultdict(set)
     last = {}
     observed = set()
     for e in events:
         i, kind, name = e['id'], e['kind'], e['target']
         row = rows[i] if rows else {}
-        require(
-            row.keys() <= {'id', 'edges', 'route', 'state', 'asserted', 'so'},
-            'unexpected observation',
-        )
+        validate_sample(e, row, widths, model.get('muxes', {}))
         edge = row.get('edges')
         out.compare('replay', 'edges', e['edges'], edge, event=i)
         state = row.get('state', {})
@@ -392,13 +429,12 @@ def compare(out, model, events, rows, points):
             witnessed = set()
             for mux, branch in e['route'].items():
                 seen = row.get('route', {}).get(mux) if mux in points else None
-                require(seen is None or type(seen) is int, 'invalid branch')
                 out.compare('replay', mux, branch, seen, event=i)
                 if seen == branch:
                     witnessed.add(f'{mux}:{branch}')
                 else:
                     valid = False
-            for reg in last.keys() - e['loads'].keys():
+            for reg in sorted(last.keys() - e['loads'].keys()):
                 sample('replay', reg, last[reg], state, 'hold')
             for reg, bits in e['loads'].items():
                 if sample('replay', reg, bits, state, 'update'):
@@ -415,15 +451,22 @@ def compare(out, model, events, rows, points):
             after = {}
             for reg, reset in model['registers'].items():
                 prior = last.get(reg)
-                if prior and edge == e['edges']:
+                if prior and 'prior' in e and 'x' not in prior and edge == e['edges']:
                     priors[reg].add(prior)
                 value = reset or prior
-                if not value:
-                    continue  # Uninitialized storage has no known retention obligation yet.
-                sample(RESET, reg, value, row.get('asserted', {}), 'assert')
-                if sample(RESET, reg, value, state, 'release'):
-                    after[reg] = value
-                if 'x' in value:
+                if value:
+                    sample(RESET, reg, value, row.get('asserted', {}), 'assert')
+                    sample(RESET, reg, value, state, 'release')
+                # An uninitialized bit may first become observable at assertion.
+                # Even that bit must not change on release with TCK stopped.
+                released = state.get(reg) if reg in points else None
+                if released:
+                    asserted = row.get('asserted', {}).get(reg)
+                    if not reset and asserted and (not prior or 'x' in prior):
+                        out.bits(RESET, reg + ' retention', asserted.replace('z', 'x'), released, i)
+                    if set(released) & set('01'):
+                        after[reg] = released.replace('z', 'x')
+                if 'x' in reset:
                     out.record(RESET, reg, GAP, reason='unknown reset value')
             last = after
         else:

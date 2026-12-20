@@ -180,7 +180,7 @@ Json Model(const Json& request) {
     pattern::CheckIeeeBindings(net);
     pattern::CheckIeeeAddressBindings(net);
   }
-  Json::Members links, registers, muxes, opaque, scopes;
+  Json::Members links, registers, widths, muxes, opaque, scopes;
   for (const auto& [name, unused] : network.taps) {
     Json::Members pins;
     for (const auto& [role, id] : net.taps.at(name).pins)
@@ -204,6 +204,8 @@ Json Model(const Json& request) {
     }
   }
   for (const auto& n : net.nodes) {
+    if (n.kind == "ScanRegister")
+      widths.emplace_back(n.name, Json::Int(n.Width()));
     if (network.taps.count(net.scopes[n.scope].path)) continue;
     if (n.model == pattern::ModelKind::kPort)
       ports[n.scope].push_back(Port(net, n));
@@ -245,6 +247,7 @@ Json Model(const Json& request) {
   return Json::Object({{"scopes", Json::Object(std::move(scopes))},
                        {"links", Json::Object(std::move(links))},
                        {"registers", Json::Object(std::move(registers))},
+                       {"widths", Json::Object(std::move(widths))},
                        {"muxes", Json::Object(std::move(muxes))},
                        {"opaque", Json::Object(std::move(opaque))},
                        {"probes", Json::Array(std::move(probes))}});

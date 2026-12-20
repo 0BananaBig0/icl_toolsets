@@ -106,7 +106,10 @@ and protect the capture. Each remaining stimulus line contains
 A dash denotes an unused field. Each observation is one JSON object
 with the same zero-based integer `id` in order and the actual `edges`.
 Use lowercase `x` or `z` for unknown data. Keep the entire event even
-when some observation points are unavailable.
+when some observation points are unavailable. Omit unavailable samples.
+The verifier validates the fields for each event, including samples
+outside the active path. A reset release cannot change known retained
+bits, even before the first write.
 
 | Command | Required csu-v1 samples |
 | --- | --- |

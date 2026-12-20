@@ -261,6 +261,115 @@ class Verification(unittest.TestCase):
         )
         return '--trace', trace
 
+    def test_reset_transition_before_first_load(self):
+        import verify_ijtag as v
+
+        events, rows = [], []
+        for prior in (None, '00', '11'):
+            if prior:
+                events.append(
+                    dict(
+                        kind='scan',
+                        id=len(events),
+                        target='r',
+                        edges='CSSU',
+                        so='xx',
+                        loads={'r': prior},
+                        route={},
+                        output='so',
+                    )
+                )
+                rows.append(dict(edges='CSSU', so='xx', state={'r': prior}))
+            events.append(
+                dict(
+                    kind='reset',
+                    id=len(events),
+                    target='r',
+                    edges='AR',
+                    **({'prior': prior} if prior else {}),
+                )
+            )
+            rows.append(dict(edges='AR', asserted={'r': prior or 'x1'}, state={'r': prior or 'x0'}))
+        model = {'registers': {'r': ''}, 'widths': {'r': 2}}
+        out = v.Results()
+        v.compare(out, model, events, rows, {'r'})
+        self.assertEqual(out.status(RESET), 'fail')
+        self.assertEqual(out.status('replay'), 'fail')
+        rows[0]['asserted']['r'] = 'xx'
+        out = v.Results()
+        v.compare(out, model, events, rows, {'r'})
+        self.assertEqual(out.status(RESET), 'pass')
+        # Even if the first reset established only one bit, the next
+        # release cannot change a newly observed bit with TCK stopped.
+        events.insert(1, dict(events[0]))
+        rows.insert(1, dict(edges='AR', asserted={'r': '00'}, state={'r': '10'}))
+        for i, event in enumerate(events):
+            event['id'] = i
+        out = v.Results()
+        v.compare(out, model, events, rows, {'r'})
+        self.assertEqual(out.status(RESET), 'fail')
+
+    def test_consistent_inventory(self):
+        path = self.d / 'pin.icl'
+        path.write_text('Module M { DataInPort mode; }')
+        scope = self.inventory('M', path, dict(mode='DataInPort'), [])
+        scope['retarget'] = ['mode']
+        self.run_check(code=2)
+        scope.update(retarget=[], low=['typo'])
+        self.run_check(code=3)
+
+    def test_missing_implementation_pin(self):
+        path = self.d / 'pin.icl'
+        path.write_text('Module M { TMSPort mode; }')
+        scope = self.inventory('M', path, {}, [])
+        self.assertEqual(self.run_check(code=1)['rules'][HANDOFF], 'fail')
+        scope['complete'] = False
+        self.assertEqual(self.run_check(code=3)['rules'][HANDOFF], 'unresolved')
+
+    def test_event_schema(self):
+        path = self.d / 'power.icl'
+        path.write_text('Module M { ToTRSTPort start; }')
+        scope = self.inventory('M', path, dict(start='ToTRSTPort'), ['start'])
+        scope['low'] = ['start']
+        self.config['observe'] = ['start']
+        tag = self.run_check(code=3)['id']
+        for extra in [
+            dict(so='bogus', asserted='bogus'),
+            dict(state={'start': '01', 'bad': 'z'}),
+            dict(route={'a': False}),
+            dict(edges=1),
+        ]:
+            with self.subTest(extra=extra):
+                row = dict(edges='PF', state={'start': '01'})
+                row.update(extra)
+                self.run_check(*self.trace(tag, [row]), code=2)
+
+    def test_held_evidence_order(self):
+        import verify_ijtag as v
+
+        out = v.Results()
+        values = {f'pin{i}': '0' for i in range(20)}
+        events = [
+            dict(kind='reset', id=0, target='pin0', edges='AR'),
+            dict(
+                kind='scan',
+                id=1,
+                target='pin0',
+                edges='CSU',
+                so='0',
+                loads={'pin0': '0'},
+                route={},
+                output='so',
+            ),
+        ]
+        rows = [
+            dict(edges='AR', state=values, asserted=values),
+            dict(edges='CSU', so='0', state=values),
+        ]
+        v.compare(out, {'registers': values}, events, rows, set(values))
+        held = [e['object'] for e in out.entries['replay'] if e['object'].endswith(' hold')]
+        self.assertEqual(held, sorted(held))
+
     def test_deselected_storage(self):
         import verify_ijtag as v
 
