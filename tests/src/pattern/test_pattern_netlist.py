@@ -631,6 +631,21 @@ iCall test
         self.assertEqual(reset.read_text(), split.replace(
             'iCall start', 'iWrite release 0b1\niApply\niCall start'))
 
+    def test_last_reset_inside_call(self):
+        source = HEADER + """iProc start {} {
+ iReset
+ iWrite release 1; iApply
+ iReset
+ iWrite a.value 7; iApply
+}
+iCall start
+"""
+        self.replay(RESET_CHAIN, source)
+        self.flags += ('--local_reset', self.root / 'reset.pdl')
+        message = self.run_tool(self.root / 'source.icl', self.root / 'source.pdl', ok=False)
+        self.assertIn('source.pdl:6:', message)
+        self.assertIn('a.value', message)
+
     def test_strict_nested_release_and_route(self):
         source = LEAF.replace('ScanInPort si;', 'ScanInPort si; ResetPort rst;') + """
 Module Stage {

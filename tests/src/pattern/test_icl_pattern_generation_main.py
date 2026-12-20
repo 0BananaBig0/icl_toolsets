@@ -2443,6 +2443,21 @@ class VersionedPdl(GeneratorCli):
         self.run_tool(*strict, "--pdl", tail)
         self.assertIn("iWrite p 0b1", self.output.read_text())
 
+    def test_computed_command_in_library(self):
+        self.source.write_text(self.binding +
+                               "iProc f {} {set op iPDLLevel; $op 1 -version STD_1687_2014}\n")
+        (self.root / "tail.pdl").write_text("iCall f\n")
+        result = self.run_tool(*self.args, "--strict-ieee", "--pdl", "tail.pdl", ok=False)
+        self.assertIn("source.pdl:2:", result.stdout)
+        self.assertIn("while iCall f at tail.pdl:1:", result.stdout)
+
+    def test_qualified_set_fail_option(self):
+        self.source.write_text(self.header + self.binding + "set op ::iSetFail\n$op alert invalid\n")
+        self.output.write_bytes(b"keep")
+        result = self.run_tool(*self.args, "--strict-ieee", ok=False)
+        self.assertIn("invalid", result.stdout)
+        self.assertEqual(self.output.read_bytes(), b"keep")
+
     def test_mixed_stream(self):
         tail = self.root / "tail.pdl"
         strict = (*self.args, "--strict-ieee", "--pdl", tail)

@@ -799,9 +799,9 @@ std::string Generate(
     }
   }
   size_t covered = 0;
-  std::string reset_context;
+  const pattern::Operation* last_reset = nullptr;
   for (size_t index = 0; index < operations.size(); ++index) {
-    if (index >= covered) reset_context.clear();
+    std::string preview_failure;
     const auto& operation = operations[index];
     if (operation.command != "iNote") last_root_scan.reset();
     try {
@@ -845,11 +845,7 @@ std::string Generate(
         };
         // On the last rewrite attempt, retain the actual post-reset failure
         // even if planning before the call fails before reaching the target.
-        const auto reset =
-            std::find_if(group.begin(), group.end(), [](const auto& op) {
-              return op.command == "iReset" && !op.call_stack.empty();
-            });
-        const bool diagnose = occurrences && reset != group.end();
+        const bool diagnose = occurrences && contains("iReset");
         const bool preview_state = contains("iState");
         if ((preview_state || diagnose) &&
             (contains("iWrite") || contains("iRead"))) {
@@ -862,12 +858,9 @@ std::string Generate(
             ready = preview_state;
           } catch (const std::runtime_error& error) {
             // A failed preview leaves the live state for prerequisite planning.
-            if (diagnose) {
-              reset_context =
-                  "\n  caller-only rewrite cannot insert a release "
-                  "inside the call containing iReset at " +
-                  reset->origin + "\n  original call: " + error.what();
-            }
+            if (diagnose)
+              preview_failure =
+                  std::string("\n  original call: ") + error.what();
           }
         }
         const auto prerequisites =
@@ -941,6 +934,7 @@ std::string Generate(
           }
         }
         covered = end;
+        preview_failure.clear();
       }
       if (rewritten) rewritten->push_back(operation);
       if (operation.callback) continue;
@@ -1094,6 +1088,7 @@ std::string Generate(
         if (steps.empty()) result += "iApply\n";
         pending.Clear();
       } else if (operation.command == "iReset") {
+        last_reset = &operation;
         const bool synchronous = !operation.arguments.empty();
         std::vector<pattern::TapVector> vectors;
         scheduler.Reset(synchronous, physical, stil ? &vectors : nullptr);
@@ -1258,7 +1253,15 @@ std::string Generate(
       for (const auto& frame : operation.call_stack) {
         message += "\n  while " + frame;
       }
-      throw std::runtime_error(message + reset_context);
+      if (edits && operation.command == "iApply" && last_reset &&
+          !operation.call_stack.empty() && !last_reset->call_stack.empty() &&
+          operation.call_stack.front() == last_reset->call_stack.front()) {
+        message +=
+            "\n  caller-only rewrite cannot insert a release inside "
+            "this call after iReset at " +
+            last_reset->origin;
+      }
+      throw std::runtime_error(message + preview_failure);
     }
   }
   if (!pending.Empty() || !pending_scans.empty()) {
