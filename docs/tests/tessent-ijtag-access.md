@@ -35,6 +35,7 @@ reproduction steps and the distinction between software and device evidence.
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. Switched shared storage and missing codes still reject. |
 | Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) now pass the 16- and 32-lane cases. Choices without a proof of optimality retain joint optimization. |
+| Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
 
 ## Strict generator follow-up

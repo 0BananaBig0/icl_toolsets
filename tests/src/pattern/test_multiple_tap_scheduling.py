@@ -179,6 +179,41 @@ class MultipleTaps(unittest.TestCase):
                 self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
+    def test_elapsed_data_register(self):
+        source, model, program = self.rotating_taps(2)
+        source = source.replace('Module TapCell {', """Module TapCell {
+ DataRegister saved {WriteDataSource value[0]; WriteEnSource 1'b1; ResetValue 0;}
+ DataOutPort obs { Source saved; }""")
+        model.write_text(source.replace('Module MultiTapTop {', """Module MultiTapTop {
+ DataOutPort s0 { Source c0.obs; } DataOutPort s1 { Source c1.obs; }"""))
+        setup = 'iPDLLevel 1\niReset; iState c0.value 8; iState c1.value 2\n'
+        initial = "iState c0.saved 0; iState c1.saved 0\n"
+        read = 'iRead q0 0; iRead q1 0; iRead s0 0; iRead s1 0; iApply\n'
+        notes = ''.join(f'iNote [iGetReadData {name} -dec]\n'
+                        for name in ('q0', 'q1', 's0', 's1'))
+        active = ('--model_readback', '--active_tck_period', '100')
+        unequal = (*active, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
+        wait = 'iRunLoop -time 250ns\n'
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        generated = self.root / 'result.pdl'
+        for flags, expected in ((active, '4101'), (unequal, '8800')):
+            with self.subTest(timing=flags):
+                program.write_text(setup + initial + read + wait + notes + read + notes)
+                output = self.run_tool(program, extra=('--debug', *flags))
+                self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list('8200' + expected))
+                for pdl, inputs in ((program, flat), (generated, self.inputs), (generated, flat)):
+                    self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=inputs, extra=flags))
+                if flags == active:
+                    program.write_text(setup + initial + read + 'iRunLoop 3 -tck\n' + notes + read + notes)
+                    self.assertEqual(output, self.run_tool(program, 'counted.pdl',
+                                                           extra=('--model_readback',)))
+                # saved returns to zero but changes on the first update.
+                program.write_text(setup + 'iTake c0.saved; iState c0.saved 0\n' + wait +
+                                   'iRelease c0.saved\n')
+                self.assertIn('reserved resource c0.saved', self.run_tool(program, extra=flags, ok=False))
+                self.assertEqual(generated.read_text(), output)
+
     def test_active_elapsed_wait_bounds_total_pulses_across_roots(self):
         _, _, program = self.rotating_taps(16)
         flags = ('--model_readback', '--active_tck_period', '100',

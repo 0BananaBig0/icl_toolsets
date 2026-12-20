@@ -722,8 +722,8 @@ void SystemClocks::CheckElapsedSafety(
       if (node.model == ModelKind::kRegister) {
         has_data_register |= node.kind == "DataRegister";
         // A wait issues no register access that could invoke a PDL callback.
-        unsupported |= tap_wait ? node.kind != "ScanRegister"
-                                : node.kind != "DataRegister";
+        unsupported |= node.kind != "DataRegister" &&
+                       !(tap_wait && node.kind == "ScanRegister");
       }
       unsupported |= (!tap_wait && node.model == ModelKind::kInterface) ||
                      node.model == ModelKind::kAccessLink;

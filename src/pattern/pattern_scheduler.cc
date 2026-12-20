@@ -4334,8 +4334,13 @@ class ScanScheduler::Impl {
       owned.insert(ir);
       owned.insert(registers.begin(), registers.end());
     }
+    bool data_updates = false;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       const auto& node = netlist_.nodes[id];
+      if (node.kind == "DataRegister") {
+        data_updates |= node.inputs.count("WriteDataSource") != 0;
+        continue;
+      }
       if (node.model == ModelKind::kRegister &&
           (node.kind != "ScanRegister" || !owned.count(id))) {
         throw std::runtime_error(
@@ -4344,6 +4349,15 @@ class ScanScheduler::Impl {
     }
     auto groups =
         execution_->CheckClockIsolation("concurrent TCK waits", timed);
+    // NetworkState clocks enabled data storage on any selected update.
+    // Even disjoint scan routes can therefore share a data event. Include
+    // every coincident edge in the order proof before applying a timeplate.
+    if (data_updates && timed) {
+      for (size_t clock : clocks) groups[clock] = *clocks.begin();
+    } else if (data_updates && stil_ && stil_->HasDifferentTimeplates()) {
+      throw std::runtime_error(
+          "retimed data updates require an elapsed wait with edge timing");
+    }
     if (timed) {
       timed_capture_groups_ = std::move(groups);
     } else {
@@ -4436,7 +4450,8 @@ class ScanScheduler::Impl {
         4096,
         std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
   }
-  void ApplyIdleResets(const std::set<size_t>& resets,
+  void ApplyIdleEvents(const std::set<size_t>& resets,
+                       const NetworkState::ControlEvents& events,
                        std::map<size_t, std::string>& fill) const {
     for (size_t id : resets) {
       const auto& node = netlist_.nodes[id];
@@ -4445,6 +4460,11 @@ class ScanScheduler::Impl {
       const auto& bits = node.constants.at("ResetValue").data;
       for (size_t i = 0; i < bits.size(); ++i) {
         if (bits[i] != 'x') fill[id][i] = bits[i];
+      }
+    }
+    for (const auto& [id, event] : events) {
+      if (netlist_.nodes[id].kind == "DataRegister") {
+        fill[id] = event ? *event : initial_fill_.at(id);
       }
     }
   }
@@ -4557,14 +4577,9 @@ class ScanScheduler::Impl {
       }
       const auto resets =
           run ? run->TakeResetEvents() : standalone->TakeResetEvents();
-      ApplyIdleResets(resets, fill);
       const auto events =
           run ? run->TakeControlEvents() : standalone->TakeControlEvents();
-      for (const auto& [id, event] : events) {
-        if (netlist_.nodes[id].kind == "DataRegister") {
-          fill[id] = event ? *event : initial_fill_.at(id);
-        }
-      }
+      ApplyIdleEvents(resets, events, fill);
       // Every cycle starts/ends at the same idle protocol levels.
       // An identical complete state is a fixed point for all remaining cycles.
       if (snapshot().SameState(previous)) break;
@@ -4730,8 +4745,7 @@ class ScanScheduler::Impl {
       }
     }
     auto fill = fill_;
-    ApplyIdleResets(run->TakeResetEvents(), fill);
-    run->TakeControlEvents();
+    ApplyIdleEvents(run->TakeResetEvents(), run->TakeControlEvents(), fill);
     if (physical) {
       for (size_t id : registers_) fill.at(id) = run->State().Value(id);
     }
