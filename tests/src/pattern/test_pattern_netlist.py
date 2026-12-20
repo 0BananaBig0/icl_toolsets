@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Generator-only IEEE checks, compatibility controls and artifact replay."""
 import json
+import subprocess
 import unittest
 
 import test_simultaneous_scan_chains as cli
@@ -15,6 +16,18 @@ CLIENT = """Module Chains {
  ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}
 }"""
 LEAF = CLIENT.replace('Module Chains', 'Module Leaf')
+RESET_CHAIN = LEAF.replace('ScanInPort si;', 'ScanInPort si; ResetPort rst;') + """
+Module Chains {
+ ScanInPort si; ResetPort rst;
+ SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
+ ScanRegister release {ScanInSource si; CaptureSource release; ResetValue 1'b0;}
+ DataMux local_rst SelectedBy release {1'b0: 1'b1; 1'b1: rst;}
+ Instance a Of Leaf {InputPort si=release; InputPort rst=local_rst; InputPort sel=sel;
+    InputPort ce=ce; InputPort se=se; InputPort ue=ue; InputPort ck=ck;}
+ ScanOutPort so {Source a.so;}
+ ScanInterface client {Port si; Port so; Port sel; Port ce; Port se; Port ue; Port ck;}
+}"""
+HEADER = 'iPDLLevel 1 -version STD_1687_2014\niProcsForModule Chains\n'
 CHILD = LEAF + """
 Module Chains {DataInPort p; DataInPort spare; ScanInPort si;
  SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort ck;
@@ -540,6 +553,84 @@ Module Chains {Instance c Of Leaf {} Alias a = c.q; DataOutPort r {Source c.q;}}
         self.reject(DATA.replace('WriteDataSource p;', 'WriteDataSource p[3:1],other;'),
                     'WriteDataSource')
 
+    def test_set_fail(self):
+        body = HEADER + """iProc init {} { iReset }
+iProc configure {} { iSetFail "alert"; iWrite a.value 7; iApply }
+iCall init
+iCall configure
+"""
+        pattern = self.replay(RESET_CHAIN, body)
+        self.assertNotIn(b'iSetFail', pattern)
+        self.assertIn(b'iReset\niWrite release 0b1\niApply\niWrite a.value 0b0111', pattern)
+        log, reset = self.root / 'log', self.root / 'reset.pdl'
+        command = [cli.BIN, '--strict-ieee', '--icl', 'source.icl', '--pdl', 'source.pdl',
+                   '--debug', '--output', 'result.pdl', '--log', log, '--local_reset', reset]
+        source = self.root / 'source.pdl'
+        for extra in ([], ['--model_readback']):
+            result = subprocess.run(command + extra, cwd=self.root, capture_output=True,
+                                    text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.count('iSetFail: alert'), 1)
+            self.assertEqual(log.read_text(), result.stdout)
+            self.assertIn('iWrite release 0b1\niApply\niCall configure', reset.read_text())
+        source.write_text(body.replace('iSetFail "alert"', 'iSetFail "first"; iSetFail "alert" -quit'))
+        paths = (self.root / 'result.pdl', self.root / 'debug/Chains.icl', reset)
+        for path in paths:
+            path.write_bytes(b'keep')
+        result = subprocess.run(command, cwd=self.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('iSetFail: alert', result.stdout)
+        self.assertEqual(result.stdout.count('iSetFail: first'), 1)
+        self.assertIn('while iCall configure at source.pdl:6:', result.stdout)
+        for path in paths:
+            self.assertEqual(path.read_bytes(), b'keep')
+
+        source.write_text(HEADER + """iProc test {} {
+ iReset; iRead value 3; iApply
+ iSetFail "same"; iSetFail "same"
+ if {[iGetStatus] != 2} {error "wrong comparison count"}
+}
+iCall test
+""")
+        (self.root / 'source.icl').write_text(CLIENT)
+        result = subprocess.run(command + ['--model_readback'], cwd=self.root,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.count('iSetFail: same'), 2)
+
+    def test_reset_inside_call(self):
+        body = HEADER + 'iProc start {} { iReset; iWrite a.value 7; iApply }\niCall start\n'
+        pattern = self.replay(RESET_CHAIN, body)
+        self.assertIn(b'iReset\niWrite release 0b1\niApply\n'
+                      b'iWrite a.value 0b0111\niWrite release 0b1\niApply\n', pattern)
+        reset = self.root / 'reset.pdl'
+        self.flags += ('--local_reset', reset)
+        icl, source = self.root / 'source.icl', self.root / 'source.pdl'
+        paths = (self.root / 'result.pdl', self.root / 'debug/Chains.icl', reset)
+        init = 'iProc init {} { iReset; iWrite release 1; iApply }\niCall init\n'
+        for extra in ('', init):
+            with self.subTest(prior=extra):
+                source.write_text(body.replace('iCall start', extra + 'iCall start'))
+                for path in paths:
+                    path.write_bytes(b'keep')
+                message = self.run_tool(icl, source, ok=False)
+                self.assertIn('iReset', message)
+                self.assertIn('a.value', message)
+                self.assertIn('while iCall start at', message)
+                self.assertIn('source.pdl:3:', message)
+                for path in paths:
+                    self.assertEqual(path.read_bytes(), b'keep')
+        released = body.replace('iReset;', 'iReset; iWrite release 1; iApply;')
+        source.write_text(released)
+        self.assertEqual(pattern, self.run_tool(icl, source))
+        self.assertEqual(released, reset.read_text())
+        split = body.replace('iReset; ', '').replace('iCall start',
+                                                    'iProc init {} { iReset }\niCall init\niCall start')
+        source.write_text(split)
+        self.assertEqual(pattern, self.run_tool(icl, source))
+        self.assertEqual(reset.read_text(), split.replace(
+            'iCall start', 'iWrite release 0b1\niApply\niCall start'))
+
     def test_strict_nested_release_and_route(self):
         source = LEAF.replace('ScanInPort si;', 'ScanInPort si; ResetPort rst;') + """
 Module Stage {
@@ -583,6 +674,48 @@ iCall configure
         self.assertEqual(pattern, self.run_tool(self.root / 'source.icl', self.root / 'source.pdl'))
         self.assertEqual(reset.read_text(), commands.replace(
             'iCall configure', 'iWrite release 0b1\niApply\niWrite branch.release 0b1\niApply\niCall configure'))
+
+    def test_selection_after_reset(self):
+        model = """Module Chains {
+ DataInPort en; DataInPort data;
+ DataRegister ctrl {WriteDataSource en; WriteEnSource en; ResetValue 1'b1;}
+ DataRegister target {WriteDataSource data; WriteEnSource ~ctrl; ResetValue 1'b0;}
+ DataOutPort q {Source target;}
+}"""
+        probe = HEADER + 'iProc start {} { iReset; iNote -comment "probe" }\niCall start\n'
+        write = probe.replace('iNote -comment "probe"', 'iWrite target 1; iApply')
+        reachable = model.replace('WriteDataSource en;', 'WriteDataSource data;')
+        pattern = self.replay(reachable, write)
+        self.assertIn(b'iReset\niWrite data 0b0\niWrite en 0b1\niApply\n'
+                      b'iWrite data 0b1\niWrite en 0b0\niApply\n', pattern)
+        self.replay(model.replace("1'b1", "1'b0"), probe)
+        self.replay(model.replace("1'b1", "1'bx"), probe)
+        # An unknown gate can mask reset, leaving ctrl unconstrained.
+        child = model.replace('Module Chains {', 'Module Lower { ResetPort rst;')
+        self.replay(child + """
+Module Chains {
+ ResetPort rst; DataInPort en; DataInPort data; DataInPort gate;
+ DataMux reset SelectedBy gate {1'b0: rst; 1'b1: 1'b0;}
+ Instance u Of Lower {InputPort rst=reset; InputPort en=en; InputPort data=data;}
+ DataOutPort q {Source u.q;}
+}""", probe)
+        for source in (model, model.replace("1'b1", "1'b0").replace('~ctrl', 'ctrl')
+                                  .replace('WriteEnSource en;', 'WriteEnSource ~en;')):
+            with self.subTest(model=source):
+                icl, pdl = self.root / 'ctrl.icl', self.root / 'probe.pdl'
+                icl.write_text(source)
+                pdl.write_text(probe)
+                cli.SimultaneousChains.run_tool(self, icl, pdl)
+                for design in (icl, self.root / 'debug/Chains.icl'):
+                    output = self.root / 'strict/result.pdl'
+                    debug = self.root / 'strict/debug/Chains.icl'
+                    for path in (output, debug):
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_bytes(b'keep')
+                    message = self.run_tool(design, pdl, 'strict/result.pdl', ok=False)
+                    self.assertIn('target cannot be independently selected after reset', message)
+                    for path in (output, debug):
+                        self.assertEqual(path.read_bytes(), b'keep')
 
     def test_independent_selections(self):
         # §6.4.9(o) requires one assignment isolating each register from

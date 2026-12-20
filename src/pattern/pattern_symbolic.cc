@@ -3,11 +3,13 @@
 #include "pattern/pattern_symbolic.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <stdexcept>
 #include <utility>
 
 #include "pattern/pattern_logic.h"
+#include "pattern/pattern_state.h"
 
 namespace pattern {
 namespace {
@@ -83,6 +85,54 @@ const std::vector<BitReference>* SharedMuxPayload(const NetlistNode& node) {
   }
   return node.SharedDataMuxPayload();
 }
+// A known reset bit is invariant if no enabled write can change it.
+// Use a separate solver: a write may also select other registers.
+void ConstrainResetBits(const Netlist& netlist,
+                        const std::map<size_t, AddressRequirement>& writes,
+                        SymbolicNetwork& values, z3::solver& selection) {
+  // A local reset gate can mask the declared ResetValue.
+  NetworkState reset(netlist);
+  reset.SetGlobalReset('1', '1');
+  for (size_t id = 0; id < netlist.nodes.size(); ++id) {
+    const auto& node = netlist.nodes[id];
+    if (node.scope == 0 && node.kind == "ResetPort" &&
+        !node.inputs.count("Source")) {
+      reset.Drive(id, std::string(node.Width(), node.active_low ? '0' : '1'));
+    }
+  }
+  reset.Reset();
+  using Clock = std::chrono::steady_clock;
+  const auto deadline = Clock::now() + std::chrono::seconds(2);
+  z3::solver proof(selection.ctx());
+  proof.set("timeout", 100u);
+  size_t remaining = 4096;
+  for (const auto& [id, access] : writes) {
+    const auto& node = netlist.nodes[id];
+    const auto data = node.inputs.find("WriteDataSource");
+    if (!node.reset || data == node.inputs.end()) continue;
+    const auto initial = reset.Value(id);
+    const auto active = values.Active(access);
+    const auto enabled = (active.known == 0 || active.bits == 1).simplify();
+    const auto held = values.Value(id).bits;
+    for (size_t i = 0; i < node.Width(); ++i) {
+      // Unexamined bits stay free, so a limit cannot prove impossibility.
+      if (!remaining-- || Clock::now() >= deadline) return;
+      if (initial[i] == 'x') continue;
+      const int bit = initial[i] - '0';
+      const auto load = values.Read(data->second.at(i));
+      const unsigned offset = node.Width() - 1 - i;
+      const auto fixed = held.extract(offset, offset) == bit;
+      auto changes = (fixed && enabled && (load.known == 0 || load.bits != bit))
+                         .simplify();
+      if (!changes.is_false()) {
+        const auto result = proof.check(1, &changes);
+        if (result == z3::unknown) return;
+        if (result == z3::sat) continue;
+      }
+      selection.add(fixed);
+    }
+  }
+}
 }  // namespace
 void CheckIndependentSelections(const Netlist& netlist) {
   // Distinct, directly driven bits already give each register an independent
@@ -143,6 +193,7 @@ void CheckIndependentSelections(const Netlist& netlist) {
     selected.push_back((active.bits == 1).simplify());
   }
   solver.add(z3::atmost(selected, 1));
+  ConstrainResetBits(netlist, writes, values, solver);
   unsigned index = 0;
   for (const auto& [id, access] : writes) {
     auto target = selected[index++];
@@ -156,7 +207,7 @@ void CheckIndependentSelections(const Netlist& netlist) {
                                                       : "unknown controls") +
                                ")");
     }
-    throw std::runtime_error(prefix + " cannot be independently selected");
+    throw std::runtime_error(prefix + " cannot be independently selected after reset");
   }
 }
 

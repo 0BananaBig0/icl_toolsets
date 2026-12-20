@@ -23,14 +23,55 @@ No instrument behavior or hardware response was verified.
 
 ## Strict generator follow-up
 
-The [2026-12-20 handoff](ijtag-pdl-handoff.md) records an open strict
-validation bypass for dynamic initial declarations, nonfatal `iSetFail`
-handling, selection after reset and a caller-only rewrite limitation.
-It includes reproductions and acceptance checks for each.
+The [2026-12-20 handoff](ijtag-pdl-handoff.md) includes the inputs and
+acceptance checks. All four findings reproduced on `8f604cb9` with the
+dynamic generator. All four fixes passed their focused regressions.
+Broader verification and review are in progress.
 
-The five direct compatibility hashes still match. Strict mode continues
-to reject the original ranged enum comparisons. These ICL/PDL checks
-use separate inputs without instrument algorithms.
+| Finding | Current behavior and regression |
+| --- | --- |
+| [Dynamic initial declaration](ijtag-pdl-handoff.md#1-dynamic-initial-declaration) | Strict mode rejects executed dynamic initial versions, including split inputs and Tcl `catch`. Later level switches and unversioned fragments still work. [VersionedPdl.test_dynamic_initial_version](../../tests/src/pattern/test_icl_pattern_generation_main.py) |
+| [Nonfatal message](ijtag-pdl-handoff.md#2-nonfatal-failure-message) | The original execution reports each message once on stdout and in the optional log. Miscompare status is unchanged. `-quit` aborts with the caller location. [GeneratorProfile.test_set_fail](../../tests/src/pattern/test_pattern_netlist.py) |
+| [Selection after reset](ijtag-pdl-handoff.md#3-selection-after-reset) | Strict binding rejects the invariant on source and flat ICL. An independent data input lets the first apply clear `ctrl` and the second load `target=1`. An unknown reset gate leaves the bit unconstrained. [GeneratorProfile.test_selection_after_reset](../../tests/src/pattern/test_pattern_netlist.py) |
+| [Reset inside a call](ijtag-pdl-handoff.md#4-reset-and-access-inside-one-call) | Main generation applies `release=1` before `a.value=7`. The combined request fails safely with the reset, target and caller. Separate calls allow insertion between them. [GeneratorProfile.test_reset_inside_call](../../tests/src/pattern/test_pattern_netlist.py) |
+
+The [three baseline commands](ijtag-pdl-handoff.md#verification-and-handoff)
+passed 23 VersionedPdl tests, 59 GeneratorProfile tests and 134 K04 checks.
+Successful controls matched byte for byte on flat-model and generated-PDL
+replay. The negative probes preserved seeded pattern and debug files,
+including the requested reset rewrite for the combined call.
+
+As a second control for finding 4, an earlier call reset the network and
+applied `release=1`. The subsequent call's own `iReset` undid that release.
+Removing only that second reset allowed the rewrite. A procedure that
+performs its own release after reset also succeeded without edits.
+
+For the five ICL sources above, the dynamic generator reproduced the
+direct compatibility hashes with the following request and commands.
+Use [materialize_origin](../../tests/tessent_oracle.py) with each manifest
+path and `build/icl_corpus_inventory` to write `$work/in.icl` in a fresh
+directory. Set `top` to `cpu_top` or `piccpu` as appropriate. The strict
+run rejected each original ranged `RefEnum` with exit 2 and preserved both
+files. These probes exercised only ICL/PDL access. No live Tessent run
+was performed.
+
+```sh
+cat > "$work/source.pdl" <<EOF
+iPDLLevel 1 -version STD_1687_2014
+iProcsForModule $top
+iProc oracle {} {
+iReset
+iWrite ${top}_rtl2_tessent_lbist_inst.bist_setup LongSetup
+iApply
+}
+iCall oracle
+EOF
+gen=build/icl-pattern-generation
+"$gen" --icl "$work/in.icl" --top_module "$top" --pdl "$work/source.pdl" --output "$work/out.pdl" --debug
+sha256sum "$work/out.pdl" "$work/debug/$top.icl"
+"$gen" --icl "$work/in.icl" --top_module "$top" --pdl "$work/source.pdl" --output "$work/out.pdl" --debug --strict-ieee
+sha256sum "$work/out.pdl" "$work/debug/$top.icl"
+```
 
 | Case | Status | Regression |
 | --- | --- | --- |

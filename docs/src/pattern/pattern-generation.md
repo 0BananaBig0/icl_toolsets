@@ -125,7 +125,8 @@ validating expected device values.
 | `iMerge -begin`, `iMerge -end` | Run valid merged calls in source order or batch compatible calls. |
 | `iClock`, `iClockOverride`, `iRunLoop` | Select a versioned clock definition, wait relative to a supported clock, advance TCK or wait for an elapsed duration on qualified models. |
 | `iGetReadData`, `iGetMiscompares`, `iGetStatus` | Query observation history. Use `--model_readback` for modeled actual data and comparisons. |
-| `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing outputs in place. Tcl `catch` cannot resume execution. Generation still rejects the form without `-quit` at scheduling. |
+| `iSetFail "message"` | Report each Level 1 execution once on stdout and in the optional `--log`. Continue without changing `iGetStatus` or emitting a level-0 command. Internal rewrite attempts and verification runs do not repeat the message. |
+| `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing pattern outputs in place. Tcl `catch` cannot resume execution. |
 | `iNote` | Record literal or Tcl-computed text. STIL carries each line as a comment at the action boundary. |
 | `iOverrideScanInterface` | [Set client capture, update or broadcast](#override-a-standalone-scan-interface) on fixed register lanes. |
 
@@ -378,8 +379,11 @@ Only the main output uses the level-0 wrapper.
 ### Ordered strict inputs
 
 A versioned stream must start with `iPDLLevel 0 -version STD_1687_2014` or
-`iPDLLevel 1 -version STD_1687_2014`. The generator checks the stream before
-running Tcl. Each file must finish its own commands and comments. Later
+`iPDLLevel 1 -version STD_1687_2014`. The initial declaration must be
+literal. The generator checks the stream before running Tcl and rejects
+an initial version established only at execution, including by a computed
+command or an expanded list. An inactive Tcl branch establishes no version.
+Each file must finish its own commands and comments. Later
 files may inherit the level and module binding. End an explicit top-level
 `iPDLLevel` declaration with a semicolon, LF or CRLF. In level 1, a
 later switch using `{*}` list expansion follows Tcl syntax. Later
@@ -421,10 +425,18 @@ retain the existing fragment behavior and ordered runtime checks.
 Under §6.4.9(o), each selectable or addressable DataRegister needs a
 control assignment that selects it alone. The generator checks write
 enables and address decodes together. For example, `en` and `en & en2`
-cannot select the second register alone. The check uses the bound ICL
-inputs and stored bits as independent variables. Actual reachability
-from reset still depends on the scheduler. Unresolved controls and
-solver limits can prevent a proof.
+cannot select the second register alone. Distinct direct input enables
+take a fast path. For other controls the generator also checks whether
+any enabled write could change a known reset bit. For example, a register
+that resets to 1 and uses `en` for both write data and enable always
+holds or loads 1. Its inverse cannot enable another register after reset.
+This proof allows simultaneous writes when checking how a bit can change.
+
+The additional check examines up to 4,096 bits with a two-second budget
+and a 100 ms limit per solver query. Unknown reset values and unproved
+bits stay unconstrained. A successful binding check does not establish
+reachability for a sequence of operations. The scheduler still has to
+find a route, and a search limit leaves reachability unresolved.
 
 The option checks authored ICL modules together, including libraries
 outside the selected hierarchy. The last definition of each qualified
@@ -1730,8 +1742,15 @@ original queue early. Taken-but-unwritten bits cannot be assigned by the
 rewrite, and held reservations stay protected. For a repeated Tcl caller, a
 verified wrapper can evaluate argument substitutions once and specialize
 releases to the observed argument or invocation sequence. Every candidate is
-re-executed with its original operation order. A procedure that reasserts reset
-internally can still need a source change at its own caller-controlled boundary.
+re-executed with its original operation order.
+
+If a procedure resets the network and then accesses a target held in local
+reset, a release inserted before the call can be lost. Main generation can
+schedule the release after the reset. The caller-only rewrite cannot insert
+it inside the procedure. When this prevents publication, the diagnostic
+includes the reset, affected target and call site. Use separate reset and
+access calls to give the rewrite a safe insertion point, or issue the
+release and apply inside the original procedure.
 Unresolved reset sources, event dependencies or exhausted solver limits produce
 diagnostics before publication.
 [Reset fixture](../../../tests/cases/ours/pattern_generation/local_reset/README.md)

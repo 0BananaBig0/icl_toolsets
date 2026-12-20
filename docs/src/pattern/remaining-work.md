@@ -120,17 +120,14 @@ until there is evidence for the intended bit association.
 ## DataRegister and readback
 
 - The [§6.4.9(o) check](pattern-generation.md#strict-icl-bindings)
-  covers correlated enables and address decoding at a single modeled
-  state. Extend reachability checks for storage assignments that require
+  covers correlated enables, address decoding and individually proved
+  reset invariants. Extend reachability checks for storage assignments that require
   several dependent scans. Preserve explicitly coupled compatibility models.
 - Check isolation through implicit downstream callback loads, aliases
   and merged calls. The strict profile separates direct accesses to
   distinct registers in a callback apply. Compatibility mode retains
   [mixed caller groups](pattern-generation.md#mixed-ordinary-and-callback-caller-groups).
 
-- Define how to deliver an `iSetFail` message without `-quit` to the caller.
-  The runtime continues in this case and the scheduler rejects the message.
-  Keep it separate from the comparison count.
 - Extend bounded feedback settlement and callback execution to general
   symbolic/serial prerequisites and cyclic or conflicting callback queues
   where the event model can establish the result. Derive procedure behavior

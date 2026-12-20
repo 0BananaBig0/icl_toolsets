@@ -248,6 +248,8 @@ class Runtime::Impl {
     strict_source_ =
         check == SourceCheck::kValidated ||
         (check == SourceCheck::kStandalone && VersionedInput(*document));
+    // Synthetic setup/end calls can still execute procedures from this stream.
+    if (check != SourceCheck::kFragment) strict_fragment_ = !strict_source_;
     if (check == SourceCheck::kStandalone && strict_source_) {
       // The strict parser folds literal lists for analysis. Instrument the
       // original words below so Tcl still performs its own substitutions.
@@ -2377,10 +2379,15 @@ class Runtime::Impl {
         name != "iCall" && name != "iNote" && name != "iMerge") {
       throw std::runtime_error("only iCall and iNote are allowed in iMerge");
     }
-    if (name == "iSetFail" && count == 2 && words[2] == "-quit") {
+    const bool dynamic_version =
+        name == "iPDLLevel" && count == 3 && strict_fragment_;
+    if (dynamic_version ||
+        (name == "iSetFail" && count == 2 && words[2] == "-quit")) {
       // A normal Tcl error could be caught and let the procedure continue.
       // An enclosing catch can replace Tcl's diagnostic during unwinding.
-      quit_error_ = origin + ": iSetFail: " + words[1];
+      quit_error_ =
+          origin + (dynamic_version ? ": initial iPDLLevel must be literal"
+                                    : ": iSetFail: " + words[1]);
       for (auto it = frames_.rbegin(); it != frames_.rend(); ++it) {
         if (!it->invocation.empty()) {
           quit_error_ += "\n  while " + it->invocation;
@@ -2390,6 +2397,10 @@ class Runtime::Impl {
                          TCL_CANCEL_UNWIND) != TCL_OK) {
         throw std::runtime_error(quit_error_);
       }
+      return;
+    }
+    if (name == "iSetFail") {
+      warnings_.push_back(origin + ": iSetFail: " + words[1]);
       return;
     }
     if (name == "iPDLLevel") {
@@ -2926,6 +2937,7 @@ class Runtime::Impl {
   size_t executed_ = 0, next_procedure_ = 0, pending_operation_ = 0;
   int level_ = 1;
   bool strict_source_ = false;
+  bool strict_fragment_ = false;
   bool pending_ = false, failed_ = false, finished_ = false;
   bool internal_command_ = false;
   std::map<std::string, std::set<std::string>> module_parameters_;
