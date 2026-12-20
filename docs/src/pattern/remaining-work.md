@@ -12,15 +12,28 @@ check the selected clock root and emitted wait count. A measured waveform
 is still needed to verify delivered cycles. The reservation cases exercise
 indexed scan gates. In [SystemClocks.test_merged_calls_preserve_taken_clock_frequency](../../../tests/src/pattern/test_system_clocks.py),
 the scalar clock holds its divider through two waits before release.
-Check the same constraint for indexed and forwarded clocks.
+The indexed variant forwards `child.out(1)` to `root(4)`. The waits
+are 9, 12, 10, 15 and 20 on source, flat and generated replay. Changing
+the frequency after release succeeds. Pattern-set cleanup with several
+clock owners remains a separate case.
 
 ## Ordered PDL inputs
 
 The [strict source checks](pattern-generation.md#ieee-generator-checks)
 now retain the declared level and binding across headerless continuations.
-Extend coverage of pending operations across replacement definitions,
-including procedures whose clock or prefix comes from the caller.
-Keep generated replay and Tcl error handling intact.
+[Pending redefinition](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+checks that queued operations use the earlier caller's target and clock.
+The replacement changes subsequent calls. Joined and split input agree
+on replay. Deferred operand failures retain the original procedure,
+call and apply locations. Keep these controls when extending Tcl handling.
+
+The [pin release cases](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
+cover both release values, reassertion, explicit release, a protected
+neighboring bit and a pending comparison. A two-bit reset mux also
+checks a call that supplies a taken or held bit before the access.
+Test more complex reset
+expressions against the actual caller text. Main generation can supply a
+missing prerequisite and conceal an incomplete rewrite.
 
 ## Multi-file ICL validation
 
@@ -38,6 +51,22 @@ deassertion on matched hardware. Keep vector-only TCK forwarding separate
 until there is evidence for the intended bit association.
 
 ## Scan topology and controller events
+
+Three finite checks now delimit the event evidence.
+
+- [Shared midpoint](../../../tests/src/pattern/test_fixed_scan_fanout.py)
+  shifts all 16 four-bit streams through a two-bit register feeding
+  one-bit and two-bit branches. Both sample the same old output.
+- [Parallel raw](../../../tests/src/pattern/test_modeled_parallel_raw.py)
+  checks all 64 words on disjoint four-bit and two-bit chains. Each
+  capture returns the preceding load and status counts each mismatch once.
+  A shared raw return still rejects before publication.
+- [Feedback](../../../tests/src/pattern/test_modeled_data_readback.py)
+  checks 12 released initial states of a three-bit shift with two sinks.
+  A transient unmasked XOR pulse clears both sinks even when the final
+  selector is zero. Masking the pulse preserves both.
+
+The following requirements extend beyond these fixtures.
 
 - Assume IEEE 1149.1 TAPs for [controller-driven generation](../../requirements.md#pattern-generator).
   The [typed controller and child FSM](pattern-generation.md#operating-a-tap-from-icl-alone)
@@ -121,9 +150,13 @@ until there is evidence for the intended bit association.
 ## DataRegister and readback
 
 - The [§6.4.9(o) check](pattern-generation.md#strict-icl-bindings)
-  covers correlated enables, address decoding and individually proved
-  reset invariants. Extend reachability checks for storage assignments that require
-  several dependent scans. Preserve explicitly coupled compatibility models.
+  covers correlated enables, address decoding and dependent reset
+  invariants. The [two-register case](../../../tests/src/pattern/test_pattern_netlist.py)
+  distinguishes a stuck chain from a reachable two-apply write in both
+  declaration orders. [Feedback pairs](../../tests/tessent-ijtag-access.md#selection-after-reset)
+  also agree with exhaustive enumeration. Joint state relations with no fixed bit
+  and general multi-scan reachability remain open. Preserve explicitly
+  coupled compatibility models.
 - Check isolation through implicit downstream callback loads, aliases
   and merged calls. The strict profile separates direct accesses to
   distinct registers in a callback apply. Compatibility mode retains
@@ -162,10 +195,11 @@ until there is evidence for the intended bit association.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
 - Extend the [sparse write measurements](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
   beyond the [reserved two-call merge](pattern-retargeting-references.md#sparse-writes-with-a-reservation-and-a-wait).
-  Source, flat and generated replay agreed through 512 branches. At 640
-  branches one flat replay hit the solver limit and the retry succeeded.
-  Resolve that variability and check larger schedules with resource and
-  timing barriers. Keep concrete replay of apply groups and
+  The [640, 704 and 1,024 branch cases](../../tests/tessent-ijtag-access.md#reserved-sparse-merge)
+  now pass under load with identical bytes on source, flat and generated
+  replay. The mandatory-write proof addresses sparse unique choices.
+  Measure wider sets of competing choices with resource and timing
+  barriers. Keep concrete replay of apply groups and
   intermediate ownership. Compare measured wall time, peak memory, shifted
   bits, and controller transitions on equivalent inputs, plus a finite-state
   oracle on small graphs. Include both reachable and limit-exhausting cases

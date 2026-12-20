@@ -718,20 +718,53 @@ Module Chains {
         for source in (model, model.replace("1'b1", "1'b0").replace('~ctrl', 'ctrl')
                                   .replace('WriteEnSource en;', 'WriteEnSource ~en;')):
             with self.subTest(model=source):
-                icl, pdl = self.root / 'ctrl.icl', self.root / 'probe.pdl'
-                icl.write_text(source)
-                pdl.write_text(probe)
-                cli.SimultaneousChains.run_tool(self, icl, pdl)
-                for design in (icl, self.root / 'debug/Chains.icl'):
-                    output = self.root / 'strict/result.pdl'
-                    debug = self.root / 'strict/debug/Chains.icl'
-                    for path in (output, debug):
-                        path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_bytes(b'keep')
-                    message = self.run_tool(design, pdl, 'strict/result.pdl', ok=False)
-                    self.assertIn('target cannot be independently selected after reset', message)
-                    for path in (output, debug):
-                        self.assertEqual(path.read_bytes(), b'keep')
+                self.reject_selection_after_reset(source, probe)
+
+    def test_dependent_selection(self):
+        a = "DataRegister a {WriteDataSource en; WriteEnSource en; ResetValue 1'b1;}"
+        b = "DataRegister b {WriteDataSource a; WriteEnSource wr; ResetValue 1'b1;}"
+        probe = HEADER + 'iProc start {} { iReset; iNote -comment "probe" }\niCall start\n'
+        write = probe.replace('iNote -comment "probe"', 'iWrite target 1; iApply')
+        for registers in (a + b, b + a):
+            with self.subTest(registers=registers):
+                model = """Module Chains {
+ DataInPort en; DataInPort wr; DataInPort data; DataInPort sel;
+ %s
+ LogicSignal choose { ~b & sel; }
+ DataRegister target { WriteDataSource data; WriteEnSource choose; ResetValue 1'b0; }
+ DataOutPort q { Source target; }
+}""" % registers
+                reachable = model.replace('WriteDataSource en;', 'WriteDataSource data;')
+                pattern = self.replay(reachable, write)
+                self.assertEqual(pattern.count(b'iApply\n'), 2)
+                self.assertIn(b'iWrite data 0b1\n', pattern)
+                self.reject_selection_after_reset(model, probe)
+
+                # A and B can only copy one another. With different reset
+                # values the target is already selectable at reset.
+                ring = model.replace('WriteDataSource en;', 'WriteDataSource b;')
+                open_ring = ring.replace("wr; ResetValue 1'b1", "wr; ResetValue 1'b0")
+                self.replay(open_ring, probe)
+                self.assertEqual(self.replay(open_ring, write).count(b'iApply\n'), 1)
+                held = write.replace('iReset;', 'iReset; iState en 0; iState wr 0;')
+                self.assertEqual(self.replay(open_ring, held).count(b'iApply\n'), 1)
+                self.reject_selection_after_reset(ring, probe)
+
+    def reject_selection_after_reset(self, source, probe):
+        icl, pdl = self.root / 'ctrl.icl', self.root / 'probe.pdl'
+        icl.write_text(source)
+        pdl.write_text(probe)
+        cli.SimultaneousChains.run_tool(self, icl, pdl)
+        for design in (icl, self.root / 'debug/Chains.icl'):
+            output = self.root / 'strict/result.pdl'
+            debug = self.root / 'strict/debug/Chains.icl'
+            for path in (output, debug):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'keep')
+            message = self.run_tool(design, pdl, 'strict/result.pdl', ok=False)
+            self.assertIn('target cannot be independently selected after reset', message)
+            for path in (output, debug):
+                self.assertEqual(path.read_bytes(), b'keep')
 
     def test_independent_selections(self):
         # §6.4.9(o) requires one assignment isolating each register from

@@ -1679,6 +1679,35 @@ iCall configure
               runtime.warnings()[0].find("first.pdl") != std::string::npos &&
               runtime.warnings()[0].find("second.pdl") != std::string::npos,
           "warning must identify both definitions");
+
+  pattern::Runtime pending(design, "Top");
+  pending.Execute("old.pdl", R"(iProcsForModule vendor::Child
+iProc configure {} {iRead reg 0; iWrite reg 10}
+iPrefix a
+iClock ck
+iCall configure
+)");
+  Require(pending.HasPending(), "caller queue survives end of file");
+  pending.Execute("new.pdl", R"(iProcsForModule vendor::Child
+iProc configure {} {iWrite reg 3}
+iPrefix -
+iApply
+iCall a.configure
+iApply
+)");
+  pending.Finish();
+  const auto& queued = pending.operations();
+  Require(queued.size() == 6 && queued[0].arguments.at(0) == "a.ck" &&
+              queued[1].command == "iRead" &&
+              queued[1].arguments.at(0) == "a.reg" &&
+              queued[2].arguments == std::vector<std::string>{"a.reg", "10"} &&
+              queued[2].origin.find("old.pdl:2:") == 0 &&
+              queued[2].call_stack.at(0).find("old.pdl:5:") !=
+                  std::string::npos &&
+              queued[3].origin.find("new.pdl:4:") == 0 &&
+              queued[4].arguments == std::vector<std::string>{"a.reg", "3"} &&
+              queued[4].origin.find("new.pdl:2:") == 0,
+          "pending operands retain the original clock, prefix and caller");
 }
 void TestBindingAndPrefixes() {
   const auto design = MakeDesign();

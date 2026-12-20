@@ -130,8 +130,9 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
         if (command.words.empty()) continue;
         first_command = false;
         if (command.words.size() > 1 && command.words[0].value == "iPDLLevel" &&
-            command.words[1].value == "0")
+            command.words[1].value == "0") {
           context.level = 0;
+        }
         break;
       }
     }
@@ -1867,20 +1868,31 @@ class Runtime::Impl {
         }
         continue;
       }
-      const auto target = ResolvePdlTarget(*netlist_, operation.arguments[0]);
+      PdlTarget target;
       std::string bits;
-      if (controlling) {
-        bits = PdlNumber(*history_context_, operation.arguments[1],
-                         target.bits.size());
-        for (const auto& bit : target.bits) {
-          ValidateStateAssumption(*netlist_, bit.node);
+      try {
+        target = ResolvePdlTarget(*netlist_, operation.arguments[0]);
+        if (controlling) {
+          bits = PdlNumber(*history_context_, operation.arguments[1],
+                           target.bits.size());
+          for (const auto& bit : target.bits) {
+            ValidateStateAssumption(*netlist_, bit.node);
+          }
+        } else {
+          ValidatePdlAccessTarget(*netlist_, target, read);
+          bits = operation.arguments.size() == 2
+                     ? PdlDataValue(*history_context_, *netlist_, target,
+                                    operation.arguments[1])
+                     : std::string(target.bits.size(), 'x');
         }
-      } else {
-        ValidatePdlAccessTarget(*netlist_, target, read);
-        bits = operation.arguments.size() == 2
-                   ? PdlDataValue(*history_context_, *netlist_, target,
-                                  operation.arguments[1])
-                   : std::string(target.bits.size(), 'x');
+      } catch (const std::runtime_error& error) {
+        std::string message = operation.origin + ": " + operation.command +
+                              " " + operation.arguments[0] + ": " +
+                              error.what();
+        for (const auto& frame : operation.call_stack) {
+          message += "\n  while " + frame;
+        }
+        throw std::runtime_error(message);
       }
       if (!read && !controlling) continue;
       for (size_t i = 0; i < target.bits.size(); ++i) {

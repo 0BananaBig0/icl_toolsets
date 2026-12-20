@@ -334,8 +334,9 @@ std::string Command(const std::vector<std::string>& words,
         result += "\\t";
       } else {
         if (std::string("\\\"$[]").find(c) != std::string::npos ||
-            (in_proc && (c == '{' || c == '}')))
+            (in_proc && (c == '{' || c == '}'))) {
           result += '\\';
+        }
         result += c;
       }
     }
@@ -393,12 +394,14 @@ void FinishPattern(std::string& text, const std::string& top, bool modeled,
     size_t start = 0;
     text.clear();
     for (const auto& command : commands.commands()) {
-      if (command.words.empty() || command.words.front().value == "iNote")
+      if (command.words.empty() || command.words.front().value == "iNote") {
         continue;
+      }
       for (const auto& word : command.words) {
         if (commands.source()[word.range.begin] != '{' ||
-            word.value.find('[') == std::string::npos)
+            word.value.find('[') == std::string::npos) {
           continue;
+        }
         text.append(commands.source(), start, word.range.begin - start);
         for (char c : word.value) text += c == '[' ? '(' : c == ']' ? ')' : c;
         start = word.range.end;
@@ -525,6 +528,8 @@ void ValidateResetSources(const pattern::Netlist& netlist) {
     verified.insert(path.begin(), path.end());
   }
 }
+using ResetPreview = pattern::ScanScheduler::ResetPreview;
+using ResetPlan = std::vector<std::vector<pattern::Operation>>;
 using ResetEdits = std::map<std::pair<size_t, size_t>, std::string>;
 using ResetVariants = std::map<std::pair<size_t, size_t>,
                                std::map<std::vector<std::string>, std::string>>;
@@ -762,8 +767,9 @@ class LocalResetTrace {
         if (before == after) continue;
         const auto& node = netlist_.nodes[bit.first];
         auto name = node.name;
-        if (node.indexed)
+        if (node.indexed) {
           name = node.BaseName() + "[" + std::to_string(bit.second) + "]";
+        }
         report +=
             "  Reset control = " + name + " " + before + " -> " + after + "\n";
         const auto write = writes_.find(bit);
@@ -775,8 +781,9 @@ class LocalResetTrace {
           if (!effective.empty() && !effective.count(access)) continue;
           Describe(effective.empty() ? "Queued" : "Command", *access);
           const auto* site = access->merged_apply.get();
-          if (site && applied.insert(site).second)
+          if (site && applied.insert(site).second) {
             Describe("Applied by", *site);
+          }
         }
         for (const auto& scan : scans) Describe("Command", scan);
         if (applied.empty()) Describe("Applied by", op);
@@ -858,7 +865,7 @@ std::string Generate(
     bool retain_clocks = false, PhaseCheckpoint* phase = nullptr,
     pattern::TapStil* stil = nullptr,
     const pattern::ActiveTckTiming& active_tck = {},
-    ResetOutput* reset_output = nullptr) {
+    ResetOutput* reset_output = nullptr, ResetPreview* blocked = nullptr) {
   retain_clocks =
       retain_clocks ||
       std::any_of(operations.begin(), operations.end(), [](const auto& op) {
@@ -1028,7 +1035,6 @@ std::string Generate(
         }
         const std::vector<pattern::Operation> group(operations.begin() + index,
                                                     operations.begin() + end);
-        bool ready = false;
         const auto contains = [&](const std::string& command) {
           return std::any_of(group.begin(), group.end(), [&](const auto& op) {
             return op.command == command;
@@ -1037,27 +1043,55 @@ std::string Generate(
         // On the last rewrite attempt, retain the actual post-reset failure
         // even if planning before the call fails before reaching the target.
         const bool diagnose = occurrences && contains("iReset");
-        const bool preview_state = contains("iState");
+        const bool multiple =
+            std::count_if(group.begin(), group.end(), [](const auto& op) {
+              return op.command == "iApply";
+            }) > 1;
+        const bool preview_state = contains("iState") || multiple;
+        const auto preview = [&](const auto& commands, ResetPreview* needed) {
+          ResetEdits strict;
+          Generate(netlist, commands, nullptr, &strict, nullptr, &scheduler,
+                   &reservations, false, &clocks, nullptr, physical, nullptr,
+                   modeled_readback, retain_clocks, nullptr, nullptr,
+                   active_tck, nullptr, needed);
+        };
+        ResetPlan prerequisites;
+        bool ready = false;
         if ((preview_state || diagnose) &&
             (contains("iWrite") || contains("iRead"))) {
           try {
-            ResetEdits strict;
-            Generate(netlist, group, nullptr, &strict, nullptr, &scheduler,
-                     &reservations, false, &clocks, nullptr, physical, nullptr,
-                     modeled_readback, retain_clocks, nullptr, nullptr,
-                     active_tck);
+            // An earlier apply or iState may supply some control bits. Collect
+            // only those still blocked when their queued access takes effect.
+            ResetPreview needed;
+            preview(group, contains("iReset") ? nullptr : &needed);
+            if (!needed.blocked.empty()) {
+              prerequisites = scheduler.ResetPrerequisites(
+                  group, reservations.Values(), reservations.UnwrittenBits(),
+                  &needed);
+              // Moving a release earlier can change a later route. Require
+              // a strict replay before accepting this smaller preamble.
+              std::vector<pattern::Operation> trial;
+              for (const auto& layer : prerequisites) {
+                reservations.CheckAutomaticWrites(layer);
+                trial.insert(trial.end(), layer.begin(), layer.end());
+                trial.push_back({"iApply", {}, operation.origin, {}});
+              }
+              trial.insert(trial.end(), group.begin(), group.end());
+              preview(trial, nullptr);
+            }
             ready = preview_state;
           } catch (const std::runtime_error& error) {
-            // A failed preview leaves the live state for prerequisite planning.
-            if (diagnose)
+            // Fall back to planning the complete group at the caller.
+            if (diagnose) {
               preview_failure =
                   std::string("\n  original call: ") + error.what();
+            }
           }
         }
-        const auto prerequisites =
-            ready ? std::vector<std::vector<pattern::Operation>>{}
-                  : scheduler.ResetPrerequisites(group, reservations.Values(),
-                                                 reservations.UnwrittenBits());
+        if (!ready) {
+          prerequisites = scheduler.ResetPrerequisites(
+              group, reservations.Values(), reservations.UnwrittenBits());
+        }
         if (!prerequisites.empty() && !pending.Empty()) {
           throw std::runtime_error(
               "local-reset insertion would flush pending user operations");
@@ -1170,14 +1204,16 @@ std::string Generate(
           throw std::runtime_error(
               "raw scans with callback caller goals are unsupported");
         }
-        if (phase) {
+        const auto check_access = [&](const auto& accesses) {
+          if (edits) scheduler.CheckLocalResets(accesses, blocked);
+          if (!phase && !blocked) return;
           const auto [bits, values] = pending.WriteModel();
           for (size_t i = 0; i < bits.size(); ++i) {
-            if (values[i] != 'x') {
-              phase->written.emplace(bits[i].node, bits[i].index);
-            }
+            if (values[i] == 'x') continue;
+            if (phase) phase->written.emplace(bits[i].node, bits[i].index);
+            if (blocked) blocked->written.emplace(bits[i].node, bits[i].index);
           }
-        }
+        };
         const bool together =
             pattern::ValidatePdlApplyOptions(operation.arguments);
         if (!pending_scans.empty()) {
@@ -1192,7 +1228,7 @@ std::string Generate(
                   netlist, pending_scans.size(), pending_scans.begin()->second);
             }
             const auto& accesses = pending.Operations();
-            if (edits) scheduler.CheckLocalResets(accesses);
+            check_access(accesses);
             const auto steps = scheduler.Apply(accesses, false, preserved, true,
                                                physical, observe);
             if (exact && (steps.size() != 1 || !steps.front().instruction)) {
@@ -1271,7 +1307,7 @@ std::string Generate(
           continue;
         }
         const auto& accesses = pending.Operations();
-        if (edits) scheduler.CheckLocalResets(accesses);
+        check_access(accesses);
         const auto steps =
             scheduler.Apply(accesses, together, preserved, true, physical,
                             observe, operation.callback_preserved);
@@ -1396,6 +1432,11 @@ std::string Generate(
               reservations.CallbackConstraints(operation, pending, &scheduler));
           clocks.Invalidate();
           pending.Assume(target, bits);
+          if (blocked) {
+            for (const auto& bit : target.bits) {
+              blocked->written.emplace(bit.node, bit.index);
+            }
+          }
           resets.Observe(operation);
           reservations.Assigned({operation}, scheduler);
           result += Command({"iState", name, "0b" + bits});

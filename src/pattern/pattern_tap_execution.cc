@@ -48,8 +48,9 @@ std::map<ScanPin, ScanPin> ImplicitShiftReceivers(
       std::any_of(netlist.scopes.begin(), netlist.scopes.end(),
                   [](const auto& scope) {
                     return !scope.broadcast_interfaces.empty();
-                  }))
+                  })) {
     return {};
+  }
   const auto source = [&](ScanPin pin) -> ScanPin {
     const auto& node = netlist.nodes[pin.first];
     const auto input = node.inputs.find("Source");
@@ -81,12 +82,14 @@ std::map<ScanPin, ScanPin> ImplicitShiftReceivers(
         shift = pin;
         ++uses[pin];
       }
-      if (node.kind == "ToShiftEnPort" && !node.inputs.count("Source"))
+      if (node.kind == "ToShiftEnPort" && !node.inputs.count("Source")) {
         shift = pin;
+      }
     }
     if (selected || input.first == kMissing || output.first == kMissing ||
-        shift.first == kMissing || !lane.chains.empty())
+        shift.first == kMissing || !lane.chains.empty()) {
       continue;
+    }
     if (!host) {
       clients.emplace(Link{source(input), output, source(shift)}, shift);
     } else if (lane.ports.size() == 3 && !lane.default_load) {
@@ -96,8 +99,9 @@ std::map<ScanPin, ScanPin> ImplicitShiftReceivers(
   std::map<ScanPin, ScanPin> result;
   for (const auto& [link, input] : hosts) {
     const auto client = clients.find(link);
-    if (client != clients.end() && uses.at(client->second) == 1)
+    if (client != clients.end() && uses.at(client->second) == 1) {
       result.emplace(input, client->second);
+    }
   }
   return result;
 }
@@ -137,8 +141,9 @@ TapExecution::TapExecution(const Netlist& netlist)
   // A stand-alone SelectPort has DataInPort semantics (IEEE 6.4.6.11).
   const auto interfaces = EffectiveScanInterfaces(netlist);
   std::set<ScanPin> implicit_shifts;
-  for (const auto& [ret, pin] : ImplicitShiftReceivers(netlist, interfaces))
+  for (const auto& [ret, pin] : ImplicitShiftReceivers(netlist, interfaces)) {
     implicit_shifts.insert(pin);
+  }
   for (const auto& interface : interfaces) {
     // Forwarding to a downstream client does not give the host's serial
     // output a second set of capture, shift or update controls.
@@ -174,8 +179,9 @@ TapExecution::TapExecution(const Netlist& netlist)
         }
         const auto shift = controls.find("ShiftEnPort");
         if (shift != controls.end() && shift->second.size() == 1 &&
-            implicit_shifts.count(*shift->second.begin()))
+            implicit_shifts.count(*shift->second.begin())) {
           controls.erase(shift);
+        }
         register_ports_[id].push_back(std::move(controls));
       }
     };

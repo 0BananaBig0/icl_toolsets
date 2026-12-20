@@ -68,6 +68,24 @@ iNote [iGetStatus]
         self.assertEqual(output.count(b"iApply"), 2)
         self.assertEqual(output.count(b"iScan"), 4)
 
+    def test_unequal_raw_lanes_capture_before_update(self):
+        program = START
+        expected = []
+        previous = 0
+        # Clock one extra frame to observe the last word.
+        for word in (*range(64), 0):
+            program += (f"iScan client -chain first 4 -si {word >> 2} -so 0\n"
+                        f"iScan client -chain second 2 -si {word & 3} -so 0\n"
+                        "iApply -together\n"
+                        "iNote [iGetReadData client -chain first -dec]\n"
+                        "iNote [iGetReadData client -chain second -dec]\n"
+                        "iNote [iGetStatus -clear]\n")
+            expected.extend([previous >> 2, previous & 3, previous.bit_count()])
+            previous = word
+        output = self.replay(MODEL, program)
+        self.assertEqual(output.count(b"iApply"), 65)
+        self.assertEqual([int(note) for note in self.notes(output)], expected)
+
     def test_latest_queue_keeps_each_chain(self):
         output = self.replay(MODEL, START + """
 iScan client -chain first 4 -si 3

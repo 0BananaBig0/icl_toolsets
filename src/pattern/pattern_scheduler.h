@@ -142,13 +142,23 @@ class ScanScheduler {
   ResetSources LocalResetSources() const;
   ResetControls ActiveResetControls(const BitReference& reset) const;
   std::string ResetLevels(const std::vector<BitReference>& signals) const;
+  // At each blocked access, retain only the pin bits already supplied by
+  // the call. The other bits are still controlled by the caller.
+  struct ResetPreview {
+    ResetControls written;
+    std::map<size_t, std::map<size_t, std::string>> blocked;
+  };
   // Reset-only control writes, grouped by dependency depth; no SIB setup.
   // Unwritten masks use '1' for taken bits that must not be assigned.
   std::vector<std::vector<Operation>> ResetPrerequisites(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved = {},
-      const std::map<size_t, std::string>& unwritten = {});
-  void CheckLocalResets(const std::vector<Operation>& operations) const;
+      const std::map<size_t, std::string>& unwritten = {},
+      const ResetPreview* preview = nullptr);
+  // A caller preview collects blocked targets at their actual apply sites.
+  // Without a collector, reject the first blocked access.
+  void CheckLocalResets(const std::vector<Operation>& operations,
+                        ResetPreview* preview = nullptr) const;
 
  private:
   Operation ApplyScansWithMode(const std::vector<Operation>& operations,

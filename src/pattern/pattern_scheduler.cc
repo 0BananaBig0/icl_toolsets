@@ -627,8 +627,9 @@ class ScanScheduler::Impl {
           if (root != client_clocks_.end()) {
             const auto clock =
                 EndStateSource({id, node.left}, root->first, "TCK");
-            if (!clock.inverted && Key{clock.node, clock.index} == *root)
+            if (!clock.inverted && Key{clock.node, clock.index} == *root) {
               continue;
+            }
           }
         }
         if (!node.scope && node.Width() == 1 && !clients.empty() &&
@@ -860,8 +861,9 @@ class ScanScheduler::Impl {
       };
       const auto ports = lane(binding);
       if (ports.size() == 3 && ports.count("ToShiftEnPort") &&
-          ports.count("ScanInPort") && shifts.count(ports.at("ScanInPort")))
+          ports.count("ScanInPort") && shifts.count(ports.at("ScanInPort"))) {
         continue;
+      }
       // A tied-off host needs no receiver, but its serial pins must stay
       // outside the potential scan paths (IEEE 1687 6.4.6.8(c)).
       if (ports.count("ToShiftEnPort")) {
@@ -902,23 +904,29 @@ class ScanScheduler::Impl {
       const auto& owner = clients[binding.scope].front();
       const auto* ingress = source(owner.input);
       if (implicit && (!netlist_.broadcast_declarations_known ||
-                       clients[0].size() != 1 || !select_uses[gate]))
+                       clients[0].size() != 1 || !select_uses[gate])) {
         fail();
-      if (implicit && !select_wire(owner.select, clients[0].front().select))
+      }
+      if (implicit && !select_wire(owner.select, clients[0].front().select)) {
         nested.insert(owner.select);
+      }
       if (driver && driver->node == kMissing && driver->constant != '0' &&
-          driver->constant != '1')
+          driver->constant != '1') {
         fail();
+      }
       Key send;
       if (ports.count("ScanOutPort")) {
         send = ports.at("ScanOutPort");
         const auto* wire = source(send);
-        if (!wire || wire->node == kMissing || (!implicit && ports.size() != 3))
+        if (!wire || wire->node == kMissing ||
+            (!implicit && ports.size() != 3)) {
           fail();
+        }
         if (implicit &&
             (wire->inverted || Key{wire->node, wire->index} != owner.input ||
-             !ports.count("ToShiftEnPort")))
+             !ports.count("ToShiftEnPort"))) {
           fail();
+        }
       } else {
         if (!ingress || ingress->inverted || ingress->node == kMissing) fail();
         send = {ingress->node, ingress->index};
@@ -930,8 +938,9 @@ class ScanScheduler::Impl {
           const auto& node = netlist_.nodes[returned->node];
           if (node.kind == "ScanOutPort") {
             const auto& peers = receivers[{returned->node, returned->index}];
-            if (peers.size() != 1 || !select_wire(peers.front().select, gate))
+            if (peers.size() != 1 || !select_wire(peers.front().select, gate)) {
               fail();
+            }
           } else if (node.scope != netlist_.scopes[binding.scope].parent ||
                      (node.kind != "ScanRegister" && node.kind != "ScanMux")) {
             fail();
@@ -986,20 +995,24 @@ class ScanScheduler::Impl {
             if (implicit) {
               inferred.insert(receiver.select);
               const auto* direct = source(receiver.select);
-              if (direct && Key{direct->node, direct->index} == gate)
+              if (direct && Key{direct->node, direct->index} == gate) {
                 destinations.insert(receiver.select);
+              }
             }
           }
         }
       }
-      if (!connected || (implicit && destinations.size() != select_uses[gate]))
+      if (!connected ||
+          (implicit && destinations.size() != select_uses[gate])) {
         fail();
+      }
     }
     for (const auto& pin : nested) {
-      if (!inferred.count(pin))
+      if (!inferred.count(pin)) {
         throw std::runtime_error(
             netlist_.nodes[pin.first].origin +
             ": interface controls require event scheduling integration");
+      }
     }
     return inferred;
   }
@@ -4795,8 +4808,9 @@ class ScanScheduler::Impl {
       const auto& node = source_.nodes[id];
       if (!node.reset || node.reset->node == kMissing) continue;
       const auto& bit = *node.reset;
-      if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second)
+      if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second) {
         continue;
+      }
       auto controls = ResetDrivers(bit, false);
       if (!controls.empty()) result.emplace(id, std::move(controls));
     }
@@ -5238,15 +5252,25 @@ class ScanScheduler::Impl {
   std::vector<std::vector<Operation>> ResetPrerequisites(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& preserved,
-      const std::map<size_t, std::string>& unwritten) {
+      const std::map<size_t, std::string>& unwritten,
+      const ResetPreview* preview) {
     ValidateOpaquePreserved(preserved);
     ValidateOpaquePreserved(unwritten);
-    auto targets = ResetTargets(operations);
+    std::set<size_t> targets;
+    if (preview) {
+      for (const auto& entry : preview->blocked) targets.insert(entry.first);
+    } else {
+      targets = ResetTargets(operations);
+    }
     std::set<size_t> controls;
     std::vector<size_t> pending(targets.begin(), targets.end());
     while (!pending.empty()) {
       const auto id = pending.back();
       pending.pop_back();
+      const auto pins = reset_pins_.find(id);
+      if (pins != reset_pins_.end()) {
+        controls.insert(pins->second.begin(), pins->second.end());
+      }
       const auto found = reset_dependencies_.find(id);
       if (found == reset_dependencies_.end()) continue;
       for (size_t parent : found->second) {
@@ -5271,7 +5295,9 @@ class ScanScheduler::Impl {
         assignments.emplace(id,
                             SymbolicValue::Literal(context_, state_.Value(id)));
       } else if (controls.count(id)) {
-        if ((node.kind != "ScanRegister" && node.kind != "DataRegister") ||
+        const bool pin = PrimaryInput(node);
+        if ((!pin && node.kind != "ScanRegister" &&
+             node.kind != "DataRegister") ||
             instruction_registers_.count(id)) {
           throw std::runtime_error(
               "local-reset control is not a writable register: " + name);
@@ -5287,6 +5313,12 @@ class ScanScheduler::Impl {
                 .bits;
         const auto previous =
             SymbolicValue::Literal(context_, state_.Value(id));
+        if (pin) {
+          // Leave unknown and unrelated input bits untouched unless needed.
+          known = previous.known |
+                  context_.bv_const(("drive_" + name).c_str(), node.Width());
+          solver.add((bits & ~known) == 0);
+        }
         const auto frozen = unwritten.find(id);
         if (frozen != unwritten.end()) {
           const auto mask = SymbolicValue::Literal(context_, frozen->second);
@@ -5305,6 +5337,10 @@ class ScanScheduler::Impl {
             changes + z3::ite(bits == previous.bits && previous.known == known,
                               context_.int_val(0), context_.int_val(1));
         const auto fill = SymbolicValue::Literal(context_, fill_.at(id));
+        if (pin) {
+          tie_breaks.push_back((bits ^ previous.bits) |
+                               (known ^ previous.known));
+        }
         tie_breaks.push_back(bits ^ fill.bits);
       } else if (node.model == ModelKind::kRegister || state_.IsDriven(id)) {
         assignments.emplace(id,
@@ -5315,7 +5351,23 @@ class ScanScheduler::Impl {
                            global_resets_);
     for (size_t id : targets) {
       const auto& node = netlist_.nodes[id];
-      if (node.reset) solver.add(Known(values.Read(*node.reset), false));
+      if (!node.reset) continue;
+      // Evaluate this access after the call's earlier pin writes. Keep the
+      // caller variables and their reservation constraints at entry values.
+      Values applied, restore;
+      if (preview && preview->blocked.count(id)) {
+        for (const auto& [pin, bits] : preview->blocked.at(id)) {
+          const auto& entry = choices.at(pin);
+          const auto supplied = SymbolicValue::Literal(context_, bits);
+          applied.emplace(
+              pin, SymbolicValue{(entry.bits & ~supplied.known) | supplied.bits,
+                                 entry.known | supplied.known});
+          restore.emplace(pin, entry);
+        }
+      }
+      values.Assign(applied);
+      solver.add(Known(values.Read(*node.reset), false));
+      values.Assign(restore);
     }
     solver.minimize(changes);
     for (const auto& tie : tie_breaks) solver.minimize(tie);
@@ -5361,6 +5413,12 @@ class ScanScheduler::Impl {
       }
       size_t level = 0;
       for (size_t id : component) {
+        const auto pins = reset_pins_.find(id);
+        if (pins != reset_pins_.end() &&
+            std::any_of(pins->second.begin(), pins->second.end(),
+                        [&](size_t pin) { return replacements.count(pin); })) {
+          level = std::max(level, size_t{1});
+        }
         for (size_t parent : reset_dependencies_[id]) {
           const auto found = levels.find(reset_component_.at(parent));
           if (found != levels.end()) level = std::max(level, found->second + 1);
@@ -5369,24 +5427,32 @@ class ScanScheduler::Impl {
       levels.emplace(group, level);
     }
     std::map<size_t, std::vector<Operation>> layers;
-    for (size_t id : reset_order_) {
-      if (!replacements.count(id)) continue;
-      const auto& bits = replacements.at(id);
-      const size_t level = levels.at(reset_component_.at(id));
+    for (const auto& [id, bits] : replacements) {
       const auto& node = netlist_.nodes[id];
+      const bool pin = PrimaryInput(node);
+      const size_t level = pin ? 0 : levels.at(reset_component_.at(id));
       const auto frozen = unwritten.find(id);
-      if (frozen == unwritten.end()) {
+      std::string skip(node.Width(), '0');
+      if (pin) {
+        const auto previous = state_.Value(id);
+        for (size_t i = 0; i < bits.size(); ++i) {
+          if (bits[i] == previous[i]) skip[i] = '1';
+        }
+      } else if (frozen != unwritten.end()) {
+        skip = frozen->second;
+      }
+      if (skip.find('1') == std::string::npos) {
         layers[level].push_back(
             {"iWrite", {node.name, "0b" + bits}, node.origin, {}});
       } else {
         // Do not turn a taken-but-unwritten bit into a protected assignment.
         for (size_t begin = 0; begin < bits.size();) {
-          if (frozen->second[begin] == '1') {
+          if (skip[begin] == '1') {
             ++begin;
             continue;
           }
           size_t end = begin + 1;
-          while (end < bits.size() && frozen->second[end] == '0') ++end;
+          while (end < bits.size() && skip[end] == '0') ++end;
           const auto index = [&](size_t offset) {
             return node.left + (node.left <= node.right
                                     ? static_cast<int64_t>(offset)
@@ -5413,12 +5479,33 @@ class ScanScheduler::Impl {
     }
     return groups;
   }
-  void CheckLocalResets(const std::vector<Operation>& operations) const {
+  void CheckLocalResets(const std::vector<Operation>& operations,
+                        ResetPreview* preview) const {
     for (size_t id : ResetTargets(operations)) {
       const auto found = reset_dependencies_.find(id);
       const auto& node = netlist_.nodes[id];
-      if (found != reset_dependencies_.end() && !found->second.empty() &&
+      if ((reset_pins_.count(id) ||
+           (found != reset_dependencies_.end() && !found->second.empty())) &&
           node.reset && state_.Read(*node.reset) != '0') {
+        if (preview) {
+          auto [access, first] = preview->blocked.try_emplace(id);
+          if (first && reset_pins_.count(id)) {
+            for (size_t pin : reset_pins_.at(id)) {
+              const auto& input = netlist_.nodes.at(pin);
+              auto it = preview->written.lower_bound(
+                  {pin, std::numeric_limits<int64_t>::min()});
+              if (it == preview->written.end() || it->first != pin) continue;
+              const auto value = state_.Value(pin);
+              std::string bits(input.Width(), 'x');
+              for (; it != preview->written.end() && it->first == pin; ++it) {
+                const size_t offset = Offset(input, it->second);
+                bits[offset] = value[offset];
+              }
+              access->second.emplace(pin, std::move(bits));
+            }
+          }
+          continue;
+        }
         throw std::runtime_error(
             node.origin + ": local-reset remains active or unknown for " +
             node.name +
@@ -6026,8 +6113,9 @@ class ScanScheduler::Impl {
         // Internal replay excludes off-path CSU. Preserve first-load and
         // previous-load fill for untouched segments (6.4.8 m-o).
         for (const auto id : resets) {
-          if (!controls.count(id) && fill.count(id))
+          if (!controls.count(id) && fill.count(id)) {
             fill[id] = physical ? run->State().Value(id) : ResetFill(id);
+          }
         }
       } else if (exact) {
         // Bypassed storage can update to X without a binary control event.
@@ -6275,8 +6363,23 @@ class ScanScheduler::Impl {
       reset_levels.push_back(values->Read(reset));
     }
     const auto& plan = state_.DataRegisters();
+    // With fixed external inputs and no downstream reset state, each
+    // three-valued word determines its successor. After a repeated word
+    // a deterministic cycle cannot reach a new fixed point.
+    size_t rounds = kDataRegisterDeltaLimit;
+    if (group.reset_targets.empty()) {
+      size_t states = 1;
+      for (size_t id : group.nodes) {
+        for (size_t i = 0; i < netlist_.nodes[id].Width() && states < rounds;
+             ++i) {
+          states *= 3;
+        }
+        if (states >= rounds) break;
+      }
+      rounds = std::min(rounds, states);
+    }
     auto stable = context_.bool_val(false);
-    for (size_t round = 0; round < kDataRegisterDeltaLimit; ++round) {
+    for (size_t round = 0; round < rounds; ++round) {
       for (size_t id : group.nodes) {
         const auto width = netlist_.nodes[id].Width();
         if (width > *remaining) {
@@ -7382,8 +7485,9 @@ class ScanScheduler::Impl {
       if (netlist_.IsTapFsmOutput(bit.node)) continue;
       if (reset && (node.model == ModelKind::kRegister ||
                     (!node.scope && node.kind == "DataInPort"))) {
-        if (bit.node < source_.nodes.size())
+        if (bit.node < source_.nodes.size()) {
           reset->insert({bit.node, bit.index});
+        }
         continue;
       }
       if (reset && node.model == ModelKind::kMux) {
@@ -7399,15 +7503,17 @@ class ScanScheduler::Impl {
                             values.end(), [](char pattern, char value) {
                               return pattern == 'x' || value == 'x' ||
                                      pattern == value;
-                            }))
+                            })) {
               continue;
+            }
             selected = true;
             for (size_t i = 0; i < selectors.size(); ++i) {
               if (code.data[i] != 'x') pending.push_back(selectors[i]);
             }
           }
-          if (selected)
+          if (selected) {
             pending.push_back(row.source.at(Offset(node, bit.index)));
+          }
         }
         continue;
       }
@@ -7465,6 +7571,12 @@ class ScanScheduler::Impl {
         pending.pop_back();
         if (!seen.insert(next).second) continue;
         const auto& source = netlist_.nodes.at(next);
+        if (PrimaryInput(source)) {
+          // Pins can be driven before storage, but have no reset event of their
+          // own.
+          reset_pins_[id].insert(next);
+          continue;
+        }
         if (source.model == ModelKind::kRegister) {
           dependencies[id].insert(next);
           data_reset_dependencies_ =
@@ -7783,8 +7895,8 @@ class ScanScheduler::Impl {
         const auto gate =
             edge.choice == kMissing
                 ? context_.bool_val(true)
-                : Match(values, netlist_.nodes.at(vertex.bit.node),
-                        edge.choice);
+                : Match(values, netlist_.nodes.at(vertex.bit.node), edge.choice)
+                      .simplify();
         gates[id].push_back(gate);
         viable[id] = viable[id] || (gate && viable[edge.next]);
         lengths[id] = z3::ite(gate, lengths[edge.next], lengths[id]);
@@ -7881,15 +7993,20 @@ class ScanScheduler::Impl {
         }
       }
       for (size_t e = 0; e < vertex.edges.size(); ++e) {
+        // A fixed bypass must not grow the observation formula at every
+        // reconvergence. In particular, all first-frame gates may be known.
+        const auto& gate = gates[id][e];
+        if (gate.is_false() || observed[id].is_false()) continue;
+        const auto enabled =
+            gate.is_true() ? observed[id] : observed[id] && gate;
+        const size_t next = vertex.edges[e].next;
         if (paired_inputs) {
-          solver.add(z3::implies(observed[id] && gates[id][e],
-                                 sources[id] == sources[vertex.edges[e].next]));
+          solver.add(z3::implies(enabled, sources[id] == sources[next]));
         }
-        input_lengths[vertex.edges[e].next] =
-            z3::ite(observed[id] && gates[id][e], input_lengths[id],
-                    input_lengths[vertex.edges[e].next]);
-        observed[vertex.edges[e].next] =
-            observed[vertex.edges[e].next] || (observed[id] && gates[id][e]);
+        input_lengths[next] =
+            z3::ite(enabled, input_lengths[id], input_lengths[next]);
+        observed[next] =
+            observed[next].is_false() ? enabled : observed[next] || enabled;
       }
     }
   }
@@ -8059,6 +8176,45 @@ class ScanScheduler::Impl {
     }
   }
 
+  // Probe sparse configurations by initially forbidding every write. A
+  // singleton unsat core identifies a mandatory drive. Only skip optimization
+  // if every satisfying assignment also agrees on all driven load values.
+  std::optional<z3::model> ForcedPrerequisites(
+      const z3::optimize& solver, const std::map<size_t, z3::expr>& drives,
+      const Values& choices) {
+    if (drives.size() < 32) return std::nullopt;
+    z3::solver proof(context_);
+    proof.set("timeout", 100U);
+    proof.add(solver.assertions());
+    std::vector<z3::expr> off;
+    for (const auto& [id, drive] : drives) off.push_back(!drive);
+    // Bound the extra work before falling back to the full objective.
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+      const auto status = proof.check(off.size(), off.data());
+      if (status == z3::unknown) break;
+      if (status == z3::unsat) {
+        const auto core = proof.unsat_core();
+        if (core.size() != 1) break;
+        off.erase(std::remove_if(
+                      off.begin(), off.end(),
+                      [&](const auto& expr) { return z3::eq(expr, core[0]); }),
+                  off.end());
+        continue;
+      }
+      const auto candidate = proof.get_model();
+      auto same = context_.bool_val(true);
+      for (const auto& [id, drive] : drives) {
+        if (!candidate.eval(drive, true).is_true()) continue;
+        const auto& load = choices.at(id).bits;
+        same = same && drive && load == candidate.eval(load, true);
+      }
+      auto different = !same;
+      if (proof.check(1, &different) == z3::unsat) return candidate;
+      break;
+    }
+    return std::nullopt;
+  }
+
   std::optional<std::vector<ScanStep>> TryGreedy(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& goals,
@@ -8189,14 +8345,17 @@ class ScanScheduler::Impl {
         solver.add(z3::implies(drive, Known(values.Read(*node.reset), false)));
       }
     }
-    solver.minimize(count);
-    MinimizeBits(&solver, ties);
-    if (solver.check() != z3::sat) return std::nullopt;
-    const auto model = solver.get_model();
+    auto model = ForcedPrerequisites(solver, drives, choices);
+    if (!model) {
+      solver.minimize(count);
+      MinimizeBits(&solver, ties);
+      if (solver.check() != z3::sat) return std::nullopt;
+      model = solver.get_model();
+    }
     std::map<size_t, std::string> configuration;
     for (const auto& [id, drive] : drives) {
-      if (model.eval(drive, true).is_true()) {
-        configuration.emplace(id, Decode(model, choices.at(id)));
+      if (model->eval(drive, true).is_true()) {
+        configuration.emplace(id, Decode(*model, choices.at(id)));
       }
     }
 
@@ -9322,15 +9481,17 @@ class ScanScheduler::Impl {
     scan(goals, expected, required, together, physical, sample);
     // Greedy batches can include constraints for selectors behind closed
     // SIBs. Check every selector actually shifted before committing the trial.
-    if (steps.size() > max_steps)
+    if (steps.size() > max_steps) {
       throw std::runtime_error("inserted TAP step limit");
+    }
     for (const auto& step : steps) {
       for (const auto& [name, bits] : step.loads) {
         const auto id = netlist_.node_ids.at(name);
         const auto fixed = fixed_loads.find(id);
-        if (fixed != fixed_loads.end() && fixed->second != bits)
+        if (fixed != fixed_loads.end() && fixed->second != bits) {
           throw std::runtime_error("inserted TAP prerequisite differs for " +
                                    name);
+        }
       }
     }
     state_.Restore(trial.state_);
@@ -10472,6 +10633,13 @@ class ScanScheduler::Impl {
 
     AddScanGoals(targets, together, end_goals);
     const auto& explicit_goals = targets.explicit_goals;
+    // A held pin can accompany a requested scan. A pin-only apply must
+    // actually drive the pins, even when their values already match.
+    const bool pins_only =
+        mixed && required.empty() && data_reads.empty() &&
+        std::all_of(goals.begin(), goals.end(), [&](const auto& goal) {
+          return PrimaryInput(netlist_.nodes[goal.first]);
+        });
     // IEEE 7.9.14(a): matching stored data does not waive UpdateEn on
     // the scan registers controlling an explicit DataRegister write.
     std::set<size_t> data_controllers;
@@ -10851,9 +11019,10 @@ class ScanScheduler::Impl {
           }
         }
         for (const auto& [id, drive] : frame.drives) {
-          const auto held = scan && context_.bool_val(goals.count(id) != 0);
           frame.active.emplace(id, drive);
-          if (touched.count(id)) touched.at(id) = touched.at(id) || held;
+          if (!pins_only && touched.count(id)) {
+            touched.at(id) = touched.at(id) || scan;
+          }
         }
         auto before_update = state;
         if (feedback_resets_) {
@@ -12040,6 +12209,7 @@ class ScanScheduler::Impl {
   std::map<size_t, std::string> fill_, initial_fill_, control_masks_,
       end_states_, data_control_masks_;
   std::map<size_t, std::set<size_t>> reset_dependencies_;
+  std::map<size_t, std::set<size_t>> reset_pins_;
   std::set<Key> control_seen_;
   std::map<Key, size_t> ids_;
   std::vector<Vertex> graph_;
@@ -12156,12 +12326,13 @@ std::string ScanScheduler::ResetLevels(
 std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved,
-    const std::map<size_t, std::string>& unwritten) {
-  return impl_->ResetPrerequisites(operations, preserved, unwritten);
+    const std::map<size_t, std::string>& unwritten,
+    const ResetPreview* preview) {
+  return impl_->ResetPrerequisites(operations, preserved, unwritten, preview);
 }
-void ScanScheduler::CheckLocalResets(
-    const std::vector<Operation>& operations) const {
-  impl_->CheckLocalResets(operations);
+void ScanScheduler::CheckLocalResets(const std::vector<Operation>& operations,
+                                     ResetPreview* preview) const {
+  impl_->CheckLocalResets(operations, preview);
 }
 void ScanScheduler::Override(const Operation& op) { impl_->Override(op); }
 void ScanScheduler::CheckOverride(const Operation& op,

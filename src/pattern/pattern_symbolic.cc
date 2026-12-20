@@ -105,6 +105,7 @@ void ConstrainResetBits(const Netlist& netlist,
   const auto deadline = Clock::now() + std::chrono::seconds(2);
   z3::solver proof(selection.ctx());
   proof.set("timeout", 100u);
+  std::vector<std::pair<z3::expr, z3::expr>> pending;
   size_t remaining = 4096;
   for (const auto& [id, access] : writes) {
     const auto& node = netlist.nodes[id];
@@ -127,10 +128,35 @@ void ConstrainResetBits(const Netlist& netlist,
       if (!changes.is_false()) {
         const auto result = proof.check(1, &changes);
         if (result == z3::unknown) return;
-        if (result == z3::sat) continue;
+        if (result == z3::sat) {
+          pending.emplace_back(fixed, changes);
+          continue;
+        }
       }
+      proof.add(fixed);
       selection.add(fixed);
     }
+  }
+  // Mutually dependent bits can be invariant as a group. Assume their
+  // reset values for one step, then drop every bit that can change. Only
+  // publish the survivors once the entire group is closed under writes.
+  while (!pending.empty() && pending.size() <= remaining) {
+    proof.push();
+    for (const auto& candidate : pending) proof.add(candidate.first);
+    std::vector<std::pair<z3::expr, z3::expr>> stable;
+    remaining -= pending.size();
+    for (auto& [fixed, changes] : pending) {
+      if (Clock::now() >= deadline) return;
+      const auto result = proof.check(1, &changes);
+      if (result == z3::unknown) return;
+      if (result == z3::unsat) stable.emplace_back(fixed, changes);
+    }
+    proof.pop();
+    if (stable.size() == pending.size()) {
+      for (const auto& candidate : stable) selection.add(candidate.first);
+      return;
+    }
+    pending.swap(stable);
   }
 }
 }  // namespace
