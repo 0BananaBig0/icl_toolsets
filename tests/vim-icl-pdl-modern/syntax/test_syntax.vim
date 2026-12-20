@@ -95,6 +95,7 @@ call setline(1, ['Instance u Of ::Leaf;', 'Instance x Of Generic;',
 call CheckGroup(1, '::Leaf', 'iclTypeName')
 call CheckGroup(1, 'Leaf', 'iclTypeName')
 call CheckGroup(2, 'Generic', 'iclTypeName')
+call CheckGroup(3, 'Of', 'iclTypeReference')
 call CheckGroup(3, 'Generic', 'iclConstant')
 call CheckGroup(4, 'STD_1149_1_2001', 'iclConstant')
 
@@ -108,6 +109,7 @@ call CheckGroup(3, 'input', 'iclLineComment')
 call CheckGroup(4, 'Source', 'iclName')
 call CheckGroup(5, 'u Of', 'iclName')
 call CheckGroup(5, '::M', 'iclTypeName')
+call CheckGroup(6, 'Of', 'iclTypeReference')
 call CheckGroup(6, 'Generic', 'iclConstant')
 
 call setline(1, ['Source Source;', 'CaptureSource /* data */ Module;',
@@ -309,14 +311,14 @@ call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
       \ 'iScan tap 16 -so { 0xAB', '  CD } -si "\', '  0b11110000 \', '  0000xxxx"',
       \ 'iApply', 'iNote "0b11 00"', 'iScan tap 4 -so "12 34"',
       \ 'iScan tap 4 -si "0b10 $bits"', 'iScan tap 4 -si {0b01', 'iApply'])
-call CheckGroup(1, '0b1111', 'pdlNumber')
-call CheckGroup(1, 'xxxx', 'pdlNumber')
+call CheckGroup(1, '0b1111', 'tclString')
+call CheckGroup(1, 'xxxx', 'tclString')
 call CheckGroup(1, '5}', 'pdlNumber')
 call CheckGroup(1, '-stable', 'pdlOption')
 call CheckGroup(2, '0xAB', 'pdlNumber')
 call CheckGroup(3, 'CD', 'pdlNumber')
-call CheckGroup(4, '0b1111', 'pdlNumber')
-call CheckGroup(5, '0000xxxx', 'pdlNumber')
+call CheckGroup(4, '0b1111', 'tclString')
+call CheckGroup(5, '0000xxxx', 'tclString')
 call CheckGroup(6, 'iApply', 'pdlCommand')
 call CheckGroup(7, '0b11', 'tclString')
 call CheckGroup(8, '12', 'tclString')
@@ -359,7 +361,7 @@ call CheckGroup(2, '-tck', 'pdlOption')
 
 call setline(1, ['iScan tap 4 -si \', '  "0b11 00" -so \', '  {0b00 11}', 'iApply'])
 call CheckGroup(1, '\', 'tclLineContinue')
-call CheckGroup(2, '00"', 'pdlNumber')
+call CheckGroup(2, '00"', 'tclString')
 call CheckGroup(3, '11}', 'pdlNumber')
 call CheckGroup(4, 'iApply', 'pdlCommand')
 
@@ -370,7 +372,24 @@ call CheckGroup(2, 'iApply', 'pdlCommand')
 call CheckGroup(3, '-so', 'pdlOption')
 call CheckGroup(4, 'iRead', 'pdlCommand')
 call CheckGroup(5, '-si', 'pdlOption')
-call CheckGroup(6, '11', 'pdlNumber')
+call CheckGroup(6, '11', 'tclString')
+call setline(1, 'iScan 8 -si "0xA5"')
+call CheckGroup(1, '0xA5', 'tclString')
+
+" Opt in before a fresh syntax load to select the newer exact group names.
+let g:icl_pdl_modern_syntax_groups = 1
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/modern.icl')
+call setline(1, ['AccessLink tap Of Generic {}', 'Instance u Of Generic {}'])
+call CheckGroup(1, 'Of', 'iclLinkOf')
+call CheckGroup(1, 'Generic', 'iclConstant')
+call CheckGroup(2, 'Of', 'iclTypeReference')
+call CheckGroup(2, 'Generic', 'iclTypeName')
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/modern.pdl')
+call setline(1, ['iScan 8 -si "0xA5" -so "0b1111', '0000"', 'iNote "0xA5"'])
+call CheckGroup(1, '0xA5', 'pdlNumber')
+call CheckGroup(2, '0000', 'pdlNumber')
+call CheckGroup(3, '0xA5', 'tclString')
+unlet g:icl_pdl_modern_syntax_groups
 
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.tcl')
 call assert_equal('tcl', &filetype)
@@ -379,10 +398,21 @@ call assert_notequal('pdlCommand', synIDattr(synID(1, 1, 1), 'name'))
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/plain.cpp')
 call assert_equal('cpp', &filetype)
 
+" Reloading detection must keep user hooks, including ones on the same pattern.
+let g:detected = []
+let g:custom_hooks = []
+autocmd FileType icl,pdl call add(g:detected, &filetype)
+augroup vim_icl_pdl_modern
+  autocmd BufNewFile *.icl,*.pdl call add(g:custom_hooks, expand('<afile>:e'))
+augroup END
+runtime ftdetect/icl_pdl.vim
+runtime ftdetect/icl_pdl.vim
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/new.icl')
 call assert_equal('icl', &filetype, 'new ICL buffer')
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/new.pdl')
 call assert_equal('pdl', &filetype, 'new PDL buffer')
+call assert_equal(['icl', 'pdl'], g:custom_hooks, 'surviving custom hooks')
+call assert_equal(['icl', 'pdl'], g:detected, 'one detection per new file')
 
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/keywords.icl')
 for line in range(1, line('$'))

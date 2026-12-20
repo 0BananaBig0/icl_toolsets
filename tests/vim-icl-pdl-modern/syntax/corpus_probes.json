@@ -12,7 +12,7 @@
   ],
   "tests/cases/standard/pdl/commands.pdl": [
     ["0011} -so", "0011", "pdlNumber"],
-    ["0011} -so", "0bxxxx", "pdlNumber"],
+    ["0011} -so", "0bxxxx", "tclString"],
     ["iRunLoop -time 1.0ms", "ms", "pdlNumber"]
   ],
   "tests/cases/pdl_eda/tessent/MemoryBist_P1_cf287d5769dfa8f6.pdl": [

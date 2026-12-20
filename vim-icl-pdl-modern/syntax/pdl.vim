@@ -44,7 +44,10 @@ let s:scan = s:space . '0\%([bB]\%(' . s:space . '[01xX]\)\+'
 execute 'syntax match pdlNumber contained /{' . s:scan . '}/'
 " An unfinished quoted vector should not turn the next PDL command into text.
 execute 'syntax match pdlNumber contained /"' . s:scan . '\ze\n\s*i[A-Z]/'
-execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
+" Otherwise the existing Tcl string region handles complete quoted vectors.
+if get(g:, 'icl_pdl_modern_syntax_groups', 0)
+  execute 'syntax match pdlNumber contained /"' . s:scan . '"/'
+endif
 unlet s:space s:scan
 " Recover grouped scan data when scrolling back into a continuation.
 syntax sync minlines=50
