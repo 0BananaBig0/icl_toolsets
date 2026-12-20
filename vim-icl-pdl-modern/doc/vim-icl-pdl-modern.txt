@@ -28,6 +28,7 @@ buffers are not changed. Enable syntax and filetype plugins: >
   filetype plugin on
 <
 No indentation settings, mappings, format commands or LSP settings are changed.
+Reloading detection preserves custom hooks in the vim_icl_pdl_modern group.
 
 HIGHLIGHT GROUPS                                *icl-pdl-modern-groups*
 
@@ -57,9 +58,15 @@ pdlOption              PreProc
 
 iclTypeName includes global and qualified module names. iclConstant includes
 callback placeholders and standard AccessLink protocols. pdlNumber includes
-time values and complete grouped binary or hex data after -si and -so.
+time values and braced binary or hex scan data after -si and -so.
 Tessent commands and options use the same groups as IEEE commands and options.
 
+                                                *g:icl_pdl_modern_syntax_groups*
+By default (0), synID() reports iclTypeReference for AccessLink Of and
+tclString for quoted binary or hex scan data. To use iclLinkOf and pdlNumber
+respectively, add this to your vimrc before loading syntax files: >
+  let g:icl_pdl_modern_syntax_groups = 1
+<
 PDL also uses the editor's tcl* highlight groups. Default links respect existing
 custom links; use a ColorScheme autocmd to restore overrides after theme changes.
 

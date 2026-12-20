@@ -27,7 +27,13 @@ syntax match iclScope contained transparent /::/ contains=iclTypeName nextgroup=
 syntax keyword iclDeclaration AccessLink nextgroup=@iclLinkName skipwhite skipnl skipempty
 syntax match iclLinkName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
       \ contains=iclName nextgroup=@iclLinkOf skipwhite skipnl skipempty
-syntax keyword iclLinkOf contained Of nextgroup=@iclProtocol skipwhite skipnl skipempty
+if get(g:, 'icl_pdl_modern_syntax_groups', 0)
+  syntax keyword iclLinkOf contained Of nextgroup=@iclProtocol skipwhite skipnl skipempty
+else
+  " Keep the original synID() name while selecting the AccessLink protocol.
+  syntax match iclLinkOf contained transparent /\<Of\>/ contains=iclTypeReference
+        \ nextgroup=@iclProtocol skipwhite skipnl skipempty
+endif
 " Origen's lowercase of applies only after an instance name.
 syntax keyword iclDeclaration Instance nextgroup=@iclInstanceName skipwhite skipnl skipempty
 syntax match iclInstanceName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/

@@ -81,6 +81,20 @@ Copy this directory alone into a `pack/plugins/start/` directory on your
 `~/.local/share/nvim/site/pack/plugins/start/vim-icl-pdl-modern` for Neovim.
 Enable `syntax enable` and `filetype plugin on` in your editor configuration.
 
+## Vimscript compatibility
+
+By default, scripts using `synID()` see `iclTypeReference` for `Of` in an
+`AccessLink` and `tclString` for quoted binary and hex scan data after `-si`
+or `-so`. To use `iclLinkOf` and `pdlNumber` respectively, set this before
+opening files:
+
+```vim
+let g:icl_pdl_modern_syntax_groups = 1
+```
+
+Braced scan data uses `pdlNumber` in either mode. Reloading the detection
+script preserves custom autocommands in the `vim_icl_pdl_modern` group.
+
 ## Customize colors
 
 Groups use `highlight default link`, so your colorscheme or overrides win:
