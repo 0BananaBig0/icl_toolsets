@@ -201,6 +201,14 @@ and source distribution test passed. No live vendor tools ran.
 
 ### Selection after reset
 
+In [GeneratorProfile.test_correlated_selection](../../tests/src/pattern/test_pattern_netlist.py),
+the two bits load together. With reset `00` and one shared input, the only
+reachable values are `00` and `11`. A target enabled by their XOR passed
+strict binding at `1a52cf14` and then failed to schedule. Strict binding now
+checks equal and complementary copies within a vector. An independent
+enumeration covers all four reset words, three source pairs and both XOR
+polarities. Four of the 24 combinations cannot select the target.
+
 The strict result agreed with a separate enumeration of 48 two-register
 models. For each of `en`, `~en`, `en & data`, `en | data`, `en ^ data`
 and `data & ~en`, choose either input as the control register's write

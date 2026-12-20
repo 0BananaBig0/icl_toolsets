@@ -720,6 +720,32 @@ Module Chains {
             with self.subTest(model=source):
                 self.reject_selection_after_reset(source, probe)
 
+    def test_correlated_selection(self):
+        probe = HEADER + 'iProc start {} { iReset; iNote -comment "probe" }\niCall start\n'
+        for reset in range(4):
+            for source in ('data', '~data', 'second'):
+                # Each write samples both bits together. A hold adds no state.
+                states = {reset}
+                for data in (0, 1):
+                    for second in (0, 1):
+                        other = {'data': data, '~data': 1 - data, 'second': second}[source]
+                        states.add(2 * data + other)
+                for invert in ('', '~'):
+                    with self.subTest(reset=reset, source=source, invert=invert):
+                        model = """Module Chains {
+ DataInPort en; DataInPort sel; DataInPort data; DataInPort second;
+ DataRegister pair[1:0] {WriteDataSource data, %s; WriteEnSource en; ResetValue 2'b%s;}
+ LogicSignal choose { %s(pair[1] ^ pair[0]) & sel; }
+ DataRegister target { WriteDataSource data; WriteEnSource choose; ResetValue 1'b0; }
+ DataOutPort q { Source target; }
+}""" % (source, format(reset, '02b'), invert)
+                        if any((word in (1, 2)) != bool(invert) for word in states):
+                            self.replay(model, probe)
+                        else:
+                            self.reject_selection_after_reset(model, probe)
+        self.replay(model.replace('data, second;', 'data, ~data;')
+                    .replace("2'b11", "2'bx1"), probe)
+
     def test_dependent_selection(self):
         a = "DataRegister a {WriteDataSource en; WriteEnSource en; ResetValue 1'b1;}"
         b = "DataRegister b {WriteDataSource a; WriteEnSource wr; ResetValue 1'b1;}"

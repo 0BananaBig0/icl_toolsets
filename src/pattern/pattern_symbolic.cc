@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include "pattern/pattern_logic.h"
@@ -115,14 +116,28 @@ void ConstrainResetBits(const Netlist& netlist,
     const auto active = values.Active(access);
     const auto enabled = (active.known == 0 || active.bits == 1).simplify();
     const auto held = values.Value(id).bits;
+    std::map<std::tuple<size_t, int64_t, bool>, z3::expr> copies;
     for (size_t i = 0; i < node.Width(); ++i) {
       // Unexamined bits stay free, so a limit cannot prove impossibility.
       if (!remaining-- || Clock::now() >= deadline) return;
       if (initial[i] == 'x') continue;
       const int bit = initial[i] - '0';
-      const auto load = values.Read(data->second.at(i));
+      const auto& source = data->second.at(i);
+      const auto load = values.Read(source);
       const unsigned offset = node.Width() - 1 - i;
       const auto fixed = held.extract(offset, offset) == bit;
+      // A vector holds, resets and loads as a unit. Bits fed by the same
+      // signal with matching reset-relative polarity always agree about
+      // whether they equal their reset value, even when neither is fixed.
+      if (source.node != kMissing && (load.known == 1).simplify().is_true()) {
+        const auto [first, inserted] = copies.emplace(
+            std::make_tuple(source.node, source.index, source.inverted != bit),
+            fixed);
+        if (!inserted) {
+          proof.add(fixed == first->second);
+          selection.add(fixed == first->second);
+        }
+      }
       auto changes = (fixed && enabled && (load.known == 0 || load.bits != bit))
                          .simplify();
       if (!changes.is_false()) {
