@@ -191,7 +191,7 @@ class Generator(GeneratorCli):
             (default, "--stil_timing requires --stil"),
             (override, "--stil_clock_timing requires --stil"),
             ((*default, "--stil", "out.stil", "--model_readback"), "--stil cannot use"),
-            ((*default, "--stil", "out.stil", "--local_reset", "reset.pdl"), "--stil cannot use"),
+            ((*default, "--stil", "out.stil", "--only_release_local_reset", "reset.pdl"), "--stil cannot use"),
         ):
             with self.subTest(options=options):
                 result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
@@ -232,7 +232,7 @@ class Generator(GeneratorCli):
                     result = self.run_tool(
                         "--icl", path.name if language == "icl" else "source.icl",
                         "--pdl", path.name if language == "pdl" else "source.pdl",
-                        "--output", "result.pdl", "--debug", "--local_reset", "reset.pdl",
+                        "--output", "result.pdl", "--debug", "--only_release_local_reset", "reset.pdl",
                         ok=False)
                     self.assertEqual(result.returncode, 2)
                     self.assertIn(path.name, result.stdout + result.stderr)
@@ -255,7 +255,7 @@ class Generator(GeneratorCli):
                     (self.root / name).write_text("previous artifact\n")
                 result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
                                        "--output", "result.pdl", "--debug",
-                                       "--local_reset", "reset.pdl", ok=False)
+                                       "--only_release_local_reset", "reset.pdl", ok=False)
                 self.assertIn("data signal", result.stdout + result.stderr)
                 self.assertIn("source.icl:", result.stdout + result.stderr)
                 for name in outputs:
@@ -307,7 +307,7 @@ class Generator(GeneratorCli):
                 (self.root / path).write_text('previous artifact\n')
             result = self.run_tool('--icl', 'altered.icl', '--pdl', 'source.pdl',
                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
             self.assertIn('reference scope', result.stdout + result.stderr)
             for path in outputs:
                 self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -333,7 +333,7 @@ class Generator(GeneratorCli):
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn('requires a positive ClockPort', result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -372,7 +372,7 @@ class Generator(GeneratorCli):
                 result = self.run_tool(
                     '--icl', 'altered.icl', '--pdl', 'source.pdl',
                     '--top_module', 'Network', '--output', 'result.pdl',
-                    '--local_reset', 'reset.pdl', '--debug', ok=False)
+                    '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(),
@@ -465,7 +465,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -489,7 +489,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -577,7 +577,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 (self.root / output).write_text('previous artifact\n')
             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                    '--output', 'result.pdl', '--top_module', 'Network',
-                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
             self.assertIn('reset source polarity', result.stdout + result.stderr)
             for output in outputs:
                 self.assertEqual((self.root / output).read_text(), 'previous artifact\n')
@@ -596,7 +596,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 (self.root / output).write_text('previous artifact\n')
             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
             self.assertIn('reset mux path polarity', result.stdout + result.stderr)
             for output in outputs:
                 self.assertEqual((self.root / output).read_text(), 'previous artifact\n')
@@ -615,7 +615,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 (self.root / output).write_text('previous artifact\n')
             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
             self.assertIn('TRST mux path polarity', result.stdout + result.stderr)
             for output in outputs:
                 self.assertEqual((self.root / output).read_text(), 'previous artifact\n')
@@ -636,7 +636,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / output).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(f'{family} mux path polarity', result.stdout + result.stderr)
                 for output in outputs:
                     self.assertEqual((self.root / output).read_text(), 'previous artifact\n')
@@ -660,7 +660,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn('output must be referenced from an instance',
                               result.stdout + result.stderr)
                 for path in outputs:
@@ -694,7 +694,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'invalid.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -721,7 +721,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     (self.root / path).write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for path in outputs:
                     self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -740,7 +740,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
             (self.root / path).write_text('previous artifact\n')
         result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                '--top_module', 'Network', '--output', 'result.pdl',
-                               '--local_reset', 'reset.pdl', '--debug', ok=False)
+                               '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
         self.assertIn('output must be referenced from an instance', result.stdout + result.stderr)
         for path in outputs:
             self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -762,7 +762,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 (self.root / path).write_text('previous artifact\n')
             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
             self.assertIn('output must be referenced from an instance', result.stdout + result.stderr)
             for path in outputs:
                 self.assertEqual((self.root / path).read_text(), 'previous artifact\n')
@@ -819,7 +819,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                         artifact.write_text('previous artifact\n')
                     result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                            '--top_module', 'Network', '--output', 'result.pdl',
-                                           '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                           '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                     self.assertIn('scan or data signal', result.stdout + result.stderr)
                     for artifact in artifacts:
                         self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -850,7 +850,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                         artifact.write_text('previous artifact\n')
                     result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                            '--top_module', 'Network', '--output', 'result.pdl',
-                                           '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                           '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                     self.assertIn('requires a scan signal', result.stdout + result.stderr)
                     for artifact in artifacts:
                         self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -874,7 +874,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                             artifact.write_text('previous artifact\n')
                         result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                                '--top_module', 'Network', '--output', 'result.pdl',
-                                               '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                               '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                         self.assertIn('rightmost bit', result.stdout + result.stderr)
                         for artifact in artifacts:
                             self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -909,7 +909,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                         artifact.write_text('previous artifact\n')
                     result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                            '--top_module', 'Network', '--output', 'result.pdl',
-                                           '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                           '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                     self.assertIn(family + 'Port, DataInPort, DataOutPort or ScanRegister',
                                   result.stdout + result.stderr)
                     for artifact in artifacts:
@@ -937,7 +937,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                                 artifact.write_text('previous artifact\n')
                             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                             self.assertIn('requires a direct DataMux data driver', result.stdout + result.stderr)
                             for artifact in artifacts:
                                 self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -966,7 +966,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                                 artifact.write_text('previous artifact\n')
                             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                             self.assertIn('requires a non-inverted typed control source',
                                           result.stdout + result.stderr)
                             for artifact in artifacts:
@@ -996,7 +996,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                                 artifact.write_text('previous artifact\n')
                             result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                                    '--top_module', 'Network', '--output', 'result.pdl',
-                                                   '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                                   '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                             self.assertIn('requires a corresponding control path and at most two data inputs',
                                           result.stdout + result.stderr)
                             for artifact in artifacts:
@@ -1047,7 +1047,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                         artifact.write_text('previous artifact\n')
                     result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                            '--top_module', 'Network', '--output', 'result.pdl',
-                                           '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                           '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                     self.assertIn('requires zero and one corresponding control input',
                                   result.stdout + result.stderr)
                     for artifact in artifacts:
@@ -1089,7 +1089,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     artifact.write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for artifact in artifacts:
                     self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -1113,7 +1113,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     artifact.write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn('data signal or supported control source', result.stdout + result.stderr)
                 for artifact in artifacts:
                     self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -1159,7 +1159,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     artifact.write_text('previous artifact\n')
                 result = self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl',
                                        '--top_module', 'Network', '--output', 'result.pdl',
-                                       '--local_reset', 'reset.pdl', '--debug', ok=False)
+                                       '--only_release_local_reset', 'reset.pdl', '--debug', ok=False)
                 self.assertIn('matching control use', result.stdout + result.stderr)
                 for artifact in artifacts:
                     self.assertEqual(artifact.read_text(), 'previous artifact\n')
@@ -1202,7 +1202,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     f"iProcsForModule {top}\niWrite observed {value}\niApply\n")
                 inputs = ("--icl", fixture, "--top_module", top)
                 self.run_tool(*inputs, "--pdl", "source.pdl", "--output", "result.pdl",
-                              "--debug", "--local_reset", "reset.pdl")
+                              "--debug", "--only_release_local_reset", "reset.pdl")
                 output = (self.root / "result.pdl").read_text()
                 self.assertIn("iWrite data 0b10010110\n", output)
                 self.assertIn("iWrite enable 0b1\n", output)
@@ -1261,7 +1261,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 debug.parent.mkdir(exist_ok=True)
                 debug.write_text("preserve debug\n")
                 result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                                       "--output", "result.pdl", "--local_reset", "reset.pdl",
+                                       "--output", "result.pdl", "--only_release_local_reset", "reset.pdl",
                                        "--debug", ok=False)
                 self.assertIn("source.icl:", result.stdout)
                 self.assertIn("multi-level hierarchy is allowed only in Alias"
@@ -1313,7 +1313,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     for artifact in artifacts:
                         artifact.write_text("preserve " + artifact.name + "\n")
                     result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                                           "--output", "result.pdl", "--local_reset", "reset.pdl",
+                                           "--output", "result.pdl", "--only_release_local_reset", "reset.pdl",
                                            "--debug", ok=False)
                     self.assertIn("source.icl:", result.stdout)
                     self.assertIn("only available to aliases or PDL", result.stdout)
@@ -1359,7 +1359,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                     for artifact in artifacts:
                         artifact.write_text("preserve " + artifact.name + "\n")
                     result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                                           "--output", "result.pdl", "--local_reset", "reset.pdl",
+                                           "--output", "result.pdl", "--only_release_local_reset", "reset.pdl",
                                            "--debug", ok=False)
                     self.assertIn("source.icl:", result.stdout)
                     self.assertIn("multi-level alias", result.stdout)
@@ -1409,7 +1409,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
                 for artifact in artifacts:
                     artifact.write_text("preserve " + artifact.name + "\n")
                 result = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                                       "--output", "result.pdl", "--local_reset", "reset.pdl",
+                                       "--output", "result.pdl", "--only_release_local_reset", "reset.pdl",
                                        "--debug", ok=False)
                 self.assertIn("source.icl:", result.stdout)
                 self.assertIn("ScanOutPort Source must use the rightmost bit of r", result.stdout)
@@ -1438,7 +1438,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
             "iRunLoop 0x100000000 -tck\niRunLoop -tck 0b11\niRunLoop 0\n"
             "iRead core.r 0x59\niWrite core.r 0xa6\niApply\n")
         inputs = ("--icl", "simple.icl", "--bsdl", "AccessProbe", "simple.bsdl")
-        self.run_tool(*inputs, "--pdl", "source.pdl", "--debug", "--local_reset", "reset.pdl")
+        self.run_tool(*inputs, "--pdl", "source.pdl", "--debug", "--only_release_local_reset", "reset.pdl")
         self.assertEqual((self.root / "reset.pdl").read_bytes(), (self.root / "source.pdl").read_bytes())
         original = (self.root / "out/AccessTop.pdl").read_text()
         self.assertIn("iReset -sync\n", original)
@@ -1554,7 +1554,7 @@ Instance child Of Child { InputPort p = root; InputPort n = group; }
             f"iWrite {targets['branch']} 1\niApply\niWrite {targets['a']} 1\niApply\n"
             "iWrite a.value 5\niApply\n")
         report.unlink()
-        self.run_tool(*args, "--pdl", "write.pdl", "--debug", "--local_reset", "released.pdl")
+        self.run_tool(*args, "--pdl", "write.pdl", "--debug", "--only_release_local_reset", "released.pdl")
         self.assertEqual(json.loads(report.read_text()), targets)
         self.assertEqual((self.root / "released.pdl").read_bytes(), (self.root / "write.pdl").read_bytes())
         self.run_tool("--icl", "out/debug/Network.icl", "--local_reset_structure", "flat.json")
@@ -1787,23 +1787,23 @@ Module Network {
     def test_local_reset_passthrough_preserves_procedures(self):
         source = (self.root / "source.pdl").read_bytes()
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                      "--local_reset", "reset.pdl", "--debug")
+                      "--only_release_local_reset", "reset.pdl", "--debug")
         self.assertEqual((self.root / "reset.pdl").read_bytes(), source)
         original = (self.root / "out/Network.pdl").read_bytes()
         self.run_tool("--icl", "out/debug/Network.icl", "--pdl", "reset.pdl",
-                      "--output", "again.pdl", "--local_reset", "again-reset.pdl")
+                      "--output", "again.pdl", "--only_release_local_reset", "again-reset.pdl")
         self.assertEqual((self.root / "again.pdl").read_bytes(), original)
         self.assertEqual((self.root / "again-reset.pdl").read_bytes(), source)
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                      "--local_reset", "source.pdl", ok=False)
+                      "--only_release_local_reset", "source.pdl", ok=False)
         self.assertEqual((self.root / "source.pdl").read_bytes(), source)
         (self.root / "blocked-reset").mkdir()
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                      "--output", "out/Network.pdl", "--local_reset", "blocked-reset", ok=False)
+                      "--output", "out/Network.pdl", "--only_release_local_reset", "blocked-reset", ok=False)
         self.assertEqual((self.root / "out/Network.pdl").read_bytes(), original)
         (self.root / "second.pdl").write_text("iApply\n")
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "second.pdl",
-                      "--local_reset", "multi.pdl")
+                      "--only_release_local_reset", "multi.pdl")
         self.assertEqual((self.root / "multi.pdl").read_bytes(), source + b"\n\niApply\n")
 
     def test_local_reset_passthrough_checks_reset_connections(self):
@@ -1821,7 +1821,7 @@ Module Network {
 """
         (self.root / "source.icl").write_text(source)
         (self.root / "source.pdl").write_text("iReset\niWrite child.r 1\niApply\n")
-        self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "--local_reset", "reset.pdl")
+        self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "--only_release_local_reset", "reset.pdl")
         self.assertEqual((self.root / "reset.pdl").read_bytes(), (self.root / "source.pdl").read_bytes())
         for connection in ("1'bx", "loop"):
             invalid = source.replace("InputPort si = release;",
@@ -1830,7 +1830,7 @@ Module Network {
                 invalid = invalid.replace(" ScanRegister release", " ToResetPort loop { Source loop; }\n ScanRegister release")
             (self.root / "source.icl").write_text(invalid)
             failure = self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                                    "--local_reset", "invalid-reset.pdl", ok=False)
+                                    "--only_release_local_reset", "invalid-reset.pdl", ok=False)
             self.assertIn("cycle" if connection == "loop" else "unknown local-reset",
                           failure.stdout)
             self.assertFalse((self.root / "invalid-reset.pdl").exists())
@@ -1843,7 +1843,7 @@ Module Network {
         (self.root / "reset.pdl").write_text("preserve reset output\n")
         (self.root / "result.pdl").write_text("preserve pattern output\n")
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
-                      "--local_reset", "reset.pdl", "--output", "result.pdl")
+                      "--only_release_local_reset", "reset.pdl", "--output", "result.pdl")
         self.assertIn("iWrite release 0b1\niApply\niWrite child.r 1",
                       (self.root / "reset.pdl").read_text())
 
@@ -1863,10 +1863,12 @@ Module Network {
         self.assertNotIn(b"iWrite gate", reset)
         self.assertIn(b"iWrite gate 0b1", main)
         self.assertFalse((self.root / "main.rpt").exists())
-        self.run_tool(*args, "--local_reset", "old.pdl")
-        self.assertEqual(reset, (self.root / "old.pdl").read_bytes())
+        self.assertNotIn("--local_reset ", self.run_tool("--help").stdout)
+        error = self.run_tool(*args, "--local_reset", "old.pdl", ok=False)
+        self.assertIn("unknown option --local_reset", error.stdout)
+        self.assertFalse((self.root / "old.pdl").exists())
         self.assertEqual(main, (self.root / "main.pdl").read_bytes())
-        self.run_tool(*args, option, "one.pdl", "--local_reset", "two.pdl", ok=False)
+        self.run_tool(*args, option, "one.pdl", option, "two.pdl", ok=False)
         self.run_tool(*args[:2], "--pdl", "main.pdl", "--output", "again.pdl")
         self.assertEqual(main, (self.root / "again.pdl").read_bytes())
 
@@ -2052,7 +2054,7 @@ iCall configure 2
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
         self.run_tool("--icl", fixture / "nested.icl", "--pdl",
                       fixture / "procedures.pdl", fixture / "main.pdl",
-                      "--local_reset", "reset.pdl", "--output", "result.pdl")
+                      "--only_release_local_reset", "reset.pdl", "--output", "result.pdl")
         rewritten = (self.root / "reset.pdl").read_text()
         self.assertTrue(rewritten.startswith((fixture / "procedures.pdl").read_text()))
         self.assertIn("iWrite root 0b1\niApply\niWrite branch.release 0b1\niApply\n", rewritten)
@@ -2060,7 +2062,7 @@ iCall configure 2
         self.assertNotIn("iWrite gate", rewritten)
         original = (self.root / "result.pdl").read_bytes()
         self.run_tool("--icl", fixture / "nested.icl", "--pdl", "reset.pdl",
-                      "--local_reset", "again-reset.pdl", "--output", "replayed.pdl")
+                      "--only_release_local_reset", "again-reset.pdl", "--output", "replayed.pdl")
         self.assertEqual(rewritten, (self.root / "again-reset.pdl").read_text())
         self.assertIn(b"iWrite a.value 0b1010", original)
         self.assertIn(b"iWrite a.value 0b1010", (self.root / "replayed.pdl").read_bytes())
@@ -2071,7 +2073,7 @@ iCall configure 2
         (self.root / "source.pdl").write_text(source)
         self.run_tool("--icl", fixture / "nested.icl", fixture / "parallel.icl",
                       "--top_module", "ParallelResetNetwork", "--pdl", "source.pdl",
-                      "--local_reset", "reset.pdl")
+                      "--only_release_local_reset", "reset.pdl")
         expected = "iReset\niWrite ra 0b1\niWrite rb 0b0\niApply\n" + source.split("\n", 1)[1]
         self.assertEqual((self.root / "reset.pdl").read_text(), expected)
 
@@ -2081,14 +2083,14 @@ iCall configure 2
                   "--bsdl", "AccessProbe", fixture / "access_link/simple.bsdl",
                   "--top_module", "ResetAccessTop")
         self.run_tool(*inputs, "--pdl", fixture / "local_reset/vendor.pdl",
-                      "--output", "result.pdl", "--local_reset", "reset.pdl", "--debug")
+                      "--output", "result.pdl", "--only_release_local_reset", "reset.pdl", "--debug")
         original = (self.root / "result.pdl").read_bytes()
         rewritten = (self.root / "reset.pdl").read_text()
         source = (fixture / "local_reset/vendor.pdl").read_text()
         release = "iWrite core.root 0b1\niApply\niWrite core.branch.release 0b1\niApply\n"
         self.assertEqual(rewritten, source.replace("iReset\n", "iReset\n" + release, 1))
         self.run_tool(*inputs, "--pdl", "reset.pdl", "--output", "reset-result.pdl",
-                      "--local_reset", "reset-again.pdl")
+                      "--only_release_local_reset", "reset-again.pdl")
         self.assertEqual(rewritten, (self.root / "reset-again.pdl").read_text())
         self.run_tool(*inputs, "--pdl", "result.pdl", "--output", "again.pdl")
         self.assertEqual(original, (self.root / "again.pdl").read_bytes())
@@ -2115,7 +2117,7 @@ iCall configure 2
         body = "iProc configure {v} { iWrite value $v; iApply }"
         source = "iPDLLevel 1\niProcsForModule Leaf\n" + body + "\niReset\niPrefix a\niCall configure 7\n"
         (self.root / "source.pdl").write_text(source)
-        self.run_tool("--icl", fixture, "--pdl", "source.pdl", "--local_reset", "reset.pdl")
+        self.run_tool("--icl", fixture, "--pdl", "source.pdl", "--only_release_local_reset", "reset.pdl")
         rewritten = (self.root / "reset.pdl").read_text()
         self.assertIn(body, rewritten)
         self.assertIn("iPrefix -\niWrite root 0b1\niApply\niWrite branch.release 0b1\niApply\niPrefix a\niCall", rewritten)
@@ -2123,7 +2125,7 @@ iCall configure 2
         source = "iPDLLevel 1\niProcsForModule Network\niProc bad {} { iWrite root 0; iApply; iWrite a.value 7; iApply }\niReset\niCall bad\n"
         (self.root / "source.pdl").write_text(source)
         (self.root / "reset.pdl").write_text("previous artifact\n")
-        failure = self.run_tool("--icl", fixture, "--pdl", "source.pdl", "--local_reset", "reset.pdl", ok=False)
+        failure = self.run_tool("--icl", fixture, "--pdl", "source.pdl", "--only_release_local_reset", "reset.pdl", ok=False)
         self.assertIn("cannot repair", failure.stdout)
         self.assertIn("iCall bad", failure.stdout)
         self.assertEqual((self.root / "reset.pdl").read_text(), "previous artifact\n")
@@ -2133,7 +2135,7 @@ iCall configure 2
         source = "iPDLLevel 1\niWrite a.value [iReset; expr 3]\niApply\n"
         (self.root / "source.pdl").write_text(source)
         self.run_tool("--icl", fixture, "--pdl", "source.pdl",
-                      "--local_reset", "reset.pdl")
+                      "--only_release_local_reset", "reset.pdl")
         rewritten = (self.root / "reset.pdl").read_text()
         self.assertIn("apply ", rewritten)
         self.assertIn("iWrite a.value [iReset; expr 3]", rewritten)
@@ -2149,7 +2151,7 @@ iCall configure 2
         (self.root / "source.icl").write_text(source)
         (self.root / "source.pdl").write_text("iReset\niWrite outer[4] 1\niApply\n")
         self.run_tool("--icl", fixture / "nested.icl", "source.icl", "--top_module",
-                      "ParallelResetNetwork", "--pdl", "source.pdl", "--local_reset", "reset.pdl")
+                      "ParallelResetNetwork", "--pdl", "source.pdl", "--only_release_local_reset", "reset.pdl")
         self.assertIn("iWrite ra 0b1\niWrite rb 0b0\niApply\n",
                       (self.root / "reset.pdl").read_text())
 
@@ -2157,7 +2159,7 @@ iCall configure 2
         (self.root / "source.pdl").write_text("iPDLLevel 1\niState gate 0\n# continued comment " + chr(92) + "\n")
         (self.root / "next.pdl").write_text("iWrite target 10\niApply\n")
         self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "next.pdl",
-                      "--local_reset", "reset.pdl", "--output", "first.pdl")
+                      "--only_release_local_reset", "reset.pdl", "--output", "first.pdl")
         self.run_tool("--icl", "source.icl", "--pdl", "reset.pdl", "--output", "second.pdl")
         self.assertEqual((self.root / "first.pdl").read_bytes(), (self.root / "second.pdl").read_bytes())
 
@@ -2715,7 +2717,7 @@ class VersionedPdl(GeneratorCli):
         tail = self.root / "tail.pdl"
         tail.write_text("# no caller\n")
         reset = self.root / "reset.pdl"
-        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--local_reset", reset)
+        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--only_release_local_reset", reset)
         inactive = self.output.read_text()
         self.assertNotIn("iWrite", inactive)
         self.source.write_bytes(reset.read_bytes())
@@ -2723,7 +2725,7 @@ class VersionedPdl(GeneratorCli):
         self.assertEqual(self.output.read_text(), inactive)
         self.source.write_text(generated)
         tail.write_text(self.header + "iCall generated_pattern\n")
-        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--local_reset", reset)
+        self.run_tool(*self.args, "--strict-ieee", "--pdl", tail, "--only_release_local_reset", reset)
         self.assertEqual(self.output.read_text(), generated)
 
     def test_strict_note_in_procedure(self):

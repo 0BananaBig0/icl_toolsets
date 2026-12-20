@@ -12172,30 +12172,6 @@ Operation ScanScheduler::NormalizeScan(const Operation& operation,
                                        bool defer_length) {
   return impl_->NormalizeScan(operation, defer_length);
 }
-Operation ScanScheduler::ApplyScan(
-    const Operation& operation, const std::map<size_t, std::string>& preserved,
-    std::set<size_t>* assigned, std::vector<ScanStep>* preparations) {
-  return ApplyScans({operation}, preserved, assigned, preparations, {});
-}
-Operation ScanScheduler::ApplyScans(
-    const std::vector<Operation>& operations,
-    const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
-    std::vector<ScanStep>* preparations) {
-  return ApplyScans(operations, preserved, assigned, preparations, {});
-}
-Operation ScanScheduler::ApplyScan(
-    const Operation& operation, const std::map<size_t, std::string>& preserved,
-    std::set<size_t>* assigned, std::vector<ScanStep>* preparations,
-    const RawObservation& observe) {
-  return ApplyScans({operation}, preserved, assigned, preparations, observe);
-}
-Operation ScanScheduler::ApplyScans(
-    const std::vector<Operation>& operations,
-    const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
-    std::vector<ScanStep>* preparations, const RawObservation& observe) {
-  return ApplyScansWithMode(operations, preserved, assigned, preparations,
-                            observe, false);
-}
 Operation ScanScheduler::ApplyScansWithMode(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
@@ -12210,7 +12186,7 @@ Operation ScanScheduler::ApplyScansWithMode(
                     return impl_->ParallelRawTarget(operation);
                   })) {
     throw std::runtime_error(
-        "parallel raw scans require the ApplyRawScans vector API");
+        "physical raw TAP scans cannot target parallel chains");
   }
   std::vector<std::pair<Operation, std::string>> observations;
   const RawObservation sample =
@@ -12281,13 +12257,6 @@ Operation ScanScheduler::ApplyScansWithMode(
 std::vector<Operation> ScanScheduler::ApplyRawScans(
     const std::vector<Operation>& operations,
     const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
-    std::vector<ScanStep>* preparations, const RawObservation& observe) {
-  return ApplyRawScans(operations, preserved, assigned, preparations, observe,
-                       false);
-}
-std::vector<Operation> ScanScheduler::ApplyRawScans(
-    const std::vector<Operation>& operations,
-    const std::map<size_t, std::string>& preserved, std::set<size_t>* assigned,
     std::vector<ScanStep>* preparations, const RawObservation& observe,
     bool physical, std::vector<TapVector>* vectors, bool together) {
   if (physical || vectors) {
@@ -12303,7 +12272,8 @@ std::vector<Operation> ScanScheduler::ApplyRawScans(
                    [&](const auto& operation) {
                      return impl_->ParallelRawTarget(operation);
                    })) {
-    return {ApplyScans(operations, preserved, assigned, preparations, observe)};
+    return {ApplyScansWithMode(operations, preserved, assigned, preparations,
+                               observe, false)};
   }
   ScanScheduler trial(*this);
   std::vector<std::pair<Operation, std::string>> observations;

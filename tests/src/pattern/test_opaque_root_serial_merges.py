@@ -222,7 +222,7 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
         for model in (icl,self.root/'debug/Chains.icl'):
             reset = self.root/'reset.pdl'
             self.assertEqual(self.run_tool(model,pdl,'reset/result.pdl',
-                             extra=('--local_reset',str(reset))),reference)
+                             extra=('--only_release_local_reset',str(reset))),reference)
             self.assertEqual(reset.read_bytes(),pdl.read_bytes())
             self.assertEqual(self.run_tool(model,reset,'reset/replayed.pdl'),reference)
 

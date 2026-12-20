@@ -551,12 +551,12 @@ if {$calls != 1} {error {argument evaluated twice}}
         pdl.write_text("iPDLLevel 1\niProcsForModule Chains\n" + body +
                        "iState enable 0; iState value 9; iCall observe\n")
         output = self.run_tool(
-            icl, pdl, extra=("--local_reset", str(self.root / "reset.pdl")))
+            icl, pdl, extra=("--only_release_local_reset", str(self.root / "reset.pdl")))
         self.assertIn(body, (self.root / "reset.pdl").read_text())
         self.assertIn(b"iNote 15\n", output)
         self.assertEqual(pdl.read_bytes(), (self.root / "reset.pdl").read_bytes())
 
-    def test_legacy_label_migrates_once_and_default_is_unchanged(self):
+    def test_user_note_survives_modeled_and_default_replay(self):
         help_result = subprocess.run([str(cli.BIN), "--help"], capture_output=True,
                                      text=True, timeout=45)
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
@@ -567,7 +567,7 @@ if {$calls != 1} {error {argument evaluated twice}}
             "iState enable 0; iState value 9; iRead value 0; iApply; "
             "iNote [iGetReadData value -dec]")
         self.assertEqual(output.count(helpers.LABEL), 1)
-        self.assertNotIn(legacy.encode(), output)
+        self.assertEqual(output.count(legacy.encode()), 1)
         icl, pdl = self.root / "source.icl", self.root / "source.pdl"
         pdl.write_text("iPDLLevel 1; iNote {" + legacy + "}; "
                        "iState enable 0; iState value 9; iRead value 0; iApply")

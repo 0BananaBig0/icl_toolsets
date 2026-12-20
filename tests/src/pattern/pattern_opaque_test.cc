@@ -319,7 +319,8 @@ void TestMultipleOpaqueChildDefaults() {
   second.arguments[0] = "second.local";
   std::vector<pattern::ScanStep> prefix;
   const auto result =
-      scheduler.ApplyScans({ChildScan(), second}, {}, nullptr, &prefix);
+      scheduler.ApplyRawScans({ChildScan(), second}, {}, nullptr, &prefix)
+          .at(0);
   Require(result.arguments[1] == "24" &&
               result.arguments[3] == "0b101101001010011110010011" &&
               scheduler.Value("head") == "101" &&
@@ -352,11 +353,12 @@ void TestOpaqueCrossingPreparation() {
   for (bool stable : {false, true}) {
     pattern::ScanScheduler scheduler(netlist);
     scheduler.Reset();
-    scheduler.ApplyScan({"iScan",
-                         {"client", "10", "-si", "0b1011010011", "-so", "0bx"},
-                         "open first",
-                         {}});
-    if (stable) scheduler.ApplyScan(ChildScan("166"));
+    scheduler.ApplyRawScans(
+        {{"iScan",
+          {"client", "10", "-si", "0b1011010011", "-so", "0bx"},
+          "open first",
+          {}}});
+    if (stable) scheduler.ApplyRawScans({ChildScan("166")});
     pattern::ScanScheduler copy(scheduler);
     auto requested = ChildScan("54");
     requested.arguments[0] = "second.local";
@@ -368,8 +370,9 @@ void TestOpaqueCrossingPreparation() {
     invalid.arguments[1] = "9";
     Rejects(
         [&] {
-          scheduler.ApplyScan(invalid, {}, &assigned, &prefix,
-                              [&](const auto&, const auto&) { ++deliveries; });
+          scheduler.ApplyRawScans(
+              {invalid}, {}, &assigned, &prefix,
+              [&](const auto&, const auto&) { ++deliveries; });
         },
         "length");
     Require(scheduler.Value("enable1") == "0" && deliveries == 0 &&
@@ -378,11 +381,14 @@ void TestOpaqueCrossingPreparation() {
             "opaque-containing failed preparation leaves state and outputs "
             "untouched");
     std::string actual;
-    const auto physical = scheduler.ApplyScan(
-        requested, {}, &assigned, &prefix, [&](const auto&, const auto& bits) {
-          actual = bits;
-          ++deliveries;
-        });
+    const auto physical =
+        scheduler
+            .ApplyRawScans({requested}, {}, &assigned, &prefix,
+                           [&](const auto&, const auto& bits) {
+                             actual = bits;
+                             ++deliveries;
+                           })
+            .at(0);
     const std::string prior = stable ? "10100110" : "00000000";
     Require(prefix.size() == 1 && physical.arguments[1] == "26" &&
                 actual == "xxxxxxxx" && deliveries == 1 && assigned.empty(),
@@ -399,7 +405,8 @@ void TestOpaqueCrossingPreparation() {
     Require(copy.Value("enable1") == "0",
             "preparation leaves scheduler copies closed");
     std::vector<pattern::ScanStep> copied_prefix;
-    const auto copied = copy.ApplyScan(requested, {}, nullptr, &copied_prefix);
+    const auto copied =
+        copy.ApplyRawScans({requested}, {}, nullptr, &copied_prefix).at(0);
     Require(copied.arguments == physical.arguments &&
                 copied_prefix.size() == 1 &&
                 copied_prefix.front().serial == prefix.front().serial,
@@ -433,13 +440,14 @@ void TestMultipleOpaqueCopiesRollbackAndSubscriber() {
   scheduler.Apply(ParentWrite("5"));
   auto second = ChildScan("60");
   second.arguments[0] = "second.local";
-  scheduler.ApplyScans({ChildScan("165", false), second});
+  scheduler.ApplyRawScans({ChildScan("165", false), second});
   auto unknown = scheduler;
-  scheduler.ApplyScan(ChildScan("240"));
+  scheduler.ApplyRawScans({ChildScan("240")});
   Rejects([&] { unknown.Apply(ParentWrite("3")); }, "length");
   auto invalid = second;
   invalid.arguments[1] = "9";
-  Rejects([&] { scheduler.ApplyScans({ChildScan("1"), invalid}); }, "length");
+  Rejects([&] { scheduler.ApplyRawScans({ChildScan("1"), invalid}); },
+          "length");
   auto steps = scheduler.Apply(ParentWrite("3"));
   Require(std::string(steps.back().serial.rbegin(),
                       steps.back().serial.rend()) == "011111100000011110010011",
@@ -447,10 +455,10 @@ void TestMultipleOpaqueCopiesRollbackAndSubscriber() {
   second.arguments[3] = "170";
   bool subscriber = false;
   try {
-    scheduler.ApplyScans({ChildScan("85"), second}, {}, nullptr, nullptr,
-                         [&](const auto&, const auto&) {
-                           throw std::runtime_error("subscriber");
-                         });
+    scheduler.ApplyRawScans({ChildScan("85"), second}, {}, nullptr, nullptr,
+                            [&](const auto&, const auto&) {
+                              throw std::runtime_error("subscriber");
+                            });
   } catch (const std::runtime_error& error) {
     subscriber = std::string(error.what()) == "subscriber";
   }
@@ -490,12 +498,12 @@ void TestOpaqueHistorySnapshotCopiesResetAndSubscriber() {
           "ordinary frame does not authorize a raw history annotation");
   auto request = ChildScan("165");
   request.arguments[5] = "0b10xx0011";
-  const auto physical = scheduler.ApplyScan(request);
+  const auto physical = scheduler.ApplyRawScans({request}).at(0);
   Require(physical.raw_history_omitted,
           "child lowering keeps physical root outside logical history scope");
   pattern::Operation explicit_root{"iScan", physical.arguments, "root", {}};
   auto root_copy = scheduler;
-  Require(!root_copy.ApplyScan(explicit_root).raw_history_omitted,
+  Require(!root_copy.ApplyRawScans({explicit_root}).at(0).raw_history_omitted,
           "explicit root request retains its logical history");
   const auto actual = scheduler.OpaqueRawHistory(note);
   Require(actual && actual->target == "child.local" && actual->chain.empty() &&
@@ -507,16 +515,16 @@ void TestOpaqueHistorySnapshotCopiesResetAndSubscriber() {
           "copy retains committed snapshot while reset invalidates original");
   auto invalid = request;
   invalid.arguments[1] = "9";
-  Rejects([&] { copied.ApplyScan(invalid); }, "length");
+  Rejects([&] { copied.ApplyRawScans({invalid}); }, "length");
   Require(copied.OpaqueRawHistory(note).has_value(),
           "failed scan retains prior comparison snapshot");
   request.arguments[5] = "0bxxxxxxxx";
   Rejects(
       [&] {
-        copied.ApplyScan(request, {}, nullptr, nullptr,
-                         [](const auto&, const auto&) {
-                           throw std::runtime_error("subscriber");
-                         });
+        copied.ApplyRawScans({request}, {}, nullptr, nullptr,
+                             [](const auto&, const auto&) {
+                               throw std::runtime_error("subscriber");
+                             });
       },
       "subscriber");
   auto latest = note;
@@ -541,13 +549,16 @@ void TestRawHistoryScopeUsesWinningRequest() {
     auto last = first;
     last.raw_history_omitted = !omitted;
     size_t observed = 0;
-    const auto physical = scheduler.ApplyScans(
-        {first, last}, {}, nullptr, nullptr,
-        [&](const auto& operation, const auto&) {
-          ++observed;
-          Require(operation.raw_history_omitted == last.raw_history_omitted,
-                  "subscriber receives winning root scope");
-        });
+    const auto physical =
+        scheduler
+            .ApplyRawScans({first, last}, {}, nullptr, nullptr,
+                           [&](const auto& operation, const auto&) {
+                             ++observed;
+                             Require(operation.raw_history_omitted ==
+                                         last.raw_history_omitted,
+                                     "subscriber receives winning root scope");
+                           })
+            .at(0);
     Require(observed == 1 &&
                 physical.raw_history_omitted == last.raw_history_omitted,
             "returned physical root scope matches the winning request");
@@ -667,8 +678,8 @@ void TestDynamicOpaqueQueueCopies() {
   for (size_t id : {netlist.nodes.size(), netlist.nodes.size() + 1}) {
     Rejects(
         [&] {
-          automatic.ApplyScan(
-              ChildScan(), {{id, "00000000"}}, &assigned, &preparation,
+          automatic.ApplyRawScans(
+              {ChildScan()}, {{id, "00000000"}}, &assigned, &preparation,
               [&](const auto&, const auto&) { ++observations; });
         },
         "unknown opaque child reserved resource");
@@ -682,8 +693,9 @@ void TestDynamicOpaqueQueueCopies() {
       [&] {
         auto invalid = ChildScan();
         invalid.arguments[1] = "9";
-        automatic.ApplyScan(invalid, {}, &assigned, &preparation,
-                            [&](const auto&, const auto&) { ++observations; });
+        automatic.ApplyRawScans(
+            {invalid}, {}, &assigned, &preparation,
+            [&](const auto&, const auto&) { ++observations; });
       },
       "length");
   Require(automatic.Value("enable") == "0" && observations == 0 &&
@@ -693,9 +705,12 @@ void TestDynamicOpaqueQueueCopies() {
           "failed raw length rolls back preparation and publishes no results");
   pattern::ScanScheduler closed_copy(automatic);
   std::string prepared_actual;
-  const auto prepared = automatic.ApplyScan(
-      ChildScan(), {}, &assigned, &preparation,
-      [&](const auto&, const auto& bits) { prepared_actual = bits; });
+  const auto prepared =
+      automatic
+          .ApplyRawScans(
+              {ChildScan()}, {}, &assigned, &preparation,
+              [&](const auto&, const auto& bits) { prepared_actual = bits; })
+          .at(0);
   Require(
       preparation.size() == 1 && prepared.arguments[1] == "17" &&
           prepared_actual == "xxxxxxxx" && assigned.empty() &&
@@ -714,14 +729,16 @@ void TestDynamicOpaqueQueueCopies() {
                   .substr(3, 8) == "10100101",
       "preparation retains the requested stable payload for later completion");
   scheduler.Reset();
-  scheduler.ApplyScan({"iScan",
-                       {"client", "9", "-si", "0b101110011", "-so", "0bx"},
-                       "open",
-                       {}});
+  scheduler.ApplyRawScans({{"iScan",
+                            {"client", "9", "-si", "0b101110011", "-so", "0bx"},
+                            "open",
+                            {}}});
   std::string actual;
-  const auto physical = scheduler.ApplyScan(
-      ChildScan(), {}, nullptr, nullptr,
-      [&](const auto&, const auto& bits) { actual = bits; });
+  const auto physical =
+      scheduler
+          .ApplyRawScans({ChildScan()}, {}, nullptr, nullptr,
+                         [&](const auto&, const auto& bits) { actual = bits; })
+          .at(0);
   Require(actual == "xxxxxxxx" && physical.arguments[1] == "17" &&
               physical.arguments[3] == "0b10110100101110011",
           "active opaque request uses actual unknown return and intended "
@@ -729,29 +746,30 @@ void TestDynamicOpaqueQueueCopies() {
   pattern::ScanScheduler copy(scheduler);
   Rejects(
       [&] {
-        scheduler.ApplyScan(
-            {"iScan", {"client", "18", "-si", "0", "-so", "0bx"}, "bad", {}});
+        scheduler.ApplyRawScans(
+            {{"iScan", {"client", "18", "-si", "0", "-so", "0bx"}, "bad", {}}});
       },
       "length");
-  scheduler.ApplyScan(
-      {"iScan",
-       {"client", "17", "-si", "0b10100000000010011", "-so", "0bx"},
-       "close",
-       {}});
-  scheduler.ApplyScan({"iScan",
-                       {"client", "9", "-si", "0b101010011", "-so", "0bx"},
-                       "closed",
-                       {}});
+  scheduler.ApplyRawScans(
+      {{"iScan",
+        {"client", "17", "-si", "0b10100000000010011", "-so", "0bx"},
+        "close",
+        {}}});
+  scheduler.ApplyRawScans({{"iScan",
+                            {"client", "9", "-si", "0b101010011", "-so", "0bx"},
+                            "closed",
+                            {}}});
   actual.clear();
-  scheduler.ApplyScan({"iScan",
-                       {"client", "9", "-si", "0b101110011", "-so", "0bx"},
-                       "reopen",
-                       {}},
-                      {}, nullptr, nullptr,
-                      [&](const auto&, const auto& bits) { actual = bits; });
+  scheduler.ApplyRawScans(
+      {{"iScan",
+        {"client", "9", "-si", "0b101110011", "-so", "0bx"},
+        "reopen",
+        {}}},
+      {}, nullptr, nullptr,
+      [&](const auto&, const auto& bits) { actual = bits; });
   Require(actual == "101010011",
           "inactive opaque queues do not block known parent-only reopening");
-  scheduler.ApplyScan(ChildScan("60"));
+  scheduler.ApplyRawScans({ChildScan("60")});
   const auto current_steps = scheduler.Apply(ParentWrite("3"));
   const auto copied_steps = copy.Apply(ParentWrite("3"));
   Require(current_steps.size() == 1 && copied_steps.size() == 1,
@@ -830,9 +848,11 @@ void TestOpaqueChildNativeStateAndPrivacy() {
   std::set<size_t> assigned{netlist.node_ids.at("head")};
   std::vector<pattern::ScanStep> preparation;
   std::string actual;
-  const auto physical = scheduler.ApplyScan(
-      ChildScan(), {}, &assigned, &preparation,
-      [&](const auto&, const auto& bits) { actual = bits; });
+  const auto physical =
+      scheduler
+          .ApplyRawScans({ChildScan()}, {}, &assigned, &preparation,
+                         [&](const auto&, const auto& bits) { actual = bits; })
+          .at(0);
   Require(
       actual == "xxxxxxxx" && preparation.empty() && assigned.empty(),
       "opaque observations/assignment footprints never invent private data");
@@ -920,17 +940,18 @@ void TestOpaqueChildLengthCopiesAndSubscriberCommit() {
   pattern::ScanScheduler scheduler(netlist);
   scheduler.Reset();
   scheduler.Apply(ParentWrite("5"));
-  scheduler.ApplyScan(ChildScan("165", false));
+  scheduler.ApplyRawScans({ChildScan("165", false)});
   Require(scheduler.Apply({}).empty(),
           "unknown opaque length permits empty Apply");
   auto unknown = scheduler;
   Rejects([&] { scheduler.Apply(ParentWrite("3")); }, "length");
   Require(scheduler.Value("head") == "101",
           "unknown-length preparation preserves state");
-  scheduler.ApplyScan({"iScan",
-                       {"client", "16", "-si", "0b1011001011010011", "-stable"},
-                       "root stable",
-                       {}});
+  scheduler.ApplyRawScans(
+      {{"iScan",
+        {"client", "16", "-si", "0b1011001011010011", "-stable"},
+        "root stable",
+        {}}});
   const auto projected = scheduler.Apply(ParentWrite("5"));
   Require(std::string(projected.back().serial.rbegin(),
                       projected.back().serial.rend()) == "1011001011010011",
@@ -942,10 +963,10 @@ void TestOpaqueChildLengthCopiesAndSubscriberCommit() {
           "copies/reset have independent state and opaque knowledge");
   bool subscriber = false;
   try {
-    scheduler.ApplyScan(ChildScan("60"), {}, nullptr, nullptr,
-                        [&](const auto&, const auto&) {
-                          throw std::runtime_error("subscriber");
-                        });
+    scheduler.ApplyRawScans({ChildScan("60")}, {}, nullptr, nullptr,
+                            [&](const auto&, const auto&) {
+                              throw std::runtime_error("subscriber");
+                            });
   } catch (const std::runtime_error& error) {
     subscriber = std::string(error.what()) == "subscriber";
   }
@@ -958,11 +979,11 @@ void TestOpaqueChildLengthCopiesAndSubscriberCommit() {
       "subscriber failure commits the new opaque stable controlling payload");
   auto bad = ChildScan("60");
   bad.arguments[1] = "9";
-  Rejects([&] { scheduler.ApplyScan(bad); }, "length");
+  Rejects([&] { scheduler.ApplyRawScans({bad}); }, "length");
   Require(scheduler.Value("head") == "010",
           "invalid length preserves parent state");
   const auto clock = netlist.node_ids.at("tck");
-  Rejects([&] { scheduler.ApplyScan(ChildScan("240"), {{clock, "0"}}); },
+  Rejects([&] { scheduler.ApplyRawScans({ChildScan("240")}, {{clock, "0"}}); },
           "reserved resource tck");
   Require(scheduler.Value("head") == "010",
           "ownership failure preserves original state");
@@ -1001,9 +1022,12 @@ void TestOpaqueChildVisibleReferenceAndFlatOrigins() {
     reference.Reset();
     reference.Apply(ParentWrite("5"));
     std::string expected;
-    const auto golden = reference.ApplyScan(
-        ChildScan(), {}, nullptr, nullptr,
-        [&](const auto&, const auto& bits) { expected = bits; });
+    const auto golden = reference
+                            .ApplyRawScans({ChildScan()}, {}, nullptr, nullptr,
+                                           [&](const auto&, const auto& bits) {
+                                             expected = bits;
+                                           })
+                            .at(0);
     for (bool flat : {false, true}) {
       pattern::Design design;
       design.AddIcl("opaque.icl", opaque);
@@ -1017,17 +1041,20 @@ void TestOpaqueChildVisibleReferenceAndFlatOrigins() {
       scheduler.Reset();
       scheduler.Apply(ParentWrite("5"));
       std::string actual;
-      const auto result = scheduler.ApplyScan(
-          ChildScan(), {}, nullptr, nullptr,
-          [&](const auto&, const auto& bits) { actual = bits; });
+      const auto result =
+          scheduler
+              .ApplyRawScans(
+                  {ChildScan()}, {}, nullptr, nullptr,
+                  [&](const auto&, const auto& bits) { actual = bits; })
+              .at(0);
       Require(result.arguments == golden.arguments && actual == expected &&
                   actual == "xxxxxxxx" && scheduler.Value("head") == "101" &&
                   scheduler.Value("tail") == "10011",
               "opaque/native reference agree across inversion and restored "
               "origins");
-      scheduler.ApplyScan(golden);
+      scheduler.ApplyRawScans({golden});
       auto reference_copy = reference;
-      reference_copy.ApplyScan(golden);
+      reference_copy.ApplyRawScans({golden});
       const auto projected = scheduler.Apply(ParentWrite("3"));
       const auto expected_steps = reference_copy.Apply(ParentWrite("3"));
       Require(
@@ -1074,10 +1101,16 @@ Module Top {
     scheduler.Reset();
     std::vector<pattern::ScanStep> prefix;
     std::string actual;
-    const auto result = scheduler.ApplyScan(
-        {"iScan", {target, "8", "-si", "165", "-stable"}, "wrapper", {}}, {},
-        nullptr, &prefix,
-        [&](const auto&, const auto& data) { actual = data; });
+    const auto result =
+        scheduler
+            .ApplyRawScans(
+                {{"iScan",
+                  {target, "8", "-si", "165", "-stable"},
+                  "wrapper",
+                  {}}},
+                {}, nullptr, &prefix,
+                [&](const auto&, const auto& data) { actual = data; })
+            .at(0);
     Require(result.arguments[0] == "client" &&
                 result.arguments[3] == "0b10100101" && actual == "xxxxxxxx" &&
                 prefix.empty() && scheduler.Value("child.leaf.so") == "x",
@@ -1088,23 +1121,26 @@ Module Top {
 
 int main() {
   size_t failures = 0;
-  for (const auto test :
-       {TestScalarCompletionDefaultStableUnknown,
-        TestCompletionFailureAndCopies, TestNamedRequiredCompletionAndBudget,
-        TestOpaqueHistoryNoteFields, TestOpaqueHistoryCustomLocale,
-        TestMultipleOpaqueChildDefaults, TestOpaqueCrossingPreparation,
-        TestMultipleOpaqueAggregateLimit,
-        TestMultipleOpaqueCopiesRollbackAndSubscriber,
-        TestOpaqueHistorySnapshotCopiesResetAndSubscriber,
-        TestRawHistoryScopeUsesWinningRequest,
-        TestUnusedOpaqueChildDoesNotChangePrimaryPaths,
-        TestOpaqueExpansionRequiresActiveStaticRoute,
-        TestOpaqueOneHotReturnUses, TestDynamicOpaqueQueueCopies,
-        TestCallbackCallerFrameProof,
-        TestOpaqueChildNativeStateAndPrivacy,
-        TestOpaqueChildLengthCopiesAndSubscriberCommit,
-        TestOpaqueChildVisibleReferenceAndFlatOrigins,
-        TestOpaqueChildWrappersWithoutVisibleStorage}) {
+  for (const auto test : {TestScalarCompletionDefaultStableUnknown,
+                          TestCompletionFailureAndCopies,
+                          TestNamedRequiredCompletionAndBudget,
+                          TestOpaqueHistoryNoteFields,
+                          TestOpaqueHistoryCustomLocale,
+                          TestMultipleOpaqueChildDefaults,
+                          TestOpaqueCrossingPreparation,
+                          TestMultipleOpaqueAggregateLimit,
+                          TestMultipleOpaqueCopiesRollbackAndSubscriber,
+                          TestOpaqueHistorySnapshotCopiesResetAndSubscriber,
+                          TestRawHistoryScopeUsesWinningRequest,
+                          TestUnusedOpaqueChildDoesNotChangePrimaryPaths,
+                          TestOpaqueExpansionRequiresActiveStaticRoute,
+                          TestOpaqueOneHotReturnUses,
+                          TestDynamicOpaqueQueueCopies,
+                          TestCallbackCallerFrameProof,
+                          TestOpaqueChildNativeStateAndPrivacy,
+                          TestOpaqueChildLengthCopiesAndSubscriberCommit,
+                          TestOpaqueChildVisibleReferenceAndFlatOrigins,
+                          TestOpaqueChildWrappersWithoutVisibleStorage}) {
     try {
       test();
     } catch (const std::exception& error) {

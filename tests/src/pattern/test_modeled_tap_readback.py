@@ -351,7 +351,7 @@ if {$calls != 1} {error {value evaluated twice}}
         pdl.write_text("iPDLLevel 1\niProcsForModule AccessTop\n" + body +
                        "iReset; iWrite core.r 9; iApply; iCall observe\n")
         output = self.run_tool(
-            icl, pdl, extra=("--local_reset", str(self.root / "reset.pdl")))
+            icl, pdl, extra=("--only_release_local_reset", str(self.root / "reset.pdl")))
         self.assertEqual(self.notes(output), [b"9", b"2"])
         self.assertIn(body, (self.root / "reset.pdl").read_text())
 
@@ -462,7 +462,7 @@ iNote [iGetReadData observed -dec]; iNote [iGetStatus]
         reset_source = self.root / "reset-source.pdl"
         self.assertEqual(output, self.run_tool(
             model, program, "reset/result.pdl",
-            extra=(*active, "--local_reset", str(reset_source))))
+            extra=(*active, "--only_release_local_reset", str(reset_source))))
         self.assertIn("iRunLoop -time 100.01ns", reset_source.read_text())
 
     def test_active_elapsed_wait_respects_held_storage(self):

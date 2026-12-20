@@ -183,7 +183,7 @@ class Reservations(unittest.TestCase):
                      'iState reset[1] 0bX; iTake reset[1];'):
             with self.subTest(take=take):
                 body = take + 'iWrite a.value 5; iApply; iWrite b 6; iApply'
-                output = self.generate(body, extra=('--local_reset', 'reset.pdl', '--debug'))
+                output = self.generate(body, extra=('--only_release_local_reset', 'reset.pdl', '--debug'))
                 reset = (self.root / 'reset.pdl').read_text()
                 if 'iWrite' not in take:
                     self.assertIn('iWrite {reset[0]} 0b0', reset)
@@ -207,7 +207,7 @@ class Reservations(unittest.TestCase):
         (self.root / 'source.icl').write_text(source)
         body = ('iTake reset[0]; iTake reset[3]; iTake reset[6]; '
                 'iWrite a.value 5; iApply; iWrite b 6; iApply')
-        output = self.generate(body, extra=('--local_reset', 'reset.pdl'))
+        output = self.generate(body, extra=('--only_release_local_reset', 'reset.pdl'))
         reset = (self.root / 'reset.pdl').read_text()
         for target, value in (('reset[1:2]', '00'), ('reset[4:5]', '00'), ('reset[7]', '0')):
             self.assertIn(f'iWrite {{{target}}} 0b{value}', reset)
@@ -295,7 +295,7 @@ class Reservations(unittest.TestCase):
                 'iProc own {} {iTake gate -persistent; iWrite gate 0; iApply; '
                 'iCall clear; iWrite gate 0; iApply}\n'
                 'iTake gate_alias; iCall own; iWrite target 5; iApply\n')
-        output = self.generate(body, extra=('--debug', '--local_reset', 'reset.pdl'))
+        output = self.generate(body, extra=('--debug', '--only_release_local_reset', 'reset.pdl'))
         reset = (self.root / 'reset.pdl').read_text()
         self.assertIn('iProc clear {} {iReset}', reset)
         for icl, pdl in (('source.icl', 'result.pdl'), ('source.icl', 'reset.pdl'),
@@ -378,7 +378,7 @@ class Reservations(unittest.TestCase):
         error = self.generate(prefix + 'iWrite target 5; iApply', ok=False)
         self.assertIn('reserved gate', error)
         (self.root / 'later.pdl').write_text('iRelease gate; iWrite target 5; iApply')
-        output = self.generate(prefix, extra=('--pdl', 'later.pdl', '--debug', '--local_reset', 'reset.pdl'))
+        output = self.generate(prefix, extra=('--pdl', 'later.pdl', '--debug', '--only_release_local_reset', 'reset.pdl'))
         for icl, pdl, later in [('source.icl', 'result.pdl', []),
                                ('source.icl', 'reset.pdl', []),
                                ('debug/ResourceNetwork.icl', 'source.pdl', ['later.pdl'])]:
@@ -395,7 +395,7 @@ class Reservations(unittest.TestCase):
                 'iTake reset\niWrite reset 1\niApply\niCall work\n')
         self.generate(body)
         previous = (self.root / 'result.pdl').read_text()
-        self.generate(body, extra=('--local_reset', 'reset.pdl'))
+        self.generate(body, extra=('--only_release_local_reset', 'reset.pdl'))
         self.assertEqual((self.root / 'result.pdl').read_text(), previous)
         self.assertEqual((self.root / 'reset.pdl').read_text(),
                          (self.root / 'source.pdl').read_text())
@@ -406,7 +406,7 @@ class Reservations(unittest.TestCase):
         self.assertEqual((self.root / 'replayed.pdl').read_text(), previous)
         (self.root / 'reset.pdl').write_text('previous reset\n')
         impossible = body.replace('iWrite reset 0; iApply; ', '')
-        error = self.generate(impossible, ok=False, extra=('--local_reset', 'reset.pdl'))
+        error = self.generate(impossible, ok=False, extra=('--only_release_local_reset', 'reset.pdl'))
         self.assertIn('reserved reset', error)
         self.assertEqual((self.root / 'result.pdl').read_text(), previous)
         self.assertEqual((self.root / 'reset.pdl').read_text(), 'previous reset\n')
@@ -420,7 +420,7 @@ class Reservations(unittest.TestCase):
             with self.subTest(take=take):
                 body = take + '\niWrite child.value 5; iApply\n'
                 original = self.generate(body, extra=context, binding='ResetChoice')
-                self.generate(body, extra=(*context, '--local_reset', 'reset.pdl'),
+                self.generate(body, extra=(*context, '--only_release_local_reset', 'reset.pdl'),
                               binding='ResetChoice')
                 self.assertEqual(original, (self.root / 'result.pdl').read_text())
                 reset = (self.root / 'reset.pdl').read_text()
@@ -428,7 +428,7 @@ class Reservations(unittest.TestCase):
                 self.assertNotIn('iWrite b 0b1', reset)
                 replay = subprocess.run([str(BIN), '--icl', 'source.icl', str(fixtures / 'nested.icl'),
                                          '--top_module', 'ResetChoice', '--pdl', 'reset.pdl',
-                                         '--local_reset', 'reset-again.pdl', '--output', 'replay.pdl'],
+                                         '--only_release_local_reset', 'reset-again.pdl', '--output', 'replay.pdl'],
                                         cwd=self.root, text=True, capture_output=True, timeout=40)
                 self.assertEqual(replay.returncode, 0, replay.stdout + replay.stderr)
                 self.assertEqual(reset, (self.root / 'reset-again.pdl').read_text())
@@ -438,7 +438,7 @@ class Reservations(unittest.TestCase):
         fixtures = ROOT / 'tests/cases/ours/pattern_generation/local_reset'
         (self.root / 'source.icl').write_bytes((fixtures / 'alternatives.icl').read_bytes())
         context = ('--icl', fixtures / 'nested.icl', '--top_module', 'ResetChoice',
-                   '--local_reset', 'reset.pdl')
+                   '--only_release_local_reset', 'reset.pdl')
         (self.root / 'result.pdl').write_text('prior flat output')
         (self.root / 'reset.pdl').write_text('prior reset output')
         prefix = 'iTake a; iTake b;'
@@ -472,7 +472,7 @@ class Reservations(unittest.TestCase):
         start = time.monotonic()
         self.generate(body, binding='ResetChoice',
                       extra=('--icl', fixtures / 'nested.icl', '--top_module', 'ResetChoice',
-                             '--local_reset', 'reset.pdl'))
+                             '--only_release_local_reset', 'reset.pdl'))
         elapsed = time.monotonic() - start
         reset = (self.root / 'reset.pdl').read_text()
         self.assertIn('iWrite r00 0b1\niApply', reset)
@@ -495,12 +495,12 @@ class Reservations(unittest.TestCase):
         body = 'iTake reset; iWrite a.value 5; iApply; iWrite b 6; iApply'
         original = self.generate(body)
         (self.root / 'reset.pdl').write_text('prior reset output')
-        error = self.generate(body, ok=False, extra=('--local_reset', 'reset.pdl'))
+        error = self.generate(body, ok=False, extra=('--only_release_local_reset', 'reset.pdl'))
         self.assertIn('taken-but-unwritten', error)
         self.assertEqual((self.root / 'result.pdl').read_text(), original)
         self.assertEqual((self.root / 'reset.pdl').read_text(), 'prior reset output')
         # Without that take, the inserted source must still be executable.
-        self.generate(body.replace('iTake reset;', ''), extra=('--local_reset', 'reset.pdl'))
+        self.generate(body.replace('iTake reset;', ''), extra=('--only_release_local_reset', 'reset.pdl'))
         result = subprocess.run([str(BIN), '--icl', 'source.icl', '--pdl', 'reset.pdl',
                                  '--output', 'reset-replay.pdl'], cwd=self.root,
                                 text=True, capture_output=True, timeout=40)
@@ -553,7 +553,7 @@ class Reservations(unittest.TestCase):
                 source = FIXTURE / f'vendor_{name}.pdl'
                 inputs = ['--icl', str(FIXTURE / 'vendor.icl'), '--bsdl', 'AccessProbe', str(bsdl)]
                 result = subprocess.run([str(BIN), *inputs, '--pdl', str(source),
-                                         '--output', 'result.pdl', '--local_reset', 'reset.pdl',
+                                         '--output', 'result.pdl', '--only_release_local_reset', 'reset.pdl',
                                          '--debug'], cwd=self.root, text=True,
                                         capture_output=True, timeout=40)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

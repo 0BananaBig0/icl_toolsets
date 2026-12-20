@@ -57,7 +57,7 @@ class SourceDistribution(unittest.TestCase):
         inputs = ['--icl', str(fixture / 'nested.icl')]
         sources = ['--pdl', str(fixture / 'procedures.pdl'), str(fixture / 'main.pdl')]
         self.run_command([generator, *inputs, *sources, '--output', 'pattern.pdl',
-                          '--local_reset', 'reset.pdl', '--debug'], temporary)
+                          '--only_release_local_reset', 'reset.pdl', '--debug'], temporary)
         pattern = (temporary / 'pattern.pdl').read_bytes()
         self.run_command([generator, '--icl', 'debug/Network.icl', *sources,
                           '--output', 'flat.pdl'], temporary)
@@ -69,7 +69,7 @@ class SourceDistribution(unittest.TestCase):
         self.assertTrue(rewritten.startswith((fixture / 'procedures.pdl').read_text()))
         self.assertIn('iWrite root 0b1\niApply\niWrite branch.release 0b1\niApply\n', rewritten)
         self.run_command([generator, *inputs, '--pdl', 'reset.pdl',
-                          '--output', 'reset-pattern.pdl', '--local_reset', 'reset-again.pdl'], temporary)
+                          '--output', 'reset-pattern.pdl', '--only_release_local_reset', 'reset-again.pdl'], temporary)
         reset_pattern = (temporary / 'reset-pattern.pdl').read_bytes()
         for write in (b'iWrite a.value 0b1010', b'iWrite b.value 0b0011'):
             self.assertIn(write, reset_pattern)

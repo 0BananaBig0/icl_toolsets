@@ -234,7 +234,7 @@ class IndependentTapPhases(unittest.TestCase):
                            'iReset; iWrite tap1.INSTRUCTION 3; iApply; '
                            'iWrite tap0.INSTRUCTION 3; iWrite c1.value 83; '
                            'iApply -together;\n')
-        text = self.run_tool(pdl, extra=('--local_reset', 'reset.pdl'))
+        text = self.run_tool(pdl, extra=('--only_release_local_reset', 'reset.pdl'))
         self.assertEqual(text, self.run_tool(self.root / 'reset.pdl', 'reset-replay.pdl'))
         self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'replay.pdl'))
 

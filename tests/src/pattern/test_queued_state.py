@@ -90,7 +90,7 @@ Module Chains {
         reset = self.root / 'reset.pdl'
         result = subprocess.run([str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
                                  '--top_module', 'Chains', '--output', str(out),
-                                 '--local_reset', str(reset)], capture_output=True, text=True, timeout=45)
+                                 '--only_release_local_reset', str(reset)], capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(reset.read_text(), body)
         self.assertEqual(out.read_bytes(), self.run_tool(icl, reset, 'again.pdl'))
@@ -98,7 +98,7 @@ Module Chains {
         before = out.read_bytes(), reset.read_bytes()
         result = subprocess.run([str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
                                  '--top_module', 'Chains', '--output', str(out),
-                                 '--local_reset', str(reset)], capture_output=True, text=True, timeout=45)
+                                 '--only_release_local_reset', str(reset)], capture_output=True, text=True, timeout=45)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual((out.read_bytes(), reset.read_bytes()), before)
 
@@ -124,7 +124,7 @@ Module Chains {
         pdl.write_text('iReset; iWrite c.value 9; iState release 1; iApply; iWrite d.value 5; iApply;\n')
         output, reset = self.root / 'result.pdl', self.root / 'reset.pdl'
         args = [str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
-                '--top_module', 'Chains', '--output', str(output), '--local_reset', str(reset)]
+                '--top_module', 'Chains', '--output', str(output), '--only_release_local_reset', str(reset)]
         result = subprocess.run(args, capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         text = reset.read_text()
@@ -176,7 +176,7 @@ Module Chains {
         output, reset = self.root / 'local.pdl', self.root / 'reset.pdl'
         result = subprocess.run([str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
                                  '--top_module', 'Chains', '--output', str(output),
-                                 '--local_reset', str(reset), '--debug'],
+                                 '--only_release_local_reset', str(reset), '--debug'],
                                 capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(output.read_bytes(), baseline)

@@ -206,8 +206,7 @@ Options Parse(int argc, char** argv) {
       value = &result.output;
     } else if (option == "--log") {
       value = &result.log;
-    } else if (option == "--only_release_local_reset" ||
-               option == "--local_reset") {
+    } else if (option == "--only_release_local_reset") {
       value = &result.local_reset;
     } else if (option == "--local_reset_structure") {
       value = &result.local_reset_structure;
@@ -254,8 +253,7 @@ Options Parse(int argc, char** argv) {
   }
   if (result.physical && !result.local_reset.empty()) {
     throw std::runtime_error(
-        "--physical_pdl cannot use --local_reset or "
-        "--only_release_local_reset");
+        "--physical_pdl cannot use --only_release_local_reset");
   }
   if (!result.stil.empty() && !result.stil_timing) {
     throw std::runtime_error("--stil requires --stil_timing");
@@ -1904,8 +1902,6 @@ int main(int argc, char** argv) {
            "  --only_release_local_reset PATH\n"
            "                       Insert only required local reset releases "
            "at caller sites\n"
-           "  --local_reset PATH   Compatibility alias for "
-           "--only_release_local_reset\n"
            "  Local reset reassertions are reported beside the output "
            "as <stem>.rpt.\n"
            "Current logical scheduling: standalone client chains, TAP scans,\n"
@@ -2089,11 +2085,7 @@ int main(int argc, char** argv) {
     const auto* output_operations = &runtime.operations();
     const auto is_model_note = [](const auto& operation) {
       return operation.command == "iNote" && operation.arguments.size() == 1 &&
-             (operation.arguments[0] == pattern::kModeledReadbackNote ||
-              operation.arguments[0] ==
-                  "modeled combinational PIO readback; no live device" ||
-              operation.arguments[0] ==
-                  "modeled PIO/DataRegister readback; no live device");
+             operation.arguments[0] == pattern::kModeledReadbackNote;
     };
     if (options.model_readback &&
         std::any_of(runtime.operations().begin(), runtime.operations().end(),

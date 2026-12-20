@@ -4,7 +4,7 @@ Reviewed on 2026-12-20 in `/home/banana/cpp_workspace/icl-format` on
 `master`, HEAD `bb13cdf1`, **including uncommitted changes**. Start from
 this working tree. Check `git status -sb` and `git diff` before editing.
 Checking out the commit alone loses the generator and requirements changes
-under review.
+under review. The commands below use the current reset option spelling.
 
 | Priority | Finding | Classification |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ requested accesses and emits replayable level-0 PDL. The main pattern must
 release local-reset TDRs in dependency order and establish the scan route
 before the target operation. Infer reset polarity and dependencies from ICL.
 Preserve pending reads, user ordering, unrelated state and reservations.
-The optional `--local_reset` output preserves the user's procedure text
+The optional `--only_release_local_reset` output preserves the user's procedure text
 and inserts prerequisite reset writes at caller sites. It omits writes
 whose only purpose is opening the scan path.
 
@@ -209,7 +209,7 @@ iCall start
 
 **Observed** — Main generation succeeds. It applies `release=1` before
 loading `a.value=7` and retains the release. Add
-`--local_reset "$work/released.pdl"` to the same command and it exits 2
+`--only_release_local_reset "$work/released.pdl"` to the same command and it exits 2
 with `local-reset requirements cannot be released together before this
 write/call`. The following equivalent sequence succeeds with both outputs.
 

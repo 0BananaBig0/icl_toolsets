@@ -190,12 +190,12 @@ iNote [iGetReadData spare_out -dec]; iNote [iGetReadData q -dec]
             other = self.root / "second.pdl"
             other.write_text(second)
             extra = ("--pdl", str(other))
-        original = self.run_tool(icl, pdl, extra=("--local_reset", str(self.root / "reset.pdl"), *extra))
+        original = self.run_tool(icl, pdl, extra=("--only_release_local_reset", str(self.root / "reset.pdl"), *extra))
         reset = (self.root / "reset.pdl").read_text()
         self.assertIn(callbacks.STORE_DEF, reset)
         self.assertIn(callbacks.REQUEST_DEF, reset)
         self.assertEqual(original, self.run_tool(self.root / "debug/Chains.icl", pdl,
-                                                "flat/result.pdl", extra=("--local_reset", str(self.root / "flat/reset.pdl"), *extra)))
+                                                "flat/result.pdl", extra=("--only_release_local_reset", str(self.root / "flat/reset.pdl"), *extra)))
         self.assertEqual(original, self.run_tool(icl, self.root / "result.pdl", "generated/result.pdl"))
         self.assertEqual(original, self.run_tool(icl, self.root / "reset.pdl", "rewritten/result.pdl"))
         return original, reset

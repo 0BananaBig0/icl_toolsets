@@ -263,7 +263,7 @@ class ObservationState(unittest.TestCase):
         result = subprocess.run(
             [str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
              '--top_module', 'Chains', '--output', str(self.root / 'result.pdl'),
-             '--local_reset', str(self.root / 'reset.pdl'), '--debug'],
+             '--only_release_local_reset', str(self.root / 'reset.pdl'), '--debug'],
             capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.root / 'reset.pdl').read_text(), body)
@@ -386,7 +386,7 @@ Module Chains {
             output, reset = self.root / 'result.pdl', self.root / 'reset.pdl'
             result = subprocess.run([str(helpers.BIN), '--icl', str(icl), '--pdl', str(pdl),
                                      '--top_module', 'Chains', '--output', str(output),
-                                     '--local_reset', str(reset)], capture_output=True, text=True, timeout=45)
+                                     '--only_release_local_reset', str(reset)], capture_output=True, text=True, timeout=45)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('iWrite gate 0b1', reset.read_text())
             self.assertIn(flag, reset.read_text())

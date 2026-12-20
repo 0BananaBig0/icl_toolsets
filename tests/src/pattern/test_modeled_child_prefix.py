@@ -183,7 +183,7 @@ iNote [iGetMiscompares child0.local -dec]; iNote [iGetStatus]
 ''',[b'165',b'165',b'4'])
         reset = self.root/'reset.pdl'
         rewritten = self.run_tool(self.root/'source.icl',self.root/'full.pdl','reset-output.pdl',
-                                  extra=('--local_reset',str(reset)))
+                                  extra=('--only_release_local_reset',str(reset)))
         self.assertEqual(rewritten,reference)
         self.assertIn(definition,reset.read_text())
         self.assertEqual(self.run_tool(self.root/'source.icl',reset,'reset/replay.pdl'),reference)
@@ -226,7 +226,7 @@ iScan child0.local 8 -si 60 -so 0 -stable; iApply
         reset = self.root/'rewritten.pdl'
         for source_icl in (icl,self.root/'debug/Chains.icl'):
             rewritten = self.run_tool(source_icl,self.root/'prefix.pdl','reset/result.pdl',
-                extra=('--pdl',str(tail),'--local_reset',str(reset)))
+                extra=('--pdl',str(tail),'--only_release_local_reset',str(reset)))
             self.assertEqual(rewritten,reference)
             self.assertIn(definition,reset.read_text())
             self.assertEqual(self.run_tool(source_icl,reset,'reset/replayed.pdl'),reference)

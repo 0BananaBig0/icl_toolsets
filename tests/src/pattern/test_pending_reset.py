@@ -50,7 +50,7 @@ class PendingReset(unittest.TestCase):
         body = ('iProc reset_top {} {iReset}\n'
                 'iTake gate; iWrite gate 0; iCall reset_top; '
                 'iWrite target 5; iApply')
-        output = self.generate(body, extra=('--local_reset', self.root / 'reset.pdl'))
+        output = self.generate(body, extra=('--only_release_local_reset', self.root / 'reset.pdl'))
         self.assertIn('iWrite target 0b0101', output)
         self.assertIn('iProc reset_top {} {iReset}', (self.root / 'reset.pdl').read_text())
         self.assertEqual(output, self.run_tool(['reset.pdl'], 'reset-replay/result.pdl'))
@@ -59,7 +59,7 @@ class PendingReset(unittest.TestCase):
     def test_canceled_local_reset_target_needs_no_release(self):
         (self.root / 'source.icl').write_bytes((FIXTURE / 'merge/local_reset.icl').read_bytes())
         body = 'iWrite a.value 5; iReset\n'
-        output = self.generate(body, extra=('--local_reset', self.root / 'reset.pdl'),
+        output = self.generate(body, extra=('--only_release_local_reset', self.root / 'reset.pdl'),
                                binding='MergeNetwork')
         self.assertNotIn('iWrite', output)
         self.assertNotIn('iWrite reset', (self.root / 'reset.pdl').read_text())
@@ -68,7 +68,7 @@ class PendingReset(unittest.TestCase):
     def test_applied_access_before_reset_keeps_its_prerequisite(self):
         (self.root / 'source.icl').write_bytes((FIXTURE / 'merge/local_reset.icl').read_bytes())
         body = 'iProc work {} {iWrite a.value 5; iApply; iWrite b.value 6; iReset}\niCall work\n'
-        output = self.generate(body, extra=('--local_reset', self.root / 'reset.pdl'),
+        output = self.generate(body, extra=('--only_release_local_reset', self.root / 'reset.pdl'),
                                binding='MergeNetwork')
         self.assertIn('iWrite reset 0b0', (self.root / 'reset.pdl').read_text())
         self.assertIn('iWrite a.value 0b0101', output)

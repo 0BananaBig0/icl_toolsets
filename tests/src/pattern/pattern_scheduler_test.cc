@@ -249,13 +249,12 @@ void TestParallelRawBoundaries() {
             scheduler.Value("b") == "00",
         "unsupported parallel request leaves state and histories unchanged");
   }
-  rejected = false;
-  try {
-    scheduler.ApplyScan(request);
-  } catch (const std::exception& e) {
-    rejected = std::string(e.what()).find("vector API") != std::string::npos;
-  }
-  Require(rejected, "legacy single-result API rejects parallel before effects");
+  auto trial = scheduler;
+  const auto chains = trial.ApplyRawScans({request});
+  Require(chains.size() == 2 && trial.Value("a") == "1001" &&
+              scheduler.Value("a") == "0000",
+          "one parallel request returns all chains and commits only to its "
+          "scheduler");
   const auto deferred =
       scheduler.NormalizeScan(ParallelRawRequest("first", "3", "1"), true);
   Require(pattern::ReadScanFields(deferred).chain == "first",
@@ -707,7 +706,7 @@ void TestAutomaticChildRawPreparation() {
         {}};
     bool strict = false;
     try {
-      scheduler.ApplyScan(raw);
+      scheduler.ApplyRawScans({raw});
     } catch (const std::runtime_error&) {
       strict = true;
     }
@@ -728,11 +727,11 @@ void TestAutomaticChildRawPreparation() {
     for (bool protected_parent : {false, true}) {
       bool rejected = false;
       try {
-        scheduler.ApplyScan(protected_parent ? raw : invalid,
-                            protected_parent
-                                ? std::map<size_t, std::string>{{open, "0"}}
-                                : std::map<size_t, std::string>{},
-                            &assigned, &preparations);
+        scheduler.ApplyRawScans({protected_parent ? raw : invalid},
+                                protected_parent
+                                    ? std::map<size_t, std::string>{{open, "0"}}
+                                    : std::map<size_t, std::string>{},
+                                &assigned, &preparations);
       } catch (const std::runtime_error&) {
         rejected = true;
       }
@@ -746,7 +745,7 @@ void TestAutomaticChildRawPreparation() {
       }
     }
     const auto physical =
-        scheduler.ApplyScan(raw, {}, &assigned, &preparations);
+        scheduler.ApplyRawScans({raw}, {}, &assigned, &preparations).at(0);
     Require(
         preparations.size() == 1 &&
             preparations[0].writes ==
@@ -758,7 +757,7 @@ void TestAutomaticChildRawPreparation() {
             assigned == std::set<size_t>{value},
         "opt-in returns parent setup and exact child-only raw footprint");
     manual.Apply({{"iWrite", {"open", "1"}, "manual:setup", {}}});
-    Require(manual.ApplyScan(raw).arguments == physical.arguments,
+    Require(manual.ApplyRawScans({raw}).at(0).arguments == physical.arguments,
             "automatic child packet matches explicit manual preparation");
     pattern::NetworkState literal(netlist);
     const auto pin = [&](const std::string& name, char bit) {
@@ -838,11 +837,11 @@ void TestAutomaticChildRawPreparation() {
   std::set<size_t> assigned{open};
   bool rejected = false;
   try {
-    scheduler.ApplyScan({"iScan",
-                         {"child.local", "1", "-si", "1", "-stable"},
-                         "automatic:stable-failure",
-                         {}},
-                        {}, &assigned, &preparations);
+    scheduler.ApplyRawScans({{"iScan",
+                              {"child.local", "1", "-si", "1", "-stable"},
+                              "automatic:stable-failure",
+                              {}}},
+                            {}, &assigned, &preparations);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("stable") != std::string::npos;
   }
@@ -854,11 +853,11 @@ void TestAutomaticChildRawPreparation() {
     Require(scheduler.Value(name) == bits,
             "post-setup stable failure restores every caller-visible value");
   }
-  scheduler.ApplyScan({"iScan",
-                       {"child.leaf.local", "8", "-si", "0x96", "-stable"},
-                       "automatic:retry",
-                       {}},
-                      {}, &assigned, &preparations);
+  scheduler.ApplyRawScans({{"iScan",
+                            {"child.leaf.local", "8", "-si", "0x96", "-stable"},
+                            "automatic:retry",
+                            {}}},
+                          {}, &assigned, &preparations);
   Require(preparations.size() == 2 &&
               assigned ==
                   std::set<size_t>{netlist.node_ids.at("child.leaf.value")} &&
@@ -940,7 +939,8 @@ void TestRawTapMultipleDrScans() {
           {}};
       const auto normalized = scheduler.NormalizeScan(request);
       std::set<size_t> assigned{netlist.nodes.size() + 1};
-      scheduler.ApplyScan(normalized, {{a, "000"}, {b, "00000"}}, &assigned);
+      scheduler.ApplyRawScans({normalized}, {{a, "000"}, {b, "00000"}},
+                              &assigned);
       Require(assigned == std::set<size_t>{a, b} &&
                   std::stoi(scheduler.Value("core.a"), nullptr, 2) == avalue &&
                   std::stoi(scheduler.Value("core.b"), nullptr, 2) == bvalue,
@@ -1024,7 +1024,7 @@ void TestRawTapMultipleDrScans() {
   protected_open.arguments.pop_back();
   bool protected_rejected = false;
   try {
-    changing.ApplyScan(protected_open, {{eid, "0"}}, &assigned);
+    changing.ApplyRawScans({protected_open}, {{eid, "0"}}, &assigned);
   } catch (const std::runtime_error& error) {
     const std::string message = error.what();
     protected_rejected =
@@ -1038,7 +1038,7 @@ void TestRawTapMultipleDrScans() {
             "failed off-path preservation leaves all endpoint state unchanged");
   bool rejected = false;
   try {
-    changing.ApplyScan(open, {}, &assigned);
+    changing.ApplyRawScans({open}, {}, &assigned);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("stable") != std::string::npos;
   }
@@ -1050,7 +1050,7 @@ void TestRawTapMultipleDrScans() {
         changing.Value(name) == value,
         "failed multi-register stable transaction preserves every endpoint");
   open.arguments.pop_back();
-  changing.ApplyScan(open, {}, &assigned);
+  changing.ApplyRawScans({open}, {}, &assigned);
   Require(assigned == std::set<size_t>{aid, bid} &&
               changing.Value("core.extra") == "1",
           "raw topology opening assigns pre-CSU path only and retains "
@@ -1060,7 +1060,7 @@ void TestRawTapMultipleDrScans() {
       {"jtag", "9", "-si", "389", "-so", "311", "-stable"},
       "dynamic:full",
       {}};
-  changing.ApplyScan(full, {{eid, "1"}}, &assigned);
+  changing.ApplyRawScans({full}, {{eid, "1"}}, &assigned);
   Require(assigned == std::set<size_t>{aid, bid, eid} &&
               changing.Value("core.a") == "110" &&
               changing.Value("core.extra") == "0" &&
@@ -1132,15 +1132,15 @@ void TestNoIdBuiltinBypassAliases() {
     scheduler.Reset();
     Require(scheduler.Value("tap.INSTRUCTION") == "1xxx",
             "reset does not fabricate a unique BYPASS encoding");
-    scheduler.ApplyScan(
-        {"iScan", {"jtag", "1", "-si", "1", "-so", "0"}, "no-id:scan", {}});
+    scheduler.ApplyRawScans(
+        {{"iScan", {"jtag", "1", "-si", "1", "-so", "0"}, "no-id:scan", {}}});
     Require(scheduler.Value("tap.INSTRUCTION") == "1xxx",
             "known BYPASS data scan retains uncertain held IR bits");
     for (const auto& code : {"8", "15"}) {
-      scheduler.ApplyScan(
-          {"iScan", {"-ir", "jtag", "4", "-si", code}, "no-id:ir", {}});
-      scheduler.ApplyScan(
-          {"iScan", {"jtag", "1", "-si", "0", "-so", "0"}, "no-id:data", {}});
+      scheduler.ApplyRawScans(
+          {{"iScan", {"-ir", "jtag", "4", "-si", code}, "no-id:ir", {}}});
+      scheduler.ApplyRawScans(
+          {{"iScan", {"jtag", "1", "-si", "0", "-so", "0"}, "no-id:data", {}}});
     }
     if (!flat) source = pattern::SerializeIcl(netlist);
   }
@@ -1183,8 +1183,8 @@ void TestRawTapBuiltinDrScans() {
       {}};
   std::set<size_t> assigned{netlist.nodes.size() + 1};
   const auto normalized = scheduler.NormalizeScan(idcode);
-  scheduler.ApplyScan(normalized, {{tap.instruction_register, "0010"}},
-                      &assigned);
+  scheduler.ApplyRawScans({normalized}, {{tap.instruction_register, "0010"}},
+                          &assigned);
   Require(
       assigned == std::set<size_t>{tap.data_registers.at("DEVICE_ID")} &&
           scheduler.Value("tap.INSTRUCTION") == "0010",
@@ -1238,7 +1238,8 @@ void TestRawTapBuiltinDrScans() {
       {"jtag", "1", "-si", "1", "-so", "0", "-stable"},
       "builtin:bypass",
       {}};
-  scheduler.ApplyScan(bypass, {{tap.instruction_register, "1111"}}, &assigned);
+  scheduler.ApplyRawScans({bypass}, {{tap.instruction_register, "1111"}},
+                          &assigned);
   for (char tms : std::string("100")) cycle(tms);
   Require(literal.Value("TDO", true) == "0",
           "BYPASS capture is zero independent of prior shift");
@@ -1257,8 +1258,8 @@ void TestRawTapBuiltinDrScans() {
   const auto failed_assigned = assigned;
   bool private_rejected = false;
   try {
-    scheduler.ApplyScan(bypass, {{tap.instruction_register, "0010"}},
-                        &assigned);
+    scheduler.ApplyRawScans({bypass}, {{tap.instruction_register, "0010"}},
+                            &assigned);
   } catch (const std::runtime_error& error) {
     // This context is appended by private Apply, after raw normalization.
     private_rejected =
@@ -1272,7 +1273,8 @@ void TestRawTapBuiltinDrScans() {
   public_rejected(scheduler);
   pattern::ScanScheduler failed_copy(scheduler);
   public_rejected(failed_copy);
-  scheduler.ApplyScan(bypass, {{tap.instruction_register, "1111"}}, &assigned);
+  scheduler.ApplyRawScans({bypass}, {{tap.instruction_register, "1111"}},
+                          &assigned);
   for (char tms : std::string("100")) cycle(tms);
   cycle('1', '1');
   cycle('1');
@@ -1285,7 +1287,7 @@ void TestRawTapBuiltinDrScans() {
   const auto before = assigned;
   bool rejected = false;
   try {
-    scheduler.ApplyScan(invalid, {}, &assigned);
+    scheduler.ApplyRawScans({invalid}, {}, &assigned);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("length") != std::string::npos;
   }
@@ -1337,7 +1339,7 @@ void TestRawTapDrScans() {
   const auto sentinel = assigned;
   bool rejected = false;
   try {
-    scheduler.ApplyScan(invalid, {}, &assigned);
+    scheduler.ApplyRawScans({invalid}, {}, &assigned);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("length") != std::string::npos;
   }
@@ -1345,7 +1347,8 @@ void TestRawTapDrScans() {
               scheduler.Value("core.r") == "00000000",
           "bad raw DR geometry leaves state and assigned output unchanged");
   const auto physical =
-      scheduler.ApplyScan(normalized, {{reg, "00000000"}}, &assigned);
+      scheduler.ApplyRawScans({normalized}, {{reg, "00000000"}}, &assigned)
+          .at(0);
   Require(physical.arguments == normalized.arguments &&
               assigned == std::set<size_t>{reg} &&
               scheduler.Value("core.r") == "10010110" &&
@@ -1433,7 +1436,7 @@ void TestRawTapDrScans() {
   }
   rejected = false;
   try {
-    bad.ApplyScan(stable, {}, &assigned);
+    bad.ApplyRawScans({stable}, {}, &assigned);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("stable") != std::string::npos;
   }
@@ -1444,7 +1447,7 @@ void TestRawTapDrScans() {
             "failed stable post-route preserves every endpoint");
   }
   stable.arguments.pop_back();
-  bad.ApplyScan(stable, {}, &assigned);
+  bad.ApplyRawScans({stable}, {}, &assigned);
   Require(bad.Value("core.r") == "10010111" &&
               assigned ==
                   std::set<size_t>{bad_network.netlist.node_ids.at("core.r")},
@@ -1496,7 +1499,7 @@ void TestRawTapIrScans() {
   std::set<size_t> assigned{sentinel};
   bool rejected = false;
   try {
-    scheduler.ApplyScan(invalid, {}, &assigned);
+    scheduler.ApplyRawScans({invalid}, {}, &assigned);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("length") != std::string::npos;
   }
@@ -1504,7 +1507,7 @@ void TestRawTapIrScans() {
               scheduler.Value("tap.INSTRUCTION") == "0010",
           "invalid IR geometry leaves controller and assigned output intact");
   const auto physical =
-      scheduler.ApplyScan(normalized, {{ir, "0010"}}, &assigned);
+      scheduler.ApplyRawScans({normalized}, {{ir, "0010"}}, &assigned).at(0);
   Require(
       physical.arguments == normalized.arguments &&
           assigned == std::set<size_t>{ir} &&
@@ -1671,7 +1674,8 @@ void TestRawTapUnknownInput() {
       std::vector<pattern::ScanStep> preparations(1);
       preparations[0].serial = "sentinel";
       const auto physical =
-          scheduler.ApplyScan(request, {}, &assigned, &preparations);
+          scheduler.ApplyRawScans({request}, {}, &assigned, &preparations)
+              .at(0);
       scan(instruction, bits);
       Require(assigned == std::set<size_t>{id} && preparations.empty() &&
                   scheduler.Value(netlist.nodes[id].name) == bits &&
@@ -1706,9 +1710,9 @@ void TestRawTapUnknownInput() {
       preparations[0].serial = "sentinel";
       bool rejected = false;
       try {
-        scheduler.ApplyScan(request,
-                            {{id, scheduler.Value(netlist.nodes[id].name)}},
-                            &assigned, &preparations);
+        scheduler.ApplyRawScans({request},
+                                {{id, scheduler.Value(netlist.nodes[id].name)}},
+                                &assigned, &preparations);
       } catch (const std::runtime_error&) {
         rejected = true;
       }
@@ -1722,7 +1726,7 @@ void TestRawTapUnknownInput() {
                 "failed literal unknown transaction preserves every endpoint");
       }
       request.arguments[instruction ? 4 : 3] = instruction ? "3" : "0x96";
-      scheduler.ApplyScan(request, {}, &assigned, &preparations);
+      scheduler.ApplyRawScans({request}, {}, &assigned, &preparations);
       Require(assigned == std::set<size_t>{id} && preparations.empty(),
               "known transaction retries after unknown reservation failure");
     }
@@ -1771,7 +1775,7 @@ void TestRawTapUnknownStableRollback() {
         "iScan", {"jtag", "8", "-si", "0b0000000x", "-stable"}, "x:stable", {}};
     bool rejected = false;
     try {
-      scheduler.ApplyScan(request, {}, &assigned, &preparations);
+      scheduler.ApplyRawScans({request}, {}, &assigned, &preparations);
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("stable") != std::string::npos;
     }
@@ -1784,7 +1788,7 @@ void TestRawTapUnknownStableRollback() {
               "post-replay unknown stable failure rolls back all endpoints");
     }
     request.arguments[3] = "0b10x101x0";
-    scheduler.ApplyScan(request, {}, &assigned, &preparations);
+    scheduler.ApplyRawScans({request}, {}, &assigned, &preparations);
     Require(
         scheduler.Value("core.r") == "10x101x0" && preparations.empty() &&
             assigned == std::set<size_t>{netlist->node_ids.at("core.r")},
@@ -1812,10 +1816,11 @@ void TestMixedChildFallbackPreparation() {
   Require(
       scheduler.NormalizeScan(root).arguments == expected.arguments,
       "successful fallback invalidates the native attempt's pre-route cache");
-  scheduler.ApplyScan({"iScan",
-                       {"child.local", "9", "-si", "0b101001011", "-stable"},
-                       "fallback:child-raw",
-                       {}});
+  scheduler.ApplyRawScans(
+      {{"iScan",
+        {"child.local", "9", "-si", "0b101001011", "-stable"},
+        "fallback:child-raw",
+        {}}});
   Require(scheduler.Value("open") == "1" &&
               scheduler.Value("child.enable") == "1" &&
               scheduler.Value("child.leaf.value") == "10100101",
@@ -1864,7 +1869,7 @@ void TestMixedChildRawPreparation() {
   std::set<size_t> assigned{open};
   bool length_rejected = false;
   try {
-    scheduler.ApplyScan(invalid, {{open, "1"}}, &assigned);
+    scheduler.ApplyRawScans({invalid}, {{open, "1"}}, &assigned);
   } catch (const std::runtime_error& error) {
     length_rejected =
         std::string(error.what()).find("length") != std::string::npos;
@@ -1873,14 +1878,15 @@ void TestMixedChildRawPreparation() {
               scheduler.Value("child.value") == "00000000" &&
               assigned == std::set<size_t>{open},
           "failed child geometry keeps preparation and assignment output");
-  const auto physical = scheduler.ApplyScan(deferred, {{open, "1"}}, &assigned);
+  const auto physical =
+      scheduler.ApplyRawScans({deferred}, {{open, "1"}}, &assigned).at(0);
   Require(
       physical.arguments[0] == "client" && physical.arguments[1] == "9" &&
           physical.arguments[3] == "0b101001011" &&
           assigned == std::set<size_t>{value},
       "prepared child uses full root CSU with child-only authored footprint");
   cold.Apply(preparation);
-  cold.ApplyScan(raw, {{open, "1"}});
+  cold.ApplyRawScans({raw}, {{open, "1"}});
   for (const auto& [name, bits] : before) {
     Require(
         scheduler.Value(name) == cold.Value(name),
@@ -2119,17 +2125,17 @@ void TestMixedRootRawPreparation() {
   Require(rejected, "deferred preparation requires immutable client metadata");
   rejected = false;
   try {
-    scheduler.ApplyScan({"iScan",
-                         {"client", "9", "-si", "0b101001010", "-stable"},
-                         "mixed:bad-stable",
-                         {}});
+    scheduler.ApplyRawScans({{"iScan",
+                              {"client", "9", "-si", "0b101001010", "-stable"},
+                              "mixed:bad-stable",
+                              {}}});
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("stable") != std::string::npos;
   }
   Require(rejected && scheduler.Value("open") == "1" &&
               scheduler.Value("child.value") == "00000000",
           "native raw failure retains separately successful preparation");
-  scheduler.ApplyScan(setup);
+  scheduler.ApplyRawScans({setup});
   Require(scheduler.Value("child.value") == "10100101" &&
               scheduler.Value("open") == "1",
           "raw replay uses the prepared route after a failed trial");
@@ -2165,7 +2171,7 @@ void TestRawScanReservations() {
     std::set<size_t> assigned{head, tail};
     const pattern::Operation scan{
         "iScan", {"child.local", "8", "-si", "0xa5"}, "reserve:scan", {}};
-    scheduler.ApplyScan(scan, preserved, &assigned);
+    scheduler.ApplyRawScans({scan}, preserved, &assigned);
     Require(assigned == std::set<size_t>{child} &&
                 scheduler.Value("head") == "101" &&
                 scheduler.Value("tail") == "10101" &&
@@ -2175,8 +2181,8 @@ void TestRawScanReservations() {
     resources.Change({"iTake", {"child.value[3]"}, "reserve:take", {}});
     resources.Assigned(
         {{"iState", {"child.value[3]", "0"}, "reserve:state", {}}}, scheduler);
-    scheduler.ApplyScan(
-        {"iScan", {"child.local", "8", "-si", "0x3c"}, "reserve:replace", {}},
+    scheduler.ApplyRawScans(
+        {{"iScan", {"child.local", "8", "-si", "0x3c"}, "reserve:replace", {}}},
         resources.Values(), &assigned);
     resources.AssignedScans(assigned, scheduler);
     Require(resources.Values().at(child) == "xxxx1xxx",
@@ -2191,7 +2197,7 @@ void TestRawScanReservations() {
       assigned = {tail};
       bool rejected = false;
       try {
-        scheduler.ApplyScan(scan, invalid, &assigned);
+        scheduler.ApplyRawScans({scan}, invalid, &assigned);
       } catch (const std::runtime_error& error) {
         if (invalid.count(netlist.node_ids.at("tck"))) {
           Require(std::string(error.what()).find("reserved resource tck") !=
@@ -2222,11 +2228,11 @@ void TestRawScanReservations() {
     assigned = {head, tail};
     bool rejected = false;
     try {
-      scheduler.ApplyScan({"iScan",
-                           {"child.local", "8", "-si", "0bxxxxxx01"},
-                           "reserve:unknown",
-                           {}},
-                          resources.Values(), &assigned);
+      scheduler.ApplyRawScans({{"iScan",
+                                {"child.local", "8", "-si", "0bxxxxxx01"},
+                                "reserve:unknown",
+                                {}}},
+                              resources.Values(), &assigned);
     } catch (const std::runtime_error& error) {
       rejected =
           std::string(error.what()).find("reserved") != std::string::npos;
@@ -2237,12 +2243,12 @@ void TestRawScanReservations() {
       Require(scheduler.Value(name) == value,
               "failed raw preservation is atomic");
     }
-    scheduler.ApplyScan(scan, resources.Values(), &assigned);
+    scheduler.ApplyRawScans({scan}, resources.Values(), &assigned);
     resources.AssignedScans(assigned, scheduler);
     Require(resources.Values().at(child) == "xxxx0xxx",
             "known retry refreshes history after failed unknown assignment");
-    scheduler.ApplyScan(
-        {"iScan", {"client", "16", "-si", "0"}, "reserve:root", {}}, {},
+    scheduler.ApplyRawScans(
+        {{"iScan", {"client", "16", "-si", "0"}, "reserve:root", {}}}, {},
         &assigned);
     Require(assigned == std::set<size_t>{head, child, tail},
             "root scan explicitly addresses all pre-route storage");
@@ -2258,7 +2264,7 @@ void TestRawScanReservations() {
     const auto locks = ports.Values();
     const pattern::Operation root{
         "iScan", {"client", "16", "-si", "0x2000"}, "reserve:root-ports", {}};
-    scheduler.ApplyScan(root, locks, &assigned);
+    scheduler.ApplyRawScans({root}, locks, &assigned);
     ports.AssignedScans(assigned, scheduler);
     Require(assigned == std::set<size_t>{head, child, tail} &&
                 scheduler.Value("sel") == "1" &&
@@ -2276,8 +2282,8 @@ void TestRawScanReservations() {
       assigned = {tail};
       bool invalid = false;
       try {
-        scheduler.ApplyScan(root, {{netlist.node_ids.at("sel"), mask}},
-                            &assigned);
+        scheduler.ApplyRawScans({root}, {{netlist.node_ids.at("sel"), mask}},
+                                &assigned);
       } catch (const std::runtime_error& error) {
         invalid = std::string(error.what()).find("invalid reserved") !=
                   std::string::npos;
@@ -2312,10 +2318,11 @@ void TestRawScanReservations() {
                        : std::vector<std::string>{"si", "child.si"}) {
         pattern::ScanScheduler trial(netlist);
         trial.Reset();
-        trial.ApplyScan({"iScan",
-                         {"client", "16", "-si", output_wave ? "0x0b40" : "0"},
-                         "reserve:preload",
-                         {}});
+        trial.ApplyRawScans(
+            {{"iScan",
+              {"client", "16", "-si", output_wave ? "0x0b40" : "0"},
+              "reserve:preload",
+              {}}});
         const auto old_head = trial.Value("head");
         const auto old_child = trial.Value("child.value");
         const auto old_tail = trial.Value("tail");
@@ -2329,8 +2336,8 @@ void TestRawScanReservations() {
         assigned = {tail};
         bool conflict = false;
         try {
-          trial.ApplyScan(waveform, {{netlist.node_ids.at(name), "0"}},
-                          &assigned);
+          trial.ApplyRawScans({waveform}, {{netlist.node_ids.at(name), "0"}},
+                              &assigned);
         } catch (const std::runtime_error& error) {
           conflict =
               std::string(error.what()).find("reserved resource " + name) !=
@@ -2349,15 +2356,16 @@ void TestRawScanReservations() {
                        : std::vector<std::string>{"si", "child.si"}) {
         pattern::ScanScheduler trial(netlist);
         trial.Reset();
-        trial.ApplyScan({"iScan",
-                         {"client", "16", "-si", output_lock ? "0" : "0x0b40"},
-                         "",
-                         {}});
-        trial.ApplyScan(
-            {"iScan",
-             {"child.local", "8", "-si", output_lock ? "0x5a" : "0"},
-             "",
-             {}},
+        trial.ApplyRawScans(
+            {{"iScan",
+              {"client", "16", "-si", output_lock ? "0" : "0x0b40"},
+              "",
+              {}}});
+        trial.ApplyRawScans(
+            {{"iScan",
+              {"child.local", "8", "-si", output_lock ? "0x5a" : "0"},
+              "",
+              {}}},
             {{netlist.node_ids.at(name), "0"}});
         Require(
             trial.Value(name) == "0",
@@ -2372,8 +2380,8 @@ void TestRawScanReservations() {
   pattern::ScanScheduler scheduler(netlist);
   scheduler.Reset();
   std::set<size_t> assigned;
-  scheduler.ApplyScan(
-      {"iScan", {"client", "1", "-si", "1"}, "reserve:opening", {}}, {},
+  scheduler.ApplyRawScans(
+      {{"iScan", {"client", "1", "-si", "1"}, "reserve:opening", {}}}, {},
       &assigned);
   Require(
       assigned == std::set<size_t>{netlist.node_ids.at("open")},
@@ -2398,19 +2406,20 @@ void TestRawPortReservationScale() {
   const auto netlist = pattern::Elaborate(design, "Top");
   pattern::ScanScheduler initial(netlist);
   initial.Reset();
-  initial.ApplyScan({"iScan",
-                     {"client", std::to_string(width + 8), "-si", "0"},
-                     "reserve:wide-preload",
-                     {}});
+  initial.ApplyRawScans({{"iScan",
+                          {"client", std::to_string(width + 8), "-si", "0"},
+                          "reserve:wide-preload",
+                          {}}});
   const auto start = std::chrono::steady_clock::now();
   for (const std::string& name :
        std::vector<std::string>{"sel", "si", "so", "child.si", "child.so"}) {
     pattern::ScanScheduler trial(initial);
-    trial.ApplyScan({"iScan",
-                     {"child.local", std::to_string(width), "-si", "0"},
-                     "reserve:wide-port",
-                     {}},
-                    {{netlist.node_ids.at(name), name == "sel" ? "1" : "0"}});
+    trial.ApplyRawScans(
+        {{"iScan",
+          {"child.local", std::to_string(width), "-si", "0"},
+          "reserve:wide-port",
+          {}}},
+        {{netlist.node_ids.at(name), name == "sel" ? "1" : "0"}});
     Require(trial.Value("child.value") == std::string(width, '0'),
             "constant wide port proof preserves complete scan loads");
   }
@@ -2441,10 +2450,10 @@ void TestGatedSibRawScans() {
     }
     bool rejected = false;
     try {
-      scheduler.ApplyScan({"iScan",
-                           {"client", "1", "-si", "1", "-stable"},
-                           "sib:bad-stable",
-                           {}});
+      scheduler.ApplyRawScans({{"iScan",
+                                {"client", "1", "-si", "1", "-stable"},
+                                "sib:bad-stable",
+                                {}}});
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("stable") != std::string::npos;
     }
@@ -2519,11 +2528,11 @@ void TestGatedSibRawScans() {
       pin("tck", '0');
       literal.Clock(controls('0', '0', '1'), false);
       phase('0', '0', '0', '0');
-      scheduler.ApplyScan(
-          {"iScan",
-           {"client", std::to_string(payload.size()), "-si", "0b" + payload},
-           "sib:scan",
-           {}});
+      scheduler.ApplyRawScans(
+          {{"iScan",
+            {"client", std::to_string(payload.size()), "-si", "0b" + payload},
+            "sib:scan",
+            {}}});
       for (const auto& node : netlist.nodes) {
         if (node.model == pattern::ModelKind::kPort ||
             node.model == pattern::ModelKind::kRegister) {
@@ -2540,26 +2549,26 @@ void TestGatedSibRawScans() {
     Require(
         scheduler.Value("child.value") == "00111100",
         "closing updates the previously active child and reopening retains it");
-    scheduler.ApplyScan({"iScan",
-                         {"client", "9", "-si", "0b101001011", "-stable"},
-                         "sib:known",
-                         {}});
+    scheduler.ApplyRawScans({{"iScan",
+                              {"client", "9", "-si", "0b101001011", "-stable"},
+                              "sib:known",
+                              {}}});
     rejected = false;
     try {
-      scheduler.ApplyScan({"iScan",
-                           {"client", "9", "-si", "0", "-stable"},
-                           "sib:bad-close",
-                           {}});
+      scheduler.ApplyRawScans({{"iScan",
+                                {"client", "9", "-si", "0", "-stable"},
+                                "sib:bad-close",
+                                {}}});
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("stable") != std::string::npos;
     }
     Require(rejected && scheduler.Value("open") == "1" &&
                 scheduler.Value("child.value") == "10100101",
             "failed closing-stable scan rolls back target and selector");
-    scheduler.ApplyScan({"iScan",
-                         {"client", "9", "-si", "0b10x01x011", "-stable"},
-                         "sib:partial",
-                         {}});
+    scheduler.ApplyRawScans({{"iScan",
+                              {"client", "9", "-si", "0b10x01x011", "-stable"},
+                              "sib:partial",
+                              {}}});
     scheduler.Apply({{"iWrite", {"child.value[1]", "1"}, "sib:write", {}}});
     Require(scheduler.Value("child.value") == "10101111",
             "failed stable trial cannot pollute partial-X controlling fill");
@@ -2570,8 +2579,8 @@ void TestGatedSibRawScans() {
     inactive_reset.Reset();
     rejected = false;
     try {
-      inactive_reset.ApplyScan(
-          {"iScan", {"client", "1", "-si", "0"}, "sib:inactive-reset", {}});
+      inactive_reset.ApplyRawScans(
+          {{"iScan", {"client", "1", "-si", "0"}, "sib:inactive-reset", {}}});
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("reset") != std::string::npos;
     }
@@ -2633,8 +2642,8 @@ void TestDynamicChildRawScans() {
                leaf = id("child.leaf.value");
     pattern::ScanScheduler scheduler(netlist);
     scheduler.Reset();
-    scheduler.ApplyScan(
-        {"iScan", {"client", "1", "-si", "1"}, "dynamic:outer", {}});
+    scheduler.ApplyRawScans(
+        {{"iScan", {"client", "1", "-si", "1"}, "dynamic:outer", {}}});
     std::map<std::string, std::string> before;
     for (const auto& node : netlist.nodes) {
       if (node.model == pattern::ModelKind::kPort ||
@@ -2644,10 +2653,10 @@ void TestDynamicChildRawScans() {
     }
     bool rejected = false;
     try {
-      scheduler.ApplyScan({"iScan",
-                           {"child.local", "1", "-si", "1", "-stable"},
-                           "dynamic:bad-open",
-                           {}});
+      scheduler.ApplyRawScans({{"iScan",
+                                {"child.local", "1", "-si", "1", "-stable"},
+                                "dynamic:bad-open",
+                                {}}});
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("stable") != std::string::npos;
     }
@@ -2711,7 +2720,7 @@ void TestDynamicChildRawScans() {
     for (const auto& payload : {std::string("11"), std::string("1010010111"),
                                 std::string("0011110001"), std::string("11")}) {
       scan(payload);
-      const auto result = scheduler.ApplyScan(operations[index++]);
+      const auto result = scheduler.ApplyRawScans({operations[index++]}).at(0);
       Require(result.arguments[1] == std::to_string(payload.size()) &&
                   result.arguments[3] == "0b" + payload,
               "dynamic child emits the literal root CSU geometry and SI");
@@ -2725,26 +2734,28 @@ void TestDynamicChildRawScans() {
     }
     Require(scheduler.Value("child.leaf.value") == "00111100",
             "inner closing updates leaf and reopening preserves it");
-    scheduler.ApplyScan({"iScan",
-                         {"child.local", "9", "-si", "0b101001011", "-stable"},
-                         "dynamic:known",
-                         {}});
+    scheduler.ApplyRawScans(
+        {{"iScan",
+          {"child.local", "9", "-si", "0b101001011", "-stable"},
+          "dynamic:known",
+          {}}});
     rejected = false;
     try {
-      scheduler.ApplyScan({"iScan",
-                           {"child.local", "9", "-si", "0", "-stable"},
-                           "dynamic:bad-close",
-                           {}});
+      scheduler.ApplyRawScans({{"iScan",
+                                {"child.local", "9", "-si", "0", "-stable"},
+                                "dynamic:bad-close",
+                                {}}});
     } catch (const std::runtime_error& error) {
       rejected = std::string(error.what()).find("stable") != std::string::npos;
     }
     Require(rejected && scheduler.Value("child.enable") == "1" &&
                 scheduler.Value("child.leaf.value") == "10100101",
             "failed local stable closing preserves selectors and leaf data");
-    scheduler.ApplyScan({"iScan",
-                         {"child.local", "9", "-si", "0b10x01x011", "-stable"},
-                         "dynamic:partial",
-                         {}});
+    scheduler.ApplyRawScans(
+        {{"iScan",
+          {"child.local", "9", "-si", "0b10x01x011", "-stable"},
+          "dynamic:partial",
+          {}}});
     scheduler.Apply(
         {{"iWrite", {"child.leaf.value[1]", "1"}, "dynamic:fill", {}}});
     Require(scheduler.Value("child.leaf.value") == "10101111",
@@ -2763,25 +2774,31 @@ void TestActiveChildRawScans() {
     physical.Reset();
     const pattern::Operation open{
         "iScan", {"client", "1", "-si", "1"}, "child:open", {}};
-    child.ApplyScan(open);
-    physical.ApplyScan(open);
+    child.ApplyRawScans({open});
+    physical.ApplyRawScans({open});
     const pattern::Operation known{
         "iScan",
         {"client", "9", "-si", "0b101001011", "-stable"},
         "child:known",
         {}};
-    child.ApplyScan(known);
-    physical.ApplyScan(known);
-    const auto actual = child.ApplyScan(
-        {"iScan",
-         {"child.local", "8", "-si", "0b10x01x01", "-so", "0x3c", "-stable"},
-         "child:partial",
-         {}});
-    const auto expected = physical.ApplyScan(
-        {"iScan",
-         {"client", "9", "-si", "0b10x01x011", "-so", "0b00111100x", "-stable"},
-         "child:physical",
-         {}});
+    child.ApplyRawScans({known});
+    physical.ApplyRawScans({known});
+    const auto actual =
+        child
+            .ApplyRawScans({{"iScan",
+                             {"child.local", "8", "-si", "0b10x01x01", "-so",
+                              "0x3c", "-stable"},
+                             "child:partial",
+                             {}}})
+            .at(0);
+    const auto expected =
+        physical
+            .ApplyRawScans({{"iScan",
+                             {"client", "9", "-si", "0b10x01x011", "-so",
+                              "0b00111100x", "-stable"},
+                             "child:physical",
+                             {}}})
+            .at(0);
     Require(actual.arguments == expected.arguments,
             "child raw SI/SO retarget to the same physical root CSU");
     child.Apply({{"iWrite", {"child.value[1]", "1"}, "child:fill", {}}});
@@ -2824,12 +2841,12 @@ void TestActiveChildRawScans() {
     child.Idle(1);
     physical.Idle(1);
     copied.Idle(1);
-    copied.ApplyScan(setup);
-    child.ApplyScan(setup);
-    physical.ApplyScan({"iScan",
-                        {"client", "9", "-si", "0b001111001", "-stable"},
-                        "child:physical",
-                        {}});
+    copied.ApplyRawScans({setup});
+    child.ApplyRawScans({setup});
+    physical.ApplyRawScans({{"iScan",
+                             {"client", "9", "-si", "0b001111001", "-stable"},
+                             "child:physical",
+                             {}}});
     same(child, physical);
     same(copied, child);
     child.NormalizeScan(setup);
@@ -2951,12 +2968,12 @@ Module Top {
               "101" + invert("10100101", input_inverse) + tail_input;
           pattern::ScanScheduler scheduler(netlist);
           scheduler.Reset();
-          scheduler.ApplyScan(
-              {"iScan",
-               {"client", "16", "-si",
-                "0b101" + invert("00000000", input_inverse) + tail_input},
-               "child:initial",
-               {}});
+          scheduler.ApplyRawScans(
+              {{"iScan",
+                {"client", "16", "-si",
+                 "0b101" + invert("00000000", input_inverse) + tail_input},
+                "child:initial",
+                {}}});
           pattern::NetworkState literal(netlist);
           literal.SetRegister(head, "101", "101");
           literal.SetRegister(child, "00000000", "00000000");
@@ -2996,11 +3013,14 @@ Module Top {
           pin("tck", '0');
           literal.Clock(controls('0', '0', '1'), false);
           phase('0', '0', '0', '0');
-          const auto result = scheduler.ApplyScan(
-              {"iScan",
-               {"child.local", "8", "-si", "0xa5", "-so", "0x3c"},
-               "child:scan",
-               {}});
+          const auto result =
+              scheduler
+                  .ApplyRawScans(
+                      {{"iScan",
+                        {"child.local", "8", "-si", "0xa5", "-so", "0x3c"},
+                        "child:scan",
+                        {}}})
+                  .at(0);
           Require(result.arguments[0] == "client" &&
                       result.arguments[1] == "16" &&
                       result.arguments[3] == "0b" + input &&
@@ -3036,8 +3056,8 @@ Module Top {
           }
           bool rejected = false;
           try {
-            scheduler.ApplyScan(
-                {"iScan", {"child.local", "7"}, "child:bad", {}});
+            scheduler.ApplyRawScans(
+                {{"iScan", {"child.local", "7"}, "child:bad", {}}});
           } catch (const std::runtime_error&) {
             rejected = true;
           }
@@ -3116,8 +3136,8 @@ Module Top {
       pin("tck", '0');
       literal.Clock({{value, {'0', '0', '1', '1'}}}, false);
       phase('0', '0', '0', '0');
-      scheduler.ApplyScan(
-          {"iScan", {"client", "8", "-si", "0b" + payload}, "hier:1", {}});
+      scheduler.ApplyRawScans(
+          {{"iScan", {"client", "8", "-si", "0b" + payload}, "hier:1", {}}});
       for (const auto& node : netlist.nodes) {
         if (node.model == pattern::ModelKind::kPort ||
             node.model == pattern::ModelKind::kRegister) {
@@ -3243,11 +3263,13 @@ void TestRawSerialAliases() {
               const std::string expected_bits(expected.rbegin(),
                                               expected.rend());
               const auto lowered =
-                  scheduler.ApplyScan({"iScan",
+                  scheduler
+                      .ApplyRawScans({{"iScan",
                                        {"client", "5", "-si", "0b" + payload,
                                         "-so", "0b" + expected_bits},
                                        "alias:1",
-                                       {}});
+                                       {}}})
+                      .at(0);
               Require(lowered.arguments[3] == "0b" + payload &&
                           lowered.arguments[5] == "0b" + expected_bits,
                       "raw scan keeps physical SI and SO payloads unchanged");
@@ -3301,7 +3323,7 @@ void TestModeledRootScans() {
         {"iScan", {"client", "8", "-si", "0xa5", "-so", "0x3c"}, "raw:1", {}});
     Require(scheduler.Value("value") == "00000000",
             "normalizing a queued raw scan does not execute it");
-    scheduler.ApplyScan(normalized);
+    scheduler.ApplyRawScans({normalized});
     Require(
         scheduler.Value("value") == "10100101" && scheduler.Value("si") == "1",
         "raw SI updates native state and retains the final SI pin");
@@ -3314,7 +3336,7 @@ void TestModeledRootScans() {
     auto control = scheduler;
     bool rejected = false;
     try {
-      scheduler.ApplyScan({"iScan", {"client", "7"}, "raw:bad", {}});
+      scheduler.ApplyRawScans({{"iScan", {"client", "7"}, "raw:bad", {}}});
     } catch (const std::runtime_error&) {
       rejected = true;
     }
@@ -3329,8 +3351,8 @@ void TestModeledRootScans() {
                 scheduler.Value("value") == control.Value("value"),
             "ordinary masked writes use raw scan controlling fill");
     scheduler.Reset();
-    scheduler.ApplyScan(
-        {"iScan", {"client", "8", "-si", "0b10x01x01"}, "raw:x", {}});
+    scheduler.ApplyRawScans(
+        {{"iScan", {"client", "8", "-si", "0b10x01x01"}, "raw:x", {}}});
     Require(scheduler.Value("value") == "10x01x01",
             "unknown raw data stays unknown in native hardware state");
     scheduler.Apply(write);
@@ -4611,14 +4633,14 @@ void TestSharedTapInputRawApply() {
       {"iScan", {"-ir", "IFA", "4", "-si", "15", "-so", "1"}, "", {}}};
   bool rejected = false;
   try {
-    scheduler.ApplyScans(scans);
+    scheduler.ApplyRawScans(scans);
   } catch (const std::runtime_error& error) {
     rejected = std::string(error.what()).find("one raw scan per apply") !=
                std::string::npos;
   }
   Require(rejected && scheduler.Value("cA.tapA.INSTRUCTION") == "0010",
           "a multi-scan call on shared TDI preserves the original instruction");
-  scheduler.ApplyScan(scans.back());
+  scheduler.ApplyRawScans({scans.back()});
   Require(scheduler.Value("cA.tapA.INSTRUCTION") == "1111",
           "a single scan can update an instruction through shared TDI");
 }

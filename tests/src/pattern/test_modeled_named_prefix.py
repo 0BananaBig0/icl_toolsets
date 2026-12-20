@@ -136,7 +136,7 @@ iNote [iGetStatus -clear]; iNote [iGetStatus]
         for model in (icl,self.root/'debug/Chains.icl'):
             reset = self.root/'reset.pdl'
             self.assertEqual(self.run_tool(model,pdl,'reset/result.pdl',
-                             extra=('--local_reset',str(reset))),reference)
+                             extra=('--only_release_local_reset',str(reset))),reference)
             self.assertEqual(reset.read_bytes(),pdl.read_bytes())
             self.assertEqual(self.run_tool(model,reset,'reset/replayed.pdl'),reference)
 
@@ -197,7 +197,7 @@ iReset; iMerge -begin; iCall first; iCall nested; iMerge -end
 '''+('iGetReadData client -chain first\n' if observe else ''))
                     out.write_bytes(b'keep output\n');reset.write_bytes(b'keep reset\n')
                     diagnostic = self.run_tool(icl,pdl,'protected.pdl',ok=False,
-                                     extra=('--local_reset',str(reset)) if local else ())
+                                     extra=('--only_release_local_reset',str(reset)) if local else ())
                     self.assertIn('length',diagnostic)
                     self.assertEqual(out.read_bytes(),b'keep output\n')
                     self.assertEqual(reset.read_bytes(),b'keep reset\n')

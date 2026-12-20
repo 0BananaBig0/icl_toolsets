@@ -564,7 +564,7 @@ iCall configure
         self.assertIn(b'iReset\niWrite release 0b1\niApply\niWrite a.value 0b0111', pattern)
         log, reset = self.root / 'log', self.root / 'reset.pdl'
         command = [cli.BIN, '--strict-ieee', '--icl', 'source.icl', '--pdl', 'source.pdl',
-                   '--debug', '--output', 'result.pdl', '--log', log, '--local_reset', reset]
+                   '--debug', '--output', 'result.pdl', '--log', log, '--only_release_local_reset', reset]
         source = self.root / 'source.pdl'
         for extra in ([], ['--model_readback']):
             result = subprocess.run(command + extra, cwd=self.root, capture_output=True,
@@ -605,7 +605,7 @@ iCall test
                       b'iWrite a.value 0b0111\niApply\n', pattern)
         self.assertEqual(pattern.count(b'iWrite release 0b1\n'), 1)
         reset = self.root / 'reset.pdl'
-        self.flags += ('--local_reset', reset)
+        self.flags += ('--only_release_local_reset', reset)
         icl, source = self.root / 'source.icl', self.root / 'source.pdl'
         paths = (self.root / 'result.pdl', self.root / 'debug/Chains.icl', reset)
         init = 'iProc init {} { iReset; iWrite release 1; iApply }\niCall init\n'
@@ -642,7 +642,7 @@ iCall test
 iCall start
 """
         self.replay(RESET_CHAIN, source)
-        self.flags += ('--local_reset', self.root / 'reset.pdl')
+        self.flags += ('--only_release_local_reset', self.root / 'reset.pdl')
         message = self.run_tool(self.root / 'source.icl', self.root / 'source.pdl', ok=False)
         self.assertIn('source.pdl:6:', message)
         self.assertIn('a.value', message)
@@ -686,7 +686,7 @@ iCall configure
         self.assertIn(b'iWrite a.value 0b0111', target)
         self.assertEqual(end, b'}\n')
         reset = self.root / 'reset.pdl'
-        self.flags += ('--local_reset', reset)
+        self.flags += ('--only_release_local_reset', reset)
         self.assertEqual(pattern, self.run_tool(self.root / 'source.icl', self.root / 'source.pdl'))
         self.assertEqual(reset.read_text(), commands.replace(
             'iCall configure', 'iWrite release 0b1\niApply\niWrite branch.release 0b1\niApply\niCall configure'))

@@ -843,10 +843,11 @@ class Runtime::Impl {
   std::optional<std::pair<size_t, std::string>> CallbackHistoryNote(
       const std::vector<std::string>& arguments) const {
     if (!netlist_) return std::nullopt;
-    const bool tagged = arguments.size() == 2 && (arguments[0] == "-comment" ||
-                                                  arguments[0] == "-status");
-    if (!tagged && arguments.size() != 1) return std::nullopt;
-    const auto& note = arguments[tagged ? 1 : 0];
+    if (arguments.size() != 2 ||
+        (arguments[0] != "-comment" && arguments[0] != "-status")) {
+      return std::nullopt;
+    }
+    const auto& note = arguments[1];
     const std::string prefix = "modeled callback read history unavailable ";
     if (note.rfind(prefix, 0) != 0) return std::nullopt;
     const auto separator = note.find(' ', prefix.size());

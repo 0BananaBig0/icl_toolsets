@@ -20,7 +20,7 @@ class RawTapBuiltinDr(unittest.TestCase):
 
     def replay(self, body, inputs=None):
         source = self.source(body)
-        text = self.run_tool(source, inputs=inputs, extra=('--debug', '--local_reset', 'reset.pdl'))
+        text = self.run_tool(source, inputs=inputs, extra=('--debug', '--only_release_local_reset', 'reset.pdl'))
         self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'generated.pdl', inputs=inputs))
         flat = ['--icl', 'debug/BuiltinDrTop.icl']
         self.assertEqual(text, self.run_tool(source, 'flat.pdl', inputs=flat))
@@ -208,7 +208,7 @@ class RawTapBuiltinDr(unittest.TestCase):
         self.replay('iReset; iScan -ir jtag 4 -si 5; iApply; '
                     'iScan jtag 1 -si 0 -so 1; iApply\n')
 
-    def test_legacy_flat_semantic_case_and_canonical_duplicates(self):
+    def test_mixed_case_bsdl_requires_canonical_flat_keys(self):
         self.configure_bsdl('A (0101)', 'UserReg[2] (A CAPTURES 10)')
         bsdl = dr.pathlib.Path(self.inputs[-1])
         bsdl.write_text(bsdl.read_text().replace('IJTAG_ON', 'ijtag_on'))
@@ -224,24 +224,21 @@ class RawTapBuiltinDr(unittest.TestCase):
         self.assertIsNotNone(match)
         metadata = json.loads(json.loads(match.group(1)))
         tap = metadata['taps'][0]
-        for field in (5, 7):
-            for item in tap[field]:
-                if item[0] == 'IJTAG_ON': item[0] = 'ijtag_on'
-        for item in tap[6]:
-            if item[0] == 'USERREG': item[0] = 'UserReg'
         def write_metadata():
             encoded = json.dumps(json.dumps(metadata, separators=(',', ':')))
             flat.write_text(text[:match.start(1)] + encoded + text[match.end(1):])
-        write_metadata()
         source = self.source(body)
-        self.assertEqual(expected, self.run_tool(source, 'legacy.pdl', inputs=['--icl', str(flat)]))
-        for field in (5, 6, 7):
-            original = [item[:] for item in tap[field]]
-            item = next(x for x in original if x[0] in ('ijtag_on', 'UserReg'))
-            tap[field].append([item[0].upper(), item[1]])
+        self.assertEqual(expected, self.run_tool(source, 'canonical.pdl', inputs=['--icl', str(flat)]))
+        for field, key in ((5, 'IJTAG_ON'), (6, 'USERREG'), (7, 'IJTAG_ON')):
+            item = next(x for x in tap[field] if x[0] == key)
+            item[0] = key.lower()
             write_metadata()
             self.assertIn('mapping', self.run_tool(source, 'bad.pdl', ok=False, inputs=['--icl', str(flat)]))
-            tap[field] = original
+            item[0] = key
+            tap[field].append(item[:])
+            write_metadata()
+            self.assertIn('mapping', self.run_tool(source, 'bad.pdl', ok=False, inputs=['--icl', str(flat)]))
+            tap[field].pop()
 
     def test_reset_idcode_and_selected_bypass_replay(self):
         result = self.replay('iReset; iScan jtag 32 -si 0x89abcdef -so 0x10000003 -stable; iApply; '

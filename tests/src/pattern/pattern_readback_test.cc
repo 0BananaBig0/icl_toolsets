@@ -81,7 +81,7 @@ void TestDynamicChildCommittedGeometry() {
       {"client", "9", "-si", "0b001111000", "-so", "0b00000000x"},
       "test",
       {}};
-  const auto committed = scheduler.ApplyScan(root);
+  const auto committed = scheduler.ApplyRawScans({root}).at(0);
   const pattern::Operation note{
       "iNote",
       {"-comment",
@@ -96,14 +96,14 @@ void TestDynamicChildCommittedGeometry() {
   pattern::ScanScheduler copy(scheduler);
   bool failed = false;
   try {
-    scheduler.ApplyScan(root);
+    scheduler.ApplyRawScans({root});
   } catch (const std::runtime_error&) {
     failed = true;
   }
   Require(failed && scheduler.ModeledRawHistory(note, committed).has_value(),
           "failed raw execution preserves the last committed geometry");
-  scheduler.ApplyScan(
-      {"iScan", {"client", "1", "-si", "0b1", "-so", "0bx"}, "test", {}});
+  scheduler.ApplyRawScans(
+      {{"iScan", {"client", "1", "-si", "0b1", "-so", "0bx"}, "test", {}}});
   Require(
       !scheduler.ModeledRawHistory(note, committed) &&
           copy.ModeledRawHistory(note, committed).has_value(),
@@ -171,15 +171,18 @@ Module Top {
        "modeled dynamic child raw history client child0.local 0bxxxxxxxx"},
       "test",
       {}};
-  const auto first = scheduler.ApplyScan(scan);
+  const auto first = scheduler.ApplyRawScans({scan}).at(0);
   const auto before = scheduler.ModeledRawHistory(note, first);
   Require(before && !before->inverted,
           "first result retains its actual polarity");
   pattern::ScanScheduler copy(scheduler);
   std::optional<pattern::Operation> observed;
-  const auto second = scheduler.ApplyScan(
-      scan, {}, nullptr, nullptr,
-      [&](const auto& operation, const auto&) { observed = operation; });
+  const auto second =
+      scheduler
+          .ApplyRawScans(
+              {scan}, {}, nullptr, nullptr,
+              [&](const auto& operation, const auto&) { observed = operation; })
+          .at(0);
   Require(first.arguments == second.arguments,
           "successive route changes can have identical canonical scan fields");
   Require(!scheduler.ModeledRawHistory(note, first),
@@ -722,8 +725,8 @@ Module Top {
   std::vector<pattern::ScanStep> preparations;
   bool thrown = false;
   try {
-    scheduler.ApplyScan(
-        {"iScan", {"client", "4", "-si", "6", "-so", "0"}, "raw", {}}, {},
+    scheduler.ApplyRawScans(
+        {{"iScan", {"client", "4", "-si", "6", "-so", "0"}, "raw", {}}}, {},
         &assigned, &preparations, [&](const auto& operation, const auto& bits) {
           Require(bits == "1001" && operation.arguments[3] == "0b0110",
                   "raw callback carries actual return and canonical request");
@@ -737,9 +740,9 @@ Module Top {
               assigned.count(netlist.node_ids.at("r")) && preparations.empty(),
           "raw subscriber failure retains committed state and outputs");
   std::string actual;
-  scheduler.ApplyScan({"iScan", {"client", "4", "-si", "0"}, "next", {}}, {},
-                      nullptr, nullptr,
-                      [&](const auto&, const auto& bits) { actual = bits; });
+  scheduler.ApplyRawScans(
+      {{"iScan", {"client", "4", "-si", "0"}, "next", {}}}, {}, nullptr,
+      nullptr, [&](const auto&, const auto& bits) { actual = bits; });
   Require(actual == "0110" && scheduler.Value("r") == "0000",
           "next raw call uses committed state after callback error");
   const auto readback = pattern::MakeModeledReadback(netlist);
@@ -770,19 +773,19 @@ void TestRawTapObservationCommit() {
   for (bool literal : {false, true}) {
     pattern::ScanScheduler scheduler(network.netlist);
     scheduler.Reset();
-    scheduler.ApplyScan(
-        {"iScan", {"-ir", "jtag", "4", "-si", "3"}, "setup", {}});
+    scheduler.ApplyRawScans(
+        {{"iScan", {"-ir", "jtag", "4", "-si", "3"}, "setup", {}}});
     scheduler.Assume("core.r", "00001001");
     std::set<size_t> assigned;
     std::vector<pattern::ScanStep> preparations;
     bool thrown = false;
     const std::string committed = literal ? "0x1001x0" : "00000110";
     try {
-      scheduler.ApplyScan(
-          {"iScan",
-           {"jtag", "8", "-si", "0b" + committed, "-so", "0"},
-           "raw-tap",
-           {}},
+      scheduler.ApplyRawScans(
+          {{"iScan",
+            {"jtag", "8", "-si", "0b" + committed, "-so", "0"},
+            "raw-tap",
+            {}}},
           {}, &assigned, &preparations, [&](const auto&, const auto& bits) {
             Require(bits == "00001001", "raw TAP observes actual old data");
             throw std::runtime_error("raw TAP listener failure");
@@ -796,9 +799,9 @@ void TestRawTapObservationCommit() {
                 preparations.empty(),
             "raw TAP subscriber failure preserves committed transaction");
     std::string actual;
-    scheduler.ApplyScan({"iScan", {"jtag", "8", "-si", "0"}, "next", {}}, {},
-                        nullptr, nullptr,
-                        [&](const auto&, const auto& bits) { actual = bits; });
+    scheduler.ApplyRawScans(
+        {{"iScan", {"jtag", "8", "-si", "0"}, "next", {}}}, {}, nullptr,
+        nullptr, [&](const auto&, const auto& bits) { actual = bits; });
     Require(actual == committed && scheduler.Value("core.r") == "00000000",
             "raw TAP follow-up observes committed binary/literal state");
   }
@@ -1172,7 +1175,8 @@ Module Top {
   const pattern::Operation wait{
       "iRunLoop", {"18446744073709551615", "-sck", "out"}, "test", {}};
   std::vector<pattern::Operation> operations{
-      check, {"iClockOverride", {"out", "-freqDivider", "2"}, "test", {}},
+      check,
+      {"iClockOverride", {"out", "-freqDivider", "2"}, "test", {}},
       wait};
   const auto* updates = readback(operations, false);
   Require(updates && updates->bits.empty() && updates->failures == 0,

@@ -14,11 +14,11 @@ class ArgumentResetSources(unittest.TestCase):
     def check(self, source, icl=helpers.FIXTURE):
         (self.root / 'source.pdl').write_text(source)
         self.run_tool('--icl', icl, '--pdl', 'source.pdl',
-                      '--output', 'out.pdl', '--local_reset', 'reset.pdl', '--debug')
+                      '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl', '--debug')
         rewritten = (self.root / 'reset.pdl').read_text()
         self.assertIn('apply ', rewritten)
         self.run_tool('--icl', icl, '--pdl', 'reset.pdl',
-                      '--output', 'reset-pattern.pdl', '--local_reset', 'again.pdl')
+                      '--output', 'reset-pattern.pdl', '--only_release_local_reset', 'again.pdl')
         self.assertEqual(rewritten, (self.root / 'again.pdl').read_text())
         for pattern in ('out.pdl', 'reset-pattern.pdl'):
             self.run_tool('--icl', icl, '--pdl', pattern,
@@ -26,7 +26,7 @@ class ArgumentResetSources(unittest.TestCase):
             self.assertEqual((self.root / pattern).read_bytes(),
                              (self.root / 'fixed.pdl').read_bytes())
         self.run_tool('--icl', 'debug/Network.icl', '--pdl', 'source.pdl',
-                      '--output', 'flat.pdl', '--local_reset', 'flat-reset.pdl')
+                      '--output', 'flat.pdl', '--only_release_local_reset', 'flat-reset.pdl')
         self.assertEqual((self.root / 'out.pdl').read_bytes(),
                          (self.root / 'flat.pdl').read_bytes())
         self.assertEqual(rewritten, (self.root / 'flat-reset.pdl').read_text())
@@ -184,9 +184,9 @@ Module Network {
     def test_physical_mode_rejects_source_rewrite(self):
         icl, bsdl, _ = self.physical_fixture()
         result = self.run_tool('--physical_pdl', '--icl', icl, '--pdl', 'source.pdl',
-                               '--bsdl', 'AccessProbe', bsdl, '--local_reset', 'reset.pdl',
+                               '--bsdl', 'AccessProbe', bsdl, '--only_release_local_reset', 'reset.pdl',
                                ok=False)
-        self.assertIn('--physical_pdl cannot use --local_reset', result.stdout)
+        self.assertIn('--physical_pdl cannot use --only_release_local_reset', result.stdout)
 
     def test_physical_unknown_loads_and_extra_commands_rejected(self):
         icl, bsdl, commands = self.physical_fixture()
@@ -357,7 +357,7 @@ Module Network {
         (self.root / 'first.pdl').write_text(definition)
         (self.root / 'second.pdl').write_text(body)
         self.run_tool('--icl', icl, '--pdl', 'first.pdl', 'second.pdl',
-                      '--output', 'out.pdl', '--local_reset', 'reset.pdl', '--debug')
+                      '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl', '--debug')
         rewritten = (self.root / 'reset.pdl').read_text()
         expected = (self.root / 'out.pdl').read_text()
         self.assertTrue(rewritten.startswith(definition))
@@ -454,15 +454,15 @@ Module Network {
         (self.root / 'second.pdl').write_text(second)
         icl = self.opposing_resets()
         self.run_tool('--icl', icl, '--pdl', 'first.pdl', 'second.pdl',
-                      '--output', 'out.pdl', '--local_reset', 'reset.pdl', '--debug')
+                      '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl', '--debug')
         rewritten = (self.root / 'reset.pdl').read_text()
         self.assertIn(declaration, rewritten)
         self.assertTrue(rewritten.endswith('iPDLLevel 0\n'))
         self.run_tool('--icl', icl, '--pdl', 'reset.pdl',
-                      '--output', 'replay.pdl', '--local_reset', 'again.pdl')
+                      '--output', 'replay.pdl', '--only_release_local_reset', 'again.pdl')
         self.assertEqual(rewritten, (self.root / 'again.pdl').read_text())
         self.run_tool('--icl', 'debug/Network.icl', '--pdl', 'first.pdl', 'second.pdl',
-                      '--output', 'flat.pdl', '--local_reset', 'flat-reset.pdl')
+                      '--output', 'flat.pdl', '--only_release_local_reset', 'flat-reset.pdl')
         self.assertEqual(rewritten, (self.root / 'flat-reset.pdl').read_text())
         (self.root / 'level1-command.pdl').write_text('set forbidden 1\n')
         result = self.run_tool('--icl', icl, '--pdl', 'reset.pdl', 'level1-command.pdl',
@@ -492,7 +492,7 @@ Module Network {
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text('previous artifact\n')
                 result = self.run_tool('--icl', icl, '--pdl', 'first.pdl', 'second.pdl',
-                                       '--output', 'protected.pdl', '--local_reset', 'reset.pdl',
+                                       '--output', 'protected.pdl', '--only_release_local_reset', 'reset.pdl',
                                        '--debug', ok=False)
                 self.assertIn(diagnostic, result.stdout + result.stderr)
                 for name in ['protected.pdl', 'reset.pdl', 'debug/Network.icl']:
@@ -505,7 +505,7 @@ Module Network {
         for name in ['protected.pdl', 'reset.pdl']:
             (self.root / name).write_text('previous artifact\n')
         result = self.run_tool('--icl', self.opposing_resets(), '--pdl', 'source.pdl',
-                               '--output', 'protected.pdl', '--local_reset', 'reset.pdl', ok=False)
+                               '--output', 'protected.pdl', '--only_release_local_reset', 'reset.pdl', ok=False)
         self.assertIn('invocation cleanup did not complete', result.stdout + result.stderr)
         for name in ['protected.pdl', 'reset.pdl']:
             self.assertEqual((self.root / name).read_text(), 'previous artifact\n')
@@ -544,7 +544,7 @@ Module Network {
                 (self.root / 'source.pdl').write_text(source)
                 (self.root / 'reset.pdl').write_text('previous artifact\n')
                 result = self.run_tool('--icl', self.opposing_resets(), '--pdl', 'source.pdl',
-                                       '--output', 'protected.pdl', '--local_reset', 'reset.pdl', ok=False)
+                                       '--output', 'protected.pdl', '--only_release_local_reset', 'reset.pdl', ok=False)
                 self.assertIn('namespace interference', result.stdout + result.stderr)
                 self.assertEqual((self.root / 'reset.pdl').read_text(), 'previous artifact\n')
 
@@ -575,7 +575,7 @@ Module Network {
                 for name in ['out.pdl', 'reset.pdl']:
                     (self.root / name).write_text('previous artifact\n')
                 self.run_tool('--icl', self.opposing_resets(), '--pdl', 'source.pdl',
-                              '--output', 'out.pdl', '--local_reset', 'reset.pdl', ok=False)
+                              '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl', ok=False)
                 for name in ['out.pdl', 'reset.pdl']:
                     self.assertEqual((self.root / name).read_text(), 'previous artifact\n')
 
@@ -620,7 +620,7 @@ Module Network {
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('previous artifact\n')
         failure = self.run_tool('--icl', icl, resource, '--pdl', 'source.pdl',
-                                 '--output', 'out.pdl', '--local_reset', 'reset.pdl',
+                                 '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl',
                                  '--debug', ok=False)
         self.assertIn('reserved r.gate', failure.stdout)
         for name in ['out.pdl', 'reset.pdl', 'debug/Network.icl']:
@@ -729,7 +729,7 @@ Module Network {
         for name in ('out.pdl', 'reset.pdl'):
             (self.root / name).write_text('previous artifact\n')
         self.run_tool('--icl', helpers.FIXTURE, '--pdl', 'source.pdl',
-                      '--output', 'out.pdl', '--local_reset', 'reset.pdl', ok=False)
+                      '--output', 'out.pdl', '--only_release_local_reset', 'reset.pdl', ok=False)
         for name in ('out.pdl', 'reset.pdl'):
             self.assertEqual((self.root / name).read_text(), 'previous artifact\n')
 

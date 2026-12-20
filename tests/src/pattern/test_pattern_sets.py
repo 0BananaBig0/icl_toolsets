@@ -151,7 +151,7 @@ iProc open_gate {} { iWrite core.gate 1; iApply }
         flags = ['--pattern_set', 'first', '--pdl', lock, '--pattern_set', 'second']
         self.assertIn('reserved tap.INSTRUCTION', self.run_tool(
             flags + ['--no_initial_ireset', '--pdl', need], ok=False))
-        output = self.run_tool(flags + ['--pdl', need, '--local_reset', 'portable.pdl'])
+        output = self.run_tool(flags + ['--pdl', need, '--only_release_local_reset', 'portable.pdl'])
         self.assertEqual(output.count('iReset\n'), 2)
         self.assertIn('iWrite core.target 0b0101', output)
         self.assertEqual(output, self.run_tool(['--pdl', self.root / 'portable.pdl'], output='again.pdl'))

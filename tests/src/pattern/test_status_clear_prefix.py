@@ -198,7 +198,7 @@ iReset; iWrite r 9; iApply; iCall ops::access 6
         _,reference = self.continued(raw.ROOT,prefix,'iNote [iGetStatus]\n',[b'2',b'0'])
         reset = self.root/'reset.pdl'
         rewritten = self.run_tool(self.root/'source.icl',self.root/'full.pdl','reset-result.pdl',
-                                  extra=('--local_reset',str(reset)))
+                                  extra=('--only_release_local_reset',str(reset)))
         self.assertEqual(reference,rewritten)
         self.assertIn(definition,reset.read_text())
         self.assertEqual(reference,self.run_tool(self.root/'source.icl',reset,'reset/replay.pdl'))

@@ -84,8 +84,7 @@ Reuse each release until an effective PDL operation reasserts that reset.
 An unchanged scan load, ordinary comparison or superseded queued write
 does not count as a reassertion. Preserve explicit user writes. Only omit
 redundant logical loads when replay preserves the full ordered scan loads,
-comparisons and generated PDL. Keep `--local_reset` as a compatibility
-alias for `--only_release_local_reset`.
+comparisons and generated PDL.
 
 1. Trace each target's reset sources. If a reset-control TDR has its own
    reset, follow that dependency upstream. Identify which controls need a write.
@@ -341,6 +340,12 @@ Apply this order to every implementation decision, including cases where
 sources conflict or IEEE 1687-2014 leaves behavior unspecified. It covers ICL
 and PDL parsing, formatting, language services, pattern generation and TAP
 modeling.
+
+Compatibility follows these external references. Earlier versions of this
+repository do not establish a compatibility requirement. Retire obsolete
+CLI options, internal APIs and generated formats when doing so preserves
+current functionality. Migrate in-tree callers and keep current replay,
+strict validation and external tool verification intact.
 
 Follow the normative IEEE productions, rules and permissions. Informative
 examples help interpret them. A lower-priority source may supply an

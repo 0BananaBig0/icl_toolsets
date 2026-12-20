@@ -60,7 +60,7 @@ def main():
                        "--icl", str(model), "--pdl", str(program), "--top_module", "Chains",
                        "--output", str(result), "--model_readback", "--debug"]
             if form == "source":
-                command += ["--local_reset", str(reset)]
+                command += ["--only_release_local_reset", str(reset)]
             started = time.monotonic()
             proc = subprocess.Popen(command, cwd=folder, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, start_new_session=True)

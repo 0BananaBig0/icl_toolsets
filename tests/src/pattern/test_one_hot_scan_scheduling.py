@@ -73,7 +73,7 @@ Module OneHotTop {
         for source in variants:
             with self.subTest(source=source):
                 (self.root / 'source.icl').write_text(source)
-                text = self.run_tool(extra=('--local_reset', 'reset.pdl'))
+                text = self.run_tool(extra=('--only_release_local_reset', 'reset.pdl'))
                 for branch in ['left', 'right']:
                     self.assertIn(f'iRead {branch}.low 0b1001', text)
                     self.assertIn(f'iRead {branch}.high 0b10', text)
@@ -131,7 +131,7 @@ Module OneHotTop {
                     path = self.root / name
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text('previous artifact\n')
-                message = self.run_tool(ok=False, extra=('--local_reset', 'reset.pdl'))
+                message = self.run_tool(ok=False, extra=('--only_release_local_reset', 'reset.pdl'))
                 self.assertIn(diagnostic, message)
                 for name in artifacts:
                     self.assertEqual((self.root / name).read_text(), 'previous artifact\n')
