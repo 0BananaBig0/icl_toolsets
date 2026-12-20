@@ -615,7 +615,9 @@ Writes can justify a DataRegister's data, address and enables through primary
 inputs, scan storage or both. The generator applies primary inputs atomically
 and settles cascaded data updates after qualified scan events. A scan-driven
 write can require an explicit update even if the data is already held.
-Capture uses the selected route before that frame's update. Two reads
+A pin-only write still drives the requested pins when the values match
+the previous apply. Holding a pin during an unrelated scan cannot satisfy
+that request. Capture uses the selected route before that frame's update. Two reads
 colliding on a capture bit may require separate scans.
 
 ```sh
@@ -1788,7 +1790,10 @@ For example, when a mux passes the inactive global reset only with
 the dependent group. A pin controlling a reset on a register must be
 released before writing that register. Unchanged pin slices stay out of
 the rewrite. If the procedure already applies the release before use,
-the caller needs no extra write.
+the caller needs no extra write. For a partly released reset, the preview
+uses pin bits supplied by prior applies or controlling `iState` commands
+at the blocked access. The solver constrains caller writes separately
+against the reservations in force before the call.
 
 If a procedure resets the network and then accesses a target held in local
 reset, a release inserted before the call can be lost. Main generation can

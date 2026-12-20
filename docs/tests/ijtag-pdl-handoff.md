@@ -46,7 +46,7 @@ until a small example demonstrates the behavior.
 
 ### 1. Pin-controlled local reset in the caller rewrite
 
-**Fixed in `259a13fc` and `d2ab3b50`.** Reproduced in both baseline builds. Use the `pin.icl` model and seven PDL lines
+**Fixed in `259a13fc`, `d2ab3b50` and `a9f26208`.** Reproduced in both baseline builds. Use the `pin.icl` model and seven PDL lines
 in [Generator.test_reset_report_primary_pin](../../tests/src/pattern/test_icl_pattern_generation_main.py).
 Append these two lines to `pin.pdl` after the apply of `iWrite enable 0`.
 
@@ -68,13 +68,20 @@ Now `released.pdl` contains `iWrite enable 0b1` and `iApply` after line 7,
 before the dependent access. No extra `iReset` appears. The report
 identifies `child.rst`, the effective write on line 6 and apply on line 7.
 
-The five [pin release regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
+The six [pin release regressions](../../tests/src/pattern/test_icl_pattern_generation_main.py)
 check the caller text directly. A pending read stays with its original
 apply. Only the required pin slice changes. An explicit release inside a
 call can serve the later access. When the call releases only one of
-several controls, the caller supplies the missing slices. Reassertion followed by access inside
-the same call can leave no safe insertion site. Rejection preserves the
+several controls, the caller supplies the missing slices. This also holds
+when a single reset needs two pin bits and the procedure supplies one
+through an apply or `iState`. Reassertion followed by access inside the same
+call can leave no safe insertion site. Rejection preserves the
 pattern, report, caller file and flat ICL.
+
+`Generator.test_repeated_pin_write` repeats an explicit pin write in two
+separate applies. The second zero previously failed with an unexpressible
+scan. The second one produced an unrelated write to `child.r`. Both
+commands must remain pin writes. A held value alone creates no report.
 
 ### 2. Pending operations across procedure replacement
 
@@ -327,7 +334,7 @@ See the [scheduler](../../src/pattern/pattern_scheduler.cc) and
 ## Verification and handoff
 
 From the repository root, [build both generators](../src/pattern/pattern-generation.md#build-and-run)
-if missing or stale. This focused check passed on 2026-12-20 with 17 tests
+if missing or stale. This focused check passed on 2026-12-20 with 19 tests
 per build and 134 K04 checks. It covers the original regressions, the
 three follow-up fixes and both clock merge variants.
 
@@ -338,9 +345,9 @@ for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
   python3 -B tests/src/pattern/test_icl_pattern_generation_main.py "$gen" \
     VersionedPdl.test_dynamic_initial_version Generator.test_release_only_option_and_replay \
     Generator.test_reset_reassertion_report Generator.test_reset_reassertion_ignores_holds \
-    Generator.test_reset_report_primary_pin Generator.test_pin_release_rewrite \
+    Generator.test_reset_report_primary_pin Generator.test_pin_release_rewrite Generator.test_repeated_pin_write \
     Generator.test_pin_release_before_register Generator.test_pin_release_before_pending_read \
-    Generator.test_pin_release_partial_call \
+    Generator.test_pin_release_partial_call Generator.test_pin_release_partial_control \
     Generator.test_pin_release_inside_call_and_reservation Generator.test_pending_redefinition
   python3 -B tests/src/pattern/test_pattern_netlist.py "$gen" \
     GeneratorProfile.test_set_fail GeneratorProfile.test_selection_after_reset \
@@ -353,10 +360,10 @@ python3 -B tests/src/test_ieee1687.py --build build --group K04
 ```
 
 The [2026-12-20 qualification](tessent-ijtag-access.md#follow-up-qualification)
-passed 2,032 tests in 103 scripts per build, 11,240 IEEE checks, seven
+passed 2,034 tests in 103 scripts per build, 11,240 IEEE checks, seven
 offline goldens and 81 directional round trips. Three dynamic multi-TAP
-scale cases reached the solver limit under concurrent load and passed in
-isolation. No live vendor tools ran during this handoff.
+scale cases reached the solver limit under concurrent load before review.
+The isolated runs passed before and after the review fixes. No live vendor tools ran during this handoff.
 
 For each change, reproduce the gap first and keep a passing control. Check
 the actual output, then replay generated PDL against the original model

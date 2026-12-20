@@ -29,7 +29,9 @@ call and apply locations. Keep these controls when extending Tcl handling.
 
 The [pin release cases](../../../tests/src/pattern/test_icl_pattern_generation_main.py)
 cover both release values, reassertion, explicit release, a protected
-neighboring bit and a pending comparison. Test more complex reset
+neighboring bit and a pending comparison. A two-bit reset mux also
+checks a call that supplies a taken or held bit before the access.
+Test more complex reset
 expressions against the actual caller text. Main generation can supply a
 missing prerequisite and conceal an incomplete rewrite.
 
