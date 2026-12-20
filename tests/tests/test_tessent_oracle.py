@@ -118,7 +118,8 @@ class Oracle(unittest.TestCase):
     def test_bsdl_entity_is_explicit_and_validated(self):
         self.case['bsdl'] = 'tests/model.bsdl'
         (self.root / self.case['bsdl']).write_text('entity Probe is end Probe;')
-        for index, entity in enumerate([None, '', 'bad name', 'x/y', 17]):
+        for index, entity in enumerate([None, '', 'bad name', 'x/y', 17, [], ['A', 'a'],
+                                        ['A', 'bad name'], ['A', None]]):
             with self.subTest(entity=entity):
                 self.case['bsdl_entity'] = entity
                 output = self.root / f'entity_{index}'
@@ -128,6 +129,16 @@ class Oracle(unittest.TestCase):
         del self.case['bsdl_entity']
         with self.assertRaisesRegex(ValueError, 'bsdl_entity'):
             oracle.validate(self.root, [self.case])
+
+    def test_invalid_execution_settings_are_rejected_before_staging(self):
+        for key, values in (
+                ('active_tck_period_ns', [None, True, 0, -1, 1.5, 2**64, '100; exit']),
+                ('compare_constant_capture_values', [None, False, 'off; exit', ['off']]),
+                ('bsdl_entity', ['Unbound'])):
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, key):
+                        oracle.validate(self.root, [dict(self.case, **{key: value})])
 
     def test_invalid_bsdl_inputs_are_rejected_before_staging(self):
         for index, invalid in enumerate(['../escape.bsdl', '/outside.bsdl',

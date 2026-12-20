@@ -18,6 +18,66 @@ class RoundTrips(unittest.TestCase):
     setUp = Goldens.setUp
     prepared = Goldens.prepared
     vendor_evidence = Goldens.vendor_evidence
+
+    def test_multiple_tap_manifests_bind_all_entities(self):
+        fixtures = rt.ROOT / 'tests/cases/ours/pattern_generation/multiple_taps'
+        generator = self.binaries['icl-pattern-generation']
+        for stem in ('probe_cases', 'loading_probe_cases'):
+            cases = json.loads((fixtures / (stem + '.json')).read_text())['cases']
+            bundle = self.work / stem
+            report = rt.prepare(rt.ROOT, cases, bundle, generator, 'forward')
+            for job in report['cases']:
+                with self.subTest(case=job['id']):
+                    folder = bundle / ('test_' + job['id'])
+                    if job['id'] == 'multiple_implicit':
+                        self.assertEqual(job['status'], 'generator_failed')
+                        self.assertIn('multiple TAPs require explicit reset connectivity',
+                                      (folder / 'generator.log').read_text())
+                        continue
+                    self.assertEqual(job['status'], 'ready_reference_only')
+                    self.assertEqual((folder / 'run.tcl').read_text().count('-bsdl_file'), 1)
+                    (folder / 'generator.log').rename(folder / 'preparation.log')
+                    generated = rt.regenerate(folder, job, job, 'forward', generator)
+                    self.assertEqual(generated.read_bytes(), (folder / 'ours.pdl').read_bytes())
+                    trace = rt.grouped(self.trace, folder, job, generated, '')
+                    self.assertEqual(trace['binding'], 'MultiTapTop')
+                    if job['id'].startswith('multiple_'):
+                        self.assertIn('iWrite tapB.INSTRUCTION', generated.read_text())
+
+    def test_configured_clock_and_capture_survive_replay(self):
+        fixture = rt.ROOT / 'tests/cases/ours/tessent_golden/limits'
+        shutil.copyfile(fixture / 'WaitClient.icl', self.root / 'input.icl')
+        (self.root / 'input.pdl').write_text(
+            (fixture / 'WaitClient.pdl').read_text().replace('1 -tck', '-time 250ns'))
+        self.case.update(top='Chains', active_tck_period_ns=100,
+                         compare_constant_capture_values='off')
+        generator = self.binaries['icl-pattern-generation']
+        job = rt.prepare(self.root, [self.case], self.bundle, generator, 'forward')['cases'][0]
+        self.assertEqual(job['status'], 'ready_reference_only')
+        folder = self.bundle / 'test_Example'
+        tcl = (folder / 'run.tcl').read_text()
+        self.assertIn('-compare_constant_capture_values off', tcl)
+        self.assertIn('-tck_period 100ns', tcl)
+        (folder / 'generator.log').rename(folder / 'preparation.log')
+        result = rt.regenerate(folder, job, self.case, 'forward', generator)
+        self.assertIn('iRunLoop 3 -tck', result.read_text())
+        self.assertEqual(result.read_bytes(), (folder / 'ours.pdl').read_bytes())
+
+    def test_offline_checks_actual_execution_settings(self):
+        self.vendor_evidence(self.prepared())
+        snapshot = self.work / 'cert'
+        generator = self.binaries['icl-pattern-generation']
+        cert = rt.record(self.root, self.bundle, 'Example', 'forward', snapshot,
+                         self.trace, generator)
+        script = snapshot / 'inputs/run.tcl.expected'
+        script.write_text(script.read_text().replace('set_system_mode analysis',
+                          'set_ijtag_retargeting_options -compare_constant_capture_values off\n'
+                          '  set_system_mode analysis'))
+        cert['job']['inputs']['run.tcl'] = rt.golden.digest(script)
+        (snapshot / 'snapshot.json').write_text(json.dumps(cert))
+        with self.assertRaisesRegex(ValueError, 'execution'):
+            rt.check(self.root, snapshot, generator, self.trace)
+
     def test_directions_certify_separately_and_replay_offline(self):
         self.vendor_evidence(self.prepared())
         for direction in ('forward', 'reverse'):
@@ -250,7 +310,7 @@ class RoundTrips(unittest.TestCase):
                   self.trace, self.binaries['icl-pattern-generation'])
         path = snapshot / 'snapshot.json'
         original = path.read_text()
-        for field in ('top', 'input', 'trace', 'policy'):
+        for field in ('top', 'input', 'trace', 'policy', 'active_tck_period_ns', 'exit_code'):
             cert = json.loads(original)
             if field == 'top':
                 cert['job']['top'] = 'Wrong'
@@ -258,6 +318,8 @@ class RoundTrips(unittest.TestCase):
                 cert['job']['tessent_pdl_inputs'] = ['source_0.pdl']
             elif field == 'trace':
                 cert['trace']['operations'] = []
+            elif field in ('active_tck_period_ns', 'exit_code'):
+                cert['job'][field] = 139
             else:
                 cert['policy'] = 'ignore-applies'
             path.write_text(json.dumps(cert))

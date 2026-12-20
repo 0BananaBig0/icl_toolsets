@@ -43,8 +43,7 @@ def candidate(directory, case, tool, binary):
     if tool == 'icl-pattern-generation':
         command = [str(binary.resolve()), '--icl', *icl, '--pdl', *pdl,
                    '--top_module', case['top'], '--output', 'flat.pdl']
-        if case.get('bsdl'):
-            command += ['--bsdl', case['bsdl_entity'], 'model.bsdl']
+        command += oracle.generator_args(case, directory)
         code, _ = oracle.run_process(command, directory, directory / 'generator.log', 120)
         if code:
             raise ValueError(f'generator failed ({code}): {directory / "generator.log"}')
@@ -76,8 +75,7 @@ def prepare(root, cases, output, binaries, selected=TOOLS, testbenches=True):
             original['export_testbench'] = True
             icl = [name for name in original['inputs'] if name.endswith('.icl')]
             (folder / 'run.tcl').write_text(oracle.tessent_script(
-                original['top'], icl, original['tessent_pdl_inputs'],
-                'model.bsdl' if original.get('bsdl') else None, testbench=True))
+                original, icl, original['tessent_pdl_inputs']))
             original['inputs']['run.tcl'] = digest(folder / 'run.tcl')
         for tool in selected:
             job = copy.deepcopy(original)
@@ -98,9 +96,7 @@ def prepare(root, cases, output, binaries, selected=TOOLS, testbenches=True):
                 job['artifacts'] = artifacts
                 job['binary_sha256'] = digest(binaries[tool])
                 job['tessent_pdl_inputs'] = pdl
-                (destination / 'run.tcl').write_text(oracle.tessent_script(
-                    job['top'], icl, pdl, 'model.bsdl' if job.get('bsdl') else None,
-                    testbench=testbenches))
+                (destination / 'run.tcl').write_text(oracle.tessent_script(job, icl, pdl))
                 names = list(dict.fromkeys(list(original['inputs']) + artifacts))
                 job['inputs'] = {name: digest(destination / name) for name in names}
                 job['status'] = 'ready_reference_only'
