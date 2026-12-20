@@ -25,8 +25,12 @@ No instrument behavior or hardware response was verified.
 
 The [2026-12-20 handoff](ijtag-pdl-handoff.md) includes the inputs and
 acceptance checks. All four findings reproduced on `8f604cb9` with the
-dynamic generator. All four fixes passed their focused regressions.
-Broader verification and review are in progress.
+dynamic generator. The four focused regressions passed. Independent
+review also found a qualified command with an invalid option, a lost
+procedure definition location and an ambiguous reset location. All
+three additional regressions passed after correction. All four items
+are closed within the ICL/PDL scope, including the intentional refusal
+to edit procedure bodies.
 
 | Finding | Current behavior and regression |
 | --- | --- |
@@ -45,6 +49,71 @@ As a second control for finding 4, an earlier call reset the network and
 applied `release=1`. The subsequent call's own `iReset` undid that release.
 Removing only that second reset allowed the rewrite. A procedure that
 performs its own release after reset also succeeded without edits.
+
+The strict result agreed with a separate enumeration of 48 two-register
+models. For each of `en`, `~en`, `en & data`, `en | data`, `en ^ data`
+and `data & ~en`, choose either input as the control register's write
+data, reset it to 0 or 1 and use either polarity of its output as the
+target enable. Enumerate all four input combinations. The reachable
+control values are its reset value and the values loaded on enabled
+writes. These models need both values to select each register alone.
+
+### Verification commands
+
+The final dynamic generator passed **2,012 tests across 103 pattern
+scripts** with no skips, 11,240 IEEE checks including the 134 K04
+checks, the runtime, flatten, symbolic and scheduler tests, seven
+offline Tessent goldens and 81 directional round trips. An earlier
+parallel 32-TAP run hit a solver limit. Its complete script passed
+separately at the original limit. The final run also isolated the
+wide-read script. Two callback scripts interrupted during relinking
+passed on the rebuilt binary. Static tests were unrun because this
+checkout supplies a shared Z3 library only.
+
+From the repository root, use the local Z3 4.13.3 shared library.
+The pattern scripts run separately from the rest of `check-dynamic`.
+
+```sh
+export Z3_LIBS="-L$PWD/build/deps/z3-4.13.3/lib -Wl,-rpath,$PWD/build/deps/z3-4.13.3/lib -lz3"
+export PYTHONDONTWRITEBYTECODE=1
+make -j4 build/icl-pattern-generation
+gen="$PWD/build/icl-pattern-generation"
+python3 -B tests/src/pattern/test_icl_pattern_generation_main.py "$gen" VersionedPdl
+python3 -B tests/src/pattern/test_pattern_netlist.py "$gen" GeneratorProfile
+python3 -B tests/src/test_ieee1687.py --build build --group K04
+python3 -B tests/src/test_ieee1687.py --build build
+make -k -j3 -o pattern-generation-check check-dynamic
+ICL_REF_DIR="$PWD/build/reference/honza" PYTHONPATH="$PWD/build/reference/python" python3 -B tests/tests/test_antlr_diff.py
+make -j2 pattern-runtime-check pattern-flatten-check tessent-oracle-check tessent-golden-check
+set -o pipefail
+make -n pattern-generation-check | awk '/^python3 tests\/src\/pattern\// {print $2}' |
+  grep -vE 'test_(multiple_tap_scheduling|ordinary_read_scope)\.py' |
+  xargs -P7 -n1 sh -c 'python3 -B "$1" build/icl-pattern-generation' sh
+python3 -B tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation
+python3 -B tests/src/pattern/test_ordinary_read_scope.py build/icl-pattern-generation
+```
+
+### Selection cost
+
+Three GNU time runs on x86-64 Linux used the reset-and-note request from
+[finding 3](ijtag-pdl-handoff.md#3-selection-after-reset) with two
+`Chains` models. Register `regN` resets to 1, loads the scalar input
+`data` and is enabled by `en[N]`. The direct model has 512 registers.
+The dependent model has 128 and uses the inverted preceding register
+as the enable of each odd register. Each invocation ran
+`/usr/bin/time -f '%e %M' "$gen" --strict-ieee --icl "$model" --pdl "$probe" --output "$out"`.
+
+| Model | Baseline seconds / peak KiB | Updated seconds / peak KiB |
+| --- | --- | --- |
+| Direct | 0.03 / 51,996–52,076 | 0.04 / 52,028–52,072 |
+| Dependent | 0.06 / 56,484–56,600 | 0.10–0.12 / 56,344–56,640 |
+
+The dependent model incurs additional solver work. These short samples
+include process startup and variable system load. The check proves
+individual invariants within [fixed limits](../src/pattern/pattern-generation.md#strict-icl-bindings).
+General sequential reachability remains open.
+
+### Full-chip compatibility
 
 For the five ICL sources above, the dynamic generator reproduced the
 direct compatibility hashes with the following request and commands.
@@ -72,6 +141,8 @@ sha256sum "$work/out.pdl" "$work/debug/$top.icl"
 "$gen" --icl "$work/in.icl" --top_module "$top" --pdl "$work/source.pdl" --output "$work/out.pdl" --debug --strict-ieee
 sha256sum "$work/out.pdl" "$work/debug/$top.icl"
 ```
+
+### Earlier strict generator checks
 
 | Case | Status | Regression |
 | --- | --- | --- |
