@@ -1998,8 +1998,7 @@ iMerge -end
         self.assertNotIn("bits.pdl:5:", text)
         self.assertNotIn("b.rst", text)
 
-    def test_reset_report_primary_pin(self):
-        (self.root / "pin.icl").write_text("""Module Leaf {
+    PIN = """Module Leaf {
   ResetPort rst; ScanInPort si;
   ScanRegister r {ScanInSource si; ResetValue 0;}
   ScanOutPort so {Source r;}
@@ -2010,7 +2009,10 @@ Module Network {
   Instance child Of Leaf {InputPort rst = gate; InputPort si = si;}
   ScanOutPort so {Source child.so;}
 }
-""")
+"""
+
+    def test_reset_report_primary_pin(self):
+        (self.root / "pin.icl").write_text(self.PIN)
         (self.root / "pin.pdl").write_text(
             "iReset\niWrite enable 1\niApply\niWrite child.r 1\niApply\niWrite enable 0\niApply\n")
         self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl")
@@ -2018,6 +2020,97 @@ Module Network {
         self.assertIn("enable 1 -> 0", text)
         self.assertIn("pin.pdl:6:", text)
         self.assertIn("child.rst", text)
+
+    def test_pin_release_rewrite(self):
+        for release in (1, 0):
+            with self.subTest(release=release):
+                model = self.PIN
+                if not release:
+                    model = (model.replace("rst;", "rst {ActivePolarity 0;}")
+                             .replace("global;", "global {ActivePolarity 0;}", 1)
+                             .replace("1'b0 : 1'b1; 1'b1 : global", "1'b1 : 1'b0; 1'b0 : global"))
+                (self.root / "pin.icl").write_text(model)
+                access = "iWrite child.r 1\niApply\n"
+                before = (f"iReset\niWrite enable {release}\niApply\n" + access
+                          + f"iWrite enable {1-release}\niApply\n")
+                source = before + access * 2
+                (self.root / "pin.pdl").write_text(source)
+                self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl", "--output", "main.pdl",
+                              "--debug", "--only_release_local_reset", "released.pdl")
+                report = (self.root / "main.rpt").read_text()
+                self.assertIn(f"enable {release} -> {1-release}", report)
+                self.assertIn("pin.pdl:6:1", report)
+                self.assertIn("pin.pdl:7:1", report)
+                expected = before + f"iWrite enable 0b{release}\niApply\n" + access * 2
+                self.assertEqual((self.root / "released.pdl").read_text(), expected)
+                for icl, pdl in (("debug/Network.icl", "pin.pdl"), ("pin.icl", "main.pdl"),
+                                 ("pin.icl", "released.pdl")):
+                    self.run_tool("--icl", icl, "--pdl", pdl, "--output", "again/main.pdl", "--debug",
+                                  "--only_release_local_reset", "again.pdl")
+                    for path in ("main.pdl", "debug/Network.icl"):
+                        self.assertEqual((self.root / path).read_bytes(), (self.root / "again" / path).read_bytes())
+                    if pdl != "main.pdl":
+                        self.assertEqual((self.root / "again.pdl").read_text(), expected)
+
+    def test_pin_release_before_register(self):
+        model = self.PIN.replace("Module Network", """Module Branch {
+  ResetPort rst; ScanInPort si;
+  ScanRegister release {ScanInSource si; ResetValue 0; CaptureSource release;}
+  DataMux local_gate SelectedBy release { 1'b0: 1'b1; 1'b1: rst; }
+  Instance child Of Leaf {InputPort rst = local_gate; InputPort si = release;}
+  ScanOutPort so {Source child.so;}
+}
+Module Network""").replace("child Of Leaf {InputPort rst = gate", "child Of Branch {InputPort rst = gate")
+        (self.root / "pin.icl").write_text(model)
+        access = "iWrite child.child.r 1\niApply\n"
+        (self.root / "pin.pdl").write_text("iReset\n" + access)
+        self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl", "--only_release_local_reset", "released.pdl")
+        self.assertEqual((self.root / "released.pdl").read_text(),
+                         "iReset\niWrite enable 0b1\niApply\niWrite child.release 0b1\niApply\n" + access)
+
+    def test_pin_release_before_pending_read(self):
+        model = (self.PIN.replace("enable;", "enable[2:1];")
+                 .replace("SelectedBy enable", "SelectedBy enable[1]")
+                 .replace("Instance child", "ScanRegister peer {ScanInSource si; ResetValue 0; "
+                          "CaptureSource peer;}\n  Instance child")
+                 .replace("InputPort si = si", "InputPort si = peer"))
+        (self.root / "pin.icl").write_text(model)
+        prefix = "iReset\niTake enable[2]\n"
+        queue = "iRead peer 0\niWrite child.r 1\niApply\n"
+        (self.root / "pin.pdl").write_text(prefix + queue)
+        self.run_tool("--icl", "pin.icl", "--pdl", "pin.pdl", "--model_readback",
+                      "--only_release_local_reset", "released.pdl")
+        self.assertEqual((self.root / "released.pdl").read_text(),
+                         prefix + "iWrite {enable[1]} 0b1\niApply\n" + queue)
+
+    def test_pin_release_inside_call_and_reservation(self):
+        (self.root / "pin.icl").write_text(self.PIN)
+        args = ("--icl", "pin.icl", "--pdl", "pin.pdl", "--output", "main.pdl", "--debug",
+                "--only_release_local_reset", "released.pdl")
+        call = ("iPDLLevel 1\niProcsForModule Network\n"
+                "iProc run {} { iWrite enable 1; iApply; iWrite child.r 1; iApply }\niReset\niCall run\n")
+        (self.root / "pin.pdl").write_text(call)
+        self.run_tool(*args)
+        self.assertEqual((self.root / "released.pdl").read_text(), call)
+        prefix = call.split("iCall run")[0]
+        tail = "iWrite child.r 1\niApply\niWrite enable 0\niApply\niCall run\n"
+        (self.root / "pin.pdl").write_text(prefix + tail)
+        self.run_tool(*args)
+        self.assertEqual((self.root / "released.pdl").read_text(),
+                         prefix + "iWrite enable 0b1\niApply\n" + tail)
+        saved = {self.root / name: (self.root / name).read_bytes()
+                 for name in ("main.pdl", "released.pdl", "debug/Network.icl", "main.rpt")}
+        for source, reason in ((call.replace("enable 1", "enable 0"), "child.r"),
+                               ("iReset\niTake enable\niWrite enable 0\niApply\niWrite child.r 1\niApply\n",
+                                "reserved enable")):
+            with self.subTest(reason=reason):
+                (self.root / "pin.pdl").write_text(source)
+                message = self.run_tool(*args, ok=False).stdout
+                self.assertIn(reason, message)
+                if "iCall" in source:
+                    self.assertIn("iCall run", message)
+                for path, data in saved.items():
+                    self.assertEqual(path.read_bytes(), data)
 
     def test_reset_reassertion_ignores_holds(self):
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"

@@ -1037,7 +1037,12 @@ std::string Generate(
         // On the last rewrite attempt, retain the actual post-reset failure
         // even if planning before the call fails before reaching the target.
         const bool diagnose = occurrences && contains("iReset");
-        const bool preview_state = contains("iState");
+        // An earlier apply inside the call may release a later target.
+        const bool preview_state =
+            contains("iState") ||
+            std::count_if(group.begin(), group.end(), [](const auto& op) {
+              return op.command == "iApply";
+            }) > 1;
         if ((preview_state || diagnose) &&
             (contains("iWrite") || contains("iRead"))) {
           try {

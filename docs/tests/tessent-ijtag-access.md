@@ -24,14 +24,14 @@ No instrument behavior or hardware response was verified.
 ## Remaining software investigations
 
 Follow the [handoff priorities](ijtag-pdl-handoff.md#remaining-software-work).
-The first item is a reproduced limitation. The others need evidence
-before classifying them as defects.
+The baseline for this investigation is `0851f698`. See the handoff for
+reproduction steps and the distinction between software and device evidence.
 
 | Area | Status and next check |
 | --- | --- |
-| Pin-controlled reset | Both builds restored `enable=1` in main PDL and reported the reassertion on lines 6–7. The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) left the caller file unchanged. Check safe insertion under G3. |
-| Ordered definitions | Leave an operation pending across replacement. Check original binding and subsequent calls with a caller prefix or clock. |
-| Ownership and selection | Both builds passed the scalar clock merge. Extend indexed and forwarded reservations, multi-step reachability, overlapping routes and feedback reset checks. |
+| Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, protected slices, pin-to-register order and unsafe calls with the four `Generator.test_pin_release_*` cases. |
+| Ordered definitions | Joined and split operations retained their bindings. A pending read caused an invalid write to be reported only at the subsequent apply. |
+| Ownership and selection | An indexed forwarded clock retained its divider until release. Strict binding missed a dependent register invariant on source and flat ICL. |
 | Broader coverage | Reconcile the [software backlog](../src/pattern/remaining-work.md) with existing tests. Track device evidence separately. |
 
 ## Strict generator follow-up
@@ -133,12 +133,11 @@ each build with unchanged limits. Both builds also reproduced the five
 archived patterns on flat and generated PDL replay. The seven offline
 goldens and 81 directional round trips passed.
 
-**Known limit for pin-only controls.** In `test_reset_report_primary_pin`,
-append `iWrite child.r 1` and `iApply` after applying `iWrite enable 0`.
-The main pattern restores `enable=1` and the report identifies the write
-that asserted `child.rst`. The caller rewrite follows register dependencies.
-For this direct pin driver it preserves the input source, so supply the
-release explicitly if that file must stand alone.
+In the extended `test_reset_report_primary_pin` example, the caller rewrite
+inserts `iWrite enable 0b1` and `iApply` before the next child access.
+The report still identifies the user write on line 6 and apply on line 7.
+The opposite polarity needs a zero. A procedure that asserts the pin and
+accesses the child before returning has no safe caller insertion site.
 
 ### Compatibility cleanup
 

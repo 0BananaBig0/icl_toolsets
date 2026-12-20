@@ -5247,6 +5247,10 @@ class ScanScheduler::Impl {
     while (!pending.empty()) {
       const auto id = pending.back();
       pending.pop_back();
+      const auto pins = reset_pins_.find(id);
+      if (pins != reset_pins_.end()) {
+        controls.insert(pins->second.begin(), pins->second.end());
+      }
       const auto found = reset_dependencies_.find(id);
       if (found == reset_dependencies_.end()) continue;
       for (size_t parent : found->second) {
@@ -5271,7 +5275,9 @@ class ScanScheduler::Impl {
         assignments.emplace(id,
                             SymbolicValue::Literal(context_, state_.Value(id)));
       } else if (controls.count(id)) {
-        if ((node.kind != "ScanRegister" && node.kind != "DataRegister") ||
+        const bool pin = PrimaryInput(node);
+        if ((!pin && node.kind != "ScanRegister" &&
+             node.kind != "DataRegister") ||
             instruction_registers_.count(id)) {
           throw std::runtime_error(
               "local-reset control is not a writable register: " + name);
@@ -5287,6 +5293,12 @@ class ScanScheduler::Impl {
                 .bits;
         const auto previous =
             SymbolicValue::Literal(context_, state_.Value(id));
+        if (pin) {
+          // Leave unknown and unrelated input bits untouched unless needed.
+          known = previous.known |
+                  context_.bv_const(("drive_" + name).c_str(), node.Width());
+          solver.add((bits & ~known) == 0);
+        }
         const auto frozen = unwritten.find(id);
         if (frozen != unwritten.end()) {
           const auto mask = SymbolicValue::Literal(context_, frozen->second);
@@ -5305,6 +5317,10 @@ class ScanScheduler::Impl {
             changes + z3::ite(bits == previous.bits && previous.known == known,
                               context_.int_val(0), context_.int_val(1));
         const auto fill = SymbolicValue::Literal(context_, fill_.at(id));
+        if (pin) {
+          tie_breaks.push_back((bits ^ previous.bits) |
+                               (known ^ previous.known));
+        }
         tie_breaks.push_back(bits ^ fill.bits);
       } else if (node.model == ModelKind::kRegister || state_.IsDriven(id)) {
         assignments.emplace(id,
@@ -5361,6 +5377,12 @@ class ScanScheduler::Impl {
       }
       size_t level = 0;
       for (size_t id : component) {
+        const auto pins = reset_pins_.find(id);
+        if (pins != reset_pins_.end() &&
+            std::any_of(pins->second.begin(), pins->second.end(),
+                        [&](size_t pin) { return replacements.count(pin); })) {
+          level = std::max(level, size_t{1});
+        }
         for (size_t parent : reset_dependencies_[id]) {
           const auto found = levels.find(reset_component_.at(parent));
           if (found != levels.end()) level = std::max(level, found->second + 1);
@@ -5369,24 +5391,32 @@ class ScanScheduler::Impl {
       levels.emplace(group, level);
     }
     std::map<size_t, std::vector<Operation>> layers;
-    for (size_t id : reset_order_) {
-      if (!replacements.count(id)) continue;
-      const auto& bits = replacements.at(id);
-      const size_t level = levels.at(reset_component_.at(id));
+    for (const auto& [id, bits] : replacements) {
       const auto& node = netlist_.nodes[id];
+      const bool pin = PrimaryInput(node);
+      const size_t level = pin ? 0 : levels.at(reset_component_.at(id));
       const auto frozen = unwritten.find(id);
-      if (frozen == unwritten.end()) {
+      std::string skip(node.Width(), '0');
+      if (pin) {
+        const auto previous = state_.Value(id);
+        for (size_t i = 0; i < bits.size(); ++i) {
+          if (bits[i] == previous[i]) skip[i] = '1';
+        }
+      } else if (frozen != unwritten.end()) {
+        skip = frozen->second;
+      }
+      if (skip.find('1') == std::string::npos) {
         layers[level].push_back(
             {"iWrite", {node.name, "0b" + bits}, node.origin, {}});
       } else {
         // Do not turn a taken-but-unwritten bit into a protected assignment.
         for (size_t begin = 0; begin < bits.size();) {
-          if (frozen->second[begin] == '1') {
+          if (skip[begin] == '1') {
             ++begin;
             continue;
           }
           size_t end = begin + 1;
-          while (end < bits.size() && frozen->second[end] == '0') ++end;
+          while (end < bits.size() && skip[end] == '0') ++end;
           const auto index = [&](size_t offset) {
             return node.left + (node.left <= node.right
                                     ? static_cast<int64_t>(offset)
@@ -5417,7 +5447,8 @@ class ScanScheduler::Impl {
     for (size_t id : ResetTargets(operations)) {
       const auto found = reset_dependencies_.find(id);
       const auto& node = netlist_.nodes[id];
-      if (found != reset_dependencies_.end() && !found->second.empty() &&
+      if ((reset_pins_.count(id) ||
+           (found != reset_dependencies_.end() && !found->second.empty())) &&
           node.reset && state_.Read(*node.reset) != '0') {
         throw std::runtime_error(
             node.origin + ": local-reset remains active or unknown for " +
@@ -7465,6 +7496,12 @@ class ScanScheduler::Impl {
         pending.pop_back();
         if (!seen.insert(next).second) continue;
         const auto& source = netlist_.nodes.at(next);
+        if (PrimaryInput(source)) {
+          // Pins can be driven before storage, but have no reset event of their
+          // own.
+          reset_pins_[id].insert(next);
+          continue;
+        }
         if (source.model == ModelKind::kRegister) {
           dependencies[id].insert(next);
           data_reset_dependencies_ =
@@ -12040,6 +12077,7 @@ class ScanScheduler::Impl {
   std::map<size_t, std::string> fill_, initial_fill_, control_masks_,
       end_states_, data_control_masks_;
   std::map<size_t, std::set<size_t>> reset_dependencies_;
+  std::map<size_t, std::set<size_t>> reset_pins_;
   std::set<Key> control_seen_;
   std::map<Key, size_t> ids_;
   std::vector<Vertex> graph_;
