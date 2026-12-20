@@ -233,6 +233,14 @@ class OrdinaryReadScope(unittest.TestCase):
         self.run_tool(icl, pdl, ok=False)
         self.assertEqual(output.read_bytes(), b'previous output\n')
 
+    def test_fixed_primary_read_at_pin_budget(self):
+        source = PRIMARY.replace('[3:0]', '[4095:0]')
+        prefix = 'iReset; iState p 0b' + '11010110' * 512 + '; iRead q[4095] 0bx; iApply;\n'
+        self.assertTrue(self.assert_prefix_notes(
+            source, prefix, 'iNote [iGetReadData q -bin]; iNote [iGetStatus];\n',
+            [b'0b1' + b'x' * 4095, b'0']))
+        self.assertNotIn(b'iWrite', (self.root / 'prefix-generated.pdl').read_bytes())
+
     def test_sparse_scale(self):
         for kind, width in [('primary', 256), ('primary', 512), ('primary', 1024),
                             ('scan', 256), ('client', 256)]:

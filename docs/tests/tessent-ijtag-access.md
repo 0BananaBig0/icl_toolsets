@@ -37,6 +37,7 @@ reproduction steps and the distinction between software and device evidence.
 | Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) now pass the 16- and 32-lane cases. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Callback waits | A nested write callback can wait on a bound client or a logical TAP and read actual endpoints. The baseline excluded these histories. `test_write_callback_tck` checks a canceled write, the surviving wait and masked storage. `test_callback_endpoint_after_tap_wait` observes both the endpoint and a rotating TAP register. |
+| Wide primary read | `OrdinaryReadScope.test_fixed_primary_read_at_pin_budget` reads one bit of a 4,096-bit mirror. Both original builds exhausted the primary-input solver under load. Fixed read routes now try a frame without drives first. The output keeps the other 4,095 bits unknown and contains no `iWrite`. |
 | Broader coverage | [Finite event checks](../src/pattern/remaining-work.md#scan-topology-and-controller-events) cover fixed fanout, disjoint raw lanes and a feedback pulse. Switched overlaps and arbitrary event ordering still need proof. Track device evidence separately. |
 
 ## Strict generator follow-up

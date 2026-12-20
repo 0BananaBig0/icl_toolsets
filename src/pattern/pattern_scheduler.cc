@@ -6757,8 +6757,7 @@ class ScanScheduler::Impl {
     // and data-deviation costs. Fixed routes preserve the read choice.
     const bool try_read_only =
         goals.empty() && !reads.empty() && !NeedsEndState(end_goals) &&
-        ((fixed_read_routes && !data_plan.order.empty()) ||
-         !data_plan.feedback_reset_targets.empty());
+        (fixed_read_routes || !data_plan.feedback_reset_targets.empty());
     const bool try_requested_pin =
         goals.size() == 1 && reads.empty() && !NeedsEndState(end_goals) &&
         data_plan.groups.size() == 1 && !data_plan.groups.front().feedback &&
