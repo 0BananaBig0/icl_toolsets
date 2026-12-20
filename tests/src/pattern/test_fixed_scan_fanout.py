@@ -61,6 +61,25 @@ class FixedScanFanout(unittest.TestCase):
                                  'iNote [iGetStatus];\n',
                                  [b'0b1101', b'0b10', b'0b1010', b'6', b'0'])
 
+    def test_shared_midpoint_all_four_bit_streams(self):
+        source = FORK.replace('[1:0]', '[0:0]').replace('[3:0]', '[1:0]')
+        program = 'iPDLLevel 1\niProcsForModule Chains\niReset\n'
+        expected = []
+        for stream in range(16):
+            # Both branches sample the same pre-shift bit of a on each edge.
+            a = b = c = 0
+            for shift in range(4):
+                incoming = (stream >> shift) & 1
+                a, b, c = (incoming << 1) | (a >> 1), a & 1, ((a & 1) << 1) | (c >> 1)
+            program += (f'iWrite a {a}; iWrite b {b}; iWrite c {c}; iApply -together\n'
+                        'iRead a 0; iRead b 0; iRead c 0; iApply\n')
+            for name in 'abc':
+                program += f'iNote [iGetReadData {name} -dec]\n'
+            program += 'iNote [iGetStatus -clear]\n'
+            expected.extend([a, b, c, sum(x.bit_count() for x in (a, b, c))])
+        output = self.replay(source, program, extra=('--model_readback',))
+        self.assertEqual([int(note) for note in self.notes(output)], expected)
+
     def test_wire_observer_does_not_replace_capture_with_incoming_load(self):
         source = helpers.NETWORK.replace('ScanOutPort ob {Source b[0];}',
                                          'ScanOutPort wire {Source si;}')

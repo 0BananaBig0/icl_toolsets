@@ -7,6 +7,7 @@ import test_simultaneous_scan_chains as cli
 
 import test_modeled_readback as helpers
 import test_data_register_callback_model as callbacks
+import test_data_register_feedback as feedback
 
 BASE = """Module Chains {
  DataInPort data[3:0]; DataInPort enable;
@@ -24,6 +25,24 @@ class ModeledDataReadback(unittest.TestCase):
     mirrored = """Module Chains {
  DataInPort p; DataOutPort q {Source p;} Alias a = q; Alias b = p;
 }"""
+
+    def test_transient_reset_reaches_both_sinks(self):
+        for masked in (False, True):
+            source, body = feedback.reset_network(1, 3, 2, masked)
+            for seed in range(8):
+                # Start with the two sinks released and set to one.
+                if not masked and (seed & 1) != (seed >> 2):
+                    continue
+                with self.subTest(masked=masked, seed=seed):
+                    prefix = body.split('iRead q')[0].replace('iState v0 7', f'iState v0 {seed}')
+                    value, sinks = seed, 3
+                    while value:
+                        value >>= 1
+                        if not masked and (value & 1) != (value >> 2):
+                            sinks = 0
+                    output = self.replay(source, 'iPDLLevel 1\n' + prefix +
+                                         'iRead q 0; iApply; iNote [iGetReadData q -dec]\n')
+                    self.assertIn(f'iNote {sinks}\n'.encode(), output)
 
     def test_observable_input_alias(self):
         for name in ('a', 'b', 'p'):
