@@ -105,24 +105,7 @@ void ConstrainResetBits(const Netlist& netlist,
   const auto deadline = Clock::now() + std::chrono::seconds(2);
   z3::solver proof(selection.ctx());
   proof.set("timeout", 100u);
-  // A bit that can change in isolation may depend on another invariant.
-  // Retry it only after strengthening the proof, in either declaration order.
   std::vector<std::pair<z3::expr, z3::expr>> pending;
-  bool progress = false;
-  const auto prove = [&](const z3::expr& fixed, z3::expr changes) {
-    if (!changes.is_false()) {
-      const auto result = proof.check(1, &changes);
-      if (result == z3::unknown) return false;
-      if (result == z3::sat) {
-        pending.emplace_back(fixed, changes);
-        return true;
-      }
-    }
-    proof.add(fixed);
-    selection.add(fixed);
-    progress = true;
-    return true;
-  };
   size_t remaining = 4096;
   for (const auto& [id, access] : writes) {
     const auto& node = netlist.nodes[id];
@@ -142,17 +125,38 @@ void ConstrainResetBits(const Netlist& netlist,
       const auto fixed = held.extract(offset, offset) == bit;
       auto changes = (fixed && enabled && (load.known == 0 || load.bits != bit))
                          .simplify();
-      if (!prove(fixed, changes)) return;
+      if (!changes.is_false()) {
+        const auto result = proof.check(1, &changes);
+        if (result == z3::unknown) return;
+        if (result == z3::sat) {
+          pending.emplace_back(fixed, changes);
+          continue;
+        }
+      }
+      proof.add(fixed);
+      selection.add(fixed);
     }
   }
-  while (progress && !pending.empty()) {
-    progress = false;
-    std::vector<std::pair<z3::expr, z3::expr>> retry;
-    retry.swap(pending);
-    for (const auto& [fixed, changes] : retry) {
-      if (!remaining-- || Clock::now() >= deadline) return;
-      if (!prove(fixed, changes)) return;
+  // Mutually dependent bits can be invariant as a group. Assume their
+  // reset values for one step, then drop every bit that can change. Only
+  // publish the survivors once the entire group is closed under writes.
+  while (!pending.empty() && pending.size() <= remaining) {
+    proof.push();
+    for (const auto& candidate : pending) proof.add(candidate.first);
+    std::vector<std::pair<z3::expr, z3::expr>> stable;
+    remaining -= pending.size();
+    for (auto& [fixed, changes] : pending) {
+      if (Clock::now() >= deadline) return;
+      const auto result = proof.check(1, &changes);
+      if (result == z3::unknown) return;
+      if (result == z3::unsat) stable.emplace_back(fixed, changes);
     }
+    proof.pop();
+    if (stable.size() == pending.size()) {
+      for (const auto& candidate : stable) selection.add(candidate.first);
+      return;
+    }
+    pending.swap(stable);
   }
 }
 }  // namespace

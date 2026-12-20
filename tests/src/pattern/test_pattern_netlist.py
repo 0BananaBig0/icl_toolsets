@@ -740,6 +740,15 @@ Module Chains {
                 self.assertIn(b'iWrite data 0b1\n', pattern)
                 self.reject_selection_after_reset(model, probe)
 
+                # A and B can only copy one another. With different reset
+                # values the target is already selectable at reset.
+                ring = model.replace('WriteDataSource en;', 'WriteDataSource b;')
+                open_ring = ring.replace("wr; ResetValue 1'b1", "wr; ResetValue 1'b0")
+                self.replay(open_ring, probe)
+                held = write.replace('iReset;', 'iReset; iState en 0; iState wr 0;')
+                self.assertEqual(self.replay(open_ring, held).count(b'iApply\n'), 1)
+                self.reject_selection_after_reset(ring, probe)
+
     def reject_selection_after_reset(self, source, probe):
         icl, pdl = self.root / 'ctrl.icl', self.root / 'probe.pdl'
         icl.write_text(source)
