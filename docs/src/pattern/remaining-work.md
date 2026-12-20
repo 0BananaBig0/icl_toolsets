@@ -61,6 +61,10 @@ The following finite checks delimit the event evidence.
   one-bit and two-bit branches. Both sample the same old output. A fixed
   mux on the shared return preserves captures of 13 and 5 and counts
   five mismatches.
+- [Named shared returns](../../tests/tessent-ijtag-access.md#binding-and-timing-controls)
+  with independent selects replay the fixed route and a switched
+  two-register path. The latter needs a separate selector load.
+  General overlapping raw shifts still need per-edge ownership checks.
 - [Parallel raw](../../../tests/src/pattern/test_modeled_parallel_raw.py)
   checks all 64 words on disjoint four-bit and two-bit chains. Each
   capture returns the preceding load and status counts each mismatch once.
@@ -259,6 +263,11 @@ the joint optimizer when the preliminary proof cannot settle every cost.
   companion BSDL or a concrete TDO source. Keep its missing-model regression.
   Use the executable BSDL-backed control to check instruction capture,
   interface selection and physical return. [Standard AccessLink comparison](pattern-retargeting-references.md#compare-standard-accesslink-binding-in-tessent)
+- Keep the [bound pair](../../tests/tessent-ijtag-access.md#bound-tap-replay)
+  as a physical replay control. Tessent can expand the individual links
+  and serialize the recombined design. Direct joint BSDL import and
+  simultaneous access still lack a matching export. The explicit entity
+  list closes the local preparation gap.
 - Extend vendor evidence direction by direction. Check ordered applies,
   cared captures, side effects, reset and timing when the same source is
   retargeted or re-exported. An independently selected valid route can have a

@@ -10905,14 +10905,11 @@ class ScanScheduler::Impl {
             throw std::runtime_error(
                 "physical PDL requires one exact physical TAP CSU");
           }
-          const auto target =
-              std::find_if(netlist_.taps.begin(), netlist_.taps.end(),
-                           [&](const auto& entry) {
-                             const auto& tap = entry.second;
-                             return (tap.exported_boundary_scan ||
-                                     tap.inserted_controller) &&
-                                    tap.instruction_register == owner->second;
-                           });
+          const auto target = std::find_if(
+              netlist_.taps.begin(), netlist_.taps.end(),
+              [&](const auto& entry) {
+                return entry.second.instruction_register == owner->second;
+              });
           if (target != netlist_.taps.end()) lane = &target->first;
         }
         auto native = TryNativeTapScan(goals, expected, required, together,

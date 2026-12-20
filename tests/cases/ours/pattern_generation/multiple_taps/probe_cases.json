@@ -24,7 +24,10 @@
         "tests/cases/ours/pattern_generation/multiple_taps/multiple_explicit.pdl"
       ],
       "bsdl": "tests/cases/ours/pattern_generation/multiple_taps/models.bsdl",
-      "bsdl_entity": "ProbeA",
+      "bsdl_entity": [
+        "ProbeA",
+        "ProbeB"
+      ],
       "requires_local_reset": false,
       "expected": "ok"
     },
@@ -38,7 +41,10 @@
         "tests/cases/ours/pattern_generation/multiple_taps/multiple_implicit.pdl"
       ],
       "bsdl": "tests/cases/ours/pattern_generation/multiple_taps/models.bsdl",
-      "bsdl_entity": "ProbeA",
+      "bsdl_entity": [
+        "ProbeA",
+        "ProbeB"
+      ],
       "requires_local_reset": false,
       "expected": "ok"
     }

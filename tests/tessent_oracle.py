@@ -35,6 +35,29 @@ def input_path(root, name):
     return path
 
 
+def bsdl_args(case, directory):
+    if 'bsdl' not in case and 'bsdl_entity' not in case:
+        return []
+    entities = case.get('bsdl_entity')
+    if isinstance(entities, str):
+        entities = [entities]
+    if ('bsdl' not in case or not isinstance(entities, list) or not entities
+            or any(not isinstance(e, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', e)
+                   for e in entities)
+            or len({e.lower() for e in entities}) != len(entities)):
+        raise ValueError(f'{case["id"]}: bsdl_entity requires distinct entity names and a BSDL file')
+    # Tessent takes one file. Native elaboration and the trace reader
+    # require an explicit binding for every entity in use from that file.
+    return [arg for entity in entities for arg in ('--bsdl', entity, str(directory / 'model.bsdl'))]
+
+
+def generator_args(case, directory):
+    args = bsdl_args(case, directory)
+    if 'active_tck_period_ns' in case:
+        args += ['--active_tck_period', str(case['active_tck_period_ns'])]
+    return args
+
+
 def validate(root, cases):
     ids = set()
     for case in cases:
@@ -59,9 +82,13 @@ def validate(root, cases):
             if not isinstance(case['bsdl'], str) or not case['bsdl']:
                 raise ValueError(f'{name}: bsdl must name a repository file')
             input_path(root, case['bsdl'])
-            entity = case.get('bsdl_entity')
-            if not isinstance(entity, str) or not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', entity):
-                raise ValueError(f'{name}: bsdl_entity must name the BSDL entity explicitly')
+        bsdl_args(case, root)
+        if 'active_tck_period_ns' in case:
+            period = case['active_tck_period_ns']
+            if type(period) is not int or not 0 < period < 2**64:
+                raise ValueError(f'{name}: active_tck_period_ns requires positive whole nanoseconds')
+        if case.get('compare_constant_capture_values', 'auto') not in ('off', 'auto', 'on'):
+            raise ValueError(f'{name}: invalid compare_constant_capture_values')
 
 
 def origin_files(root, origin):
@@ -146,23 +173,30 @@ def run_process(argv, cwd, console, timeout):
     return code, time.monotonic() - start
 
 
-def tessent_script(top, icl_names, pdl_names, bsdl_name=None, testbench=False):
+def tessent_script(case, icl_names, pdl_names):
     lines = ['# patterns -ijtag: setup for loading; analysis for PDL/export.',
              'set here [file dirname [info script]]', 'if {[catch {',
              '  set_context patterns -ijtag']
     for name in icl_names:
         command = '  read_icl [file join $here ' + tcl_word(name) + '] -force'
-        if bsdl_name:
-            command += ' -bsdl_file [file join $here ' + tcl_word(bsdl_name) + ']'
+        if case.get('bsdl'):
+            command += ' -bsdl_file [file join $here "model.bsdl"]'
         lines.append(command)
-    lines += ['  set_current_design ' + tcl_word(top),
-              '  set_system_mode analysis',
+    lines.append('  set_current_design ' + tcl_word(case['top']))
+    options = []
+    if 'active_tck_period_ns' in case:
+        options += ['-tck_period', str(case['active_tck_period_ns']) + 'ns']
+    if 'compare_constant_capture_values' in case:
+        options += ['-compare_constant_capture_values', case['compare_constant_capture_values']]
+    if options:
+        lines.append('  set_ijtag_retargeting_options ' + ' '.join(options))
+    lines += ['  set_system_mode analysis',
               '  open_pattern_set oracle -no_initial_ireset']
     for name in pdl_names:
         lines.append('  dofile [file join $here ' + tcl_word(name) + ']')
     lines += ['  close_pattern_set',
               '  write_patterns [file join $here result.pdl] -pdl -pattern_sets oracle']
-    if testbench:
+    if case.get('export_testbench'):
         lines.append('  write_patterns result.v -verilog -pattern_sets oracle')
     lines += ['  puts "' + MARKER + '"', '} message]} {',
               '  puts stderr "ICL_TOOLSETS_ORACLE_ERROR: $message"',
@@ -233,8 +267,7 @@ def prepare(root, cases, output, generator=None, reference_only=False, inventory
                        '--top_module', case['top'], '--output', str(directory / 'ours.pdl')]
             if not flat_pattern:
                 command += ['--only_release_local_reset', str(directory / 'local_reset.pdl')]
-            if bsdl_name:
-                command += ['--bsdl', case['bsdl_entity'], str(directory / bsdl_name)]
+            command += generator_args(case, directory)
             item['generator_command'] = command
             code, elapsed = run_process(command, directory, directory / 'generator.log', 120)
             item['generator_exit'], item['generator_seconds'] = code, elapsed
@@ -245,7 +278,7 @@ def prepare(root, cases, output, generator=None, reference_only=False, inventory
             pdl_names = ['ours.pdl' if flat_pattern else 'local_reset.pdl']
         item['tessent_pdl_inputs'] = pdl_names
         item['status'] = 'ready_reference_only' if reference_only else 'ready_comparison'
-        (directory / 'run.tcl').write_text(tessent_script(case['top'], icl_names, pdl_names, bsdl_name))
+        (directory / 'run.tcl').write_text(tessent_script(case, icl_names, pdl_names))
         for name in ['run.tcl'] + pdl_names + ([] if reference_only else ['ours.pdl']):
             item['inputs'][name] = hashlib.sha256((directory / name).read_bytes()).hexdigest()
     (output / 'bundle.json').write_text(json.dumps(report, indent=2) + '\n')

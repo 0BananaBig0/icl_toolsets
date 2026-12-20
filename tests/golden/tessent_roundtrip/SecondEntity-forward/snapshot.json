@@ -1,0 +1,224 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "forward",
+  "case": {
+    "id": "SecondEntity",
+    "top": "MultiTapTop",
+    "icl": [
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.pdl"
+    ],
+    "bsdl": "tests/cases/ours/tessent_golden/limits/ProbeB.bsdl",
+    "bsdl_entity": "ProbeB",
+    "requires_local_reset": false,
+    "expected": "ok"
+  },
+  "source_hashes": {
+    "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.icl": "cba49b561f171568bf2da0c208fb0c55994c59ee99d53a05fe71b1b80d450d0c",
+    "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.pdl": "df55a5f12df73cec9825e760c461b6f357bd19fffdee850a7361bdeed53ee356",
+    "tests/cases/ours/tessent_golden/limits/ProbeB.bsdl": "ce390536651000e060156447071859b9b493a093f8ace71c227b1de2bbd140a4"
+  },
+  "job": {
+    "id": "SecondEntity",
+    "top": "MultiTapTop",
+    "icl": [
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.pdl"
+    ],
+    "bsdl": "tests/cases/ours/tessent_golden/limits/ProbeB.bsdl",
+    "bsdl_entity": "ProbeB",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "inputs": {
+      "design_0.icl": "cba49b561f171568bf2da0c208fb0c55994c59ee99d53a05fe71b1b80d450d0c",
+      "source_0.pdl": "df55a5f12df73cec9825e760c461b6f357bd19fffdee850a7361bdeed53ee356",
+      "model.bsdl": "ce390536651000e060156447071859b9b493a093f8ace71c227b1de2bbd140a4",
+      "run.tcl": "67d3490a464c80aedca9916c78cdc77c389b5840dd24674e554f117289346632",
+      "ours.pdl": "b866c341099f1217699515e639d9c1cd4860b8e741b37b4f7bc28801f1a05f11"
+    },
+    "generator_command": [
+      "/home/banana/cpp_workspace/icl-format/build/icl-pattern-generation",
+      "--icl",
+      "/tmp/ijtag-bindings.5rQizjXn/qualified/forward/test_SecondEntity/design_0.icl",
+      "--pdl",
+      "/tmp/ijtag-bindings.5rQizjXn/qualified/forward/test_SecondEntity/source_0.pdl",
+      "--top_module",
+      "MultiTapTop",
+      "--output",
+      "/tmp/ijtag-bindings.5rQizjXn/qualified/forward/test_SecondEntity/ours.pdl",
+      "--bsdl",
+      "ProbeB",
+      "/tmp/ijtag-bindings.5rQizjXn/qualified/forward/test_SecondEntity/model.bsdl"
+    ],
+    "generator_exit": 0,
+    "generator_seconds": 0.11472979298559949,
+    "tessent_pdl_inputs": [
+      "ours.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.icl": "cba49b561f171568bf2da0c208fb0c55994c59ee99d53a05fe71b1b80d450d0c",
+      "tests/cases/ours/pattern_generation/multiple_taps/single_second_entity.pdl": "df55a5f12df73cec9825e760c461b6f357bd19fffdee850a7361bdeed53ee356",
+      "tests/cases/ours/tessent_golden/limits/ProbeB.bsdl": "ce390536651000e060156447071859b9b493a093f8ace71c227b1de2bbd140a4"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.877331737428904,
+    "outcome": "ok",
+    "result_sha256": "7075d43fabf9ec71d5f2bcad73fead5f2b686c740e3f38462f4882d4e031f067",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "MultiTapTop",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "tapB.INSTRUCTION",
+            0,
+            "1"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            1,
+            "1"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            2,
+            "0"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "tapB.INSTRUCTION",
+            0,
+            "1"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            1,
+            "0"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            2,
+            "0"
+          ],
+          [
+            "tapB.INSTRUCTION",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "a.value",
+            0,
+            "1"
+          ],
+          [
+            "a.value",
+            1,
+            "0"
+          ],
+          [
+            "a.value",
+            2,
+            "1"
+          ],
+          [
+            "a.value",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "a.value",
+            0,
+            "1"
+          ],
+          [
+            "a.value",
+            1,
+            "0"
+          ],
+          [
+            "a.value",
+            2,
+            "1"
+          ],
+          [
+            "a.value",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a.value",
+            0,
+            "1"
+          ],
+          [
+            "a.value",
+            1,
+            "0"
+          ],
+          [
+            "a.value",
+            2,
+            "1"
+          ],
+          [
+            "a.value",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "1f0bb650e00045f63ca4ac4c55fc921c54e24ce6096bab49d7f48bfac02b6936",
+  "vendor_console_sha256": "93638c9c66762f3966e6dcb5e2b636dd641ad4490e3fe38364344b39eea342bf",
+  "artifacts": {
+    "flat.pdl": "b866c341099f1217699515e639d9c1cd4860b8e741b37b4f7bc28801f1a05f11",
+    "vendor.pdl": "7075d43fabf9ec71d5f2bcad73fead5f2b686c740e3f38462f4882d4e031f067"
+  }
+}

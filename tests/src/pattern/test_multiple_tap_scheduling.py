@@ -847,6 +847,51 @@ Module Side {{
         self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'flat-replay.pdl', inputs=flat))
         return output
 
+    def test_physical_replay_of_serial_bound_taps(self):
+        # Tessent ExpandedPlain exported the two separately expanded controllers.
+        export = helpers.FIXTURE.parent / 'multiple_taps/expanded_pair.pdl'
+        physical = ('--physical_pdl',)
+        expected = ('iPDLLevel 0\niProcsForModule MultiTapTop\niReset\n'
+                    'iWrite tap0.INSTRUCTION 0b0100\niRead tap0.INSTRUCTION 0b0001\niApply\n'
+                    'iWrite c0.value 0b0001\niApply\n'
+                    'iWrite tap1.INSTRUCTION 0b00100\niRead tap1.INSTRUCTION 0b10001\niApply\n'
+                    'iWrite c1.value 0b00010\niApply\n')
+        result = self.root / 'result.pdl'
+        for separate in (False, True):
+            source, models = network((4, 5), separate_clocks=separate)
+            call = self.prepare(source, models, 2, 'iCall oracle\n')
+            inputs = self.inputs + ['--pdl', export]
+            self.assertEqual(expected, self.run_tool(call, inputs=inputs, extra=('--debug', *physical)))
+            for model in (self.inputs, ['--icl', 'debug/MultiTapTop.icl']):
+                self.assertEqual(expected, self.run_tool(result, 'again.pdl', inputs=model, extra=physical))
+
+        for bad, error in (
+                (expected.replace('10001', '10000'), 'TAP capture comparison differs'),
+                (expected.replace('iApply', 'iWrite tap1.INSTRUCTION 4\niApply', 1),
+                 'one exact physical TAP CSU')):
+            call.write_text(bad)
+            self.assertIn(error, self.run_tool(call, extra=physical, ok=False))
+            self.assertEqual(result.read_text(), expected)
+
+        source, models = network((4, 5), shared_tms=True)
+        call = self.prepare(source, models, 2, 'iCall oracle\n')
+        self.assertIn('cannot isolate shared TCK and TMS',
+                      self.run_tool(call, inputs=self.inputs + ['--pdl', export], extra=physical, ok=False))
+        self.assertEqual(result.read_text(), expected)
+
+    def test_physical_peer_retains_reserved_value(self):
+        source, models = network((4, 5))
+        source = source.replace('ScanInSource si;', 'ScanInSource si; CaptureSource value;')
+        program = self.prepare(source, models, 2, (
+            'iReset; iWrite tap0.INSTRUCTION 4; iApply; iTake c0.value; iWrite c0.value 1; iApply; '
+            'iWrite tap1.INSTRUCTION 4; iApply; iWrite c1.value 2; iApply; iRelease c0.value; '
+            'iRead c0.value 1; iApply; iRead c1.value 2; iApply; '
+            'iNote [iGetReadData c0.value -dec]; iNote [iGetReadData c1.value -dec]\n'))
+        extra = ('--physical_pdl', '--model_readback')
+        result = self.run_tool(program, extra=extra)
+        self.assertEqual(result.count('iApply'), 6)
+        self.assertTrue(result.endswith('iNote 1\niNote 2\n'), result)
+
     def test_unequal_lanes_write_and_read_together(self):
         text = self.replay('iReset; iWrite c0.value 9; iWrite c1.value 85; iApply -together; '
                            'iRead c0.value 9; iRead c1.value 85; iApply;\n')

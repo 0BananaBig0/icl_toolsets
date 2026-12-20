@@ -1,0 +1,21 @@
+iProcsForModule Chains
+
+iProc oracle {} {
+
+   iReset
+   iReset
+   iRunLoop 1 -tck
+   iWrite p[3] 0b1
+   iWrite p[2] 0b0
+   iWrite p[1] 0b0
+   iWrite p[0] 0b1
+   iApply
+
+   iRead q[3] 0b0
+   iRead q[2] 0b0
+   iRead q[1] 0b0
+   iRead q[0] 0b0
+   iApply
+
+
+}

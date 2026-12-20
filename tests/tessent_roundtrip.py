@@ -39,8 +39,7 @@ def grouped(trace, directory, job, path, entry):
     for name in job['inputs']:
         if name.endswith('.icl'):
             args += ['--icl', str(oracle.input_path(directory, name))]
-    if job.get('bsdl'):
-        args += ['--bsdl', job['bsdl_entity'], str(directory / 'model.bsdl')]
+    args += oracle.bsdl_args(job, directory)
     result = subprocess.run(args, capture_output=True, timeout=120)
     if result.returncode:
         raise ValueError('cannot compare static apply groups: ' + result.stderr.decode(errors='replace'))
@@ -61,12 +60,26 @@ def regenerate(directory, job, case, direction, generator):
     return directory / 'flat.pdl'
 
 
-def verify_execution(job, directory, suffix=''):
+def verify_execution(case, job, directory, suffix=''):
+    if (job.get('status') != 'reference_pass' or job.get('outcome') != 'ok'
+            or job.get('exit_code') != 0 or 'Tessent Shell ' not in job.get('version', '')):
+        raise ValueError('unsuccessful certified vendor execution')
+    for key in ('top', 'icl', 'icl_origin', 'pdl', 'bsdl', 'bsdl_entity',
+                'active_tck_period_ns', 'compare_constant_capture_values'):
+        if job.get(key) != case.get(key) or (key in job) != (key in case):
+            raise ValueError(f'changed certified execution setting: {key}')
     icl = (['design.icl'] if job.get('icl_origin') else
            [f'design_{i}.icl' for i in range(len(job['icl']))])
-    expected = oracle.tessent_script(job['top'], icl, job['tessent_pdl_inputs'],
-                                    'model.bsdl' if job.get('bsdl') else None,
-                                    job.get('export_testbench', False))
+    # An icl_origin is assembled from modules. All other sources are
+    # copied verbatim, even when Tessent executes the generated pattern.
+    copies = dict(zip(icl, case.get('icl', [])))
+    copies.update({f'source_{i}.pdl': path for i, path in enumerate(case['pdl'])})
+    if case.get('bsdl'):
+        copies['model.bsdl'] = case['bsdl']
+    for staged, source in copies.items():
+        if job['inputs'].get(staged) != job['source_hashes'][source]:
+            raise ValueError(f'changed staged source: {staged}')
+    expected = oracle.tessent_script(job, icl, job['tessent_pdl_inputs'])
     if oracle.input_path(directory, 'run.tcl' + suffix).read_text() != expected:
         raise ValueError('changed certified vendor execution inputs')
 
@@ -121,6 +134,7 @@ def record(root, bundle, case_id, direction, output, trace, generator, source_bu
     case = cases[0]
     oracle.validate(root, [case])
     job, directory = golden.verified_job(root, bundle, report, prepared, case, job_id)
+    verify_execution(case, job, directory)
     if direction == 'reverse' and job['tessent_pdl_inputs'] != [
             f'source_{i}.pdl' for i in range(len(case['pdl']))]:
         raise ValueError('reverse requires the original source PDL sequence')
@@ -136,8 +150,7 @@ def record(root, bundle, case_id, direction, output, trace, generator, source_bu
             raise ValueError('changed source case definitions')
         source_job, source_directory = golden.verified_job(
             root, source_bundle, source_report, source_prepared, case, case_id)
-        verify_execution(job, directory)
-        verify_execution(source_job, source_directory)
+        verify_execution(case, source_job, source_directory)
         source_reference = source_prepared.get('reference_certificates', {}).get(case_id)
         if source_reference is not None:
             if source_report.get('reference_certificates') != source_prepared['reference_certificates']:
@@ -245,9 +258,9 @@ def check(root, snapshot, generator, trace):
         raise ValueError('changed certified reverse input')
     golden.verify(snapshot, {n + '.expected': h for n, h in cert['artifacts'].items()})
     golden.verify(snapshot / 'inputs', {n + '.expected': h for n, h in job['inputs'].items()})
+    verify_execution(case, job, snapshot / 'inputs', '.expected')
     if source_equivalence:
-        verify_execution(job, snapshot / 'inputs', '.expected')
-        verify_execution(source_job, snapshot / 'source_inputs', '.expected')
+        verify_execution(case, source_job, snapshot / 'source_inputs', '.expected')
     with tempfile.TemporaryDirectory(prefix='icl-roundtrip-check-') as temp:
         work = Path(temp)
         for name in job['inputs']:

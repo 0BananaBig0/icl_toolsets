@@ -36,8 +36,11 @@ update without replacing the previous pattern.
 
 The [Tessent 2026.2 results](../../tests/tessent-goldens.md#modeled-ijtag-controls)
 cover primary reads through 4,096 bits, selected writes, named scan chains,
-a bound TAP and a counted client wait. Separate physical replay preserves
-four ordered applies on a two-chip board. The [unresolved comparisons](../../tests/tessent-ijtag-access.md#live-tessent-comparisons-on-2026-12-20)
+a bound TAP and a counted client wait. A [second set of controls](../../tests/tessent-goldens.md#binding-and-timing-controls)
+covers separate scan selects, capture policy, an isolated BSDL entity
+and a timed client. Separate physical replay preserves four ordered
+applies on a two-chip board and on [two bound TAPs](../../tests/tessent-ijtag-access.md#bound-tap-replay).
+The [unresolved comparisons](../../tests/tessent-ijtag-access.md#live-tessent-comparisons-on-2026-12-20)
 include callbacks, unnamed shared returns and several AccessLinks in one
 top. No device behavior follows from these PDL results.
 

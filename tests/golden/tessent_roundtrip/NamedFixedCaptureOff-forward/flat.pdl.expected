@@ -1,0 +1,6 @@
+iPDLLevel 0
+iProcsForModule Chains
+iReset
+iWrite a 0b1001
+iWrite b 0b10
+iApply

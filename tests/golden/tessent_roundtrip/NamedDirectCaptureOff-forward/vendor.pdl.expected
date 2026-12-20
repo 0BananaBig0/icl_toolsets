@@ -1,0 +1,11 @@
+iProcsForModule Chains
+
+iProc oracle {} {
+
+   iReset
+   iWrite a[3:0] 0b1001
+   iWrite b[1:0] 0b10
+   iApply
+
+
+}

@@ -688,7 +688,7 @@ opposite phases of the same root clock. See the
 | `--bsdl ENTITY FILE` | Load the BSDL model for an AccessLink or a Tessent BSDL-derived TAP. Repeat for additional entities. |
 | `--top_module NAME` | Select the top; otherwise infer a unique root and print a warning. |
 | `--output PATH` | Write generated PDL; defaults to `out/<top>.pdl`. |
-| `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target a single TAP or one Tessent TAP on an independent board, including BSDL-exported and inserted controllers. Full-width binary raw scans can use [one shared tester TDI](docs/src/pattern/pattern-generation.md#share-one-tdi-across-independent-taps) on qualified boards. Use the same option for generated-output replay. |
+| `--physical_pdl` | Replay one physical capture/shift/update per nonempty apply. Register operations can target one isolated TAP per apply, including [BSDL-bound AccessLinks](docs/src/pattern/pattern-generation.md#physical-reset-pattern-replay) and Tessent controllers. Full-width binary raw scans can use [one shared tester TDI](docs/src/pattern/pattern-generation.md#share-one-tdi-across-independent-taps) on qualified boards. Use the same option for generated-output replay. |
 | `--stil PATH` | Also write STIL vectors from concrete replay of register PDL and binary raw scans on supported independent TAPs and serial TAP cascades. Targeted raw scans can use [shared TMS](docs/src/pattern/pattern-generation.md#share-one-tms-across-independent-taps) with separate clocks. See [TAP STIL export](docs/src/pattern/pattern-generation.md#exporting-tap-vectors-as-stil). |
 | `--stil_timing PERIOD RISE FALL STROBE` | Set the STIL vector period, TCK edge offsets, and TDO compare offset in whole nanoseconds. |
 | `--stil_clock_timing TCK PERIOD RISE FALL STROBE` | Override the timeplate for a named root TCK pin. Repeat for additional pins. |
@@ -749,8 +749,8 @@ See [merge behavior](docs/src/pattern/pattern-generation.md#merge-scheduling).
 
 Three further TAP cases covering computed-port writes, child-enable ownership,
 and merged observations are certified in both directions with Tessent 2026.2.
-The offline suite contains 102 directional certificates across 68 cases
-(50 forward and 52 reverse), plus seven legacy certificates.
+The offline suite contains 114 directional certificates across 78 cases
+(58 forward and 56 reverse), plus seven legacy certificates.
 [Run the comparisons](docs/tests/tessent-goldens.md#commands).
 
 The experimental retargeter supports qualified multi-TAP, system-clock waits,

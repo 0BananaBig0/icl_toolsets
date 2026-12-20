@@ -1,0 +1,301 @@
+{
+  "schema": 3,
+  "policy": "resolved-bits-ordered-applies-v1",
+  "direction": "reverse",
+  "case": {
+    "id": "SharedSelectedMux",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+    ]
+  },
+  "source_hashes": {
+    "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl": "dd53f8c1010b7ba3b1c9cd3dc763cc9f53b29b66e031b080c29ad615e65b1470",
+    "tests/cases/ours/tessent_golden/limits/Shared.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4"
+  },
+  "job": {
+    "id": "SharedSelectedMux",
+    "top": "Chains",
+    "requires_local_reset": false,
+    "expected": "ok",
+    "icl": [
+      "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl"
+    ],
+    "pdl": [
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl"
+    ],
+    "inputs": {
+      "design_0.icl": "dd53f8c1010b7ba3b1c9cd3dc763cc9f53b29b66e031b080c29ad615e65b1470",
+      "source_0.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4",
+      "run.tcl": "da3df043ab9065068e4a7a43d656d7d3b1d36432c5f2923f04900bd0198349a3"
+    },
+    "tessent_pdl_inputs": [
+      "source_0.pdl"
+    ],
+    "status": "reference_pass",
+    "source_hashes": {
+      "tests/cases/ours/tessent_golden/limits/SharedSelectedMux.icl": "dd53f8c1010b7ba3b1c9cd3dc763cc9f53b29b66e031b080c29ad615e65b1470",
+      "tests/cases/ours/tessent_golden/limits/Shared.pdl": "bbfac035603195dc03c5219ced4572187b99b14e33bcca0f196853fc5a41cea4"
+    },
+    "tessent_command": [
+      "/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent",
+      "-shell",
+      "-dofile",
+      "run.tcl",
+      "-logfile",
+      "tessent.log"
+    ],
+    "exit_code": 0,
+    "seconds": 6.827072745189071,
+    "outcome": "ok",
+    "result_sha256": "9ad0718865de87f3c79e0284a4ba2ae7359b00ee0d779a9c26a41302be301bdb",
+    "version": "//  Tessent Shell  2026.2    Thu May 21 21:09:45 GMT 2026",
+    "expectation_met": true
+  },
+  "trace": {
+    "binding": "Chains",
+    "operations": [
+      [
+        "iReset"
+      ],
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "0"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "1"
+          ],
+          [
+            "a",
+            3,
+            "1"
+          ],
+          [
+            "b",
+            0,
+            "1"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "1"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "0"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      },
+      {
+        "writes": [
+          [
+            "a",
+            0,
+            "1"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "1"
+          ],
+          [
+            "a",
+            3,
+            "1"
+          ],
+          [
+            "b",
+            0,
+            "1"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "1"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "reads": [
+          [
+            "a",
+            0,
+            "0"
+          ],
+          [
+            "a",
+            1,
+            "0"
+          ],
+          [
+            "a",
+            2,
+            "0"
+          ],
+          [
+            "a",
+            3,
+            "0"
+          ],
+          [
+            "b",
+            0,
+            "0"
+          ],
+          [
+            "b",
+            1,
+            "0"
+          ],
+          [
+            "b",
+            2,
+            "0"
+          ],
+          [
+            "b",
+            3,
+            "0"
+          ]
+        ],
+        "apply": [
+          "iApply"
+        ]
+      }
+    ]
+  },
+  "binary_sha256": "1f0bb650e00045f63ca4ac4c55fc921c54e24ce6096bab49d7f48bfac02b6936",
+  "vendor_console_sha256": "f6905a3c2a07a52b6aa839885c81eccebf0a02285b495ca322eec8ef64cc9495",
+  "artifacts": {
+    "flat.pdl": "3e1609e54753129dab2a0b11d78bb37f2447b50e1e7fe1c481ebe918d6b5733c",
+    "vendor.pdl": "9ad0718865de87f3c79e0284a4ba2ae7359b00ee0d779a9c26a41302be301bdb"
+  }
+}

@@ -1,6 +1,6 @@
 # IJTAG pattern generator handoff
 
-Updated 2026-12-20. The four [original regressions](#closed-regressions)
+Updated 2026-12-21. The four [original regressions](#closed-regressions)
 and the follow-up defects from `0851f698` have regression tests.
 The follow-up covers caller pin releases, deferred operand diagnostics,
 dependent reset invariants, feedback settling and wide sparse merges.
@@ -142,6 +142,17 @@ record the six areas above. The original multi-link jobs crashed during
 Tessent elaboration. Callback and unnamed shared-return models failed
 before PDL execution. Keep those cases separate from successful controls.
 Tester timing and device observations are outside software acceptance.
+
+The [binding follow-up](tessent-ijtag-access.md#binding-and-timing-controls)
+started at `ae16087c`. The comparison harness now binds every listed
+entity and verifies timing and capture settings (`40912957`). Physical
+replay now resolves a unique BSDL-bound owner on a board (`e97e02a7`).
+Use the [serial export](tessent-ijtag-access.md#bound-tap-replay) for
+the four-apply check. The successful serial control leaves direct
+multi-entity import and simultaneous writes open. Keep explicit selects
+on the two shared paths and use a supplied period for stateful waits.
+No clock period or conflicting event order can be inferred from the wait
+duration alone.
 
 ## Closed regressions
 
@@ -375,6 +386,8 @@ for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
   python3 -B tests/src/pattern/test_modeled_parallel_raw.py "$gen" ModeledParallelRaw.test_fixed_mux
   python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" \
     MultipleTaps.test_multiple_tap_scale MultipleTaps.test_elapsed_data_register \
+    MultipleTaps.test_physical_replay_of_serial_bound_taps \
+    MultipleTaps.test_physical_peer_retains_reserved_value \
     MultipleTaps.test_callback_endpoint_after_tap_wait \
     MultipleTaps.test_coincident_data_feedback_preserves_output
   python3 -B tests/src/pattern/test_raw_board_tap.py "$gen" \
@@ -390,9 +403,11 @@ python3 -B tests/src/test_ieee1687.py --build build --group K04
 The [2026-12-20 qualification](tessent-ijtag-access.md#modeled-ijtag-qualification)
 passed 2,041 tests in 103 scripts per build, 11,240 IEEE checks, seven
 offline goldens and the original 81 directional round trips.
-The follow-up kept the same generator binaries. Both builds passed
-11,240 IEEE checks, seven legacy goldens and [102 directional checks](tessent-goldens.md#modeled-ijtag-controls).
-The focused command now covers 29 tests per build and 134 K04 checks. See the
+At `e97e02a7` both builds passed 2,045 generator tests across 103 scripts
+without skips, 11,240 IEEE checks, seven legacy
+goldens and [114 directional checks](tessent-goldens.md#binding-and-timing-controls).
+See the [new timing measurements](tessent-ijtag-access.md#binding-regression-measurements).
+The focused command now covers 31 tests per build and 134 K04 checks. See the
 [contention results](tessent-ijtag-access.md#contended-multi-tap-runs)
 before assessing scalability. The project coverage gate remains open.
 The follow-up used Tessent Shell 2026.2. No hardware ran.
