@@ -627,8 +627,9 @@ class ScanScheduler::Impl {
           if (root != client_clocks_.end()) {
             const auto clock =
                 EndStateSource({id, node.left}, root->first, "TCK");
-            if (!clock.inverted && Key{clock.node, clock.index} == *root)
+            if (!clock.inverted && Key{clock.node, clock.index} == *root) {
               continue;
+            }
           }
         }
         if (!node.scope && node.Width() == 1 && !clients.empty() &&
@@ -860,8 +861,9 @@ class ScanScheduler::Impl {
       };
       const auto ports = lane(binding);
       if (ports.size() == 3 && ports.count("ToShiftEnPort") &&
-          ports.count("ScanInPort") && shifts.count(ports.at("ScanInPort")))
+          ports.count("ScanInPort") && shifts.count(ports.at("ScanInPort"))) {
         continue;
+      }
       // A tied-off host needs no receiver, but its serial pins must stay
       // outside the potential scan paths (IEEE 1687 6.4.6.8(c)).
       if (ports.count("ToShiftEnPort")) {
@@ -902,23 +904,29 @@ class ScanScheduler::Impl {
       const auto& owner = clients[binding.scope].front();
       const auto* ingress = source(owner.input);
       if (implicit && (!netlist_.broadcast_declarations_known ||
-                       clients[0].size() != 1 || !select_uses[gate]))
+                       clients[0].size() != 1 || !select_uses[gate])) {
         fail();
-      if (implicit && !select_wire(owner.select, clients[0].front().select))
+      }
+      if (implicit && !select_wire(owner.select, clients[0].front().select)) {
         nested.insert(owner.select);
+      }
       if (driver && driver->node == kMissing && driver->constant != '0' &&
-          driver->constant != '1')
+          driver->constant != '1') {
         fail();
+      }
       Key send;
       if (ports.count("ScanOutPort")) {
         send = ports.at("ScanOutPort");
         const auto* wire = source(send);
-        if (!wire || wire->node == kMissing || (!implicit && ports.size() != 3))
+        if (!wire || wire->node == kMissing ||
+            (!implicit && ports.size() != 3)) {
           fail();
+        }
         if (implicit &&
             (wire->inverted || Key{wire->node, wire->index} != owner.input ||
-             !ports.count("ToShiftEnPort")))
+             !ports.count("ToShiftEnPort"))) {
           fail();
+        }
       } else {
         if (!ingress || ingress->inverted || ingress->node == kMissing) fail();
         send = {ingress->node, ingress->index};
@@ -930,8 +938,9 @@ class ScanScheduler::Impl {
           const auto& node = netlist_.nodes[returned->node];
           if (node.kind == "ScanOutPort") {
             const auto& peers = receivers[{returned->node, returned->index}];
-            if (peers.size() != 1 || !select_wire(peers.front().select, gate))
+            if (peers.size() != 1 || !select_wire(peers.front().select, gate)) {
               fail();
+            }
           } else if (node.scope != netlist_.scopes[binding.scope].parent ||
                      (node.kind != "ScanRegister" && node.kind != "ScanMux")) {
             fail();
@@ -986,20 +995,24 @@ class ScanScheduler::Impl {
             if (implicit) {
               inferred.insert(receiver.select);
               const auto* direct = source(receiver.select);
-              if (direct && Key{direct->node, direct->index} == gate)
+              if (direct && Key{direct->node, direct->index} == gate) {
                 destinations.insert(receiver.select);
+              }
             }
           }
         }
       }
-      if (!connected || (implicit && destinations.size() != select_uses[gate]))
+      if (!connected ||
+          (implicit && destinations.size() != select_uses[gate])) {
         fail();
+      }
     }
     for (const auto& pin : nested) {
-      if (!inferred.count(pin))
+      if (!inferred.count(pin)) {
         throw std::runtime_error(
             netlist_.nodes[pin.first].origin +
             ": interface controls require event scheduling integration");
+      }
     }
     return inferred;
   }
@@ -4795,8 +4808,9 @@ class ScanScheduler::Impl {
       const auto& node = source_.nodes[id];
       if (!node.reset || node.reset->node == kMissing) continue;
       const auto& bit = *node.reset;
-      if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second)
+      if (!seen.emplace(node.scope, bit.node, bit.index, bit.inverted).second) {
         continue;
+      }
       auto controls = ResetDrivers(bit, false);
       if (!controls.empty()) result.emplace(id, std::move(controls));
     }
@@ -6063,8 +6077,9 @@ class ScanScheduler::Impl {
         // Internal replay excludes off-path CSU. Preserve first-load and
         // previous-load fill for untouched segments (6.4.8 m-o).
         for (const auto id : resets) {
-          if (!controls.count(id) && fill.count(id))
+          if (!controls.count(id) && fill.count(id)) {
             fill[id] = physical ? run->State().Value(id) : ResetFill(id);
+          }
         }
       } else if (exact) {
         // Bypassed storage can update to X without a binary control event.
@@ -7419,8 +7434,9 @@ class ScanScheduler::Impl {
       if (netlist_.IsTapFsmOutput(bit.node)) continue;
       if (reset && (node.model == ModelKind::kRegister ||
                     (!node.scope && node.kind == "DataInPort"))) {
-        if (bit.node < source_.nodes.size())
+        if (bit.node < source_.nodes.size()) {
           reset->insert({bit.node, bit.index});
+        }
         continue;
       }
       if (reset && node.model == ModelKind::kMux) {
@@ -7436,15 +7452,17 @@ class ScanScheduler::Impl {
                             values.end(), [](char pattern, char value) {
                               return pattern == 'x' || value == 'x' ||
                                      pattern == value;
-                            }))
+                            })) {
               continue;
+            }
             selected = true;
             for (size_t i = 0; i < selectors.size(); ++i) {
               if (code.data[i] != 'x') pending.push_back(selectors[i]);
             }
           }
-          if (selected)
+          if (selected) {
             pending.push_back(row.source.at(Offset(node, bit.index)));
+          }
         }
         continue;
       }
@@ -9365,15 +9383,17 @@ class ScanScheduler::Impl {
     scan(goals, expected, required, together, physical, sample);
     // Greedy batches can include constraints for selectors behind closed
     // SIBs. Check every selector actually shifted before committing the trial.
-    if (steps.size() > max_steps)
+    if (steps.size() > max_steps) {
       throw std::runtime_error("inserted TAP step limit");
+    }
     for (const auto& step : steps) {
       for (const auto& [name, bits] : step.loads) {
         const auto id = netlist_.node_ids.at(name);
         const auto fixed = fixed_loads.find(id);
-        if (fixed != fixed_loads.end() && fixed->second != bits)
+        if (fixed != fixed_loads.end() && fixed->second != bits) {
           throw std::runtime_error("inserted TAP prerequisite differs for " +
                                    name);
+        }
       }
     }
     state_.Restore(trial.state_);

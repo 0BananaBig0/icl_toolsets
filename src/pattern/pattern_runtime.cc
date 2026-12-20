@@ -130,8 +130,9 @@ bool ValidateVersionedStream(const std::vector<std::string>& paths,
         if (command.words.empty()) continue;
         first_command = false;
         if (command.words.size() > 1 && command.words[0].value == "iPDLLevel" &&
-            command.words[1].value == "0")
+            command.words[1].value == "0") {
           context.level = 0;
+        }
         break;
       }
     }

@@ -334,8 +334,9 @@ std::string Command(const std::vector<std::string>& words,
         result += "\\t";
       } else {
         if (std::string("\\\"$[]").find(c) != std::string::npos ||
-            (in_proc && (c == '{' || c == '}')))
+            (in_proc && (c == '{' || c == '}'))) {
           result += '\\';
+        }
         result += c;
       }
     }
@@ -393,12 +394,14 @@ void FinishPattern(std::string& text, const std::string& top, bool modeled,
     size_t start = 0;
     text.clear();
     for (const auto& command : commands.commands()) {
-      if (command.words.empty() || command.words.front().value == "iNote")
+      if (command.words.empty() || command.words.front().value == "iNote") {
         continue;
+      }
       for (const auto& word : command.words) {
         if (commands.source()[word.range.begin] != '{' ||
-            word.value.find('[') == std::string::npos)
+            word.value.find('[') == std::string::npos) {
           continue;
+        }
         text.append(commands.source(), start, word.range.begin - start);
         for (char c : word.value) text += c == '[' ? '(' : c == ']' ? ')' : c;
         start = word.range.end;
@@ -763,8 +766,9 @@ class LocalResetTrace {
         if (before == after) continue;
         const auto& node = netlist_.nodes[bit.first];
         auto name = node.name;
-        if (node.indexed)
+        if (node.indexed) {
           name = node.BaseName() + "[" + std::to_string(bit.second) + "]";
+        }
         report +=
             "  Reset control = " + name + " " + before + " -> " + after + "\n";
         const auto write = writes_.find(bit);
@@ -776,8 +780,9 @@ class LocalResetTrace {
           if (!effective.empty() && !effective.count(access)) continue;
           Describe(effective.empty() ? "Queued" : "Command", *access);
           const auto* site = access->merged_apply.get();
-          if (site && applied.insert(site).second)
+          if (site && applied.insert(site).second) {
             Describe("Applied by", *site);
+          }
         }
         for (const auto& scan : scans) Describe("Command", scan);
         if (applied.empty()) Describe("Applied by", op);
@@ -1077,9 +1082,10 @@ std::string Generate(
             ready = preview_state;
           } catch (const std::runtime_error& error) {
             // Fall back to planning the complete group at the caller.
-            if (diagnose)
+            if (diagnose) {
               preview_failure =
                   std::string("\n  original call: ") + error.what();
+            }
           }
         }
         if (!ready) {
