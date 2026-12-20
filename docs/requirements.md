@@ -652,7 +652,7 @@ acceptance targets. The review records which ones still need work.
 | T2–T5 | Source manifests, corpus audit, `make corpuscheck`, runnable checks and documented limits. |
 | G1–G5 | Dynamic and static generator checks, flat and reset replay, modeled observations, scheduler tests and offline Tessent goldens. |
 | G6 | [ICL-only TAP example](src/pattern/pattern-generation.md#operating-a-tap-from-icl-alone) and [controller, replay and invalid routing tests](../tests/src/pattern/test_multiple_tap_scheduling.py). |
-| [G7–G9](#ijtag-network-verification) | [Nine design-dependent rules](tests/tessent-oracle.md#nine-design-dependent-rules), independent implementation inventories, per-route coverage and observed replay results for each qualified design. |
+| [G7–G9](#ijtag-network-verification) | [Nine design-dependent rules](tests/tessent-oracle.md#nine-design-dependent-rules), independent implementation inventories, per-route coverage and [observed replay results](tests/ijtag-verification.md) for each qualified design. |
 | D1–D3 | Dynamic/static builds where supported, `make dist`, extracted archive build with generators disabled, installed-path smoke tests. |
 | D4 | README/docs link checks, package contents, license/provenance review. |
 | D5 | `git worktree list`, ignored-report checks and the Makefile cleanup regression. |

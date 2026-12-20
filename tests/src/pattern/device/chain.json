@@ -1,0 +1,11 @@
+{
+  "revision": "nested-sib-v1", "top": "Chain", "rtl_top": "Chain", "strict": true,
+  "icl": ["chain.icl"], "timing": "csu-v1", "taps": [],
+  "scopes": {
+    "": {"path": "", "complete": true, "roles": {"si":"ScanInPort", "so":"ScanOutPort", "sel":"SelectPort", "ce":"CaptureEnPort", "se":"ShiftEnPort", "ue":"UpdateEnPort", "tck":"TCKPort", "reset":"ResetPort"}, "retarget": [], "iclock": [], "low": []},
+    "child": {"path": "child", "complete": true, "roles": {"si":"ScanInPort", "so":"ScanOutPort", "sel":"SelectPort", "ce":"CaptureEnPort", "se":"ShiftEnPort", "ue":"UpdateEnPort", "tck":"TCKPort", "reset":"ResetPort"}, "retarget": [], "iclock": [], "low": []},
+    "child.leaf": {"path": "child.leaf", "complete": true, "roles": {"si":"ScanInPort", "so":"ScanOutPort", "sel":"SelectPort", "ce":"CaptureEnPort", "se":"ShiftEnPort", "ue":"UpdateEnPort", "tck":"TCKPort", "reset":"ResetPort"}, "retarget": [], "iclock": [], "low": []}
+  },
+  "loads": {"outer":["0","1"], "child.inner":["0","1"], "child.leaf.payload":["000","101","010"]},
+  "observe": ["outer","child.inner","child.leaf.payload","a","child.b"]
+}

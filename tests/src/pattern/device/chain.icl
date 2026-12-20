@@ -8,8 +8,9 @@ Module Leaf {
 Module Branch {
  ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se;
  UpdateEnPort ue; TCKPort tck; ResetPort reset;
+ LogicSignal leaf_select { sel & inner; }
  Instance leaf Of Leaf {
-  InputPort si = si; InputPort sel = inner; InputPort ce = ce;
+  InputPort si = si; InputPort sel = leaf_select; InputPort ce = ce;
   InputPort se = se; InputPort ue = ue; InputPort tck = tck; InputPort reset = reset;
  }
  ScanMux b SelectedBy inner { 1'b0: si; 1'b1: leaf.so; }

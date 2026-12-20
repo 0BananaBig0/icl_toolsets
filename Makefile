@@ -1159,6 +1159,10 @@ $(PATTERN_GENERATOR): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o $(PATTE
 $(PATTERN_GENERATOR_STATIC): $(BUILD_DIR)/pattern/icl_pattern_generation_main.o $(PATTERN_OBJECTS) $(SOLVER_OBJECTS) $(SHARED_OBJECTS) $(PDL_OBJECT) $(BUILD_DIR)/utility/json.o | check-z3 check-tcl-static
 	@if [ -z "$(Z3_STATIC_LIB)" ]; then echo 'error: static Z3 archive required; run make z3-deps' >&2; exit 1; fi
 	$(CXX) $(CXXSTD) $(CXXFLAGS) -static $^ $(TCL_STATIC_LIBS) $(Z3_STATIC_LIB) -lpthread -o $@
+.PHONY: ijtag-verification-check
+ijtag-verification-check: $(BUILD_DIR)/ijtag_model $(PATTERN_GENERATOR)
+	python3 tests/src/pattern/test_ijtag_verification.py
+
 .PHONY: pattern-generation-check pattern-generation-static-check
 define pattern_generation_tests
 python3 tests/src/pattern/test_icl_pattern_generation_main.py $1

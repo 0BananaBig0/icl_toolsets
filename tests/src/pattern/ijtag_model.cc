@@ -32,7 +32,8 @@ std::string Read(const std::string& path) {
 
 Json Port(const Netlist& net, const NetlistNode& n) {
   Json::Elements sources;
-  if (n.kind == "ToTMSPort" && n.inputs.count("Source")) {
+  if ((n.kind == "ToTMSPort" || n.kind == "ClockPort" || n.kind == "TMSPort") &&
+      n.inputs.count("Source")) {
     for (const auto& bit : n.inputs.at("Source")) {
       if (bit.node >= net.nodes.size() || bit.inverted) {
         sources.push_back(Json::Null());
@@ -78,7 +79,8 @@ Json Route(const Netlist& net, const ScanStep& step,
         if (pattern::MuxChoicesCoverSelector(&n.choices[i], 1, selector)) break;
       }
       if (i == n.choices.size()) break;
-      route.emplace_back(n.name, Json::Int(i));
+      if (n.ast && !net.taps.count(net.scopes[n.scope].path))
+        route.emplace_back(n.name, Json::Int(i));
       bit = n.choices[i].source.at(0);
     } else if (n.Width() == 1 && n.inputs.count("Source")) {
       bit = n.inputs.at("Source").at(0);
@@ -100,8 +102,12 @@ Json Probe(const Netlist& net, const Loads& allowed, const std::string& name,
     pattern::ScanScheduler scheduler(net);
     scheduler.Reset();
     pattern::NetworkState state(net);
-    for (const auto& [reg, unused] : allowed)
-      state.Assume(net.node_ids.at(reg), scheduler.Value(reg));
+    if (net.taps.size() > 1)
+      throw std::runtime_error("unsupported multiple TAP route");
+    for (const auto& [reg, unused] : allowed) {
+      const auto bits = scheduler.Value(reg);
+      state.SetRegister(net.node_ids.at(reg), bits, bits);
+    }
     const std::string write = "iWrite " + name + " 0b" + value + "\niApply\n";
     std::string pdl =
         "iProcsForModule " + net.top_module + "\niReset\n" + write;
@@ -129,17 +135,22 @@ Json Probe(const Netlist& net, const Loads& allowed, const std::string& name,
             throw std::runtime_error("blocked load " + reg + "=" + bits);
           loads.emplace_back(reg, Json::String(bits));
         }
+        for (const auto& [tap_name, tap] : net.taps)
+          state.SetTapOutput(tap.ir_select, step.instruction ? '1' : '0');
         auto route = Route(net, step, state);
-        steps.push_back(
-            Json::Object({{"apply", Json::Int(apply)},
-                          {"input", Json::String(step.input)},
-                          {"output", Json::String(step.output)},
-                          {"si", Json::String(step.serial)},
-                          {"so", Json::String(step.serial_expected)},
-                          {"loads", Json::Object(std::move(loads))},
-                          {"route", std::move(route)}}));
+        steps.push_back(Json::Object(
+            {{"apply", Json::Int(apply)},
+             {"phase", Json::String(net.taps.empty()
+                                        ? "scan"
+                                        : (step.instruction ? "ir" : "dr"))},
+             {"input", Json::String(step.input)},
+             {"output", Json::String(step.output)},
+             {"si", Json::String(step.serial)},
+             {"so", Json::String(step.serial_expected)},
+             {"loads", Json::Object(std::move(loads))},
+             {"route", std::move(route)}}));
         for (const auto& [reg, bits] : step.loads)
-          state.Assume(net.node_ids.at(reg), bits);
+          state.SetRegister(net.node_ids.at(reg), bits, bits);
       }
       if (scheduler.Value(name) != value)
         throw std::runtime_error("blocked update " + name);
