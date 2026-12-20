@@ -33,12 +33,30 @@ This document defines acceptance targets. For current support, see the
 [remaining work](src/pattern/remaining-work.md) and
 [language-tool verification](tests/src/icl/icl-verification.md).
 
+[Compatibility](#repository-compatibility-policy) ·
 [Generation](#pattern-generator) · [Reset release](#local-reset-tdr-release) ·
 [Acceptance](#software-acceptance-and-hardware-verification) ·
 [Editor tools](#product-behavior) · [Language rules](#language-conformance-and-references) ·
 [Architecture](#shared-architecture-and-code-quality) ·
 [Tests](#tests-provenance-and-coverage) · [Delivery](#build-delivery-and-documentation) ·
 [Evidence](#acceptance-evidence-map)
+
+## Repository compatibility policy
+
+This repository does not maintain backward compatibility with its own
+earlier releases. This policy applies to all tools, libraries, scripts
+and editor plugins. Do not add or retain aliases, wrappers, fallback
+readers or configuration modes solely to support an older release.
+
+When a CLI, API, setting or generated format changes, update in-tree callers,
+tests and documentation together. Document any required configuration
+changes or artifact regeneration. Preserve current functionality, replay
+and verification evidence.
+
+Follow [L3](#l3-reference-authority) for interoperability with IEEE
+1687-2014, Tessent, Synopsys and open-source tools. The default
+compatibility mode covers external language dialects and editing
+fragments. Keep strict IEEE validation and supported editor protocols.
 
 ## Pattern generator
 
@@ -340,12 +358,6 @@ Apply this order to every implementation decision, including cases where
 sources conflict or IEEE 1687-2014 leaves behavior unspecified. It covers ICL
 and PDL parsing, formatting, language services, pattern generation and TAP
 modeling.
-
-Compatibility follows these external references. Earlier versions of this
-repository do not establish a compatibility requirement. Retire obsolete
-CLI options, internal APIs and generated formats when doing so preserves
-current functionality. Migrate in-tree callers and keep current replay,
-strict validation and external tool verification intact.
 
 Follow the normative IEEE productions, rules and permissions. Informative
 examples help interpret them. A lower-priority source may supply an
@@ -707,10 +719,11 @@ generator outputs or replay checks when execution changes. Reproduce each
 defect with a separate failing case and a nearby valid control.
 
 After the change, rerun the same cases and the applicable broader suites.
-Previously compliant behavior must still pass. Record the rule and evidence
-for any intentional expectation change. Preserve original corpus inputs
-and audit history. Reuse existing helpers and remove dead or redundant
-code. Avoid speculative abstractions. Use CodeGraph for discovery when
+All behavior required by the current specification must still pass.
+Record the rule and evidence for any intentional expectation change.
+Preserve original corpus inputs and audit history. Reuse existing helpers
+and remove dead or redundant code. Avoid speculative abstractions.
+Use CodeGraph for discovery when
 available. Current source and reproducible checks take precedence over
 stale indexes.
 

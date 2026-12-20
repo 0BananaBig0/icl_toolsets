@@ -10,8 +10,9 @@ extending a behavior.
 The [index comparisons](pattern-retargeting-references.md#pdl-target-indices)
 check the selected clock root and emitted wait count. A measured waveform
 is still needed to verify delivered cycles. The reservation cases exercise
-indexed scan gates. A separate test must establish whether a merged clock
-override can change a reserved frequency before release.
+indexed scan gates. In [SystemClocks.test_merged_calls_preserve_taken_clock_frequency](../../../tests/src/pattern/test_system_clocks.py),
+the scalar clock holds its divider through two waits before release.
+Check the same constraint for indexed and forwarded clocks.
 
 ## Ordered PDL inputs
 

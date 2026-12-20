@@ -21,6 +21,19 @@ and 25 bits. Its top is a scan client. At the first apply (export line 10)
 A physical test would need the enclosing TAP, opcode and port bindings.
 No instrument behavior or hardware response was verified.
 
+## Remaining software investigations
+
+Follow the [handoff priorities](ijtag-pdl-handoff.md#remaining-software-work).
+The first item is a reproduced limitation. The others need evidence
+before classifying them as defects.
+
+| Area | Status and next check |
+| --- | --- |
+| Pin-controlled reset | Both builds restored `enable=1` in main PDL and reported the reassertion on lines 6–7. The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) left the caller file unchanged. Check safe insertion under G3. |
+| Ordered definitions | Leave an operation pending across replacement. Check original binding and subsequent calls with a caller prefix or clock. |
+| Ownership and selection | Both builds passed the scalar clock merge. Extend indexed and forwarded reservations, multi-step reachability, overlapping routes and feedback reset checks. |
+| Broader coverage | Reconcile the [software backlog](../src/pattern/remaining-work.md) with existing tests. Track device evidence separately. |
+
 ## Strict generator follow-up
 
 The [2026-12-20 handoff](ijtag-pdl-handoff.md) includes the inputs and
@@ -39,7 +52,7 @@ to edit procedure bodies.
 | [Selection after reset](ijtag-pdl-handoff.md#3-selection-after-reset) | Strict binding rejects the invariant on source and flat ICL. An independent data input lets the first apply clear `ctrl` and the second load `target=1`. An unknown reset gate leaves the bit unconstrained. [GeneratorProfile.test_selection_after_reset](../../tests/src/pattern/test_pattern_netlist.py) |
 | [Reset inside a call](ijtag-pdl-handoff.md#4-reset-and-access-inside-one-call) | Main generation applies `release=1` before `a.value=7`. The combined request fails safely with the reset, target and caller. Separate calls allow insertion between them. [GeneratorProfile.test_reset_inside_call](../../tests/src/pattern/test_pattern_netlist.py) |
 
-The [three baseline commands](ijtag-pdl-handoff.md#verification-and-handoff)
+The three original [baseline commands](#verification-commands)
 passed 23 VersionedPdl tests, 59 GeneratorProfile tests and 134 K04 checks.
 Successful controls matched byte for byte on flat-model and generated-PDL
 replay. The negative probes preserved seeded pattern and debug files,
