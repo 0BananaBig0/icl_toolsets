@@ -45,6 +45,24 @@ class ModeledParallelRaw(unittest.TestCase):
         self.assert_failure(source.replace('Module Top','Module Chains'),commands,
                             'actual return mismatch 1/0')
 
+    def test_fixed_mux(self):
+        model = MODEL.replace("ScanOutPort so[5:4] { Source a[0]", """
+  ScanMux route SelectedBy 1'b1 {1'b0: si[3]; 1'b1: ~a[0];}
+  ScanOutPort so[5:4] { Source route""")
+        program = START + """
+iScan client -chain first 4 -si 9; iScan client -chain second 2 -si 2; iApply
+iNote [iGetReadData client -chain first -dec]
+iScan client -chain first 4 -si 6; iScan client -chain second 2 -si 1; iApply
+iNote [iGetReadData client -chain first -dec]
+iNote [iGetReadData client -chain second -dec]
+"""
+        variable = model.replace("SelectedBy 1'b1", "SelectedBy b[0]")
+        for source in (model, variable.replace("1'b0: si[3]", "1'b0: ~a[0]")):
+            with self.subTest(model=source):
+                self.assertEqual(self.notes(self.replay(source, program)), [b"15", b"6", b"2"])
+        self.assert_failure(variable, program, "parallel raw")
+        self.assert_failure(variable.replace("1'b0: si[3]; ", ""), program, "parallel raw")
+
     def test_actual_returns_care_counts_and_one_apply(self):
         output = self.replay(MODEL, START + """
 iScan client -chain first 4 -si 9 -so 15

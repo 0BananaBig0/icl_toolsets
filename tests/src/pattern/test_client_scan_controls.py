@@ -580,12 +580,15 @@ iRead shadow 0bx; iApply; iNote shadow=[iGetReadData shadow -bin]
                          [b'iNote actual=0b0010', b'iNote errors=1', b'iNote remaining=0',
                           b'iNote shadow=0bxxxx'])
 
-        # A write callback could also have prerequisites on the idle path.
+        # An unused write callback cannot affect the observed endpoint.
         icl.write_text(icl.read_text().replace('DataInPort enable;', '''DataInPort enable;
   DataRegister drive { WriteCallBack ClientTop store <D>; }'''))
+        self.assertEqual(output, self.replay_elapsed(icl, pdl))
+        pdl.write_text(pdl.read_text().replace("iState child.value 8",
+                                               "iTake child.value; iState child.value 8"))
         before = (self.root/'debug/ClientTop.icl').read_bytes()
         message = self.run_tool(icl, pdl, extra=('--model_readback', '--active_tck_period', '100'), ok=False)
-        self.assertIn('iRunLoop histories', message)
+        self.assertIn('reserved resource child.value', message)
         self.assertEqual(output, (self.root/'result.pdl').read_bytes())
         self.assertEqual(before, (self.root/'debug/ClientTop.icl').read_bytes())
 

@@ -179,6 +179,61 @@ class MultipleTaps(unittest.TestCase):
                 self.assertIn(diagnostic, self.run_tool(program, extra=options, ok=False))
                 self.assertEqual(generated.read_text(), output)
 
+    def test_callback_endpoint_after_tap_wait(self):
+        source, model, program = self.rotating_taps(2)
+        model.write_text(source.replace('Module MultiTapTop {', """Module MultiTapTop {
+ DataInPort p[3:0]; DataOutPort q[3:0] {Source p;}
+ DataRegister command[3:0] {WriteCallBack MultiTapTop store <D>;}"""))
+        program.write_text("""iPDLLevel 1
+iProcsForModule MultiTapTop
+iProc store {value} {iRunLoop 2 -tck; iWrite p $value}
+iReset; iState c0.value 8; iWrite command 9; iApply
+iRead q 9; iRead q0 2; iApply
+iNote [iGetReadData q -dec]; iNote [iGetReadData q0 -dec]; iNote [iGetStatus]
+""")
+        flags = ('--model_readback',)
+        output = self.run_tool(program, extra=('--debug', *flags))
+        self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), ['9', '2', '0'])
+        for inputs in (self.inputs, ['--icl', 'debug/MultiTapTop.icl']):
+            self.assertEqual(output, self.run_tool(program, 'flat.pdl', inputs=inputs, extra=flags))
+            self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
+                                                   inputs=inputs, extra=flags))
+
+    def test_elapsed_data_register(self):
+        source, model, program = self.rotating_taps(2)
+        source = source.replace('Module TapCell {', """Module TapCell {
+ DataRegister saved {WriteDataSource value[0]; WriteEnSource 1'b1; ResetValue 0;}
+ DataOutPort obs { Source saved; }""")
+        model.write_text(source.replace('Module MultiTapTop {', """Module MultiTapTop {
+ DataOutPort s0 { Source c0.obs; } DataOutPort s1 { Source c1.obs; }"""))
+        setup = 'iPDLLevel 1\niReset; iState c0.value 8; iState c1.value 2\n'
+        initial = "iState c0.saved 0; iState c1.saved 0\n"
+        read = 'iRead q0 0; iRead q1 0; iRead s0 0; iRead s1 0; iApply\n'
+        notes = ''.join(f'iNote [iGetReadData {name} -dec]\n'
+                        for name in ('q0', 'q1', 's0', 's1'))
+        active = ('--model_readback', '--active_tck_period', '100')
+        unequal = (*active, '--stil_timing', '100', '25', '75', '20',
+                   '--stil_clock_timing', 'TCK1', '200', '50', '150', '40')
+        wait = 'iRunLoop -time 250ns\n'
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        generated = self.root / 'result.pdl'
+        for flags, expected in ((active, '4101'), (unequal, '8800')):
+            with self.subTest(timing=flags):
+                program.write_text(setup + initial + read + wait + notes + read + notes)
+                output = self.run_tool(program, extra=('--debug', *flags))
+                self.assertEqual(re.findall(r'^iNote (\d+)$', output, re.M), list('8200' + expected))
+                for pdl, inputs in ((program, flat), (generated, self.inputs), (generated, flat)):
+                    self.assertEqual(output, self.run_tool(pdl, 'replay.pdl', inputs=inputs, extra=flags))
+                if flags == active:
+                    program.write_text(setup + initial + read + 'iRunLoop 3 -tck\n' + notes + read + notes)
+                    self.assertEqual(output, self.run_tool(program, 'counted.pdl',
+                                                           extra=('--model_readback',)))
+                # saved returns to zero but changes on the first update.
+                program.write_text(setup + 'iTake c0.saved; iState c0.saved 0\n' + wait +
+                                   'iRelease c0.saved\n')
+                self.assertIn('reserved resource c0.saved', self.run_tool(program, extra=flags, ok=False))
+                self.assertEqual(generated.read_text(), output)
+
     def test_active_elapsed_wait_bounds_total_pulses_across_roots(self):
         _, _, program = self.rotating_taps(16)
         flags = ('--model_readback', '--active_tck_period', '100',
@@ -945,6 +1000,11 @@ Module Side {{
                                             for lane in range(count)) + 'iApply -together;\n'
                 started = time.monotonic()
                 text = self.replay(body, widths, ir_widths)
+                self.assertEqual(text.count('iApply'), 2)
+                # Both routing opcodes reach the same register. Full replay
+                # must choose the smaller one even on the widest board.
+                for lane, width in enumerate(ir_widths):
+                    self.assertIn(f'iWrite tap{lane}.INSTRUCTION 0b{3:0{width}b}\n', text)
                 source, models = network(widths, ir_widths)
                 print(f'multiple TAP scale: taps={count}, model_bytes={len(source) + len(models)}, '
                       f'output_bytes={len(text)}, four_replays_seconds={time.monotonic() - started:.6f}',

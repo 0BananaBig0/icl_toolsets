@@ -4,7 +4,7 @@ Updated 2026-12-20. The four [original regressions](#closed-regressions)
 and the follow-up defects from `0851f698` have regression tests.
 The follow-up covers caller pin releases, deferred operand diagnostics,
 dependent reset invariants, feedback settling and wide sparse merges.
-Start with the
+The next pass began at `1a52cf14`. See the
 [remaining acceptance coverage](#4-remaining-acceptance-coverage).
 Check `git status -sb`, `git diff` and `git diff --cached` before continuing.
 Preserve local edits.
@@ -118,10 +118,25 @@ reproduced a solver timeout under load at 640 branches. The fix in
 The [feedback case](tessent-ijtag-access.md#selection-after-reset) that
 needed explicit enable assumptions now schedules in one apply.
 
-Check wider competing routes and state correlations where no individual
-bit stays fixed. Keep explicit
-negative controls for shared raw returns, unsupported clock ordering and
-cyclic callbacks. Use the supplied ordered libraries and configured models
+The follow-up reproduced these limits on `1a52cf14`. Each named test
+below includes replay or a negative control. Keep the original
+[selection enumeration](tessent-ijtag-access.md#selection-after-reset)
+and [contention procedure](tessent-ijtag-access.md#contended-multi-tap-runs)
+when extending the checks.
+
+| Area | Reproduction and current result | Remaining boundary |
+| --- | --- | --- |
+| Selection | `44d13b4e` rejects a target requiring two equal copies to differ. Four of 24 two-bit cases are unreachable. | More general sequential relationships need separate proofs. |
+| Scan | `c3085704` handles a fixed mux before shared storage or named-chain readback. | A repeated interface port is invalid. Switched overlapping paths still need per-edge ownership. |
+| Scheduling | `e6f3ce9c` resolves the contended 16- and 32-TAP fixtures with the same PDL and two applies. | Arbitrary cost tradeoffs and longer horizons still use the optimizer. |
+| Time | `0cc22f88` checks elapsed waits with enabled data registers, transient holds and unequal periods. | Order-dependent coincident events still reject. Frequency ratios alone cannot establish phase. |
+| Callbacks | `e431f358` handles waited logical client and TAP callbacks, including a nested call and reset cancellation. | Keep rejection for cycles, physical callbacks and unresolved prerequisites. |
+| Primary reads | `eee56ad0` reads the top bit of a 4,096-bit mirror without driving pins. The other 4,095 bits stay unknown in read history. | Variable routes and required pin changes still need a solver. |
+
+Check wider competing routes and state correlations across independently
+enabled registers. Keep negative controls for shared raw returns,
+unsupported clock ordering and cyclic callbacks. Use the supplied ordered
+libraries and configured models
 for corpus checks. Missing companion files, live vendor results, tester
 timing and device observations remain in the
 [device queue](tessent-ijtag-access.md#device-evidence-follow-up).
@@ -334,9 +349,8 @@ See the [scheduler](../../src/pattern/pattern_scheduler.cc) and
 ## Verification and handoff
 
 From the repository root, [build both generators](../src/pattern/pattern-generation.md#build-and-run)
-if missing or stale. This focused check passed on 2026-12-20 with 19 tests
-per build and 134 K04 checks. It covers the original regressions, the
-three follow-up fixes and both clock merge variants.
+if missing or stale. The focused check covers the original regressions,
+the follow-up fixes, timing, callbacks and the primary pin budget.
 
 ```sh
 set -eo pipefail
@@ -351,19 +365,30 @@ for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
     Generator.test_pin_release_inside_call_and_reservation Generator.test_pending_redefinition
   python3 -B tests/src/pattern/test_pattern_netlist.py "$gen" \
     GeneratorProfile.test_set_fail GeneratorProfile.test_selection_after_reset \
-    GeneratorProfile.test_dependent_selection \
+    GeneratorProfile.test_dependent_selection GeneratorProfile.test_correlated_selection \
     GeneratorProfile.test_reset_inside_call GeneratorProfile.test_last_reset_inside_call
   python3 -B tests/src/pattern/test_system_clocks.py "$gen" \
     SystemClocks.test_merged_calls_preserve_taken_clock_frequency
+  python3 -B tests/src/pattern/test_fixed_scan_fanout.py "$gen" FixedScanFanout.test_fixed_mux
+  python3 -B tests/src/pattern/test_modeled_parallel_raw.py "$gen" ModeledParallelRaw.test_fixed_mux
+  python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" \
+    MultipleTaps.test_multiple_tap_scale MultipleTaps.test_elapsed_data_register \
+    MultipleTaps.test_callback_endpoint_after_tap_wait
+  python3 -B tests/src/pattern/test_callback_endpoint_readback.py "$gen" \
+    CallbackEndpointReadback.test_write_callback_tck
+  python3 -B tests/src/pattern/test_ordinary_read_scope.py "$gen" \
+    OrdinaryReadScope.test_fixed_primary_read_at_pin_budget
 done
 python3 -B tests/src/test_ieee1687.py --build build --group K04
 ```
 
-The [2026-12-20 qualification](tessent-ijtag-access.md#follow-up-qualification)
-passed 2,034 tests in 103 scripts per build, 11,240 IEEE checks, seven
-offline goldens and 81 directional round trips. Three dynamic multi-TAP
-scale cases reached the solver limit under concurrent load before review.
-The isolated runs passed before and after the review fixes. No live vendor tools ran during this handoff.
+The [2026-12-20 qualification](tessent-ijtag-access.md#modeled-ijtag-qualification)
+passed 2,041 tests in 103 scripts per build, 11,240 IEEE checks, seven
+offline goldens and 81 directional round trips. The focused command
+passed 27 tests per build and 134 K04 checks. See the
+[contention results](tessent-ijtag-access.md#contended-multi-tap-runs)
+before assessing scalability. The project coverage gate remains open.
+No live vendor tools or hardware ran during this handoff.
 
 For each change, reproduce the gap first and keep a passing control. Check
 the actual output, then replay generated PDL against the original model

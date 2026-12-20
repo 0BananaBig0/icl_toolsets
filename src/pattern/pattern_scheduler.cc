@@ -333,6 +333,7 @@ class ScanScheduler::Impl {
       return std::make_pair(netlist.nodes[left.node].name, left.index) <
              std::make_pair(netlist.nodes[right.node].name, right.index);
     });
+    if (netlist.taps.empty() && roots_.size() > 1) FixScanMuxRoutes();
     if (parallel_chains_) {
       if (netlist.serial_taps.empty()) {
         std::set<size_t> tester_inputs, tester_modes;
@@ -765,7 +766,8 @@ class ScanScheduler::Impl {
         selected = entry->second;
       }
       for (const auto& edge : vertex.edges) {
-        if (!selected || &node.choices.at(edge.choice) == selected) {
+        if (!selected || edge.choice == kMissing ||
+            &node.choices.at(edge.choice) == selected) {
           reachable[edge.next] = true;
         }
       }
@@ -2696,9 +2698,8 @@ class ScanScheduler::Impl {
         const auto& current = graph_[vertex];
         if (current.bit.node == kMissing) fail();
         const auto& node = netlist_.nodes.at(current.bit.node);
-        if (node.model == ModelKind::kMux || node.model == ModelKind::kLogic ||
-            !PermanentlyEnabled(node) || current.edges.size() != 1 ||
-            current.edges[0].choice != kMissing) {
+        if (node.model == ModelKind::kLogic || !PermanentlyEnabled(node) ||
+            current.edges.size() != 1 || current.edges[0].choice != kMissing) {
           fail();
         }
         vertex = current.edges[0].next;
@@ -4333,8 +4334,13 @@ class ScanScheduler::Impl {
       owned.insert(ir);
       owned.insert(registers.begin(), registers.end());
     }
+    bool data_updates = false;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
       const auto& node = netlist_.nodes[id];
+      if (node.kind == "DataRegister") {
+        data_updates |= node.inputs.count("WriteDataSource") != 0;
+        continue;
+      }
       if (node.model == ModelKind::kRegister &&
           (node.kind != "ScanRegister" || !owned.count(id))) {
         throw std::runtime_error(
@@ -4343,6 +4349,15 @@ class ScanScheduler::Impl {
     }
     auto groups =
         execution_->CheckClockIsolation("concurrent TCK waits", timed);
+    // NetworkState clocks enabled data storage on any selected update.
+    // Even disjoint scan routes can therefore share a data event. Include
+    // every coincident edge in the order proof before applying a timeplate.
+    if (data_updates && timed) {
+      for (size_t clock : clocks) groups[clock] = *clocks.begin();
+    } else if (data_updates && stil_ && stil_->HasDifferentTimeplates()) {
+      throw std::runtime_error(
+          "retimed data updates require an elapsed wait with edge timing");
+    }
     if (timed) {
       timed_capture_groups_ = std::move(groups);
     } else {
@@ -4435,7 +4450,8 @@ class ScanScheduler::Impl {
         4096,
         std::max<size_t>(2, 16 * 1024 * 1024 / std::max<size_t>(1, work)));
   }
-  void ApplyIdleResets(const std::set<size_t>& resets,
+  void ApplyIdleEvents(const std::set<size_t>& resets,
+                       const NetworkState::ControlEvents& events,
                        std::map<size_t, std::string>& fill) const {
     for (size_t id : resets) {
       const auto& node = netlist_.nodes[id];
@@ -4444,6 +4460,11 @@ class ScanScheduler::Impl {
       const auto& bits = node.constants.at("ResetValue").data;
       for (size_t i = 0; i < bits.size(); ++i) {
         if (bits[i] != 'x') fill[id][i] = bits[i];
+      }
+    }
+    for (const auto& [id, event] : events) {
+      if (netlist_.nodes[id].kind == "DataRegister") {
+        fill[id] = event ? *event : initial_fill_.at(id);
       }
     }
   }
@@ -4556,14 +4577,9 @@ class ScanScheduler::Impl {
       }
       const auto resets =
           run ? run->TakeResetEvents() : standalone->TakeResetEvents();
-      ApplyIdleResets(resets, fill);
       const auto events =
           run ? run->TakeControlEvents() : standalone->TakeControlEvents();
-      for (const auto& [id, event] : events) {
-        if (netlist_.nodes[id].kind == "DataRegister") {
-          fill[id] = event ? *event : initial_fill_.at(id);
-        }
-      }
+      ApplyIdleEvents(resets, events, fill);
       // Every cycle starts/ends at the same idle protocol levels.
       // An identical complete state is a fixed point for all remaining cycles.
       if (snapshot().SameState(previous)) break;
@@ -4729,8 +4745,7 @@ class ScanScheduler::Impl {
       }
     }
     auto fill = fill_;
-    ApplyIdleResets(run->TakeResetEvents(), fill);
-    run->TakeControlEvents();
+    ApplyIdleEvents(run->TakeResetEvents(), run->TakeControlEvents(), fill);
     if (physical) {
       for (size_t id : registers_) fill.at(id) = run->State().Value(id);
     }
@@ -6742,8 +6757,7 @@ class ScanScheduler::Impl {
     // and data-deviation costs. Fixed routes preserve the read choice.
     const bool try_read_only =
         goals.empty() && !reads.empty() && !NeedsEndState(end_goals) &&
-        ((fixed_read_routes && !data_plan.order.empty()) ||
-         !data_plan.feedback_reset_targets.empty());
+        (fixed_read_routes || !data_plan.feedback_reset_targets.empty());
     const bool try_requested_pin =
         goals.size() == 1 && reads.empty() && !NeedsEndState(end_goals) &&
         data_plan.groups.size() == 1 && !data_plan.groups.front().feedback &&
@@ -7393,6 +7407,36 @@ class ScanScheduler::Impl {
     std::vector<Edge> edges;
     bool input = false;
   };
+  // Resolve only routes that cannot change during a shift. Use the same
+  // edge (including inversion) for ownership, scheduling and concrete replay.
+  void FixScanMuxRoutes() {
+    std::map<size_t, const MuxChoice*> routes;
+    for (auto& vertex : graph_) {
+      if (vertex.bit.node == kMissing) continue;
+      const auto& node = netlist_.nodes[vertex.bit.node];
+      if (node.kind != "ScanMux" || node.choices.empty()) continue;
+      auto [route, inserted] = routes.try_emplace(vertex.bit.node, nullptr);
+      if (inserted) {
+        route->second = node.FixedMuxChoice();
+        const auto& rows = node.choices;
+        if (!route->second &&
+            std::all_of(rows.begin(), rows.end(),
+                        [&](const auto& row) {
+                          return row.source == rows.front().source;
+                        }) &&
+            MuxChoicesCoverSelector(
+                rows.data(), rows.size(),
+                std::string(node.inputs.at("SelectedBy").size(), 'x'))) {
+          route->second = &rows.front();
+        }
+      }
+      if (route->second) {
+        auto chosen = vertex.edges.at(route->second - node.choices.data());
+        chosen.choice = kMissing;
+        vertex.edges = {chosen};
+      }
+    }
+  }
   size_t Add(BitReference bit) {
     // Serial graph expansion is iterative: real corpora have long scan chains.
     const Key requested{bit.node, bit.index};
@@ -10511,6 +10555,50 @@ class ScanScheduler::Impl {
     return steps;
   }
 
+  // Parallel lanes often need just one load, possibly after selecting the
+  // instrument. Try the smallest concrete routing opcode for each setup IR.
+  // These are assumptions for finding a candidate only, never for proving it.
+  std::optional<z3::model> MinimumTapLoads(const z3::optimize& solver,
+                                           const std::vector<Frame>& frames,
+                                           const z3::expr& cycles,
+                                           const z3::expr& changes) {
+    z3::solver proof(context_);
+    proof.set("timeout", 500u);
+    proof.add(solver.assertions());
+    z3::expr_vector hints(context_);
+    if (frames.size() == 2) {
+      for (const auto& [ir, tap] : instruction_registers_) {
+        const std::string* first = nullptr;
+        for (const auto& [name, output] : tap->scan_returns) {
+          for (const auto& code : tap->bsdl.opcodes.at(name)) {
+            if ((!first || code < *first) &&
+                code.find_first_not_of("01") == std::string::npos) {
+              first = &code;
+            }
+          }
+        }
+        if (first) {
+          hints.push_back(frames.front().loads.at(ir).bits ==
+                          SymbolicValue::Literal(context_, *first).bits);
+        }
+      }
+    }
+    if (proof.check(hints) != z3::sat) return {};
+    const auto candidate = proof.get_model();
+    // If no individual cost can decrease, the candidate also minimizes
+    // the entire lexicographic tuple. Otherwise use the joint optimizer.
+    auto better = cycles < candidate.eval(cycles, true) ||
+                  changes < candidate.eval(changes, true);
+    for (const auto& frame : frames) {
+      for (const auto& [id, value] : frame.loads) {
+        better =
+            better || z3::ult(value.bits, candidate.eval(value.bits, true));
+      }
+    }
+    if (proof.check(1, &better) == z3::unsat) return candidate;
+    return {};
+  }
+
   std::vector<ScanStep> Solve(
       const std::vector<Operation>& operations, bool together,
       size_t max_steps = kMaxSteps,
@@ -11390,6 +11478,15 @@ class ScanScheduler::Impl {
       for (const auto& [id, observed] : read) solver.add(observed);
       for (const auto& [id, observed] : data_read_done) solver.add(observed);
       for (const auto& complete : simultaneous) solver.add(complete);
+      if (horizon <= 2 && netlist_.taps.size() > 1 && !mixed &&
+          read_order.empty()) {
+        if (auto model = MinimumTapLoads(solver, frames, cycles, changes)) {
+          return ReplaySolution(
+              frames, *model, targets, events, preserved, desired_preserved,
+              observe, permitted_tap_data, scoped_reads, read_scope,
+              independent_instructions, client_group, access_context);
+        }
+      }
       solver.minimize(cycles);
       solver.minimize(changes);
       // Deterministic tie-breaking, independent of source/flat node numbering.

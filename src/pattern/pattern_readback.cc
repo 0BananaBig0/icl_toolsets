@@ -88,7 +88,7 @@ class ModelReadback {
             })) {
       throw std::runtime_error("modeled readback excludes unsupported storage");
     }
-    bool client = false, write_callback = false;
+    bool client = false;
     callback_storage_.resize(netlist.nodes.size(), false);
     modeled_children_ =
         !opaque_ &&
@@ -104,16 +104,14 @@ class ModelReadback {
         client = true;
       }
       if (!node.read_callback && !node.write_callback) continue;
-      if (node.write_callback) write_callback = true;
       callback_storage_[id] = true;
       callback_unknown_.emplace_back(node.name, std::string(node.Width(), 'x'));
     }
-    // A standalone read callback expands to real endpoint accesses. Idle
-    // cycles advance those endpoints while the abstract register stays masked.
+    // Expanded logical callbacks use the same TCK events as ordinary
+    // endpoint accesses. Their abstract storage stays masked throughout.
     const bool standalone = !physical_ && netlist_.taps.empty();
-    supports_tck_history_ =
-        scheduler_ && (!standalone || client) &&
-        (!observation_netlist_ || (standalone && !write_callback));
+    supports_tck_history_ = scheduler_ && (!standalone || client) &&
+                            (!observation_netlist_ || !physical_);
     MaskCallbackStorage();
   }
 
