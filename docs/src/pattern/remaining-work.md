@@ -225,25 +225,26 @@ the joint optimizer when the preliminary proof cannot settle every cost.
 
 The [mixed TAP measurements](../../tests/tessent-ijtag-access.md#mixed-tap-scheduling)
 cover a greedy instruction setup and a simultaneous instruction and data
-update. Each can use one frame. Before extending whole loads to longer
-horizons, prove that later captures cannot consume residual shift state.
-Keep shared inputs, reset feedback and off-path updates as negative controls.
+update. Each can use one frame. Keep longer horizons joint until the
+planner can prove independence at each phase. Shared serial inputs impose
+one physical bitstream across the lanes. With capture suppressed, a
+comparison can consume bits left by an earlier shift. Cross-TAP capture
+and reset feedback can depend on earlier updates, and even an off-path
+register can be affected by a raw update. Keep those cases in qualification.
 
 - Expand clock and scan assignment, frequency and TAP/resource ownership
   across pattern-set, setup/end and merge boundaries. Assert the captured or
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Investigate stronger bounds for independent groups of overlapping
-  routes beyond the [five-triangle case](../../tests/tessent-ijtag-access.md#sparse-merges-through-sixteen-writes).
-  Eight triangles need sixteen writes, but the disjoint conflicts
-  alone prove only eight. Check independence against the full model
-  before combining bounds. Retain the optimizer for inconclusive proofs.
-  Profile the second high write with `gate1` held on the 1,024-branch
-  ownership test under contention. Separate preparation, cost proof
-  and replay time before changing the search.
-  Equally sparse routes can shift different numbers of bits. Assess
-  the effect on canonical output before changing the tie order.
+- Extend the [overlapping route and ownership measurements](../../tests/tessent-ijtag-access.md#eight-triangles-and-ownership-reconfiguration)
+  to groups that jointly need more than two writes and to repeated
+  ownership changes on deeper access paths. A group with a shared
+  selector needs a proof with every outside drive free before its bound
+  can contribute to the aggregate. Keep the optimizer for inconclusive
+  proofs. A five-write control shifted 80 fewer bits across two grouped
+  updates with a different selector choice. A shift-length objective
+  would change the canonical PDL.
   Retain concrete replay, small exhaustive oracles and distinct
   exhaustion diagnostics. Compare wall time, peak memory, shifted bits
   and controller transitions on equivalent inputs.

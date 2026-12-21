@@ -32,7 +32,7 @@ reproduction steps and the distinction between software and device evidence.
 | Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, partial releases, protected slices, pin-to-register order and unsafe calls with the six `Generator.test_pin_release_*` cases. |
 | Ordered definitions | Fixed deferred operand diagnostics in `c7b2a9c2`. [Joined and split calls](ijtag-pdl-handoff.md#2-pending-operations-across-procedure-replacement) retain their bindings, original error context and later apply location. |
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
-| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges include [sixteen disjoint pairs](#sparse-merges-through-sixteen-writes) at 1,024 branches. Eight triangles and ownership changes under contention remain risks. |
+| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges include [sixteen disjoint pairs](#sparse-merges-through-sixteen-writes) and [eight triangles with ownership controls](#eight-triangles-and-ownership-reconfiguration) at 1,024 branches. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
 | Multi-TAP scheduling | [Common-phase proofs](#common-phase-proofs) cover 16 and 32 lanes under contention. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
@@ -1058,6 +1058,186 @@ builds both passed the source and two replays, matching the seven
 dynamic scans byte for byte. The updated static source took 15.50
 seconds and its replays took 14.13 and 11.92 seconds. Completion of
 this larger repeated workload remains sensitive to host load.
+
+### Eight triangles and ownership reconfiguration
+
+The 1,024-branch fixture uses 217,989 ICL bytes and 270 PDL bytes for
+eight independent triangles. The first high write is to `pair[191:184]`.
+The saved dynamic and static generators from the `b1821e93` checkout
+both reported a scan solver resource limit and preserved the previous
+artifact. A diagnostic with the sixteen canonical gate values written
+explicitly reached the same targets and produced identical output.
+
+The baseline trace found eight disjoint two-member conflicts. It ruled
+out counts 9 through 14, timed out at 15, and then exhausted the full
+optimizer. A greedy hitting-set candidate started from no drives,
+recomputed coverage after each conflict, and exhausted the existing
+sixteen-conflict cap without finding a feasible candidate. Its dynamic
+run took 35.34 s and 720,512 KiB peak RSS, including fallback. A greedy
+cover can suggest a feasible count. The exact count and unsigned load
+tie still require proofs against the scheduler's assertions.
+[Davies and Bacchus, Postponing Optimization to Speed Up MAXSAT](https://www.cs.toronto.edu/~jdavies/daviesCP13.pdf)
+
+The successful trace used 29 checks. It discovered eight cores and
+ruled out the first tight count. Each of eight proposed expansions
+then passed a clean two-write lower-bound proof. The second tight
+count was feasible and its unsigned tie proved. The same proof solver
+keeps the immutable state across queries. Candidate discovery and
+clean group checks run in memory against the same input.
+The 64-branch shared-gate control has six routes and needs just three
+writes. The test checks that result against exhaustive selection.
+[Alviano et al., bounded cardinality constraints](https://www.ijcai.org/Proceedings/15/Papers/379.pdf),
+[Martins et al., incremental cardinality constraints](https://arxiv.org/abs/1408.4628)
+
+Measurements used GCC 16.2.1, Z3 4.13.3, Tcl 9.0.2 and a Ryzen 7 H 260
+host with 16 logical CPUs. GNU time sampled each process with `%e %M`.
+Each source run used `--icl source.icl --pdl source.pdl --output
+result.pdl --debug` in a private directory. The two replays used
+`debug/WideDependencies.icl` with source PDL and source ICL with
+generated PDL. The triangle samples ran unpinned alongside other
+verification work. Wall times are completion measurements at that
+load.
+
+| Executable | SHA-256 |
+| --- | --- |
+| Saved dynamic | `47b2aef7bf9fd3c57b2c1688ba4718c60d6e5572c3ac33dc0b95833f40b44c48` |
+| Saved static | `961a718c5d25e0bb61ca8f826aff7b07b802e1be8253d251185051c239b6b505` |
+| Dynamic | `12cc7260f254c5f4fbacab72f6d59066ea6bc01f6843155f6e3e5bb3fadc7db0` |
+| Static | `62ef24c7d7bfcb25f3f401320d4d0de5c293143629ac445d01dca9689cd9d86d` |
+
+| Eight triangles | Phase | Passed / run | Median / worst s | Peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| Saved dynamic | Source | 0 / 1 | 30.00 / 30.00 | 727,292 |
+| Saved static | Source | 0 / 1 | 33.22 / 33.22 | 935,992 |
+| Dynamic | Source | 3 / 3 | 14.57 / 15.52 | 154,200 |
+| Dynamic | Flat replay | 3 / 3 | 15.48 / 15.97 | 155,660 |
+| Dynamic | Generated-PDL replay | 3 / 3 | 13.76 / 15.85 | 122,836 |
+| Static | Source | 3 / 3 | 15.13 / 17.25 | 154,296 |
+| Static | Flat replay | 3 / 3 | 14.36 / 16.66 | 155,800 |
+| Static | Generated-PDL replay | 3 / 3 | 14.29 / 14.59 | 123,624 |
+
+The oracle checks one setup scan and two grouped updates. The three
+scans shift 1,024, 1,216 and 1,216 bits. The grouped updates contain
+the high byte 0xa5, intermediate zero bytes, and low bytes 0x00 and
+0x5a respectively. The held selector stays closed and the two-TCK
+barrier separates the updates. All source and replay outputs had
+SHA-256 `865a8e773bd72d2501f25efdd955480dcdb2de47291cc0a65768b851fc0b3e0b`.
+
+Five pairs `(i, i+5)` give a separate control with equal write
+counts. Canonical PDL opens gates 5–9, yielding 1,024, 1,104 and 1,104
+shifted bits. Explicitly opening gates 0–4 yields 1,024, 1,064 and
+1,064 bits. Both routes reach the requested bytes. Choosing the
+shorter route would change canonical output. The canonical replay
+hash was `76259b0f29eb5fdf48a55a95a09778aa6710ca9e3b678c286c10a2b78b298cdf`.
+
+The ownership fixture uses 217,122 ICL bytes and 400 PDL bytes.
+With two baseline processes pinned to CPU 12, the trace reached the
+second high write with `gate1` held and exhausted the first 100 ms
+assumption check. The full optimizer returned unknown at 2,000 ms.
+The same proof passed in unpinned source and flat replay. With
+fixed assertions prepared before the query, the first assumption
+check reuses their internalization within the 400 ms proof budget.
+Alternate fresh QF_BV and simple solvers, a local rewrite, an AIG
+rewrite, and substituting the held value all showed residual
+exhaustion in the paired runs.
+
+Three paired repetitions launched two processes on CPU 12 for
+dynamic and CPU 10 for static. Both CPUs were in the permitted
+0–15 range. The baseline and candidate alternated on each CPU.
+Other verification work overlapped these samples, with one-minute
+load averages around 18–24 at the start of the first two repetitions.
+All twelve pinned baseline sources exhausted at the first high write,
+retaining the previous PDL. The candidate completed all 36 source and
+replay invocations. The longest source run exceeded the unit test's
+60 s subprocess timeout, so these diagnostic samples used GNU time
+directly.
+
+| Pinned ownership | Phase | Passed / run | Median / worst s | Peak KiB |
+| --- | --- | ---: | ---: | ---: |
+| Saved dynamic | Source | 0 / 6 | 113.56 / 118.11 | 248,260 |
+| Saved static | Source | 0 / 6 | 92.82 / 93.66 | 332,808 |
+| Dynamic | Source | 6 / 6 | 57.20 / 101.47 | 199,020 |
+| Dynamic | Flat replay | 6 / 6 | 56.75 / 58.92 | 190,644 |
+| Dynamic | Generated-PDL replay | 6 / 6 | 56.43 / 76.05 | 129,688 |
+| Static | Source | 6 / 6 | 53.36 / 55.28 | 189,504 |
+| Static | Flat replay | 6 / 6 | 53.86 / 55.87 | 191,168 |
+| Static | Generated-PDL replay | 6 / 6 | 54.30 / 55.45 | 130,644 |
+
+Three unpinned samples per build and version also used the source
+and replay commands above, with one sample at a time per build.
+Other verification work contributed to host load. The saved dynamic
+build exhausted at the second high write in one source run and one
+flat replay. The candidate completed every invocation. Each cell
+gives passes / attempts, median / worst seconds, and peak KiB.
+
+| Unpinned ownership | Source | Flat replay | Generated-PDL replay |
+| --- | --- | --- | --- |
+| Saved dynamic | 2 / 3, 13.70 / 72.76, 579,684 | 1 / 2, 39.80 / 66.42, 441,096 | 2 / 2, 17.71 / 23.04, 129,352 |
+| Saved static | 3 / 3, 12.14 / 23.50, 189,508 | 3 / 3, 23.89 / 57.09, 526,644 | 3 / 3, 22.97 / 23.76, 130,780 |
+| Dynamic | 3 / 3, 20.94 / 26.21, 189,060 | 3 / 3, 15.25 / 26.49, 190,588 | 3 / 3, 11.54 / 25.23, 129,680 |
+| Static | 3 / 3, 20.00 / 23.94, 189,492 | 3 / 3, 20.09 / 25.41, 191,160 | 3 / 3, 15.79 / 24.67, 130,656 |
+
+Another three samples per build ran alongside the seven-worker
+pattern suite. The second and third samples ran the two versions
+side by side with the same suite worker limit. One-minute starting
+load averages ranged from 6 to 16 for those repeated samples. The
+saved dynamic source and the saved static flat replay each exhausted
+at the second high write in the first sample. Each cell gives
+passes / attempts, median / worst seconds, and peak KiB.
+
+| Ownership alongside suite | Source | Flat replay | Generated-PDL replay |
+| --- | --- | --- | --- |
+| Saved dynamic | 2 / 3, 25.65 / 95.90, 416,944 | 2 / 2, 64.08 / 64.20, 406,796 | 2 / 2, 23.73 / 24.53, 129,480 |
+| Saved static | 3 / 3, 17.68 / 25.81, 189,652 | 2 / 3, 19.68 / 84.72, 410,224 | 3 / 3, 17.77 / 26.08, 130,760 |
+| Dynamic | 3 / 3, 26.95 / 29.88, 189,028 | 3 / 3, 26.28 / 28.14, 190,636 | 3 / 3, 25.89 / 27.22, 129,484 |
+| Static | 3 / 3, 18.58 / 29.07, 189,500 | 3 / 3, 19.90 / 26.28, 191,164 | 3 / 3, 17.82 / 24.84, 130,508 |
+
+Seven frames shift 1,024, 1,120, 1,120, 1,120, 1,112, 1,120 and
+1,120 bits. The fourth frame closes gate1 and the fifth opens gate0.
+The waits are 2, 5 and 2 TCKs at their original boundaries. The four
+grouped updates preserve both target bytes across the ownership
+change. The canonical output and matching replays have SHA-256
+`8c111278146bb4614d2a7bc600efa4c2cf2f5a9726e8a2a4661ca96fe494cf81`.
+
+A disposable diagnostic set Z3's resource limit to one at entry to
+`TightPrerequisites` for a feasible 64-branch triangle. Both tight
+queries returned unknown and the original optimizer succeeded.
+With a self-capture on target0 and a modeled read after the grouped
+writes, the diagnostic reported 0xa5. Its source and both replays
+were byte-identical to the uninjected build. The diagnostic omitted
+the wait because modeled readback on this fixture rejects `iRunLoop`
+histories. The separate blocked-ownership test leaves a read
+pending with both route selectors held closed and verifies the
+previous output byte for byte. On the four-control unsigned tie
+fixture, the trace reached 32 prefix probes and then tried greedy
+selection. Both builds produced the canonical unsigned loads for
+32 and 33 changed bits, in both reset polarities and both replays.
+
+A two-TAP control ran four applies with independent serial inputs,
+including two mixed IR/DR `-together` updates and a final comparison
+that sampled 0b1010. The same requests on a shared TDI and common
+TCK failed at the shared-input clock qualification. With separate
+clocks the shared input was restricted to one raw scan per apply.
+Both rejections preserved the prior output. Cross-TAP capture and reset feedback,
+capture suppression retaining shift state, and protected off-path
+updates remain regression controls for any longer-horizon work.
+See `test_cross_tap_control_and_capture_data_share_one_state`,
+`TestMultipleTapResetSnapshot`,
+`test_reserved_capture_suppression_retains_shift` and the native
+off-path reservation check.
+
+Both generators passed **2,056 tests across 103 scripts** with zero
+skips, including all ten sparse cases under the original subprocess
+timeouts. The seven-worker runs hit limits in three dynamic scripts
+(`test_native_tap_ir.py`, `test_automatic_primary_readback.py`,
+`test_modeled_data_readback.py`) and two static scripts
+(`test_native_tap_ir.py`, `test_pattern_sets.py`). All five passed
+their isolated reruns. The native dynamic and static verification
+recipes, format and naming checks, the ANTLR comparison, and the
+Vim and Neovim corpus checks passed. Each build passed 11,240 IEEE
+checks including 134 K04 checks, seven offline Tessent goldens and
+114 directional comparisons. The static comparisons used the
+ordinary pattern-trace helper from the documented recipe.
 
 ### Contended multi-TAP runs
 

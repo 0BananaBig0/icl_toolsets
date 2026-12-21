@@ -895,10 +895,18 @@ Overlapping choices may need more writes. For example, if each pair
 among three gates must have at least one open gate, the disjoint sets
 give a lower bound of one write. Every solution needs at least two.
 Discovery stops after sixteen disjoint sets of up to eight registers.
-When the solver rules out the lower bound, the planner drops the
-one-write-per-set restrictions and tries successive counts through
-sixteen writes. Each count includes every candidate register, since
-an optimal route can use a register outside the discovered sets.
+When the solver rules out the lower bound, the planner tries to expand
+each competing set with the drives from a new conflict. It tests each
+candidate group against the original assertions with every drive outside
+the group unrestricted. A contradiction with at most one group write
+proves that the group needs at least two writes. The planner sums only
+disjoint groups and uses their per-group limits at the resulting lower
+bound.
+
+If the solver rules out that count too, the planner removes the
+per-group limits and tries successive counts through sixteen writes.
+Each count includes every candidate register, since an optimal route
+can use a register outside the discovered groups.
 
 At the first feasible larger count, the planner tries to keep each
 load XOR fill bit zero, starting with the most significant bit of the
@@ -915,10 +923,12 @@ permitted registers. Both searches remove all temporary preferences
 before asking whether any better unsigned tie exists at the minimum
 count. Only a proof that none exists can authorize replay.
 
-The planner allows four checks at the disjoint lower bound. All paths
-share a 400 ms deadline for starting proof queries and a 100 ms limit
-per query. An inconclusive proof or an exhausted search leaves the
-original optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+The planner prepares the proof assertions once for the current network
+state and keeps them across the drive-assumption queries. Preparation
+counts toward the 400 ms deadline for starting proof queries. Each
+attempted lower bound allows four checks, with a 100 ms limit per query.
+An inconclusive proof or an exhausted search leaves the original
+optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
 
 A closed scan edge contributes no observation, input length or source
 constraint. Folding constant gates keeps a known bypass from duplicating
