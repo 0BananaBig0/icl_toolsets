@@ -199,6 +199,12 @@ Use a graph when dependencies reconverge. Shared signals alone do not
 establish simultaneous scan accessibility. Small exhaustive models remain
 useful as independent test oracles. Report heuristic results and resource
 limits accurately. Claim global minimality only with proof.
+
+When scheduling exhausts the solver budget, follow [A3](#a3-performance).
+For example, investigate greedy hitting sets for shared prerequisites
+or local repair when a reservation changes. Check every proposed schedule
+against the current state and all active constraints.
+
 For short parallel TAP schedules, prove candidate costs against the full
 constraints after removing any candidate-specific assumptions. Keep the
 same tie order, replay checks and fallback when a proof is inconclusive.
@@ -772,6 +778,19 @@ available. Current source and reproducible checks take precedence over
 stale indexes.
 
 ### A3. Performance
+
+When a difficult search or optimization task repeatedly hits resource
+limits or scales poorly, reproduce the bottleneck and search for applicable
+greedy algorithms and other heuristics. Agents may search the web for
+papers and public implementations using general problem descriptions.
+Keep private inputs and project code out of queries. Use these sources
+for algorithm ideas. [L3](#l3-reference-authority) still governs behavior.
+
+Record the sources used, the assumptions each method needs and how they
+fit the workload. Compare promising candidates with the current approach
+on equivalent inputs under the same limits. Check correctness and
+completion rates alongside time and memory. Preserve required proofs,
+replay and fallback behavior when a heuristic cannot establish a result.
 
 Verify representative real merged ICL and larger/deeper
 inputs. Record input size, command, environment, wall time and peak memory for
