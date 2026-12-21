@@ -8486,6 +8486,10 @@ class ScanScheduler::Impl {
     // Leave room for one last 100 ms check within the old five-probe budget.
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    // Prepare the fixed assertions once within the shared deadline. Each
+    // timed check then applies drive assumptions to this same snapshot.
+    proof.push();
+    proof.pop();
     for (unsigned lower_bound = 0; lower_bound <= kMaxPrerequisiteWrites;
          ++lower_bound) {
       auto off = ForbiddenPrerequisites(drives, relaxed);
