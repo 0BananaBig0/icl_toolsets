@@ -2,6 +2,7 @@
 """Independent tree checks plus source/flat/generated-PDL fixed points."""
 import itertools
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -356,7 +357,6 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 (64, ((0, 2), (0, 4), (1, 2), (1, 3), (5,), (6,), (7,))),
                 (64, tuple((i, (i + 1) % 15) for i in range(15))),
                 (64, tuple((i, i + 8) for i in range(8))),
-                (64, tuple((i,) for i in range(9))),  # Outside the proof budget.
                 (1024, tuple((i, i + 5) for i in range(5))),
                 (1024, tuple((i, (i + 1) % 11) for i in range(11))),
                 (1024, tuple((base + i, base + (i + 1) % 3)
@@ -367,8 +367,43 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
     def test_sparse_greedy_eight_adjacent_pairs(self):
         self.check_sparse_merge(1024, tuple((2 * i, 2 * i + 1) for i in range(8)))
 
-    def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
-        held = count - 1 if held is None else held
+    def test_sparse_prerequisites_through_sixteen_writes(self):
+        for count, routes in (
+                (64, ((0, 1), (2, 3), (0, 2))),  # Gates 1 and 3 miss the last route.
+                (64, tuple((i,) for i in range(9))),
+                (64, tuple((i, i + 16) for i in range(16))),
+                (64, tuple((i,) for i in range(17))),  # Outside the proof budget.
+                (1024, tuple((i,) for i in range(9))),
+                (1024, tuple((i, i + 9) for i in range(9))),
+                (1024, tuple((i + 10, i + 20, i + 30) for i in range(8))),
+                (1024, tuple((i, (i + 1) % 17) for i in range(17))),
+                (1024, tuple((base + i, base + (i + 1) % 3)
+                             for base in range(0, 15, 3) for i in range(3)))):
+            with self.subTest(count=count, routes=routes):
+                self.check_sparse_merge(count, routes)
+
+    def test_sparse_merge_after_ownership_change(self):
+        routes = tuple((2 * i, 2 * i + 1) for i in range(8))
+        result = self.run_sparse_merge(64, routes, 63, """iWrite gate1 0; iApply
+iTake gate1; iState gate1 0
+iRunLoop 5 -tck
+iMerge -begin; iCall high; iCall low; iMerge -end
+iRelease gate1
+""")
+        frames = re.split(r'iApply(?: -together)?\n', result)[:-1]
+        self.assertEqual(re.findall(r'iRunLoop (\d+) -tck', result), ['2', '5', '2'])
+        self.assertEqual(result.count('iApply -together'), 4)
+        self.assertIn('iState gate63 0b0\n', frames[0])
+        self.assertIn('iState gate1 0b0\n', frames[4])
+        odd = set(range(1, 16, 2))
+        closed = odd - {1}
+        picks = [{int(i) for i in re.findall(r'iWrite gate(\d+) 0b1\n', frame)} for frame in frames]
+        self.assertEqual(picks, [odd] * 3 + [closed] + [closed | {0}] * 3)
+        for frame in frames[-2:]:
+            self.assertIn('iWrite target0 0b10100101\n', frame)
+            self.assertIn('iWrite target7 0b01011010\n', frame)
+
+    def run_sparse_merge(self, count, routes, held, extra=''):
         model = self.wider_tree(count).rsplit('}', 1)[0]
         for i, route in enumerate(routes):
             if route == (i,):
@@ -389,15 +424,31 @@ iReset
 iTake gate63; iState gate63 0
 iMerge -begin; iCall high; iCall low; iMerge -end
 iRelease gate63
-""".replace("gate63", f"gate{held}").replace("15:8", f"{width - 1}:{width - 8}"))
+""".replace("gate63", f"gate{held}").replace("15:8", f"{width - 1}:{width - 8}") + extra)
+        return self.replay_sparse()
+
+    def replay_sparse(self):
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
         result = (self.directory / 'result.pdl').read_text()
-        # Exhaust all relevant selectors. Every other gate starts closed.
-        selectors = sorted(set().union(*routes) - {held}, key=lambda i: f'gate{i}')
+        for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
+            self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
+            self.assertEqual(result, (self.directory / 'again.pdl').read_text())
+        return result
+
+    def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
+        held = count - 1 if held is None else held
+        result = self.run_sparse_merge(count, routes, held)
+        # Disjoint routes each need exactly one available selector. Enumerate
+        # their product instead of all subsets of up to 32 selectors.
+        controls = set().union(*routes)
+        selectors = sorted(controls - {held}, key=lambda i: f'gate{i}')
+        if sum(map(len, routes)) == len(controls):
+            feasible = map(set, itertools.product(*(set(route) - {held} for route in routes)))
+        else:
+            candidates = (set(itertools.compress(selectors, bits))
+                          for bits in itertools.product((0, 1), repeat=len(selectors)))
+            feasible = (s for s in candidates if all(s.intersection(route) for route in routes))
         # Prefer fewer changes, then a zero at the earliest name in a tie.
-        candidates = (set(itertools.compress(selectors, bits))
-                      for bits in itertools.product((0, 1), repeat=len(selectors)))
-        feasible = (s for s in candidates if all(s.intersection(route) for route in routes))
         best = min(feasible, key=lambda s: (len(s), [i in s for i in selectors]))
         gates = [f'iWrite gate{i} 0b{int(i in best)}' for i in range(count)]
         first, tail = result.split('iApply\n')
@@ -411,30 +462,29 @@ iRelease gate63
             loads = [f'iWrite target{i} 0b{value}' for i, value in enumerate(data)]
             loads.extend(f'iWrite target{i} 0b00000000' for i in best if i >= len(routes))
             self.assertCountEqual(lines[:-1], gates + loads)
-        for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
-            self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
-            self.assertEqual(result, (self.directory / 'again.pdl').read_text())
 
     def test_sparse_overlap_uses_name_order_and_unsigned_fill(self):
         wide = self.wider_tree(64).split(' ScanOutPort so')[0]
         (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
-        # Any two of z, a, b suffice. Keep a low, then change only bit 0 of z.
-        for reset, invert in ((0, ''), (0x100000001, '~')):
+        # Keep a low, then prefer changing every low bit of z over bit 32.
+        for width, invert in itertools.product((1, 12, 16), ('', '~')):
+            low = (1 << width) - 1
+            reset = ((1 << 32) | low) if invert else 0
+            terms = ' & '.join(f'{invert}z[{i}]' for i in range(width))
             route = f"""
 ScanRegister z[32:0] {{ ScanInSource path63; ResetValue 33'h{reset:09x}; }}
 ScanRegister a {{ ScanInSource z[0]; ResetValue 1'b0; }}
 ScanRegister b {{ ScanInSource a; ResetValue 1'b0; }}
-LogicSignal pick {{ {invert}z[32] | {invert}z[0]; }}
+LogicSignal pick {{ ({terms}) | {invert}z[32]; }}
 LogicSignal active {{ (pick | a) & (pick | b) & (a | b); }}
 ScanRegister target[7:0] {{ ScanInSource b; ResetValue 8'b0; }}
 ScanMux route SelectedBy active {{ 1'b0: b; 1'b1: target[0]; }}
 ScanOutPort so {{ Source route; }}
 }}"""
-            with self.subTest(reset=reset):
+            with self.subTest(width=width, reset=reset):
                 (self.directory / 'source.icl').write_text(wide + route)
-                self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
-                lines = (self.directory / 'result.pdl').read_text().splitlines()
-                for load in ('a 0b0', 'b 0b1', f'z 0b{reset ^ 1:033b}'):
+                lines = self.replay_sparse().splitlines()
+                for load in ('a 0b0', 'b 0b1', f'z 0b{reset ^ low:033b}'):
                     self.assertEqual(lines.count('iWrite ' + load), 2)
                 self.assertIn('iWrite target 0b10100101', lines)
 
