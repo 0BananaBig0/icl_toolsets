@@ -1072,11 +1072,21 @@ Module Side {{
                                             for lane in range(count)) + 'iApply -together;\n'
                 started = time.monotonic()
                 text = self.replay(body, widths, ir_widths)
-                self.assertEqual(text.count('iApply'), 2)
-                # Both routing opcodes reach the same register. Full replay
-                # must choose the smaller one even on the widest board.
-                for lane, width in enumerate(ir_widths):
-                    self.assertIn(f'iWrite tap{lane}.INSTRUCTION 0b{3:0{width}b}\n', text)
+                # Both routes reach the register. Keep opcode 3 and name order
+                # even when the setup is inferred and includes IR comparisons.
+                lanes = sorted(range(count), key=str)
+                expected = ['iPDLLevel 0', 'iProcsForModule MultiTapTop', 'iReset']
+                expected.extend(f'iWrite tap{i}.INSTRUCTION 0b{3:0{ir_widths[i]}b}' for i in lanes)
+                if count != 32:
+                    for i in lanes:
+                        capture = (i % 2 << (ir_widths[i] - 1)) | 1
+                        expected.append(f'iRead tap{i}.INSTRUCTION 0b{capture:0{ir_widths[i]}b}')
+                expected.append('iApply -together' if count == 32 else 'iApply')
+                for i in lanes:
+                    value = i % ((1 << widths[i]) - 1) + 1
+                    expected.append(f'iWrite c{i}.value 0b{value:0{widths[i]}b}')
+                expected.append('iApply -together')
+                self.assertEqual(text, '\n'.join(expected) + '\n')
                 source, models = network(widths, ir_widths)
                 print(f'multiple TAP scale: taps={count}, model_bytes={len(source) + len(models)}, '
                       f'output_bytes={len(text)}, four_replays_seconds={time.monotonic() - started:.6f}',

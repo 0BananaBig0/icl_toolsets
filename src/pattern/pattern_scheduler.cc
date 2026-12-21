@@ -10595,9 +10595,12 @@ class ScanScheduler::Impl {
                                            const std::vector<Frame>& frames,
                                            const z3::expr& cycles,
                                            const z3::expr& changes) {
-    z3::solver proof(context_);
-    proof.set("timeout", 500u);
-    proof.add(solver.assertions());
+    z3::params parameters(context_);
+    parameters.set("timeout", 500u);
+    const auto constraints = solver.assertions();
+    z3::solver search(context_);
+    search.set(parameters);
+    search.add(constraints);
     z3::expr_vector hints(context_);
     if (frames.size() == 2) {
       for (const auto& [ir, tap] : instruction_registers_) {
@@ -10616,8 +10619,8 @@ class ScanScheduler::Impl {
         }
       }
     }
-    if (proof.check(hints) != z3::sat) return {};
-    const auto candidate = proof.get_model();
+    if (search.check(hints) != z3::sat) return {};
+    const auto candidate = search.get_model();
     // If no individual cost can decrease, the candidate also minimizes
     // the entire lexicographic tuple. Otherwise use the joint optimizer.
     auto better = cycles < candidate.eval(cycles, true) ||
@@ -10628,7 +10631,12 @@ class ScanScheduler::Impl {
             better || z3::ult(value.bits, candidate.eval(value.bits, true));
       }
     }
-    if (proof.check(1, &better) == z3::unsat) return candidate;
+    // Give the unhinted cost proof a fresh preprocessing pass.
+    z3::optimize proof(context_);
+    proof.set(parameters);
+    proof.add(constraints);
+    proof.add(better);
+    if (proof.check() == z3::unsat) return candidate;
     return {};
   }
 
