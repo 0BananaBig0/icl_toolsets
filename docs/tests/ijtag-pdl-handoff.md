@@ -128,7 +128,7 @@ when extending the checks.
 | --- | --- | --- |
 | Selection | `44d13b4e` rejects a target requiring two equal copies to differ. Four of 24 two-bit cases are unreachable. | More general sequential relationships need separate proofs. |
 | Scan | `c3085704` handles a fixed mux before shared storage or named-chain readback. | A repeated interface port is invalid. Switched overlapping paths still need per-edge ownership. |
-| Scheduling | `e6f3ce9c` resolves the contended 16- and 32-TAP fixtures with the same PDL and two applies. | Arbitrary cost tradeoffs and longer horizons still use the optimizer. |
+| Scheduling | `e6f3ce9c` resolves the contended 16- and 32-TAP fixtures. The [mixed IR/DR checks](tessent-ijtag-access.md#mixed-tap-scheduling) cover a four-TAP setup and a 256-bit update. | Keep per-tick modeling for unproved controls and joint optimization for unresolved cost tradeoffs. |
 | Time | `0cc22f88` checks elapsed waits with enabled data registers, transient holds and unequal periods. | Order-dependent coincident events still reject. Frequency ratios alone cannot establish phase. |
 | Callbacks | `e431f358` handles waited logical client and TAP callbacks, including a nested call and reset cancellation. | Keep rejection for cycles, physical callbacks and unresolved prerequisites. |
 | Primary reads | `eee56ad0` reads the top bit of a 4,096-bit mirror without driving pins. The other 4,095 bits stay unknown in read history. | Variable routes and required pin changes still need a solver. |

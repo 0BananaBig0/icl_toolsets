@@ -261,9 +261,40 @@ class IndependentTapPhases(unittest.TestCase):
     def test_implicit_data_owner_setup_for_mixed_group(self):
         for count in (3, 4):
             with self.subTest(count=count):
-                self.replay('iReset; iWrite tap0.INSTRUCTION 3; '
-                            'iWrite c1.value 9; iApply -together;\n',
-                            widths=(4,) * count, ir_widths=(4,) * count)
+                request = 'iWrite tap0.INSTRUCTION 3; iWrite c1.value 9; iApply -together;\n'
+                widths = (4,) * count
+                text = self.replay('iReset; ' + request, widths, widths)
+                setup, final, suffix = text.split('iApply')
+                self.assertIn('iWrite tap1.INSTRUCTION 0b0100\n', setup)
+                self.assertIn('iWrite tap0.INSTRUCTION 0b0011\n', final)
+                self.assertIn('iWrite c1.value 0b1001\n', final)
+                self.assertEqual(suffix, ' -together\n')
+                if count == 4:
+                    self.assertIn('iRead tap3.INSTRUCTION 0b1001\n', final)
+                    self.assertIn('iWrite tap3.INSTRUCTION 0b0010\n', final)
+
+    def test_reserved_peer_keeps_implicit_setup_and_final_capture(self):
+        request = 'iWrite tap0.INSTRUCTION 3; iWrite c1.value 9; iApply -together;\n'
+        widths = (4,) * 4
+        text = self.replay('iReset; iTake tap3.INSTRUCTION; ' + request, widths, widths)
+        self.assertEqual(text, self.replay('iReset; ' + request, widths, widths))
+
+    def test_joint_route_uses_smallest_reaching_opcode(self):
+        source, models = helpers.network((4, 4), (4, 4))
+        models = models.replace('IJTAG_ON (0011), IJTAG_OFF (0100)',
+                                'IJTAG_ON (0110), IJTAG_OFF (0101)')
+        # Reset selects IDCODE (2). Lower boundary and ID opcodes miss both cells.
+        routes = {5, 6}
+        best = min((a, b) for a in range(16) for b in range(16)
+                   if a in routes and b in routes)
+        text = self.replay_source(source, models, 2,
+                                  'iReset; iWrite c0.value 5; iWrite c1.value 9; iApply -together;\n')
+        setup, final, suffix = text.split('iApply')
+        for lane, opcode in enumerate(best):
+            self.assertIn(f'iWrite tap{lane}.INSTRUCTION 0b{opcode:04b}\n', setup)
+        self.assertIn('iWrite c0.value 0b0101\n', final)
+        self.assertIn('iWrite c1.value 0b1001\n', final)
+        self.assertEqual(suffix, ' -together\n')
 
     def test_implicit_instruction_setup_preserves_pending_capture(self):
         source, models = helpers.network()

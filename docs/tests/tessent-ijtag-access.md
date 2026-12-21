@@ -34,7 +34,7 @@ reproduction steps and the distinction between software and device evidence.
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
-| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) pass at 16 and 32 lanes with six workers sharing one CPU. Additional regression load can still exhaust the solver. Choices without a proof of optimality retain joint optimization. |
+| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) cover 16 and 32 lanes. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Callback waits | A nested write callback can wait on a bound client or a logical TAP and read actual endpoints. The baseline excluded these histories. `test_write_callback_tck` checks a canceled write, the surviving wait and masked storage. `test_callback_endpoint_after_tap_wait` observes both the endpoint and a rotating TAP register. |
 | Wide primary read | `OrdinaryReadScope.test_fixed_primary_read_at_pin_budget` reads one bit of a 4,096-bit mirror. Both original builds exhausted the primary-input solver under load. Fixed read routes now try a frame without drives first. The output keeps the other 4,095 bits unknown and contains no `iWrite`. |
@@ -59,7 +59,8 @@ retains 12 matching directions. Three comparisons still differed in the
 qualification batch. Two re-exports added reads and one kept an elapsed
 wait. The checks compare the supplied and returned PDL in each direction.
 For the AccessLink and callback rules see IEEE 1687-2014 §§6.4.17 and
-6.4.8. The Tessent 2023.4 reference topics are `read_icl`,
+6.4.9(w–z) (callback namespace and arguments, printed p. 121, PDF p. 135).
+The Tessent 2023.4 reference topics are `read_icl`,
 `set_ijtag_retargeting_options` and the IJTAG manual's ICL/PDL limitations.
 The observations below use the 2026.2 executable.
 
@@ -107,6 +108,15 @@ in the last scan load on `ExpandedPair` or `ExpandedForward`. With plain
 `iApply`, `ExpandedPlain` exported two instruction scans interleaved with
 two data scans. Direct multi-link import and the simultaneous request
 remain unresolved.
+
+Reopen the vendor import and simultaneous-access cases when a documented
+command or a reproducible export accepts the same inputs. Keep per-entity
+bindings and `-together` intact. Revisit callback interoperability when a
+tool release accepts the declarations. Preserve logical endpoint replay in
+the meantime. Compare elapsed and counted waits separately unless the
+model establishes equivalent histories. A missing clock, storage element
+or sampling rule needs new model evidence. None of these observations
+justifies a proprietary substitute or a weaker IEEE check.
 
 The [unchanged export](../../tests/cases/ours/pattern_generation/multiple_taps/expanded_pair.pdl)
 failed on its first apply in both local builds before `e97e02a7`.
@@ -163,6 +173,124 @@ branches took 4.26 and 10.07 seconds dynamically and 4.13 and 10.30
 seconds statically. Each includes source and two replays. Peak RSS for
 the two sizes together was 156,528 KiB dynamic and 156,976 KiB static.
 These measurements describe the tested workloads only.
+
+### Mixed TAP scheduling
+
+On 2026-12-21 the installed baseline at `313e5458` exhausted the scan
+solver on both mixed updates. In the nine-worker run the dynamic generator
+failed on the source PDL at 2:55 (four TAPs) and 2:360 (256 bits).
+The static generator failed the four-TAP setup but completed the wide
+case. Nine copies of the two focused tests on CPUs 0–3 reproduced both
+limits in every worker on both builds. One four-TAP failure occurred on
+flat ICL with source PDL. The other 35 occurred on the original inputs.
+
+Temporary timers separated frame creation, candidate search, cost proof,
+optimization and replay. In both final updates the horizon was one,
+`independent_instructions` was true, `mixed` was false and the grouped
+read order was empty. The first candidate check returned unknown before
+cost proof. The optimizer then reached its two-second limit.
+
+* **Four TAPs.** Instruction selection took 75 µs in one trace. The
+  common IR scan succeeded. With four processes on CPU 4 the mixed frame
+  took 0.10 s to construct, 0.52 s to check and 2.01 s to optimize.
+  After abandoning the trial, the joint solver ruled out one scan and
+  timed out at two. The successful schedule keeps the heuristic setup
+  opcode 4 on tap1. The final group writes 3 to tap0 and 9 to c1
+  while retaining the instruction captures on tap2 and tap3.
+* **Two TAPs, 256 bits.** The data route was open. In a failing trace,
+  frame construction took 1.20 s, the candidate check 0.77 s and
+  optimization 2.20 s. The successful model returned 32 copies of
+  `10100011` and status 128. Times include scheduling delays.
+
+For a one-frame greedy setup or mixed update the scheduler now checks
+all lanes against the actual phase choices. If the selected registers
+alone capture, shift and update, each disjoint input can deliver its
+whole load in the final shifts of that lane. This avoids building a
+symbolic shift for every register at every tick. A shared input, reset
+feedback, an unproved inactive reset or an inconclusive control check
+keeps the per-tick model. The existing work limits, objective order and
+concrete replay still apply. A separate lexicographic probe found a
+better four-TAP assignment than the first candidate. Keep the joint
+optimizer when the existing cost proof declines.
+
+To reproduce, use the [build recipes](#verification-commands) and run
+each generator separately. Each worker checks source, generated PDL,
+flat source and flat generated PDL. Omit `taskset` and `xargs` for one
+isolated invocation.
+
+```sh
+set -eo pipefail
+for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  export gen
+  seq 1 9 | taskset -c 0-3 xargs -P9 -n1 sh -c '
+    /usr/bin/time -f "%e %M" python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen" \
+      IndependentTapPhases.test_implicit_data_owner_setup_for_mixed_group \
+      IndependentTapPhases.test_independent_phase_scale' sh
+done
+```
+
+WSL2 x86-64, CPUs 0–15, GCC 16.2.1, Tcl 9.0.2, Z3 4.13.3 and
+Python 3.14.11. Other regression and build jobs ran concurrently.
+The table counts workers completing both tests. Wall seconds cover the
+entire worker, including failed subcases. The one-minute load average
+was sampled at launch. Background work varied between runs.
+
+| Build | Load | Passed | Solver limits | Median / worst s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline dynamic | 18.96 | 0/9 | 18 | 82.35 / 83.95 | 328,192 |
+| Updated dynamic | 16.88 | 9/9 | 0 | 19.84 / 20.73 | 119,748 |
+| Baseline static | 29.25 | 0/9 | 18 | 83.37 / 84.83 | 328,360 |
+| Updated static | 21.26 | 9/9 | 0 | 19.34 / 19.91 | 119,872 |
+
+Every successful output matched the corresponding isolated baseline.
+The four-TAP request used 6,986 input bytes including the module header,
+two applies and 4 + 4 shift clocks. Its 461-byte PDL had SHA-256
+`729d7528d6639f213980ccc308ba569eba0c90f7908ce7bb5ee23627baa3c94e`.
+The wide request used 4,205 bytes including the header, three applies
+and 5 + 256 + 256 shift clocks. Its 1,640-byte PDL had SHA-256
+`ee3004e4369cf11220ba34af8a9952964178a8867a925bf8b0baa7a2adbcf869`.
+The pressure runs matched all seven scale hashes in every worker.
+Three further four-replay runs of each updated fixture on CPU 7 used
+the same arguments as the tests. The median / worst times were
+0.47 / 0.48 s dynamic and 0.53 / 0.54 s static for four TAPs, and
+0.78 / 0.81 s dynamic and 0.79 / 0.80 s static for 256 bits.
+Peak RSS was 78,144 and 77,952 KiB for four TAPs and 111,896 and
+112,084 KiB for 256 bits respectively. Extra baseline runs on CPU 7
+also hit solver limits, including the wide generated PDL at 11:1.
+Use the worker table for the comparison under contention.
+
+| Executable SHA-256 | Dynamic | Static |
+| --- | --- | --- |
+| Baseline | `1f0bb650e00045f63ca4ac4c55fc921c54e24ce6096bab49d7f48bfac02b6936` | `f13535d90d52f4dec7906270b86c52b8eb0575a0dfab437e6913b690557743d8` |
+| Updated | `7700282fd252f7bb4310ab855ea11663f44fb82a6d19759529f6baff6fbf2556` | `d29edfc7dc0820425c360dc0e85921e2ae33e5056556afa6b3ab9acfce4564ae` |
+
+The [timing controls](../../tests/src/pattern/test_multiple_tap_scheduling.py)
+returned (1, 0) at 70 ns and (0, 1) at 80 ns. Both builds rejected
+the coincident 75 ns case and preserved prior output. Both also passed
+the 4,096-bit primary mirror and reserved merges at 640, 704 and 1,024
+branches. The 1,024-branch source and two replays took 33.14 s and
+156,608 KiB dynamic, 27.03 s and 156,840 KiB static.
+
+At `420e516d`, running the 103 generator scripts from the Makefile in
+order with `xargs -P9` passed 2,047 tests per build without skips or
+reruns. Both native schedulers, 11,240 IEEE checks per build, seven
+offline goldens and 114 offline directions per build passed. The
+[coverage shortfall](../src/pattern/remaining-work.md#corpus-and-directional-qualification)
+remains open. No live vendor or hardware run was made.
+
+The earlier dynamic baseline run used 2,045 tests. The static baseline
+run also included the two new tests. Besides the mixed scans, concurrent
+baseline jobs hit limits in `test_larger_primary_callbacks_preserve_actual_replay`,
+`test_ordinary_control_scale` and `test_primary_goal_and_end_state_are_not_dropped`.
+Those cases passed on the updated builds. The measurements do not
+establish a change to their time limits or independent solver paths.
+
+With the [six-worker command](#contended-multi-tap-runs) on CPU 0
+during the regression and native suites (load 20.15), all six dynamic
+workers hit the scan solver limit at 16 and 32 TAPs. Running the same
+command alone (load 1.76 dynamic, 3.27 static) passed 4, 16 and 32 TAPs
+in every worker on both builds. Heavy background load remains a risk on
+that common-phase workload.
 
 ## Live Tessent comparisons on 2026-12-20
 

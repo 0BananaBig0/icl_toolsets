@@ -202,6 +202,11 @@ limits accurately. Claim global minimality only with proof.
 For short parallel TAP schedules, prove candidate costs against the full
 constraints after removing any candidate-specific assumptions. Keep the
 same tie order, replay checks and fallback when a proof is inconclusive.
+For a mixed instruction and data update, preserve the final simultaneous
+group and every required peer capture. Before replacing symbolic shifts
+with whole loads, establish that the lanes have independent serial inputs
+and storage and that the enabled registers match the selected paths for
+each phase. Check the preparatory scan and the final scan separately.
 
 ### G4. Failures and publication
 

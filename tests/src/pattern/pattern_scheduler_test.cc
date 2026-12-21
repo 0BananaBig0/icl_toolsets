@@ -4687,6 +4687,47 @@ void TestMultipleTapResetSnapshot() {
             "TAP order");
   }
 }
+void TestMixedPreparationRollback() {
+  const std::string fixture =
+      "tests/cases/ours/pattern_generation/multiple_taps/";
+  std::ifstream icl(fixture + "multiple_explicit.icl");
+  std::ifstream bsdl(fixture + "models.bsdl");
+  std::string source(std::istreambuf_iterator<char>(icl), {});
+  const std::string models(std::istreambuf_iterator<char>(bsdl), {});
+  source.insert(source.find("ScanRegister value"),
+                "ToSelectPort on {Source select;} ");
+  source.insert(source.find("ScanInSource si;"), "CaptureSource value; ");
+  source.insert(source.find("Instance a"),
+                "Alias pair[7:0] = tapA.INSTRUCTION,b.value {AccessTogether;} "
+                "DataMux prep SelectedBy b.on {1'b0:TRSTB;1'b1:1'b0;} ");
+  source.replace(source.find("reset = TRSTB"), 13, "reset = prep");
+  pattern::Design design;
+  design.AddIcl("rollback.icl", source);
+  for (const std::string entity : {"ProbeA", "ProbeB"}) {
+    design.AddBsdl("models.bsdl", models, entity);
+  }
+  const auto netlist =
+      pattern::ElaborateTapNetwork(design, "MultiTapTop").netlist;
+  pattern::ScanScheduler scheduler(netlist);
+  scheduler.Reset();
+  scheduler.Assume("b.value", "1011");
+  const std::map<size_t, std::string> held{
+      {netlist.node_ids.at("b.value"), "1011"}};
+  std::string history = "0110";
+  bool rejected = false;
+  try {
+    scheduler.Apply({{"iRead", {"pair", "27"}, "pending:1", {}}}, false, held,
+                    true, false,
+                    [&](const auto&, const auto& bits) { history = bits; });
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  Require(rejected && history == "0110" &&
+              scheduler.Value("b.value") == "1011" &&
+              scheduler.Value("tapB.INSTRUCTION") == "0010",
+          "destructive preparation must preserve the pending capture, held "
+          "register and original instruction");
+}
 void TestMultipleTapScheduling() {
   const std::string fixture =
       "tests/cases/ours/pattern_generation/multiple_taps/";
@@ -8524,6 +8565,7 @@ int main(int argc, char* argv[]) {
     TestUnreleasedDataFeedback();
     TestDataResetDependencies();
     TestDataResetReleaseReplay();
+    TestMixedPreparationRollback();
     TestMultipleTapScheduling();
     TestOneHotSharedAnalysisBudget();
     TestCallbackMergeBarriers();

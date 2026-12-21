@@ -8765,6 +8765,22 @@ class ScanScheduler::Impl {
       solver.add(z3::implies(emitted && overridden, represented));
     }
   }
+  z3::expr ScanEventsDiffer(const Frame& frame, const Events& events) {
+    auto differs = context_.bool_val(false);
+    for (size_t id : registers_) {
+      const auto active = frame.active.count(id) ? frame.active.at(id)
+                                                 : context_.bool_val(false);
+      for (const std::string role : {"capture", "shift", "update"}) {
+        const auto expected =
+            role == "update" && inserted_bypass_registers_.count(id)
+                ? context_.bool_val(false)
+                : active;
+        differs = differs || events.at(role).at(id) != expected;
+      }
+    }
+    return differs;
+  }
+
   bool NeedsScanEvents(const std::set<size_t>& client_group = {}) {
     Values state;
     for (size_t id = 0; id < netlist_.nodes.size(); ++id) {
@@ -8801,19 +8817,7 @@ class ScanScheduler::Impl {
     SymbolicNetwork values(netlist_, context_, state, global_resets_);
     SelectScan(solver, values, 0, frame);
     const auto events = ControlEvents(solver, state, frame, true);
-    auto differs = context_.bool_val(false);
-    for (size_t id : registers_) {
-      const auto active = frame.active.count(id) ? frame.active.at(id)
-                                                 : context_.bool_val(false);
-      for (const std::string role : {"capture", "shift", "update"}) {
-        const auto expected =
-            role == "update" && inserted_bypass_registers_.count(id)
-                ? context_.bool_val(false)
-                : active;
-        differs = differs || events.at(role).at(id) != expected;
-      }
-    }
-    solver.add(differs);
+    solver.add(ScanEventsDiffer(frame, events));
     // An unproved fast-path equivalence must use the concrete event model.
     return solver.check() != z3::unsat;
   }
@@ -8865,10 +8869,32 @@ class ScanScheduler::Impl {
     }
     return pins;
   }
+  // Check the actual independent IR/DR choices, including unrequested peers.
+  // A common-mode probe cannot rule out cross-lane enables in a mixed scan.
+  bool CanLoadTapFrame(const z3::optimize& solver, const Frame& frame,
+                       const Events& events, SymbolicNetwork& before) {
+    if (shared_tap_input_ || feedback_resets_ || !overrides_.pins.empty() ||
+        !inserted_bypass_registers_.empty() ||
+        frame.inputs.size() != netlist_.taps.size()) {
+      return false;
+    }
+    for (size_t id : registers_) {
+      const auto& reset = netlist_.nodes[id].reset;
+      if (reset && !Known(before.Read(*reset), false).simplify().is_true()) {
+        return false;
+      }
+    }
+    z3::solver proof(context_);
+    proof.set("timeout", 250u);
+    proof.add(solver.assertions());
+    proof.add(ScanEventsDiffer(frame, events));
+    return proof.check() == z3::unsat;
+  }
+
   Values ScanEvents(z3::optimize& solver, const Values& state,
                     const Frame& frame, Values* shifts, size_t time,
-                    size_t maximum, const z3::expr& event,
-                    const Events& events) {
+                    size_t maximum, const z3::expr& event, const Events& events,
+                    bool single_tap_frame) {
     auto pins = EventPins(state, frame, "capture");
     SymbolicNetwork capture(netlist_, context_, pins, global_resets_, shifts);
     for (const auto& [key, path] : frame.inputs) {
@@ -8895,6 +8921,14 @@ class ScanScheduler::Impl {
     *shifts = std::move(captured);
     if (feedback_resets_) SettleResets(&pins, nullptr, &event, &solver);
     const auto before_update = pins;
+    SymbolicNetwork before(netlist_, context_, before_update, global_resets_);
+    if (single_tap_frame && CanLoadTapFrame(solver, frame, events, before)) {
+      // CheckIndependentChains guarantees disjoint storage and inputs. Each
+      // lane takes its load on the last shifts, and no later frame needs the
+      // discarded shift state. Concrete replay still clocks every bit.
+      *shifts = frame.loads;
+      maximum = 0;
+    }
     for (size_t tick = 0; tick < maximum; ++tick) {
       pins = SerialPins(pins, frame, time, tick);
       SymbolicNetwork values(netlist_, context_, pins, global_resets_, shifts);
@@ -8925,7 +8959,6 @@ class ScanScheduler::Impl {
         next.insert_or_assign(key.first, pins.at(key.first));
       }
     }
-    SymbolicNetwork before(netlist_, context_, before_update, global_resets_);
     for (size_t id : registers_) {
       const auto& node = netlist_.nodes[id];
       if (frame.active.count(id)) {
@@ -11228,8 +11261,13 @@ class ScanScheduler::Impl {
         }
         cycles = cycles + *frame.clocks;
         if (events) {
+          // Include the greedy one-scan IR preparation as well as its final
+          // mixed IR/DR update. Longer solutions need the shift history.
+          const bool single_tap_frame =
+              horizon == 1 && netlist_.taps.size() > 1 && !mixed && !physical &&
+              (independent_instructions || max_steps == 1);
           next = ScanEvents(solver, state, frame, &shifts, time, maximum, event,
-                            scan_events);
+                            scan_events, single_tap_frame);
         }
         if (client_controls_) next = EventPins(next, frame, "update");
         SymbolicNetwork scan_after(netlist_, context_, next, global_resets_);
