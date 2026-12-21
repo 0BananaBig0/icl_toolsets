@@ -892,23 +892,32 @@ order even if a different route shifts fewer bits.
 Overlapping choices may need more writes. For example, if each pair
 among three gates must have at least one open gate, the disjoint sets
 give a lower bound of one write. Every solution needs at least two.
-Once the solver rules out the lower bound, the planner tries up to
-three larger counts in order. Each count includes every candidate
-register, since an optimal route can now use a register outside the
-discovered sets.
+Discovery stops after four disjoint sets of up to eight registers.
+If those four sets alone cannot reach the targets, at least one more
+write is necessary. Whenever the solver rules out the lower bound,
+the planner tries successive counts through eight writes. Each count
+includes every candidate register, since an optimal route can use a
+register outside the discovered sets.
 
 At the first feasible larger count, the planner tries to keep each
 load XOR fill bit zero, starting with the most significant bit of the
 first register by name. It checks only bits that are one in the current
-solution. It then removes these preferences and proves that no better
-tie exists at that count.
+solution. If twelve bit probes do not suffice, it drops the prefix
+choices and tries a greedy candidate at that same minimum count.
 
-Discovery allows four disjoint sets of up to eight registers. The
-planner allows four checks at the lower bound and twelve bit probes
-at a larger count. Each check has a 100 ms solver limit. The planner
-starts no further checks once 400 ms have elapsed since the first
-probe. An inconclusive proof or an exhausted budget leaves the original
-optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+The greedy search initially forbids every write. On each conflict it
+recomputes a set of permitted writes, choosing the register that covers
+the most uncovered conflicts and preferring the later register name on
+a tie. It learns up to sixteen possibly overlapping conflicts of at most
+eight registers each. The solver must find a feasible load for the
+permitted registers. Both searches remove all temporary preferences
+before asking whether any better unsigned tie exists at the minimum
+count. Only a proof that none exists can authorize replay.
+
+The planner allows four checks at the disjoint lower bound. All paths
+share a 400 ms deadline for starting proof queries and a 100 ms limit
+per query. An inconclusive proof or an exhausted search leaves the
+original optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
 
 A closed scan edge contributes no observation, input length or source
 constraint. Folding constant gates keeps a known bypass from duplicating

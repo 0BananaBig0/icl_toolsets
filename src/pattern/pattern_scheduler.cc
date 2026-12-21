@@ -8230,6 +8230,87 @@ class ScanScheduler::Impl {
     return better;
   }
 
+  // A conflict among forbidden drives needs at least one of them enabled.
+  // Recompute a cover as new conflicts expose shared controls.
+  std::optional<z3::model> GreedyPrerequisites(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      unsigned count, std::chrono::steady_clock::time_point deadline) {
+    std::vector<std::vector<size_t>> conflicts;
+    std::set<size_t> picked;
+    constexpr unsigned kMaxConflicts = 16;
+    for (unsigned step = 0; step <= kMaxConflicts; ++step) {
+      std::vector<z3::expr> off;
+      for (const auto& [id, drive] : drives) {
+        if (!picked.count(id)) off.push_back(!drive);
+      }
+      if (std::chrono::steady_clock::now() >= deadline) break;
+      const auto status = proof.check(off.size(), off.data());
+      if (status == z3::sat) return proof.get_model();
+      if (status != z3::unsat || step == kMaxConflicts) break;
+      const auto core = proof.unsat_core();
+      if (core.empty() || core.size() > 8) break;
+      auto& conflict = conflicts.emplace_back();
+      for (const auto& ban : core) {
+        const auto drive = ban.arg(0);
+        const auto it = std::find_if(
+            drives.begin(), drives.end(),
+            [&](const auto& item) { return z3::eq(item.second, drive); });
+        if (it == drives.end()) return std::nullopt;
+        conflict.push_back(it->first);
+      }
+
+      picked.clear();
+      while (picked.size() < count) {
+        std::map<size_t, unsigned> scores;
+        for (const auto& group : conflicts) {
+          if (std::any_of(group.begin(), group.end(),
+                          [&](size_t id) { return picked.count(id); })) {
+            continue;
+          }
+          for (size_t id : group) ++scores[id];
+        }
+        if (scores.empty()) break;
+        const auto best = std::max_element(
+            scores.begin(), scores.end(), [&](const auto& a, const auto& b) {
+              if (a.second != b.second) return a.second < b.second;
+              return netlist_.nodes[a.first].name <
+                     netlist_.nodes[b.first].name;
+            });
+        picked.insert(best->first);
+      }
+    }
+    return std::nullopt;
+  }
+
+  std::optional<z3::model> PrerequisiteCandidate(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      const std::vector<z3::expr>& ties, unsigned count,
+      std::chrono::steady_clock::time_point deadline) {
+    // Keep the smallest feasible prefix, probing only bits that are one.
+    auto best = proof.get_model();
+    proof.push();
+    unsigned probes = 0;
+    for (const auto& tie : ties) {
+      for (unsigned bit = tie.get_sort().bv_size(); bit-- > 0;) {
+        auto zero = tie.extract(bit, bit) == context_.bv_val(0, 1);
+        if (!best.eval(zero, true).is_true()) {
+          if (++probes > 12) {
+            proof.pop();
+            return GreedyPrerequisites(proof, drives, count, deadline);
+          }
+          if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+          const auto result = proof.check(1, &zero);
+          if (result == z3::unknown) return std::nullopt;
+          if (result == z3::unsat) continue;
+          best = proof.get_model();
+        }
+        proof.add(zero);
+      }
+    }
+    proof.pop();
+    return best;
+  }
+
   // Above the disjoint bound a minimum can use drives outside every core.
   // Try successive counts on the original constraints with all drives free.
   std::optional<z3::model> OverlappingPrerequisites(
@@ -8238,10 +8319,10 @@ class ScanScheduler::Impl {
       std::chrono::steady_clock::time_point deadline) {
     z3::expr_vector all(context_);
     for (const auto& [id, drive] : drives) all.push_back(drive);
-    for (unsigned extra = 1; extra <= 3; ++extra) {
-      if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+    for (unsigned count = lower_bound + 1; count <= 8; ++count) {
       proof.push();
-      proof.add(z3::atmost(all, lower_bound + extra));
+      proof.add(z3::atmost(all, count));
+      if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
       const auto status = proof.check();
       if (status == z3::unknown) return std::nullopt;
       if (status == z3::unsat) {
@@ -8249,28 +8330,10 @@ class ScanScheduler::Impl {
         continue;
       }
 
-      // Keep the smallest feasible prefix, probing only bits that are one.
-      auto best = proof.get_model();
-      proof.push();
-      unsigned probes = 0;
-      for (const auto& tie : ties) {
-        for (unsigned bit = tie.get_sort().bv_size(); bit-- > 0;) {
-          auto zero = tie.extract(bit, bit) == context_.bv_val(0, 1);
-          if (!best.eval(zero, true).is_true()) {
-            if (++probes > 12 || std::chrono::steady_clock::now() >= deadline) {
-              return std::nullopt;
-            }
-            const auto result = proof.check(1, &zero);
-            if (result == z3::unknown) return std::nullopt;
-            if (result == z3::unsat) continue;
-            best = proof.get_model();
-          }
-          proof.add(zero);
-        }
-      }
-      // Remove every prefix choice before proving the full unsigned tie.
-      proof.pop();
-      proof.add(BetterPrerequisiteTie(ties, best));
+      auto best = PrerequisiteCandidate(proof, drives, ties, count, deadline);
+      if (!best) return std::nullopt;
+      // Only the count remains constrained. No greedy choice can hide a tie.
+      proof.add(BetterPrerequisiteTie(ties, *best));
       if (std::chrono::steady_clock::now() < deadline &&
           proof.check() == z3::unsat) {
         return best;
@@ -8301,7 +8364,12 @@ class ScanScheduler::Impl {
       const auto status = proof.check(off.size(), off.data());
       if (status == z3::unknown) break;
       if (status == z3::unsat) {
-        if (lower_bound == kMaxCores) break;
+        if (lower_bound == kMaxCores) {
+          // Every known core needs a write and at least one more is
+          // necessary outside their union.
+          return OverlappingPrerequisites(proof, drives, ties, lower_bound,
+                                          deadline);
+        }
         const auto core = proof.unsat_core();
         if (core.empty() || core.size() > 8) break;
         for (const auto& ban : core) {

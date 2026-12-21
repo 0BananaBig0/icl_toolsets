@@ -344,11 +344,28 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 (64, triangle, 2),
                 (64, ((0, 1, 2), (0, 3), (1, 3), (2, 3)), 63),
                 (64, tuple((i, i + 4) for i in range(4)), 63),
-                (64, tuple((i, i + 6) for i in range(5)), 63),  # Beyond the core budget.
+                (64, tuple((i, i + 6) for i in range(5)), 63),
                 (64, tuple((i, (i + 1) % 7) for i in range(7)), 63),
                 (1024, triangle + ((3, 4), (4, 5), (5, 3)), 1023)):
             with self.subTest(count=count, routes=routes, held=held):
                 self.check_sparse_merge(count, routes, held)
+
+    def test_sparse_prerequisites_through_eight_writes(self):
+        for count, routes in (
+                # Picking gate2 first needs three choices where gates 0 and 1 suffice.
+                (64, ((0, 2), (0, 4), (1, 2), (1, 3), (5,), (6,), (7,))),
+                (64, tuple((i, (i + 1) % 15) for i in range(15))),
+                (64, tuple((i, i + 8) for i in range(8))),
+                (64, tuple((i,) for i in range(9))),  # Outside the proof budget.
+                (1024, tuple((i, i + 5) for i in range(5))),
+                (1024, tuple((i, (i + 1) % 11) for i in range(11))),
+                (1024, tuple((base + i, base + (i + 1) % 3)
+                             for base in range(0, 12, 3) for i in range(3)))):
+            with self.subTest(count=count, routes=routes):
+                self.check_sparse_merge(count, routes)
+
+    def test_sparse_greedy_eight_adjacent_pairs(self):
+        self.check_sparse_merge(1024, tuple((2 * i, 2 * i + 1) for i in range(8)))
 
     def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
         held = count - 1 if held is None else held
