@@ -223,6 +223,12 @@ now compares 4, 16 and 32 lanes under contention. Extend the comparison
 to longer schedules with multiple independent cost tradeoffs. Preserve
 the joint optimizer when the preliminary proof cannot settle every cost.
 
+The [mixed TAP measurements](../../tests/tessent-ijtag-access.md#mixed-tap-scheduling)
+cover a greedy instruction setup and a simultaneous instruction and data
+update. Each can use one frame. Before extending whole loads to longer
+horizons, prove that later captures cannot consume residual shift state.
+Keep shared inputs, reset feedback and off-path updates as negative controls.
+
 - Expand clock and scan assignment, frequency and TAP/resource ownership
   across pattern-set, setup/end and merge boundaries. Assert the captured or
   held bit values and final route as well as access success. Keep controls
