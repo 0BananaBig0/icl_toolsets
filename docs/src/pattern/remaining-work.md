@@ -234,10 +234,10 @@ Keep shared inputs, reset feedback and off-path updates as negative controls.
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Extend the [overlapping sparse merges](../../tests/tessent-ijtag-access.md#overlapping-sparse-merges)
-  to longer ownership and wait sequences. Measure cases beyond four
-  disjoint sets or three extra writes before expanding the bounded
-  search. Keep the optimizer when the proof cannot settle a choice.
+- Extend the [eight-write cases](../../tests/tessent-ijtag-access.md#sparse-merges-through-eight-writes)
+  to changes of ownership between merges. Measure larger workloads
+  before increasing the eight-write or sixteen-conflict limits. Keep
+  the optimizer when the proof cannot settle a choice.
   Equally sparse routes can shift different numbers of bits. Assess
   the effect on canonical output before changing the tie order.
   Retain concrete replay, small exhaustive oracles and distinct

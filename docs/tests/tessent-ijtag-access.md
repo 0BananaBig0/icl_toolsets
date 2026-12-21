@@ -32,7 +32,7 @@ reproduction steps and the distinction between software and device evidence.
 | Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, partial releases, protected slices, pin-to-register order and unsafe calls with the six `Generator.test_pin_release_*` cases. |
 | Ordered definitions | Fixed deferred operand diagnostics in `c7b2a9c2`. [Joined and split calls](ijtag-pdl-handoff.md#2-pending-operations-across-procedure-replacement) retain their bindings, original error context and later apply location. |
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
-| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges passed at 1,024 branches. Choices beyond the bounded proof still use the optimizer. |
+| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges passed at 1,024 branches through [eight writes](#sparse-merges-through-eight-writes). Choices beyond the bounded proof still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
 | Multi-TAP scheduling | [Common-phase proofs](#common-phase-proofs) cover 16 and 32 lanes under contention. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
@@ -917,8 +917,71 @@ covered all 20 choices of three distinct pairs on four gates and a
 four-triangle case requiring four extra writes. Both builds and both
 replays matched the previous dynamic output. A 33-bit selector with
 either reset polarity also matched the previous builds at 12, 13 and
-17 changed bits across two registers. These checks cover cases outside
-the search budget where the original optimizer must still work.
+17 changed bits across two registers. At `2c4854f5` the four-triangle
+case exceeded the search budget and used the original optimizer.
+
+### Sparse merges through eight writes
+
+The [scheduling regression](../../tests/src/pattern/test_dependency_scheduling.py)
+checks the full scan loads against exhaustive gate selection, including
+the high byte, held gate, extra visible targets, two-TCK wait, grouped
+updates and both replays. Run these two cases on each build.
+
+```sh
+python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" \
+  DependencyScheduling.test_sparse_prerequisites_through_eight_writes \
+  DependencyScheduling.test_sparse_greedy_eight_adjacent_pairs
+```
+
+Use the [source timing command](#competing-sparse-merges) with the
+1,024-branch inputs above. Each request holds `gate1023` closed. Five
+pairs use `(i, i + 5)` for i from 0 to 4. The cycle and triangles use
+the [previous construction](#overlapping-sparse-merges). Eight adjacent
+pairs use `(2*i, 2*i + 1)` for i from 0 to 7.
+
+The count extension alone passed the first three cases. On eight
+adjacent pairs it still failed at the high write after 19.38 s and
+1,148,260 KiB in a separate dynamic run. The greedy search chooses
+the odd gates for this case. The full tie proof checks that preference
+with every drive available under the eight-write limit.
+
+Measurements used the same WSL2 toolchain as above during concurrent
+regression, with dynamic generation on CPU 0 and static on CPU 1.
+All PDL inputs were 268 bytes. Each baseline at `2c4854f5` ran once
+and returned exit 2 at the first merged write with
+`scan solver resource limit; reachability not proved`, preserving
+prior output. Updated entries give median wall seconds and peak RSS
+in KiB across three runs. Each case produced identical PDL across
+all six source runs and both replay paths on each build.
+
+| Routes | ICL bytes | Baseline dynamic | Updated dynamic | Baseline static | Updated static |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Five pairs | 216,963 | limit 56.42 / 358,044 | 9.60 / 404,500 | limit 51.55 / 467,364 | 10.54 / 154,924 |
+| Eleven-cycle | 217,273 | limit 42.78 / 507,816 | 10.64 / 155,144 | limit 40.61 / 682,376 | 9.69 / 155,304 |
+| Four triangles | 217,328 | limit 48.07 / 543,196 | 10.42 / 155,276 | limit 46.25 / 656,884 | 10.09 / 155,308 |
+| Eight adjacent pairs | 217,122 | limit 37.66 / 882,032 | 9.46 / 155,008 | limit 42.56 / 706,984 | 7.54 / 155,168 |
+
+The dynamic five-pair runs took 40.96, 9.60 and 9.50 s. After the
+generator suites finished, three more runs per build had medians of
+3.85 s dynamic and 3.56 s static, with peak RSS below 155,000 KiB.
+The four-pair and three-triangle controls preserved the earlier output.
+The static three-triangle median rose from 8.50 to 9.08 s under load.
+Repeating the comparison after the suites gave 4.80 and 4.78 s.
+The proof still depends on available wall time.
+
+The setup scan shifts 1,024 bits. The two following scans keep all
+selectors unchanged. Each shifts 1,104 bits for five pairs, 1,112 for
+the cycle, 1,120 for four triangles and 1,120 for adjacent pairs. No TAP
+is present. Choosing gates 0–4 in place of 5–9 for five pairs would
+save 80 shifted bits overall and change the existing canonical result.
+
+At 64 and 256 branches, eight layouts matched exhaustive selection and
+both saved builds byte for byte. On 64 branches, 33-bit controls with
+both reset polarities also matched at 12, 13 and 17 changed bits.
+Two successive four-triangle merges at 64 and 1,024 branches shared
+one reservation with a five-TCK wait between merges. Both builds and
+both replays kept the eight gate values across all four grouped writes
+and preserved the waits of two, five and two TCKs.
 
 ### Contended multi-TAP runs
 
