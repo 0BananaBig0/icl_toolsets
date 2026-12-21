@@ -8797,9 +8797,9 @@ class ScanScheduler::Impl {
     }
     const auto ir = context_.bv_const("event_probe_ir", 1);
     z3::optimize solver(context_);
+    constexpr unsigned kEventTimeoutMs = 250;
     z3::params parameters(context_);
-    parameters.set("timeout", 250U);
-    solver.set(parameters);
+    parameters.set("timeout", kEventTimeoutMs);
     Frame frame;
     frame.client_group = client_group;
     SelectClients(frame, 0);
@@ -8817,7 +8817,30 @@ class ScanScheduler::Impl {
     SymbolicNetwork values(netlist_, context_, state, global_resets_);
     SelectScan(solver, values, 0, frame);
     const auto events = ControlEvents(solver, state, frame, true);
-    solver.add(ScanEventsDiffer(frame, events));
+    auto differs = ScanEventsDiffer(frame, events);
+    if (netlist_.taps.size() > 1 && parallel_chains_ && clients_.empty() &&
+        client_group.empty() && !frame.parallel) {
+      // SelectScan requires every root here. Dropping the other constraints
+      // can expose extra mismatches, so only unsat proves equivalence.
+      z3::expr_vector roots(context_), selected(context_);
+      for (const auto& root : frame.selected) {
+        roots.push_back(root);
+        selected.push_back(context_.bool_val(true));
+      }
+      z3::optimize probe(context_);
+      probe.set(parameters);
+      probe.add(differs.substitute(roots, selected).simplify());
+      const auto start = std::chrono::steady_clock::now();
+      if (probe.check() == z3::unsat) return false;
+      const auto elapsed =
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              std::chrono::steady_clock::now() - start);
+      if (elapsed.count() >= kEventTimeoutMs) return true;
+      parameters.set("timeout",
+                     kEventTimeoutMs - static_cast<unsigned>(elapsed.count()));
+    }
+    solver.set(parameters);
+    solver.add(differs);
     // An unproved fast-path equivalence must use the concrete event model.
     return solver.check() != z3::unsat;
   }
@@ -10595,9 +10618,12 @@ class ScanScheduler::Impl {
                                            const std::vector<Frame>& frames,
                                            const z3::expr& cycles,
                                            const z3::expr& changes) {
-    z3::solver proof(context_);
-    proof.set("timeout", 500u);
-    proof.add(solver.assertions());
+    z3::params parameters(context_);
+    parameters.set("timeout", 500u);
+    const auto constraints = solver.assertions();
+    z3::solver search(context_);
+    search.set(parameters);
+    search.add(constraints);
     z3::expr_vector hints(context_);
     if (frames.size() == 2) {
       for (const auto& [ir, tap] : instruction_registers_) {
@@ -10616,8 +10642,8 @@ class ScanScheduler::Impl {
         }
       }
     }
-    if (proof.check(hints) != z3::sat) return {};
-    const auto candidate = proof.get_model();
+    if (search.check(hints) != z3::sat) return {};
+    const auto candidate = search.get_model();
     // If no individual cost can decrease, the candidate also minimizes
     // the entire lexicographic tuple. Otherwise use the joint optimizer.
     auto better = cycles < candidate.eval(cycles, true) ||
@@ -10628,7 +10654,12 @@ class ScanScheduler::Impl {
             better || z3::ult(value.bits, candidate.eval(value.bits, true));
       }
     }
-    if (proof.check(1, &better) == z3::unsat) return candidate;
+    // Give the unhinted cost proof a fresh preprocessing pass.
+    z3::optimize proof(context_);
+    proof.set(parameters);
+    proof.add(constraints);
+    proof.add(better);
+    if (proof.check() == z3::unsat) return candidate;
     return {};
   }
 
