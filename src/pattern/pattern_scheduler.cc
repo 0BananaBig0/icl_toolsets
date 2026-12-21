@@ -8220,30 +8220,57 @@ class ScanScheduler::Impl {
     }
   }
 
-  // Probe sparse configurations by initially forbidding every write. A
-  // singleton unsat core identifies a mandatory drive. Only skip optimization
-  // if every satisfying assignment also agrees on all driven load values.
+  // Each disjoint core of forbidden writes requires at least one drive.
+  // Discover them before imposing any choices on the proof solver.
   std::optional<z3::model> ForcedPrerequisites(
       const z3::optimize& solver, const std::map<size_t, z3::expr>& drives,
-      const Values& choices) {
+      const Values& choices, const std::vector<z3::expr>& ties) {
     if (drives.size() < 32) return std::nullopt;
     z3::solver proof(context_);
     proof.set("timeout", 100U);
     proof.add(solver.assertions());
     std::vector<z3::expr> off;
     for (const auto& [id, drive] : drives) off.push_back(!drive);
-    // Bound the extra work before falling back to the full objective.
-    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+    z3::expr_vector relaxed(context_);
+    // Leave room for one last 100 ms check within the old five-probe budget.
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    for (unsigned lower_bound = 0; lower_bound < 4; ++lower_bound) {
       const auto status = proof.check(off.size(), off.data());
       if (status == z3::unknown) break;
       if (status == z3::unsat) {
         const auto core = proof.unsat_core();
-        if (core.size() != 1) break;
-        off.erase(std::remove_if(
-                      off.begin(), off.end(),
-                      [&](const auto& expr) { return z3::eq(expr, core[0]); }),
-                  off.end());
+        if (core.empty() || core.size() > 8) break;
+        for (const auto& ban : core) {
+          const auto it =
+              std::find_if(off.begin(), off.end(),
+                           [&](const auto& e) { return z3::eq(e, ban); });
+          if (it == off.end()) return std::nullopt;
+          relaxed.push_back(it->arg(0));
+          off.erase(it);
+        }
         continue;
+      }
+      if (relaxed.size() > lower_bound) {
+        // At the lower bound every core contributes exactly one write and
+        // all other drives are off. A loose bound must fall back.
+        proof.add(z3::atmost(relaxed, lower_bound));
+        std::optional<z3::model> best;
+        for (unsigned step = 0; step < 4; ++step) {
+          if (std::chrono::steady_clock::now() >= deadline) break;
+          const auto result = proof.check(off.size(), off.data());
+          if (result == z3::unsat) return best;
+          if (result != z3::sat || step == 3) break;
+          best = proof.get_model();
+          // Each refinement must improve the full name-ordered fill tie.
+          auto better = context_.bool_val(false);
+          for (auto it = ties.rbegin(); it != ties.rend(); ++it) {
+            const auto value = best->eval(*it, true);
+            better = z3::ult(*it, value) || (*it == value && better);
+          }
+          proof.add(better);
+        }
+        break;
       }
       const auto candidate = proof.get_model();
       auto same = context_.bool_val(true);
@@ -8389,7 +8416,7 @@ class ScanScheduler::Impl {
         solver.add(z3::implies(drive, Known(values.Read(*node.reset), false)));
       }
     }
-    auto model = ForcedPrerequisites(solver, drives, choices);
+    auto model = ForcedPrerequisites(solver, drives, choices, ties);
     if (!model) {
       solver.minimize(count);
       MinimizeBits(&solver, ties);

@@ -809,6 +809,60 @@ and included both replays. Both checked all gate writes and the wait.
 At `eee56ad0` the same 1,024-branch check on CPU 1 during regression
 took 32.34 s / 156,616 KiB dynamic and 32.09 s / 156,972 KiB static.
 
+### Competing sparse merges
+
+The [reserved merge regression](../../tests/src/pattern/test_dependency_scheduling.py)
+also lets gate2 open target0 in the tie case, and both target0 and
+target1 in the shared case. Gate2 still opens its own eight-bit target.
+Run the following for each generator to include the flat and generated
+replays, the reserved gate2 control, an earlier shared selector and
+three overlapping pairs. The independent oracle enumerates the eight
+states of gates 0–2.
+
+```sh
+taskset -c 3 python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" \
+  DependencyScheduling.test_competing_sparse_merge
+```
+
+For source-only timings use the inputs from `check_sparse_merge` with
+routes `((0, 2), (1,))` or `((0, 2), (1, 2))` and the last gate held.
+Run from the input directory with an absolute generator path.
+
+```sh
+/usr/bin/time -f '%e %M' taskset -c 3 "$gen" --icl source.icl --pdl source.pdl \
+  --output result.pdl --debug
+```
+
+Measurements used WSL2 on a Ryzen 7 H 260, GCC 16.2.1, Tcl 9.0.2 and
+Z3 4.13.3. Entries give median elapsed seconds and maximum RSS in KiB
+over three runs. The 1,024-branch baseline at `4b5d2db5` ran once per
+case and build. All four stopped at the first merged write with
+`scan solver resource limit; reachability not proved` and preserved the
+previous output. The PDL inputs were 264 bytes at 256 and 267 at 1,024.
+
+| Branches / route | ICL bytes | Baseline dynamic | Updated dynamic | Baseline static | Updated static |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 256 tie | 53,760 | 0.53 / 96,228 | 0.38 / 85,524 | 0.48 / 96,924 | 0.31 / 86,336 |
+| 256 shared | 53,802 | 0.55 / 95,892 | 0.33 / 85,712 | 0.51 / 96,932 | 0.34 / 86,300 |
+| 1,024 tie | 216,768 | limit 20.06 / 1,172,508 | 3.54 / 155,044 | limit 19.03 / 1,229,212 | 3.07 / 155,728 |
+| 1,024 shared | 216,810 | limit 19.33 / 1,186,104 | 3.44 / 155,272 | limit 19.72 / 1,200,536 | 3.28 / 155,988 |
+
+Both builds agreed byte for byte, including the successful baseline
+at 256. The tie opens gates 1 and 2. The shared case opens only gate2.
+Both keep those values across the two grouped writes and the two-TCK
+wait. The three scans shift N, N+24 and N+24 bits. Opening gates 0 and 1
+would save 16 shifted bits overall but loses the existing unsigned tie
+or requires an extra selector change. There is no TAP in this fixture.
+The [bounded proof](../src/pattern/pattern-generation.md#dependency-guided-scheduling)
+retains the original optimizer when the lower bound cannot be attained.
+
+An additional dynamic run at 64 branches used all 49 ordered pairs of
+nonempty subsets of gates 0–2 as the two routes. All matched the oracle
+and both replays. In a separate tie control, gate0 was 33 bits wide.
+The first route used bit 32 or gate2, inverting bit 32 when it reset
+high. Both reset polarities kept gate0 at its fill and opened gate2.
+The two builds matched the baseline byte for byte in each case.
+
 ### Contended multi-TAP runs
 
 With six processes sharing one CPU, all six baseline runs per build at

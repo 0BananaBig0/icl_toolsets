@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Independent tree checks plus source/flat/generated-PDL fixed points."""
+import itertools
 import pathlib
 import subprocess
 import sys
@@ -327,10 +328,30 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
             with self.subTest(count=count):
                 self.check_sparse_merge(count)
 
-    def check_sparse_merge(self, count):
+    def test_competing_sparse_merge(self):
+        for count, routes, held in (
+                (1024, ((0, 2), (1,)), 1023),  # Equal write counts, prefer gate0 low.
+                (1024, ((0, 2), (1, 2)), 1023),  # One shared write beats two.
+                (64, ((0, 2), (1, 2)), 2),
+                (64, ((0, 1), (0, 2)), 63),
+                (64, ((0, 1), (1, 2), (2, 0)), 63)):  # One disjoint group, two writes.
+            with self.subTest(count=count, routes=routes, held=held):
+                self.check_sparse_merge(count, routes, held)
+
+    def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
+        held = count - 1 if held is None else held
         model = self.wider_tree(count).rsplit('}', 1)[0]
+        for i, route in enumerate(routes):
+            if route == (i,):
+                continue
+            enable = ' | '.join(f'gate{j}' for j in route)
+            model = model.replace(f'ScanMux path{i} SelectedBy gate{i}',
+                                  f'LogicSignal enable{i} {{ {enable}; }}\n'
+                                  f' ScanMux path{i} SelectedBy enable{i}')
+        width = 8 * len(routes)
+        targets = ', '.join(f'target{i}' for i in range(len(routes)))
         (self.directory / 'source.icl').write_text(
-            model + ' Alias pair[15:0] = target0, target1 { AccessTogether; }\n}\n')
+            model + f' Alias pair[{width - 1}:0] = {targets} {{ AccessTogether; }}\n}}\n')
         (self.directory / 'source.pdl').write_text("""iPDLLevel 1
 iProcsForModule WideDependencies
 iProc high {} { iWrite pair[15:8] 0xa5; iApply }
@@ -339,18 +360,27 @@ iReset
 iTake gate63; iState gate63 0
 iMerge -begin; iCall high; iCall low; iMerge -end
 iRelease gate63
-""".replace("gate63", f"gate{count - 1}"))
+""".replace("gate63", f"gate{held}").replace("15:8", f"{width - 1}:{width - 8}"))
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
         result = (self.directory / 'result.pdl').read_text()
-        # Only gates 0 and 1 open. Their first loads become the second scan's fill.
-        gates = [f'iWrite gate{i} 0b{int(i < 2)}' for i in range(count)]
+        # Exhaust all relevant selectors. Every other gate starts closed.
+        feasible = (bits for bits in itertools.product((0, 1), repeat=3)
+                    if (held >= 3 or not bits[held]) and
+                    all(any(bits[j] for j in route) for route in routes))
+        best = min(feasible, key=lambda bits: (sum(bits), bits))
+        gates = [f'iWrite gate{i} 0b{best[i] if i < 3 else 0}' for i in range(count)]
         first, tail = result.split('iApply\n')
+        self.assertIn(f'iState gate{held} 0b0\n', first)
         self.assertCountEqual([line for line in first.splitlines() if line.startswith('iWrite ')], gates)
         high, low = tail.split('iRunLoop 2 -tck\n')
         for frame, word in ((high, '00000000'), (low, '01011010')):
             lines = frame.splitlines()
             self.assertEqual(lines[-1], 'iApply -together')
-            self.assertCountEqual(lines[:-1], gates + ['iWrite target0 0b10100101', 'iWrite target1 0b' + word])
+            data = ['10100101'] + ['00000000'] * (len(routes) - 2) + [word]
+            if len(routes) == 2 and best[2]:
+                data.append('00000000')
+            self.assertCountEqual(lines[:-1], gates + [f'iWrite target{i} 0b{value}'
+                                                       for i, value in enumerate(data)])
         for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
             self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
             self.assertEqual(result, (self.directory / 'again.pdl').read_text())

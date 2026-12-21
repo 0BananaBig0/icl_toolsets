@@ -871,19 +871,29 @@ dependency-guided planner. It tries a direct scan first, then opens reachable
 SIBs and releases resets in verified batches. Requested partial or X writes
 keep their original controlling fill. The planner respects reservations, and
 retains the bounded solver as a fallback for incompatible prerequisites.
-The maintained fixtures cover 40 nested SIBs and up to 704 independently
-gated SIB/TDR pairs on one serial path.
+The maintained fixtures cover 40 nested SIBs and up to 1,024 branches
+with competing selectors on one serial path.
 
 For 32 or more candidate control registers, the planner first tries to
 prove a sparse set of prerequisite writes. Initially it forbids every
-write. If one prohibition alone causes a contradiction, that register
-must be driven. The planner removes the prohibition and tries again.
-Given a feasible candidate, it checks whether any route can omit or
-change one of its writes. If none can, the candidate already minimizes
-the number of writes and fixes every emitted value. Each of at most
-four probes and the final check has a 100 ms solver limit. Alternatives
-or inconclusive results retain the usual write-count and unsigned fill
-objectives. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+write. When a set of prohibitions causes a contradiction, at least one
+register in that set must be driven. The planner removes the whole set
+before probing again. The sets are therefore disjoint, so their count
+is a lower bound on the number of writes.
+
+If each set contains one register, the planner checks that no route
+can omit or change a mandatory write. With competing choices, meeting
+the bound requires exactly one write per set and none outside them.
+The planner tries that count and repeatedly asks for a smaller unsigned
+load XOR fill in register name order. It accepts a candidate only when
+the solver proves that no better tie exists. This keeps the existing
+order even if a different route shifts fewer bits.
+
+Discovery allows four probes and sets of up to eight registers.
+For competing choices, up to four further checks may start within
+400 ms of the first probe. Each check has a 100 ms solver limit.
+A loose bound, an inconclusive proof or an exhausted budget leaves
+the original optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
 
 A closed scan edge contributes no observation, input length or source
 constraint. Folding constant gates keeps a known bypass from duplicating

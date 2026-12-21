@@ -234,17 +234,16 @@ Keep shared inputs, reset feedback and off-path updates as negative controls.
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Extend the [sparse write measurements](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
-  beyond the [reserved two-call merge](pattern-retargeting-references.md#sparse-writes-with-a-reservation-and-a-wait).
-  The [640, 704 and 1,024 branch cases](../../tests/tessent-ijtag-access.md#reserved-sparse-merge)
-  now pass under load with identical bytes on source, flat and generated
-  replay. The mandatory-write proof addresses sparse unique choices.
-  Measure wider sets of competing choices with resource and timing
-  barriers. Keep concrete replay of apply groups and
-  intermediate ownership. Compare measured wall time, peak memory, shifted
-  bits, and controller transitions on equivalent inputs, plus a finite-state
-  oracle on small graphs. Include both reachable and limit-exhausting cases
-  and retain the distinct exhaustion diagnostic. [Repeated route workload](pattern-retargeting-references.md#repeated-closed-tap-routes) · [Independent scheduling references](pattern-retargeting-references.md#scheduling-solver-and-pdl-operand-interpretation)
+- Extend the [competing sparse merges](../../tests/tessent-ijtag-access.md#competing-sparse-merges)
+  to larger overlapping sets and longer ownership and wait sequences.
+  The disjoint-set bound can be loose. Three pairwise choices among
+  three gates already need two writes while proving only one. Keep the
+  optimizer for those cases. Measure the cost of minimizing shifted
+  bits when equally sparse routes have different lengths before changing
+  the canonical tie order. Retain concrete replay, small exhaustive
+  oracles, and distinct exhaustion diagnostics. Compare wall time, peak
+  memory, shifted bits and controller transitions on equivalent inputs.
+  [Repeated route workload](pattern-retargeting-references.md#repeated-closed-tap-routes) · [Independent scheduling references](pattern-retargeting-references.md#scheduling-solver-and-pdl-operand-interpretation)
 
 ## Corpus and directional qualification
 
