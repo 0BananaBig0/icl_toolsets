@@ -333,8 +333,20 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 (1024, ((0, 2), (1,)), 1023),  # Equal write counts, prefer gate0 low.
                 (1024, ((0, 2), (1, 2)), 1023),  # One shared write beats two.
                 (64, ((0, 2), (1, 2)), 2),
-                (64, ((0, 1), (0, 2)), 63),
-                (64, ((0, 1), (1, 2), (2, 0)), 63)):  # One disjoint group, two writes.
+                (64, ((0, 1), (0, 2)), 63)):
+            with self.subTest(count=count, routes=routes, held=held):
+                self.check_sparse_merge(count, routes, held)
+
+    def test_overlapping_sparse_merge(self):
+        triangle = ((0, 1), (1, 2), (2, 0))
+        for count, routes, held in (
+                (64, triangle, 63),
+                (64, triangle, 2),
+                (64, ((0, 1, 2), (0, 3), (1, 3), (2, 3)), 63),
+                (64, tuple((i, i + 4) for i in range(4)), 63),
+                (64, tuple((i, i + 6) for i in range(5)), 63),  # Beyond the core budget.
+                (64, tuple((i, (i + 1) % 7) for i in range(7)), 63),
+                (1024, triangle + ((3, 4), (4, 5), (5, 3)), 1023)):
             with self.subTest(count=count, routes=routes, held=held):
                 self.check_sparse_merge(count, routes, held)
 
@@ -364,11 +376,13 @@ iRelease gate63
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
         result = (self.directory / 'result.pdl').read_text()
         # Exhaust all relevant selectors. Every other gate starts closed.
-        feasible = (bits for bits in itertools.product((0, 1), repeat=3)
-                    if (held >= 3 or not bits[held]) and
-                    all(any(bits[j] for j in route) for route in routes))
-        best = min(feasible, key=lambda bits: (sum(bits), bits))
-        gates = [f'iWrite gate{i} 0b{best[i] if i < 3 else 0}' for i in range(count)]
+        selectors = sorted(set().union(*routes) - {held}, key=lambda i: f'gate{i}')
+        # Prefer fewer changes, then a zero at the earliest name in a tie.
+        candidates = (set(itertools.compress(selectors, bits))
+                      for bits in itertools.product((0, 1), repeat=len(selectors)))
+        feasible = (s for s in candidates if all(s.intersection(route) for route in routes))
+        best = min(feasible, key=lambda s: (len(s), [i in s for i in selectors]))
+        gates = [f'iWrite gate{i} 0b{int(i in best)}' for i in range(count)]
         first, tail = result.split('iApply\n')
         self.assertIn(f'iState gate{held} 0b0\n', first)
         self.assertCountEqual([line for line in first.splitlines() if line.startswith('iWrite ')], gates)
@@ -377,13 +391,35 @@ iRelease gate63
             lines = frame.splitlines()
             self.assertEqual(lines[-1], 'iApply -together')
             data = ['10100101'] + ['00000000'] * (len(routes) - 2) + [word]
-            if len(routes) == 2 and best[2]:
-                data.append('00000000')
-            self.assertCountEqual(lines[:-1], gates + [f'iWrite target{i} 0b{value}'
-                                                       for i, value in enumerate(data)])
+            loads = [f'iWrite target{i} 0b{value}' for i, value in enumerate(data)]
+            loads.extend(f'iWrite target{i} 0b00000000' for i in best if i >= len(routes))
+            self.assertCountEqual(lines[:-1], gates + loads)
         for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
             self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
             self.assertEqual(result, (self.directory / 'again.pdl').read_text())
+
+    def test_sparse_overlap_uses_name_order_and_unsigned_fill(self):
+        wide = self.wider_tree(64).split(' ScanOutPort so')[0]
+        (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
+        # Any two of z, a, b suffice. Keep a low, then change only bit 0 of z.
+        for reset, invert in ((0, ''), (0x100000001, '~')):
+            route = f"""
+ScanRegister z[32:0] {{ ScanInSource path63; ResetValue 33'h{reset:09x}; }}
+ScanRegister a {{ ScanInSource z[0]; ResetValue 1'b0; }}
+ScanRegister b {{ ScanInSource a; ResetValue 1'b0; }}
+LogicSignal pick {{ {invert}z[32] | {invert}z[0]; }}
+LogicSignal active {{ (pick | a) & (pick | b) & (a | b); }}
+ScanRegister target[7:0] {{ ScanInSource b; ResetValue 8'b0; }}
+ScanMux route SelectedBy active {{ 1'b0: b; 1'b1: target[0]; }}
+ScanOutPort so {{ Source route; }}
+}}"""
+            with self.subTest(reset=reset):
+                (self.directory / 'source.icl').write_text(wide + route)
+                self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--output', 'result.pdl')
+                lines = (self.directory / 'result.pdl').read_text().splitlines()
+                for load in ('a 0b0', 'b 0b1', f'z 0b{reset ^ 1:033b}'):
+                    self.assertEqual(lines.count('iWrite ' + load), 2)
+                self.assertIn('iWrite target 0b10100101', lines)
 
     def test_selector_tie_uses_unsigned_difference_across_bit_32(self):
         (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')

@@ -8220,6 +8220,66 @@ class ScanScheduler::Impl {
     }
   }
 
+  z3::expr BetterPrerequisiteTie(const std::vector<z3::expr>& ties,
+                                 const z3::model& candidate) {
+    auto better = context_.bool_val(false);
+    for (auto it = ties.rbegin(); it != ties.rend(); ++it) {
+      const auto value = candidate.eval(*it, true);
+      better = z3::ult(*it, value) || (*it == value && better);
+    }
+    return better;
+  }
+
+  // Above the disjoint bound a minimum can use drives outside every core.
+  // Try successive counts on the original constraints with all drives free.
+  std::optional<z3::model> OverlappingPrerequisites(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      const std::vector<z3::expr>& ties, unsigned lower_bound,
+      std::chrono::steady_clock::time_point deadline) {
+    z3::expr_vector all(context_);
+    for (const auto& [id, drive] : drives) all.push_back(drive);
+    for (unsigned extra = 1; extra <= 3; ++extra) {
+      if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+      proof.push();
+      proof.add(z3::atmost(all, lower_bound + extra));
+      const auto status = proof.check();
+      if (status == z3::unknown) return std::nullopt;
+      if (status == z3::unsat) {
+        proof.pop();
+        continue;
+      }
+
+      // Keep the smallest feasible prefix, probing only bits that are one.
+      auto best = proof.get_model();
+      proof.push();
+      unsigned probes = 0;
+      for (const auto& tie : ties) {
+        for (unsigned bit = tie.get_sort().bv_size(); bit-- > 0;) {
+          auto zero = tie.extract(bit, bit) == context_.bv_val(0, 1);
+          if (!best.eval(zero, true).is_true()) {
+            if (++probes > 12 || std::chrono::steady_clock::now() >= deadline) {
+              return std::nullopt;
+            }
+            const auto result = proof.check(1, &zero);
+            if (result == z3::unknown) return std::nullopt;
+            if (result == z3::unsat) continue;
+            best = proof.get_model();
+          }
+          proof.add(zero);
+        }
+      }
+      // Remove every prefix choice before proving the full unsigned tie.
+      proof.pop();
+      proof.add(BetterPrerequisiteTie(ties, best));
+      if (std::chrono::steady_clock::now() < deadline &&
+          proof.check() == z3::unsat) {
+        return best;
+      }
+      return std::nullopt;
+    }
+    return std::nullopt;
+  }
+
   // Each disjoint core of forbidden writes requires at least one drive.
   // Discover them before imposing any choices on the proof solver.
   std::optional<z3::model> ForcedPrerequisites(
@@ -8235,10 +8295,13 @@ class ScanScheduler::Impl {
     // Leave room for one last 100 ms check within the old five-probe budget.
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
-    for (unsigned lower_bound = 0; lower_bound < 4; ++lower_bound) {
+    constexpr unsigned kMaxCores = 4;
+    for (unsigned lower_bound = 0; lower_bound <= kMaxCores; ++lower_bound) {
+      if (std::chrono::steady_clock::now() >= deadline) break;
       const auto status = proof.check(off.size(), off.data());
       if (status == z3::unknown) break;
       if (status == z3::unsat) {
+        if (lower_bound == kMaxCores) break;
         const auto core = proof.unsat_core();
         if (core.empty() || core.size() > 8) break;
         for (const auto& ban : core) {
@@ -8253,22 +8316,22 @@ class ScanScheduler::Impl {
       }
       if (relaxed.size() > lower_bound) {
         // At the lower bound every core contributes exactly one write and
-        // all other drives are off. A loose bound must fall back.
+        // all other drives are off. These restrictions expire at larger counts.
+        proof.push();
         proof.add(z3::atmost(relaxed, lower_bound));
         std::optional<z3::model> best;
         for (unsigned step = 0; step < 4; ++step) {
           if (std::chrono::steady_clock::now() >= deadline) break;
           const auto result = proof.check(off.size(), off.data());
-          if (result == z3::unsat) return best;
+          if (result == z3::unsat) {
+            if (best) return best;
+            proof.pop();
+            return OverlappingPrerequisites(proof, drives, ties, lower_bound,
+                                            deadline);
+          }
           if (result != z3::sat || step == 3) break;
           best = proof.get_model();
-          // Each refinement must improve the full name-ordered fill tie.
-          auto better = context_.bool_val(false);
-          for (auto it = ties.rbegin(); it != ties.rend(); ++it) {
-            const auto value = best->eval(*it, true);
-            better = z3::ult(*it, value) || (*it == value && better);
-          }
-          proof.add(better);
+          proof.add(BetterPrerequisiteTie(ties, *best));
         }
         break;
       }
@@ -8280,7 +8343,10 @@ class ScanScheduler::Impl {
         same = same && drive && load == candidate.eval(load, true);
       }
       auto different = !same;
-      if (proof.check(1, &different) == z3::unsat) return candidate;
+      if (std::chrono::steady_clock::now() < deadline &&
+          proof.check(1, &different) == z3::unsat) {
+        return candidate;
+      }
       break;
     }
     return std::nullopt;

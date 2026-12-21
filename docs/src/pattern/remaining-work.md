@@ -234,15 +234,15 @@ Keep shared inputs, reset feedback and off-path updates as negative controls.
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Extend the [competing sparse merges](../../tests/tessent-ijtag-access.md#competing-sparse-merges)
-  to larger overlapping sets and longer ownership and wait sequences.
-  The disjoint-set bound can be loose. Three pairwise choices among
-  three gates already need two writes while proving only one. Keep the
-  optimizer for those cases. Measure the cost of minimizing shifted
-  bits when equally sparse routes have different lengths before changing
-  the canonical tie order. Retain concrete replay, small exhaustive
-  oracles, and distinct exhaustion diagnostics. Compare wall time, peak
-  memory, shifted bits and controller transitions on equivalent inputs.
+- Extend the [overlapping sparse merges](../../tests/tessent-ijtag-access.md#overlapping-sparse-merges)
+  to longer ownership and wait sequences. Measure cases beyond four
+  disjoint sets or three extra writes before expanding the bounded
+  search. Keep the optimizer when the proof cannot settle a choice.
+  Equally sparse routes can shift different numbers of bits. Assess
+  the effect on canonical output before changing the tie order.
+  Retain concrete replay, small exhaustive oracles and distinct
+  exhaustion diagnostics. Compare wall time, peak memory, shifted bits
+  and controller transitions on equivalent inputs.
   [Repeated route workload](pattern-retargeting-references.md#repeated-closed-tap-routes) · [Independent scheduling references](pattern-retargeting-references.md#scheduling-solver-and-pdl-operand-interpretation)
 
 ## Corpus and directional qualification

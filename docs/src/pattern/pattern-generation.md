@@ -889,11 +889,26 @@ load XOR fill in register name order. It accepts a candidate only when
 the solver proves that no better tie exists. This keeps the existing
 order even if a different route shifts fewer bits.
 
-Discovery allows four probes and sets of up to eight registers.
-For competing choices, up to four further checks may start within
-400 ms of the first probe. Each check has a 100 ms solver limit.
-A loose bound, an inconclusive proof or an exhausted budget leaves
-the original optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+Overlapping choices may need more writes. For example, if each pair
+among three gates must have at least one open gate, the disjoint sets
+give a lower bound of one write. Every solution needs at least two.
+Once the solver rules out the lower bound, the planner tries up to
+three larger counts in order. Each count includes every candidate
+register, since an optimal route can now use a register outside the
+discovered sets.
+
+At the first feasible larger count, the planner tries to keep each
+load XOR fill bit zero, starting with the most significant bit of the
+first register by name. It checks only bits that are one in the current
+solution. It then removes these preferences and proves that no better
+tie exists at that count.
+
+Discovery allows four disjoint sets of up to eight registers. The
+planner allows four checks at the lower bound and twelve bit probes
+at a larger count. Each check has a 100 ms solver limit. The planner
+starts no further checks once 400 ms have elapsed since the first
+probe. An inconclusive proof or an exhausted budget leaves the original
+optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
 
 A closed scan edge contributes no observation, input length or source
 constraint. Folding constant gates keeps a known bypass from duplicating
