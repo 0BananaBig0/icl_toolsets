@@ -32,7 +32,7 @@ reproduction steps and the distinction between software and device evidence.
 | Pin-controlled reset | The [extended pin case](ijtag-pdl-handoff.md#1-pin-controlled-local-reset-in-the-caller-rewrite) now inserts the missing release. Check both polarities, pending reads, partial releases, protected slices, pin-to-register order and unsafe calls with the six `Generator.test_pin_release_*` cases. |
 | Ordered definitions | Fixed deferred operand diagnostics in `c7b2a9c2`. [Joined and split calls](ijtag-pdl-handoff.md#2-pending-operations-across-procedure-replacement) retain their bindings, original error context and later apply location. |
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
-| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges passed at 1,024 branches through [eight writes](#sparse-merges-through-eight-writes). Choices beyond the bounded proof still use the optimizer. |
+| Sparse scheduling | [Reserved](#reserved-sparse-merge), [competing](#competing-sparse-merges) and [overlapping](#overlapping-sparse-merges) merges include [sixteen disjoint pairs](#sparse-merges-through-sixteen-writes) at 1,024 branches. Eight triangles and ownership changes under contention remain risks. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
 | Multi-TAP scheduling | [Common-phase proofs](#common-phase-proofs) cover 16 and 32 lanes under contention. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
@@ -982,6 +982,82 @@ Two successive four-triangle merges at 64 and 1,024 branches shared
 one reservation with a five-TCK wait between merges. Both builds and
 both replays kept the eight gate values across all four grouped writes
 and preserved the waits of two, five and two TCKs.
+
+### Sparse merges through sixteen writes
+
+Run the [dependency tests](../../tests/src/pattern/test_dependency_scheduling.py)
+on both builds. They check full scan loads against a finite reference.
+Disjoint routes require one available gate per route, so the reference
+enumerates a product of choices. For overlapping routes it enumerates
+all subsets of the relevant free gates.
+
+```sh
+set -e
+for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
+  python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" -k sparse
+done
+```
+
+Use the [source timing command](#competing-sparse-merges) with the
+1,024-branch inputs in `test_sparse_prerequisites_through_sixteen_writes`.
+For these timings give each singleton an explicit `LogicSignal enable`
+like the other routes. The first three PDL inputs were 268 bytes, the
+others 270. Measurements used the same WSL2 toolchain with dynamic
+generation on CPU 0 and static on CPU 1. Concurrent build and test
+load varied. Compare completion and output before comparing times.
+
+Each baseline at `1b719b03` ran once and exited 2 at the high write
+with `scan solver resource limit; reachability not proved`, preserving
+prior output. Entries give elapsed seconds and peak RSS in KiB.
+Updated times are medians of three runs, with the maximum RSS across
+those runs. The slowest updated source run took 12.46 seconds.
+
+| Routes | ICL bytes | Baseline dynamic | Updated dynamic | Baseline static | Updated static |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Nine singletons | 217,095 | limit 19.81 / 1,218,832 | 11.71 / 154,752 | limit 52.13 / 535,628 | 10.45 / 155,464 |
+| Nine pairs | 217,175 | limit 20.89 / 1,165,044 | 10.63 / 155,484 | limit 49.63 / 831,688 | 10.41 / 156,240 |
+| Eight triples | 217,204 | limit 21.53 / 1,133,948 | 11.06 / 153,732 | limit 37.82 / 1,102,600 | 10.89 / 154,152 |
+| Seventeen-cycle | 217,604 | limit 21.00 / 1,152,080 | 11.66 / 155,416 | limit 19.70 / 1,251,664 | 10.52 / 155,372 |
+| Five triangles | 217,494 | limit 43.97 / 680,724 | 9.27 / 155,356 | limit 18.82 / 1,268,516 | 9.99 / 155,348 |
+
+All six source runs per layout and both replays on each build produced
+identical PDL. After a 1,024-bit setup, the two grouped scans shifted
+1,096, 1,112, 1,152, 1,160 and 1,144 bits each in table order. The
+two-TCK wait and reservation of `gate1023` remained intact. These
+fixtures have no TAP. The triples chose gates 30–37. Their minimum
+already fit the old eight-write budget.
+
+At 64 and 256 branches, nine layouts matched the previous builds byte
+for byte, including sixteen pairs and seventeen mandatory writes.
+Both reset polarities of a 33-bit control matched at 12, 13 and 17
+changed bits across two registers. At 1,024 branches, sixteen pairs
+`(i, i + 16)` passed both builds and both replays. Eight triangles
+still exhausted both generators and preserved prior output. Each
+triangle needs two writes, but one disjoint conflict per triangle
+proves only half the required count.
+
+The eight-adjacent-pair and four-triangle controls retained their
+earlier PDL. Interleaving three static runs per version gave median
+times of 8.21 and 8.17 seconds for adjacent pairs and 7.83 and 7.93
+seconds for four triangles, baseline first.
+
+The ownership test repeats the eight adjacent pairs. It releases the
+last gate, closes and takes `gate1`, then repeats the merge after five
+TCKs. The second merge must open `gate0`, preserve both data bytes
+and keep the waits of two, five and two TCKs. At 64 branches both
+builds and both replays passed. To stress the same case, change the
+branch count and held gate in `test_sparse_merge_after_ownership_change`
+to 1,024 and 1,023.
+
+At 1,024 branches a static source run exited 2 after 76.42 seconds
+under contention and retained prior output. A separate static flat
+replay hit the scan solver limit at the second high write with
+`gate1` held after 91.91 seconds. The dynamic flat replay reached
+61.05 seconds. With less contention the baseline and updated static
+builds both passed the source and two replays, matching the seven
+dynamic scans byte for byte. The updated static source took 15.50
+seconds and its replays took 14.13 and 11.92 seconds. Completion of
+this larger repeated workload remains sensitive to host load.
 
 ### Contended multi-TAP runs
 

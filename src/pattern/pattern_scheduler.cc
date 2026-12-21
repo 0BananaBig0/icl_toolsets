@@ -25,6 +25,7 @@ namespace pattern {
 namespace {
 constexpr size_t kMissing = std::numeric_limits<size_t>::max();
 constexpr size_t kMaxSteps = 32;
+constexpr unsigned kMaxPrerequisiteWrites = 16;
 const std::string kOpaqueScanNote = "modeled opaque child stable scan ";
 using Values = std::map<size_t, SymbolicValue>;
 using Key = std::pair<size_t, int64_t>;
@@ -8230,6 +8231,32 @@ class ScanScheduler::Impl {
     return better;
   }
 
+  std::vector<z3::expr> ForbiddenPrerequisites(
+      const std::map<size_t, z3::expr>& drives,
+      const std::set<size_t>& allowed) {
+    std::vector<z3::expr> off;
+    for (const auto& [id, drive] : drives) {
+      if (!allowed.count(id)) off.push_back(!drive);
+    }
+    return off;
+  }
+
+  std::vector<size_t> PrerequisiteConflict(
+      const z3::solver& proof, const std::map<size_t, z3::expr>& drives) {
+    const auto core = proof.unsat_core();
+    if (core.size() > 8) return {};
+    std::vector<size_t> conflict;
+    for (const auto& ban : core) {
+      const auto drive = ban.arg(0);
+      const auto it = std::find_if(
+          drives.begin(), drives.end(),
+          [&](const auto& item) { return z3::eq(item.second, drive); });
+      if (it == drives.end()) return {};
+      conflict.push_back(it->first);
+    }
+    return conflict;
+  }
+
   // A conflict among forbidden drives needs at least one of them enabled.
   // Recompute a cover as new conflicts expose shared controls.
   std::optional<z3::model> GreedyPrerequisites(
@@ -8239,25 +8266,13 @@ class ScanScheduler::Impl {
     std::set<size_t> picked;
     constexpr unsigned kMaxConflicts = 16;
     for (unsigned step = 0; step <= kMaxConflicts; ++step) {
-      std::vector<z3::expr> off;
-      for (const auto& [id, drive] : drives) {
-        if (!picked.count(id)) off.push_back(!drive);
-      }
+      auto off = ForbiddenPrerequisites(drives, picked);
       if (std::chrono::steady_clock::now() >= deadline) break;
       const auto status = proof.check(off.size(), off.data());
       if (status == z3::sat) return proof.get_model();
       if (status != z3::unsat || step == kMaxConflicts) break;
-      const auto core = proof.unsat_core();
-      if (core.empty() || core.size() > 8) break;
-      auto& conflict = conflicts.emplace_back();
-      for (const auto& ban : core) {
-        const auto drive = ban.arg(0);
-        const auto it = std::find_if(
-            drives.begin(), drives.end(),
-            [&](const auto& item) { return z3::eq(item.second, drive); });
-        if (it == drives.end()) return std::nullopt;
-        conflict.push_back(it->first);
-      }
+      conflicts.push_back(PrerequisiteConflict(proof, drives));
+      if (conflicts.back().empty()) break;
 
       picked.clear();
       while (picked.size() < count) {
@@ -8294,7 +8309,7 @@ class ScanScheduler::Impl {
       for (unsigned bit = tie.get_sort().bv_size(); bit-- > 0;) {
         auto zero = tie.extract(bit, bit) == context_.bv_val(0, 1);
         if (!best.eval(zero, true).is_true()) {
-          if (++probes > 12) {
+          if (++probes > 32) {
             proof.pop();
             return GreedyPrerequisites(proof, drives, count, deadline);
           }
@@ -8319,7 +8334,8 @@ class ScanScheduler::Impl {
       std::chrono::steady_clock::time_point deadline) {
     z3::expr_vector all(context_);
     for (const auto& [id, drive] : drives) all.push_back(drive);
-    for (unsigned count = lower_bound + 1; count <= 8; ++count) {
+    for (unsigned count = lower_bound + 1; count <= kMaxPrerequisiteWrites;
+         ++count) {
       proof.push();
       proof.add(z3::atmost(all, count));
       if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
@@ -8352,46 +8368,48 @@ class ScanScheduler::Impl {
     z3::solver proof(context_);
     proof.set("timeout", 100U);
     proof.add(solver.assertions());
-    std::vector<z3::expr> off;
-    for (const auto& [id, drive] : drives) off.push_back(!drive);
-    z3::expr_vector relaxed(context_);
+    std::set<size_t> relaxed;
+    z3::expr_vector limits(context_), hints(context_);
     // Leave room for one last 100 ms check within the old five-probe budget.
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
-    constexpr unsigned kMaxCores = 4;
-    for (unsigned lower_bound = 0; lower_bound <= kMaxCores; ++lower_bound) {
+    for (unsigned lower_bound = 0; lower_bound <= kMaxPrerequisiteWrites;
+         ++lower_bound) {
+      auto off = ForbiddenPrerequisites(drives, relaxed);
       if (std::chrono::steady_clock::now() >= deadline) break;
       const auto status = proof.check(off.size(), off.data());
       if (status == z3::unknown) break;
       if (status == z3::unsat) {
-        if (lower_bound == kMaxCores) {
-          // Every known core needs a write and at least one more is
-          // necessary outside their union.
-          return OverlappingPrerequisites(proof, drives, ties, lower_bound,
-                                          deadline);
-        }
-        const auto core = proof.unsat_core();
-        if (core.empty() || core.size() > 8) break;
-        for (const auto& ban : core) {
-          const auto it =
-              std::find_if(off.begin(), off.end(),
-                           [&](const auto& e) { return z3::eq(e, ban); });
-          if (it == off.end()) return std::nullopt;
-          relaxed.push_back(it->arg(0));
-          off.erase(it);
+        if (lower_bound == kMaxPrerequisiteWrites) break;
+        const auto core = PrerequisiteConflict(proof, drives);
+        if (core.empty()) break;
+        relaxed.insert(core.begin(), core.end());
+        if (core.size() > 1) {
+          z3::expr_vector group(context_);
+          for (size_t id : core) group.push_back(drives.at(id));
+          limits.push_back(z3::atmost(group, 1));
+          const auto latest = std::max_element(
+              core.begin(), core.end(), [&](size_t a, size_t b) {
+                return netlist_.nodes[a].name < netlist_.nodes[b].name;
+              });
+          hints.push_back(drives.at(*latest));
         }
         continue;
       }
-      if (relaxed.size() > lower_bound) {
+      if (!limits.empty()) {
         // At the lower bound every core contributes exactly one write and
         // all other drives are off. These restrictions expire at larger counts.
         proof.push();
-        proof.add(z3::atmost(relaxed, lower_bound));
+        proof.add(limits);
+        for (const auto& ban : off) proof.add(ban);
         std::optional<z3::model> best;
         for (unsigned step = 0; step < 4; ++step) {
           if (std::chrono::steady_clock::now() >= deadline) break;
-          const auto result = proof.check(off.size(), off.data());
+          // Prefer later names once. A failed hint rules out only that
+          // combination, and a successful one must still beat every tie.
+          const auto result = step == 0 ? proof.check(hints) : proof.check();
           if (result == z3::unsat) {
+            if (step == 0) continue;
             if (best) return best;
             proof.pop();
             return OverlappingPrerequisites(proof, drives, ties, lower_bound,

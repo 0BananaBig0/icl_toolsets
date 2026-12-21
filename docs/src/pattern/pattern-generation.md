@@ -884,25 +884,26 @@ is a lower bound on the number of writes.
 If each set contains one register, the planner checks that no route
 can omit or change a mandatory write. With competing choices, meeting
 the bound requires exactly one write per set and none outside them.
-The planner tries that count and repeatedly asks for a smaller unsigned
-load XOR fill in register name order. It accepts a candidate only when
-the solver proves that no better tie exists. This keeps the existing
-order even if a different route shifts fewer bits.
+The planner first tries the last register by name in each set, so
+earlier registers can keep their fills. If that combination fails,
+it retries the same count without the preference. A feasible candidate
+must still survive a check for a smaller unsigned load XOR fill in
+register name order, with every choice at that count available.
+This keeps the existing order even if a different route shifts fewer bits.
 
 Overlapping choices may need more writes. For example, if each pair
 among three gates must have at least one open gate, the disjoint sets
 give a lower bound of one write. Every solution needs at least two.
-Discovery stops after four disjoint sets of up to eight registers.
-If those four sets alone cannot reach the targets, at least one more
-write is necessary. Whenever the solver rules out the lower bound,
-the planner tries successive counts through eight writes. Each count
-includes every candidate register, since an optimal route can use a
-register outside the discovered sets.
+Discovery stops after sixteen disjoint sets of up to eight registers.
+When the solver rules out the lower bound, the planner drops the
+one-write-per-set restrictions and tries successive counts through
+sixteen writes. Each count includes every candidate register, since
+an optimal route can use a register outside the discovered sets.
 
 At the first feasible larger count, the planner tries to keep each
 load XOR fill bit zero, starting with the most significant bit of the
 first register by name. It checks only bits that are one in the current
-solution. If twelve bit probes do not suffice, it drops the prefix
+solution. If 32 bit probes do not suffice, it drops the prefix
 choices and tries a greedy candidate at that same minimum count.
 
 The greedy search initially forbids every write. On each conflict it
