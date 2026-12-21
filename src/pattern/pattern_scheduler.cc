@@ -8313,9 +8313,15 @@ class ScanScheduler::Impl {
             proof.pop();
             return GreedyPrerequisites(proof, drives, count, deadline);
           }
-          if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
+          if (std::chrono::steady_clock::now() >= deadline) {
+            proof.pop();
+            return std::nullopt;
+          }
           const auto result = proof.check(1, &zero);
-          if (result == z3::unknown) return std::nullopt;
+          if (result == z3::unknown) {
+            proof.pop();
+            return std::nullopt;
+          }
           if (result == z3::unsat) continue;
           best = proof.get_model();
         }
@@ -8336,26 +8342,133 @@ class ScanScheduler::Impl {
     for (const auto& [id, drive] : drives) all.push_back(drive);
     for (unsigned count = lower_bound + 1; count <= kMaxPrerequisiteWrites;
          ++count) {
+      if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
       proof.push();
       proof.add(z3::atmost(all, count));
-      if (std::chrono::steady_clock::now() >= deadline) return std::nullopt;
-      const auto status = proof.check();
-      if (status == z3::unknown) return std::nullopt;
+      const auto status = std::chrono::steady_clock::now() < deadline
+                              ? proof.check()
+                              : z3::unknown;
+      if (status == z3::unknown) {
+        proof.pop();
+        return std::nullopt;
+      }
       if (status == z3::unsat) {
         proof.pop();
         continue;
       }
 
       auto best = PrerequisiteCandidate(proof, drives, ties, count, deadline);
-      if (!best) return std::nullopt;
-      // Only the count remains constrained. No greedy choice can hide a tie.
-      proof.add(BetterPrerequisiteTie(ties, *best));
-      if (std::chrono::steady_clock::now() < deadline &&
-          proof.check() == z3::unsat) {
+      if (best) {
+        // Only the count remains constrained. No greedy choice can hide a tie.
+        proof.add(BetterPrerequisiteTie(ties, *best));
+        if (std::chrono::steady_clock::now() >= deadline ||
+            proof.check() != z3::unsat) {
+          best.reset();
+        }
+      }
+      proof.pop();
+      return best;
+    }
+    return std::nullopt;
+  }
+
+  struct PrerequisiteGroup {
+    std::vector<size_t> members;
+    unsigned minimum = 1;
+  };
+
+  z3::expr_vector PrerequisiteDrives(const PrerequisiteGroup& group,
+                                     const std::map<size_t, z3::expr>& drives) {
+    z3::expr_vector selected(context_);
+    for (size_t id : group.members) selected.push_back(drives.at(id));
+    return selected;
+  }
+
+  unsigned StrengthenPrerequisiteGroups(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      std::vector<PrerequisiteGroup>* groups, std::set<size_t>* relaxed,
+      unsigned lower_bound, std::chrono::steady_clock::time_point deadline) {
+    for (auto& group : *groups) {
+      if (lower_bound == kMaxPrerequisiteWrites ||
+          std::chrono::steady_clock::now() >= deadline) {
+        break;
+      }
+      if (group.members.size() == 1) continue;
+      // Only drives outside every existing group can enter this conflict.
+      auto off = ForbiddenPrerequisites(drives, *relaxed);
+      proof.push();
+      proof.add(z3::atmost(PrerequisiteDrives(group, drives), 1));
+      const auto status = std::chrono::steady_clock::now() < deadline
+                              ? proof.check(off.size(), off.data())
+                              : z3::unknown;
+      auto extra = status == z3::unsat ? PrerequisiteConflict(proof, drives)
+                                       : std::vector<size_t>{};
+      proof.pop();
+      if (status != z3::unsat || group.members.size() + extra.size() > 8 ||
+          std::chrono::steady_clock::now() >= deadline) {
+        continue;
+      }
+
+      auto expanded = group;
+      expanded.members.insert(expanded.members.end(), extra.begin(),
+                              extra.end());
+      // The scoped conflict proposes a group. Prove its bound with every
+      // other drive unrestricted before counting it.
+      proof.push();
+      proof.add(z3::atmost(PrerequisiteDrives(expanded, drives), 1));
+      const auto verified = std::chrono::steady_clock::now() < deadline
+                                ? proof.check()
+                                : z3::unknown;
+      proof.pop();
+      if (verified == z3::unsat) {
+        expanded.minimum = 2;
+        group = std::move(expanded);
+        relaxed->insert(extra.begin(), extra.end());
+        ++lower_bound;
+      }
+    }
+    return lower_bound;
+  }
+
+  std::optional<z3::model> TightPrerequisites(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      const std::vector<z3::expr>& ties,
+      const std::vector<PrerequisiteGroup>& groups,
+      const std::vector<z3::expr>& off,
+      std::chrono::steady_clock::time_point deadline, bool* impossible) {
+    *impossible = false;
+    proof.push();
+    z3::expr_vector hints(context_);
+    // At the bound each group uses its minimum, with no other writes.
+    for (const auto& ban : off) proof.add(ban);
+    for (const auto& group : groups) {
+      if (group.members.size() == 1) continue;
+      proof.add(z3::atmost(PrerequisiteDrives(group, drives), group.minimum));
+      auto members = group.members;
+      std::sort(members.begin(), members.end(), [&](size_t a, size_t b) {
+        return netlist_.nodes[a].name > netlist_.nodes[b].name;
+      });
+      for (unsigned i = 0; i < group.minimum; ++i) {
+        hints.push_back(drives.at(members[i]));
+      }
+    }
+    std::optional<z3::model> best;
+    for (unsigned step = 0; step < 4; ++step) {
+      if (std::chrono::steady_clock::now() >= deadline) break;
+      // Later names are a starting preference. Retry without that preference
+      // before ruling out the count or accepting the best unsigned tie.
+      const auto status = step == 0 ? proof.check(hints) : proof.check();
+      if (step == 0 && status != z3::sat) continue;
+      if (status == z3::unsat) {
+        *impossible = !best;
+        proof.pop();
         return best;
       }
-      return std::nullopt;
+      if (status != z3::sat || step == 3) break;
+      best = proof.get_model();
+      proof.add(BetterPrerequisiteTie(ties, *best));
     }
+    proof.pop();
     return std::nullopt;
   }
 
@@ -8369,10 +8482,14 @@ class ScanScheduler::Impl {
     proof.set("timeout", 100U);
     proof.add(solver.assertions());
     std::set<size_t> relaxed;
-    z3::expr_vector limits(context_), hints(context_);
+    std::vector<PrerequisiteGroup> groups;
     // Leave room for one last 100 ms check within the old five-probe budget.
     const auto deadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    // Prepare the fixed assertions once within the shared deadline. Each
+    // timed check then applies drive assumptions to this same snapshot.
+    proof.push();
+    proof.pop();
     for (unsigned lower_bound = 0; lower_bound <= kMaxPrerequisiteWrites;
          ++lower_bound) {
       auto off = ForbiddenPrerequisites(drives, relaxed);
@@ -8381,45 +8498,30 @@ class ScanScheduler::Impl {
       if (status == z3::unknown) break;
       if (status == z3::unsat) {
         if (lower_bound == kMaxPrerequisiteWrites) break;
-        const auto core = PrerequisiteConflict(proof, drives);
+        auto core = PrerequisiteConflict(proof, drives);
         if (core.empty()) break;
         relaxed.insert(core.begin(), core.end());
-        if (core.size() > 1) {
-          z3::expr_vector group(context_);
-          for (size_t id : core) group.push_back(drives.at(id));
-          limits.push_back(z3::atmost(group, 1));
-          const auto latest = std::max_element(
-              core.begin(), core.end(), [&](size_t a, size_t b) {
-                return netlist_.nodes[a].name < netlist_.nodes[b].name;
-              });
-          hints.push_back(drives.at(*latest));
-        }
+        groups.push_back({std::move(core)});
         continue;
       }
-      if (!limits.empty()) {
-        // At the lower bound every core contributes exactly one write and
-        // all other drives are off. These restrictions expire at larger counts.
-        proof.push();
-        proof.add(limits);
-        for (const auto& ban : off) proof.add(ban);
-        std::optional<z3::model> best;
-        for (unsigned step = 0; step < 4; ++step) {
-          if (std::chrono::steady_clock::now() >= deadline) break;
-          // Prefer later names once. A failed hint rules out only that
-          // combination, and a successful one must still beat every tie.
-          const auto result = step == 0 ? proof.check(hints) : proof.check();
-          if (result == z3::unsat) {
-            if (step == 0) continue;
-            if (best) return best;
-            proof.pop();
-            return OverlappingPrerequisites(proof, drives, ties, lower_bound,
-                                            deadline);
-          }
-          if (result != z3::sat || step == 3) break;
-          best = proof.get_model();
-          proof.add(BetterPrerequisiteTie(ties, *best));
+      if (std::any_of(groups.begin(), groups.end(), [](const auto& group) {
+            return group.members.size() > 1;
+          })) {
+        bool impossible = false;
+        auto best = TightPrerequisites(proof, drives, ties, groups, off,
+                                       deadline, &impossible);
+        if (best || !impossible) return best;
+
+        const auto stronger = StrengthenPrerequisiteGroups(
+            proof, drives, &groups, &relaxed, lower_bound, deadline);
+        if (stronger > lower_bound) {
+          off = ForbiddenPrerequisites(drives, relaxed);
+          best = TightPrerequisites(proof, drives, ties, groups, off, deadline,
+                                    &impossible);
+          if (best || !impossible) return best;
         }
-        break;
+        return OverlappingPrerequisites(proof, drives, ties, stronger,
+                                        deadline);
       }
       const auto candidate = proof.get_model();
       auto same = context_.bool_val(true);
