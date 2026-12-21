@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Common-phase TAP lanes retain shared state and canonical PDL replay."""
+import itertools
 import json
 import re
 import time
@@ -976,9 +977,9 @@ Module Side {{
                                             inputs=['--icl', 'debug/MultiTapTop.icl']))
 
     def test_additional_clock_root_retains_gate_qualification(self):
-        for gate in ('1', '0', 'x', 'inverted'):
-            with self.subTest(gate=gate):
-                source, models = network((4,), (4,))
+        for count, gate in itertools.product((1, 2), ('1', '0', 'x', 'inverted')):
+            with self.subTest(count=count, gate=gate):
+                source, models = network((4,) * count, (4,) * count)
                 source = source.replace('Module MultiTapTop {',
                                         'Module MultiTapTop { TCKPort extra_clock; '
                                         + f"LogicSignal gate {{ 1'b{gate if gate != 'inverted' else '1'}; }} "
@@ -991,7 +992,10 @@ Module Side {{
                     source = source.replace("1'b1: extra_clock;", "1'b1: ~extra_clock;")
                 source = source.replace('InputPort reset = TRST0;',
                                         'InputPort reset = TRST0; InputPort clock = clock_forward.out;')
-                pdl = self.prepare(source, models, 1, 'iReset; iWrite c0.value 9; iApply;\n')
+                request = 'iWrite c0.value 9; iApply;'
+                if count == 2:
+                    request = 'iWrite c0.value 9; iWrite c1.value 5; iApply -together;'
+                pdl = self.prepare(source, models, count, f'iReset; {request}\n')
                 if gate == '1':
                     text = self.run_tool(pdl, extra=('--debug',))
                     self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'replay.pdl'))

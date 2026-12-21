@@ -34,7 +34,7 @@ reproduction steps and the distinction between software and device evidence.
 | Ownership and selection | The [indexed clock](../src/pattern/remaining-work.md#indexed-clock-and-resource-operations) retained its divider until release. Strict binding handles dependent invariants in `d7963940` and feedback pairs in `5f6e7568`. General sequential reachability remains open. |
 | Sparse scheduling | [Reserved merge](#reserved-sparse-merge) reproduced the 640-branch solver limit. The forced-write proof in `e49ed6ca` passed through 1,024 branches. Competing choices still use the optimizer. |
 | Fixed scan muxes | At `1a52cf14` even a constant selector blocked shared storage and parallel raw chains. Both `test_fixed_mux` cases now replay fixed returns. A complete table with identical sources also qualifies. The [named switched example](#binding-and-timing-controls) now has reverse evidence. Overlapping raw scans and missing codes still reject. |
-| Multi-TAP scheduling | [Contended multi-TAP runs](#contended-multi-tap-runs) cover 16 and 32 lanes. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
+| Multi-TAP scheduling | [Common-phase proofs](#common-phase-proofs) cover 16 and 32 lanes under contention. [Mixed TAP scheduling](#mixed-tap-scheduling) covers implicit IR setup and wide simultaneous writes. Choices without a proof of optimality retain joint optimization. |
 | Active data updates | `MultipleTaps.test_elapsed_data_register` replays 250 ns with two 100 ns roots or 100 and 200 ns roots. The baseline rejected both. Timed replay checks intermediate holds and shares the counted-cycle fill rules. Coincident edges must agree on state and event history. |
 | Callback waits | A nested write callback can wait on a bound client or a logical TAP and read actual endpoints. The baseline excluded these histories. `test_write_callback_tck` checks a canceled write, the surviving wait and masked storage. `test_callback_endpoint_after_tap_wait` observes both the endpoint and a rotating TAP register. |
 | Wide primary read | `OrdinaryReadScope.test_fixed_primary_read_at_pin_budget` reads one bit of a 4,096-bit mirror. Both original builds exhausted the primary-input solver under load. Fixed read routes now try a frame without drives first. The output keeps the other 4,095 bits unknown and contains no `iWrite`. |
@@ -290,7 +290,8 @@ during the regression and native suites (load 20.15), all six dynamic
 workers hit the scan solver limit at 16 and 32 TAPs. Running the same
 command alone (load 1.76 dynamic, 3.27 static) passed 4, 16 and 32 TAPs
 in every worker on both builds. Heavy background load remains a risk on
-that common-phase workload.
+that common-phase workload. See the [later proof changes](#common-phase-proofs)
+for the follow-up measurements.
 
 ## Live Tessent comparisons on 2026-12-20
 
@@ -839,6 +840,74 @@ baseline PDL at every width. While parallel generator, instrumented and
 native suites were also running, the same six-worker test still reached
 the resource limit at 16 and 32 TAPs. A solver limit cannot establish
 unreachability. Record host load and run the command alone for comparison.
+
+### Common-phase proofs
+
+On 2026-12-21 at `9c948e38`, the 16-TAP source request found a greedy
+setup but could exhaust the 500 ms cost proof. At 32 TAPs the source
+already supplied every instruction. The 250 ms event check could
+expire on either the original or generated PDL. Both paths could then
+exhaust the two-second joint optimizer.
+
+The cost proof now starts a fresh query with the original constraints
+and no opcode hints. It must rule out every improvement in cycles,
+changes and unsigned loads. With this change alone, twelve workers
+running just the 16-TAP case passed on both builds after compilation.
+At 32 TAPs only two dynamic and five static workers passed. During
+dependency compilation the dynamic build had passed nine of twelve
+at 16 TAPs and none at 32.
+
+For a common phase with mandatory parallel TAP roots, the event proof
+now sets every root selection to true and checks all register events
+without the other constraints. This admits more states. If no mismatch
+exists there, none exists in the original problem. Otherwise the full
+check can use the rest of the same 250 ms budget. An inconclusive result
+keeps per-tick shifts. Optional roots and client-dependent selection
+retain the full check.
+
+Use the [same two builds](#verification-commands) and run each worker
+on CPU 0. Each checks 4, 16 and 32 TAPs. The updated twelve-worker rows
+combine three rounds per build. The baseline used one round per build.
+
+```sh
+set -eo pipefail
+failed=0
+for n in 6 12 12 12; do
+  for gen in build/icl-pattern-generation build/icl-pattern-generation-static; do
+    export gen
+    seq 1 "$n" | xargs -P "$n" -n1 sh -c '
+      /usr/bin/time -f "worker=$1 wall=%e rss=%M exit=%x" taskset -c 0 \
+        python3 -B tests/src/pattern/test_multiple_tap_scheduling.py "$gen" \
+        MultipleTaps.test_multiple_tap_scale' sh || failed=1
+  done
+done
+test "$failed" = 0
+```
+
+| Build | Workers per round | Passed | Solver limits | Median / worst wall s | Peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Baseline dynamic | 6 | 6/6 | 0 | 13.59 / 13.65 | 83,276 |
+| Updated dynamic | 6 | 6/6 | 0 | 12.72 / 12.75 | 81,956 |
+| Baseline static | 6 | 6/6 | 0 | 13.63 / 13.71 | 83,108 |
+| Updated static | 6 | 6/6 | 0 | 11.78 / 11.84 | 87,924 |
+| Baseline dynamic | 12 | 0/12 | 21 | 19.93 / 21.72 | 192,060 |
+| Updated dynamic | 12 | 36/36 | 0 | 25.97 / 26.49 | 81,956 |
+| Baseline static | 12 | 5/12 | 10 | 22.66 / 26.82 | 191,708 |
+| Updated static | 12 | 36/36 | 0 | 24.86 / 27.00 | 87,868 |
+
+Failed subcases can stop before all four replays and one worker can
+hit two limits. Compare completion rates at twelve workers. The
+successful outputs matched the baseline byte for byte at 419, 1,493
+and 1,945 bytes. The [scale regression](../../tests/src/pattern/test_multiple_tap_scheduling.py)
+checks the complete PDL including inferred captures, opcode 3, name
+order and both applies. The two-TAP clock gate control also checks that
+a blocked, unknown or inverted gate preserves prior output.
+
+During concurrent regression and native checks a further six workers
+per build passed on CPU 0. The longest worker took 22.18 s dynamic
+and 20.92 s static. The earlier [mixed-phase workload](#mixed-tap-scheduling)
+also passed all nine workers per build on CPUs 0–3. These results cover
+the measured load. Other jobs can still consume the solver's wall time.
 
 ### Full-chip compatibility
 
