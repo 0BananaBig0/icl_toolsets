@@ -343,6 +343,7 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
         for count, routes, held in (
                 (64, triangle, 63),
                 (64, triangle, 2),
+                (64, triangle + ((2, 3), (3, 4), (4, 2)), 63),
                 (64, ((0, 1, 2), (0, 3), (1, 3), (2, 3)), 63),
                 (64, tuple((i, i + 4) for i in range(4)), 63),
                 (64, tuple((i, i + 6) for i in range(5)), 63),
@@ -366,6 +367,19 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
 
     def test_sparse_greedy_eight_adjacent_pairs(self):
         self.check_sparse_merge(1024, tuple((2 * i, 2 * i + 1) for i in range(8)))
+
+    def test_sparse_eight_triangles(self):
+        routes = tuple((base + i, base + (i + 1) % 3)
+                       for base in range(0, 24, 3) for i in range(3))
+        # Each triangle needs two gates. Keep the earliest name low.
+        groups = [set(range(base, base + 3)) for base in range(0, 24, 3)]
+        best = set().union(*(group - {min(group, key=lambda i: f'gate{i}')}
+                             for group in groups))
+        self.assertEqual(len(best), 16)
+        for count in (64, 1024):
+            with self.subTest(count=count):
+                result = self.run_sparse_merge(count, routes, count - 1)
+                self.check_sparse_result(result, count, routes, count - 1, best)
 
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
@@ -450,6 +464,9 @@ iRelease gate63
             feasible = (s for s in candidates if all(s.intersection(route) for route in routes))
         # Prefer fewer changes, then a zero at the earliest name in a tie.
         best = min(feasible, key=lambda s: (len(s), [i in s for i in selectors]))
+        self.check_sparse_result(result, count, routes, held, best)
+
+    def check_sparse_result(self, result, count, routes, held, best):
         gates = [f'iWrite gate{i} 0b{int(i in best)}' for i in range(count)]
         first, tail = result.split('iApply\n')
         self.assertIn(f'iState gate{held} 0b0\n', first)
@@ -467,24 +484,39 @@ iRelease gate63
         wide = self.wider_tree(64).split(' ScanOutPort so')[0]
         (self.directory / 'source.pdl').write_text('iReset\niWrite target 0xa5\niApply\n')
         # Keep a low, then prefer changing every low bit of z over bit 32.
-        for width, invert in itertools.product((1, 12, 16), ('', '~')):
+        cases = [(width, False) for width in (1, 12, 16, 31, 32)]
+        # Either disjoint pair in a four-vertex clique can use one write
+        # when the other pair is unrestricted. Three writes are needed.
+        cases += [(30, True), (31, True)]
+        for (width, four_controls), invert in itertools.product(cases, ('', '~')):
             low = (1 << width) - 1
             reset = ((1 << 32) | low) if invert else 0
             terms = ' & '.join(f'{invert}z[{i}]' for i in range(width))
+            extra = ''
+            clauses = ''
+            upstream = 'b'
+            if four_controls:
+                extra = "ScanRegister c { ScanInSource b; ResetValue 1'b0; }"
+                clauses = " & (pick | c) & (a | c) & (b | c)"
+                upstream = 'c'
             route = f"""
 ScanRegister z[32:0] {{ ScanInSource path63; ResetValue 33'h{reset:09x}; }}
 ScanRegister a {{ ScanInSource z[0]; ResetValue 1'b0; }}
 ScanRegister b {{ ScanInSource a; ResetValue 1'b0; }}
+{extra}
 LogicSignal pick {{ ({terms}) | {invert}z[32]; }}
-LogicSignal active {{ (pick | a) & (pick | b) & (a | b); }}
-ScanRegister target[7:0] {{ ScanInSource b; ResetValue 8'b0; }}
-ScanMux route SelectedBy active {{ 1'b0: b; 1'b1: target[0]; }}
+LogicSignal active {{ (pick | a) & (pick | b) & (a | b){clauses}; }}
+ScanRegister target[7:0] {{ ScanInSource {upstream}; ResetValue 8'b0; }}
+ScanMux route SelectedBy active {{ 1'b0: {upstream}; 1'b1: target[0]; }}
 ScanOutPort so {{ Source route; }}
 }}"""
-            with self.subTest(width=width, reset=reset):
+            with self.subTest(width=width, reset=reset, four_controls=four_controls):
                 (self.directory / 'source.icl').write_text(wide + route)
                 lines = self.replay_sparse().splitlines()
-                for load in ('a 0b0', 'b 0b1', f'z 0b{reset ^ low:033b}'):
+                loads = ['a 0b0', 'b 0b1', f'z 0b{reset ^ low:033b}']
+                if four_controls:
+                    loads.append('c 0b1')
+                for load in loads:
                     self.assertEqual(lines.count('iWrite ' + load), 2)
                 self.assertIn('iWrite target 0b10100101', lines)
 
