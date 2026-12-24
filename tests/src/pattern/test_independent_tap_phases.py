@@ -144,8 +144,10 @@ class IndependentTapPhases(unittest.TestCase):
                     for name in ('result.pdl', 'replay.pdl', 'flat/result.pdl', 'flat-replay.pdl'):
                         self.assertEqual((self.root / name).read_bytes(), text.encode())
         held = write.replace('iWrite c1.value', 'iTake c0.gate0; iState c0.gate0 0; iWrite c1.value')
+        taken = write.replace('iWrite c1.value', 'iTake c1.value; iWrite c1.value')
         for wiring, body, diagnostic in (
                 (models, held + read, 'reserved c0.gate0 = 0'),
+                (models, taken + read, 'reachability not proved'),
                 (models.replace('TDI1', 'TDI0'), write + read, 'shared TAP input'),
                 (models, write + 'iRunLoop 1 -tck; ' + read, 'reachability not proved'),
                 (models, write, 'reachability not proved')):
@@ -155,6 +157,23 @@ class IndependentTapPhases(unittest.TestCase):
                 result.write_bytes(b'prior\n')
                 self.assertIn(diagnostic, self.run_tool(pdl, ok=False, extra=extra))
                 self.assertEqual(result.read_bytes(), b'prior\n')
+
+        # The largest qualified target uses lookahead. Wider targets use
+        # ordinary scheduling and retain the existing failure diagnostic.
+        for width in (32, 64):
+            with self.subTest(width=width):
+                value = 10 << (width - 4)
+                wide = source.replace('Parameter W = 4;', f'Parameter W = {width};')
+                body = (write + read).replace('value 10;', f'value {value};')
+                if width == 32:
+                    text = self.replay_source(wide, models, 2, body, extra)
+                    self.assertTrue(text.endswith(f'iNote c1=0b{value:032b}\niNote status=0\n'))
+                else:
+                    pdl = self.prepare(wide, models, 2, body)
+                    result = self.root / 'result.pdl'
+                    result.write_bytes(b'prior\n')
+                    self.assertIn('reachability not proved', self.run_tool(pdl, ok=False, extra=extra))
+                    self.assertEqual(result.read_bytes(), b'prior\n')
 
     def test_dependent_selector_chain(self):
         source, models = helpers.network((4, 4), (4, 4))

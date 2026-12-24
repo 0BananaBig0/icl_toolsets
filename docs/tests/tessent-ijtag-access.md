@@ -1517,8 +1517,10 @@ selector shifts its unknown capture into the second. Extra clocks from
 the peer supply known padding. Closing both selectors on the write and
 explicitly reopening them read back zero in the diagnostic control.
 
-The greedy trial uses the peer's current instruction during the first
-gate update when TMS is independent. With shared TMS it first selects
+The trial adapts the candidate and proof checks in `MinimumTapLoads`
+to the padding requirement observed in that trace. With separate TMS,
+it reloads the peer's current instruction during the first gate update.
+With shared TMS it first selects
 IDCODE on the peer. The solver retains each shift and names intermediate
 shift values and known masks every eight clocks. The event work bound
 keeps lengths and costs within 32 bits. Bit-blasting these bounded
@@ -1545,18 +1547,18 @@ The source files contained 1,204 ICL, 2,733 BSDL and 232 PDL bytes.
 Run the fixture's source command with `--model_readback --debug` and
 both BSDL bindings. Measure each process with `/usr/bin/time -f '%e %M'`.
 Four processes ran concurrently on logical CPUs 4, 6, 10 and 12
-respectively, alongside regression jobs at one-minute load 6.79–7.49.
-Cells show median / worst
-wall seconds and peak KiB RSS. The saved generator exited 2 in all
+respectively, alongside regression jobs at one-minute load 3.30–4.05.
+Cells show median / worst wall seconds and peak KiB RSS.
+The saved generator exited 2 in all
 12 source runs with the solver limit and preserved the previous file.
 Those times measure failure latency. All revised runs completed.
 
 | Build and TMS | Saved source | Revised source | Flat with source | Source with generated PDL |
 | --- | --- | --- | --- | --- |
-| Dynamic, separate | 4.54 / 4.64, 412664 | 1.18 / 1.27, 200700 | 1.18 / 1.26, 200900 | 0.27 / 0.27, 83836 |
-| Dynamic, shared | 5.11 / 5.37, 395044 | 2.04 / 2.09, 241608 | 2.02 / 2.06, 241736 | 0.31 / 0.31, 83732 |
-| Static, separate | 4.55 / 4.73, 410448 | 1.20 / 1.28, 200452 | 1.15 / 1.19, 198708 | 0.24 / 0.25, 81596 |
-| Static, shared | 5.09 / 5.39, 393520 | 2.01 / 2.03, 239180 | 2.05 / 2.07, 239596 | 0.31 / 0.33, 81808 |
+| Dynamic, separate | 4.40 / 4.56, 412676 | 1.13 / 1.22, 200828 | 1.15 / 1.24, 200988 | 0.25 / 0.27, 83956 |
+| Dynamic, shared | 5.00 / 5.30, 395024 | 1.95 / 2.13, 241612 | 1.91 / 2.01, 241712 | 0.30 / 0.33, 83672 |
+| Static, separate | 4.41 / 4.55, 410792 | 1.12 / 1.23, 199084 | 1.13 / 1.21, 199464 | 0.25 / 0.27, 82388 |
+| Static, shared | 5.05 / 5.22, 393504 | 1.92 / 2.14, 240104 | 1.95 / 1.99, 240796 | 0.30 / 0.34, 82792 |
 
 Both builds returned `1010`. Comparing against 10 gives zero failures,
 and comparing against 5 gives four. The tests also run generated PDL
@@ -1564,21 +1566,26 @@ on flat ICL. For the matching comparison, generated PDL SHA-256 is
 `2c1515f845b0d0cc281609f8edc9ee686c4afca12cdff9f0addb9ad40c4baef0`
 with separate TMS and
 `68ce2f47efb8f0eb50bc789e1ac6f2dc962de7c0af4c8fe36236728831e1d8ed`
-with shared TMS. A wait, a reserved peer selector or a missing read
-leaves this fixture at the ordinary scheduling limit. Shared TDI on
-the common clock remains rejected. These checks use modeled readback.
+with shared TMS. A wait, a reserved peer selector, a bare `iTake` on
+the target or a missing read leaves this fixture at the ordinary
+scheduling limit. Shared TDI on the common clock remains rejected.
+These checks use modeled readback.
 
 Separate-TMS probes changed both register widths to 1, 8, 16 and 32
 bits, setting the high bit and the bit two places below it when present.
 Both builds returned the expected data and zero failures. Generated
 PDL and flat ICL matched byte for byte across builds and replays.
-At 64 bits (1,207 ICL, 2,733 BSDL and 268 PDL bytes), all four
-sequential source runs on CPU 4 reached the solver limit and preserved
-prior output. With other tests running, the saved dynamic and static
-builds took 3.51 and 3.40 s. The additional trial raised failure
-latency to 5.13 and 5.22 s, peaking at 423,184 KiB. Reachability
-remains unresolved. The generator suites passed 2,062 tests in 103
-scripts per build with no skips.
+
+At 64 bits (1,207 ICL, 2,733 BSDL and 268 PDL bytes), the unbounded
+width trial added 1.62 s dynamic and 1.82 s static to failed source
+runs alongside other tests. The scheduler now skips the trial above
+32 bits. A debugger breakpoint on `HiddenTarget` confirmed that the
+64-bit input bypassed it. After the other tests finished, sequential
+runs on CPU 4 at one-minute load 2.31–2.54 took 3.16 / 3.23 s dynamic
+and 3.18 / 3.26 s static (saved / revised), peaking at 421,708 KiB.
+All four runs retained the same solver-limit diagnostic and prior
+output. Reachability remains unresolved. The generator suites passed
+2,062 tests in 103 scripts per build with no skips.
 
 ### Contended multi-TAP runs
 

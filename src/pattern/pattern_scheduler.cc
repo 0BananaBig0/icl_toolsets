@@ -5202,7 +5202,10 @@ class ScanScheduler::Impl {
     }
     const auto id = target->second;
     const auto& node = netlist_.nodes[id];
-    if (node.kind != "ScanRegister" || node.name != read.arguments.front() ||
+    // Wider hidden shifts exhausted the proof budget before fallback.
+    constexpr size_t kMaxLookaheadBits = 32;
+    if (node.kind != "ScanRegister" || node.Width() > kMaxLookaheadBits ||
+        node.name != read.arguments.front() ||
         !node.inputs.count("CaptureSource") ||
         node.inputs.at("CaptureSource") !=
             ResolvePdlTarget(netlist_, node.name).bits) {

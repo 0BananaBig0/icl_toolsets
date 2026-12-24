@@ -2921,10 +2921,12 @@ read of the same register, the scheduler can keep the path open.
 Both applies remain separate. The expected read value only controls
 the comparison.
 
-This search requires independent serial inputs and storage. It checks
+This search requires independent serial inputs and storage, and a
+target no wider than 32 bits. It checks
 that the initial data path hides the target while shift and update are
 enabled. It skips physical access, grouped requests, intervening commands,
-reservations and reset feedback. A peer instruction scan can supply
+reservations (including an unassigned `iTake`) and reset feedback.
+A peer instruction scan can supply
 padding while a selector opens on the other TAP. A mixed phase requires
 separate TMS pins and appears as `iApply -together` in the generated PDL.
 Shared TMS permits only common phases.
