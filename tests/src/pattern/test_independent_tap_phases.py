@@ -106,6 +106,56 @@ class IndependentTapPhases(unittest.TestCase):
                         self.assertIn(reason, error)
                         self.assertEqual((self.root / 'result.pdl').read_text(), text)
 
+    def test_ungated_selector_read(self):
+        source, models = helpers.network((4, 4), (4, 4))
+        # Both muxes shorten the return path without gating the hidden storage.
+        source = source.replace('Source value[0];', 'Source path0;').replace(
+            'ScanInSource si; ResetValue 0;',
+            'ScanInSource gate1; CaptureSource value; ResetValue 0;').replace(
+                ' DataOutPort q', """ ScanRegister gate0 { ScanInSource si; ResetValue 0; }
+ ScanRegister gate1 { ScanInSource gate0; ResetValue 0; }
+ ScanMux path1 SelectedBy gate1 { 1'b0: gate1; 1'b1: value[0]; }
+ ScanMux path0 SelectedBy gate0 { 1'b0: gate0; 1'b1: path1; }
+ DataOutPort q""")
+        write = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; '
+                 'iApply; iWrite c1.value 10; iApply; ')
+        read = ('iRead c1.value 10; iApply; iNote c1=[iGetReadData c1.value -bin]; '
+                'iNote status=[iGetStatus];\n')
+        extra = ('--model_readback',)
+        for shared in (False, True):
+            wiring = models.replace('TMS1', 'TMS0') if shared else models
+            for expected, status in ((10, 0), (5, 4)):
+                with self.subTest(shared=shared, expected=expected):
+                    body = write + read.replace('value 10', f'value {expected}')
+                    text = self.replay_source(source, wiring, 2, body, extra)
+                    frames = text.split('iApply')
+                    self.assertEqual(len(frames) - 1, 6 if shared else 5)
+                    self.assertEqual(text.count('iApply -together'), 0 if shared else 1)
+                    if not shared:
+                        self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[1])
+                        self.assertIn('iWrite c1.gate0 0b1\n', frames[1])
+                        self.assertTrue(frames[2].startswith(' -together\n'))
+                    for gate in ('gate0', 'gate1'):
+                        self.assertIn(f'iWrite c1.{gate} 0b1\n', frames[-3])
+                    self.assertIn('iWrite c1.value 0b1010\n', frames[-3])
+                    self.assertNotIn('iRead c1.value', frames[-3])
+                    self.assertIn(f'iRead c1.value 0b{expected:04b}\n', frames[-2])
+                    self.assertTrue(text.endswith(f'iNote c1=0b1010\niNote status={status}\n'))
+                    for name in ('result.pdl', 'replay.pdl', 'flat/result.pdl', 'flat-replay.pdl'):
+                        self.assertEqual((self.root / name).read_bytes(), text.encode())
+        held = write.replace('iWrite c1.value', 'iTake c0.gate0; iState c0.gate0 0; iWrite c1.value')
+        for wiring, body, diagnostic in (
+                (models, held + read, 'reserved c0.gate0 = 0'),
+                (models.replace('TDI1', 'TDI0'), write + read, 'shared TAP input'),
+                (models, write + 'iRunLoop 1 -tck; ' + read, 'reachability not proved'),
+                (models, write, 'reachability not proved')):
+            with self.subTest(body=body):
+                pdl = self.prepare(source, wiring, 2, body)
+                result = self.root / 'result.pdl'
+                result.write_bytes(b'prior\n')
+                self.assertIn(diagnostic, self.run_tool(pdl, ok=False, extra=extra))
+                self.assertEqual(result.read_bytes(), b'prior\n')
+
     def test_dependent_selector_chain(self):
         source, models = helpers.network((4, 4), (4, 4))
         # Each stage gates both the scan route and the next stage's select.
