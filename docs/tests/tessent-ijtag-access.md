@@ -1059,6 +1059,65 @@ dynamic scans byte for byte. The updated static source took 15.50
 seconds and its replays took 14.13 and 11.92 seconds. Completion of
 this larger repeated workload remains sensitive to host load.
 
+### Three-write groups (2026-12-24)
+
+Run `python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" -k
+three_write_groups` with each [build](#verification-commands). At 64
+branches, enumeration gives 3 writes for all six pairs of four gates,
+6 for two disjoint cliques, 5 when they share gate3 and 6 when gate3
+is held low. Two closed gates leave their pair uncovered. Five disjoint
+cliques therefore need 15 writes. Keep the earliest name in each clique
+low, including gate10 before gate8. Both grouped updates and the two-TCK
+barrier survive. At 1,024 branches the scans shift 1,024 / 1,264 / 1,264
+bits. Explicitly loading those 15 gates gives the same PDL as automatic
+selection and both replays, SHA-256
+`e7a83a07160d799d2ae6212a42248384f5db7a8606f54cac74e3f488c152bfaa`.
+
+The baseline at `b53e53d1` found ten disjoint pairs. A diagnostic greedy
+cover with 15 choices exhausted 16 conflicts even at 64 branches.
+In a paired 1,024-branch trace the baseline found count 15 feasible
+but left the proof without a certified tie after 431 and 437 ms.
+Both fallback runs reported a resource limit. In three other paired
+rounds on CPU 12, one of six dynamic sources completed. Five returned
+the solver diagnostic with the previous output intact.
+
+The new heuristic asks which two disjoint groups cannot both use their
+current minima. An independent query caps just their union at the sum
+of the two minima. Only UNSAT raises that sum by one and replaces both
+groups. No preference or other group limit survives into that query.
+Each successful join reduces the number of groups. This bounds the
+search without enumerating partitions. The trace reached five
+three-write groups and proved the unsigned tie. Joining before trying
+the existing expansions failed both eight-triangle controls under load,
+so the two-write path retains priority. The approach uses the
+[greedy candidate and incremental cardinality ideas](#eight-triangles-and-ownership-reconfiguration)
+as search aids. The original assertions, cost order and concrete replay
+decide acceptance.
+
+The following comparison isolates the join before changes to replay.
+It used the [same host and per-process commands](#eight-triangles-and-ownership-reconfiguration),
+GCC 16.2.1 at `-O2`, Z3 4.13.3 and Tcl 9.0.2. Source ICL and PDL were
+218,309 and 270 bytes. Three unpinned alternating rounds per build ran
+alongside other checks (one-minute load 9.3–13.5). All 36 processes
+passed. Cells give median / worst wall seconds and maximum KiB RSS.
+The varying load precludes attributing small timing differences to the join.
+
+| Build | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Dynamic baseline | 9.53 / 9.77, 156020 | 9.95 / 10.88, 157652 | 9.54 / 9.94, 125008 |
+| Dynamic join | 8.38 / 9.24, 155644 | 8.97 / 10.05, 157216 | 7.33 / 9.17, 124932 |
+| Static baseline | 9.67 / 9.74, 155240 | 9.83 / 10.50, 156736 | 9.69 / 9.93, 123264 |
+| Static join | 8.39 / 9.29, 154896 | 8.76 / 9.53, 156416 | 7.37 / 8.88, 123324 |
+
+With two static tests pinned to CPU 6, both baseline sources hit solver
+limits. One of the first two join runs timed out at the 60 s flat
+subprocess limit. Both retries passed in 42.93 and 42.83 s for the full
+test. Both unpinned builds passed all 11 sparse tests, including the
+17-write fallback. Forcing `rlimit=1` on the tight proof in a private
+build gave two unknowns and optimizer success on the self-captured
+triangle below. The modeled note was `0b10100101` and all six PDLs
+(normal and forced, source plus two replays) matched byte for byte.
+
 ### Eight triangles and ownership reconfiguration
 
 The 1,024-branch fixture uses 217,989 ICL bytes and 270 PDL bytes for

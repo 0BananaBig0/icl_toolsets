@@ -381,6 +381,29 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 result = self.run_sparse_merge(count, routes, count - 1)
                 self.check_sparse_result(result, count, routes, count - 1, best)
 
+    def test_sparse_three_write_groups(self):
+        def clique(base):
+            return tuple(itertools.combinations(range(base, base + 4), 2))
+
+        shared = clique(0) + clique(3)
+        for routes, held, writes in ((clique(0), 63, 3),
+                                     (clique(0) + clique(4), 63, 6),
+                                     (shared, 63, 5), (shared, 3, 6)):
+            with self.subTest(routes=routes, held=held):
+                self.assertEqual(len(self.check_sparse_merge(64, routes, held)), writes)
+
+        # Two closed gates would leave their pair uncovered. Keep the
+        # earliest name in each clique low, including gate10 before gate8.
+        bases = range(0, 20, 4)
+        routes = tuple(edge for base in bases for edge in clique(base))
+        best = {i for base in bases
+                for i in sorted(range(base, base + 4), key=lambda j: f'gate{j}')[1:]}
+        self.assertEqual(len(best), 15)
+        for count in (64, 1024):
+            with self.subTest(count=count):
+                result = self.run_sparse_merge(count, routes, count - 1)
+                self.check_sparse_result(result, count, routes, count - 1, best)
+
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
                 (64, ((0, 1), (2, 3), (0, 2))),  # Gates 1 and 3 miss the last route.
@@ -476,13 +499,17 @@ iRelease gate63
 """.replace("gate63", f"gate{held}").replace("15:8", f"{width - 1}:{width - 8}") + extra)
         return self.replay_sparse()
 
-    def replay_sparse(self):
+    def replay_sparse(self, top='WideDependencies'):
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
-        result = (self.directory / 'result.pdl').read_text()
-        for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
-            self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
-            self.assertEqual(result, (self.directory / 'again.pdl').read_text())
-        return result
+        result = (self.directory / 'result.pdl').read_bytes()
+        flat = f'debug/{top}.icl'
+        self.run_tool('--icl', flat, '--pdl', 'source.pdl', '--debug', '--output', 'flat/result.pdl')
+        self.assertEqual(result, (self.directory / 'flat/result.pdl').read_bytes())
+        self.assertEqual((self.directory / flat).read_bytes(),
+                         (self.directory / 'flat' / flat).read_bytes())
+        self.run_tool('--icl', 'source.icl', '--pdl', 'result.pdl', '--output', 'again.pdl')
+        self.assertEqual(result, (self.directory / 'again.pdl').read_bytes())
+        return result.decode()
 
     def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
         held = count - 1 if held is None else held
@@ -500,6 +527,7 @@ iRelease gate63
         # Prefer fewer changes, then a zero at the earliest name in a tie.
         best = min(feasible, key=lambda s: (len(s), [i in s for i in selectors]))
         self.check_sparse_result(result, count, routes, held, best)
+        return best
 
     def check_sparse_result(self, result, count, routes, held, best):
         gates = [f'iWrite gate{i} 0b{int(i in best)}' for i in range(count)]

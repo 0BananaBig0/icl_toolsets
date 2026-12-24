@@ -8430,6 +8430,53 @@ class ScanScheduler::Impl {
     return lower_bound;
   }
 
+  unsigned JoinPrerequisiteGroups(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      std::vector<PrerequisiteGroup>* groups, unsigned lower_bound,
+      std::chrono::steady_clock::time_point deadline) {
+    while (groups->size() > 1 && lower_bound < kMaxPrerequisiteWrites) {
+      // Ask which two groups cannot both stay at their minima. Leave
+      // ungrouped drives free, and never enumerate subsets of groups.
+      z3::expr_vector limits(context_);
+      for (const auto& group : *groups) {
+        limits.push_back(
+            z3::atmost(PrerequisiteDrives(group, drives), group.minimum));
+      }
+      if (std::chrono::steady_clock::now() >= deadline ||
+          proof.check(limits) != z3::unsat) {
+        break;
+      }
+      const auto core = proof.unsat_core();
+      if (core.size() != 2) break;
+      std::vector<size_t> pair;
+      for (unsigned i = 0; i < limits.size(); ++i) {
+        if (z3::eq(limits[i], core[0]) || z3::eq(limits[i], core[1])) {
+          pair.push_back(i);
+        }
+      }
+      if (pair.size() != 2) break;
+      auto joined = groups->at(pair[0]);
+      const auto& other = groups->at(pair[1]);
+      if (joined.members.size() + other.members.size() > 8) break;
+      joined.members.insert(joined.members.end(), other.members.begin(),
+                            other.members.end());
+      joined.minimum += other.minimum;
+
+      // The conflict only proposes a join. Prove the combined bound
+      // without any of the individual limits or drive preferences.
+      auto cap = z3::atmost(PrerequisiteDrives(joined, drives), joined.minimum);
+      if (std::chrono::steady_clock::now() >= deadline ||
+          proof.check(1, &cap) != z3::unsat) {
+        break;
+      }
+      ++joined.minimum;
+      groups->at(pair[0]) = std::move(joined);
+      groups->erase(groups->begin() + pair[1]);
+      ++lower_bound;
+    }
+    return lower_bound;
+  }
+
   std::optional<z3::model> TightPrerequisites(
       z3::solver& proof, const std::map<size_t, z3::expr>& drives,
       const std::vector<z3::expr>& ties,
@@ -8520,8 +8567,14 @@ class ScanScheduler::Impl {
                                     &impossible);
           if (best || !impossible) return best;
         }
-        return OverlappingPrerequisites(proof, drives, ties, stronger,
-                                        deadline);
+        const auto joined =
+            JoinPrerequisiteGroups(proof, drives, &groups, stronger, deadline);
+        if (joined > stronger) {
+          best = TightPrerequisites(proof, drives, ties, groups, off, deadline,
+                                    &impossible);
+          if (best || !impossible) return best;
+        }
+        return OverlappingPrerequisites(proof, drives, ties, joined, deadline);
       }
       const auto candidate = proof.get_model();
       auto same = context_.bool_val(true);
