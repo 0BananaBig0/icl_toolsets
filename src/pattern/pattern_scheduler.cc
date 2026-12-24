@@ -8430,6 +8430,53 @@ class ScanScheduler::Impl {
     return lower_bound;
   }
 
+  unsigned JoinPrerequisiteGroups(
+      z3::solver& proof, const std::map<size_t, z3::expr>& drives,
+      std::vector<PrerequisiteGroup>* groups, unsigned lower_bound,
+      std::chrono::steady_clock::time_point deadline) {
+    while (groups->size() > 1 && lower_bound < kMaxPrerequisiteWrites) {
+      // Ask which two groups cannot both stay at their minima. Leave
+      // ungrouped drives free, and never enumerate subsets of groups.
+      z3::expr_vector limits(context_);
+      for (const auto& group : *groups) {
+        limits.push_back(
+            z3::atmost(PrerequisiteDrives(group, drives), group.minimum));
+      }
+      if (std::chrono::steady_clock::now() >= deadline ||
+          proof.check(limits) != z3::unsat) {
+        break;
+      }
+      const auto core = proof.unsat_core();
+      if (core.size() != 2) break;
+      std::vector<size_t> pair;
+      for (unsigned i = 0; i < limits.size(); ++i) {
+        if (z3::eq(limits[i], core[0]) || z3::eq(limits[i], core[1])) {
+          pair.push_back(i);
+        }
+      }
+      if (pair.size() != 2) break;
+      auto joined = groups->at(pair[0]);
+      const auto& other = groups->at(pair[1]);
+      if (joined.members.size() + other.members.size() > 8) break;
+      joined.members.insert(joined.members.end(), other.members.begin(),
+                            other.members.end());
+      joined.minimum += other.minimum;
+
+      // The conflict only proposes a join. Prove the combined bound
+      // without any of the individual limits or drive preferences.
+      auto cap = z3::atmost(PrerequisiteDrives(joined, drives), joined.minimum);
+      if (std::chrono::steady_clock::now() >= deadline ||
+          proof.check(1, &cap) != z3::unsat) {
+        break;
+      }
+      ++joined.minimum;
+      groups->at(pair[0]) = std::move(joined);
+      groups->erase(groups->begin() + pair[1]);
+      ++lower_bound;
+    }
+    return lower_bound;
+  }
+
   std::optional<z3::model> TightPrerequisites(
       z3::solver& proof, const std::map<size_t, z3::expr>& drives,
       const std::vector<z3::expr>& ties,
@@ -8520,8 +8567,14 @@ class ScanScheduler::Impl {
                                     &impossible);
           if (best || !impossible) return best;
         }
-        return OverlappingPrerequisites(proof, drives, ties, stronger,
-                                        deadline);
+        const auto joined =
+            JoinPrerequisiteGroups(proof, drives, &groups, stronger, deadline);
+        if (joined > stronger) {
+          best = TightPrerequisites(proof, drives, ties, groups, off, deadline,
+                                    &impossible);
+          if (best || !impossible) return best;
+        }
+        return OverlappingPrerequisites(proof, drives, ties, joined, deadline);
       }
       const auto candidate = proof.get_model();
       auto same = context_.bool_val(true);
@@ -12268,6 +12321,34 @@ class ScanScheduler::Impl {
     }
     return {std::move(writable), std::move(reset_held)};
   }
+  // A standalone shift changes only the serial input and shift storage.
+  // Restrict route controls to logic over held update values. A port hold,
+  // reset dependency or one-hot return can require checks on every tick.
+  bool StableShift(const NetworkState& state,
+                   const std::map<size_t, std::string>& preserved) const {
+    for (const auto& [id, mask] : preserved) {
+      if (netlist_.nodes[id].kind != "ScanRegister") return false;
+    }
+    for (const auto& [id, index] : control_seen_) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister" && node.model != ModelKind::kLogic) {
+        return false;
+      }
+    }
+    for (size_t id : reset_order_) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister" ||
+          (node.reset &&
+           (node.reset->node != kMissing || state.Read(*node.reset) != '0'))) {
+        return false;
+      }
+    }
+    return std::none_of(graph_.begin(), graph_.end(), [&](const auto& vertex) {
+      return vertex.bit.node != kMissing &&
+             netlist_.nodes[vertex.bit.node].kind == "OneHotScanGroup";
+    });
+  }
+
   ScanStep Replay(const Frame& frame, const z3::model& model,
                   const std::map<size_t, std::string>& expected,
                   const std::set<size_t>& required, bool events,
@@ -12485,7 +12566,24 @@ class ScanScheduler::Impl {
       replay->Clock(controls, true, check);
       if (check) check(*replay);
       for (auto& [id, control] : controls) control = {'0', '1', '0', '1'};
-      for (size_t tick = 0; tick < clocks; ++tick) {
+      std::map<size_t, std::string> complete;
+      if (!events && !client_controls_ && !sample && lanes.size() == 1 &&
+          clocks >= 32 && StableShift(*replay, preserved)) {
+        // Decode the actual stream on the post-capture route. No shift
+        // storage survives a full traversal. Drive the last bit below.
+        const auto path = TraceSerialPath(*replay, roots.front(), false);
+        const auto& serial = lanes.front().second.serial;
+        size_t offset = 0;
+        for (const auto& [id, suffix] : path.registers) {
+          const auto width = netlist_.nodes[id].Width();
+          auto bits = serial.substr(offset, width);
+          std::reverse(bits.begin(), bits.end());
+          complete.emplace(id, InvertBits(bits, path.inverted != suffix));
+          offset += width;
+        }
+      }
+      for (size_t tick = complete.empty() ? 0 : clocks - 1; tick < clocks;
+           ++tick) {
         std::map<size_t, std::string> inputs;
         for (const auto& [input, index] : longest_lanes) {
           auto [entry, inserted] = inputs.try_emplace(input.first);
@@ -12499,7 +12597,11 @@ class ScanScheduler::Impl {
           controls = ClientControls(replay, active, "shift", selections);
         }
         if (sample) sample(tick, *replay);
-        replay->Clock(controls, true, check);
+        if (complete.empty()) {
+          replay->Clock(controls, true, check);
+        } else {
+          replay->ShiftComplete(complete, controls);
+        }
         if (check) check(*replay);
       }
       for (auto& [id, control] : controls) control = {'0', '0', '1', '1'};

@@ -46,13 +46,104 @@ class IndependentTapPhases(unittest.TestCase):
         output = self.run_tool(pdl, extra=('--debug', *extra))
         self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl',
                                               extra=extra))
-        self.assertEqual(output, self.run_tool(pdl, 'flat.pdl',
-                                              inputs=['--icl', 'debug/MultiTapTop.icl'],
-                                              extra=extra))
+        flat = self.root / 'debug/MultiTapTop.icl'
+        canonical = flat.read_bytes()
+        (self.root / 'flat').mkdir(exist_ok=True)
+        self.assertEqual(output, self.run_tool(pdl, 'flat/result.pdl', inputs=['--icl', flat],
+                                              extra=('--debug', *extra)))
+        self.assertEqual(canonical, (self.root / 'flat/debug/MultiTapTop.icl').read_bytes())
         self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'flat-replay.pdl',
                                               inputs=['--icl', 'debug/MultiTapTop.icl'],
                                               extra=extra))
         return output
+
+    def test_repeated_mixed_groups(self):
+        for count in (2, 4, 16, 32):
+            with self.subTest(count=count):
+                widths = (4,) * count
+                source, models = helpers.network(widths, widths)
+                source = source.replace('ScanInSource si; ResetValue 0;',
+                                        'ScanInSource si; CaptureSource value; ResetValue 0;')
+                even, odd = range(0, count, 2), range(1, count, 2)
+                setup = ''.join(f'iWrite tap{i}.INSTRUCTION 3; ' for i in odd)
+                ir = ''.join(f'iWrite tap{i}.INSTRUCTION 3; ' for i in even)
+                body = 'iPDLLevel 1; iReset; ' + setup + 'iApply; '
+                for value in (5, 10):
+                    body += ir + ''.join(f'iWrite c{i}.value {value}; ' for i in odd)
+                    body += 'iApply -together; '
+                body += ''.join(f'iRead c{i}.value 10; ' for i in odd) + 'iApply; '
+                body += ''.join(f'iNote c{i}=[iGetReadData c{i}.value -bin]; ' for i in odd)
+                body += 'iNote status=[iGetStatus];\n'
+                text = self.replay_source(source, models, count, body, ('--model_readback',))
+                frames, loads = [], []
+                for line in text.split('iReset\n')[1].splitlines():
+                    if line.startswith('iApply'):
+                        frames.append((line, loads))
+                        loads = []
+                    else:
+                        loads.append(line)
+                self.assertEqual([op for op, _ in frames],
+                                 ['iApply', 'iApply -together', 'iApply -together', 'iApply'])
+                self.assertCountEqual(frames[0][1],
+                                      [f'iWrite tap{i}.INSTRUCTION 0b0010' for i in even] +
+                                      [f'iWrite tap{i}.INSTRUCTION 0b0011' for i in odd] +
+                                      [f'iRead tap{i}.INSTRUCTION 0b0001' for i in even])
+                for (_, group), bits in zip(frames[1:3], ('0101', '1010')):
+                    self.assertCountEqual(group,
+                                          [f'iWrite tap{i}.INSTRUCTION 0b0011' for i in even] +
+                                          [f'iWrite c{i}.value 0b{bits}' for i in odd])
+                self.assertCountEqual(frames[3][1], [f'iWrite c{i}.value 0b0000' for i in even] +
+                                      [f'iWrite c{i}.value 0b1010' for i in odd] +
+                                      [f'iRead c{i}.value 0b1010' for i in odd])
+                self.assertEqual(loads, [f'iNote c{i}=0b1010' for i in odd] + ['iNote status=0'])
+                if count == 2:
+                    for separate, reason in (
+                            (False, 'shared TAP input requires separate TCK and TDO pins'),
+                            (True, 'shared TAP input requires one raw scan per apply')):
+                        _, shared = helpers.network(widths, widths, separate_clocks=separate)
+                        pdl = self.prepare(source, shared.replace('TDI1', 'TDI0'), count, body)
+                        error = self.run_tool(pdl, ok=False, extra=('--model_readback',))
+                        self.assertIn(reason, error)
+                        self.assertEqual((self.root / 'result.pdl').read_text(), text)
+
+    def test_dependent_selector_chain(self):
+        source, models = helpers.network((4, 4), (4, 4))
+        # Each stage gates both the scan route and the next stage's select.
+        ports = """ ResetPort reset { ActivePolarity 0; }
+ ScanInPort si; ScanOutPort so { Source path; }
+ SelectPort select; CaptureEnPort capture; ShiftEnPort shift;
+ UpdateEnPort update; TCKPort clock;
+"""
+        modules = ['Module Leaf {\n' + ports.replace('Source path;', 'Source value[0];') +
+                   ' ScanRegister value[3:0] { ScanInSource si; CaptureSource value; ResetValue 0; }\n}\n']
+        for stage, gate, child, target in (('Inner', 'gate1', 'leaf', 'Leaf'),
+                                           ('TapCell', 'gate0', 'child', 'Inner')):
+            parameter = ' Parameter W = 4;\n' if stage == 'TapCell' else ''
+            modules.append(f"""Module {stage} {{
+{parameter}{ports} ScanRegister {gate} {{ ScanInSource si; ResetValue 0; }}
+ LogicSignal enabled {{ select & {gate}; }}
+ Instance {child} Of {target} {{
+  InputPort si = {gate}; InputPort select = enabled;
+  InputPort capture = capture; InputPort shift = shift;
+  InputPort update = update; InputPort clock = clock; InputPort reset = reset;
+ }}
+ ScanMux path SelectedBy {gate} {{ 1'b0: {gate}; 1'b1: {child}.so; }}
+""")
+            if stage == 'Inner':
+                modules.append('}\n')
+        source = ''.join(modules) + source[source.index(' ScanInterface client'):]
+        body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; iApply; '
+                'iWrite c1.child.leaf.value 10; iApply; iRead c1.child.leaf.value 10; iApply; '
+                'iNote c1=[iGetReadData c1.child.leaf.value -bin]; iNote status=[iGetStatus];\n')
+        text = self.replay_source(source, models, 2, body, ('--model_readback',))
+        prepare = ('iWrite c0.gate0 0b0\niWrite c1.gate0 0b1\niApply\n'
+                   'iWrite c0.gate0 0b0\niWrite c1.child.gate1 0b1\niWrite c1.gate0 0b1\niApply\n')
+        access = ('iWrite c0.gate0 0b0\niWrite c1.child.gate1 0b0\n'
+                  'iWrite c1.child.leaf.value 0b1010\niWrite c1.gate0 0b0\n')
+        self.assertEqual(text.split('iReset\n')[1],
+                         'iWrite tap0.INSTRUCTION 0b0011\niWrite tap1.INSTRUCTION 0b0011\niApply\n' +
+                         prepare + access + 'iApply\n' + prepare + access +
+                         'iRead c1.child.leaf.value 0b1010\niApply\niNote c1=0b1010\niNote status=0\n')
 
     def scale(self, independent):
         for count, width in [(2, 8), (2, 32), (2, 64), (2, 256),

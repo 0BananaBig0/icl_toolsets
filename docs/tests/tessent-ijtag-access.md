@@ -1059,6 +1059,216 @@ dynamic scans byte for byte. The updated static source took 15.50
 seconds and its replays took 14.13 and 11.92 seconds. Completion of
 this larger repeated workload remains sensitive to host load.
 
+### Scheduling qualification on 2026-12-24
+
+The comparison starts at `b53e53d1`. Rebuild with the
+[static recipe](#static-verification) and the same pinned Z3 4.13.3
+source and flags in a separate CMake tree with
+`-DZ3_BUILD_LIBZ3_SHARED=ON`. Use the shared install prefix in
+`Z3_LIBS` for the dynamic build. The final archive from `make z3-deps`
+gave the same static executable as the intermediate archive of the
+same release's PIC objects. The static linker warns that glibc account
+and service lookups may require matching runtime libraries.
+
+| Generator | Executable SHA-256 |
+| --- | --- |
+| Saved dynamic | `cd65c00185ab03826cbcdd8318847541a87ac62d5cc4138d3a07525675830e5a` |
+| Saved static | `53308fbf45fb3727f41f34a32c65df3c5355042151cb1ecf085ce2ffd12a1387` |
+| Revised dynamic | `c57f00e2a6be0ec74a9c31eae6edd6066f0741c3506ede30555557125d6d5055` |
+| Revised static | `9b1633357a47a962efaa9e248f8e029ec0699e96512eda2a9e6fdb1bce2dfcff` |
+
+Both revised builds reproduced these 1,024-branch PDL hashes on source,
+flat and generated replay. Flat ICL serialized identically. The objective
+still minimizes prerequisite writes and then unsigned load XOR fill by
+name. Selecting for shorter scans would change the
+[equal-cost control](#eight-triangles-and-ownership-reconfiguration).
+
+| Control | PDL SHA-256 |
+| --- | --- |
+| Eight triangles | `865a8e773bd72d2501f25efdd955480dcdb2de47291cc0a65768b851fc0b3e0b` |
+| One ownership change | `8c111278146bb4614d2a7bc600efa4c2cf2f5a9726e8a2a4661ca96fe494cf81` |
+
+A separate two-register comparison exercised the 32-bit threshold.
+For total widths 31, 32, 33 and 65, the final register had 13 bits.
+The first register used both index directions. All eight combinations
+of input, inter-register and output inversion matched the saved
+dynamic generator in both builds. The 64 cases checked writes followed
+by modeled self-capture, both read values, zero status and identical PDL.
+
+The [split verification commands](#verification-commands) used three
+Make jobs and seven Python workers. Each build passed 2,061 generator
+tests across all 103 scripts with zero skips and no failed scripts.
+The 98 parallel scripts passed 1,893 tests. Each separate script exited
+zero in both builds.
+
+| Separate script | Tests per build |
+| --- | ---: |
+| `test_dependency_scheduling.py` | 28 |
+| `test_independent_tap_phases.py` | 24 |
+| `test_multiple_tap_scheduling.py` | 44 |
+| `test_client_scan_controls.py` | 53 |
+| `test_ordinary_read_scope.py` | 19 |
+
+`make formatcheck namingcheck`, the remaining dynamic and static checks,
+and the static runtime and flatten checks passed. The editor tests
+passed on Vim and Neovim. The corpus reached 342/342 grammar and
+120/120 scanner rules. Handwritten line and branch coverage was not
+remeasured. Its [strict gate](../requirements.md#t1-handwritten-logic)
+remains open.
+
+Both builds passed 11,240 IEEE checks including 134 K04, seven offline
+Tessent goldens and 114 directional comparisons. The ANTLR comparison
+used Honza revision `333f8bc7a54964138ac14a34fde9e942c496436d` and
+runtime 4.7.2. Its six tests passed. The additional raw
+`python3 tests/antlr_diff.py --binary build/icl-format` comparison
+exited 1. Of 2,576 files, 2,102 agreed, 310 were accepted only locally
+and 164 only by the reference. The latter set exactly matches the
+[adjudicated rejections](../../tests/cases/upstream/differential-adjudication.json).
+
+`make model-corpus-check` and `test_tessent_icl_sources.py` passed.
+The audit of 1,368 files found 1,818 effective modules, with 1,111
+canonical results, 12 unsupported and 695 original elaboration failures.
+All 33 modules in `tessent_merged_icl.icl` and 34 in its `_1` companion
+reached canonical reserialization. Scheduling used the five
+[full-chip requests](#full-chip-compatibility) separately. Both builds
+matched the [direct and reverse hashes](#reproduction-and-results).
+The archived exports produced five matching ordered applies on each
+CPU and four on each PIC. CPU physical replay matched too. PIC lacks
+the required TAP and rejected physical replay at the first apply.
+Strict rejection preserved both existing artifacts. These checks used
+archived outputs locally. No live vendor or hardware run took place.
+
+### Three-write groups (2026-12-24)
+
+Run `python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" -k
+three_write_groups` with each [build](#verification-commands). At 64
+branches, enumeration gives 3 writes for all six pairs of four gates,
+6 for two disjoint cliques, 5 when they share gate3 and 6 when gate3
+is held low. Two closed gates leave their pair uncovered. Five disjoint
+cliques therefore need 15 writes. Keep the earliest name in each clique
+low, including gate10 before gate8. Both grouped updates and the two-TCK
+barrier survive. At 1,024 branches the scans shift 1,024 / 1,264 / 1,264
+bits. Explicitly loading those 15 gates gives the same PDL as automatic
+selection and both replays, SHA-256
+`e7a83a07160d799d2ae6212a42248384f5db7a8606f54cac74e3f488c152bfaa`.
+
+The baseline at `b53e53d1` found ten disjoint pairs. A diagnostic greedy
+cover with 15 choices exhausted 16 conflicts even at 64 branches.
+In a paired 1,024-branch trace the baseline found count 15 feasible
+but left the proof without a certified tie after 431 and 437 ms.
+Both fallback runs reported a resource limit. In three other paired
+rounds on CPU 12, one of six dynamic sources completed. Five returned
+the solver diagnostic with the previous output intact.
+
+The new heuristic asks which two disjoint groups cannot both use their
+current minima. An independent query caps just their union at the sum
+of the two minima. Only UNSAT raises that sum by one and replaces both
+groups. No preference or other group limit survives into that query.
+Each successful join reduces the number of groups. This bounds the
+search without enumerating partitions. The trace reached five
+three-write groups and proved the unsigned tie. Joining before trying
+the existing expansions failed both eight-triangle controls under load,
+so the two-write path retains priority. The approach uses the
+[greedy candidate and incremental cardinality ideas](#eight-triangles-and-ownership-reconfiguration)
+as search aids. The original assertions, cost order and concrete replay
+decide acceptance.
+
+The following comparison isolates the join before changes to replay.
+It used the [same host and per-process commands](#eight-triangles-and-ownership-reconfiguration),
+GCC 16.2.1 at `-O2`, Z3 4.13.3 and Tcl 9.0.2. Source ICL and PDL were
+218,309 and 270 bytes. Three unpinned alternating rounds per build ran
+alongside other checks (one-minute load 9.3–13.5). All 36 processes
+passed. Cells give median / worst wall seconds and maximum KiB RSS.
+The varying load precludes attributing small timing differences to the join.
+
+| Build | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Dynamic baseline | 9.53 / 9.77, 156020 | 9.95 / 10.88, 157652 | 9.54 / 9.94, 125008 |
+| Dynamic join | 8.38 / 9.24, 155644 | 8.97 / 10.05, 157216 | 7.33 / 9.17, 124932 |
+| Static baseline | 9.67 / 9.74, 155240 | 9.83 / 10.50, 156736 | 9.69 / 9.93, 123264 |
+| Static join | 8.39 / 9.29, 154896 | 8.76 / 9.53, 156416 | 7.37 / 8.88, 123324 |
+
+With two static tests pinned to CPU 6, both baseline sources hit solver
+limits. One of the first two join runs timed out at the 60 s flat
+subprocess limit. Both retries passed in 42.93 and 42.83 s for the full
+test. Both unpinned builds passed all 11 sparse tests, including the
+17-write fallback. Forcing `rlimit=1` on the tight proof in a private
+build gave two unknowns and optimizer success on the self-captured
+triangle below. The modeled note was `0b10100101` and all six PDLs
+(normal and forced, source plus two replays) matched byte for byte.
+
+A final dynamic comparison included the replay change below. Three
+alternating pairs on CPU 12 at lighter load (2.7–3.7) passed all 36
+processes with the same clique hash. These samples measure the combined
+changes. They do not resolve the earlier failures at higher load.
+
+| Pair | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Saved | 8.79 / 9.02, 156028 | 8.70 / 9.18, 157596 | 8.23 / 8.48, 125360 |
+| Revised | 2.21 / 2.22, 155560 | 2.14 / 2.26, 157196 | 1.88 / 2.00, 125252 |
+
+### Repeated ownership changes
+
+Run the [dependency tests](../../tests/src/pattern/test_dependency_scheduling.py)
+with `-k ownership` and `-k deep` separately. Each selection passed four
+tests on the saved and revised generators in both builds. The full revised
+script passed all 28 tests per build. The 64-branch oracle also ran
+separately with `check_sparse_ownership_change(1024, repeat=True)` on
+both revised builds. After each close and hold, the first pair switches
+from gate1 to gate0 and back to gate1. The eleven frames shift 1,024 bits
+initially, 1,112 bits on each reopening and 1,120 bits otherwise. Six
+grouped updates retain 0xa5 and 0x5a across waits of 2, 5, 2, 7 and 2 TCKs.
+The 217,122-byte model and 532-byte PDL give SHA-256
+`002bb17ce59ebc79cddc52d1dd3d7ab48d1fc157270a4b3c2fe7fc5b283420c6`.
+Neither standalone workload has TAP transitions.
+
+A 20.06 s dynamic source trace (191,452 KiB) spent 15.81 s replaying
+over twelve million register visits. Frame construction took 2.17 s,
+optimization 1.03 s, prerequisite construction 0.21 s and prerequisite
+proofs 0.27 s. Reusing a previous selector choice would miss the main
+cost and could conflict with a new reservation. The revised replay
+decodes a complete serial shift on a stable path once per frame. This
+replaces one register walk per bit with one trace and a temporary map
+of the active loads. No model or route survives a change in ownership.
+The [replay guards](../src/pattern/pattern-generation.md#dependency-guided-scheduling)
+retain per-clock checks where intermediate state can matter.
+
+Three alternating rounds used the [same host and commands](#eight-triangles-and-ownership-reconfiguration)
+as the clique tests. Each cell gives median / worst seconds and peak
+KiB. The dynamic pair ran two processes together on CPU 10 with
+`taskset -c 10` in separate directories (six samples per phase).
+The static series ran one process at a time without affinity. A second
+dynamic series ran alongside the seven-worker suite. These last two
+series have three samples per phase. Other builds and checks overlapped
+the measurements. One-minute load ranged from 8.3 to 15.6.
+
+| Series | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Pair, saved | 76.72 / 83.87, 198968 | 69.05 / 85.16, 200700 | 57.52 / 61.49, 143104 |
+| Pair, revised | 13.02 / 13.70, 198612 | 13.57 / 14.82, 200544 | 14.21 / 14.80, 142060 |
+| Static, saved | 21.13 / 38.96, 197404 | 19.49 / 41.77, 199468 | 21.31 / 40.64, 140648 |
+| Static, revised | 4.11 / 5.83, 189664 | 4.07 / 5.87, 198964 | 4.19 / 5.71, 140428 |
+| Alongside, saved | 31.47 / 40.82, 198224 | 39.38 / 41.33, 200880 | 36.53 / 39.82, 141640 |
+| Alongside, revised | 5.91 / 6.06, 198984 | 5.91 / 6.49, 199440 | 5.71 / 7.12, 142036 |
+
+All 72 diagnostic processes finished with matching output. Four saved
+sources, four flat runs and two generated replays in the pair exceeded
+60 s. The diagnostics let them finish. The harness still stops each
+process at 60 s. No revised diagnostic exceeded that bound.
+
+The 40-stage case (5,398 ICL and 310 PDL bytes) checks each visible
+register against the route **before** the update. Closing gate20 and
+gate10 preserves the hidden byte and the two protected bits. The
+reopening scans shift 23 and 13 bits respectively. Both builds matched
+all 47 frames and both replays, SHA-256
+`d96f5d67eba06bbe5f99307bb88d4096e908c76b1580e7afe7a9ff8343a008e8`.
+One unpinned source / flat / generated sample took 0.71 / 0.70 / 5.14 s
+before and 0.74 / 0.74 / 4.91 s after on dynamic, 0.59 / 0.58 / 4.00 s
+and 0.59 / 0.56 / 3.99 s on static. Peak RSS ranged from 79,248 to
+86,432 KiB across the four triples. A pending read before release
+reported the solver limit with the read and both reservations, exited
+2 and preserved the prior file. Reachability remains unproved.
+
 ### Eight triangles and ownership reconfiguration
 
 The 1,024-branch fixture uses 217,989 ICL bytes and 270 PDL bytes for
@@ -1238,6 +1448,61 @@ Vim and Neovim corpus checks passed. Each build passed 11,240 IEEE
 checks including 134 K04 checks, seven offline Tessent goldens and
 114 directional comparisons. The static comparisons used the
 ordinary pattern-trace helper from the documented recipe.
+
+### Repeated mixed groups and dependent TAPs
+
+[IndependentTapPhases](../../tests/src/pattern/test_independent_tap_phases.py)
+checks repeated groups on 2, 4, 16 and 32 four-bit lanes. Odd TAPs load
+instruction 3 while their peers capture 0001 and retain 0010. Each group
+writes instruction 3 on even lanes and data 5 then 10 on odd lanes. The
+last apply reads 1010 with status zero and retains zero on even lanes.
+Each lane shifts four bits per apply. A trace in `Solve` showed **four
+one-frame solves** with cycle costs 10 / 10 / 10 / 9. For N lanes the
+change costs are N/2, N, N/2 and 0. Sharing TDI on two lanes failed
+the separate TCK and TDO requirement. With separate clocks it failed
+the single raw scan requirement. Both preserved the preceding pattern.
+
+The two-lane chain qualifies each child's select with its parent gate.
+Both TAPs first load instruction 3 (10 cycles, two changes). Each target
+access rules out horizons one and two before opening gate0, opening
+gate1, then shifting the target and closing both gates. The longer lane
+shifts 1 / 2 / 6 bits. The joint optimizer chose 24 cycles and four
+changes for the write, then 24 cycles and three changes for the read.
+Generated PDL has seven applies including setup.
+
+A private diagnostic tried data instructions and the earliest possible
+gate openings with a closed peer, then closed both gates on the final
+scan. The 500 ms feasibility probe used temporary assumptions. On the
+chain it found the same costs in 6–10 ms. The unhinted optimizer still
+had to settle the objectives and ties. Removing child select gating
+in a flat two-selector control with off-path updates gave an unknown
+probe and a solver limit at horizon three, both with and without the
+probe (3.36 / 2.71 s, 181132 / 176932 KiB, prior file intact). This
+does not establish infeasibility. No new TAP shortcut was enabled.
+
+The following are single unpinned samples on the
+[same host](#eight-triangles-and-ownership-reconfiguration) at load
+12.2–15.6. Bytes include ICL, BSDL and PDL. Each cell gives source /
+flat / generated seconds, then maximum KiB. All 45 processes succeeded.
+Use `--model_readback --debug` and the helper's `--bsdl` bindings on
+source ICL. The flat model contains the bindings. Both test builds also
+replayed generated PDL on flat ICL and checked flat reserialization.
+
+| Lanes | Bytes | Saved dynamic | Revised dynamic | Revised static |
+| --- | --- | --- | --- | --- |
+| 2 | 4003 | 0.14 / 0.16 / 0.07, 114488 | 0.17 / 0.15 / 0.09, 114648 | 0.18 / 0.17 / 0.11, 119984 |
+| 4 | 7391 | 0.23 / 0.22 / 0.12, 115632 | 0.23 / 0.24 / 0.13, 115796 | 0.25 / 0.28 / 0.14, 120968 |
+| 16 | 27923 | 0.62 / 0.58 / 0.28, 122544 | 0.64 / 0.67 / 0.30, 122840 | 0.76 / 0.76 / 0.38, 128104 |
+| 32 | 55571 | 1.03 / 1.11 / 0.52, 135676 | 1.07 / 1.02 / 0.56, 135704 | 1.48 / 1.51 / 0.74, 140836 |
+| 2, chain | 5074 | 0.97 / 1.00 / 0.20, 115632 | 0.95 / 0.92 / 0.19, 115516 | 0.93 / 0.89 / 0.19, 120820 |
+
+| Lanes | Generated PDL SHA-256 across builds and replays |
+| --- | --- |
+| 2 | `d8b34100c80514f33b58a446e90270c88e47936cadc237e425edff3307f38bfd` |
+| 4 | `8f68694baf2cddd5ce1ebb34dddc00252d7c7e3fbc217697c213474e71ef37ac` |
+| 16 | `bc15117e8769753800ecad3b229743b986b17f7a2a675f5064011f9c28afaac3` |
+| 32 | `0dd9eb29bf11e49d54e05909f7ed21e711424524c43c42cb453dfb05a4efecdb` |
+| 2, chain | `8b9e9e7358e0c590832919982f8265742b3d8d9733ec771516553de8596143aa` |
 
 ### Contended multi-TAP runs
 

@@ -92,10 +92,7 @@ class DependencyScheduling(unittest.TestCase):
         self.check_case('deep', 'DeepDependencies')
 
     def test_deep_tree_with_protected_storage(self):
-        source = (FIXTURE / 'deep.icl').read_text().replace(
-            "ScanRegister gate0 { ScanInSource si;",
-            "ScanRegister held[1:0] { ScanInSource si; ResetValue 2'b10; }\n"
-            "  ScanRegister gate0 { ScanInSource held[0];")
+        source = self.protected_deep_tree()
         (self.directory / 'source.icl').write_text(source)
         (self.directory / 'source.pdl').write_text(
             'iReset\niTake held -persistent\niState held 2\niWrite target 0xa5\niApply\n')
@@ -111,6 +108,66 @@ class DependencyScheduling(unittest.TestCase):
             self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
             self.assertEqual(text, (self.directory / 'again.pdl').read_text())
         print(f'protected deep40: bytes={len(source)} seconds={elapsed:.6f}', flush=True)
+
+    @staticmethod
+    def protected_deep_tree():
+        return (FIXTURE / 'deep.icl').read_text().replace(
+            "ScanRegister gate0 { ScanInSource si;",
+            "ScanRegister held[1:0] { ScanInSource si; ResetValue 2'b10; }\n"
+            "  ScanRegister gate0 { ScanInSource held[0];")
+
+    def test_deep_repeated_ownership_change(self):
+        (self.directory / 'source.icl').write_text(self.protected_deep_tree())
+        pdl = self.directory / 'source.pdl'
+        prefix = """iPDLLevel 1
+iReset
+iTake held -persistent; iState held 2
+iWrite target 0xa5; iApply
+iWrite gate20 0; iApply
+iTake gate20; iState gate20 0
+iRunLoop 5 -tck
+"""
+        pdl.write_text(prefix + """iRelease gate20
+iWrite target 0x5a; iApply
+iWrite gate10 0; iApply
+iTake gate10; iState gate10 0
+iRunLoop 7 -tck
+iRelease gate10
+iWrite target 0xa5; iApply
+""")
+        result = self.replay_sparse('DeepDependencies')
+        frames = result.split('iApply\n')
+        self.assertEqual(frames.pop(), '')
+        self.assertEqual(len(frames), 47)
+        self.assertEqual([(i, line) for i, frame in enumerate(frames)
+                          for line in frame.splitlines() if line.startswith(('iState', 'iRunLoop'))],
+                         [(0, 'iState held 0b10'), (42, 'iState gate20 0b0'),
+                          (42, 'iRunLoop 5 -tck'), (45, 'iState gate10 0b0'),
+                          (45, 'iRunLoop 7 -tck')])
+        # The closing scan still includes the target. The reopening scan
+        # stops at the closed gate, retaining every deeper gate and byte.
+        gates = [0] * 40
+        target = 0
+        for index, frame in enumerate(frames):
+            visible = gates.index(0) + 1 if 0 in gates else 40
+            open_path = all(gates)
+            if index < 40:
+                gates[index] = 1
+            elif index in (41, 42):
+                gates[20] = index - 41
+            elif index in (44, 45):
+                gates[10] = index - 44
+            else:
+                target = 0x5a if index == 43 else 0xa5
+            loads = [f'iWrite gate{i} 0b{gates[i]}' for i in range(visible)]
+            loads.append('iWrite held 0b10')
+            if open_path:
+                loads.append(f'iWrite target 0b{target:08b}')
+            self.assertCountEqual([line for line in frame.splitlines()
+                                   if line.startswith('iWrite ')], loads)
+
+        pdl.write_text(prefix + 'iRead target 0xa5\niWrite target 0x5a\niApply -together\n')
+        self.check_blocked_read('reserved gate20 = 0', 'reserved held = 10', 'iRead target')
 
     def test_deep_tree_with_explicit_protected_control_update(self):
         source = (FIXTURE / 'deep.icl').read_text().replace(
@@ -381,6 +438,29 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 result = self.run_sparse_merge(count, routes, count - 1)
                 self.check_sparse_result(result, count, routes, count - 1, best)
 
+    def test_sparse_three_write_groups(self):
+        def clique(base):
+            return tuple(itertools.combinations(range(base, base + 4), 2))
+
+        shared = clique(0) + clique(3)
+        for routes, held, writes in ((clique(0), 63, 3),
+                                     (clique(0) + clique(4), 63, 6),
+                                     (shared, 63, 5), (shared, 3, 6)):
+            with self.subTest(routes=routes, held=held):
+                self.assertEqual(len(self.check_sparse_merge(64, routes, held)), writes)
+
+        # Two closed gates would leave their pair uncovered. Keep the
+        # earliest name in each clique low, including gate10 before gate8.
+        bases = range(0, 20, 4)
+        routes = tuple(edge for base in bases for edge in clique(base))
+        best = {i for base in bases
+                for i in sorted(range(base, base + 4), key=lambda j: f'gate{j}')[1:]}
+        self.assertEqual(len(best), 15)
+        for count in (64, 1024):
+            with self.subTest(count=count):
+                result = self.run_sparse_merge(count, routes, count - 1)
+                self.check_sparse_result(result, count, routes, count - 1, best)
+
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
                 (64, ((0, 1), (2, 3), (0, 2))),  # Gates 1 and 3 miss the last route.
@@ -401,32 +481,44 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
             with self.subTest(count=count):
                 self.check_sparse_ownership_change(count)
 
-    def check_sparse_ownership_change(self, count):
+    def test_sparse_repeated_ownership_change(self):
+        self.check_sparse_ownership_change(64, repeat=True)
+
+    def check_sparse_ownership_change(self, count, repeat=False):
         routes = tuple((2 * i, 2 * i + 1) for i in range(8))
         held = count - 1
-        result = self.run_sparse_merge(count, routes, held, """iWrite gate1 0; iApply
-iTake gate1; iState gate1 0
-iRunLoop 5 -tck
+        changes = [(1, 5), (0, 7)] if repeat else [(1, 5)]
+        extra = ''.join(f"""iWrite gate{gate} 0; iApply
+iTake gate{gate}; iState gate{gate} 0
+iRunLoop {wait} -tck
 iMerge -begin; iCall high; iCall low; iMerge -end
-iRelease gate1
-""")
+iRelease gate{gate}
+""" for gate, wait in changes)
+        result = self.run_sparse_merge(count, routes, held, extra)
         frames = re.split(r'iApply(?: -together)?\n', result)[:-1]
-        self.assertEqual(len(frames), 7)
         together = 'iApply -together'
-        self.assertEqual(
-            re.findall(r'^i(?:Apply(?: -together)?|RunLoop \d+ -tck)$', result, re.M),
-            ['iApply', together, 'iRunLoop 2 -tck', together, 'iApply',
-             'iRunLoop 5 -tck', 'iApply', together, 'iRunLoop 2 -tck', together],
-        )
+        merge = ['iApply', together, 'iRunLoop 2 -tck', together]
+        events = merge.copy()
         self.assertIn(f'iState gate{held} 0b0\n', frames[0])
-        self.assertIn('iState gate1 0b0\n', frames[4])
         odd = set(range(1, 16, 2))
         closed = odd - {1}
-        picks = [{int(i) for i in re.findall(r'iWrite gate(\d+) 0b1\n', frame)} for frame in frames]
-        self.assertEqual(picks, [odd] * 3 + [closed] + [closed | {0}] * 3)
-        for frame in frames[-2:]:
-            self.assertIn('iWrite target0 0b10100101\n', frame)
-            self.assertIn('iWrite target7 0b01011010\n', frame)
+        picks = [odd] * 3
+        for gate, wait in changes:
+            events += ['iApply', f'iRunLoop {wait} -tck'] + merge
+            picks += [closed] + [closed | {1 - gate}] * 3
+            self.assertIn(f'iState gate{gate} 0b0\n', frames[len(picks) - 3])
+        self.assertEqual(re.findall(r'^i(?:Apply|RunLoop).*$', result, re.M), events)
+        self.assertEqual(len(frames), len(picks))
+        previous = set()
+        for index, (frame, opened) in enumerate(zip(frames, picks)):
+            loads = [f'iWrite gate{i} 0b{int(i in opened)}' for i in range(count)]
+            visible = {i for i, route in enumerate(routes) if previous.intersection(route)}
+            visible.update(i for i in previous if i >= len(routes))
+            data = {0: 0xa5, 7: 0x5a if index >= 2 else 0}
+            loads.extend(f'iWrite target{i} 0b{data.get(i, 0):08b}' for i in visible)
+            self.assertCountEqual([line for line in frame.splitlines()
+                                   if line.startswith('iWrite ')], loads)
+            previous = opened
 
     def test_sparse_blocked_ownership_preserves_output_with_pending_read(self):
         self.run_sparse_merge(64, ((0, 1), (2, 3)), 63)
@@ -439,17 +531,20 @@ iRead target0 0xa5
 iWrite pair[15:8] 0xa5
 iApply -together
 """)
+        self.check_blocked_read('reserved gate0 = 0', 'reserved gate1 = 0', 'iRead target0')
+
+    def check_blocked_read(self, *details):
         output = self.directory / 'result.pdl'
         output.write_bytes(b'previous artifact\n')
         failure = subprocess.run(
-            [str(BIN), '--icl', 'source.icl', '--pdl', pdl.name,
+            [str(BIN), '--icl', 'source.icl', '--pdl', 'source.pdl',
              '--output', output.name],
             cwd=self.directory, capture_output=True, text=True, timeout=60,
         )
         diagnostic = failure.stdout + failure.stderr
         self.assertEqual(failure.returncode, 2, diagnostic)
-        self.assertIn('reserved gate0 = 0', diagnostic)
-        self.assertIn('reserved gate1 = 0', diagnostic)
+        for detail in details:
+            self.assertIn(detail, diagnostic)
         self.assertEqual(output.read_bytes(), b'previous artifact\n')
 
     def run_sparse_merge(self, count, routes, held, extra=''):
@@ -476,13 +571,17 @@ iRelease gate63
 """.replace("gate63", f"gate{held}").replace("15:8", f"{width - 1}:{width - 8}") + extra)
         return self.replay_sparse()
 
-    def replay_sparse(self):
+    def replay_sparse(self, top='WideDependencies'):
         self.run_tool('--icl', 'source.icl', '--pdl', 'source.pdl', '--debug', '--output', 'result.pdl')
-        result = (self.directory / 'result.pdl').read_text()
-        for icl, pdl in (('debug/WideDependencies.icl', 'source.pdl'), ('source.icl', 'result.pdl')):
-            self.run_tool('--icl', icl, '--pdl', pdl, '--output', 'again.pdl')
-            self.assertEqual(result, (self.directory / 'again.pdl').read_text())
-        return result
+        result = (self.directory / 'result.pdl').read_bytes()
+        flat = f'debug/{top}.icl'
+        self.run_tool('--icl', flat, '--pdl', 'source.pdl', '--debug', '--output', 'flat/result.pdl')
+        self.assertEqual(result, (self.directory / 'flat/result.pdl').read_bytes())
+        self.assertEqual((self.directory / flat).read_bytes(),
+                         (self.directory / 'flat' / flat).read_bytes())
+        self.run_tool('--icl', 'source.icl', '--pdl', 'result.pdl', '--output', 'again.pdl')
+        self.assertEqual(result, (self.directory / 'again.pdl').read_bytes())
+        return result.decode()
 
     def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
         held = count - 1 if held is None else held
@@ -500,6 +599,7 @@ iRelease gate63
         # Prefer fewer changes, then a zero at the earliest name in a tie.
         best = min(feasible, key=lambda s: (len(s), [i in s for i in selectors]))
         self.check_sparse_result(result, count, routes, held, best)
+        return best
 
     def check_sparse_result(self, result, count, routes, held, best):
         gates = [f'iWrite gate{i} 0b{int(i in best)}' for i in range(count)]
