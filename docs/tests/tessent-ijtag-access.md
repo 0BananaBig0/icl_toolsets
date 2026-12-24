@@ -1360,6 +1360,61 @@ checks including 134 K04 checks, seven offline Tessent goldens and
 114 directional comparisons. The static comparisons used the
 ordinary pattern-trace helper from the documented recipe.
 
+### Repeated mixed groups and dependent TAPs
+
+[IndependentTapPhases](../../tests/src/pattern/test_independent_tap_phases.py)
+checks repeated groups on 2, 4, 16 and 32 four-bit lanes. Odd TAPs load
+instruction 3 while their peers capture 0001 and retain 0010. Each group
+writes instruction 3 on even lanes and data 5 then 10 on odd lanes. The
+last apply reads 1010 with status zero and retains zero on even lanes.
+Each lane shifts four bits per apply. A trace in `Solve` showed **four
+one-frame solves** with cycle costs 10 / 10 / 10 / 9. For N lanes the
+change costs are N/2, N, N/2 and 0. Sharing TDI on two lanes failed
+the separate TCK and TDO requirement. With separate clocks it failed
+the single raw scan requirement. Both preserved the preceding pattern.
+
+The two-lane chain qualifies each child's select with its parent gate.
+Both TAPs first load instruction 3 (10 cycles, two changes). Each target
+access rules out horizons one and two before opening gate0, opening
+gate1, then shifting the target and closing both gates. The longer lane
+shifts 1 / 2 / 6 bits. The joint optimizer chose 24 cycles and four
+changes for the write, then 24 cycles and three changes for the read.
+Generated PDL has seven applies including setup.
+
+A private diagnostic tried data instructions and the earliest possible
+gate openings with a closed peer, then closed both gates on the final
+scan. The 500 ms feasibility probe used temporary assumptions. On the
+chain it found the same costs in 6–10 ms. The unhinted optimizer still
+had to settle the objectives and ties. Removing child select gating
+in a flat two-selector control with off-path updates gave an unknown
+probe and a solver limit at horizon three, both with and without the
+probe (3.36 / 2.71 s, 181132 / 176932 KiB, prior file intact). This
+does not establish infeasibility. No new TAP shortcut was enabled.
+
+The following are single unpinned samples on the
+[same host](#eight-triangles-and-ownership-reconfiguration) at load
+12.2–15.6. Bytes include ICL, BSDL and PDL. Each cell gives source /
+flat / generated seconds, then maximum KiB. All 45 processes succeeded.
+Use `--model_readback --debug` and the helper's `--bsdl` bindings on
+source ICL. The flat model contains the bindings. Both test builds also
+replayed generated PDL on flat ICL and checked flat reserialization.
+
+| Lanes | Bytes | Saved dynamic | Revised dynamic | Revised static |
+| --- | --- | --- | --- | --- |
+| 2 | 4003 | 0.14 / 0.16 / 0.07, 114488 | 0.17 / 0.15 / 0.09, 114648 | 0.18 / 0.17 / 0.11, 119984 |
+| 4 | 7391 | 0.23 / 0.22 / 0.12, 115632 | 0.23 / 0.24 / 0.13, 115796 | 0.25 / 0.28 / 0.14, 120968 |
+| 16 | 27923 | 0.62 / 0.58 / 0.28, 122544 | 0.64 / 0.67 / 0.30, 122840 | 0.76 / 0.76 / 0.38, 128104 |
+| 32 | 55571 | 1.03 / 1.11 / 0.52, 135676 | 1.07 / 1.02 / 0.56, 135704 | 1.48 / 1.51 / 0.74, 140836 |
+| 2, chain | 5074 | 0.97 / 1.00 / 0.20, 115632 | 0.95 / 0.92 / 0.19, 115516 | 0.93 / 0.89 / 0.19, 120820 |
+
+| Lanes | Generated PDL SHA-256 across builds and replays |
+| --- | --- |
+| 2 | `d8b34100c80514f33b58a446e90270c88e47936cadc237e425edff3307f38bfd` |
+| 4 | `8f68694baf2cddd5ce1ebb34dddc00252d7c7e3fbc217697c213474e71ef37ac` |
+| 16 | `bc15117e8769753800ecad3b229743b986b17f7a2a675f5064011f9c28afaac3` |
+| 32 | `0dd9eb29bf11e49d54e05909f7ed21e711424524c43c42cb453dfb05a4efecdb` |
+| 2, chain | `8b9e9e7358e0c590832919982f8265742b3d8d9733ec771516553de8596143aa` |
+
 ### Contended multi-TAP runs
 
 With six processes sharing one CPU, all six baseline runs per build at
