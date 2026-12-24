@@ -1118,6 +1118,68 @@ build gave two unknowns and optimizer success on the self-captured
 triangle below. The modeled note was `0b10100101` and all six PDLs
 (normal and forced, source plus two replays) matched byte for byte.
 
+### Repeated ownership changes
+
+Run the [dependency tests](../../tests/src/pattern/test_dependency_scheduling.py)
+with `-k ownership` and `-k deep` separately. Each selection passed four
+tests on the saved and revised generators in both builds. The full revised
+script passed all 28 tests per build. The 64-branch oracle also ran
+separately with `check_sparse_ownership_change(1024, repeat=True)` on
+both revised builds. After each close and hold, the first pair switches
+from gate1 to gate0 and back to gate1. The eleven frames shift 1,024 bits
+initially, 1,112 bits on each reopening and 1,120 bits otherwise. Six
+grouped updates retain 0xa5 and 0x5a across waits of 2, 5, 2, 7 and 2 TCKs.
+The 217,122-byte model and 532-byte PDL give SHA-256
+`002bb17ce59ebc79cddc52d1dd3d7ab48d1fc157270a4b3c2fe7fc5b283420c6`.
+Neither standalone workload has TAP transitions.
+
+A 20.06 s dynamic source trace (191,452 KiB) spent 15.81 s replaying
+over twelve million register visits. Frame construction took 2.17 s,
+optimization 1.03 s, prerequisite construction 0.21 s and prerequisite
+proofs 0.27 s. Reusing a previous selector choice would miss the main
+cost and could conflict with a new reservation. The revised replay
+decodes a complete serial shift on a stable path once per frame. This
+replaces one register walk per bit with one trace and a temporary map
+of the active loads. No model or route survives a change in ownership.
+The [replay guards](../src/pattern/pattern-generation.md#dependency-guided-scheduling)
+retain per-clock checks where intermediate state can matter.
+
+Three alternating rounds used the [same host and commands](#eight-triangles-and-ownership-reconfiguration)
+as the clique tests. Each cell gives median / worst seconds and peak
+KiB. The dynamic pair ran two processes together on CPU 10 with
+`taskset -c 10` in separate directories (six samples per phase).
+The static series ran one process at a time without affinity. A second
+dynamic series ran alongside the seven-worker suite. These last two
+series have three samples per phase. Other builds and checks overlapped
+the measurements. One-minute load ranged from 8.3 to 15.6.
+
+| Series | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Pair, saved | 76.72 / 83.87, 198968 | 69.05 / 85.16, 200700 | 57.52 / 61.49, 143104 |
+| Pair, revised | 13.02 / 13.70, 198612 | 13.57 / 14.82, 200544 | 14.21 / 14.80, 142060 |
+| Static, saved | 21.13 / 38.96, 197404 | 19.49 / 41.77, 199468 | 21.31 / 40.64, 140648 |
+| Static, revised | 4.11 / 5.83, 189664 | 4.07 / 5.87, 198964 | 4.19 / 5.71, 140428 |
+| Alongside, saved | 31.47 / 40.82, 198224 | 39.38 / 41.33, 200880 | 36.53 / 39.82, 141640 |
+| Alongside, revised | 5.91 / 6.06, 198984 | 5.91 / 6.49, 199440 | 5.71 / 7.12, 142036 |
+
+All 72 diagnostic processes finished with matching output. Four saved
+sources, four flat runs and two generated replays in the pair exceeded
+60 s. The diagnostics let them finish. The harness still stops each
+process at 60 s. No revised diagnostic exceeded that bound.
+
+The 40-stage case (5,398 ICL and 310 PDL bytes) checks each visible
+register against the route **before** the update. Closing gate20 and
+gate10 preserves the hidden byte and the two protected bits. The
+reopening scans shift 23 and 13 bits respectively. Both builds matched
+all 47 frames and both replays, SHA-256
+`d96f5d67eba06bbe5f99307bb88d4096e908c76b1580e7afe7a9ff8343a008e8`.
+One unpinned source / flat / generated sample took 0.71 / 0.70 / 5.14 s
+before and 0.74 / 0.74 / 4.91 s after on dynamic, 0.59 / 0.58 / 4.00 s
+and 0.59 / 0.56 / 3.99 s on static. Peak RSS ranged from 79,248 to
+86,432 KiB across the four triples. A pending read before release
+reported the solver limit with the read and both reservations, exited
+2 and preserved the prior file. Reachability remains unproved.
+
 ### Eight triangles and ownership reconfiguration
 
 The 1,024-branch fixture uses 217,989 ICL bytes and 270 PDL bytes for

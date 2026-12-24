@@ -12321,6 +12321,34 @@ class ScanScheduler::Impl {
     }
     return {std::move(writable), std::move(reset_held)};
   }
+  // A standalone shift changes only the serial input and shift storage.
+  // Restrict route controls to logic over held update values. A port hold,
+  // reset dependency or one-hot return can require checks on every tick.
+  bool StableShift(const NetworkState& state,
+                   const std::map<size_t, std::string>& preserved) const {
+    for (const auto& [id, mask] : preserved) {
+      if (netlist_.nodes[id].kind != "ScanRegister") return false;
+    }
+    for (const auto& [id, index] : control_seen_) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister" && node.model != ModelKind::kLogic) {
+        return false;
+      }
+    }
+    for (size_t id : reset_order_) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister" ||
+          (node.reset &&
+           (node.reset->node != kMissing || state.Read(*node.reset) != '0'))) {
+        return false;
+      }
+    }
+    return std::none_of(graph_.begin(), graph_.end(), [&](const auto& vertex) {
+      return vertex.bit.node != kMissing &&
+             netlist_.nodes[vertex.bit.node].kind == "OneHotScanGroup";
+    });
+  }
+
   ScanStep Replay(const Frame& frame, const z3::model& model,
                   const std::map<size_t, std::string>& expected,
                   const std::set<size_t>& required, bool events,
@@ -12538,7 +12566,24 @@ class ScanScheduler::Impl {
       replay->Clock(controls, true, check);
       if (check) check(*replay);
       for (auto& [id, control] : controls) control = {'0', '1', '0', '1'};
-      for (size_t tick = 0; tick < clocks; ++tick) {
+      std::map<size_t, std::string> complete;
+      if (!events && !client_controls_ && !sample && lanes.size() == 1 &&
+          clocks >= 32 && StableShift(*replay, preserved)) {
+        // Decode the actual stream on the post-capture route. No shift
+        // storage survives a full traversal. Drive the last bit below.
+        const auto path = TraceSerialPath(*replay, roots.front(), false);
+        const auto& serial = lanes.front().second.serial;
+        size_t offset = 0;
+        for (const auto& [id, suffix] : path.registers) {
+          const auto width = netlist_.nodes[id].Width();
+          auto bits = serial.substr(offset, width);
+          std::reverse(bits.begin(), bits.end());
+          complete.emplace(id, InvertBits(bits, path.inverted != suffix));
+          offset += width;
+        }
+      }
+      for (size_t tick = complete.empty() ? 0 : clocks - 1; tick < clocks;
+           ++tick) {
         std::map<size_t, std::string> inputs;
         for (const auto& [input, index] : longest_lanes) {
           auto [entry, inserted] = inputs.try_emplace(input.first);
@@ -12552,7 +12597,11 @@ class ScanScheduler::Impl {
           controls = ClientControls(replay, active, "shift", selections);
         }
         if (sample) sample(tick, *replay);
-        replay->Clock(controls, true, check);
+        if (complete.empty()) {
+          replay->Clock(controls, true, check);
+        } else {
+          replay->ShiftComplete(complete, controls);
+        }
         if (check) check(*replay);
       }
       for (auto& [id, control] : controls) control = {'0', '0', '1', '1'};
