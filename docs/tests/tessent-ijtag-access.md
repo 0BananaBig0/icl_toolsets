@@ -1059,6 +1059,85 @@ dynamic scans byte for byte. The updated static source took 15.50
 seconds and its replays took 14.13 and 11.92 seconds. Completion of
 this larger repeated workload remains sensitive to host load.
 
+### Scheduling qualification on 2026-12-24
+
+The comparison starts at `b53e53d1`. Rebuild with the
+[static recipe](#static-verification) and the same pinned Z3 4.13.3
+source and flags in a separate CMake tree with
+`-DZ3_BUILD_LIBZ3_SHARED=ON`. Use the shared install prefix in
+`Z3_LIBS` for the dynamic build. The final archive from `make z3-deps`
+gave the same static executable as the intermediate archive of the
+same release's PIC objects. The static linker warns that glibc account
+and service lookups may require matching runtime libraries.
+
+| Generator | Executable SHA-256 |
+| --- | --- |
+| Saved dynamic | `cd65c00185ab03826cbcdd8318847541a87ac62d5cc4138d3a07525675830e5a` |
+| Saved static | `53308fbf45fb3727f41f34a32c65df3c5355042151cb1ecf085ce2ffd12a1387` |
+| Revised dynamic | `c57f00e2a6be0ec74a9c31eae6edd6066f0741c3506ede30555557125d6d5055` |
+| Revised static | `9b1633357a47a962efaa9e248f8e029ec0699e96512eda2a9e6fdb1bce2dfcff` |
+
+Both revised builds reproduced these 1,024-branch PDL hashes on source,
+flat and generated replay. Flat ICL serialized identically. The objective
+still minimizes prerequisite writes and then unsigned load XOR fill by
+name. Selecting for shorter scans would change the
+[equal-cost control](#eight-triangles-and-ownership-reconfiguration).
+
+| Control | PDL SHA-256 |
+| --- | --- |
+| Eight triangles | `865a8e773bd72d2501f25efdd955480dcdb2de47291cc0a65768b851fc0b3e0b` |
+| One ownership change | `8c111278146bb4614d2a7bc600efa4c2cf2f5a9726e8a2a4661ca96fe494cf81` |
+
+A separate two-register comparison exercised the 32-bit threshold.
+For total widths 31, 32, 33 and 65, the final register had 13 bits.
+The first register used both index directions. All eight combinations
+of input, inter-register and output inversion matched the saved
+dynamic generator in both builds. The 64 cases checked writes followed
+by modeled self-capture, both read values, zero status and identical PDL.
+
+The [split verification commands](#verification-commands) used three
+Make jobs and seven Python workers. Each build passed 2,061 generator
+tests across all 103 scripts with zero skips and no failed scripts.
+The 98 parallel scripts passed 1,893 tests. Each separate script exited
+zero in both builds.
+
+| Separate script | Tests per build |
+| --- | ---: |
+| `test_dependency_scheduling.py` | 28 |
+| `test_independent_tap_phases.py` | 24 |
+| `test_multiple_tap_scheduling.py` | 44 |
+| `test_client_scan_controls.py` | 53 |
+| `test_ordinary_read_scope.py` | 19 |
+
+`make formatcheck namingcheck`, the remaining dynamic and static checks,
+and the static runtime and flatten checks passed. The editor tests
+passed on Vim and Neovim. The corpus reached 342/342 grammar and
+120/120 scanner rules. Handwritten line and branch coverage was not
+remeasured. Its [strict gate](../requirements.md#t1-handwritten-logic)
+remains open.
+
+Both builds passed 11,240 IEEE checks including 134 K04, seven offline
+Tessent goldens and 114 directional comparisons. The ANTLR comparison
+used Honza revision `333f8bc7a54964138ac14a34fde9e942c496436d` and
+runtime 4.7.2. Its six tests passed. The additional raw
+`python3 tests/antlr_diff.py --binary build/icl-format` comparison
+exited 1. Of 2,576 files, 2,102 agreed, 310 were accepted only locally
+and 164 only by the reference. The latter set exactly matches the
+[adjudicated rejections](../../tests/cases/upstream/differential-adjudication.json).
+
+`make model-corpus-check` and `test_tessent_icl_sources.py` passed.
+The audit of 1,368 files found 1,818 effective modules, with 1,111
+canonical results, 12 unsupported and 695 original elaboration failures.
+All 33 modules in `tessent_merged_icl.icl` and 34 in its `_1` companion
+reached canonical reserialization. Scheduling used the five
+[full-chip requests](#full-chip-compatibility) separately. Both builds
+matched the [direct and reverse hashes](#reproduction-and-results).
+The archived exports produced five matching ordered applies on each
+CPU and four on each PIC. CPU physical replay matched too. PIC lacks
+the required TAP and rejected physical replay at the first apply.
+Strict rejection preserved both existing artifacts. These checks used
+archived outputs locally. No live vendor or hardware run took place.
+
 ### Three-write groups (2026-12-24)
 
 Run `python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" -k
@@ -1117,6 +1196,16 @@ test. Both unpinned builds passed all 11 sparse tests, including the
 build gave two unknowns and optimizer success on the self-captured
 triangle below. The modeled note was `0b10100101` and all six PDLs
 (normal and forced, source plus two replays) matched byte for byte.
+
+A final dynamic comparison included the replay change below. Three
+alternating pairs on CPU 12 at lighter load (2.7–3.7) passed all 36
+processes with the same clique hash. These samples measure the combined
+changes. They do not resolve the earlier failures at higher load.
+
+| Pair | Source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- |
+| Saved | 8.79 / 9.02, 156028 | 8.70 / 9.18, 157596 | 8.23 / 8.48, 125360 |
+| Revised | 2.21 / 2.22, 155560 | 2.14 / 2.26, 157196 | 1.88 / 2.00, 125252 |
 
 ### Repeated ownership changes
 

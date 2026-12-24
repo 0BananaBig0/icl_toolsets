@@ -223,9 +223,11 @@ now compares 4, 16 and 32 lanes under contention. Extend the comparison
 to longer schedules with multiple independent cost tradeoffs. Preserve
 the joint optimizer when the preliminary proof cannot settle every cost.
 
-The [mixed TAP measurements](../../tests/tessent-ijtag-access.md#mixed-tap-scheduling)
-cover a greedy instruction setup and a simultaneous instruction and data
-update. Each can use one frame. Keep longer horizons joint until the
+The [repeated mixed groups](../../tests/tessent-ijtag-access.md#repeated-mixed-groups-and-dependent-taps)
+through 32 lanes use four separate one-frame solves. Two nested
+selects on two TAPs require three frames for each access. A variant
+with ungated off-path storage still reaches the solver limit. Determine
+its reachability and costs. Keep longer horizons joint until the
 planner can prove independence at each phase. Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a
 comparison can consume bits left by an earlier shift. Cross-TAP capture
@@ -237,9 +239,11 @@ register can be affected by a raw update. Keep those cases in qualification.
   held bit values and final route as well as access success. Keep controls
   for persistent carry, scoped procedure return, release and reset.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
-- Extend the [overlapping route and ownership measurements](../../tests/tessent-ijtag-access.md#eight-triangles-and-ownership-reconfiguration)
-  to groups that jointly need more than two writes and to repeated
-  ownership changes on deeper access paths. A group with a shared
+- [Five disjoint cliques](../../tests/tessent-ijtag-access.md#three-write-groups-2026-12-24)
+  now need three writes each. [Repeated ownership changes](../../tests/tessent-ijtag-access.md#repeated-ownership-changes)
+  cover 40 nested stages and 1,024 branches. Investigate conflicts
+  spanning more than two groups and remaining sensitivity to load.
+  A group with a shared
   selector needs a proof with every outside drive free before its bound
   can contribute to the aggregate. Keep the optimizer for inconclusive
   proofs. A five-write control shifted 80 fewer bits across two grouped

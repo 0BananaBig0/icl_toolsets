@@ -903,8 +903,17 @@ proves that the group needs at least two writes. The planner sums only
 disjoint groups and uses their per-group limits at the resulting lower
 bound.
 
-If the solver rules out that count too, the planner removes the
-per-group limits and tries successive counts through sixteen writes.
+If that count also fails, a conflict between exactly two group limits
+can suggest a join. The union must fit in eight registers. The planner
+removes the tentative limits and asks whether the union alone can use
+at most the sum of its two minima. Only a contradiction replaces the
+two groups with their union and raises the lower bound by one. Each
+join reduces the group count and leaves all outside drives free for
+the proof. A shared selector can contribute only once.
+
+The planner checks a strengthened total with the same tight-count
+and unsigned tie proofs. For higher counts it removes the per-group
+limits and tries successive counts through sixteen writes.
 Each count includes every candidate register, since an optimal route
 can use a register outside the discovered groups.
 
@@ -929,6 +938,16 @@ counts toward the 400 ms deadline for starting proof queries. Each
 attempted lower bound allows four checks, with a 100 ms limit per query.
 An inconclusive proof or an exhausted search leaves the original
 optimizer in charge. [Reserved merge and tie tests](../../../tests/src/pattern/test_dependency_scheduling.py)
+
+During concrete replay, a full standalone shift of at least 32 bits
+on one lane can use the serial stream to reconstruct the final shift
+storage in one traversal. The planner traces the post-capture path,
+accounts for inversions and drives the last input bit. This requires
+stable route selectors and inactive resets. Reservations must refer
+only to held ScanRegister values. Sampled reads, client controls,
+event scheduling and one-hot returns retain per-clock replay. Capture,
+update and the final state comparison still run on every frame.
+The next frame starts from the resulting state, including any releases.
 
 A closed scan edge contributes no observation, input length or source
 constraint. Folding constant gates keeps a known bypass from duplicating
