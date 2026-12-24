@@ -225,10 +225,14 @@ the joint optimizer when the preliminary proof cannot settle every cost.
 
 The [repeated mixed groups](../../tests/tessent-ijtag-access.md#repeated-mixed-groups-and-dependent-taps)
 through 32 lanes use four separate one-frame solves. Two nested
-selects on two TAPs require three frames for each access. A variant
-with ungated off-path storage still reaches the solver limit. Determine
-its reachability and costs. Keep longer horizons joint until the
-planner can prove independence at each phase. Shared serial inputs impose
+selects on two TAPs require three frames for each access. The
+[ungated two-selector case](../../tests/tessent-ijtag-access.md#one-apply-lookahead-for-hidden-storage)
+now keeps the route open for an immediate read. The 64-bit probe
+still exhausts the solver budget. Targets wider than 32 bits skip the
+trial to avoid extra failure latency. Investigate that limit, longer
+write horizons and reads separated by waits or reservations. Keep the
+joint fallback when a trial cannot prove all costs and capture conditions.
+Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a
 comparison can consume bits left by an earlier shift. Cross-TAP capture
 and reset feedback can depend on earlier updates, and even an off-path

@@ -1478,7 +1478,9 @@ had to settle the objectives and ties. Removing child select gating
 in a flat two-selector control with off-path updates gave an unknown
 probe and a solver limit at horizon three, both with and without the
 probe (3.36 / 2.71 s, 181132 / 176932 KiB, prior file intact). This
-does not establish infeasibility. No new TAP shortcut was enabled.
+does not establish infeasibility. The later
+[lookahead trial](#one-apply-lookahead-for-hidden-storage) covers the
+ungated control when the next operation reads the same register.
 
 The following are single unpinned samples on the
 [same host](#eight-triangles-and-ownership-reconfiguration) at load
@@ -1503,6 +1505,87 @@ replayed generated PDL on flat ICL and checked flat reserialization.
 | 16 | `bc15117e8769753800ecad3b229743b986b17f7a2a675f5064011f9c28afaac3` |
 | 32 | `0dd9eb29bf11e49d54e05909f7ed21e711424524c43c42cb453dfb05a4efecdb` |
 | 2, chain | `8b9e9e7358e0c590832919982f8265742b3d8d9733ec771516553de8596143aa` |
+
+### One-apply lookahead for hidden storage
+
+Run `python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen" -k ungated_selector_read`
+and repeat with the static generator. Both TAPs start in instruction 3.
+The request writes 10 to `c1.value` and reads it on the next apply.
+The two preceding selectors capture unknown and shorten the return path
+without disabling hidden shifts. With only one clock, opening the first
+selector shifts its unknown capture into the second. Extra clocks from
+the peer supply known padding. Closing both selectors on the write and
+explicitly reopening them read back zero in the diagnostic control.
+
+The trial adapts the candidate and proof checks in `MinimumTapLoads`
+to the padding requirement observed in that trace. With separate TMS,
+it reloads the peer's current instruction during the first gate update.
+With shared TMS it first selects
+IDCODE on the peer. The solver retains each shift and names intermediate
+shift values and known masks every eight clocks. The event work bound
+keeps lengths and costs within 32 bits. Bit-blasting these bounded
+constraints allows a fresh 500 ms query to exclude a lexicographically
+better qualifying write after removing all phase and load hints.
+Shorter write horizons are checked without the read restriction.
+Forcing the cost proof to return unknown with `rlimit=1` in a private
+build reproduced both original diagnostics and preserved prior output.
+
+| TMS | Write frame TCKs | Write changes | Read TCKs | Total after setup |
+| --- | --- | ---: | ---: | ---: |
+| Separate | 10 + 7 + 11 | 6 | 11 | 39 |
+| Shared | 10 + 37 + 37 + 37 | 7 | 37 | 158 |
+
+These are modeled counts excluding the common 10-TCK setup. The
+scheduler ranks qualifying writes at the shortest write horizon.
+Switching the peer from IDCODE to BYPASS in an explicit extra apply
+took 86 TCKs including readback. That schedule saves clocks but uses
+one more write frame. There is no claim of minimum time across applies.
+
+Three alternating rounds compared `ecbaa093` with the lookahead change
+on the [same host and toolchain](#eight-triangles-and-ownership-reconfiguration).
+The source files contained 1,204 ICL, 2,733 BSDL and 232 PDL bytes.
+Run the fixture's source command with `--model_readback --debug` and
+both BSDL bindings. Measure each process with `/usr/bin/time -f '%e %M'`.
+Four processes ran concurrently on logical CPUs 4, 6, 10 and 12
+respectively, alongside regression jobs at one-minute load 3.30–4.05.
+Cells show median / worst wall seconds and peak KiB RSS.
+The saved generator exited 2 in all
+12 source runs with the solver limit and preserved the previous file.
+Those times measure failure latency. All revised runs completed.
+
+| Build and TMS | Saved source | Revised source | Flat with source | Source with generated PDL |
+| --- | --- | --- | --- | --- |
+| Dynamic, separate | 4.40 / 4.56, 412676 | 1.13 / 1.22, 200828 | 1.15 / 1.24, 200988 | 0.25 / 0.27, 83956 |
+| Dynamic, shared | 5.00 / 5.30, 395024 | 1.95 / 2.13, 241612 | 1.91 / 2.01, 241712 | 0.30 / 0.33, 83672 |
+| Static, separate | 4.41 / 4.55, 410792 | 1.12 / 1.23, 199084 | 1.13 / 1.21, 199464 | 0.25 / 0.27, 82388 |
+| Static, shared | 5.05 / 5.22, 393504 | 1.92 / 2.14, 240104 | 1.95 / 1.99, 240796 | 0.30 / 0.34, 82792 |
+
+Both builds returned `1010`. Comparing against 10 gives zero failures,
+and comparing against 5 gives four. The tests also run generated PDL
+on flat ICL. For the matching comparison, generated PDL SHA-256 is
+`2c1515f845b0d0cc281609f8edc9ee686c4afca12cdff9f0addb9ad40c4baef0`
+with separate TMS and
+`68ce2f47efb8f0eb50bc789e1ac6f2dc962de7c0af4c8fe36236728831e1d8ed`
+with shared TMS. A wait, a reserved peer selector, a bare `iTake` on
+the target or a missing read leaves this fixture at the ordinary
+scheduling limit. Shared TDI on the common clock remains rejected.
+These checks use modeled readback.
+
+Separate-TMS probes changed both register widths to 1, 8, 16 and 32
+bits, setting the high bit and the bit two places below it when present.
+Both builds returned the expected data and zero failures. Generated
+PDL and flat ICL matched byte for byte across builds and replays.
+
+At 64 bits (1,207 ICL, 2,733 BSDL and 268 PDL bytes), the unbounded
+width trial added 1.62 s dynamic and 1.82 s static to failed source
+runs alongside other tests. The scheduler now skips the trial above
+32 bits. A debugger breakpoint on `HiddenTarget` confirmed that the
+64-bit input bypassed it. After the other tests finished, sequential
+runs on CPU 4 at one-minute load 2.31–2.54 took 3.16 / 3.23 s dynamic
+and 3.18 / 3.26 s static (saved / revised), peaking at 421,708 KiB.
+All four runs retained the same solver-limit diagnostic and prior
+output. Reachability remains unresolved. The generator suites passed
+2,062 tests in 103 scripts per build with no skips.
 
 ### Contended multi-TAP runs
 

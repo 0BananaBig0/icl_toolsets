@@ -24,6 +24,8 @@ class ResourceReservations {
                 const ScanScheduler& scheduler);
   void AssignedScans(const std::set<size_t>& registers,
                      const ScanScheduler& scheduler);
+  // A take can become protected on the next write before Values has an entry.
+  bool HasReservations() const { return !counts_.empty(); }
   const std::map<size_t, std::string>& Values() const { return values_; }
   std::map<size_t, std::string> CallbackConstraints(
       const Operation& operation, const QueuedAccesses& pending,

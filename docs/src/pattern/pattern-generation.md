@@ -2911,6 +2911,35 @@ Both queries have a 500 ms limit each. An inconclusive result leaves the
 joint optimizer in charge. Concrete replay still checks the full schedule.
 [Contended runs](../../tests/tessent-ijtag-access.md#contended-multi-tap-runs)
 
+#### A hidden register followed by an immediate read
+
+On two parallel TAPs sharing TCK, a scan mux can shorten the return
+path while the hidden register still shifts and updates. Closing the
+path on the write can then destroy data during the scans that reopen it.
+For a full write to a self-capturing register followed immediately by a
+read of the same register, the scheduler can keep the path open.
+Both applies remain separate. The expected read value only controls
+the comparison.
+
+This search requires independent serial inputs and storage, and a
+target no wider than 32 bits. It checks
+that the initial data path hides the target while shift and update are
+enabled. It skips physical access, grouped requests, intervening commands,
+reservations (including an unassigned `iTake`) and reset feedback.
+A peer instruction scan can supply
+padding while a selector opens on the other TAP. A mixed phase requires
+separate TMS pins and appears as `iApply -together` in the generated PDL.
+Shared TMS permits only common phases.
+
+The trial covers three or four write frames. Every shorter horizon must
+be impossible even without the read requirement. At that horizon, a
+qualifying write must leave the target selected for the next data capture.
+The scheduler checks cycles, changes and unsigned load ties without the
+greedy assumptions. It replays the write and tries the actual read on a
+copy for one frame. Only the write takes effect. An inconclusive check
+returns to ordinary scheduling from the original state.
+[Two-TAP results and limits](../../tests/tessent-ijtag-access.md#one-apply-lookahead-for-hidden-storage)
+
 #### Primary solver state in callback-heavy models
 
 A conservative topology index lets primary-input solving omit irrelevant,

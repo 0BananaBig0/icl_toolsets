@@ -5182,6 +5182,58 @@ class ScanScheduler::Impl {
     return steps;
   }
 
+  std::optional<std::vector<ScanStep>> TryAdjacentRead(
+      const std::vector<Operation>& writes, const Operation& read) {
+    if (instruction_registers_.size() != 2 || !parallel_chains_ ||
+        shared_tap_input_ || tap_clocks_.size() != 1 || !clients_.empty() ||
+        !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
+        !tap_ready_ || feedback_resets_ || !overrides_.pins.empty() ||
+        !end_states_.empty() || !state_.DataRegisters().order.empty() ||
+        writes.front().command != "iWrite" ||
+        writes.front().arguments.size() != 2 || read.command != "iRead" ||
+        read.arguments.empty() ||
+        writes.front().arguments.front() != read.arguments.front()) {
+      return {};
+    }
+    const auto target = netlist_.node_ids.find(read.arguments.front());
+    if (target == netlist_.node_ids.end() ||
+        !register_taps_.count(target->second)) {
+      return {};
+    }
+    const auto id = target->second;
+    const auto& node = netlist_.nodes[id];
+    // Wider hidden shifts exhausted the proof budget before fallback.
+    constexpr size_t kMaxLookaheadBits = 32;
+    if (node.kind != "ScanRegister" || node.Width() > kMaxLookaheadBits ||
+        node.name != read.arguments.front() ||
+        !node.inputs.count("CaptureSource") ||
+        node.inputs.at("CaptureSource") !=
+            ResolvePdlTarget(netlist_, node.name).bits) {
+      return {};
+    }
+    try {
+      Impl trial(*this);
+      if (!trial.HiddenTarget(id)) return {};
+      trial.next_capture_ = id;
+      auto steps = trial.Solve(writes, false, 4, {}, false, {}, true, true);
+      if (steps.size() < 3) return {};
+      // Use a normal one-frame solve on a separate copy. Only the real
+      // read may report comparisons or advance the TAPs past the write.
+      Impl preview(trial);
+      if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
+          1) {
+        return {};
+      }
+      state_.Restore(trial.state_);
+      fill_ = std::move(trial.fill_);
+      execution_ = std::move(trial.execution_);
+      return steps;
+    } catch (const std::runtime_error&) {
+      // Retain the original state and ordinary scheduler diagnostics.
+      return {};
+    }
+  }
+
   std::vector<ScanStep> ApplyNative(
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
@@ -7875,6 +7927,14 @@ class ScanScheduler::Impl {
           frame.parallel ? Choose(!*frame.parallel, selected, value) : selected;
     }
   }
+  // The four-frame lookahead uses a Boolean proof. The event work
+  // bound (2^20) keeps lengths, costs and their differences in signed
+  // 32-bit range. Other solves retain their integer objectives.
+  z3::expr ScanCount(size_t n) {
+    return next_capture_ == kMissing ? context_.int_val(n)
+                                     : context_.bv_val(n, 32);
+  }
+
   void SelectScan(z3::optimize& solver, SymbolicNetwork& values, size_t time,
                   Frame& frame) {
     if (!clients_.empty()) {
@@ -7929,8 +7989,8 @@ class ScanScheduler::Impl {
       }
       viable.push_back(context_.bool_val(false));
       observed.push_back(context_.bool_val(false));
-      lengths.push_back(context_.int_val(0));
-      input_lengths.push_back(context_.int_val(0));
+      lengths.push_back(ScanCount(0));
+      input_lengths.push_back(ScanCount(0));
     }
     std::vector<std::vector<z3::expr>> gates(graph_.size());
     for (size_t id : order_) {
@@ -7949,7 +8009,7 @@ class ScanScheduler::Impl {
       if (vertex.bit.node != kMissing) {
         const auto& node = netlist_.nodes.at(vertex.bit.node);
         if (node.kind == "ScanRegister") {
-          lengths[id] = lengths[id] + context_.int_val(node.Width());
+          lengths[id] = lengths[id] + ScanCount(node.Width());
         }
         const auto enable = node.inputs.find("Enable");
         if (enable != node.inputs.end()) {
@@ -8001,10 +8061,15 @@ class ScanScheduler::Impl {
                                   context_.int_val(0));
       }
     }
-    solver.add(count == (frame.parallel ? z3::ite(*frame.parallel,
-                                                  context_.int_val(0), chains)
-                                        : chains));
-    auto clocks = context_.int_val(0);
+    if (next_capture_ != kMissing) {
+      // Both parallel TAP outputs are mandatory, with no client or pin choice.
+      for (const auto& root : frame.selected) solver.add(root);
+    } else {
+      solver.add(count == (frame.parallel ? z3::ite(*frame.parallel,
+                                                    context_.int_val(0), chains)
+                                          : chains));
+    }
+    auto clocks = ScanCount(0);
     for (size_t i = 0; i < roots_.size(); ++i) {
       clocks = z3::ite(frame.selected[i] && lengths[roots_[i]] > clocks,
                        lengths[roots_[i]], clocks);
@@ -9205,7 +9270,7 @@ class ScanScheduler::Impl {
                         std::to_string(key.second);
       const SymbolicValue incoming{context_.bv_const(name.c_str(), 1),
                                    context_.bv_val(1, 1)};
-      const auto cycle = context_.int_val(tick);
+      const auto cycle = ScanCount(tick);
       const auto value =
           Choose(active && cycle < *frame.clocks,
                  Choose(cycle < *frame.clocks - length,
@@ -9288,6 +9353,7 @@ class ScanScheduler::Impl {
     }
     for (size_t tick = 0; tick < maximum; ++tick) {
       pins = SerialPins(pins, frame, time, tick);
+      const auto shifting = ScanCount(tick) < clocks;
       SymbolicNetwork values(netlist_, context_, pins, global_resets_, shifts);
       Values next;
       for (size_t id : registers_) {
@@ -9303,10 +9369,21 @@ class ScanScheduler::Impl {
                                  previous.bits.extract(node.Width() - 1, 1)),
                       z3::concat(incoming.known,
                                  previous.known.extract(node.Width() - 1, 1))};
-        next.emplace(id,
-                     Choose(context_.int_val(static_cast<int>(tick)) < clocks &&
-                                events.at("shift").at(id),
-                            shifted, previous));
+        next.emplace(id, Choose(shifting && events.at("shift").at(id), shifted,
+                                previous));
+      }
+      // Bound expression growth without replacing any shift, including
+      // clocks delivered to storage hidden behind a mux.
+      if (next_capture_ != kMissing && (tick + 1) % 8 == 0) {
+        const auto bind = [&](const z3::expr& value) {
+          z3::expr snapshot(
+              context_, Z3_mk_fresh_const(context_, "shift", value.get_sort()));
+          solver.add(snapshot == value);
+          return snapshot;
+        };
+        for (auto& [id, value] : next) {
+          value = {bind(value.bits), bind(value.known)};
+        }
       }
       *shifts = std::move(next);
     }
@@ -10945,6 +11022,138 @@ class ScanScheduler::Impl {
     return steps;
   }
 
+  z3::expr DataCapture(z3::optimize& solver, Values state, size_t time,
+                       size_t id, bool hidden) {
+    Frame frame;
+    for (const auto& [ir, tap] : instruction_registers_) {
+      const auto data = SymbolicValue::Literal(context_, "0");
+      frame.instructions.emplace(ir, data);
+      state.insert_or_assign(tap->ir_select, data);
+    }
+    SettleResets(&state);
+    SymbolicNetwork values(netlist_, context_, state, global_resets_);
+    SelectScan(solver, values, time, frame);
+    const auto events = ConstrainScanControls(solver, state, frame, time, true);
+    if (!frame.active.count(id)) return context_.bool_val(false);
+    if (hidden) {
+      return !frame.active.at(id) && events.at("shift").at(id) &&
+             events.at("update").at(id);
+    }
+    return frame.active.at(id) && CaptureReady(events, id);
+  }
+
+  bool HiddenTarget(size_t id) {
+    z3::optimize solver(context_);
+    auto hidden =
+        DataCapture(solver, InitialValues(registers_, {}).first, 0, id, true);
+    z3::solver check(context_);
+    check.set("timeout", 500u);
+    check.add(solver.assertions());
+    check.add(hidden);
+    return check.check() == z3::sat;
+  }
+
+  z3::solver LookaheadSolver(const z3::expr_vector& assertions) {
+    auto solver =
+        (z3::tactic(context_, "simplify") & z3::tactic(context_, "bit-blast") &
+         z3::tactic(context_, "sat"))
+            .mk_solver();
+    solver.set("timeout", 500u);
+    solver.add(assertions);
+    return solver;
+  }
+
+  std::optional<z3::model> LookaheadModel(z3::optimize& solver,
+                                          const Values& state,
+                                          const std::vector<Frame>& frames,
+                                          const z3::expr& cycles,
+                                          const z3::expr& changes) {
+    const auto base = solver.assertions();
+    if (frames.size() >= 3) {
+      solver.add(
+          DataCapture(solver, state, frames.size(), next_capture_, false));
+      if (auto model = AdjacentLoads(solver, frames, cycles, changes)) {
+        return model;
+      }
+    }
+    // Advance only if even the unrestricted write needs more frames.
+    if (frames.size() == 4 || LookaheadSolver(base).check() != z3::unsat) {
+      throw ScheduleLimit("unproved adjacent read schedule");
+    }
+    return {};
+  }
+
+  // Greedily supply enough padding to flush an unknown selector capture.
+  // Reuse the peer instruction, or select IDCODE in a common IR scan.
+  std::optional<z3::model> AdjacentLoads(const z3::optimize& solver,
+                                         const std::vector<Frame>& frames,
+                                         const z3::expr& cycles,
+                                         const z3::expr& changes) {
+    const auto owner = register_taps_.at(next_capture_);
+    const auto peer = instruction_registers_.begin()->first == owner
+                          ? instruction_registers_.rbegin()->first
+                          : instruction_registers_.begin()->first;
+    const auto& tap = *instruction_registers_.at(peer);
+    const bool common =
+        tap.pins.at("tap_scan_mode") ==
+        instruction_registers_.at(owner)->pins.at("tap_scan_mode");
+    auto search = LookaheadSolver(solver.assertions());
+    for (size_t i = 0; i < frames.size(); ++i) {
+      for (const auto& [id, mask] : control_masks_) {
+        const auto it = frames[i].loads.find(id);
+        if (it == frames[i].loads.end() || !frames[i].active.count(id)) {
+          continue;
+        }
+        const auto& bits = it->second.bits;
+        const auto active = frames[i].active.at(id);
+        search.add(z3::implies(
+            !active,
+            (bits & SymbolicValue::Literal(context_, mask).bits) == 0));
+        if (!instruction_registers_.count(id) && register_taps_.count(id) &&
+            register_taps_.at(id) == peer) {
+          search.add(z3::implies(
+              active,
+              bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
+        }
+      }
+      for (const auto& [ir, mode] : frames[i].instructions) {
+        const bool instruction = !i && (ir == peer || common);
+        search.add(Known(mode, instruction));
+        if (!instruction) continue;
+        auto code = state_.Value(ir);
+        if (common && ir == peer && tap.bsdl.opcodes.count("IDCODE") &&
+            !tap.bsdl.opcodes.at("IDCODE").empty()) {
+          code = tap.bsdl.opcodes.at("IDCODE").front();
+        }
+        search.add(frames[i].loads.at(ir).bits ==
+                   SymbolicValue::Literal(context_, code).bits);
+      }
+    }
+    if (search.check() != z3::sat) return {};
+    // Build the lexicographic test from the last tie back to cycle cost.
+    // A fresh solver sees the read obligation and none of the greedy hints.
+    const auto model = search.get_model();
+    auto better = context_.bool_val(false);
+    for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
+      for (auto it = netlist_.node_ids.rbegin(); it != netlist_.node_ids.rend();
+           ++it) {
+        const auto entry = f->loads.find(it->second);
+        if (entry == f->loads.end()) continue;
+        const auto bits = entry->second.bits;
+        const auto value = model.eval(bits, true);
+        better = z3::ult(bits, value) || (bits == value && better);
+      }
+    }
+    for (const auto& cost : {changes, cycles}) {
+      const auto value = model.eval(cost, true);
+      better = z3::ult(cost, value) || (cost == value && better);
+    }
+    auto proof = LookaheadSolver(solver.assertions());
+    proof.add(better);
+    if (proof.check() == z3::unsat) return model;
+    return {};
+  }
+
   // Parallel lanes often need just one load, possibly after selecting the
   // instrument. Try the smallest concrete routing opcode for each setup IR.
   // These are assumptions for finding a candidate only, never for proving it.
@@ -11154,7 +11363,14 @@ class ScanScheduler::Impl {
     SharedInputControls(targets, end_goals, shared_registers,
                         requested_controls);
     const auto [access_context, grouped_reads, read_order,
-                independent_instructions] = CheckAccessGroups(groups);
+                grouped_instructions] = CheckAccessGroups(groups);
+    const bool independent_instructions =
+        grouped_instructions || next_capture_ != kMissing;
+    if (next_capture_ != kMissing &&
+        (mixed || !groups.empty() || goals.size() != 1 ||
+         !goals.count(next_capture_))) {
+      return {};
+    }
     std::set<size_t> client_group;
     std::map<std::pair<size_t, bool>, std::set<size_t>> client_read_groups;
     for (const auto& [key, group] : groups) {
@@ -11416,7 +11632,7 @@ class ScanScheduler::Impl {
       std::vector<Frame> frames;
       std::vector<z3::expr> simultaneous(groups.size(),
                                          context_.bool_val(false));
-      auto cycles = context_.int_val(0), changes = context_.int_val(0);
+      auto cycles = ScanCount(0), changes = ScanCount(0);
       for (size_t time = 0; time < horizon; ++time) {
         Frame frame;
         frame.client_group = client_group;
@@ -11470,9 +11686,8 @@ class ScanScheduler::Impl {
             if (!inserted) solver.add(z3::implies(scan, mode->second == ir));
           }
           cycles = cycles + z3::ite(scan,
-                                    z3::ite(any_ir, context_.int_val(6),
-                                            context_.int_val(5)),
-                                    context_.int_val(0));
+                                    z3::ite(any_ir, ScanCount(6), ScanCount(5)),
+                                    ScanCount(0));
         }
         if (client_controls_) state = EventPins(state, frame, "capture");
         const auto event = scan || any_drive;
@@ -11585,7 +11800,7 @@ class ScanScheduler::Impl {
           next.insert_or_assign(id, Choose(event, value, state.at(id)));
           const auto desired = SymbolicValue::Literal(context_, fill_.at(id));
           changes = changes + z3::ite(active && loaded != desired.bits,
-                                      context_.int_val(1), context_.int_val(0));
+                                      ScanCount(1), ScanCount(0));
           if (controller_updated.count(id)) {
             controller_updated.at(id) = controller_updated.at(id) || active;
           }
@@ -11878,14 +12093,19 @@ class ScanScheduler::Impl {
       for (const auto& [id, observed] : read) solver.add(observed);
       for (const auto& [id, observed] : data_read_done) solver.add(observed);
       for (const auto& complete : simultaneous) solver.add(complete);
-      if (horizon <= 2 && netlist_.taps.size() > 1 && !mixed &&
-          read_order.empty()) {
-        if (auto model = MinimumTapLoads(solver, frames, cycles, changes)) {
+      const bool lookahead = next_capture_ != kMissing;
+      if (lookahead || (horizon <= 2 && netlist_.taps.size() > 1 && !mixed &&
+                        read_order.empty())) {
+        auto model =
+            lookahead ? LookaheadModel(solver, state, frames, cycles, changes)
+                      : MinimumTapLoads(solver, frames, cycles, changes);
+        if (model) {
           return ReplaySolution(
               frames, *model, targets, events, preserved, desired_preserved,
               observe, permitted_tap_data, scoped_reads, read_scope,
               independent_instructions, client_group, access_context);
         }
+        if (lookahead) continue;
       }
       solver.minimize(cycles);
       solver.minimize(changes);
@@ -12743,6 +12963,8 @@ class ScanScheduler::Impl {
   std::map<size_t, std::vector<TapExecution::InterfacePorts>> register_ports_;
   std::unique_ptr<DataReadRoutes> data_read_routes_, scan_read_routes_,
       mixed_read_routes_;
+  // Set only on the private write trial. Copies start in normal mode.
+  size_t next_capture_ = kMissing;
   bool tap_ready_ = false;
   mutable bool concurrent_idle_checked_ = false;
   mutable std::optional<std::map<size_t, size_t>> timed_capture_groups_;
@@ -12819,12 +13041,48 @@ void ScanScheduler::Assume(const std::string& target, const std::string& bits,
   trial.impl_->CheckPreservedValues(preserved);
   impl_.swap(trial.impl_);
 }
+const Operation* ScanScheduler::AdjacentRead(
+    const std::vector<Operation>& operations, size_t apply) {
+  if (!apply || apply >= operations.size() || operations.size() - apply < 3 ||
+      operations[apply].command != "iApply" ||
+      operations[apply - 1].command != "iWrite" ||
+      operations[apply + 1].command != "iRead" ||
+      operations[apply + 2].command != "iApply") {
+    return nullptr;
+  }
+  const auto& write = operations[apply - 1];
+  const auto& read = operations[apply + 1];
+  if (!operations[apply].arguments.empty() ||
+      !operations[apply + 2].arguments.empty() || write.arguments.empty() ||
+      read.arguments.empty() ||
+      write.arguments.front() != read.arguments.front()) {
+    return nullptr;
+  }
+  for (size_t i = apply - 1; i <= apply + 2; ++i) {
+    const auto& op = operations[i];
+    if (op.call_stack != write.call_stack ||
+        op.procedure_scope != write.procedure_scope || op.callback ||
+        op.callback_execution || op.callback_prerequisite || op.callback_fill ||
+        !op.callback_preserved.empty() || op.merged_apply) {
+      return nullptr;
+    }
+  }
+  return &read;
+}
+
 std::vector<ScanStep> ScanScheduler::Apply(
     const std::vector<Operation>& operations, bool together,
     const std::map<size_t, std::string>& preserved, bool explicit_writes,
     bool physical, const PioObservation& observe,
-    const std::map<size_t, std::string>& caller_goals) {
+    const std::map<size_t, std::string>& caller_goals,
+    const Operation* next_read) {
   impl_->InvalidateRawRoute();
+  if (next_read && !physical && explicit_writes && !together &&
+      preserved.empty() && caller_goals.empty() && operations.size() == 1) {
+    if (auto steps = impl_->TryAdjacentRead(operations, *next_read)) {
+      return std::move(*steps);
+    }
+  }
   std::vector<std::pair<std::vector<BitReference>, std::string>> observations;
   Observation collect;
   if (observe) {

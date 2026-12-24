@@ -237,7 +237,7 @@ class ModelReadback {
         const auto& op = operations[cursor_];
         if (op.callback) continue;
         try {
-          Process(op);
+          Process(op, ScanScheduler::AdjacentRead(operations, cursor_));
         } catch (const std::exception& error) {
           std::string message =
               op.origin + ": " +
@@ -333,7 +333,7 @@ class ModelReadback {
     }
   }
 
-  void Process(const Operation& op) {
+  void Process(const Operation& op, const Operation* next_read) {
     if (op.command != "iNote") last_root_.reset();
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
@@ -518,7 +518,10 @@ class ModelReadback {
               accesses, raw_pending_.empty() && together, preserved, true,
               physical_,
               bits.empty() ? ScanScheduler::PioObservation{} : observe,
-              op.callback_preserved);
+              op.callback_preserved,
+              raw_pending_.empty() && !reservations_.HasReservations()
+                  ? next_read
+                  : nullptr);
         }
       }
       if (actual.find('?') != std::string::npos) {
