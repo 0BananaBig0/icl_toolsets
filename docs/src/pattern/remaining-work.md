@@ -218,8 +218,8 @@ accepting coincident updates.
 
 ## Ownership and scheduling scale
 
-The [multi-TAP workload](../../tests/tessent-ijtag-access.md#contended-multi-tap-runs)
-now compares 4, 16 and 32 lanes under contention. Extend the comparison
+The [multi-TAP workload](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
+compares 2, 4, 16 and 32 lanes under contention. Extend the comparison
 to longer schedules with multiple independent cost tradeoffs. Preserve
 the joint optimizer when the preliminary proof cannot settle every cost.
 
@@ -231,9 +231,12 @@ now keeps the route open for an immediate read. The
 [extended two-TAP cases](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead)
 cover targets through 128 bits on either wiring, 64-bit storage feeding
 one- and four-bit downstream stages, and four selectors on a four-bit
-target. Qualify combinations of wide targets and deeper paths, longer
-downstream chains, targets above 128 bits and writes beyond the six-frame
-limit. Investigate reads separated by waits or reservations. Retain
+target. The [combined case](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
+adds three selectors and a one-bit downstream stage on a 64-bit target.
+Four selectors with wide targets still reach query limits. Investigate
+longer downstream chains, targets above 128 bits and writes beyond the
+six-frame limit. Only one stationary TCK wait qualifies between applies.
+Investigate longer waits, clocked state changes and reservations. Retain
 ordinary scheduling when the trial cannot prove costs and capture
 conditions or exceeds the available time.
 
@@ -250,8 +253,9 @@ register can be affected by a raw update. Keep those cases in qualification.
   [Pattern-set lifecycle comparison](pattern-retargeting-references.md#pattern-lifecycle-in-stil)
 - [Five disjoint cliques](../../tests/tessent-ijtag-access.md#three-write-groups-2026-12-24)
   now need three writes each. [Repeated ownership changes](../../tests/tessent-ijtag-access.md#repeated-ownership-changes)
-  cover 40 nested stages and 1,024 branches. Investigate conflicts
-  spanning more than two groups and remaining sensitivity to load.
+  cover 40 nested stages and 1,024 branches. Four independent conflicts
+  spanning three groups each now reach the sixteen-write bound. Investigate
+  larger unions, overlapping choices and remaining sensitivity to load.
   A group with a shared
   selector needs a proof with every outside drive free before its bound
   can contribute to the aggregate. Keep the optimizer for inconclusive

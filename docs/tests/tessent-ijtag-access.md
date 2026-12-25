@@ -1764,6 +1764,217 @@ or abandoning `d3` before preview, preserved prior output and the
 saved diagnostic. These results cover the combinations listed here.
 They do not establish a global optimum across applies.
 
+### Combined selectors and sparse groups
+
+On 2026-12-25 the two-TAP trial completed a 64-bit write and read
+through three selectors and a one-bit downstream stage. The sparse
+planner completed four independent three-group conflicts at 1,024
+branches. Neither change increases a query timeout or a work ceiling.
+These measurements cover modeled execution on a Ryzen 7 H 260 with
+16 logical CPUs, Z3 4.13.3 and Tcl 9.0.2. The baseline is `e2b59ca7`.
+
+Run the following cases on each generator built with the
+[verification commands](#verification-commands).
+
+```sh
+python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen" -k selector
+python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen" -k repeated_mixed
+python3 -B tests/src/pattern/test_dependency_scheduling.py "$gen" -k three_group_conflict
+```
+
+The timing samples use the source invocation only, with `--debug`,
+`--icl network.icl --bsdl Probe0 models.bsdl --bsdl Probe1 models.bsdl
+--pdl source.pdl --output result.pdl --model_readback` for the selectors
+and `--icl source.icl --pdl source.pdl --output result.pdl` for the
+sparse case. GNU time recorded wall seconds and peak KiB. Three paired
+rounds reversed the order in the middle round. The table gives successes
+out of three, median / worst wall time across all attempts and maximum
+RSS. The baseline timings include failed attempts and cannot establish
+a speedup.
+
+| Case | Build | Baseline | Revised |
+| --- | --- | --- | --- |
+| 64 separate TMS | Dynamic | 0, 5.00 / 5.05, 351940 | 3, 4.13 / 4.17, 269948 |
+| 64 separate TMS | Static | 0, 5.11 / 5.14, 547376 | 3, 4.17 / 4.25, 267252 |
+| 64 shared TMS | Dynamic | 3, 4.61 / 4.68, 281484 | 3, 4.88 / 5.05, 276524 |
+| 64 shared TMS | Static | 3, 4.43 / 4.64, 279600 | 3, 4.85 / 4.90, 274156 |
+| 96 separate TMS | Dynamic | 3, 4.59 / 4.63, 296224 | 3, 4.42 / 4.56, 297836 |
+| 96 separate TMS | Static | 3, 4.52 / 4.63, 294164 | 3, 4.36 / 4.45, 295708 |
+| Sparse | Dynamic | 0, 25.35 / 30.58, 1183652 | 3, 1.59 / 1.61, 156232 |
+| Sparse | Static | 0, 25.09 / 29.32, 1164444 | 3, 1.58 / 1.65, 161676 |
+
+| Revision | Dynamic SHA-256 | Static SHA-256 |
+| --- | --- | --- |
+| Baseline | `dffdcb3550159e422aa6105568deaa528c3f3b8b8e328faafb8ec8576055ac2c` | `e9bae02cb2a502ebd4803e09f251ead24196b4304f6355972410f9b861acf800` |
+| Final selector comparison, `3e7806d0` | `102c0d355609c63a16d6ffa8b76ddd54d1c9be8797ba8713eb69b4b57dad4c15` | `c0e0a7f006eb56076063a399633bf25f20d1ba5e52e5c9d9a9dfa5a35ccd5bcd` |
+| Wait and mixed groups, `0bb1973f` | `ea91ae6c98be39078e213fa9b884778b300d32dc69c77b66219530796b1cf21b` | `74e5efa3b3ab45384bf9f40c9737ba4404f5d6cb0b9c13c3b09e869fe3574891` |
+| Sparse comparison, `496e226f` | `aa1517bfb547371a4aa98d93aa598df4745a6cb86426cf74277b618ca5400ce9` | `96fd0918588b31c905d33e3fabf4ab91600c7f0066ece973d64c4e88f6ee373b` |
+
+#### Peer padding and one idle cycle
+
+The 64-bit selector inputs were 1,368 ICL, 2,733 BSDL and 268 PDL bytes.
+Logical CPUs 8 and 10 ran separate and shared TMS respectively.
+CPU 12 ran the 96-bit terminal case. One-minute loads ranged from
+3.44 to 3.81. The shared case took an extra 0.27 s and 0.42 s at
+the median for dynamic and static respectively. All successful
+outputs for each case matched byte for byte. An earlier baseline
+sample on shared TMS completed only once in six attempts.
+
+The original two-instruction prefix was feasible on separate TMS.
+One instruction saved two clocks.
+Zero instructions failed the candidate check. The downstream stage
+adds the shift needed to open the third gate. Shared TMS retains one
+common IR scan. The write alone costs four frames, 79 shifts, 21
+overhead clocks and ten changes on separate TMS. Shared TMS costs
+five frames, 168 shifts, 26 overhead clocks and eleven changes.
+
+The local `AdjacentLoads` heuristic reuses the frame construction.
+At four frames with separate TMS the final version takes two candidate
+checks and four unhinted proof branches. The preceding horizons require three
+unrestricted write checks and one unsuccessful candidate check.
+The corresponding five-frame shared trial uses four unrestricted
+checks, three candidate checks and four proof branches. These counts
+exclude eligibility, replay and the one-frame preview. A proof branch
+can still exhaust 500 ms. Forcing an inconclusive proof or discarding
+the trial before preview retained the ordinary diagnostic and prior
+output on the four-bit two-selector control.
+
+The same four-bit control with `iRunLoop 1 -tck` previously exhausted
+the write solver. An explicit gate sequence retained `1010` across
+the wait. The regression checks one emitted wait, the implicit peer
+comparison, four mismatches for `0101` and a second read. A two-cycle
+wait, an intervening take, a held peer, suppressed capture and reset
+feedback retained the original failure location and prior bytes in
+the probes. Shared TDI still rejects the common clock. A forced
+rotating peer failed during instruction setup, before the wait.
+The separate `MultipleTaps.test_elapsed_data_register` control observes
+state changes during counted waits.
+
+For the repeated mixed requests the four applies still used separate
+one-frame solves. Each shifts four bits, with six overhead clocks in
+each of the first three frames and five in the last. The small joint
+opcode oracle enumerates the two four-bit instruction choices.
+On CPU 10 three rounds per build ran each input alone and with three
+processes sharing that CPU. All generated bytes matched the isolated
+control. The maxima below combine both builds.
+
+| TAPs | ICL + BSDL + PDL bytes | Alone / contended seconds | Peak KiB |
+| ---: | ---: | ---: | ---: |
+| 2 | 4,003 | 0.11 / 0.34 | 117480 |
+| 4 | 7,391 | 0.14 / 0.46 | 118256 |
+| 16 | 27,923 | 0.38 / 1.31 | 123300 |
+| 32 | 55,571 | 0.78 / 2.75 | 131476 |
+
+#### Three group limits in one conflict
+
+Three disjoint pairs each require one open selector. Eight additional
+routes contain every choice of one selector per pair. Closing one
+selector in each pair would leave their triple inaccessible. Thus
+one pair must open both members. The six-selector oracle checks the
+four-write minimum with either an outside selector or gate5 held low.
+Four disjoint copies use sixteen writes. The tests compose the four
+name-ordered choices without enumerating all 24 drives.
+
+The 1,024-branch input used 219,347 ICL and 270 PDL bytes on CPUs 6
+and 8 at one-minute loads of 4.29–6.89. Z3 returned four successive
+three-limit conflicts. Each six-member union failed the standalone
+three-write cap with all outside drives free. The lower bound rose
+from twelve to sixteen. Joining alone still exhausted the short tie
+search. Reusing the existing prefix search before the final tie check
+resolved the case. Each join uses one core and one additional proof,
+with at most eight members and no subset enumeration or extra file I/O.
+The method extends the [cardinality and greedy proposals](#eight-triangles-and-ownership-reconfiguration)
+under the existing proof deadline. Discarding a proposed join on the
+64-branch control reproduced the original output.
+
+The three standalone scans shift 1,024, 1,376 and 1,376 bits, with
+two idle clocks between the target updates. All six revised runs gave
+PDL SHA-256 `0d35170dbc020e9b3b2cc2900484c8727a7146db78c51aa36db73252a9e43d87`.
+
+#### Width and depth limits
+
+The final dynamic probes used CPUs 2, 4, 6 and 8 at one-minute loads
+of 1.78–2.40. Each row uses the same BSDL as above. The two-stage case
+inserts a second one-bit register after the first on both TAPs.
+An explicit sequence that opens the gates first reached both
+four-selector wide targets on each wiring. The automatic trial
+exhausted its budget there.
+
+| Width | Selectors | Downstream bits | ICL / PDL bytes | Separate / shared TMS |
+| ---: | ---: | --- | ---: | --- |
+| 64 | 2 | 1 + 1 | 1290 / 268 | Pass / pass |
+| 96 | 3 | 0 | 1326 / 286 | Pass / pass |
+| 128 | 4 | 0 | 1448 / 306 | Limit / limit |
+| 64 | 4 | 4 | 1496 / 268 | Limit / limit |
+| 4 | 5 | 0 | 1564 / 232 | Limit / limit |
+| 4 | 6 | 0 | 1684 / 232 | Limit / limit |
+| 129 | 2 | 0 | 1208 / 306 | Limit / limit |
+| 256 | 2 | 0 | 1208 / 382 | Limit / limit |
+
+At 128 bits the five-frame proof on separate TMS and the unrestricted
+shorter-horizon query on shared TMS were inconclusive. The five-selector
+separate case also exhausted a shorter-horizon query. The remaining
+five- and six-selector cases ran out of frames without a qualifying
+proposal. Bypassing the width
+guard privately reached both 256-bit targets but used up to 1,095,732
+KiB. The 129-bit separate proof still ran out of time. The production
+guards remain unchanged.
+
+For widths 1, 4, 33, 64 and 128, symbolic data and known masks agreed
+with single-bit stepping through a four-bit follower. The check covered
+250 stop counts from zero through width plus three with both enable
+values. Peer widths 341 and 342 completed with horizons of six and
+four frames. At 511 the write proof completed and the read preview
+hit a solver limit. At 512 the trial was ineligible.
+
+In the separate 96-bit case the baseline completed six paired runs
+on CPU 12. The intermediate version `496e226f` completed only one
+at loads of 8.70–9.12. Restoring the original proof split alone still
+failed twice. The final proposal uses a fresh solver with each frame's
+control and instruction hints together. It preserves the existing
+proof split for terminal storage. For a downstream stage it partitions
+the proof on three peer modes starting at four data frames. In a
+64-bit separate-TMS trace the longest branch with two modes took
+496 ms. With three it took 313 ms. The extra branch costs another
+query and still permits a timeout under contention.
+
+#### Regression checks
+
+Format, naming, dynamic and static checks passed, including static
+runtime and flattening. Each build passed 11,240 IEEE checks, seven
+offline goldens and 114 directional round trips. Both 1,024-branch
+[control hashes](#scheduling-qualification-on-2026-12-24) matched
+through all four replay directions.
+
+The generator suites ran separately from Make. An early parallel run
+hit the 64-bit separate-TMS limit in both builds. Two static scripts
+also lost execute access during relinking. The complete rerun used the
+finished binaries for all 103 commands per build, 2,080 tests each
+with no skips. Under contention, the shared four-selector case hit a
+solver limit on both builds. The dynamic run also hit limits on two
+64-bit subcases and the separate 96-bit case. A focused static
+96-bit run overlapped another worker on the same CPU and failed
+during flat replay. With the other workers stopped, the three affected
+dynamic tests on CPU 12 and both static deep-selector tests on CPU 14
+passed at the original limits. This accounts for the failed methods
+but does not guarantee completion under load.
+
+Both merged Tessent ICL files reached canonical model construction
+(33 and 34 modules). The model corpus check covered 1,368 files and
+1,818 effective modules with 1,111 canonical, 12 unsupported and 695
+original elaboration failures. Both builds repeated the five
+[full-chip requests](#full-chip-compatibility), including reverse
+replay, strict rejection, CPU physical checks and the expected PIC
+rejection without a TAP. The checks used archived exports and local
+models. No hardware or live vendor tool was involved.
+
+The pinned Honza adapter tests passed. The optional differential
+comparison returned exit 1 on the known differences across 2,576
+files. Both parsers agreed on 2,102 files. Only the local parser
+accepted 310 and only the reference accepted 164. The latter set
+matched the adjudicated rejections exactly. All 342 grammar and 120
+scanner rules ran. Handwritten line and branch coverage remains open.
+
 ### Contended multi-TAP runs
 
 With six processes sharing one CPU, all six baseline runs per build at

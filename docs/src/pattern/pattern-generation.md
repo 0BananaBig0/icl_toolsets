@@ -904,16 +904,18 @@ proves that the group needs at least two writes. The planner sums only
 disjoint groups and uses their per-group limits at the resulting lower
 bound.
 
-If that count also fails, a conflict between exactly two group limits
-can suggest a join. The union must fit in eight registers. The planner
-removes the tentative limits and asks whether the union alone can use
-at most the sum of its two minima. Only a contradiction replaces the
-two groups with their union and raises the lower bound by one. Each
-join reduces the group count and leaves all outside drives free for
-the proof. A shared selector can contribute only once.
+If that count also fails, the solver can identify two or more group
+limits that conflict jointly. The planner tries just those groups,
+provided their union fits in eight registers. It removes the tentative
+limits and asks whether the union can use at most the sum of the group
+minima. The proof keeps every outside drive free. Only a contradiction
+replaces the disjoint groups with their union and raises the lower bound
+by one. A shared selector can contribute only once.
 
 The planner checks a strengthened total with the same tight-count
-and unsigned tie proofs. For higher counts it removes the per-group
+and unsigned tie proofs. When successive proposals still admit a better
+tie, the last proposal uses the bounded prefix search described below.
+For higher counts it removes the per-group
 limits and tries successive counts through sixteen writes.
 Each count includes every candidate register, since an optimal route
 can use a register outside the discovered groups.
@@ -2962,17 +2964,22 @@ joint optimizer in charge. Concrete replay still checks the full schedule.
 On two parallel TAPs sharing TCK, a scan mux can shorten the return
 path while the hidden register still shifts and updates. Closing the
 path on the write can then destroy data during the scans that reopen it.
-For a full write to a self-capturing register followed immediately by a
-read of the same register, the scheduler can keep the path open.
+For a full write to a self-capturing register followed by a read of
+the same register, the scheduler can keep the path open.
 Both applies remain separate. The expected read value only controls
 the comparison.
 
 This search requires independent serial inputs and storage. It checks
 that the initial data path hides the target while shift and update are
-enabled. It skips physical access, grouped requests, intervening commands,
-reservations (including an unassigned `iTake`) and reset feedback.
+enabled. It skips physical access, grouped requests, reservations
+(including an unassigned `iTake`) and reset feedback. The only allowed
+intervening command is a single `iRunLoop 1 -tck` in logical PDL without
+STIL recording. All operations must stay in the same call and scope.
 With separate TMS pins, the scheduler tries repeated peer instruction
 scans to supply padding as successive selectors open on the other TAP.
+When a multi-bit target feeds another shift stage, the trial shortens
+this prefix one scan at a time while it saves clocks, keeping at least
+one instruction scan. Only the final proposal goes to the cost proof.
 Each mixed frame uses `iApply -together` and retains its instruction
 comparison. The last two write frames use data scans. With shared TMS,
 the trial starts with a common instruction scan and tries IDCODE on
@@ -3003,10 +3010,14 @@ first peer instruction choice that differs, including a final check
 where all tested choices match. Every branch must rule out improvement.
 
 The scheduler replays the write and previews the actual read on a copy
-for one frame. Only the write takes effect. Outside the bounds or on
+for one frame. For a counted wait it checks both idle edges for state
+changes, then executes the cycle on the preview and requires unchanged
+network state and fill. Only the write takes effect. The caller still
+executes the wait once before the read. Outside the bounds or on
 an inconclusive proof or failed preview, ordinary scheduling starts
 from the original state.
-[Two-TAP measurements and limits](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead)
+[Two-TAP measurements and limits](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead) ·
+[Combined selectors and sparse groups](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 
 #### Primary solver state in callback-heavy models
 
