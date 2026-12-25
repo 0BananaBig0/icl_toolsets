@@ -233,12 +233,14 @@ cover targets through 128 bits on either wiring, 64-bit storage feeding
 one- and four-bit downstream stages, and four selectors on a four-bit
 target. The [combined case](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 adds three selectors and a one-bit downstream stage on a 64-bit target.
-Four selectors with wide targets still reach query limits. Investigate
-longer downstream chains, targets above 128 bits and writes beyond the
-six-frame limit. Only one stationary TCK wait qualifies between applies.
-Investigate longer waits, clocked state changes and reservations. Retain
-ordinary scheduling when the trial cannot prove costs and capture
-conditions or exceeds the available time.
+The [greedy scheduler](../../tests/tessent-ijtag-access.md#greedy-selector-scheduling)
+also completes four selectors with a 128-bit target on separate TMS,
+four with 64 bits and a four-bit follower on shared TMS, and six with a
+four-bit target. Measure longer downstream chains, depths above six,
+targets above 128 bits and routes that require a different opening order.
+Only one stationary TCK wait qualifies between applies. Investigate
+longer waits, clocked state changes and reservations. Keep the joint
+search available when a greedy step or the read preview fails.
 
 Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a

@@ -1979,6 +1979,73 @@ accepted 310 and only the reference accepted 164. The latter set
 matched the adjudicated rejections exactly. All 342 grammar and 120
 scanner rules ran. Handwritten line and branch coverage remains open.
 
+### Greedy selector scheduling
+
+On 2026-12-25, the [greedy scheduler](../src/pattern/pattern-generation.md#a-hidden-register-followed-by-an-immediate-read)
+completed all 18 attempts on three networks where the joint search at
+`bc1052ed` reached a solver limit every time. The failures preserved the
+previous output. The 64-bit control completed on both revisions and
+produced identical PDL. Only this control supports a timing comparison
+between completed runs. Its median fell by 57% on the dynamic build
+and 53% on the static build. The 128-bit case used more peak memory
+than the failed baseline attempts.
+
+Use the [selector commands](#combined-selectors-and-sparse-groups)
+with the matching reads from `test_greedy_selector_read` and
+`test_combined_selector_read`. The three paired rounds per build timed
+source generation only, with the new executable first in round two.
+GNU time measured wall seconds and peak RSS in KiB on a Ryzen 7 H 260
+with Z3 4.13.3 and Tcl 9.0.2. Jobs on CPUs 8 and 10 overlapped other
+regressions. One-minute load averages at launch ranged from 3.82 to
+16.14. Each cell gives completions, median / worst elapsed seconds
+and peak KiB across the three attempts.
+
+| Target / selectors / downstream bits | Build | Baseline | Greedy |
+| --- | --- | --- | --- |
+| 128 / 4 / 0 | Dynamic | 0/3, 13.91 / 14.18, 354668 | 3/3, 10.41 / 10.91, 381108 |
+| 128 / 4 / 0 | Static | 0/3, 14.41 / 15.35, 344548 | 3/3, 10.29 / 10.31, 386808 |
+| 64 / 4 / 4 | Dynamic | 0/3, 8.19 / 8.25, 346340 | 3/3, 2.69 / 3.36, 212032 |
+| 64 / 4 / 4 | Static | 0/3, 8.67 / 8.70, 238528 | 3/3, 2.83 / 3.56, 216924 |
+| 4 / 6 / 0 | Dynamic | 0/3, 8.62 / 9.23, 238624 | 3/3, 1.77 / 1.83, 155528 |
+| 4 / 6 / 0 | Static | 0/3, 8.76 / 9.25, 235664 | 3/3, 1.66 / 1.79, 160364 |
+| 64 / 3 / 1 | Dynamic | 3/3, 8.31 / 8.35, 273152 | 3/3, 3.61 / 3.87, 252212 |
+| 64 / 3 / 1 | Static | 3/3, 7.75 / 8.35, 268600 | 3/3, 3.64 / 3.69, 257816 |
+
+The BSDL input was 2,733 bytes in each case. The write counts exclude
+initial setup and the following read. Each IR or mixed scan adds six
+clocks to the shift count. Each data scan adds five. With four-bit
+instructions, the six-selector case needs IDCODE parking even on
+separate TMS. The 128-bit case uses three mixed scans. These are
+measured schedules without a proof of minimum cost.
+
+| Target / selectors / downstream bits | TMS | CPU | ICL / PDL bytes | Write frames | Shifts + overhead | TCK |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 128 / 4 / 0 | Separate | 8 | 1448 / 306 | 5 | 148 + 28 | 176 |
+| 64 / 4 / 4 | Shared | 10 | 1496 / 268 | 6 | 204 + 31 | 235 |
+| 4 / 6 / 0 | Separate | 10 | 1684 / 232 | 8 | 228 + 41 | 269 |
+| 64 / 3 / 1 | Separate | 8 | 1368 / 268 | 4 | 79 + 21 | 100 |
+
+| Generator SHA-256 | Dynamic | Static |
+| --- | --- | --- |
+| `bc1052ed` | `102c0d355609c63a16d6ffa8b76ddd54d1c9be8797ba8713eb69b4b57dad4c15` | `c0e0a7f006eb56076063a399633bf25f20d1ba5e52e5c9d9a9dfa5a35ccd5bcd` |
+| `304e597a` | `b2f8391f2cd84f9449ea5fb5ce026547d0a728224764b0a3003f77d2a83bf17d` | `0364c055e0af598d7838b0075be2217a05f48cc2495056b2b41667dfa6ba3fec` |
+
+Both builds checked matching and complemented reads, the actual value,
+mismatch count and required IR comparisons. Original and flattened ICL
+gave byte-identical PDL in all four replay directions. A one-bit payload
+visible only after the first gate opens forced a late rejection. The
+result matched the baseline and preserved the payload. These checks
+use synthetic models and modeled readback.
+
+Each build passed 11,240 IEEE checks, seven offline goldens and 114
+directional round trips. The 103 generator commands per build ran
+separately from Make. All 2,082 tests per build passed with no skips
+after one script rerun. Under contention, two dynamic 1,024-branch
+cases failed. The eleven-route cycle reached the solver limit and
+the three-group conflict exceeded 60 seconds on flattened input.
+All 29 dynamic dependency tests passed on CPU 14 at the original
+limits. Completion under contention remains uncertain.
+
 ### Contended multi-TAP runs
 
 With six processes sharing one CPU, all six baseline runs per build at
