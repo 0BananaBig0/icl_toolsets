@@ -138,21 +138,25 @@ class IndependentTapPhases(unittest.TestCase):
                 'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus];\n')
         text = self.replay_source(source, models, 2, body, ('--model_readback',))
         frames = text.split('iApply')
-        self.assertEqual(len(frames) - 1, depth + 3 + shared)
-        # The downstream bit supplies the extra shift at the second gate.
-        instructions = 1 if shared or tail else depth - 1
-        self.assertEqual(text.count('iApply -together'), 0 if shared else instructions)
+        parked = shared or depth > 4
+        self.assertEqual(len(frames) - 1, depth + 3 + parked)
+        # After gate0 opens, downstream stages contribute padding.
+        instructions = 1 if parked else max(1, depth - 1 - tail)
+        self.assertEqual(text.count('iApply -together'), 0 if parked else instructions)
         self.assertEqual(text.count('iRead tap0.INSTRUCTION'), instructions)
+        self.assertEqual(text.count('iRead tap1.INSTRUCTION'), int(parked))
         for i in range(1, instructions + 1):
             self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[i])
-            if shared:
+            if parked:
+                self.assertIn('iWrite tap0.INSTRUCTION 0b0010\n', frames[i])
+                self.assertIn('iWrite tap1.INSTRUCTION 0b0011\n', frames[i])
                 self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[i])
             else:
                 self.assertTrue(frames[i + 1].startswith(' -together\n'))
         for i in range(depth):
             gate = f'iWrite c1.gate{i} 0b1\n'
-            self.assertIn(gate, frames[i + 1 + shared])
-            self.assertIn(gate, frames[-3])
+            for frame in frames[i + 1 + parked:-2]:
+                self.assertIn(gate, frame)
         if reset:
             self.assertIn("iWrite c1.tail 0b" + reset.split("'b")[1] + '\n', frames[-3])
         self.assertIn(f'iWrite c1.value {actual}\n', frames[-3])
@@ -183,6 +187,31 @@ class IndependentTapPhases(unittest.TestCase):
 
     def test_deep_selector_without_downstream_padding(self):
         self.check_selector_read(96, False, depth=3)
+
+    def test_greedy_selector_read(self):
+        for width, shared, depth, tail in ((128, False, 4, 0), (64, True, 4, 4),
+                                           (4, False, 6, 0)):
+            for mismatch in (False, True):
+                with self.subTest(width=width, mismatch=mismatch):
+                    self.check_selector_read(width, shared, depth, tail, mismatch=mismatch)
+
+    def test_greedy_selector_preserves_ordinary_bit(self):
+        source, models = self.selector_network()
+        # Only after opening gate0 does the path reveal that payload and
+        # gate1 are visible together. Rejection must undo that first scan.
+        source = source.replace('ScanRegister gate1 { ScanInSource gate0;',
+                                'ScanRegister payload { ScanInSource gate0; ResetValue 0; }\n'
+                                ' ScanRegister gate1 { ScanInSource payload;')
+        body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; '
+                'iWrite tap1.INSTRUCTION 3; iApply; iWrite c1.value 10; iApply; '
+                'iRead c1.value 10; iApply; iNote c1=[iGetReadData c1.value -bin]; '
+                'iNote status=[iGetStatus];\n')
+        text = self.replay_source(source, models, 2, body, ('--model_readback',))
+        self.assertEqual(text.count('iApply'), 5)
+        self.assertEqual(text.count('iRead tap0.INSTRUCTION 0b0001\n'), 1)
+        self.assertIn('iWrite c1.payload 0b0\n', text)
+        self.assertNotIn('iWrite c1.payload 0b1\n', text)
+        self.assertTrue(text.endswith('iNote c1=0b1010\niNote status=0\n'))
 
     def test_deep_selector_read(self):
         for depth in (3, 4):
