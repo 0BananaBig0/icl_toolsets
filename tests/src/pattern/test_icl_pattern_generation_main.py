@@ -2208,6 +2208,137 @@ iCall configure 2
                       "out/Network.pdl", "--output", "again.pdl")
         self.assertEqual(main, (self.root / "again.pdl").read_text())
 
+    def test_local_reset_commands_nested(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "calls.pdl").write_text(
+            "iCall configure 1\niWrite root 0\niApply\niCall configure 2\niReset\niCall configure 3\n")
+        args = ("--icl", fixture / "nested.icl", "--pdl", fixture / "procedures.pdl",
+                "calls.pdl", "--output", "main.pdl", "--only_release_local_reset", "rewrite.pdl")
+        self.run_tool(*args)
+        before = {p: p.read_bytes() for p in self.root.glob("*") if p.is_file()}
+        self.run_tool(*args, "--local_reset_commands", "commands.pdl", "--debug")
+        for p, data in before.items():
+            self.assertEqual(p.read_bytes(), data, p)
+        expected = b"iWrite root 0b1\niApply\niWrite branch.release 0b1\niApply\n"
+        self.assertEqual((self.root / "commands.pdl").read_bytes(), expected)
+        for icl, pdl in ((fixture / "nested.icl", "main.pdl"), ("debug/Network.icl", "rewrite.pdl")):
+            self.run_tool("--icl", icl, "--pdl", pdl, "--local_reset_commands", "again.pdl")
+            self.assertEqual((self.root / "again.pdl").read_bytes(), expected)
+
+    def test_local_reset_commands_parallel(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        args = ("--icl", fixture / "nested.icl", fixture / "parallel.icl",
+                "--top_module", "ParallelResetNetwork", "--pdl", "source.pdl",
+                "--local_reset_commands", "commands.pdl")
+        for setup, expected in (("", "iWrite ra 0b1\niWrite rb 0b0\niApply\n"),
+                                ("iWrite rb 0; iApply; ", "iWrite rb 0b0\niApply\niWrite ra 0b1\niApply\n")):
+            with self.subTest(setup=setup):
+                (self.root / "source.pdl").write_text(
+                    "iReset; " + setup + "iWrite a.value 5; iWrite b.value 6; iApply; "
+                    "iReset; iWrite b.value 7; iApply\n")
+                self.run_tool(*args)
+                self.assertEqual((self.root / "commands.pdl").read_text(), expected)
+
+    def test_local_reset_commands_pin_slice(self):
+        (self.root / "source.icl").write_text(self.PIN.replace("DataInPort enable;", "DataInPort enable[2:0];")
+                                              .replace("SelectedBy enable ", "SelectedBy enable[1] "))
+        (self.root / "source.pdl").write_text(
+            "iReset; iWrite enable 7; iApply; iWrite child.r 1; iApply; "
+            "iWrite enable 2; iWrite enable 0; iApply; iWrite child.r 0; iApply\n")
+        self.run_tool("--icl", "source.icl", "--pdl", "source.pdl",
+                      "--local_reset_commands", "commands.pdl")
+        self.assertEqual((self.root / "commands.pdl").read_text(), "iWrite {enable[1]} 0b1\niApply\n")
+
+    def test_local_reset_commands_segmented_pin(self):
+        model = self.PIN.replace("DataInPort enable;", "DataInPort enable[3:2]; DataInPort enable[1:0];")
+        (self.root / "source.icl").write_text(model.replace("SelectedBy enable ", "SelectedBy enable[1] "))
+        body = "iWrite enable 7; iApply\n"
+        for _ in range(2):
+            (self.root / "source.pdl").write_text("iReset; " + body)
+            self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "--local_reset_commands", "commands.pdl")
+            body = (self.root / "commands.pdl").read_text()
+            self.assertEqual(body, "iWrite {enable[1]} 0b1\niApply\n")
+
+    def test_local_reset_commands_data_register(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation"
+        self.run_tool("--icl", fixture / "data_reset_probe.icl",
+                      "--pdl", fixture / "data_reset_release_request.pdl",
+                      "--local_reset_commands", "commands.pdl")
+        self.assertEqual((self.root / "commands.pdl").read_text(), "iWrite release 0b1\niApply\n")
+
+    def test_local_reset_commands_partial_control(self):
+        model = self.PIN.replace("DataInPort enable;", "DataInPort enable[1:0];").replace(
+            "1'b0 : 1'b1; 1'b1 : global", "2'b00 : 1'b1; 2'b01 : 1'b1; 2'b10 : 1'b1; 2'b11 : global")
+        (self.root / "source.icl").write_text(model)
+        for finish in ("iWrite child.r 1", "iReset; iWrite enable 3"):
+            with self.subTest(finish=finish):
+                (self.root / "source.pdl").write_text("iReset; iWrite enable[0] 1; iApply; " + finish + "; iApply\n")
+                self.run_tool("--icl", "source.icl", "--pdl", "source.pdl", "--local_reset_commands", "commands.pdl")
+                self.assertEqual((self.root / "commands.pdl").read_text(),
+                                 "iWrite {enable[0]} 0b1\niApply\niWrite {enable[1]} 0b1\niApply\n")
+
+    def test_local_reset_commands_initial_assertion(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        model = (fixture / "alternatives.icl").read_text()
+        model = model.replace("ScanRegister a { ScanInSource si; ResetValue 1'b0; }", "DataInPort a;")
+        model = model.replace("ScanRegister b { ScanInSource a; ResetValue 1'b0; }", "DataInPort b;")
+        (self.root / "source.icl").write_text(model.replace("InputPort si = b;", "InputPort si = si;"))
+        (self.root / "source.pdl").write_text("iReset; iWrite a 0; iWrite b 0; iApply; iWrite b 1; iApply\n")
+        self.run_tool("--icl", fixture / "nested.icl", "source.icl", "--top_module", "ResetChoice",
+                      "--pdl", "source.pdl", "--local_reset_commands", "commands.pdl")
+        self.assertEqual((self.root / "commands.pdl").read_text(), "iWrite b 0b1\niApply\n")
+
+    def test_local_reset_commands_alternative_after_reassertion(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
+        (self.root / "source.pdl").write_text(
+            "iReset; iWrite a 1; iApply; iWrite a 0; iApply; iWrite b 1; iApply\n")
+        self.run_tool("--icl", fixture / "nested.icl", fixture / "alternatives.icl",
+                      "--top_module", "ResetChoice", "--pdl", "source.pdl",
+                      "--local_reset_commands", "commands.pdl")
+        self.assertEqual((self.root / "commands.pdl").read_text(), "iWrite a 0b1\niApply\niWrite b 0b1\niApply\n")
+
+    def test_local_reset_commands_tap(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation"
+        self.run_tool("--icl", fixture / "local_reset/nested.icl", fixture / "local_reset/vendor.icl",
+                      "--bsdl", "AccessProbe", fixture / "access_link/simple.bsdl",
+                      "--top_module", "ResetAccessTop", "--pdl", fixture / "local_reset/vendor.pdl",
+                      "--local_reset_commands", "commands.pdl")
+        self.assertEqual((self.root / "commands.pdl").read_text(),
+                         "iWrite core.root 0b1\niApply\niWrite core.branch.release 0b1\niApply\n")
+
+    def test_local_reset_commands_mixed_scan(self):
+        fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation"
+        for separator in ("", "iApply; "):
+            with self.subTest(separator=separator):
+                (self.root / "source.pdl").write_text(
+                    "iReset; iWrite core.root 1; " + separator + "iScan unnamed 3 -si 0b110; iApply\n")
+                self.run_tool("--icl", fixture / "local_reset/nested.icl", fixture / "local_reset/vendor.icl",
+                              "--bsdl", "AccessProbe", fixture / "access_link/simple.bsdl",
+                              "--top_module", "ResetAccessTop", "--pdl", "source.pdl",
+                              "--local_reset_commands", "commands.pdl")
+                self.assertEqual((self.root / "commands.pdl").read_text(), "iWrite core.root 0b1\niApply\n")
+
+    def test_local_reset_commands_publication(self):
+        args = ("--icl", "source.icl", "--pdl", "source.pdl", "--output", "main.pdl")
+        option = "--local_reset_commands"
+        path = self.root / "commands.pdl"
+        path.write_bytes(b"previous\n")
+        self.run_tool(*args, option, path)
+        self.assertEqual(path.read_bytes(), b"")
+        path.write_bytes(b"prior\n")
+        main = (self.root / "main.pdl").read_bytes()
+        source = (self.root / "source.pdl").read_bytes()
+        for extra in ((option, "main.pdl"), (option, "source.pdl"), (option, path, "--log", path),
+                      (option, path, "--only_release_local_reset", path), (option, path, option, path)):
+            with self.subTest(extra=extra):
+                self.run_tool(*args, *extra, ok=False)
+        self.assertEqual((self.root / "source.pdl").read_bytes(), source)
+        self.run_tool("--icl", "source.icl", "--local_reset_structure", "map.json", option, path, ok=False)
+        (self.root / "source.pdl").write_text("iReset; iWrite missing 1; iApply\n")
+        self.run_tool(*args, option, path, ok=False)
+        self.assertEqual(path.read_bytes(), b"prior\n")
+        self.assertEqual((self.root / "main.pdl").read_bytes(), main)
+
     def test_transitive_local_reset_rewrite_preserves_procedures(self):
         fixture = pathlib.Path(__file__).resolve().parents[2] / "cases/ours/pattern_generation/local_reset"
         self.run_tool("--icl", fixture / "nested.icl", "--pdl",
