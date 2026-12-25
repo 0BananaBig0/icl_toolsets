@@ -472,23 +472,77 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
 
         # One closed gate per pair would miss their triple. Leave the
         # earliest two names from distinct pairs closed in each copy.
-        bases = range(0, 24, 6)
-        routes = tuple(route for base in bases for route in conflict(base))
-        best = set(range(24))
-        for base in bases:
-            first = [min(pair, key=lambda i: f'gate{i}') for pair in conflict(base)[:3]]
-            best.difference_update(sorted(first, key=lambda i: f'gate{i}')[:2])
-        self.assertEqual(len(best), 16)
-        for count in (64, 1024):
-            with self.subTest(count=count):
+        for count, copies in ((64, 4), (1024, 4), (1024, 5)):
+            with self.subTest(count=count, copies=copies):
+                bases = range(0, 6 * copies, 6)
+                routes = tuple(route for base in bases for route in conflict(base))
+                best = set(range(6 * copies))
+                for base in bases:
+                    first = [min(pair, key=lambda i: f'gate{i}') for pair in conflict(base)[:3]]
+                    best.difference_update(sorted(first, key=lambda i: f'gate{i}')[:2])
+                self.assertEqual(len(best), 4 * copies)
                 result = self.run_sparse_merge(count, routes, count - 1)
                 self.check_sparse_result(result, count, routes, count - 1, best)
                 first = result.split('iApply\n')[0].splitlines()
                 gates = [line.split()[1] for line in first if line.startswith('iWrite ')]
                 self.assertEqual(gates, sorted(gates))
-                self.run_tool('--icl', 'debug/WideDependencies.icl', '--pdl', 'result.pdl',
-                              '--output', 'flat-replay.pdl')
-                self.assertEqual(result.encode(), (self.directory / 'flat-replay.pdl').read_bytes())
+                self.check_flat_sparse_replay(result)
+
+    def test_sparse_cycle_cover(self):
+        for count, length, held in ((1024, 33, 1023), (1024, 63, 1023),
+                                    (1024, 37, 5), (128, 64, 127)):
+            with self.subTest(length=length, held=held):
+                routes = tuple((i, (i + 1) % length) for i in range(length))
+                # Each gate covers two edges. A minimum cover alternates
+                # except for one adjacent open pair on an odd cycle.
+                order = sorted(range(length), key=lambda i: f'gate{i}')
+                covers = ({(start + offset) % length for offset in range(0, length, 2)}
+                          for start in range(length))
+                best = min((s for s in covers if held not in s),
+                           key=lambda s: [i in s for i in order])
+                result = self.run_sparse_merge(count, routes, held)
+                self.check_sparse_result(result, count, routes, held, best)
+                self.check_flat_sparse_replay(result)
+
+    def test_sparse_cover_repair_and_fallback(self):
+        # Greedy picks gate2 first and needs three writes. Two suffice.
+        routes = ((0, 2), (1, 2), (0, 3), (1, 4))
+        self.assertEqual(self.check_sparse_merge(64, routes, 63), {0, 1})
+        self.assertEqual(self.check_sparse_merge(128, ((0, 1),) * 65), {1})
+
+        # Covering the first row with just one gate cannot open an AND.
+        routes = ((0, 1), (2, 3))
+        result = self.run_sparse_merge(64, routes, 63, conjunctions={0})
+        self.check_sparse_result(result, 64, routes, 63, {0, 1, 3})
+        self.check_flat_sparse_replay(result)
+
+    def test_sparse_one_hot_padding_depends_on_narrow_enable(self):
+        # A narrow contributor can invalidate even the upper bit of the
+        # group. Opening gate0 disables that contributor and exposes both
+        # targets. Changing gate1 as well would be redundant.
+        source = """Module WidePort {
+ DataOutPort q[1:0] { Source 2'b10; Enable 1'b1; }
+}
+Module NarrowPort {
+ DataInPort en;
+ DataOutPort q { Source 1'b0; Enable en; }
+}
+""" + self.wider_tree(64).replace('ScanMux path1 SelectedBy gate1', """
+ Instance wide Of WidePort;
+ Instance narrow Of NarrowPort { InputPort en = ~gate0; }
+ OneHotDataGroup group[1:0] { Port wide.q; Port narrow.q; }
+ LogicSignal select1 { gate1 | group[1]; }
+ ScanMux path1 SelectedBy gate0 { 1'b0: gate1; 1'b1: inner; }
+ ScanMux inner SelectedBy select1""")
+        (self.directory / 'source.icl').write_text(source)
+        (self.directory / 'source.pdl').write_text(
+            'iReset\niWrite target0 0xa5\niWrite target1 0x5a\niApply\n')
+        result = self.replay_sparse()
+        first, tail = result.split('iApply\n', 1)
+        self.assertEqual(re.findall(r'iWrite (gate\d+) 0b1\n', first), ['gate0'])
+        self.assertIn('iWrite target0 0b10100101\n', tail)
+        self.assertIn('iWrite target1 0b01011010\n', tail)
+        self.check_flat_sparse_replay(result)
 
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
@@ -576,12 +630,13 @@ iApply -together
             self.assertIn(detail, diagnostic)
         self.assertEqual(output.read_bytes(), b'previous artifact\n')
 
-    def run_sparse_merge(self, count, routes, held, extra=''):
+    def run_sparse_merge(self, count, routes, held, extra='', *, conjunctions=()):
         model = self.wider_tree(count).rsplit('}', 1)[0]
         for i, route in enumerate(routes):
             if route == (i,):
                 continue
-            enable = ' | '.join(f'gate{j}' for j in route)
+            operator = ' & ' if i in conjunctions else ' | '
+            enable = operator.join(f'gate{j}' for j in route)
             model = model.replace(f'ScanMux path{i} SelectedBy gate{i}',
                                   f'LogicSignal enable{i} {{ {enable}; }}\n'
                                   f' ScanMux path{i} SelectedBy enable{i}')
@@ -611,6 +666,11 @@ iRelease gate63
         self.run_tool('--icl', 'source.icl', '--pdl', 'result.pdl', '--output', 'again.pdl')
         self.assertEqual(result, (self.directory / 'again.pdl').read_bytes())
         return result.decode()
+
+    def check_flat_sparse_replay(self, result):
+        self.run_tool('--icl', 'debug/WideDependencies.icl', '--pdl', 'result.pdl',
+                      '--output', 'flat-replay.pdl')
+        self.assertEqual(result.encode(), (self.directory / 'flat-replay.pdl').read_bytes())
 
     def check_sparse_merge(self, count, routes=((0,), (1,)), held=None):
         held = count - 1 if held is None else held

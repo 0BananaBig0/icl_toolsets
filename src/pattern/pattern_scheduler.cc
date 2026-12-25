@@ -3,6 +3,7 @@
 #include "pattern/pattern_scheduler.h"
 
 #include <algorithm>
+#include <bitset>
 #include <chrono>
 #include <functional>
 #include <iterator>
@@ -78,6 +79,105 @@ class ScheduleLimit : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
 };
+
+// Each row lists the controls that could expose one hidden target. A
+// control can satisfy several rows. Earlier names occupy higher bits, so
+// an unsigned comparison breaks equal-count ties in zero-fill order.
+std::optional<uint64_t> MinimumSparseCover(
+    const std::vector<uint64_t>& rows, size_t width,
+    std::chrono::steady_clock::time_point deadline) {
+  const auto count = [](uint64_t mask) {
+    return std::bitset<64>(mask).count();
+  };
+  std::vector<uint64_t> reach(width);
+  uint64_t remaining = 0;
+  for (size_t i = 0; i < rows.size(); ++i) {
+    const auto target = uint64_t{1} << i;
+    remaining |= target;
+    for (size_t j = 0; j < width; ++j) {
+      if (rows[i] & (uint64_t{1} << j)) reach[j] |= target;
+    }
+  }
+  const auto greedy = [&](uint64_t pending) {
+    uint64_t picked = 0;
+    while (pending) {
+      size_t best = 0, gain = 0;
+      for (size_t j = 0; j < width; ++j) {
+        const auto hits = count(reach[j] & pending);
+        if (hits > gain) {
+          best = j;
+          gain = hits;
+        }
+      }
+      picked |= uint64_t{1} << best;
+      pending &= ~reach[best];
+    }
+    return picked;
+  };
+
+  // Repair the greedy choice by branching on the narrowest remaining
+  // row. Disjoint rows each require a different write, giving a lower
+  // bound even when the rows left out of the bound overlap.
+  std::map<uint64_t, uint64_t> cache{{0, 0}};
+  size_t budget = 8192;
+  const auto repair = [&](auto&& self, uint64_t pending) -> uint64_t {
+    const auto found = cache.find(pending);
+    if (found != cache.end()) return found->second;
+    if (!budget || std::chrono::steady_clock::now() >= deadline) {
+      throw ScheduleLimit("sparse cover search limit");
+    }
+    --budget;
+    auto best = greedy(pending);
+    uint64_t choices = 0;
+    for (size_t i = 0; i < rows.size(); ++i) {
+      if ((pending & (uint64_t{1} << i)) &&
+          (!choices || count(rows[i]) < count(choices))) {
+        choices = rows[i];
+      }
+    }
+    for (size_t j = 0; j < width; ++j) {
+      const auto bit = uint64_t{1} << j;
+      if (!(choices & bit)) continue;
+      const auto rest = pending & ~reach[j];
+      uint64_t used = 0;
+      size_t lower = 1;
+      for (size_t i = 0; i < rows.size(); ++i) {
+        if ((rest & (uint64_t{1} << i)) && !(rows[i] & used)) {
+          used |= rows[i];
+          ++lower;
+        }
+      }
+      if (lower > count(best) || (lower == count(best) && bit >= best)) {
+        continue;
+      }
+      const auto candidate = bit | self(self, rest);
+      if (count(candidate) < count(best) ||
+          (count(candidate) == count(best) && candidate < best)) {
+        best = candidate;
+      }
+    }
+    cache.emplace(pending, best);
+    return best;
+  };
+
+  // Independent components share no control, so their optima compose.
+  uint64_t result = 0;
+  while (remaining) {
+    uint64_t group = remaining & -remaining;
+    uint64_t previous;
+    do {
+      previous = group;
+      for (const auto targets : reach) {
+        if (targets & group) group |= targets;
+      }
+    } while (previous != group);
+    result |= repair(repair, group);
+    if (count(result) > 32) return {};
+    remaining &= ~group;
+  }
+  return result;
+}
+
 size_t Offset(const NetlistNode& node, int64_t index) {
   return node.left >= node.right ? node.left - index : index - node.left;
 }
@@ -7844,8 +7944,14 @@ class ScanScheduler::Impl {
                        std::map<size_t, std::string>& scan_masks,
                        std::map<size_t, std::string>* data_masks,
                        std::set<Key>& seen, std::set<Key>* reset = nullptr,
-                       bool active = false) const {
+                       bool active = false, size_t* budget = nullptr) const {
     while (!pending.empty()) {
+      if (budget) {
+        if (pending.size() > *budget) {
+          throw ScheduleLimit("control traversal limit");
+        }
+        --*budget;
+      }
       const auto bit = pending.back();
       pending.pop_back();
       if (!reset && netlist_.taps.size() > 1 &&
@@ -7901,6 +8007,11 @@ class ScanScheduler::Impl {
         auto entry = scan_masks.try_emplace(bit.node, node.Width(), '0').first;
         entry->second.at(Offset(node, bit.index)) = '1';
         continue;
+      }
+      // A narrow one-hot contributor's enable can invalidate even the
+      // padded bits. Per-bit traversal cannot prove a sparse cover here.
+      if (budget && !node.one_hot_sources.empty()) {
+        throw ScheduleLimit("one-hot selector requires general planning");
       }
       for (const auto& [name, refs] : node.inputs) {
         if (name == "Source") {
@@ -8953,6 +9064,96 @@ class ScanScheduler::Impl {
     return std::nullopt;
   }
 
+  std::optional<std::map<size_t, std::string>> SparseCover(
+      const std::set<size_t>& required, const std::set<size_t>& visible,
+      const std::map<size_t, std::string>& held,
+      const std::map<size_t, std::string>& desired) {
+    if (required.size() > 64 || control_masks_.size() < 32 ||
+        control_masks_.size() > 4096 || !clients_.empty() ||
+        !state_.DataRegisters().order.empty()) {
+      return {};
+    }
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+    for (const auto& [id, mask] : control_masks_) {
+      if (mask != "1" || !visible.count(id) || state_.Value(id) != "0" ||
+          fill_.at(id) != "0") {
+        return {};
+      }
+    }
+
+    // Every way into a hidden target must be a currently blocked mux
+    // edge. At least one control in the union of those edges must change.
+    std::map<size_t, std::set<size_t>> alternatives;
+    for (size_t id : required) {
+      if (!visible.count(id)) alternatives.try_emplace(id);
+    }
+    if (alternatives.empty()) return {};
+    size_t budget = 65536;
+    std::set<size_t> participants;
+    for (const auto& vertex : graph_) {
+      for (const auto& edge : vertex.edges) {
+        auto row = alternatives.find(graph_[edge.next].bit.node);
+        if (row == alternatives.end()) continue;
+        if (edge.choice == kMissing || vertex.bit.node == kMissing ||
+            std::chrono::steady_clock::now() >= deadline) {
+          return {};
+        }
+        const auto& mux = netlist_.nodes[vertex.bit.node];
+        if (mux.kind != "ScanMux" || Match(state_, mux, edge.choice)) return {};
+        const auto& selectors = mux.inputs.at("SelectedBy");
+        if (selectors.size() > budget) return {};
+        std::map<size_t, std::string> controls;
+        std::set<Key> seen;
+        CollectControls(selectors, controls, nullptr, seen, nullptr, false,
+                        &budget);
+        for (const auto& [id, mask] : controls) {
+          if (!control_masks_.count(id)) return {};
+          if (held.count(id)) {
+            if (held.at(id) != "0" || desired.at(id) != "0") return {};
+            continue;
+          }
+          row->second.insert(id);
+          participants.insert(id);
+          if (row->second.size() > 8 || participants.size() > 64) return {};
+        }
+      }
+    }
+
+    std::vector<size_t> ids(participants.begin(), participants.end());
+    std::sort(ids.begin(), ids.end(), [&](size_t a, size_t b) {
+      return netlist_.nodes[a].name > netlist_.nodes[b].name;
+    });
+    std::vector<uint64_t> rows;
+    for (const auto& [target, controls] : alternatives) {
+      if (controls.empty()) return {};
+      uint64_t row = 0;
+      for (size_t i = 0; i < ids.size(); ++i) {
+        if (controls.count(ids[i])) row |= uint64_t{1} << i;
+      }
+      rows.push_back(row);
+    }
+    const auto picked = MinimumSparseCover(rows, ids.size(), deadline);
+    if (!picked) return {};
+
+    // Dependencies are necessary, but changing a single input of an
+    // AND may not open the path. Check all targets together before replay.
+    NetworkState preview(state_);
+    std::map<size_t, std::string> result;
+    for (size_t i = 0; i < ids.size(); ++i) {
+      if (!(*picked & (uint64_t{1} << i))) continue;
+      const auto id = ids[i];
+      preview.SetRegister(id, state_.Value(id, true), "1");
+      result.emplace(id, "1");
+    }
+    const auto path = ActivePath(preview);
+    if (!path || !std::includes(path->begin(), path->end(), required.begin(),
+                                required.end())) {
+      return {};
+    }
+    return result;
+  }
+
   std::optional<std::vector<ScanStep>> TryGreedy(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& goals,
@@ -8967,6 +9168,20 @@ class ScanScheduler::Impl {
     NetworkState current(state_);
     if (tap_) current.SetTapOutput(tap_->ir_select, '0');
     const auto visible = ActivePath(current);
+    const bool independent =
+        visible && !events && !tap_ && !client_controls_ &&
+        shared_input_paths_.empty() &&
+        std::all_of(preserved.begin(), preserved.end(),
+                    [&](const auto& hold) {
+                      return netlist_.nodes.at(hold.first).kind ==
+                             "ScanRegister";
+                    }) &&
+        std::all_of(reset_order_.begin(), reset_order_.end(), [&](size_t id) {
+          const auto& node = netlist_.nodes[id];
+          return node.kind == "ScanRegister" &&
+                 (!node.reset || (node.reset->node == kMissing &&
+                                  current.Read(*node.reset) == '0'));
+        });
     if (visible &&
         std::all_of(required.begin(), required.end(), [&](size_t id) {
           const auto& node = netlist_.nodes[id];
@@ -8978,19 +9193,7 @@ class ScanScheduler::Impl {
       // With a single scan path and independent register holds, changing
       // another selector can only increase the cost of this final update.
       // A held output or a derived reset could couple multiple selectors.
-      if (!events && !tap_ && !client_controls_ &&
-          shared_input_paths_.empty() &&
-          std::all_of(preserved.begin(), preserved.end(),
-                      [&](const auto& hold) {
-                        return netlist_.nodes.at(hold.first).kind ==
-                               "ScanRegister";
-                      }) &&
-          std::all_of(reset_order_.begin(), reset_order_.end(), [&](size_t id) {
-            const auto& node = netlist_.nodes[id];
-            return node.kind == "ScanRegister" &&
-                   (!node.reset || (node.reset->node == kMissing &&
-                                    current.Read(*node.reset) == '0'));
-          })) {
+      if (independent) {
         std::map<size_t, std::string> fixed;
         KeepVisibleSelectors(*visible, &fixed);
         for (const auto& [id, goal] : goals) fixed.erase(id);
@@ -9008,6 +9211,21 @@ class ScanScheduler::Impl {
                      explicit_writes, events);
       } catch (const ScheduleLimit&) {
         // A visible target can still need other state/control preparation.
+      }
+    }
+    const auto replay = [&](const auto& configuration) {
+      return ReplayPrerequisites(configuration, operations, goals, required,
+                                 together, preserved, explicit_writes, events,
+                                 prepare_only, start);
+    };
+    if (independent && !prepare_only) {
+      try {
+        if (auto cover =
+                SparseCover(required, *visible, preserved, desired_preserved)) {
+          if (auto steps = replay(*cover)) return steps;
+        }
+      } catch (const std::runtime_error&) {
+        // Discard the trial and retain the general planner's diagnostics.
       }
     }
     z3::optimize solver(context_);
@@ -9097,6 +9315,17 @@ class ScanScheduler::Impl {
       }
     }
 
+    return replay(configuration);
+  }
+
+  std::optional<std::vector<ScanStep>> ReplayPrerequisites(
+      const std::map<size_t, std::string>& configuration,
+      const std::vector<Operation>& operations,
+      const std::map<size_t, std::string>& goals,
+      const std::set<size_t>& required, bool together,
+      const std::map<size_t, std::string>& preserved, bool explicit_writes,
+      bool events, bool prepare_only,
+      std::chrono::steady_clock::time_point start) {
     // Speculative scans never change live hardware or controlling fill state.
     Impl trial(prepare_only ? source_ : netlist_,
                prepare_only ? opaque_model_ : nullptr);
