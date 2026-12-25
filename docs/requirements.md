@@ -212,7 +212,17 @@ For example, investigate greedy hitting sets for shared prerequisites
 or local repair when a reservation changes. Check every proposed schedule
 against the current state and all active constraints.
 
-For short parallel TAP schedules, prove candidate costs against the full
+For a logical full write to hidden self-capturing storage followed by a
+read of the same register, two independent TAP lanes sharing TCK may
+use a greedy sequence of individually verified frames. This exception
+covers two through six initially closed, active-high selectors and a
+target of at most 128 bits. Allow only an optional single stationary TCK
+between the applies. Verify each selector's routing effect, every
+required instruction comparison and the final capture route by replay.
+If any check fails, discard the entire trial before ordinary scheduling.
+The sequence need not have globally minimal cost.
+
+For other short parallel TAP schedules, prove candidate costs against the full
 constraints after removing any candidate-specific assumptions. Keep the
 same tie order, replay checks and fallback when a proof is inconclusive.
 For a mixed instruction and data update, preserve the final simultaneous

@@ -2975,20 +2975,42 @@ enabled. It skips physical access, grouped requests, reservations
 (including an unassigned `iTake`) and reset feedback. The only allowed
 intervening command is a single `iRunLoop 1 -tck` in logical PDL without
 STIL recording. All operations must stay in the same call and scope.
-With separate TMS pins, the scheduler tries repeated peer instruction
-scans to supply padding as successive selectors open on the other TAP.
-When a multi-bit target feeds another shift stage, the trial shortens
-this prefix one scan at a time while it saves clocks, keeping at least
-one instruction scan. Only the final proposal goes to the cost proof.
+
+**Greedy scheduling.** For a fully specified logical write without STIL,
+the scheduler first looks for two through six closed one-bit selectors
+in series between the scan input and the target. They must belong to the
+target TAP. Before each scan, it traces the current data path. The next
+selector must be visible and the following stage hidden. Setting just
+that selector to one must expose the following stage. This check prevents
+the scheduler from treating an ordinary data bit as a selector.
+
+The scheduler opens one selector per frame and reloads the open selectors
+on every subsequent write frame, including the target write. With separate
+TMS pins, it reloads the peer instruction for padding while the active
+data path is shorter than the selector count. If the peer instruction is
+too short or TMS is shared, it first selects IDCODE on the peer and
+reloads the target TAP's instruction. Every instruction scan retains its
+capture comparison. A chain of D selectors costs D + 1 write frames,
+plus one if IDCODE is needed. Each frame is solved and replayed separately.
+The scheduler does not prove a minimum cost for the sequence.
+
+**Joint search.** If the greedy trial is ineligible or fails, the joint
+search starts from the original state. With separate TMS pins, it tries
+repeated peer instruction scans for padding as successive selectors
+open on the other TAP. When a multi-bit target feeds another shift
+stage, the trial shortens this prefix one scan at a time while it
+saves clocks, keeping at least one instruction scan. Only the final
+proposal goes to the cost proof.
 Each mixed frame uses `iApply -together` and retains its instruction
 comparison. The last two write frames use data scans. With shared TMS,
 the trial starts with a common instruction scan and tries IDCODE on
 the peer. All phases remain common.
 
-The trial accepts targets through 128 bits on either wiring. It follows
-every serial source, including hidden mux branches. A register feeding
-another shift input supplies its state from the preceding tick. For
-multi-bit stages, the trial combines incoming bits and known masks,
+**Shared limits.** Both methods accept targets through 128 bits on
+either wiring. The scheduler follows every serial source, including
+hidden mux branches. A register feeding another shift input supplies
+its state from the preceding tick. For multi-bit stages, the trial
+combines incoming bits and known masks,
 including padding, with the retained part of the capture. Terminal
 stages need this calculation only at possible stopping times. One-bit
 stages stay live. Only the exact stop contributes to the update.
@@ -2997,25 +3019,28 @@ Zero clocks or a disabled shift leave the captured value intact.
 The trial needs a complete dependency check and at most 16 possible
 lengths at each vertex and across all outputs. Its per-frame bound is
 the larger of the register count and the maximum path length plus six
-overhead clocks. Through 341 it tries up to six write frames. From 342
-through 511 it tries up to four. This keeps signed cycle and change
-counts within 12 bits. Unsigned loads retain their full width.
+overhead clocks. Both methods require this bound to be at most 511.
+The joint search tries up to six write frames through 341 and up to
+four from 342 through 511. This keeps signed cycle and change counts
+within 12 bits. Unsigned loads retain their full width.
 
-The first feasible write must take at least three frames. Every shorter
-horizon must be impossible even without the read requirement. At that
-horizon, a qualifying write must leave the target ready for the next
-data capture. The scheduler checks cycles, changes and unsigned load
-ties without the greedy assumptions. It may split the proof by the
-first peer instruction choice that differs, including a final check
-where all tested choices match. Every branch must rule out improvement.
+For the joint search, the first feasible write must take at least three
+frames. Every shorter horizon must be impossible even without the read
+requirement. At the first feasible horizon, the write must leave the
+target ready for the next data capture. The scheduler checks cycles,
+changes and unsigned load ties without the greedy assumptions. It may
+split the proof by the first peer instruction choice that differs,
+including a final check where all tested choices match. Every branch
+must rule out improvement.
 
 The scheduler replays the write and previews the actual read on a copy
 for one frame. For a counted wait it checks both idle edges for state
 changes, then executes the cycle on the preview and requires unchanged
 network state and fill. Only the write takes effect. The caller still
-executes the wait once before the read. Outside the bounds or on
-an inconclusive proof or failed preview, ordinary scheduling starts
-from the original state.
+executes the wait once before the read. If neither method produces
+a verified write and read preview, ordinary scheduling starts from
+the original state.
+[Greedy selector measurements](../../tests/tessent-ijtag-access.md#greedy-selector-scheduling) ·
 [Two-TAP measurements and limits](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead) ·
 [Combined selectors and sparse groups](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 

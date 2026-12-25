@@ -5306,6 +5306,125 @@ class ScanScheduler::Impl {
     return !shift_lengths_.empty();
   }
 
+  // Open a simple chain one visible selector at a time. The one-frame
+  // solves replay all lanes, including hidden shifts. We make no claim
+  // about the minimum cost of the resulting sequence.
+  std::optional<std::vector<ScanStep>> GreedySelectorWrite(
+      const Operation& write, size_t id) {
+    const auto& nodes = netlist_.nodes;
+    const auto owner = register_taps_.at(id);
+    const auto peer = instruction_registers_.begin()->first == owner
+                          ? instruction_registers_.rbegin()->first
+                          : instruction_registers_.begin()->first;
+    const auto& tap = *instruction_registers_.at(owner);
+    const auto& other = *instruction_registers_.at(peer);
+    const auto target = ResolvePdlTarget(netlist_, nodes[id].name);
+    // Prerequisites must not change the fill used for a partial write.
+    if (PdlDataValue(context_, netlist_, target, write.arguments[1])
+            .find('x') != std::string::npos) {
+      return {};
+    }
+    std::vector<size_t> gates;
+    auto input = nodes[id].inputs.at("ScanInSource").front();
+    while (input.node != kMissing && nodes[input.node].kind == "ScanRegister") {
+      const auto gate = input.node;
+      if (gates.size() == 6 || input.inverted || nodes[gate].Width() != 1 ||
+          !register_taps_.count(gate) || register_taps_.at(gate) != owner ||
+          state_.Value(gate) != "0") {
+        return {};
+      }
+      gates.push_back(gate);
+      input = nodes[gate].inputs.at("ScanInSource").front();
+    }
+    if (gates.size() < 2 || input.node == kMissing ||
+        nodes[input.node].kind != "ScanInPort" || input.inverted) {
+      return {};
+    }
+    std::reverse(gates.begin(), gates.end());
+    const bool park =
+        tap.pins.at("tap_scan_mode") == other.pins.at("tap_scan_mode") ||
+        gates.size() > nodes[peer].Width();
+    const size_t frames = gates.size() + 1 + park;
+    if (frames > 1048576 / EventWorkSize() / (MaximumScanLength() + 1) ||
+        frames * reset_work_ > 1048576) {
+      return {};
+    }
+
+    const auto start = std::chrono::steady_clock::now();
+    std::vector<ScanStep> steps;
+    const auto load = [&](size_t reg, const std::string& bits) {
+      return Operation{
+          "iWrite", {nodes[reg].name, "0b" + bits}, write.origin, {}};
+    };
+    const auto append = [&](std::vector<Operation> batch, bool pad) {
+      if (std::chrono::steady_clock::now() - start > std::chrono::seconds(15)) {
+        return false;
+      }
+      // An explicit IR load would suppress the implicit capture comparison.
+      // Request that comparison on the same physical frame.
+      if (pad) batch.push_back(load(peer, state_.Value(peer)));
+      const bool parking = park && steps.empty();
+      if (parking || pad) {
+        batch.push_back({"iRead",
+                         {nodes[peer].name, "0b" + other.bsdl.capture},
+                         write.origin,
+                         {}});
+      }
+      if (parking) {
+        batch.push_back({"iRead",
+                         {nodes[owner].name, "0b" + tap.bsdl.capture},
+                         write.origin,
+                         {}});
+      }
+      auto one = Solve(batch, pad, 1, {}, false, {}, true, true);
+      if (one.size() != 1) return false;
+      const auto& ir = one.front().instruction_taps;
+      if (ir.count(owner) != parking || ir.count(peer) != (parking || pad)) {
+        return false;
+      }
+      steps.push_back(std::move(one.front()));
+      return true;
+    };
+    if (park) {
+      const auto code = other.bsdl.opcodes.find("IDCODE");
+      if (code == other.bsdl.opcodes.end() || code->second.empty() ||
+          !append({load(peer, code->second.front()),
+                   load(owner, state_.Value(owner))},
+                  false)) {
+        return {};
+      }
+    }
+
+    const auto output = tap.pins.at("tap_scan_out");
+    const auto root = ids_.find({output, nodes[output].left});
+    if (root == ids_.end()) return {};
+    const auto visible = [](const ConcretePath& path, size_t reg) {
+      return std::any_of(path.registers.begin(), path.registers.end(),
+                         [reg](const auto& item) { return item.first == reg; });
+    };
+    std::vector<Operation> batch;
+    for (size_t i = 0; i < gates.size(); ++i) {
+      const auto gate = gates[i];
+      const auto next = i + 1 < gates.size() ? gates[i + 1] : id;
+      NetworkState snapshot(state_);
+      snapshot.SetTapOutput(tap.ir_select, '0');
+      snapshot.SetTapOutput(other.ir_select, '0');
+      const auto path = TraceSerialPath(snapshot, root->second, false);
+      if (!visible(path, gate) || visible(path, next)) return {};
+      // A one-bit predecessor can be ordinary data. Only changing this
+      // gate's update bit from zero to one must expose the next stage.
+      snapshot.SetRegister(gate, state_.Value(gate, true), "1");
+      if (!visible(TraceSerialPath(snapshot, root->second, false), next)) {
+        return {};
+      }
+      batch.push_back(load(gate, "1"));
+      if (!append(batch, !park && path.width < gates.size())) return {};
+    }
+    batch.push_back(write);
+    if (!append(std::move(batch), false)) return {};
+    return steps;
+  }
+
   std::optional<std::vector<ScanStep>> TryAdjacentRead(
       const std::vector<Operation>& writes, ReadAhead next_read) {
     const auto& read = *next_read.read;
@@ -5314,7 +5433,7 @@ class ScanScheduler::Impl {
         !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
         !tap_ready_ || feedback_resets_ || !overrides_.pins.empty() ||
         !end_states_.empty() || !state_.DataRegisters().order.empty() ||
-        writes.front().command != "iWrite" ||
+        (next_read.idle_cycle && stil_) || writes.front().command != "iWrite" ||
         writes.front().arguments.size() != 2 || read.command != "iRead" ||
         read.arguments.empty() ||
         writes.front().arguments.front() != read.arguments.front()) {
@@ -5334,39 +5453,48 @@ class ScanScheduler::Impl {
             ResolvePdlTarget(netlist_, node.name).bits) {
       return {};
     }
-    try {
-      Impl trial(*this);
-      if (!trial.PrepareShiftHistory() || !trial.HiddenTarget(id)) return {};
-      trial.next_capture_ = id;
-      auto steps = trial.Solve(writes, false, trial.lookahead_frames_, {},
-                               false, {}, true, true);
-      if (steps.size() < 3) return {};
-      // Use a normal one-frame solve on a separate copy. Only the real
-      // read may report comparisons or advance the TAPs past the write.
-      Impl preview(trial);
-      if (next_read.idle_cycle) {
-        // Check both idle edges, then replay the actual pin drives and fill
-        // changes on the preview only. The caller still owns the real wait.
-        if (stil_) return {};
-        preview.CheckStationaryTap({});
-        preview.Idle(1, {}, false, nullptr);
-        if (!preview.state_.SameState(trial.state_) ||
-            preview.fill_ != trial.fill_) {
-          return {};
+    // Retry a rejected greedy proposal from the original TAP state. A
+    // visible target needs neither planner.
+    for (bool greedy : {true, false}) {
+      if (greedy && stil_) continue;
+      try {
+        Impl trial(*this);
+        if (!trial.PrepareShiftHistory() || !trial.HiddenTarget(id)) return {};
+        std::optional<std::vector<ScanStep>> steps;
+        if (greedy) {
+          steps = trial.GreedySelectorWrite(writes.front(), id);
+        } else {
+          trial.next_capture_ = id;
+          steps = trial.Solve(writes, false, trial.lookahead_frames_, {}, false,
+                              {}, true, true);
         }
+        if (!steps || steps->size() < 3) continue;
+        // Use a normal one-frame solve on a separate copy. Only the real
+        // read may report comparisons or advance the TAPs past the write.
+        Impl preview(trial);
+        if (next_read.idle_cycle) {
+          // Check both idle edges, then replay the actual pin drives and fill
+          // changes on the preview only. The caller still owns the real wait.
+          preview.CheckStationaryTap({});
+          preview.Idle(1, {}, false, nullptr);
+          if (!preview.state_.SameState(trial.state_) ||
+              preview.fill_ != trial.fill_) {
+            continue;
+          }
+        }
+        if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
+            1) {
+          continue;
+        }
+        state_.Restore(trial.state_);
+        fill_ = std::move(trial.fill_);
+        execution_ = std::move(trial.execution_);
+        return steps;
+      } catch (const std::runtime_error&) {
+        // Retain the original state and ordinary scheduler diagnostics.
       }
-      if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
-          1) {
-        return {};
-      }
-      state_.Restore(trial.state_);
-      fill_ = std::move(trial.fill_);
-      execution_ = std::move(trial.execution_);
-      return steps;
-    } catch (const std::runtime_error&) {
-      // Retain the original state and ordinary scheduler diagnostics.
-      return {};
     }
+    return {};
   }
 
   std::vector<ScanStep> ApplyNative(
