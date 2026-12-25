@@ -238,9 +238,10 @@ also completes four selectors with a 128-bit target on separate TMS,
 four with 64 bits and a four-bit follower on shared TMS, and six with a
 four-bit target. Measure longer downstream chains, depths above six,
 targets above 128 bits and routes that require a different opening order.
-Only one stationary TCK wait qualifies between applies. Investigate
-longer waits, clocked state changes and reservations. Keep the joint
-search available when a greedy step or the read preview fails.
+One [stationary counted TCK wait](../../tests/tessent-ijtag-access.md#counted-tck-waits-between-a-write-and-read)
+can span multiple cycles between applies. Investigate multiple waits,
+clocked state changes and reservations. Keep the joint search available
+when a greedy step or the read preview fails.
 
 Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a
