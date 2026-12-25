@@ -1578,14 +1578,104 @@ PDL and flat ICL matched byte for byte across builds and replays.
 
 At 64 bits (1,207 ICL, 2,733 BSDL and 268 PDL bytes), the unbounded
 width trial added 1.62 s dynamic and 1.82 s static to failed source
-runs alongside other tests. The scheduler now skips the trial above
+runs alongside other tests. At `71ca426e` the scheduler skipped the trial above
 32 bits. A debugger breakpoint on `HiddenTarget` confirmed that the
 64-bit input bypassed it. After the other tests finished, sequential
 runs on CPU 4 at one-minute load 2.31–2.54 took 3.16 / 3.23 s dynamic
 and 3.18 / 3.26 s static (saved / revised), peaking at 421,708 KiB.
 All four runs retained the same solver-limit diagnostic and prior
-output. Reachability remains unresolved. The generator suites passed
+output. That check left reachability unresolved. The generator suites passed
 2,062 tests in 103 scripts per build with no skips.
+
+### Wide terminal shift histories
+
+The [two-TAP fixture](../../../tests/src/pattern/test_independent_tap_phases.py)
+sets the top nibble of each wide write to 0xa and the remaining
+bits to zero. Run the same `-k ungated_selector_read` command above.
+The greedy peer instruction choices still come from `MinimumTapLoads`.
+Removing the width guard alone yielded a candidate but the independent
+proof timed out. Changing the snapshot interval also failed to settle
+both 64-bit cases reliably.
+
+The alternative follows the shift recurrence in `ScanEvents`. When no
+serial input consumes the intermediate contents of a multi-bit register,
+record its incoming bits newest first. For width w and n enabled clocks,
+append the original captured value to that stream and select bits
+[w+n−1:n]. Apply the same rule to the known mask. This retains the
+unshifted part of a short scan. A disabled shift or zero clocks leaves
+the original value in place. One-bit selectors still shift individually.
+
+For the 64-bit fixture the positive path lengths are 1, 2, 4, 32 and
+66. The longer active lane determines the clock count. Predicates for
+shifting or padding can change only at a path length or a difference
+of lengths. The trial shares these comparisons and names the input
+lengths and enables with equalities. It keeps each input bit distinct.
+This reduced proof timeouts seen under load in the first history trial.
+With at most 16 lengths, each terminal register needs one sample per
+clock and at most 16 selections per frame. Signed counters use 10 bits
+here and 11 for the 128-bit case, covering four frames of clocks,
+overhead and load changes. Unsigned load comparisons keep their full
+width. The 500 ms proof, 2,000 ms optimizer and 15 s attempt limits
+are unchanged.
+
+Three rounds alternated saved (`71ca426e`) and revised generators
+on native Linux, Ryzen 7 H 260, GCC 16.2.1 at `-O2`, Z3 4.13.3 and
+Tcl 9.0.2. One worker per case used logical CPUs 4, 6 and 10 in the
+order below, alongside regression work at one-minute load 2.15–3.29.
+The 64-bit inputs contained 1,207 ICL and 268 PDL bytes, the 128-bit
+inputs 1,210 and 306. Both bindings used the same 2,733-byte BSDL.
+Time each source invocation from a separate directory with absolute
+paths to the generator and fixture.
+
+```sh
+/usr/bin/time -f '%e %M %x' taskset -c "$cpu" "$gen" \
+  --icl "$case_dir/source.icl" --pdl "$case_dir/source.pdl" \
+  --bsdl Probe0 "$case_dir/models.bsdl" --bsdl Probe1 "$case_dir/models.bsdl" \
+  --model_readback --debug --output result.pdl
+```
+
+Cells give median / worst wall seconds and maximum RSS in KiB.
+All 18 saved runs exited 2 at the solver limit and preserved prior
+output. All 18 revised runs succeeded. The 128-bit solution took more
+time and memory than the saved failure.
+
+| Width, TMS | Build | Saved failure | Revised success |
+| --- | --- | --- | --- |
+| 64, separate | Dynamic | 3.25 / 3.56, 421508 | 2.08 / 2.11, 203972 |
+| 64, separate | Static | 3.31 / 3.54, 419672 | 2.12 / 2.14, 221388 |
+| 64, shared | Dynamic | 3.47 / 3.62, 420852 | 2.95 / 3.03, 221344 |
+| 64, shared | Static | 3.59 / 3.71, 418980 | 2.97 / 3.00, 221016 |
+| 128, separate | Dynamic | 5.85 / 5.90, 343560 | 6.24 / 6.59, 396792 |
+| 128, separate | Static | 5.95 / 6.14, 341972 | 6.23 / 6.30, 395960 |
+
+Both builds matched the experimental generated PDL and each other's
+flat ICL. The SHA-256 values below refer to the matching comparison.
+
+| Width, TMS | Generated PDL SHA-256 |
+| --- | --- |
+| 64, separate | `6efb32eed90c00418a564d50dda8793a925fcebf797db9066e81ae6d90ccce3d` |
+| 64, shared | `bbf97b2351e43e080be36ac9e96ec9d8bd3eabb0a4ce1ba5c011d20616005823` |
+| 128, separate | `e4d84dd6571df506cfc03a14f419d5129e54968d45e943a4ea261288aabb1517` |
+
+With separate TMS the write uses three frames and retains the peer IR
+comparison in the mixed frame. Shared TMS needs four common frames.
+The next apply reads in one frame. Both 64-bit cases report zero or
+64 mismatches against the value or its complement with identical
+observations. The test compares source and generated PDL on original
+and flat ICL and checks flat serialization again.
+
+A disposable Z3 check compared the history expressions with single-bit
+steps at widths 2, 4, 32, 33, 64 and 128. For every clock count from
+zero through width plus three, both enabled and disabled, they agreed
+for symbolic initial values, serial inputs and known masks.
+
+In a private diagnostic build, setting `rlimit=1` on the independent
+cost proof restored the saved solver-limit diagnostic and preserved
+prior output in all three cases. A hidden downstream shift stage,
+a 512-bit peer, excess path lengths and a shared-TMS width above 64
+also used ordinary scheduling. These results cover modeled readback
+on the two-selector fixture. More stages or other routes can still
+exhaust the solver budget.
 
 ### Contended multi-TAP runs
 

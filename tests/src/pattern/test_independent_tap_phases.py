@@ -122,25 +122,33 @@ class IndependentTapPhases(unittest.TestCase):
         read = ('iRead c1.value 10; iApply; iNote c1=[iGetReadData c1.value -bin]; '
                 'iNote status=[iGetStatus];\n')
         extra = ('--model_readback',)
-        for shared in (False, True):
+        for width, shared in ((4, False), (4, True), (32, False), (64, False),
+                              (64, True), (128, False)):
             wiring = models.replace('TMS1', 'TMS0') if shared else models
-            for expected, status in ((10, 0), (5, 4)):
-                with self.subTest(shared=shared, expected=expected):
-                    body = write + read.replace('value 10', f'value {expected}')
-                    text = self.replay_source(source, wiring, 2, body, extra)
+            network = source.replace('Parameter W = 4;', f'Parameter W = {width};')
+            value = 10 << (width - 4)
+            actual = f'0b{value:0{width}b}'
+            for status in ((0, width) if width in (4, 64) else (0,)):
+                expected = value ^ ((1 << status) - 1)
+                with self.subTest(width=width, shared=shared, expected=expected):
+                    body = (write.replace('value 10', f'value {value}') +
+                            read.replace('value 10', f'value {expected}'))
+                    text = self.replay_source(network, wiring, 2, body, extra)
                     frames = text.split('iApply')
                     self.assertEqual(len(frames) - 1, 6 if shared else 5)
                     self.assertEqual(text.count('iApply -together'), 0 if shared else 1)
-                    if not shared:
-                        self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[1])
+                    self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[1])
+                    if shared:
+                        self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[1])
+                    else:
                         self.assertIn('iWrite c1.gate0 0b1\n', frames[1])
                         self.assertTrue(frames[2].startswith(' -together\n'))
                     for gate in ('gate0', 'gate1'):
                         self.assertIn(f'iWrite c1.{gate} 0b1\n', frames[-3])
-                    self.assertIn('iWrite c1.value 0b1010\n', frames[-3])
+                    self.assertIn(f'iWrite c1.value {actual}\n', frames[-3])
                     self.assertNotIn('iRead c1.value', frames[-3])
-                    self.assertIn(f'iRead c1.value 0b{expected:04b}\n', frames[-2])
-                    self.assertTrue(text.endswith(f'iNote c1=0b1010\niNote status={status}\n'))
+                    self.assertIn(f'iRead c1.value 0b{expected:0{width}b}\n', frames[-2])
+                    self.assertTrue(text.endswith(f'iNote c1={actual}\niNote status={status}\n'))
                     for name in ('result.pdl', 'replay.pdl', 'flat/result.pdl', 'flat-replay.pdl'):
                         self.assertEqual((self.root / name).read_bytes(), text.encode())
         held = write.replace('iWrite c1.value', 'iTake c0.gate0; iState c0.gate0 0; iWrite c1.value')
@@ -158,22 +166,14 @@ class IndependentTapPhases(unittest.TestCase):
                 self.assertIn(diagnostic, self.run_tool(pdl, ok=False, extra=extra))
                 self.assertEqual(result.read_bytes(), b'prior\n')
 
-        # The largest qualified target uses lookahead. Wider targets use
-        # ordinary scheduling and retain the existing failure diagnostic.
-        for width in (32, 64):
-            with self.subTest(width=width):
-                value = 10 << (width - 4)
-                wide = source.replace('Parameter W = 4;', f'Parameter W = {width};')
-                body = (write + read).replace('value 10;', f'value {value};')
-                if width == 32:
-                    text = self.replay_source(wide, models, 2, body, extra)
-                    self.assertTrue(text.endswith(f'iNote c1=0b{value:032b}\niNote status=0\n'))
-                else:
-                    pdl = self.prepare(wide, models, 2, body)
-                    result = self.root / 'result.pdl'
-                    result.write_bytes(b'prior\n')
-                    self.assertIn('reachability not proved', self.run_tool(pdl, ok=False, extra=extra))
-                    self.assertEqual(result.read_bytes(), b'prior\n')
+        # Even a hidden mux branch can feed a downstream shift stage.
+        intermediate = source.replace('Parameter W = 4;', 'Parameter W = 64;').replace(
+            "1'b1: path1; }", "1'b1: tail; }\n ScanRegister tail { ScanInSource path1; }")
+        pdl = self.prepare(intermediate, models, 2, write + read)
+        result = self.root / 'result.pdl'
+        result.write_bytes(b'prior\n')
+        self.assertIn('reachability not proved', self.run_tool(pdl, ok=False, extra=extra))
+        self.assertEqual(result.read_bytes(), b'prior\n')
 
     def test_dependent_selector_chain(self):
         source, models = helpers.network((4, 4), (4, 4))
