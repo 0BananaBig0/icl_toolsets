@@ -86,6 +86,7 @@ The model needs no internal gate or flip-flop wiring.
 | Output | Contents |
 | --- | --- |
 | Main pattern (`--output`) | Deterministic, fully scheduled PDL. Include required local-reset releases and scan-path setup even when the caller requests no other output. |
+| Release commands (`--local_reset_commands`) | Additional PDL fragment with only distinct local reset release writes in first-use order and their apply boundaries. |
 | Reset-only rewrite (`--only_release_local_reset`) | Additional source PDL with prerequisite reset writes and applies at caller sites. Preserve the original operations and procedure definitions. Do not insert extra writes solely to open a scan path. |
 | Flat model (`--debug`) | Readable flat ICL retaining the identities needed to replay the original PDL. |
 | Reset map (`--local_reset_structure`) | Optional [mapping of instances to reset controls](src/pattern/pattern-generation.md#local-reset-structure). An ICL-only request for this report produces no PDL. |
@@ -123,6 +124,11 @@ comparisons and generated PDL.
    dependent access. Reject a rewrite with no safe caller boundary.
    Preserve procedure definitions byte for byte. Replay the rewrite to
    check the original operation sequence before publishing it.
+5. For the optional [release commands](src/pattern/pattern-generation.md#local-reset-commands),
+   include automatic and explicit releases observed at logical applies.
+   Keep the first occurrence of each canonical target or slice and value.
+   Preserve dependencies and omit empty applies. A later reassertion
+   still requires a fresh release in the main program and caller rewrite.
 
 **Example.** In the [nested reset fixture](../tests/cases/ours/pattern_generation/local_reset/README.md),
 `root` releases `branch.release`, which releases both leaf registers.
@@ -155,7 +161,8 @@ hardware adapter and is outside the generation workflow.
 For literal replay of exported TAP patterns, `--physical_pdl` preserves
 the supplied scan loads, including loads discarded by reset. It requires
 one capture, shift and update sequence per nonempty `iApply` and cannot
-be combined with `--only_release_local_reset`. Automatic release applies to retargeting
+be combined with `--only_release_local_reset` or `--local_reset_commands`.
+Automatic release applies to retargeting
 logical requests. For a physical register apply on a multi-TAP model,
 identify one owner from the bindings and verify that its peers can stay
 idle. Preserve instruction capture, data loads and reservations for

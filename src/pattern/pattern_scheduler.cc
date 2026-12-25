@@ -5567,13 +5567,23 @@ class ScanScheduler::Impl {
       const auto bits = Decode(model, choice);
       if (bits != state_.Value(id)) replacements.emplace(id, bits);
     }
-    std::map<size_t, size_t> levels;
-    for (size_t group = 0; group < reset_components_.size(); ++group) {
-      const auto& component = reset_components_[group];
-      if (std::none_of(component.begin(), component.end(),
-                       [&](size_t id) { return replacements.count(id); })) {
-        continue;
+    return GroupResetWrites(replacements, &unwritten);
+  }
+
+  std::vector<std::vector<Operation>> GroupResetWrites(
+      const std::map<size_t, std::string>& replacements,
+      const std::map<size_t, std::string>* unwritten = nullptr) const {
+    // Component numbers are topological. Visit only components being
+    // written, even when a long program releases one control at a time.
+    std::set<size_t> groups_to_write;
+    for (const auto& [id, bits] : replacements) {
+      if (!PrimaryInput(netlist_.nodes.at(id))) {
+        groups_to_write.insert(reset_component_.at(id));
       }
+    }
+    std::map<size_t, size_t> levels;
+    for (size_t group : groups_to_write) {
+      const auto& component = reset_components_.at(group);
       size_t level = 0;
       for (size_t id : component) {
         const auto pins = reset_pins_.find(id);
@@ -5582,7 +5592,7 @@ class ScanScheduler::Impl {
                         [&](size_t pin) { return replacements.count(pin); })) {
           level = std::max(level, size_t{1});
         }
-        for (size_t parent : reset_dependencies_[id]) {
+        for (size_t parent : reset_dependencies_.at(id)) {
           const auto found = levels.find(reset_component_.at(parent));
           if (found != levels.end()) level = std::max(level, found->second + 1);
         }
@@ -5594,15 +5604,19 @@ class ScanScheduler::Impl {
       const auto& node = netlist_.nodes[id];
       const bool pin = PrimaryInput(node);
       const size_t level = pin ? 0 : levels.at(reset_component_.at(id));
-      const auto frozen = unwritten.find(id);
       std::string skip(node.Width(), '0');
-      if (pin) {
+      if (!unwritten) {
+        // A recorded release uses x for bits outside the release.
+        for (size_t i = 0; i < bits.size(); ++i) {
+          if (bits[i] == 'x') skip[i] = '1';
+        }
+      } else if (pin) {
         const auto previous = state_.Value(id);
         for (size_t i = 0; i < bits.size(); ++i) {
           if (bits[i] == previous[i]) skip[i] = '1';
         }
-      } else if (frozen != unwritten.end()) {
-        skip = frozen->second;
+      } else if (unwritten->count(id)) {
+        skip = unwritten->at(id);
       }
       if (skip.find('1') == std::string::npos) {
         layers[level].push_back(
@@ -13319,6 +13333,10 @@ std::vector<std::vector<Operation>> ScanScheduler::ResetPrerequisites(
     const std::map<size_t, std::string>& unwritten,
     const ResetPreview* preview) {
   return impl_->ResetPrerequisites(operations, preserved, unwritten, preview);
+}
+std::vector<std::vector<Operation>> ScanScheduler::GroupResetWrites(
+    const std::map<size_t, std::string>& releases) const {
+  return impl_->GroupResetWrites(releases);
 }
 void ScanScheduler::CheckLocalResets(const std::vector<Operation>& operations,
                                      ResetPreview* preview) const {

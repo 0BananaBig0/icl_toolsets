@@ -61,6 +61,7 @@ build/icl-pattern-generation --icl design.icl overrides.icl \
 | Default PDL | Schedule logical requests. Generated PDL expands procedure access and includes prerequisite writes and applies. |
 | `--debug` | Preserve the elaborated topology, hierarchy associations and bound TAP metadata for flat-model replay. |
 | `--local_reset_structure PATH` | Write [local reset controls](#local-reset-structure) as JSON. With ICL alone this produces no PDL. |
+| `--local_reset_commands PATH` | Write just the [local reset commands](#local-reset-commands) once per distinct release write. |
 | `--only_release_local_reset PATH` | Also write the input program with required reset releases inserted at caller sites. |
 | `--physical_pdl` | Interpret each qualified nonempty register apply as one exact TAP capture, shift and update. Supply the flag on replay. |
 | `--model_readback` | Enable getters backed by modeled storage and captures on qualified routes. |
@@ -1322,7 +1323,8 @@ and phase forwarding, inactive immutable resets and compatible reservations.
 Physical PDL and STIL use binary scan input. Physical mode replays the current
 route and rejects
 unsupported features such as mixed data access, `iState`, `iMerge`, alias
-end-state defaults and `--only_release_local_reset`. Its qualified waits are described under
+end-state defaults, `--local_reset_commands` and `--only_release_local_reset`.
+Its qualified waits are described under
 [clocks and waits](#clocks-and-waits).
 
 ## Tessent-generated TAP controllers
@@ -1842,6 +1844,46 @@ instances the program never accesses. The map describes wiring. Release
 values, ordering and whether a write is schedulable depend on the model and
 current state. Use [`--only_release_local_reset`](#local-reset-output) to insert and
 verify the release sequence for a specific program.
+
+### Local reset commands
+
+Use `--local_reset_commands PATH` to collect the local reset releases
+used by a logical PDL program. For example, run this from the repository root.
+
+```sh
+d=tests/cases/ours/pattern_generation/local_reset
+build/icl-pattern-generation --icl "$d/nested.icl" \
+  --pdl "$d/procedures.pdl" "$d/main.pdl" \
+  --output out/main.pdl --local_reset_commands out/releases.pdl
+```
+
+The complete contents of `out/releases.pdl` are
+
+```tcl
+iWrite root 0b1
+iApply
+iWrite branch.release 0b1
+iApply
+```
+
+The first apply releases the register that controls the second reset.
+Independent controls can share an apply. The generator uses the modeled
+reset state at each logical apply, including explicit writes and automatic
+releases. It keeps the first occurrence of each resolved target or slice
+and binary value across all input files. It drops empty groups and writes
+an empty file if no local resets are released.
+
+Use this fragment in the matching module and initialization context.
+It omits the global `iReset`, procedure definitions, calls, user data,
+comparisons and scan setup. It does not decode raw scan payloads or
+reconstruct transient changes within a single logical apply. It requires
+`--pdl` and cannot be combined with `--physical_pdl`. Choose a path
+distinct from the inputs and other outputs.
+
+The main pattern still releases a reset again after reassertion. Use
+`--only_release_local_reset` for a replayable copy of the caller's
+program with releases at the appropriate sites. You can request both
+files in the same run.
 
 ### Local-reset output
 

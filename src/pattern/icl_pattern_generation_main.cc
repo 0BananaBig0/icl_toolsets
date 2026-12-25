@@ -50,6 +50,7 @@ struct Options {
   std::set<std::string> skip_child_blocks;
   std::vector<std::pair<std::string, std::string>> bsdl;
   std::string top, output, log, local_reset, local_reset_structure, stil;
+  std::string local_reset_commands;
   std::optional<pattern::TapStil::Timing> stil_timing;
   std::map<std::string, pattern::TapStil::Timing> stil_clock_timing;
   pattern::ActiveTckTiming active_tck;
@@ -208,6 +209,8 @@ Options Parse(int argc, char** argv) {
       value = &result.log;
     } else if (option == "--only_release_local_reset") {
       value = &result.local_reset;
+    } else if (option == "--local_reset_commands") {
+      value = &result.local_reset_commands;
     } else if (option == "--local_reset_structure") {
       value = &result.local_reset_structure;
     } else if (option == "--stil") {
@@ -236,7 +239,8 @@ Options Parse(int argc, char** argv) {
     throw std::runtime_error("--icl and --pdl inputs are required");
   }
   if (result.pdl.empty() &&
-      (!result.output.empty() || !result.local_reset.empty() || result.debug ||
+      (!result.output.empty() || !result.local_reset.empty() ||
+       !result.local_reset_commands.empty() || result.debug ||
        result.physical || result.model_readback || !result.sets.empty() ||
        !result.setup.empty() || !result.end.empty() || !result.stil.empty() ||
        result.active_tck.period || result.stil_timing ||
@@ -250,6 +254,10 @@ Options Parse(int argc, char** argv) {
         throw std::runtime_error(path + " is not in --icl");
       }
     }
+  }
+  if (result.physical && !result.local_reset_commands.empty()) {
+    throw std::runtime_error(
+        "--physical_pdl cannot use --local_reset_commands");
   }
   if (result.physical && !result.local_reset.empty()) {
     throw std::runtime_error(
@@ -659,6 +667,7 @@ struct ResetOutput {
   explicit ResetOutput(const std::vector<std::string>& files) : files(files) {}
   const std::vector<std::string>& files;
   std::string report;
+  std::optional<std::string> commands;
   std::vector<std::pair<size_t, size_t>> holds;
 };
 
@@ -681,6 +690,11 @@ class LocalResetTrace {
     for (auto& [bit, position] : positions_) {
       position = signals_.size();
       signals_.push_back({bit.first, bit.second});
+    }
+    if (output_->commands) {
+      output_->commands->clear();
+      initial_ = scheduler_.ResetLevels(signals_);
+      first_release_write_.resize(sources_.size());
     }
   }
 
@@ -719,6 +733,10 @@ class LocalResetTrace {
                const std::vector<pattern::Operation>& scans = {}) {
     if (sources_.empty()) return;
     const auto levels = scheduler_.ResetLevels(signals_);
+    if (output_->commands) {
+      RecordReleases(levels, op.command == "iApply" && scans.empty(),
+                     op.command == "iReset");
+    }
     std::set<Key> changed;
     std::string affected;
     size_t index = 0;
@@ -810,7 +828,63 @@ class LocalResetTrace {
     }
   }
 
+  void FinishCommands() const {
+    if (!output_ || !output_->commands) return;
+    auto& text = *output_->commands;
+    std::set<std::string> seen;
+    for (const auto& [apply, releases] : releases_) {
+      for (const auto& layer : scheduler_.GroupResetWrites(releases)) {
+        const auto begin = text.size();
+        for (const auto& write : layer) {
+          auto command =
+              Command({"iWrite", write.arguments[0], write.arguments[1]});
+          if (seen.insert(command).second) text += command;
+        }
+        if (text.size() != begin) text += "iApply\n";
+      }
+    }
+  }
+
  private:
+  void RecordReleases(const std::string& levels, bool applied, bool reset) {
+    // Several applies may provide different bits of a single release.
+    // Keep the original apply of each change until the reset goes inactive.
+    const auto& before = previous_.empty() ? initial_ : previous_;
+    if (reset) supplied_.clear();
+    for (const auto& [bit, position] : positions_) {
+      if (before[position] == levels[position]) continue;
+      if (applied && levels[position] != 'x') {
+        supplied_[bit] = apply_;
+      } else {
+        supplied_.erase(bit);
+      }
+    }
+    if (!applied) return;
+    for (size_t signal = 0; signal < sources_.size(); ++signal) {
+      // An assertion on one path must not become a prerequisite when a
+      // different control later releases the same reset.
+      if (before[signal] == '0' && levels[signal] != '0') {
+        first_release_write_[signal] = apply_ + 1;
+      }
+      if (levels[signal] != '0' || before[signal] == '0') continue;
+      const auto active = scheduler_.ActiveResetControls(signals_[signal]);
+      for (const auto& bit : active) {
+        const auto supplied = supplied_.find(bit);
+        if (supplied == supplied_.end() ||
+            supplied->second < first_release_write_[signal]) {
+          continue;
+        }
+        const auto& node = netlist_.nodes.at(bit.first);
+        auto& bits = releases_[supplied->second]
+                         .try_emplace(bit.first, node.Width(), 'x')
+                         .first->second;
+        bits.at(std::abs(bit.second - node.left)) = levels[positions_.at(bit)];
+        supplied_.erase(supplied);
+      }
+    }
+    ++apply_;
+  }
+
   void Describe(const std::string& label, const pattern::Operation& op) {
     const auto& scope = netlist_.scopes.at(op.procedure_scope);
     auto& report = output_->report;
@@ -833,7 +907,11 @@ class LocalResetTrace {
   pattern::ScanScheduler::ResetSources sources_;
   std::map<Key, size_t> positions_;
   std::vector<pattern::BitReference> signals_;
-  std::string previous_;
+  std::string previous_, initial_;
+  size_t apply_ = 0;
+  std::vector<size_t> first_release_write_;
+  std::map<Key, size_t> supplied_;
+  std::map<size_t, std::map<size_t, std::string>> releases_;
   std::map<std::string, size_t> drivers_;
   std::map<size_t, std::string> loads_;
   std::vector<const pattern::Operation*> accesses_;
@@ -1525,6 +1603,7 @@ std::string Generate(
       throw std::runtime_error(message);
     }
   }
+  resets.FinishCommands();
   const pdl::Document validated(result);
   if (!validated.ok()) {
     throw std::runtime_error("generated PDL failed shared parser: " +
@@ -1943,6 +2022,9 @@ int main(int argc, char** argv) {
            "                       Write JSON mapping instances to local reset "
            "iWrite targets\n"
            "                       (can run without --pdl)\n"
+           "  --local_reset_commands PATH\n"
+           "                       Write only local reset releases, keeping "
+           "the first of each write\n"
            "  --only_release_local_reset PATH\n"
            "                       Insert only required local reset releases "
            "at caller sites\n"
@@ -1990,8 +2072,12 @@ int main(int argc, char** argv) {
     inputs = options.icl;
     inputs.insert(inputs.end(), options.pdl.begin(), options.pdl.end());
     for (const auto& [entity, path] : options.bsdl) inputs.push_back(path);
-    paths.outputs = {options.output, options.log, options.local_reset,
-                     options.local_reset_structure, options.stil};
+    paths.outputs = {options.output,
+                     options.log,
+                     options.local_reset,
+                     options.local_reset_commands,
+                     options.local_reset_structure,
+                     options.stil};
     paths.Check();
     // A failed parse or execution can write the log before the main output
     // name is known. Protect reports from earlier runs, including aliases.
@@ -2024,6 +2110,7 @@ int main(int argc, char** argv) {
                      debug,
                      options.log,
                      options.local_reset,
+                     options.local_reset_commands,
                      options.local_reset_structure,
                      options.stil};
     paths.Check();
@@ -2150,6 +2237,7 @@ int main(int argc, char** argv) {
                       return !set.end_state.empty() && set.end_state != "keep";
                     });
     ResetOutput resets(options.pdl);
+    if (!options.local_reset_commands.empty()) resets.commands.emplace();
     auto pdl = [&] {
       if (stil) {
         const auto export_stil = [&](const auto& operations) {
@@ -2356,6 +2444,10 @@ int main(int argc, char** argv) {
     }
     if (!options.local_reset.empty()) {
       artifacts.emplace_back(options.local_reset, local_reset);
+    }
+    if (resets.commands) {
+      artifacts.emplace_back(options.local_reset_commands,
+                             std::move(*resets.commands));
     }
     const auto report =
         std::filesystem::path(output).replace_extension(".rpt").string();

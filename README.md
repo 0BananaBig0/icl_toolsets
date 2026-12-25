@@ -696,6 +696,7 @@ opposite phases of the same root clock. See the
 | `--debug` | Also write `debug/<top>.icl` beside the output, including TAP/BSDL metadata for replay. |
 | `--log PATH` | Copy stdout diagnostics to a file. |
 | `--local_reset_structure PATH` | Write a [JSON map of instances to local reset controls](docs/src/pattern/pattern-generation.md#local-reset-structure). Each value names an `iWrite` pin or register bit. Works with ICL alone or alongside PDL generation. |
+| `--local_reset_commands PATH` | Write a [PDL fragment](docs/src/pattern/pattern-generation.md#local-reset-commands) with the first occurrence of each local reset release write and the required applies. |
 | `--only_release_local_reset PATH` | Write source PDL with required reset releases at caller sites. Preserve procedure definitions. |
 
 When a PDL operation reasserts a released local reset, the generator
