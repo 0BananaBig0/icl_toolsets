@@ -144,6 +144,7 @@ class ScanScheduler {
   using ResetSources = std::map<size_t, ResetControls>;
   ResetSources LocalResetSources() const;
   ResetControls ActiveResetControls(const BitReference& reset) const;
+  ResetControls ReleaseControls(const BitReference& reset) const;
   std::string ResetLevels(const std::vector<BitReference>& signals) const;
   // At each blocked access, retain only the pin bits already supplied by
   // the call. The other bits are still controlled by the caller.

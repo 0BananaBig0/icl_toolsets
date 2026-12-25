@@ -4838,6 +4838,34 @@ class ScanScheduler::Impl {
     CollectControls({bit}, unused, nullptr, visited, &controls, active);
     return controls;
   }
+  ResetControls ReleaseControls(const BitReference& reset) const {
+    auto controls = ResetDrivers(reset, true);
+    if (controls.size() < 2) return controls;
+    // Logic operands can include an earlier assertion on an alternative
+    // path. Drop a bit only if the release remains certain without it.
+    // Keep previous omissions masked so redundant paths cannot all vanish.
+    NetworkState trial(state_);
+    for (auto it = controls.begin(); it != controls.end();) {
+      const auto [id, index] = *it;
+      if (instruction_registers_.count(id)) {
+        ++it;
+        continue;
+      }
+      auto value = trial.Value(id);
+      const auto offset = Offset(netlist_.nodes[id], index);
+      const char saved = value[offset];
+      value[offset] = 'x';
+      trial.Assume(id, value);
+      if (trial.Read(reset) == '0') {
+        it = controls.erase(it);
+      } else {
+        value[offset] = saved;
+        trial.Assume(id, value);
+        ++it;
+      }
+    }
+    return controls;
+  }
   std::string ResetLevels(const std::vector<BitReference>& signals) const {
     return state_.ReadBits(signals);
   }
@@ -5635,7 +5663,8 @@ class ScanScheduler::Impl {
                                     ? static_cast<int64_t>(offset)
                                     : -static_cast<int64_t>(offset));
           };
-          std::string name = node.name + "[" + std::to_string(index(begin));
+          std::string name =
+              node.BaseName() + "[" + std::to_string(index(begin));
           if (end > begin + 1) name += ":" + std::to_string(index(end - 1));
           name += "]";
           layers[level].push_back(
@@ -13322,6 +13351,10 @@ ScanScheduler::ResetSources ScanScheduler::LocalResetSources() const {
 ScanScheduler::ResetControls ScanScheduler::ActiveResetControls(
     const BitReference& reset) const {
   return impl_->ResetDrivers(reset, true);
+}
+ScanScheduler::ResetControls ScanScheduler::ReleaseControls(
+    const BitReference& reset) const {
+  return impl_->ReleaseControls(reset);
 }
 std::string ScanScheduler::ResetLevels(
     const std::vector<BitReference>& signals) const {

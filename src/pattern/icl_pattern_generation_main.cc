@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "pattern/pattern_access_queue.h"
@@ -693,8 +694,7 @@ class LocalResetTrace {
     }
     if (output_->commands) {
       output_->commands->clear();
-      initial_ = scheduler_.ResetLevels(signals_);
-      first_release_write_.resize(sources_.size());
+      release_levels_ = scheduler_.ResetLevels(signals_);
     }
   }
 
@@ -729,13 +729,18 @@ class LocalResetTrace {
     last = bits;
   }
 
+  void ObservePreparation() {
+    if (!sources_.empty() && output_->commands) {
+      RecordReleases(scheduler_.ResetLevels(signals_), true);
+    }
+  }
+
   void Observe(const pattern::Operation& op,
                const std::vector<pattern::Operation>& scans = {}) {
     if (sources_.empty()) return;
     const auto levels = scheduler_.ResetLevels(signals_);
     if (output_->commands) {
-      RecordReleases(levels, op.command == "iApply" && scans.empty(),
-                     op.command == "iReset");
+      RecordReleases(levels, op.command == "iApply" && scans.empty());
     }
     std::set<Key> changed;
     std::string affected;
@@ -846,11 +851,12 @@ class LocalResetTrace {
   }
 
  private:
-  void RecordReleases(const std::string& levels, bool applied, bool reset) {
+  void RecordReleases(const std::string& levels, bool applied) {
     // Several applies may provide different bits of a single release.
     // Keep the original apply of each change until the reset goes inactive.
-    const auto& before = previous_.empty() ? initial_ : previous_;
-    if (reset) supplied_.clear();
+    // A global reset can leave driven pins unchanged. Invalidate only
+    // changed bits, and track mixed scan preparation separately from reports.
+    const auto before = std::exchange(release_levels_, levels);
     for (const auto& [bit, position] : positions_) {
       if (before[position] == levels[position]) continue;
       if (applied && levels[position] != 'x') {
@@ -861,19 +867,11 @@ class LocalResetTrace {
     }
     if (!applied) return;
     for (size_t signal = 0; signal < sources_.size(); ++signal) {
-      // An assertion on one path must not become a prerequisite when a
-      // different control later releases the same reset.
-      if (before[signal] == '0' && levels[signal] != '0') {
-        first_release_write_[signal] = apply_ + 1;
-      }
       if (levels[signal] != '0' || before[signal] == '0') continue;
-      const auto active = scheduler_.ActiveResetControls(signals_[signal]);
+      const auto active = scheduler_.ReleaseControls(signals_[signal]);
       for (const auto& bit : active) {
         const auto supplied = supplied_.find(bit);
-        if (supplied == supplied_.end() ||
-            supplied->second < first_release_write_[signal]) {
-          continue;
-        }
+        if (supplied == supplied_.end()) continue;
         const auto& node = netlist_.nodes.at(bit.first);
         auto& bits = releases_[supplied->second]
                          .try_emplace(bit.first, node.Width(), 'x')
@@ -907,9 +905,8 @@ class LocalResetTrace {
   pattern::ScanScheduler::ResetSources sources_;
   std::map<Key, size_t> positions_;
   std::vector<pattern::BitReference> signals_;
-  std::string previous_, initial_;
+  std::string previous_, release_levels_;
   size_t apply_ = 0;
-  std::vector<size_t> first_release_write_;
   std::map<Key, size_t> supplied_;
   std::map<size_t, std::map<size_t, std::string>> releases_;
   std::map<std::string, size_t> drivers_;
@@ -1316,6 +1313,7 @@ std::string Generate(
             clocks.Invalidate();
             reservations.Assigned(accesses, scheduler);
             append_steps(steps);
+            resets.ObservePreparation();
             pending.Clear();
           }
           std::vector<pattern::Operation> scans;

@@ -1869,7 +1869,11 @@ iApply
 The first apply releases the register that controls the second reset.
 Independent controls can share an apply. The generator uses the modeled
 reset state at each logical apply, including explicit writes and automatic
-releases. It keeps the first occurrence of each resolved target or slice
+releases. In an apply that mixes logical writes and a raw scan, the
+generator collects releases from the logical preparation before the scan.
+For a reset with multiple active controls, it drops a control if the
+reset stays inactive with that bit and previously dropped bits unknown.
+It keeps the first occurrence of each resolved target or slice
 and binary value across all input files. It drops empty groups and writes
 an empty file if no local resets are released.
 
