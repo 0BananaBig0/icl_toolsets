@@ -875,8 +875,47 @@ retains the bounded solver as a fallback for incompatible prerequisites.
 The maintained fixtures cover 40 nested SIBs and up to 1,024 branches
 with competing selectors on one serial path.
 
-For 32 or more candidate control registers, the planner first tries to
-prove a sparse set of prerequisite writes. Initially it forbids every
+#### Greedy selection and repair on one scan path
+
+For a standalone logical write with hidden targets, the planner first
+looks for 32 to 4,096 visible one-bit controls whose values and fills
+are zero. Resets must be absent or fixed inactive. This method excludes
+TAPs, clients, shared inputs, event scheduling, raw preparation and
+data-register operations.
+
+Each hidden target must have only blocked scan mux edges leading to it.
+At least one control of those edges must change to expose the target.
+The planner collects those alternatives in one row per target and
+excludes controls held at zero. A control can cover several rows.
+The planner accepts up to 64 required targets, 64 participating controls
+and eight alternatives per row. Dependency collection allows 65,536
+bit visits across the rows.
+
+The planner separates groups that share no controls. In each group it
+first chooses the control that covers the most remaining rows, breaking
+ties in favor of later names. This choice can cost an extra write. For
+example, with rows {0,2}, {1,2}, {0,3} and {1,4}, choosing gate2 first
+requires three writes. Gates 0 and 1 together cover all four rows.
+
+To repair the selection, the planner branches on a row with the fewest
+choices. It reuses the best result for each set of uncovered rows.
+Disjoint rows require distinct writes, so their count bounds how much a
+branch can improve the current result. The planner minimizes the number
+of changes, then the unsigned load XOR fill in register name order.
+The search can grow exponentially. It stops at 8,192 expanded states
+and checks a 400 ms deadline before expanding a new state. The result
+may change at most 32 controls.
+
+Changing one input of an AND can cover a row while leaving the target
+hidden. The planner therefore traces the proposed path for all targets
+and replays the batches on a private copy. If qualification, search or
+replay fails, the general planner starts from the original state.
+[Sparse cover measurements and limits](../../tests/tessent-ijtag-access.md#sparse-selector-cover-and-repair)
+
+#### General prerequisite search
+
+For 32 or more candidate control registers, the general planner tries
+to prove a sparse set of prerequisite writes. Initially it forbids every
 write. When a set of prohibitions causes a contradiction, at least one
 register in that set must be driven. The planner removes the whole set
 before probing again. The sets are therefore disjoint, so their count
