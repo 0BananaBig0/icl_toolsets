@@ -1848,7 +1848,8 @@ feedback retained the original failure location and prior bytes in
 the probes. Shared TDI still rejects the common clock. A forced
 rotating peer failed during instruction setup, before the wait.
 The separate `MultipleTaps.test_elapsed_data_register` control observes
-state changes during counted waits.
+state changes during a 250 ns wait on distinct clocks. It does not
+exercise the new single-TCK stationarity check.
 
 For the repeated mixed requests the four applies still used separate
 one-frame solves. Each shifts four bits, with six overhead clocks in
@@ -1923,9 +1924,12 @@ guards remain unchanged.
 For widths 1, 4, 33, 64 and 128, symbolic data and known masks agreed
 with single-bit stepping through a four-bit follower. The check covered
 250 stop counts from zero through width plus three with both enable
-values. Peer widths 341 and 342 completed with horizons of six and
-four frames. At 511 the write proof completed and the read preview
-hit a solver limit. At 512 the trial was ineligible.
+values. For the boundary probes, two gates and six overhead clocks
+added eight to the peer width. Widths 333 and 334 gave per-frame
+bounds of 341 and 342. The trial permitted six and four frames
+respectively, and both writes took three frames. At width 503
+(bound 511) the write proof completed and the read preview hit
+a solver limit. At width 504 (bound 512) the trial was ineligible.
 
 In the separate 96-bit case the baseline completed six paired runs
 on CPU 12. The intermediate version `496e226f` completed only one
