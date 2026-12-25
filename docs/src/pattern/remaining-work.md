@@ -228,12 +228,15 @@ through 32 lanes use four separate one-frame solves. Two nested
 selects on two TAPs require three frames for each access. The
 [ungated two-selector case](../../tests/tessent-ijtag-access.md#one-apply-lookahead-for-hidden-storage)
 now keeps the route open for an immediate read. The
-[wide terminal cases](../../tests/tessent-ijtag-access.md#wide-terminal-shift-histories)
-cover 64 bits with either TMS arrangement and 128 bits with separate
-TMS. Wider targets and multi-bit stages that drive other shift inputs
-still need qualification. Investigate longer write horizons and reads
-separated by waits or reservations. Keep the joint fallback when a
-trial cannot prove all costs and capture conditions.
+[extended two-TAP cases](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead)
+cover targets through 128 bits on either wiring, 64-bit storage feeding
+one- and four-bit downstream stages, and four selectors on a four-bit
+target. Qualify combinations of wide targets and deeper paths, longer
+downstream chains, targets above 128 bits and writes beyond the six-frame
+limit. Investigate reads separated by waits or reservations. Retain
+ordinary scheduling when the trial cannot prove costs and capture
+conditions or exceeds the available time.
+
 Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a
 comparison can consume bits left by an earlier shift. Cross-TAP capture
