@@ -5533,7 +5533,7 @@ class ScanScheduler::Impl {
         !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
         !tap_ready_ || feedback_resets_ || !overrides_.pins.empty() ||
         !end_states_.empty() || !state_.DataRegisters().order.empty() ||
-        (next_read.idle_cycle && stil_) || writes.front().command != "iWrite" ||
+        (next_read.idle_count && stil_) || writes.front().command != "iWrite" ||
         writes.front().arguments.size() != 2 || read.command != "iRead" ||
         read.arguments.empty() ||
         writes.front().arguments.front() != read.arguments.front()) {
@@ -5552,6 +5552,16 @@ class ScanScheduler::Impl {
         node.inputs.at("CaptureSource") !=
             ResolvePdlTarget(netlist_, node.name).bits) {
       return {};
+    }
+    uint64_t cycles = 0;
+    if (next_read.idle_count) {
+      try {
+        cycles = PdlCycleCount(context_, *next_read.idle_count);
+      } catch (const std::runtime_error&) {
+        // Leave a later operand error to the caller in execution order.
+        return {};
+      }
+      if (!cycles) return {};
     }
     // Retry a rejected greedy proposal from the original TAP state. A
     // visible target needs neither planner.
@@ -5572,11 +5582,11 @@ class ScanScheduler::Impl {
         // Use a normal one-frame solve on a separate copy. Only the real
         // read may report comparisons or advance the TAPs past the write.
         Impl preview(trial);
-        if (next_read.idle_cycle) {
+        if (cycles) {
           // Check both idle edges, then replay the actual pin drives and fill
           // changes on the preview only. The caller still owns the real wait.
           preview.CheckStationaryTap({});
-          preview.Idle(1, {}, false, nullptr);
+          preview.Idle(cycles, {}, false, nullptr);
           if (!preview.state_.SameState(trial.state_) ||
               preview.fill_ != trial.fill_) {
             continue;
@@ -13676,9 +13686,9 @@ ReadAhead ScanScheduler::AdjacentRead(const std::vector<Operation>& operations,
     return {};
   }
   const auto& next = operations[apply + 1];
-  const bool idle = next.command == "iRunLoop" && next.arguments.size() == 2 &&
-                    next.arguments[0] == "1" && next.arguments[1] == "-tck";
-  const size_t end = apply + 2 + idle;
+  const auto* idle =
+      next.command == "iRunLoop" ? TckIdleCount(next.arguments) : nullptr;
+  const size_t end = apply + 2 + (idle != nullptr);
   if (end >= operations.size() || operations[end].command != "iApply" ||
       !operations[end].arguments.empty()) {
     return {};

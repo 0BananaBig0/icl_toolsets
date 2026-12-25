@@ -216,8 +216,10 @@ For a logical full write to hidden self-capturing storage followed by a
 read of the same register, two independent TAP lanes sharing TCK may
 use a greedy sequence of individually verified frames. This exception
 covers two through six initially closed, active-high selectors and a
-target of at most 128 bits. Allow only an optional single stationary TCK
-between the applies. Verify each selector's routing effect, every
+target of at most 128 bits. Allow at most one positive counted TCK wait
+between the applies. Both idle edges must preserve state. Preview the
+exact count and require unchanged state and fill. Execute the real wait
+once in its original position. Verify each selector's routing effect, every
 required instruction comparison and the final capture route by replay.
 If any check fails, discard the entire trial before ordinary scheduling.
 The sequence need not have globally minimal cost.

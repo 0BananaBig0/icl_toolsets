@@ -2046,6 +2046,106 @@ the three-group conflict exceeded 60 seconds on flattened input.
 All 29 dynamic dependency tests passed on CPU 14 at the original
 limits. Completion under contention remains uncertain.
 
+### Counted TCK waits between a write and read
+
+On 2026-12-25 the [hidden register scheduler](../src/pattern/pattern-generation.md#a-hidden-register-followed-by-an-immediate-read)
+completed all 36 measured attempts on six workloads. The baseline at
+`d883b4f8` reached a solver limit on all 36.
+A private experiment that used only the joint search for waits longer
+than one TCK completed 18 of 36. The six-selector and both wide cases
+exhausted the search in that experiment. The production scheduler tries
+greedy frames first. These results do not establish minimum clock cost.
+
+#### Workloads
+
+Use `IndependentTapPhases.selector_network` in
+[the TAP tests](../../tests/src/pattern/test_independent_tap_phases.py).
+Use the listed width, depth and downstream width with the default reset.
+For shared TMS replace `TMS1` with `TMS0` in the BSDL. Each input uses
+2,733 BSDL bytes. Both TAPs share TCK and have separate serial inputs.
+
+| Case | Bits | Selectors | Downstream bits | TMS | TCK count | ICL / PDL bytes | Mismatches |
+| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: |
+| two | 4 | 2 | 0 | Separate | 2 | 1204 / 302 | 0 |
+| shared | 4 | 2 | 0 | Shared | 17 | 1204 / 302 | 4 |
+| huge | 4 | 2 | 0 | Separate | 18446744073709551615 | 1204 / 320 | 4 |
+| deep | 4 | 6 | 0 | Separate | 4097 | 1684 / 304 | 4 |
+| wide | 64 | 4 | 4 | Shared | 11 | 1496 / 356 | 64 |
+| maxwidth | 128 | 4 | 0 | Separate | 23 | 1448 / 414 | 0 |
+
+Follow `test_selector_wait_preserves_capture` with decimal operands and
+`iRunLoop N -tck`. Write 10 shifted left by the target width minus four
+to `c1.value`. Compare the first read with the full-width complement
+for nonzero mismatch counts and with the written value otherwise. The
+second read always expects the written value. Leave the status uncleared.
+
+#### Paired runs
+
+Run both builds from the [verification commands](#verification-commands)
+using a fresh fixture directory for each invocation. Set `gen` to the
+absolute executable path and `cpu` to 8 for dynamic or 10 for static.
+
+```sh
+taskset -c "$cpu" /usr/bin/time -f '%e %M' timeout -k 2 40 "$gen" \
+  --icl network.icl --bsdl Probe0 models.bsdl --bsdl Probe1 models.bsdl \
+  --pdl source.pdl --output result.pdl --model_readback --debug
+```
+
+Three rounds per case reversed the order in the middle round. The
+workers overlapped regressions on a Ryzen 7 H 260 with GCC 16.2.1,
+Z3 4.13.3 and Tcl 9.0.2. One-minute load at launch ranged from 14.44 to 15.68.
+Each cell gives completions, median / worst elapsed seconds and maximum
+RSS in KiB. Failed times measure exhaustion and cannot show a speedup.
+The 128-bit successes used more time and memory than the failed
+baseline attempts. All invocations stayed within the 40-second limit.
+
+| Case | Build | Baseline | Revised |
+| --- | --- | --- | --- |
+| two | dynamic | 0/3, 5.36 / 5.36, 412340 | 3/3, 0.86 / 0.87, 156068 |
+| two | static | 0/3, 5.24 / 5.34, 410780 | 3/3, 0.84 / 0.84, 154032 |
+| shared | dynamic | 0/3, 2.60 / 5.91, 394876 | 3/3, 0.93 / 0.96, 154344 |
+| shared | static | 0/3, 2.62 / 2.63, 176628 | 3/3, 0.90 / 0.97, 152456 |
+| huge | dynamic | 0/3, 5.59 / 5.59, 413060 | 3/3, 0.91 / 0.91, 156112 |
+| huge | static | 0/3, 5.40 / 5.56, 411176 | 3/3, 0.82 / 0.83, 154068 |
+| deep | dynamic | 0/3, 6.63 / 6.69, 369856 | 3/3, 1.87 / 2.00, 155492 |
+| deep | static | 0/3, 6.42 / 6.59, 235604 | 3/3, 1.84 / 1.94, 153468 |
+| wide | dynamic | 0/3, 5.44 / 5.46, 345932 | 3/3, 4.51 / 4.62, 212044 |
+| wide | static | 0/3, 5.36 / 5.50, 339300 | 3/3, 4.47 / 4.49, 209964 |
+| maxwidth | dynamic | 0/3, 12.49 / 13.13, 343900 | 3/3, 14.57 / 14.95, 382428 |
+| maxwidth | static | 0/3, 12.39 / 12.61, 341788 | 3/3, 14.58 / 14.64, 380628 |
+
+| Generator SHA-256 | Dynamic | Static |
+| --- | --- | --- |
+| `d883b4f8` | `4bc807b81523bad9fc929ab8b4a0b1bd4cdc043bf99d4a3b492b034db5f7dae9` | `c5fe165255c3a25637ea83682941a62e90c4ae14e555ac4a74b4a48e7d7fe5f4` |
+| `85be7cc4` | `7e2cceac6dadfe0a95bae1a9dc712aa6e260111f65a78aca1c384dc4999ae2a1` | `3c7d4e1d591a8547312071c803bbb6becc6d92ceadef7cd5de528530b5cee8ba` |
+
+#### Wait and capture checks
+
+For both builds the checks covered selector loads, instruction captures,
+exactly one wait, the actual value and the status after both reads.
+The revised generators reproduced identical PDL from original and
+flattened ICL with source and generated PDL. Flat ICL reserialization
+matched. The baseline also replayed each explicit schedule with both
+ICL forms. These are modeled observations without live hardware or
+vendor validation.
+
+The 15 controls per build covered the original one-cycle case, both
+positions of `-tck`, a bare count, binary and hexadecimal operands,
+zero, overflow, unknown bits, two waits, an intervening take, elapsed
+and system-clock waits, shared TDI and held or unassigned resources.
+Rejected cases preserved the first diagnostic and previous output.
+An earlier write can fail before an invalid count is reached. A private
+build also forced rejection after idle replay on two, deep and wide.
+Both builds retained the original failure and prior file. A separate
+diagnostic changed a selector on just the rising or falling idle edge
+of the two-cycle case. Each edge independently caused rejection on
+both builds, preserving the original diagnostic and previous output.
+
+Each build passed 2,085 generator tests in 103 scripts without skips
+or retries, including 33 independent TAP tests. Both also passed
+11,240 IEEE checks, seven offline certified cases and 114 directional
+round trips.
+
 ### Sparse selector cover and repair
 
 On 2026-12-25 the [bounded cover search](../src/pattern/pattern-generation.md#greedy-selection-and-repair-on-one-scan-path)

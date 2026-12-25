@@ -221,18 +221,26 @@ class IndependentTapPhases(unittest.TestCase):
 
     def test_selector_wait_preserves_capture(self):
         source, models = self.selector_network()
-        for expected, status in ((10, 0), (5, 4)):
-            with self.subTest(expected=expected):
+        for wait, count, shared, expected in (
+                ('1 -tck', 1, False, 10), ('1 -tck', 1, False, 5),
+                ('2 -tck', 2, False, 10), ('-tck 0x11', 17, True, 5),
+                (str(2**64 - 1), 2**64 - 1, False, 5)):
+            with self.subTest(wait=wait, shared=shared, expected=expected):
+                status = 0 if expected == 10 else 4
+                wiring = models.replace('TMS1', 'TMS0') if shared else models
                 body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; '
                         'iWrite tap1.INSTRUCTION 3; iApply; iWrite c1.value 10; iApply; '
-                        f'iRunLoop 1 -tck; iRead c1.value {expected}; iApply; '
+                        f'iRunLoop {wait}; iRead c1.value {expected}; iApply; '
                         'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus]; '
                         'iRead c1.value 10; iApply; iNote again=[iGetStatus];\n')
-                text = self.replay_source(source, models, 2, body, ('--model_readback',))
-                before, after = text.split('iRunLoop 1 -tck\n')
+                text = self.replay_source(source, wiring, 2, body, ('--model_readback',))
+                before, after = text.split(f'iRunLoop {count} -tck\n')
                 self.assertEqual(text.count('iRunLoop'), 1)
-                self.assertEqual(before.count('iApply'), 4)
-                self.assertIn('iRead tap0.INSTRUCTION 0b0001\niApply -together\n', before)
+                self.assertEqual(before.count('iApply'), 5 if shared else 4)
+                self.assertEqual(after.count('iApply'), 2)
+                peer = ('iRead tap1.INSTRUCTION 0b1001\niApply\n' if shared
+                        else 'iApply -together\n')
+                self.assertIn('iRead tap0.INSTRUCTION 0b0001\n' + peer, before)
                 self.assertTrue(before.endswith('iWrite c1.value 0b1010\niApply\n'))
                 self.assertIn(f'iRead c1.value 0b{expected:04b}\n', after.split('iApply')[0])
                 self.assertIn(f'iNote c1=0b1010\niNote status={status}\n', after)
@@ -252,7 +260,10 @@ class IndependentTapPhases(unittest.TestCase):
                 (models, taken + read, 'reachability not proved'),
                 (models, write + 'iTake c1.gate0; ' + read, 'reachability not proved'),
                 (models.replace('TDI1', 'TDI0'), write + read, 'shared TAP input'),
-                (models, write + 'iRunLoop 2 -tck; ' + read, 'reachability not proved'),
+                (models, write + 'iRunLoop 1 -tck; iRunLoop 1 -tck; ' + read, 'reachability not proved'),
+                (models, write + 'iRunLoop 2 -tck; iTake c1.gate0; ' + read, 'reachability not proved'),
+                (models, write + 'iRunLoop 0 -tck; ' + read, 'reachability not proved'),
+                (models, write + f'iRunLoop {2**64} -tck; ' + read, 'reachability not proved'),
                 (models, write, 'reachability not proved')):
             with self.subTest(body=body):
                 pdl = self.prepare(source, wiring, 2, body)

@@ -3014,9 +3014,16 @@ the comparison.
 This search requires independent serial inputs and storage. It checks
 that the initial data path hides the target while shift and update are
 enabled. It skips physical access, grouped requests, reservations
-(including an unassigned `iTake`) and reset feedback. The only allowed
-intervening command is a single `iRunLoop 1 -tck` in logical PDL without
-STIL recording. All operations must stay in the same call and scope.
+(including an unassigned `iTake`) and reset feedback. All operations
+must stay in the same call and scope.
+
+Logical PDL without STIL recording can include one stationary counted
+TCK wait between the applies. The scheduler accepts a bare count or
+`-tck` before or after the count. For example, `iRunLoop -tck 0x11`
+produces one `iRunLoop 17 -tck` in the same position. The count must
+be known, positive and fit in 64 unsigned bits. Zero, invalid counts,
+multiple waits, `-time` and `-sck` leave ordinary scheduling in charge.
+A later invalid operand cannot mask an earlier write failure.
 
 **Greedy scheduling.** For a fully specified logical write without STIL,
 the scheduler first looks for two through six closed one-bit selectors
@@ -3075,13 +3082,16 @@ split the proof by the first peer instruction choice that differs,
 including a final check where all tested choices match. Every branch
 must rule out improvement.
 
-The scheduler replays the write and previews the actual read on a copy
-for one frame. For a counted wait it checks both idle edges for state
-changes, then executes the cycle on the preview and requires unchanged
-network state and fill. Only the write takes effect. The caller still
-executes the wait once before the read. If neither method produces
-a verified write and read preview, ordinary scheduling starts from
-the original state.
+After replaying the proposed write, the scheduler checks the wait and
+read on a private copy. It checks rising and falling idle edges separately
+so a change that reverses on the second edge still disqualifies the wait.
+It replays the requested count and requires unchanged network state and
+fill. The idle simulator stops when a cycle reproduces the complete state.
+The read must then succeed in one frame. Only the write takes effect.
+The caller executes the real wait once before the read. If neither method
+produces a verified preview, ordinary scheduling starts from the original
+state.
+[Counted wait measurements](../../tests/tessent-ijtag-access.md#counted-tck-waits-between-a-write-and-read) ·
 [Greedy selector measurements](../../tests/tessent-ijtag-access.md#greedy-selector-scheduling) ·
 [Two-TAP measurements and limits](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead) ·
 [Combined selectors and sparse groups](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
