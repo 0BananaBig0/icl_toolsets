@@ -8008,6 +8008,11 @@ class ScanScheduler::Impl {
         entry->second.at(Offset(node, bit.index)) = '1';
         continue;
       }
+      // A narrow one-hot contributor's enable can invalidate even the
+      // padded bits. Per-bit traversal cannot prove a sparse cover here.
+      if (budget && !node.one_hot_sources.empty()) {
+        throw ScheduleLimit("one-hot selector requires general planning");
+      }
       for (const auto& [name, refs] : node.inputs) {
         if (name == "Source") {
           pending.push_back(refs.at(Offset(node, bit.index)));

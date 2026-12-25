@@ -516,6 +516,34 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
         self.check_sparse_result(result, 64, routes, 63, {0, 1, 3})
         self.check_flat_sparse_replay(result)
 
+    def test_sparse_one_hot_padding_depends_on_narrow_enable(self):
+        # A narrow contributor can invalidate even the upper bit of the
+        # group. Opening gate0 disables that contributor and exposes both
+        # targets. Changing gate1 as well would be redundant.
+        source = """Module WidePort {
+ DataOutPort q[1:0] { Source 2'b10; Enable 1'b1; }
+}
+Module NarrowPort {
+ DataInPort en;
+ DataOutPort q { Source 1'b0; Enable en; }
+}
+""" + self.wider_tree(64).replace('ScanMux path1 SelectedBy gate1', """
+ Instance wide Of WidePort;
+ Instance narrow Of NarrowPort { InputPort en = ~gate0; }
+ OneHotDataGroup group[1:0] { Port wide.q; Port narrow.q; }
+ LogicSignal select1 { gate1 | group[1]; }
+ ScanMux path1 SelectedBy gate0 { 1'b0: gate1; 1'b1: inner; }
+ ScanMux inner SelectedBy select1""")
+        (self.directory / 'source.icl').write_text(source)
+        (self.directory / 'source.pdl').write_text(
+            'iReset\niWrite target0 0xa5\niWrite target1 0x5a\niApply\n')
+        result = self.replay_sparse()
+        first, tail = result.split('iApply\n', 1)
+        self.assertEqual(re.findall(r'iWrite (gate\d+) 0b1\n', first), ['gate0'])
+        self.assertIn('iWrite target0 0b10100101\n', tail)
+        self.assertIn('iWrite target1 0b01011010\n', tail)
+        self.check_flat_sparse_replay(result)
+
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
                 (64, ((0, 1), (2, 3), (0, 2))),  # Gates 1 and 3 miss the last route.

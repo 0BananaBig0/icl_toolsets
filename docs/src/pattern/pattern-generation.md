@@ -887,6 +887,9 @@ Each hidden target must have only blocked scan mux edges leading to it.
 At least one control of those edges must change to expose the target.
 The planner collects those alternatives in one row per target and
 excludes controls held at zero. A control can cover several rows.
+Selectors that depend on a one-hot group use the general planner.
+Even a narrow contributor can make an upper bit unknown through its
+enable, so tracing only the source bit could miss a control.
 The planner accepts up to 64 required targets, 64 participating controls
 and eight alternatives per row. Dependency collection allows 65,536
 bit visits across the rows.
