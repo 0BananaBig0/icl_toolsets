@@ -5307,7 +5307,8 @@ class ScanScheduler::Impl {
   }
 
   std::optional<std::vector<ScanStep>> TryAdjacentRead(
-      const std::vector<Operation>& writes, const Operation& read) {
+      const std::vector<Operation>& writes, ReadAhead next_read) {
+    const auto& read = *next_read.read;
     if (instruction_registers_.size() != 2 || !parallel_chains_ ||
         shared_tap_input_ || tap_clocks_.size() != 1 || !clients_.empty() ||
         !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
@@ -5343,6 +5344,17 @@ class ScanScheduler::Impl {
       // Use a normal one-frame solve on a separate copy. Only the real
       // read may report comparisons or advance the TAPs past the write.
       Impl preview(trial);
+      if (next_read.idle_cycle) {
+        // Check both idle edges, then replay the actual pin drives and fill
+        // changes on the preview only. The caller still owns the real wait.
+        if (stil_) return {};
+        preview.CheckStationaryTap({});
+        preview.Idle(1, {}, false, nullptr);
+        if (!preview.state_.SameState(trial.state_) ||
+            preview.fill_ != trial.fill_) {
+          return {};
+        }
+      }
       if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
           1) {
         return {};
@@ -13283,45 +13295,50 @@ void ScanScheduler::Assume(const std::string& target, const std::string& bits,
   trial.impl_->CheckPreservedValues(preserved);
   impl_.swap(trial.impl_);
 }
-const Operation* ScanScheduler::AdjacentRead(
-    const std::vector<Operation>& operations, size_t apply) {
+ReadAhead ScanScheduler::AdjacentRead(const std::vector<Operation>& operations,
+                                      size_t apply) {
   if (!apply || apply >= operations.size() || operations.size() - apply < 3 ||
       operations[apply].command != "iApply" ||
-      operations[apply - 1].command != "iWrite" ||
-      operations[apply + 1].command != "iRead" ||
-      operations[apply + 2].command != "iApply") {
-    return nullptr;
+      !operations[apply].arguments.empty() ||
+      operations[apply - 1].command != "iWrite") {
+    return {};
+  }
+  const auto& next = operations[apply + 1];
+  const bool idle = next.command == "iRunLoop" && next.arguments.size() == 2 &&
+                    next.arguments[0] == "1" && next.arguments[1] == "-tck";
+  const size_t end = apply + 2 + idle;
+  if (end >= operations.size() || operations[end].command != "iApply" ||
+      !operations[end].arguments.empty()) {
+    return {};
   }
   const auto& write = operations[apply - 1];
-  const auto& read = operations[apply + 1];
-  if (!operations[apply].arguments.empty() ||
-      !operations[apply + 2].arguments.empty() || write.arguments.empty() ||
+  const auto& read = operations[end - 1];
+  if (read.command != "iRead" || write.arguments.empty() ||
       read.arguments.empty() ||
       write.arguments.front() != read.arguments.front()) {
-    return nullptr;
+    return {};
   }
-  for (size_t i = apply - 1; i <= apply + 2; ++i) {
+  for (size_t i = apply - 1; i <= end; ++i) {
     const auto& op = operations[i];
     if (op.call_stack != write.call_stack ||
         op.procedure_scope != write.procedure_scope || op.callback ||
         op.callback_execution || op.callback_prerequisite || op.callback_fill ||
         !op.callback_preserved.empty() || op.merged_apply) {
-      return nullptr;
+      return {};
     }
   }
-  return &read;
+  return {&read, idle};
 }
 
 std::vector<ScanStep> ScanScheduler::Apply(
     const std::vector<Operation>& operations, bool together,
     const std::map<size_t, std::string>& preserved, bool explicit_writes,
     bool physical, const PioObservation& observe,
-    const std::map<size_t, std::string>& caller_goals,
-    const Operation* next_read) {
+    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read) {
   impl_->InvalidateRawRoute();
-  if (next_read && !physical && explicit_writes && !together &&
+  if (next_read.read && !physical && explicit_writes && !together &&
       preserved.empty() && caller_goals.empty() && operations.size() == 1) {
-    if (auto steps = impl_->TryAdjacentRead(operations, *next_read)) {
+    if (auto steps = impl_->TryAdjacentRead(operations, next_read)) {
       return std::move(*steps);
     }
   }

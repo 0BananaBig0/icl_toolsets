@@ -333,7 +333,7 @@ class ModelReadback {
     }
   }
 
-  void Process(const Operation& op, const Operation* next_read) {
+  void Process(const Operation& op, ReadAhead next_read) {
     if (op.command != "iNote") last_root_.reset();
     reservations_.Enter(op.call_stack);
     if (op.command == "iMerge") return;
@@ -521,7 +521,7 @@ class ModelReadback {
               op.callback_preserved,
               raw_pending_.empty() && !reservations_.HasReservations()
                   ? next_read
-                  : nullptr);
+                  : ReadAhead{});
         }
       }
       if (actual.find('?') != std::string::npos) {

@@ -187,6 +187,25 @@ class IndependentTapPhases(unittest.TestCase):
                 with self.subTest(depth=depth, shared=shared):
                     self.check_selector_read(4, shared, depth=depth)
 
+    def test_selector_wait_preserves_capture(self):
+        source, models = self.selector_network()
+        for expected, status in ((10, 0), (5, 4)):
+            with self.subTest(expected=expected):
+                body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; '
+                        'iWrite tap1.INSTRUCTION 3; iApply; iWrite c1.value 10; iApply; '
+                        f'iRunLoop 1 -tck; iRead c1.value {expected}; iApply; '
+                        'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus]; '
+                        'iRead c1.value 10; iApply; iNote again=[iGetStatus];\n')
+                text = self.replay_source(source, models, 2, body, ('--model_readback',))
+                before, after = text.split('iRunLoop 1 -tck\n')
+                self.assertEqual(text.count('iRunLoop'), 1)
+                self.assertEqual(before.count('iApply'), 4)
+                self.assertIn('iRead tap0.INSTRUCTION 0b0001\niApply -together\n', before)
+                self.assertTrue(before.endswith('iWrite c1.value 0b1010\niApply\n'))
+                self.assertIn(f'iRead c1.value 0b{expected:04b}\n', after.split('iApply')[0])
+                self.assertIn(f'iNote c1=0b1010\niNote status={status}\n', after)
+                self.assertTrue(after.endswith(f'iRead c1.value 0b1010\niApply\niNote again={status}\n'))
+
     def test_ungated_selector_fallback(self):
         source, models = self.selector_network()
         write = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; '
@@ -199,8 +218,9 @@ class IndependentTapPhases(unittest.TestCase):
         for wiring, body, diagnostic in (
                 (models, held + read, 'reserved c0.gate0 = 0'),
                 (models, taken + read, 'reachability not proved'),
+                (models, write + 'iTake c1.gate0; ' + read, 'reachability not proved'),
                 (models.replace('TDI1', 'TDI0'), write + read, 'shared TAP input'),
-                (models, write + 'iRunLoop 1 -tck; ' + read, 'reachability not proved'),
+                (models, write + 'iRunLoop 2 -tck; ' + read, 'reachability not proved'),
                 (models, write, 'reachability not proved')):
             with self.subTest(body=body):
                 pdl = self.prepare(source, wiring, 2, body)

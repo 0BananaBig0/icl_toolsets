@@ -1388,7 +1388,7 @@ std::string Generate(
             accesses, together, preserved, true, physical, observe,
             operation.callback_preserved,
             reservations.HasReservations()
-                ? nullptr
+                ? pattern::ReadAhead{}
                 : pattern::ScanScheduler::AdjacentRead(operations, index));
         clocks.Invalidate();
         reservations.Assigned(accesses, scheduler);
