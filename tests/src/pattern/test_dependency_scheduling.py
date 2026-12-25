@@ -461,6 +461,35 @@ iState b 0bx; iState c 0bx; iWrite t 1; iApply
                 result = self.run_sparse_merge(count, routes, count - 1)
                 self.check_sparse_result(result, count, routes, count - 1, best)
 
+    def test_sparse_three_group_conflict(self):
+        def conflict(base):
+            pairs = tuple((i, i + 1) for i in range(base, base + 6, 2))
+            return pairs + tuple(itertools.product(*pairs))
+
+        routes = conflict(0)
+        self.assertEqual(self.check_sparse_merge(64, routes, 63), {1, 3, 4, 5})
+        self.assertEqual(self.check_sparse_merge(64, routes, 5), {1, 2, 3, 4})
+
+        # One closed gate per pair would miss their triple. Leave the
+        # earliest two names from distinct pairs closed in each copy.
+        bases = range(0, 24, 6)
+        routes = tuple(route for base in bases for route in conflict(base))
+        best = set(range(24))
+        for base in bases:
+            first = [min(pair, key=lambda i: f'gate{i}') for pair in conflict(base)[:3]]
+            best.difference_update(sorted(first, key=lambda i: f'gate{i}')[:2])
+        self.assertEqual(len(best), 16)
+        for count in (64, 1024):
+            with self.subTest(count=count):
+                result = self.run_sparse_merge(count, routes, count - 1)
+                self.check_sparse_result(result, count, routes, count - 1, best)
+                first = result.split('iApply\n')[0].splitlines()
+                gates = [line.split()[1] for line in first if line.startswith('iWrite ')]
+                self.assertEqual(gates, sorted(gates))
+                self.run_tool('--icl', 'debug/WideDependencies.icl', '--pdl', 'result.pdl',
+                              '--output', 'flat-replay.pdl')
+                self.assertEqual(result.encode(), (self.directory / 'flat-replay.pdl').read_bytes())
+
     def test_sparse_prerequisites_through_sixteen_writes(self):
         for count, routes in (
                 (64, ((0, 1), (2, 3), (0, 2))),  # Gates 1 and 3 miss the last route.

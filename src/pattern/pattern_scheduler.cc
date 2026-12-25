@@ -8652,7 +8652,7 @@ class ScanScheduler::Impl {
       std::vector<PrerequisiteGroup>* groups, unsigned lower_bound,
       std::chrono::steady_clock::time_point deadline) {
     while (groups->size() > 1 && lower_bound < kMaxPrerequisiteWrites) {
-      // Ask which two groups cannot both stay at their minima. Leave
+      // Ask which groups cannot all stay at their minima. Leave
       // ungrouped drives free, and never enumerate subsets of groups.
       z3::expr_vector limits(context_);
       for (const auto& group : *groups) {
@@ -8664,20 +8664,24 @@ class ScanScheduler::Impl {
         break;
       }
       const auto core = proof.unsat_core();
-      if (core.size() != 2) break;
-      std::vector<size_t> pair;
+      if (core.size() < 2 || core.size() > 8) break;
+      std::vector<size_t> conflict;
+      PrerequisiteGroup joined{{}, 0};
       for (unsigned i = 0; i < limits.size(); ++i) {
-        if (z3::eq(limits[i], core[0]) || z3::eq(limits[i], core[1])) {
-          pair.push_back(i);
+        for (const auto& limit : core) {
+          if (!z3::eq(limits[i], limit)) continue;
+          const auto& group = groups->at(i);
+          if (joined.members.size() + group.members.size() > 8) {
+            return lower_bound;
+          }
+          conflict.push_back(i);
+          joined.members.insert(joined.members.end(), group.members.begin(),
+                                group.members.end());
+          joined.minimum += group.minimum;
+          break;
         }
       }
-      if (pair.size() != 2) break;
-      auto joined = groups->at(pair[0]);
-      const auto& other = groups->at(pair[1]);
-      if (joined.members.size() + other.members.size() > 8) break;
-      joined.members.insert(joined.members.end(), other.members.begin(),
-                            other.members.end());
-      joined.minimum += other.minimum;
+      if (conflict.size() != core.size()) break;
 
       // The conflict only proposes a join. Prove the combined bound
       // without any of the individual limits or drive preferences.
@@ -8687,8 +8691,10 @@ class ScanScheduler::Impl {
         break;
       }
       ++joined.minimum;
-      groups->at(pair[0]) = std::move(joined);
-      groups->erase(groups->begin() + pair[1]);
+      groups->at(conflict.front()) = std::move(joined);
+      for (size_t i = conflict.size() - 1; i > 0; --i) {
+        groups->erase(groups->begin() + conflict[i]);
+      }
       ++lower_bound;
     }
     return lower_bound;
@@ -8704,8 +8710,10 @@ class ScanScheduler::Impl {
     proof.push();
     z3::expr_vector hints(context_);
     // At the bound each group uses its minimum, with no other writes.
+    unsigned count = 0;
     for (const auto& ban : off) proof.add(ban);
     for (const auto& group : groups) {
+      count += group.minimum;
       if (group.members.size() == 1) continue;
       proof.add(z3::atmost(PrerequisiteDrives(group, drives), group.minimum));
       auto members = group.members;
@@ -8729,7 +8737,14 @@ class ScanScheduler::Impl {
         return best;
       }
       if (status != z3::sat || step == 3) break;
-      best = proof.get_model();
+      // A joined group can have many equal-count choices. Use the bounded
+      // prefix search for the last proposal before the unhinted tie check.
+      if (step == 2) {
+        best = PrerequisiteCandidate(proof, drives, ties, count, deadline);
+        if (!best) break;
+      } else {
+        best = proof.get_model();
+      }
       proof.add(BetterPrerequisiteTie(ties, *best));
     }
     proof.pop();
