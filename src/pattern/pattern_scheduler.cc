@@ -11325,36 +11325,35 @@ class ScanScheduler::Impl {
     const bool common =
         tap.pins.at("tap_scan_mode") ==
         instruction_registers_.at(owner)->pins.at("tap_scan_mode");
-    auto search = LookaheadSolver(solver.assertions());
-    // Leave the last gate and target scans in data mode. Shared TMS
-    // instead needs one common IR scan to park the peer on IDCODE.
-    for (size_t i = 0; i < frames.size(); ++i) {
-      for (const auto& [id, mask] : control_masks_) {
-        const auto it = frames[i].loads.find(id);
-        if (it == frames[i].loads.end() || !frames[i].active.count(id)) {
-          continue;
-        }
-        const auto& bits = it->second.bits;
-        const auto active = frames[i].active.at(id);
-        search.add(z3::implies(
-            !active,
-            (bits & SymbolicValue::Literal(context_, mask).bits) == 0));
-        if (!instruction_registers_.count(id) && register_taps_.count(id) &&
-            register_taps_.at(id) == peer) {
-          search.add(z3::implies(
-              active,
-              bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
-        }
-      }
-    }
     // A downstream register can supply padding as gates open. Shorten
     // the mixed prefix while it saves clocks, then prove just one model.
+    const bool downstream = shift_producers_.count(next_capture_);
     std::optional<z3::model> candidate;
     for (size_t preparations = common ? 1 : frames.size() - 2; preparations > 0;
          --preparations) {
-      search.push();
-      if (candidate) search.add(z3::ult(cycles, candidate->eval(cycles, true)));
+      // Keep each frame's control and mode hints together. Changing the
+      // assertion order can exhaust the proof budget on wide registers.
+      auto search = LookaheadSolver(solver.assertions());
+      // Leave the last gate and target scans in data mode. Shared TMS
+      // instead needs one common IR scan to park the peer on IDCODE.
       for (size_t i = 0; i < frames.size(); ++i) {
+        for (const auto& [id, mask] : control_masks_) {
+          const auto it = frames[i].loads.find(id);
+          if (it == frames[i].loads.end() || !frames[i].active.count(id)) {
+            continue;
+          }
+          const auto& bits = it->second.bits;
+          const auto active = frames[i].active.at(id);
+          search.add(z3::implies(
+              !active,
+              (bits & SymbolicValue::Literal(context_, mask).bits) == 0));
+          if (!instruction_registers_.count(id) && register_taps_.count(id) &&
+              register_taps_.at(id) == peer) {
+            search.add(z3::implies(
+                active,
+                bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
+          }
+        }
         for (const auto& [ir, mode] : frames[i].instructions) {
           const bool instruction = i < preparations && (ir == peer || common);
           search.add(Known(mode, instruction));
@@ -11368,10 +11367,10 @@ class ScanScheduler::Impl {
                      SymbolicValue::Literal(context_, code).bits);
         }
       }
+      if (candidate) search.add(z3::ult(cycles, candidate->eval(cycles, true)));
       if (search.check() != z3::sat) break;
       candidate = search.get_model();
-      search.pop();
-      if (!shift_producers_.count(next_capture_)) break;
+      if (!downstream) break;
     }
     if (!candidate) return {};
     // Build the lexicographic test from the last tie back to cycle cost.
@@ -11395,7 +11394,8 @@ class ScanScheduler::Impl {
     // Partition long proofs by the first peer mode that differs from
     // the candidate. The final query covers the all-matching prefix.
     const size_t data_frames = frames.size() - (common ? 1 : 0);
-    const size_t splits = data_frames >= 5 ? 3 : data_frames == 4 ? 2 : common;
+    const bool deep = data_frames >= (downstream ? 4 : 5);
+    const size_t splits = deep ? 3 : (common ? 1 : 0);
     auto prefix = context_.bool_val(true);
     for (size_t i = 0; i <= splits; ++i) {
       auto match = context_.bool_val(false);

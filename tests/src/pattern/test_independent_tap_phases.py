@@ -181,6 +181,9 @@ class IndependentTapPhases(unittest.TestCase):
                 with self.subTest(shared=shared, mismatch=mismatch):
                     self.check_selector_read(64, shared, depth=3, tail=1, mismatch=mismatch)
 
+    def test_deep_selector_without_downstream_padding(self):
+        self.check_selector_read(96, False, depth=3)
+
     def test_deep_selector_read(self):
         for depth in (3, 4):
             for shared in (False, True):
