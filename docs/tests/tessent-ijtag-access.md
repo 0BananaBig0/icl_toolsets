@@ -2077,58 +2077,61 @@ timed inputs have 1,024 branches. Each holds its last gate at zero.
 
 | Input | CPU | ICL / PDL bytes | Changes |
 | --- | ---: | ---: | ---: |
-| 33-cycle | 12 | 218484 / 270 | 17 |
-| 63-cycle | 12 | 220134 / 270 | 32 |
-| Five conflicts | 14 | 220024 / 270 | 20 |
-| 11-cycle | 12 | 217273 / 268 | 6 |
-| Four conflicts | 14 | 219347 / 270 | 16 |
-| Counterexample | 14 | 13488 / 262 | 2 |
+| 33-cycle | 8 | 218484 / 270 | 17 |
+| 63-cycle | 8 | 220134 / 270 | 32 |
+| Five conflicts | 10 | 220024 / 270 | 20 |
+| 11-cycle | 8 | 217273 / 268 | 6 |
+| Four conflicts | 10 | 219347 / 270 | 16 |
+| Counterexample | 10 | 13488 / 262 | 2 |
 
 The host was a Ryzen 7 H 260 with GCC 16.2.1, Z3 4.13.3 and Tcl 9.0.2.
 The two workers overlapped regression jobs. One-minute load at launch
-ranged from 12.37 to 21.06. Three paired rounds reversed the order in the
-middle round. Each cell gives completions, median / worst elapsed
-seconds and maximum RSS in KiB across the three attempts. Timings
+ranged from 13.14 to 17.19. The second of three paired rounds
+reversed the execution order. Each cell gives completions, median / worst elapsed
+seconds and maximum RSS in KiB over three attempts. Timings
 include debug output. Failed runs preserved the prior output. They
 measure exhaustion and cannot establish a speedup.
 
 | Input | Build | Baseline | Revised |
 | --- | --- | --- | --- |
-| 33-cycle | Dynamic | 0/3, 42.01 / 43.23, 717388 | 3/3, 1.56 / 1.67, 151708 |
-| 33-cycle | Static | 0/3, 41.01 / 44.44, 705284 | 3/3, 1.41 / 1.50, 150240 |
-| 63-cycle | Dynamic | 0/3, 39.73 / 42.19, 836868 | 3/3, 1.41 / 1.52, 151836 |
-| 63-cycle | Static | 0/3, 40.00 / 42.28, 1095224 | 3/3, 1.30 / 1.34, 150248 |
-| Five conflicts | Dynamic | 0/3, 42.66 / 43.83, 672880 | 3/3, 1.52 / 1.64, 151696 |
-| Five conflicts | Static | 0/3, 41.53 / 42.66, 704008 | 3/3, 1.44 / 1.46, 150216 |
-| 11-cycle | Dynamic | 3/3, 2.01 / 2.07, 156832 | 3/3, 1.60 / 1.61, 151452 |
-| 11-cycle | Static | 3/3, 1.88 / 2.00, 155960 | 3/3, 1.50 / 1.50, 149964 |
-| Four conflicts | Dynamic | 3/3, 2.15 / 2.17, 156140 | 3/3, 1.57 / 1.61, 151764 |
-| Four conflicts | Static | 3/3, 1.94 / 2.07, 155320 | 3/3, 1.49 / 1.50, 150164 |
-| Counterexample | Dynamic | 3/3, 0.13 / 0.13, 79480 | 3/3, 0.11 / 0.12, 78672 |
-| Counterexample | Static | 3/3, 0.12 / 0.13, 78356 | 3/3, 0.10 / 0.11, 77136 |
+| 33-cycle | Dynamic | 0/3, 36.69 / 37.49, 837436 | 3/3, 1.40 / 1.48, 151712 |
+| 33-cycle | Static | 0/3, 38.70 / 40.95, 768692 | 3/3, 1.34 / 1.37, 157008 |
+| 63-cycle | Dynamic | 0/3, 36.92 / 39.26, 879984 | 3/3, 1.32 / 1.35, 151740 |
+| 63-cycle | Static | 0/3, 34.71 / 34.83, 932988 | 3/3, 1.13 / 1.14, 157028 |
+| Five conflicts | Dynamic | 0/3, 37.68 / 38.63, 744176 | 3/3, 1.44 / 1.46, 151712 |
+| Five conflicts | Static | 0/3, 37.92 / 43.03, 731280 | 3/3, 1.28 / 1.36, 157088 |
+| 11-cycle | Dynamic | 3/3, 1.69 / 1.75, 156740 | 3/3, 1.40 / 1.42, 151452 |
+| 11-cycle | Static | 3/3, 1.61 / 1.63, 155936 | 3/3, 1.34 / 1.34, 156752 |
+| Four conflicts | Dynamic | 3/3, 1.83 / 1.85, 156120 | 3/3, 1.41 / 1.42, 151796 |
+| Four conflicts | Static | 3/3, 1.72 / 1.74, 155320 | 3/3, 1.34 / 1.35, 156944 |
+| Counterexample | Dynamic | 3/3, 0.12 / 0.13, 79452 | 3/3, 0.11 / 0.11, 78728 |
+| Counterexample | Static | 3/3, 0.11 / 0.12, 78324 | 3/3, 0.10 / 0.10, 83924 |
 
 For the 11-cycle and four conflicts, median elapsed time fell by
-20–27% on these runs. The counterexample demonstrates why the repair
+17–23% on these runs. The counterexample demonstrates why the repair
 step matters. Greedy takes gate2 first and ends up changing three gates.
 Opening just gate0 and gate1 satisfies all four targets.
 
 A separate test ran two copies each of the 11-cycle and four conflicts
 on one logical CPU per build. CPU 8 ran the dynamic baseline first.
-CPU 10 ran the revised static generator first. All eight baseline
-processes timed out at 60 seconds and preserved the prior output.
-All eight revised processes matched the expected PDL in 4.07–4.10 s
-(dynamic) and 6.06–6.13 s (static). Peak RSS reached 151,764 KiB
-and 150,164 KiB respectively. This was one batch per configuration.
-The samples do not establish a general latency bound.
+CPU 10 ran the revised static generator first. Three baseline 11-cycles
+completed in 44.08–44.90 s. Four baseline jobs timed out at 60 seconds
+and one reached a solver limit at 59.07 s. All eight revised processes
+matched the expected PDL in 3.80–3.83 s (dynamic) and 4.54–4.62 s
+(static). Peak RSS reached 151,772 KiB and 157,004 KiB respectively.
+One-minute load at launch ranged from 10.42 to 13.05. This was one
+batch per configuration. All eight runs of the same baseline timed
+out in an earlier batch. These samples show variation under contention
+and do not establish a latency bound.
 
 | Generator SHA-256 | Dynamic | Static |
 | --- | --- | --- |
 | `11d2c823` | `b2f8391f2cd84f9449ea5fb5ce026547d0a728224764b0a3003f77d2a83bf17d` | `0364c055e0af598d7838b0075be2217a05f48cc2495056b2b41667dfa6ba3fec` |
-| `b4f3fdb9` | `54b1f1f9ec027e93ed46e14119db96167e889ddaf301f20584f0af4e2e5f126a` | `0158f3eff03f037b3c0530f63ffb70ed9761282f736688ffaf0ad55cae6986a9` |
+| `995738eb` | `4bc807b81523bad9fc929ab8b4a0b1bd4cdc043bf99d4a3b492b034db5f7dae9` | `c5fe165255c3a25637ea83682941a62e90c4ae14e555ac4a74b4a48e7d7fe5f4` |
 
 #### Correctness checks
 
-Both builds passed 31 dependency tests. All 14 saved networks and
+Both builds passed 32 dependency tests. All 14 saved networks and
 48 small synthetic networks reproduced the expected PDL byte for byte
 through original and flattened ICL with source and generated PDL.
 Flattened ICL reserialization also matched. The small cases used an
@@ -2144,6 +2147,12 @@ successful two-frame proposal just before publication. Both builds
 then produced the expected output on the counterexample, 11-cycle and
 four-conflict cases using the general planner.
 
+A one-bit contributor can make the upper bit of a two-bit one-hot group
+unknown. In the review regression, changing gate0 alone disables that
+contributor and exposes both targets. The first implementation also
+changed gate1. Both corrected builds use only gate0 and reproduce the
+result in all four replay directions.
+
 The real merged inputs in `tests/cases/pass/tessent/` used
 `wrapped_pmm_ip` in `tessent_merged_icl.icl` (141,671 bytes) and
 `gps_baseband` in `tessent_merged_icl_1.icl` (137,377 bytes). After
@@ -2153,12 +2162,12 @@ and four applies respectively matched through all four replay directions.
 These controls check fallback on local models. No hardware or live
 vendor tool was involved.
 
-The generator suites passed all 2,084 tests in 103 scripts per build.
-During concurrent execution, the invocation scale test in
-`test_argument_reset_sources.py` hit its 30-second timeout on each
-build. Both 41-test scripts passed when rerun on dedicated CPUs with
-the same timeout. Each build also passed 11,240 IEEE checks, seven
-offline certified cases and 114 directional round trips.
+Each corrected build passed all 2,085 generator tests across 103 scripts
+without skips or retries. The independent TAP and argument reset scripts
+ran on dedicated logical CPUs. In the first run before review, both
+reset scripts hit a 30-second timeout under contention and passed in
+isolation at the same limit. Each corrected build also passed 11,240
+IEEE checks, seven offline certified cases and 114 directional round trips.
 
 ### Contended multi-TAP runs
 
