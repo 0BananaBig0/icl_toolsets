@@ -18,8 +18,9 @@
 
 namespace pattern {
 struct ReadAhead {
+  // Both pointers borrow from the caller's operation vector during Apply.
   const Operation* read = nullptr;
-  bool idle_cycle = false;
+  const std::string* idle_count = nullptr;
 };
 struct ScanLane {
   std::string input, output, serial, serial_expected;
