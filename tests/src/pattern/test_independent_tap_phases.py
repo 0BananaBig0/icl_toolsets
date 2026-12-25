@@ -139,9 +139,11 @@ class IndependentTapPhases(unittest.TestCase):
         text = self.replay_source(source, models, 2, body, ('--model_readback',))
         frames = text.split('iApply')
         self.assertEqual(len(frames) - 1, depth + 3 + shared)
-        self.assertEqual(text.count('iApply -together'), 0 if shared else depth - 1)
-        self.assertEqual(text.count('iRead tap0.INSTRUCTION'), 1 if shared else depth - 1)
-        for i in range(1, 2 if shared else depth):
+        # The downstream bit supplies the extra shift at the second gate.
+        instructions = 1 if shared or tail else depth - 1
+        self.assertEqual(text.count('iApply -together'), 0 if shared else instructions)
+        self.assertEqual(text.count('iRead tap0.INSTRUCTION'), instructions)
+        for i in range(1, instructions + 1):
             self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[i])
             if shared:
                 self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[i])
@@ -172,6 +174,12 @@ class IndependentTapPhases(unittest.TestCase):
                                     (False, 1, "1'b1"), (False, 4, "4'b1001")):
             with self.subTest(shared=shared, tail=tail, reset=reset):
                 self.check_selector_read(64, shared, tail=tail, reset=reset)
+
+    def test_combined_selector_read(self):
+        for shared in (False, True):
+            for mismatch in (False, True):
+                with self.subTest(shared=shared, mismatch=mismatch):
+                    self.check_selector_read(64, shared, depth=3, tail=1, mismatch=mismatch)
 
     def test_deep_selector_read(self):
         for depth in (3, 4):

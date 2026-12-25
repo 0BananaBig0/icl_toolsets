@@ -11301,7 +11301,6 @@ class ScanScheduler::Impl {
     auto search = LookaheadSolver(solver.assertions());
     // Leave the last gate and target scans in data mode. Shared TMS
     // instead needs one common IR scan to park the peer on IDCODE.
-    const size_t preparations = common ? 1 : frames.size() - 2;
     for (size_t i = 0; i < frames.size(); ++i) {
       for (const auto& [id, mask] : control_masks_) {
         const auto it = frames[i].loads.find(id);
@@ -11320,23 +11319,37 @@ class ScanScheduler::Impl {
               bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
         }
       }
-      for (const auto& [ir, mode] : frames[i].instructions) {
-        const bool instruction = i < preparations && (ir == peer || common);
-        search.add(Known(mode, instruction));
-        if (!instruction) continue;
-        auto code = state_.Value(ir);
-        if (common && ir == peer && tap.bsdl.opcodes.count("IDCODE") &&
-            !tap.bsdl.opcodes.at("IDCODE").empty()) {
-          code = tap.bsdl.opcodes.at("IDCODE").front();
-        }
-        search.add(frames[i].loads.at(ir).bits ==
-                   SymbolicValue::Literal(context_, code).bits);
-      }
     }
-    if (search.check() != z3::sat) return {};
+    // A downstream register can supply padding as gates open. Shorten
+    // the mixed prefix while it saves clocks, then prove just one model.
+    std::optional<z3::model> candidate;
+    for (size_t preparations = common ? 1 : frames.size() - 2; preparations > 0;
+         --preparations) {
+      search.push();
+      if (candidate) search.add(z3::ult(cycles, candidate->eval(cycles, true)));
+      for (size_t i = 0; i < frames.size(); ++i) {
+        for (const auto& [ir, mode] : frames[i].instructions) {
+          const bool instruction = i < preparations && (ir == peer || common);
+          search.add(Known(mode, instruction));
+          if (!instruction) continue;
+          auto code = state_.Value(ir);
+          if (common && ir == peer && tap.bsdl.opcodes.count("IDCODE") &&
+              !tap.bsdl.opcodes.at("IDCODE").empty()) {
+            code = tap.bsdl.opcodes.at("IDCODE").front();
+          }
+          search.add(frames[i].loads.at(ir).bits ==
+                     SymbolicValue::Literal(context_, code).bits);
+        }
+      }
+      if (search.check() != z3::sat) break;
+      candidate = search.get_model();
+      search.pop();
+      if (!shift_producers_.count(next_capture_)) break;
+    }
+    if (!candidate) return {};
     // Build the lexicographic test from the last tie back to cycle cost.
     // A fresh solver sees the read obligation and none of the greedy hints.
-    const auto model = search.get_model();
+    const auto& model = *candidate;
     auto better = context_.bool_val(false);
     for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
       for (auto it = netlist_.node_ids.rbegin(); it != netlist_.node_ids.rend();
@@ -11354,8 +11367,8 @@ class ScanScheduler::Impl {
     }
     // Partition long proofs by the first peer mode that differs from
     // the candidate. The final query covers the all-matching prefix.
-    const bool deep = frames.size() >= (common ? 6 : 5);
-    const size_t splits = deep ? 3 : (common ? 1 : 0);
+    const size_t data_frames = frames.size() - (common ? 1 : 0);
+    const size_t splits = data_frames >= 5 ? 3 : data_frames == 4 ? 2 : common;
     auto prefix = context_.bool_val(true);
     for (size_t i = 0; i <= splits; ++i) {
       auto match = context_.bool_val(false);
