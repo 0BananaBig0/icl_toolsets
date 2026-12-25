@@ -2921,8 +2921,7 @@ read of the same register, the scheduler can keep the path open.
 Both applies remain separate. The expected read value only controls
 the comparison.
 
-This search requires independent serial inputs and storage, and a
-target no wider than 32 bits. It checks
+This search requires independent serial inputs and storage. It checks
 that the initial data path hides the target while shift and update are
 enabled. It skips physical access, grouped requests, intervening commands,
 reservations (including an unassigned `iTake`) and reset feedback.
@@ -2930,6 +2929,23 @@ A peer instruction scan can supply
 padding while a selector opens on the other TAP. A mixed phase requires
 separate TMS pins and appears as `iApply -together` in the generated PDL.
 Shared TMS permits only common phases.
+
+Through 32 bits the trial models each register at each shift clock.
+For wider targets it can try up to 64 bits with shared TMS or 128 bits
+with separate TMS. Every multi-bit register must be terminal. Its
+intermediate shift state must never feed another shift input, even
+through a hidden mux branch. One-bit stages still shift on every
+enabled clock. For terminal storage the trial records incoming bits
+and their known masks, including padding. At each possible stop it
+combines that history with the retained portion of the captured value.
+Zero clocks or a disabled shift leave the captured value intact.
+
+The wide trial requires a complete dependency check and at most 16
+possible lengths at each vertex and across all outputs. It allows up
+to 505 shift clocks and 511 registers. With up to six overhead clocks
+per frame, the signed cycle and change counts fit in at most 12 bits
+over four frames. Outside these bounds the scheduler uses the ordinary
+search. [Wide terminal shift measurements](../../tests/tessent-ijtag-access.md#wide-terminal-shift-histories)
 
 The trial covers three or four write frames. Every shorter horizon must
 be impossible even without the read requirement. At that horizon, a

@@ -227,11 +227,13 @@ The [repeated mixed groups](../../tests/tessent-ijtag-access.md#repeated-mixed-g
 through 32 lanes use four separate one-frame solves. Two nested
 selects on two TAPs require three frames for each access. The
 [ungated two-selector case](../../tests/tessent-ijtag-access.md#one-apply-lookahead-for-hidden-storage)
-now keeps the route open for an immediate read. The 64-bit probe
-still exhausts the solver budget. Targets wider than 32 bits skip the
-trial to avoid extra failure latency. Investigate that limit, longer
-write horizons and reads separated by waits or reservations. Keep the
-joint fallback when a trial cannot prove all costs and capture conditions.
+now keeps the route open for an immediate read. The
+[wide terminal cases](../../tests/tessent-ijtag-access.md#wide-terminal-shift-histories)
+cover 64 bits with either TMS arrangement and 128 bits with separate
+TMS. Wider targets and multi-bit stages that drive other shift inputs
+still need qualification. Investigate longer write horizons and reads
+separated by waits or reservations. Keep the joint fallback when a
+trial cannot prove all costs and capture conditions.
 Shared serial inputs impose
 one physical bitstream across the lanes. With capture suppressed, a
 comparison can consume bits left by an earlier shift. Cross-TAP capture
