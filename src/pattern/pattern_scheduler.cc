@@ -5307,7 +5307,8 @@ class ScanScheduler::Impl {
   }
 
   std::optional<std::vector<ScanStep>> TryAdjacentRead(
-      const std::vector<Operation>& writes, const Operation& read) {
+      const std::vector<Operation>& writes, ReadAhead next_read) {
+    const auto& read = *next_read.read;
     if (instruction_registers_.size() != 2 || !parallel_chains_ ||
         shared_tap_input_ || tap_clocks_.size() != 1 || !clients_.empty() ||
         !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
@@ -5343,6 +5344,17 @@ class ScanScheduler::Impl {
       // Use a normal one-frame solve on a separate copy. Only the real
       // read may report comparisons or advance the TAPs past the write.
       Impl preview(trial);
+      if (next_read.idle_cycle) {
+        // Check both idle edges, then replay the actual pin drives and fill
+        // changes on the preview only. The caller still owns the real wait.
+        if (stil_) return {};
+        preview.CheckStationaryTap({});
+        preview.Idle(1, {}, false, nullptr);
+        if (!preview.state_.SameState(trial.state_) ||
+            preview.fill_ != trial.fill_) {
+          return {};
+        }
+      }
       if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
           1) {
         return {};
@@ -8640,7 +8652,7 @@ class ScanScheduler::Impl {
       std::vector<PrerequisiteGroup>* groups, unsigned lower_bound,
       std::chrono::steady_clock::time_point deadline) {
     while (groups->size() > 1 && lower_bound < kMaxPrerequisiteWrites) {
-      // Ask which two groups cannot both stay at their minima. Leave
+      // Ask which groups cannot all stay at their minima. Leave
       // ungrouped drives free, and never enumerate subsets of groups.
       z3::expr_vector limits(context_);
       for (const auto& group : *groups) {
@@ -8652,20 +8664,24 @@ class ScanScheduler::Impl {
         break;
       }
       const auto core = proof.unsat_core();
-      if (core.size() != 2) break;
-      std::vector<size_t> pair;
+      if (core.size() < 2 || core.size() > 8) break;
+      std::vector<size_t> conflict;
+      PrerequisiteGroup joined{{}, 0};
       for (unsigned i = 0; i < limits.size(); ++i) {
-        if (z3::eq(limits[i], core[0]) || z3::eq(limits[i], core[1])) {
-          pair.push_back(i);
+        for (const auto& limit : core) {
+          if (!z3::eq(limits[i], limit)) continue;
+          const auto& group = groups->at(i);
+          if (joined.members.size() + group.members.size() > 8) {
+            return lower_bound;
+          }
+          conflict.push_back(i);
+          joined.members.insert(joined.members.end(), group.members.begin(),
+                                group.members.end());
+          joined.minimum += group.minimum;
+          break;
         }
       }
-      if (pair.size() != 2) break;
-      auto joined = groups->at(pair[0]);
-      const auto& other = groups->at(pair[1]);
-      if (joined.members.size() + other.members.size() > 8) break;
-      joined.members.insert(joined.members.end(), other.members.begin(),
-                            other.members.end());
-      joined.minimum += other.minimum;
+      if (conflict.size() != core.size()) break;
 
       // The conflict only proposes a join. Prove the combined bound
       // without any of the individual limits or drive preferences.
@@ -8675,8 +8691,10 @@ class ScanScheduler::Impl {
         break;
       }
       ++joined.minimum;
-      groups->at(pair[0]) = std::move(joined);
-      groups->erase(groups->begin() + pair[1]);
+      groups->at(conflict.front()) = std::move(joined);
+      for (size_t i = conflict.size() - 1; i > 0; --i) {
+        groups->erase(groups->begin() + conflict[i]);
+      }
       ++lower_bound;
     }
     return lower_bound;
@@ -8692,8 +8710,10 @@ class ScanScheduler::Impl {
     proof.push();
     z3::expr_vector hints(context_);
     // At the bound each group uses its minimum, with no other writes.
+    unsigned count = 0;
     for (const auto& ban : off) proof.add(ban);
     for (const auto& group : groups) {
+      count += group.minimum;
       if (group.members.size() == 1) continue;
       proof.add(z3::atmost(PrerequisiteDrives(group, drives), group.minimum));
       auto members = group.members;
@@ -8717,7 +8737,14 @@ class ScanScheduler::Impl {
         return best;
       }
       if (status != z3::sat || step == 3) break;
-      best = proof.get_model();
+      // A joined group can have many equal-count choices. Use the bounded
+      // prefix search for the last proposal before the unhinted tie check.
+      if (step == 2) {
+        best = PrerequisiteCandidate(proof, drives, ties, count, deadline);
+        if (!best) break;
+      } else {
+        best = proof.get_model();
+      }
       proof.add(BetterPrerequisiteTie(ties, *best));
     }
     proof.pop();
@@ -11298,45 +11325,57 @@ class ScanScheduler::Impl {
     const bool common =
         tap.pins.at("tap_scan_mode") ==
         instruction_registers_.at(owner)->pins.at("tap_scan_mode");
-    auto search = LookaheadSolver(solver.assertions());
-    // Leave the last gate and target scans in data mode. Shared TMS
-    // instead needs one common IR scan to park the peer on IDCODE.
-    const size_t preparations = common ? 1 : frames.size() - 2;
-    for (size_t i = 0; i < frames.size(); ++i) {
-      for (const auto& [id, mask] : control_masks_) {
-        const auto it = frames[i].loads.find(id);
-        if (it == frames[i].loads.end() || !frames[i].active.count(id)) {
-          continue;
-        }
-        const auto& bits = it->second.bits;
-        const auto active = frames[i].active.at(id);
-        search.add(z3::implies(
-            !active,
-            (bits & SymbolicValue::Literal(context_, mask).bits) == 0));
-        if (!instruction_registers_.count(id) && register_taps_.count(id) &&
-            register_taps_.at(id) == peer) {
+    // A downstream register can supply padding as gates open. Shorten
+    // the mixed prefix while it saves clocks, then prove just one model.
+    const bool downstream = shift_producers_.count(next_capture_);
+    std::optional<z3::model> candidate;
+    for (size_t preparations = common ? 1 : frames.size() - 2; preparations > 0;
+         --preparations) {
+      // Keep each frame's control and mode hints together. Changing the
+      // assertion order can exhaust the proof budget on wide registers.
+      auto search = LookaheadSolver(solver.assertions());
+      // Leave the last gate and target scans in data mode. Shared TMS
+      // instead needs one common IR scan to park the peer on IDCODE.
+      for (size_t i = 0; i < frames.size(); ++i) {
+        for (const auto& [id, mask] : control_masks_) {
+          const auto it = frames[i].loads.find(id);
+          if (it == frames[i].loads.end() || !frames[i].active.count(id)) {
+            continue;
+          }
+          const auto& bits = it->second.bits;
+          const auto active = frames[i].active.at(id);
           search.add(z3::implies(
-              active,
-              bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
+              !active,
+              (bits & SymbolicValue::Literal(context_, mask).bits) == 0));
+          if (!instruction_registers_.count(id) && register_taps_.count(id) &&
+              register_taps_.at(id) == peer) {
+            search.add(z3::implies(
+                active,
+                bits == SymbolicValue::Literal(context_, fill_.at(id)).bits));
+          }
+        }
+        for (const auto& [ir, mode] : frames[i].instructions) {
+          const bool instruction = i < preparations && (ir == peer || common);
+          search.add(Known(mode, instruction));
+          if (!instruction) continue;
+          auto code = state_.Value(ir);
+          if (common && ir == peer && tap.bsdl.opcodes.count("IDCODE") &&
+              !tap.bsdl.opcodes.at("IDCODE").empty()) {
+            code = tap.bsdl.opcodes.at("IDCODE").front();
+          }
+          search.add(frames[i].loads.at(ir).bits ==
+                     SymbolicValue::Literal(context_, code).bits);
         }
       }
-      for (const auto& [ir, mode] : frames[i].instructions) {
-        const bool instruction = i < preparations && (ir == peer || common);
-        search.add(Known(mode, instruction));
-        if (!instruction) continue;
-        auto code = state_.Value(ir);
-        if (common && ir == peer && tap.bsdl.opcodes.count("IDCODE") &&
-            !tap.bsdl.opcodes.at("IDCODE").empty()) {
-          code = tap.bsdl.opcodes.at("IDCODE").front();
-        }
-        search.add(frames[i].loads.at(ir).bits ==
-                   SymbolicValue::Literal(context_, code).bits);
-      }
+      if (candidate) search.add(z3::ult(cycles, candidate->eval(cycles, true)));
+      if (search.check() != z3::sat) break;
+      candidate = search.get_model();
+      if (!downstream) break;
     }
-    if (search.check() != z3::sat) return {};
+    if (!candidate) return {};
     // Build the lexicographic test from the last tie back to cycle cost.
     // A fresh solver sees the read obligation and none of the greedy hints.
-    const auto model = search.get_model();
+    const auto& model = *candidate;
     auto better = context_.bool_val(false);
     for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
       for (auto it = netlist_.node_ids.rbegin(); it != netlist_.node_ids.rend();
@@ -11354,7 +11393,8 @@ class ScanScheduler::Impl {
     }
     // Partition long proofs by the first peer mode that differs from
     // the candidate. The final query covers the all-matching prefix.
-    const bool deep = frames.size() >= (common ? 6 : 5);
+    const size_t data_frames = frames.size() - (common ? 1 : 0);
+    const bool deep = data_frames >= (downstream ? 4 : 5);
     const size_t splits = deep ? 3 : (common ? 1 : 0);
     auto prefix = context_.bool_val(true);
     for (size_t i = 0; i <= splits; ++i) {
@@ -13270,45 +13310,50 @@ void ScanScheduler::Assume(const std::string& target, const std::string& bits,
   trial.impl_->CheckPreservedValues(preserved);
   impl_.swap(trial.impl_);
 }
-const Operation* ScanScheduler::AdjacentRead(
-    const std::vector<Operation>& operations, size_t apply) {
+ReadAhead ScanScheduler::AdjacentRead(const std::vector<Operation>& operations,
+                                      size_t apply) {
   if (!apply || apply >= operations.size() || operations.size() - apply < 3 ||
       operations[apply].command != "iApply" ||
-      operations[apply - 1].command != "iWrite" ||
-      operations[apply + 1].command != "iRead" ||
-      operations[apply + 2].command != "iApply") {
-    return nullptr;
+      !operations[apply].arguments.empty() ||
+      operations[apply - 1].command != "iWrite") {
+    return {};
+  }
+  const auto& next = operations[apply + 1];
+  const bool idle = next.command == "iRunLoop" && next.arguments.size() == 2 &&
+                    next.arguments[0] == "1" && next.arguments[1] == "-tck";
+  const size_t end = apply + 2 + idle;
+  if (end >= operations.size() || operations[end].command != "iApply" ||
+      !operations[end].arguments.empty()) {
+    return {};
   }
   const auto& write = operations[apply - 1];
-  const auto& read = operations[apply + 1];
-  if (!operations[apply].arguments.empty() ||
-      !operations[apply + 2].arguments.empty() || write.arguments.empty() ||
+  const auto& read = operations[end - 1];
+  if (read.command != "iRead" || write.arguments.empty() ||
       read.arguments.empty() ||
       write.arguments.front() != read.arguments.front()) {
-    return nullptr;
+    return {};
   }
-  for (size_t i = apply - 1; i <= apply + 2; ++i) {
+  for (size_t i = apply - 1; i <= end; ++i) {
     const auto& op = operations[i];
     if (op.call_stack != write.call_stack ||
         op.procedure_scope != write.procedure_scope || op.callback ||
         op.callback_execution || op.callback_prerequisite || op.callback_fill ||
         !op.callback_preserved.empty() || op.merged_apply) {
-      return nullptr;
+      return {};
     }
   }
-  return &read;
+  return {&read, idle};
 }
 
 std::vector<ScanStep> ScanScheduler::Apply(
     const std::vector<Operation>& operations, bool together,
     const std::map<size_t, std::string>& preserved, bool explicit_writes,
     bool physical, const PioObservation& observe,
-    const std::map<size_t, std::string>& caller_goals,
-    const Operation* next_read) {
+    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read) {
   impl_->InvalidateRawRoute();
-  if (next_read && !physical && explicit_writes && !together &&
+  if (next_read.read && !physical && explicit_writes && !together &&
       preserved.empty() && caller_goals.empty() && operations.size() == 1) {
-    if (auto steps = impl_->TryAdjacentRead(operations, *next_read)) {
+    if (auto steps = impl_->TryAdjacentRead(operations, next_read)) {
       return std::move(*steps);
     }
   }

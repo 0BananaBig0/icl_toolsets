@@ -17,6 +17,10 @@
 #include "pattern/pattern_stil.h"
 
 namespace pattern {
+struct ReadAhead {
+  const Operation* read = nullptr;
+  bool idle_cycle = false;
+};
 struct ScanLane {
   std::string input, output, serial, serial_expected;
 };
@@ -87,8 +91,8 @@ class ScanScheduler {
   void Assume(const std::string& target, const std::string& bits);
   void Assume(const std::string& target, const std::string& bits,
               const std::map<size_t, std::string>& preserved);
-  static const Operation* AdjacentRead(const std::vector<Operation>& operations,
-                                       size_t apply);
+  static ReadAhead AdjacentRead(const std::vector<Operation>& operations,
+                                size_t apply);
   // Physical mode replays one exact binary TAP CSU; writes are scan loads.
   std::vector<ScanStep> Apply(
       const std::vector<Operation>& operations, bool together = false,
@@ -96,7 +100,7 @@ class ScanScheduler {
       bool explicit_writes = true, bool physical = false,
       const PioObservation& observe = {},
       const std::map<size_t, std::string>& caller_goals = {},
-      const Operation* next_read = nullptr);
+      ReadAhead next_read = {});
   // Execute planned primary frames on actual state, validating actual routes.
   // DataRegister goal markers do not drive or assume storage.
   // Read steps require Apply with a nonempty observation callback to record

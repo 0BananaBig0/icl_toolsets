@@ -139,9 +139,11 @@ class IndependentTapPhases(unittest.TestCase):
         text = self.replay_source(source, models, 2, body, ('--model_readback',))
         frames = text.split('iApply')
         self.assertEqual(len(frames) - 1, depth + 3 + shared)
-        self.assertEqual(text.count('iApply -together'), 0 if shared else depth - 1)
-        self.assertEqual(text.count('iRead tap0.INSTRUCTION'), 1 if shared else depth - 1)
-        for i in range(1, 2 if shared else depth):
+        # The downstream bit supplies the extra shift at the second gate.
+        instructions = 1 if shared or tail else depth - 1
+        self.assertEqual(text.count('iApply -together'), 0 if shared else instructions)
+        self.assertEqual(text.count('iRead tap0.INSTRUCTION'), instructions)
+        for i in range(1, instructions + 1):
             self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[i])
             if shared:
                 self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[i])
@@ -173,11 +175,39 @@ class IndependentTapPhases(unittest.TestCase):
             with self.subTest(shared=shared, tail=tail, reset=reset):
                 self.check_selector_read(64, shared, tail=tail, reset=reset)
 
+    def test_combined_selector_read(self):
+        for shared in (False, True):
+            for mismatch in (False, True):
+                with self.subTest(shared=shared, mismatch=mismatch):
+                    self.check_selector_read(64, shared, depth=3, tail=1, mismatch=mismatch)
+
+    def test_deep_selector_without_downstream_padding(self):
+        self.check_selector_read(96, False, depth=3)
+
     def test_deep_selector_read(self):
         for depth in (3, 4):
             for shared in (False, True):
                 with self.subTest(depth=depth, shared=shared):
                     self.check_selector_read(4, shared, depth=depth)
+
+    def test_selector_wait_preserves_capture(self):
+        source, models = self.selector_network()
+        for expected, status in ((10, 0), (5, 4)):
+            with self.subTest(expected=expected):
+                body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; '
+                        'iWrite tap1.INSTRUCTION 3; iApply; iWrite c1.value 10; iApply; '
+                        f'iRunLoop 1 -tck; iRead c1.value {expected}; iApply; '
+                        'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus]; '
+                        'iRead c1.value 10; iApply; iNote again=[iGetStatus];\n')
+                text = self.replay_source(source, models, 2, body, ('--model_readback',))
+                before, after = text.split('iRunLoop 1 -tck\n')
+                self.assertEqual(text.count('iRunLoop'), 1)
+                self.assertEqual(before.count('iApply'), 4)
+                self.assertIn('iRead tap0.INSTRUCTION 0b0001\niApply -together\n', before)
+                self.assertTrue(before.endswith('iWrite c1.value 0b1010\niApply\n'))
+                self.assertIn(f'iRead c1.value 0b{expected:04b}\n', after.split('iApply')[0])
+                self.assertIn(f'iNote c1=0b1010\niNote status={status}\n', after)
+                self.assertTrue(after.endswith(f'iRead c1.value 0b1010\niApply\niNote again={status}\n'))
 
     def test_ungated_selector_fallback(self):
         source, models = self.selector_network()
@@ -191,8 +221,9 @@ class IndependentTapPhases(unittest.TestCase):
         for wiring, body, diagnostic in (
                 (models, held + read, 'reserved c0.gate0 = 0'),
                 (models, taken + read, 'reachability not proved'),
+                (models, write + 'iTake c1.gate0; ' + read, 'reachability not proved'),
                 (models.replace('TDI1', 'TDI0'), write + read, 'shared TAP input'),
-                (models, write + 'iRunLoop 1 -tck; ' + read, 'reachability not proved'),
+                (models, write + 'iRunLoop 2 -tck; ' + read, 'reachability not proved'),
                 (models, write, 'reachability not proved')):
             with self.subTest(body=body):
                 pdl = self.prepare(source, wiring, 2, body)
