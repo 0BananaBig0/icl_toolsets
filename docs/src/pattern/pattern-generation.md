@@ -2925,36 +2925,42 @@ This search requires independent serial inputs and storage. It checks
 that the initial data path hides the target while shift and update are
 enabled. It skips physical access, grouped requests, intervening commands,
 reservations (including an unassigned `iTake`) and reset feedback.
-A peer instruction scan can supply
-padding while a selector opens on the other TAP. A mixed phase requires
-separate TMS pins and appears as `iApply -together` in the generated PDL.
-Shared TMS permits only common phases.
+With separate TMS pins, the scheduler tries repeated peer instruction
+scans to supply padding as successive selectors open on the other TAP.
+Each mixed frame uses `iApply -together` and retains its instruction
+comparison. The last two write frames use data scans. With shared TMS,
+the trial starts with a common instruction scan and tries IDCODE on
+the peer. All phases remain common.
 
-Through 32 bits the trial models each register at each shift clock.
-For wider targets it can try up to 64 bits with shared TMS or 128 bits
-with separate TMS. Every multi-bit register must be terminal. Its
-intermediate shift state must never feed another shift input, even
-through a hidden mux branch. One-bit stages still shift on every
-enabled clock. For terminal storage the trial records incoming bits
-and their known masks, including padding. At each possible stop it
-combines that history with the retained portion of the captured value.
+The trial accepts targets through 128 bits on either wiring. It follows
+every serial source, including hidden mux branches. A register feeding
+another shift input supplies its state from the preceding tick. For
+multi-bit stages, the trial combines incoming bits and known masks,
+including padding, with the retained part of the capture. Terminal
+stages need this calculation only at possible stopping times. One-bit
+stages stay live. Only the exact stop contributes to the update.
 Zero clocks or a disabled shift leave the captured value intact.
 
-The wide trial requires a complete dependency check and at most 16
-possible lengths at each vertex and across all outputs. It allows up
-to 505 shift clocks and 511 registers. With up to six overhead clocks
-per frame, the signed cycle and change counts fit in at most 12 bits
-over four frames. Outside these bounds the scheduler uses the ordinary
-search. [Wide terminal shift measurements](../../tests/tessent-ijtag-access.md#wide-terminal-shift-histories)
+The trial needs a complete dependency check and at most 16 possible
+lengths at each vertex and across all outputs. Its per-frame bound is
+the larger of the register count and the maximum path length plus six
+overhead clocks. Through 341 it tries up to six write frames. From 342
+through 511 it tries up to four. This keeps signed cycle and change
+counts within 12 bits. Unsigned loads retain their full width.
 
-The trial covers three or four write frames. Every shorter horizon must
-be impossible even without the read requirement. At that horizon, a
-qualifying write must leave the target selected for the next data capture.
-The scheduler checks cycles, changes and unsigned load ties without the
-greedy assumptions. It replays the write and tries the actual read on a
-copy for one frame. Only the write takes effect. An inconclusive check
-returns to ordinary scheduling from the original state.
-[Two-TAP results and limits](../../tests/tessent-ijtag-access.md#one-apply-lookahead-for-hidden-storage)
+The first feasible write must take at least three frames. Every shorter
+horizon must be impossible even without the read requirement. At that
+horizon, a qualifying write must leave the target ready for the next
+data capture. The scheduler checks cycles, changes and unsigned load
+ties without the greedy assumptions. It may split the proof by the
+first peer instruction choice that differs, including a final check
+where all tested choices match. Every branch must rule out improvement.
+
+The scheduler replays the write and previews the actual read on a copy
+for one frame. Only the write takes effect. Outside the bounds or on
+an inconclusive proof or failed preview, ordinary scheduling starts
+from the original state.
+[Two-TAP measurements and limits](../../tests/tessent-ijtag-access.md#extended-two-tap-lookahead)
 
 #### Primary solver state in callback-heavy models
 

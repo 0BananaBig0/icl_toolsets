@@ -5182,11 +5182,11 @@ class ScanScheduler::Impl {
     return steps;
   }
 
-  // A terminal register's shift state is needed only at the end of the
-  // frame. Follow all serial sources, including hidden mux alternatives.
+  // Find registers whose intermediate bits feed other shift stages,
+  // including through hidden mux alternatives.
   // Selectors read update storage unless a scan port switches back to the
   // shift path, as in SymbolicNetwork::Value.
-  bool TerminalWideRegisters() const {
+  bool FindShiftProducers() {
     using Source = std::pair<size_t, bool>;
     std::vector<Source> pending;
     for (size_t id : registers_) {
@@ -5200,7 +5200,7 @@ class ScanScheduler::Impl {
       if (id == kMissing || !seen.emplace(id, scan).second) continue;
       const auto& node = netlist_.nodes[id];
       if (node.kind == "ScanRegister") {
-        if (scan && node.Width() > 1) return false;
+        if (scan && node.Width() > 1) shift_producers_.insert(id);
         continue;
       }
       if (node.model != ModelKind::kPort && node.model != ModelKind::kMux) {
@@ -5222,15 +5222,18 @@ class ScanScheduler::Impl {
     return true;
   }
 
-  bool PrepareTerminalShifts() {
-    // Four frames each charge at most six overhead clocks, one full
+  bool PrepareShiftHistory() {
+    // Each frame charges at most six overhead clocks, one full
     // path and one change per register. The same signed range covers
     // individual lengths, ticks and the difference used for padding.
     const size_t maximum = MaximumScanLength();
     const size_t per_frame = std::max(maximum + 6, registers_.size());
-    if (per_frame > 511 || !TerminalWideRegisters()) return false;
+    if (per_frame > 511 || !FindShiftProducers()) return false;
+    // Six frames fit in a signed 12-bit counter through 341 per frame.
+    lookahead_frames_ = per_frame <= 341 ? 6 : 4;
     scan_count_bits_ = 12;
-    while (4 * per_frame < (size_t{1} << (scan_count_bits_ - 2))) {
+    while (lookahead_frames_ * per_frame <
+           (size_t{1} << (scan_count_bits_ - 2))) {
       --scan_count_bits_;
     }
 
@@ -5255,16 +5258,16 @@ class ScanScheduler::Impl {
     }
     for (size_t root : roots_) {
       if (lengths[root].empty()) return false;
-      terminal_lengths_.insert(lengths[root].begin(), lengths[root].end());
-      if (terminal_lengths_.size() > kMaxLengths) return false;
+      shift_lengths_.insert(lengths[root].begin(), lengths[root].end());
+      if (shift_lengths_.size() > kMaxLengths) return false;
     }
     // The predicates tick < clocks and tick < clocks - lane_length
     // can only change at a path length or a difference of two lengths.
     // Share those comparisons, never the input bits at different ticks.
     shift_thresholds_.resize(maximum + 1);
-    for (size_t length : terminal_lengths_) {
+    for (size_t length : shift_lengths_) {
       shift_thresholds_[length] = length;
-      for (size_t lane : terminal_lengths_) {
+      for (size_t lane : shift_lengths_) {
         if (lane < length) shift_thresholds_[length - lane] = length - lane;
       }
     }
@@ -5272,7 +5275,7 @@ class ScanScheduler::Impl {
       shift_thresholds_[i] =
           std::max(shift_thresholds_[i], shift_thresholds_[i - 1]);
     }
-    return !terminal_lengths_.empty();
+    return !shift_lengths_.empty();
   }
 
   std::optional<std::vector<ScanStep>> TryAdjacentRead(
@@ -5295,10 +5298,7 @@ class ScanScheduler::Impl {
     }
     const auto id = target->second;
     const auto& node = netlist_.nodes[id];
-    const bool common =
-        instruction_registers_.begin()->second->pins.at("tap_scan_mode") ==
-        instruction_registers_.rbegin()->second->pins.at("tap_scan_mode");
-    if (node.kind != "ScanRegister" || node.Width() > (common ? 64 : 128) ||
+    if (node.kind != "ScanRegister" || node.Width() > 128 ||
         node.name != read.arguments.front() ||
         !node.inputs.count("CaptureSource") ||
         node.inputs.at("CaptureSource") !=
@@ -5307,10 +5307,10 @@ class ScanScheduler::Impl {
     }
     try {
       Impl trial(*this);
-      if (node.Width() > 32 && !trial.PrepareTerminalShifts()) return {};
-      if (!trial.HiddenTarget(id)) return {};
+      if (!trial.PrepareShiftHistory() || !trial.HiddenTarget(id)) return {};
       trial.next_capture_ = id;
-      auto steps = trial.Solve(writes, false, 4, {}, false, {}, true, true);
+      auto steps = trial.Solve(writes, false, trial.lookahead_frames_, {},
+                               false, {}, true, true);
       if (steps.size() < 3) return {};
       // Use a normal one-frame solve on a separate copy. Only the real
       // read may report comparisons or advance the TAPs past the write.
@@ -8022,9 +8022,7 @@ class ScanScheduler::Impl {
           frame.parallel ? Choose(!*frame.parallel, selected, value) : selected;
     }
   }
-  // The four-frame lookahead uses a Boolean proof. The event work
-  // bound (2^20) keeps lengths, costs and their differences in signed
-  // 32-bit range. Other solves retain their integer objectives.
+  // Only the private lookahead uses the signed bounds from PrepareShiftHistory.
   z3::expr ScanCount(size_t n) {
     return next_capture_ == kMissing ? context_.int_val(n)
                                      : context_.bv_val(n, scan_count_bits_);
@@ -9203,6 +9201,20 @@ class ScanScheduler::Impl {
     return snapshot;
   }
 
+  // Keep the next frame from expanding all preceding shift histories.
+  // Search and proof both retain the defining equalities.
+  void BindLookaheadState(z3::optimize& solver, Values& next, Values& shifts,
+                          Values& fills) {
+    auto bind = [&](SymbolicValue& value) {
+      value = {BindShift(solver, value.bits), BindShift(solver, value.known)};
+    };
+    for (size_t id : registers_) {
+      bind(next.at(id));
+      bind(shifts.at(id));
+      bind(fills.at(id));
+    }
+  }
+
   Events ConstrainScanControls(z3::optimize& solver, const Values& state,
                                Frame& frame, size_t time, bool events) {
     Events result;
@@ -9211,7 +9223,7 @@ class ScanScheduler::Impl {
     }
     // Keep route and event formulas out of the per-tick shift expressions.
     // The defining equalities are present in both search and proof.
-    if (!terminal_lengths_.empty()) {
+    if (!shift_lengths_.empty()) {
       frame.clocks = BindShift(solver, *frame.clocks);
       for (auto& [key, input] : frame.inputs) {
         input.first = BindShift(solver, input.first);
@@ -9469,27 +9481,49 @@ class ScanScheduler::Impl {
       *shifts = frame.loads;
       maximum = 0;
     }
-    Values history, terminal;
-    if (!terminal_lengths_.empty() && maximum) terminal = *shifts;
+    Values history, stopped;
+    if (!shift_lengths_.empty() && maximum) stopped = *shifts;
+    const auto initial = stopped;
     for (size_t tick = 0; tick < maximum; ++tick) {
       pins = SerialPins(pins, frame, time, tick);
       const auto shifting = ShiftTick(tick) < clocks;
       SymbolicNetwork values(netlist_, context_, pins, global_resets_, shifts);
       Values next;
+      const bool can_stop = shift_lengths_.count(tick + 1);
       for (size_t id : registers_) {
         const auto& node = netlist_.nodes[id];
         const auto incoming =
             values.Read(node.inputs.at("ScanInSource").at(0), true);
         const auto& previous = shifts->at(id);
-        if (!terminal.empty() && node.Width() > 1) {
-          // Retain each serial bit, including padding and unknowns. No
-          // other shift input consumes this register's intermediate state.
-          auto [it, first] = history.emplace(id, incoming);
-          if (!first) {
-            it->second = {z3::concat(incoming.bits, it->second.bits),
-                          z3::concat(incoming.known, it->second.known)};
+        if (!stopped.empty()) {
+          const auto& start = initial.at(id);
+          const auto& enabled = events.at("shift").at(id);
+          const bool live = node.Width() == 1 || shift_producers_.count(id);
+          auto shifted = incoming;
+          if (node.Width() > 1) {
+            auto [it, first] = history.try_emplace(id, incoming);
+            auto& stream = it->second;
+            if (!first) {
+              stream = {z3::concat(incoming.bits, stream.bits),
+                        z3::concat(incoming.known, stream.known)};
+            }
+            if (!live && !can_stop) {
+              next.emplace(id, previous);
+              continue;
+            }
+            const auto high = node.Width() + tick;
+            shifted = {
+                z3::concat(stream.bits, start.bits).extract(high, tick + 1),
+                z3::concat(stream.known, start.known).extract(high, tick + 1)};
           }
-          next.emplace(id, previous);
+          // Only the exact stop commits. Consumers see the preceding
+          // tick, so later speculative shifts cannot affect that result.
+          if (can_stop) {
+            auto& result = stopped.at(id);
+            result = Choose(clocks == ScanCount(tick + 1) && enabled, shifted,
+                            result);
+          }
+          next.emplace(id, live ? Choose(enabled, shifted, start) : previous);
           continue;
         }
         const auto shifted =
@@ -9503,32 +9537,9 @@ class ScanScheduler::Impl {
         next.emplace(id, Choose(shifting && events.at("shift").at(id), shifted,
                                 previous));
       }
-      // Bound expression growth without replacing any shift, including
-      // clocks delivered to storage hidden behind a mux.
-      if (next_capture_ != kMissing && (tick + 1) % 8 == 0) {
-        for (auto& [id, value] : next) {
-          if (history.count(id)) continue;
-          value = {BindShift(solver, value.bits),
-                   BindShift(solver, value.known)};
-        }
-      }
-      if (terminal_lengths_.count(tick + 1)) {
-        const auto stop = clocks == ScanCount(tick + 1);
-        for (const auto& [id, stream] : history) {
-          const auto& initial = shifts->at(id);
-          const auto high = netlist_.nodes[id].Width() + tick;
-          const SymbolicValue shifted{
-              z3::concat(stream.bits, initial.bits).extract(high, tick + 1),
-              z3::concat(stream.known, initial.known).extract(high, tick + 1)};
-          auto& result = terminal.at(id);
-          result = Choose(stop && events.at("shift").at(id), shifted, result);
-        }
-      }
       *shifts = std::move(next);
     }
-    for (const auto& [id, stream] : history) {
-      shifts->at(id) = terminal.at(id);
-    }
+    if (!stopped.empty()) *shifts = std::move(stopped);
     Values next = before_update;
     if (!tap_) {
       for (const auto& [key, path] : frame.inputs) {
@@ -11196,10 +11207,14 @@ class ScanScheduler::Impl {
   }
 
   z3::solver LookaheadSolver(const z3::expr_vector& assertions) {
-    auto solver =
-        (z3::tactic(context_, "simplify") & z3::tactic(context_, "bit-blast") &
-         z3::tactic(context_, "sat"))
-            .mk_solver();
+    // Keep the shared control variables through SAT preprocessing.
+    z3::params params(context_);
+    params.set("elim_vars", false);
+    auto solver = (z3::tactic(context_, "simplify") &
+                   z3::tactic(context_, "propagate-values") &
+                   z3::tactic(context_, "bit-blast") &
+                   z3::with(z3::tactic(context_, "sat"), params))
+                      .mk_solver();
     solver.set("timeout", 500u);
     solver.add(assertions);
     return solver;
@@ -11219,7 +11234,8 @@ class ScanScheduler::Impl {
       }
     }
     // Advance only if even the unrestricted write needs more frames.
-    if (frames.size() == 4 || LookaheadSolver(base).check() != z3::unsat) {
+    if (frames.size() == lookahead_frames_ ||
+        LookaheadSolver(base).check() != z3::unsat) {
       throw ScheduleLimit("unproved adjacent read schedule");
     }
     return {};
@@ -11240,6 +11256,9 @@ class ScanScheduler::Impl {
         tap.pins.at("tap_scan_mode") ==
         instruction_registers_.at(owner)->pins.at("tap_scan_mode");
     auto search = LookaheadSolver(solver.assertions());
+    // Leave the last gate and target scans in data mode. Shared TMS
+    // instead needs one common IR scan to park the peer on IDCODE.
+    const size_t preparations = common ? 1 : frames.size() - 2;
     for (size_t i = 0; i < frames.size(); ++i) {
       for (const auto& [id, mask] : control_masks_) {
         const auto it = frames[i].loads.find(id);
@@ -11259,7 +11278,7 @@ class ScanScheduler::Impl {
         }
       }
       for (const auto& [ir, mode] : frames[i].instructions) {
-        const bool instruction = !i && (ir == peer || common);
+        const bool instruction = i < preparations && (ir == peer || common);
         search.add(Known(mode, instruction));
         if (!instruction) continue;
         auto code = state_.Value(ir);
@@ -11290,10 +11309,27 @@ class ScanScheduler::Impl {
       const auto value = model.eval(cost, true);
       better = z3::ult(cost, value) || (cost == value && better);
     }
-    auto proof = LookaheadSolver(solver.assertions());
-    proof.add(better);
-    if (proof.check() == z3::unsat) return model;
-    return {};
+    // Partition long proofs by the first peer mode that differs from
+    // the candidate. The final query covers the all-matching prefix.
+    const bool deep = frames.size() >= (common ? 6 : 5);
+    const size_t splits = deep ? 3 : (common ? 1 : 0);
+    auto prefix = context_.bool_val(true);
+    for (size_t i = 0; i <= splits; ++i) {
+      auto match = context_.bool_val(false);
+      auto different = context_.bool_val(true);
+      if (i < splits) {
+        const auto& mode = frames[i].instructions.at(peer).bits;
+        const auto value = model.eval(mode, true);
+        // Equalities on the one-bit mode propagate before bit blasting.
+        match = mode == value;
+        different = mode == ~value;
+      }
+      auto proof = LookaheadSolver(solver.assertions());
+      proof.add(better && prefix && different);
+      if (proof.check() != z3::unsat) return {};
+      prefix = prefix && match;
+    }
+    return model;
   }
 
   // Parallel lanes often need just one load, possibly after selecting the
@@ -12214,6 +12250,9 @@ class ScanScheduler::Impl {
         }
         if (client_controls_) next = EventPins(next, frame, "idle");
         ConstrainEndStateFrames(solver, frame, next, update_values, event);
+        if (next_capture_ != kMissing) {
+          BindLookaheadState(solver, next, shifts, fills);
+        }
         frame.fill = fills;
         frame.state = next;
         frames.push_back(std::move(frame));
@@ -13107,8 +13146,10 @@ class ScanScheduler::Impl {
       mixed_read_routes_;
   // Set only on the private write trial. Copies start in normal mode.
   size_t next_capture_ = kMissing;
+  size_t lookahead_frames_ = 0;
+  std::set<size_t> shift_producers_;
   unsigned scan_count_bits_ = 32;
-  std::set<size_t> terminal_lengths_;
+  std::set<size_t> shift_lengths_;
   std::vector<size_t> shift_thresholds_;
   bool tap_ready_ = false;
   mutable bool concurrent_idle_checked_ = false;

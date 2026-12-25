@@ -1517,13 +1517,13 @@ selector shifts its unknown capture into the second. Extra clocks from
 the peer supply known padding. Closing both selectors on the write and
 explicitly reopening them read back zero in the diagnostic control.
 
-The trial adapts the candidate and proof checks in `MinimumTapLoads`
+The original trial adapted the candidate and proof checks in `MinimumTapLoads`
 to the padding requirement observed in that trace. With separate TMS,
 it reloads the peer's current instruction during the first gate update.
 With shared TMS it first selects
-IDCODE on the peer. The solver retains each shift and names intermediate
-shift values and known masks every eight clocks. The event work bound
-keeps lengths and costs within 32 bits. Bit-blasting these bounded
+IDCODE on the peer. In that version the solver retained each shift and
+named intermediate shift values and known masks every eight clocks.
+The event work bound kept lengths and costs within 32 bits. Bit-blasting these bounded
 constraints allows a fresh 500 ms query to exclude a lexicographically
 better qualifying write after removing all phase and load hints.
 Shorter write horizons are checked without the read restriction.
@@ -1592,7 +1592,7 @@ output. That check left reachability unresolved. The generator suites passed
 The [two-TAP fixture](../../../tests/src/pattern/test_independent_tap_phases.py)
 sets the top nibble of each wide write to 0xa and the remaining
 bits to zero. Run the same `-k ungated_selector_read` command above.
-The greedy peer instruction choices still come from `MinimumTapLoads`.
+The greedy peer instruction choices come from `AdjacentLoads`.
 Removing the width guard alone yielded a candidate but the independent
 proof timed out. Changing the snapshot interval also failed to settle
 both 64-bit cases reliably.
@@ -1671,11 +1671,98 @@ for symbolic initial values, serial inputs and known masks.
 
 In a private diagnostic build, setting `rlimit=1` on the independent
 cost proof restored the saved solver-limit diagnostic and preserved
-prior output in all three cases. A hidden downstream shift stage,
+prior output in all three cases. At `077cd2cd`, a downstream shift stage,
 a 512-bit peer, excess path lengths and a shared-TMS width above 64
 also used ordinary scheduling. These results cover modeled readback
 on the two-selector fixture. More stages or other routes can still
 exhaust the solver budget.
+
+### Extended two-TAP lookahead
+
+Run the [selector tests](../../../tests/src/pattern/test_independent_tap_phases.py)
+with `-k selector` on each build. These measurements extend the earlier
+terminal-only trial above. The inputs use two parallel TAPs, independent
+serial pins, four-bit instructions and a common clock. The same source
+command and toolchain apply. The proposed changes come from the local
+`AdjacentLoads` padding heuristic and the serial recurrence in
+`ScanEvents`. No external model or device supplied the expected schedule.
+
+For a register feeding another stage, take the stream slice described
+above after each tick. Each consumer sees the producer's preceding
+state, even on a hidden mux branch. One-bit stages use the incoming
+sample directly. Only the exact clock count commits state. Explicit
+equalities for register, fill and shift state at frame boundaries keep
+later frames from re-expanding the full history. Both searches include
+the equalities. This adds two equalities per stored value per frame
+and needs no extra file I/O.
+
+With separate TMS, the proposal repeats the peer instruction through
+all but the last two frames. Shared TMS uses one common IR scan.
+The proof drops all proposal constraints. It can partition better
+solutions by the first differing peer mode among the first three
+frames, plus the matching prefix. A shorter common-phase proof splits
+only on the first choice. Each partition must be unsatisfiable. This
+can cost up to four 500 ms queries for one candidate. Shorter horizons
+still require an unrestricted write check. The signed counter bound,
+fallback and scope are described in the
+[algorithm](../src/pattern/pattern-generation.md#a-hidden-register-followed-by-an-immediate-read).
+
+The cases below use a 2,733-byte BSDL and the following ICL / PDL
+sizes in bytes. Each group ran on the indicated logical CPU.
+
+- CPU 4 ran shared-TMS targets of 65 and 96 bits (1,207 / 268 and
+  1,207 / 286) and 128 bits (1,210 / 306).
+- CPU 6 ran 64-bit targets with a one-bit tail on separate (`t64`)
+  and shared TMS (`t64s`), both 1,249 / 268, and a four-bit tail
+  on separate TMS (`t64b`, 1,257 / 268).
+- CPU 10 ran four selectors with separate TMS (`d4`, 1,444 / 232),
+  three with shared TMS (`s3`, 1,324 / 232) and a one-bit tail
+  reset to 1 (`t-var1`, 1,286 / 268).
+- CPU 12 ran four selectors with shared TMS (`s4`, 1,444 / 232),
+  three with separate TMS (`d3`, 1,324 / 232) and a four-bit tail
+  reset to 9 (`t-var4`, 1,297 / 268).
+
+The three- and four-selector inputs write four bits. The two nonzero
+tail cases write `0xd2a570c3b6148f29` on separate TMS. Each saved
+and revised build ran each input three times. Two workers alternated
+saved (`077cd2cd`) and revised executables, reversing order in the
+middle round. The columns give median / worst wall seconds and maximum
+RSS in KiB. Costs exclude the setup and read applies. The one-minute
+host load ranged from 3.88 to 7.11 on saved runs and 3.73 to 7.21 on
+revised runs.
+
+| Input | Frames / clocks / changes | Saved dynamic | Revised dynamic | Saved static | Revised static |
+| --- | --- | --- | --- | --- | --- |
+| s65 | 4 / 156 / 7 | 3.59 / 3.71, 333520 | 2.67 / 2.85, 250784 | 3.60 / 3.71, 331624 | 2.55 / 2.90, 253584 |
+| s96 | 4 / 187 / 7 | 4.94 / 5.24, 330820 | 3.89 / 4.06, 279776 | 5.00 / 5.00, 328952 | 3.87 / 3.96, 282688 |
+| s128 | 4 / 219 / 7 | 7.06 / 7.60, 343684 | 5.36 / 5.37, 354760 | 6.72 / 7.51, 341980 | 5.13 / 5.81, 361848 |
+| t64 | 3 / 90 / 6 | 3.80 / 3.88, 324804 | 2.47 / 2.61, 229772 | 3.84 / 3.89, 323100 | 2.43 / 2.67, 234696 |
+| t64s | 4 / 156 / 7 | 3.92 / 4.08, 324752 | 2.95 / 3.16, 252884 | 3.92 / 4.00, 323080 | 2.84 / 3.07, 255784 |
+| t64b | 3 / 96 / 6 | 4.20 / 4.25, 340628 | 2.83 / 3.13, 267556 | 4.25 / 4.44, 336168 | 2.79 / 3.00, 266128 |
+| d3 | 4 / 40 / 10 | 3.03 / 3.18, 242792 | 1.34 / 1.57, 190000 | 3.07 / 3.20, 240320 | 1.39 / 1.51, 193276 |
+| s3 | 5 / 158 / 11 | 5.84 / 6.09, 396492 | 2.08 / 2.17, 184568 | 5.93 / 6.08, 393928 | 1.99 / 2.20, 202896 |
+| d4 | 5 / 52 / 15 | 3.37 / 3.43, 247148 | 3.53 / 3.63, 196116 | 3.30 / 3.37, 244728 | 3.45 / 3.61, 199052 |
+| s4 | 6 / 195 / 16 | 5.71 / 6.30, 404072 | 3.75 / 3.88, 201856 | 6.10 / 6.27, 400332 | 3.59 / 3.79, 204800 |
+| t-var1 | 3 / 90 / 6 | 5.05 / 5.67, 573884 | 3.04 / 3.27, 266312 | 5.33 / 5.54, 572176 | 3.11 / 3.18, 263260 |
+| t-var4 | 3 / 96 / 6 | 5.27 / 5.77, 326880 | 3.28 / 3.61, 259432 | 5.37 / 5.86, 325584 | 3.33 / 3.63, 264544 |
+
+All 72 saved runs hit the resource limit and retained prior output.
+All 72 revised runs matched the archived generated PDL and flat ICL
+byte for byte. These figures compare successful scheduling with failure
+latency. The four-selector separate-TMS write took longer than the saved
+failure, and the 128-bit trial used more memory. Earlier variants
+completed 66, 60 and 66 of 72 runs under varying load before frame
+boundaries were named. A solver timeout still leaves reachability
+unresolved.
+
+Both builds also passed all 96 checks across the twelve cases with
+flat ICL, generated PDL, both together and complemented expectations.
+Inverting the expected bits preserved the modeled observation and
+reported exactly the target width in mismatches. In a diagnostic
+build, forcing an inconclusive proof on `d4`, `s4`, `t64` and `s128`,
+or abandoning `d3` before preview, preserved prior output and the
+saved diagnostic. These results cover the combinations listed here.
+They do not establish a global optimum across applies.
 
 ### Contended multi-TAP runs
 

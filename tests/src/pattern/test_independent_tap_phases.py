@@ -106,51 +106,86 @@ class IndependentTapPhases(unittest.TestCase):
                         self.assertIn(reason, error)
                         self.assertEqual((self.root / 'result.pdl').read_text(), text)
 
-    def test_ungated_selector_read(self):
-        source, models = helpers.network((4, 4), (4, 4))
-        # Both muxes shorten the return path without gating the hidden storage.
+    def selector_network(self, width=4, depth=2, tail=0, reset=None):
+        source, models = helpers.network((width, width), (4, 4))
+        # Muxes shorten the return path without disabling hidden shifts.
+        stages = []
+        for i in range(depth):
+            incoming = f'gate{i - 1}' if i else 'si'
+            stages.append(f' ScanRegister gate{i} {{ ScanInSource {incoming}; ResetValue 0; }}')
+        for i in reversed(range(depth)):
+            path = 'value[0]' if i == depth - 1 else f'path{i + 1}'
+            if i == 0 and tail:
+                suffix = '[3:0]' if tail == 4 else ''
+                capture = f' CaptureSource tail; ResetValue {reset};' if reset else ''
+                stages.append(f' ScanRegister tail{suffix} {{ ScanInSource {path};{capture} }}')
+                path = 'tail[0]' if suffix else 'tail'
+            stages.append(f" ScanMux path{i} SelectedBy gate{i} {{ 1'b0: gate{i}; 1'b1: {path}; }}")
         source = source.replace('Source value[0];', 'Source path0;').replace(
             'ScanInSource si; ResetValue 0;',
-            'ScanInSource gate1; CaptureSource value; ResetValue 0;').replace(
-                ' DataOutPort q', """ ScanRegister gate0 { ScanInSource si; ResetValue 0; }
- ScanRegister gate1 { ScanInSource gate0; ResetValue 0; }
- ScanMux path1 SelectedBy gate1 { 1'b0: gate1; 1'b1: value[0]; }
- ScanMux path0 SelectedBy gate0 { 1'b0: gate0; 1'b1: path1; }
- DataOutPort q""")
+            f'ScanInSource gate{depth - 1}; CaptureSource value; ResetValue 0;')
+        return source.replace(' DataOutPort q', '\n'.join(stages) + '\n DataOutPort q'), models
+
+    def check_selector_read(self, width, shared, depth=2, tail=0, reset=None, mismatch=False):
+        source, models = self.selector_network(width, depth, tail, reset)
+        if shared:
+            models = models.replace('TMS1', 'TMS0')
+        value = 0xd2a570c3b6148f29 if reset else 10 << (width - 4)
+        expected = value ^ ((1 << width) - 1) if mismatch else value
+        actual = f'0b{value:0{width}b}'
+        body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; '
+                f'iApply; iWrite c1.value {value}; iApply; iRead c1.value {expected}; iApply; '
+                'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus];\n')
+        text = self.replay_source(source, models, 2, body, ('--model_readback',))
+        frames = text.split('iApply')
+        self.assertEqual(len(frames) - 1, depth + 3 + shared)
+        self.assertEqual(text.count('iApply -together'), 0 if shared else depth - 1)
+        self.assertEqual(text.count('iRead tap0.INSTRUCTION'), 1 if shared else depth - 1)
+        for i in range(1, 2 if shared else depth):
+            self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[i])
+            if shared:
+                self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[i])
+            else:
+                self.assertTrue(frames[i + 1].startswith(' -together\n'))
+        for i in range(depth):
+            gate = f'iWrite c1.gate{i} 0b1\n'
+            self.assertIn(gate, frames[i + 1 + shared])
+            self.assertIn(gate, frames[-3])
+        if reset:
+            self.assertIn("iWrite c1.tail 0b" + reset.split("'b")[1] + '\n', frames[-3])
+        self.assertIn(f'iWrite c1.value {actual}\n', frames[-3])
+        self.assertNotIn('iRead c1.value', frames[-3])
+        self.assertIn(f'iRead c1.value 0b{expected:0{width}b}\n', frames[-2])
+        self.assertTrue(text.endswith(f'iNote c1={actual}\niNote status={width if mismatch else 0}\n'))
+        for name in ('result.pdl', 'replay.pdl', 'flat/result.pdl', 'flat-replay.pdl'):
+            self.assertEqual((self.root / name).read_bytes(), text.encode())
+
+    def test_ungated_selector_read(self):
+        for width, shared in ((4, False), (4, True), (32, False), (64, False), (64, True),
+                              (65, True), (96, True), (128, False), (128, True)):
+            for mismatch in ((False, True) if width in (4, 64) else (False,)):
+                with self.subTest(width=width, shared=shared, mismatch=mismatch):
+                    self.check_selector_read(width, shared, mismatch=mismatch)
+
+    def test_intermediate_selector_read(self):
+        for shared, tail, reset in ((False, 1, None), (True, 1, None), (False, 4, None),
+                                    (False, 1, "1'b1"), (False, 4, "4'b1001")):
+            with self.subTest(shared=shared, tail=tail, reset=reset):
+                self.check_selector_read(64, shared, tail=tail, reset=reset)
+
+    def test_deep_selector_read(self):
+        for depth in (3, 4):
+            for shared in (False, True):
+                with self.subTest(depth=depth, shared=shared):
+                    self.check_selector_read(4, shared, depth=depth)
+
+    def test_ungated_selector_fallback(self):
+        source, models = self.selector_network()
         write = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; '
                  'iApply; iWrite c1.value 10; iApply; ')
         read = ('iRead c1.value 10; iApply; iNote c1=[iGetReadData c1.value -bin]; '
                 'iNote status=[iGetStatus];\n')
         extra = ('--model_readback',)
-        for width, shared in ((4, False), (4, True), (32, False), (64, False),
-                              (64, True), (128, False)):
-            wiring = models.replace('TMS1', 'TMS0') if shared else models
-            network = source.replace('Parameter W = 4;', f'Parameter W = {width};')
-            value = 10 << (width - 4)
-            actual = f'0b{value:0{width}b}'
-            for status in ((0, width) if width in (4, 64) else (0,)):
-                expected = value ^ ((1 << status) - 1)
-                with self.subTest(width=width, shared=shared, expected=expected):
-                    body = (write.replace('value 10', f'value {value}') +
-                            read.replace('value 10', f'value {expected}'))
-                    text = self.replay_source(network, wiring, 2, body, extra)
-                    frames = text.split('iApply')
-                    self.assertEqual(len(frames) - 1, 6 if shared else 5)
-                    self.assertEqual(text.count('iApply -together'), 0 if shared else 1)
-                    self.assertIn('iRead tap0.INSTRUCTION 0b0001\n', frames[1])
-                    if shared:
-                        self.assertIn('iRead tap1.INSTRUCTION 0b1001\n', frames[1])
-                    else:
-                        self.assertIn('iWrite c1.gate0 0b1\n', frames[1])
-                        self.assertTrue(frames[2].startswith(' -together\n'))
-                    for gate in ('gate0', 'gate1'):
-                        self.assertIn(f'iWrite c1.{gate} 0b1\n', frames[-3])
-                    self.assertIn(f'iWrite c1.value {actual}\n', frames[-3])
-                    self.assertNotIn('iRead c1.value', frames[-3])
-                    self.assertIn(f'iRead c1.value 0b{expected:0{width}b}\n', frames[-2])
-                    self.assertTrue(text.endswith(f'iNote c1={actual}\niNote status={status}\n'))
-                    for name in ('result.pdl', 'replay.pdl', 'flat/result.pdl', 'flat-replay.pdl'):
-                        self.assertEqual((self.root / name).read_bytes(), text.encode())
         held = write.replace('iWrite c1.value', 'iTake c0.gate0; iState c0.gate0 0; iWrite c1.value')
         taken = write.replace('iWrite c1.value', 'iTake c1.value; iWrite c1.value')
         for wiring, body, diagnostic in (
@@ -165,15 +200,6 @@ class IndependentTapPhases(unittest.TestCase):
                 result.write_bytes(b'prior\n')
                 self.assertIn(diagnostic, self.run_tool(pdl, ok=False, extra=extra))
                 self.assertEqual(result.read_bytes(), b'prior\n')
-
-        # Even a hidden mux branch can feed a downstream shift stage.
-        intermediate = source.replace('Parameter W = 4;', 'Parameter W = 64;').replace(
-            "1'b1: path1; }", "1'b1: tail; }\n ScanRegister tail { ScanInSource path1; }")
-        pdl = self.prepare(intermediate, models, 2, write + read)
-        result = self.root / 'result.pdl'
-        result.write_bytes(b'prior\n')
-        self.assertIn('reachability not proved', self.run_tool(pdl, ok=False, extra=extra))
-        self.assertEqual(result.read_bytes(), b'prior\n')
 
     def test_dependent_selector_chain(self):
         source, models = helpers.network((4, 4), (4, 4))
