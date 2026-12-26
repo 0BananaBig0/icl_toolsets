@@ -127,6 +127,7 @@ PATTERN_SOURCES := $(SRC_DIR)/pattern/pattern_design.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_runtime.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_expression.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_netlist.cc
+PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_segment_tree.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_logic.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_flatten.cc
 PATTERN_SOURCES += $(SRC_DIR)/pattern/pattern_address.cc
@@ -153,6 +154,8 @@ SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_merge.cc
 SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_resources.cc
 SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_readback.cc
 SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_clock.cc
+SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_segment_pdl.cc
+SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_segment_schedule.cc
 SOLVER_SOURCES += $(SRC_DIR)/pattern/pattern_opaque.cc
 SOLVER_OBJECTS := $(patsubst $(SRC_DIR)/%.cc,$(BUILD_DIR)/%.o,$(SOLVER_SOURCES))
 SOURCES += $(SOLVER_SOURCES)
@@ -1054,6 +1057,24 @@ pattern-tap-static-check: $(BUILD_DIR)/pattern_tap_test-static
 	@$(BUILD_DIR)/pattern_tap_test-static
 
 TAP_TEST_OBJECTS := $(filter-out $(BUILD_DIR)/pattern/pattern_runtime.o,$(PATTERN_OBJECTS)) $(SHARED_OBJECTS) $(BUILD_DIR)/utility/json.o
+
+$(BUILD_DIR)/pattern_segment_tree_test: tests/src/pattern/pattern_segment_tree_test.cc $(TAP_TEST_OBJECTS)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
+
+$(BUILD_DIR)/pattern_segment_pdl_test: tests/src/pattern/pattern_segment_pdl_test.cc $(BUILD_DIR)/pattern/pattern_segment_pdl.o $(PDL_OBJECT) $(TAP_TEST_OBJECTS)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ $(TCL_LIBS) -o $@
+
+$(BUILD_DIR)/pattern_segment_schedule_test: tests/src/pattern/pattern_segment_schedule_test.cc $(BUILD_DIR)/pattern/pattern_segment_schedule.o $(BUILD_DIR)/pattern/pattern_segment_pdl.o $(PDL_OBJECT) $(TAP_TEST_OBJECTS)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ $(TCL_LIBS) -o $@
+
+.PHONY: pattern-segment-check
+pattern-segment-check: $(BUILD_DIR)/pattern_segment_tree_test $(BUILD_DIR)/pattern_segment_pdl_test $(BUILD_DIR)/pattern_segment_schedule_test
+	@$(BUILD_DIR)/pattern_segment_tree_test
+	@$(BUILD_DIR)/pattern_segment_pdl_test
+	@$(BUILD_DIR)/pattern_segment_schedule_test
+	@python3 -B tests/src/pattern/test_local_reset_scale.py
+
+check check-dynamic: pattern-segment-check
 
 $(BUILD_DIR)/pattern_tap_test: tests/src/pattern/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) $^ -o $@
