@@ -3025,9 +3025,10 @@ be known, positive and fit in 64 unsigned bits. Zero, invalid counts,
 multiple waits, `-time` and `-sck` leave ordinary scheduling in charge.
 A later invalid operand cannot mask an earlier write failure.
 
-**Greedy scheduling.** For a fully specified logical write without STIL,
-the scheduler first looks for two through six closed one-bit selectors
-in series between the scan input and the target. They must belong to the
+**Greedy scheduling.** For a fully specified logical write to a target
+of up to 256 bits without STIL, the scheduler first looks for two
+through six closed one-bit selectors in series between the scan input
+and the target. They must belong to the
 target TAP. Before each scan, it traces the current data path. The next
 selector must be visible and the following stage hidden. Setting just
 that selector to one must expose the following stage. This check prevents
@@ -3043,9 +3044,10 @@ capture comparison. A chain of D selectors costs D + 1 write frames,
 plus one if IDCODE is needed. Each frame is solved and replayed separately.
 The scheduler does not prove a minimum cost for the sequence.
 
-**Joint search.** If the greedy trial is ineligible or fails, the joint
-search starts from the original state. With separate TMS pins, it tries
-repeated peer instruction scans for padding as successive selectors
+**Joint search.** If the greedy trial is ineligible or fails, targets
+through 128 bits can use joint search from the original state. Wider
+targets return to ordinary scheduling. With separate TMS pins, joint
+search tries repeated peer instruction scans for padding as selectors
 open on the other TAP. When a multi-bit target feeds another shift
 stage, the trial shortens this prefix one scan at a time while it
 saves clocks, keeping at least one instruction scan. Only the final
@@ -3055,8 +3057,7 @@ comparison. The last two write frames use data scans. With shared TMS,
 the trial starts with a common instruction scan and tries IDCODE on
 the peer. All phases remain common.
 
-**Shared limits.** Both methods accept targets through 128 bits on
-either wiring. The scheduler follows every serial source, including
+**Shift history.** The scheduler follows every serial source, including
 hidden mux branches. A register feeding another shift input supplies
 its state from the preceding tick. For multi-bit stages, the trial
 combines incoming bits and known masks,
@@ -3064,6 +3065,22 @@ including padding, with the retained part of the capture. Terminal
 stages need this calculation only at possible stopping times. One-bit
 stages stay live. Only the exact stop contributes to the update.
 Zero clocks or a disabled shift leave the captured value intact.
+
+For targets of 64 through 256 bits, the greedy read preview also uses
+this history. A directly named access to the open register or a frame
+that writes the first selector high can try the same encoding during
+ordinary logical access and generated PDL replay. The scheduler solves
+all operations in that frame on a copy. It publishes the state, fill and
+read observations only after concrete replay succeeds. Failure leaves
+the original solver available with the full request.
+
+Early selector scans can be much shorter than the full path. For a
+single frame with prepared history and a maximum path of at least
+64 bits, the scheduler asks whether more than 16 shifts are possible.
+Only a proof that they are impossible shortens the symbolic loop. A
+possible longer path or an inconclusive 100 ms query keeps the full
+loop. The work budget still charges the maximum path. Concrete replay
+uses the actual clock count.
 
 The trial needs a complete dependency check and at most 16 possible
 lengths at each vertex and across all outputs. Its per-frame bound is
