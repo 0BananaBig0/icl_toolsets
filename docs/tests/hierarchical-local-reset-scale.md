@@ -184,6 +184,30 @@ case, `elapsed_s` spans the start of T1 preparation through publication of E
 on the workstation clock. It includes transfers, waiting and local checks.
 Vendor tool time and peak child RSS appear separately in the JSON.
 
+`summarize` reports times without enforcing the budgets. After it succeeds,
+run this separate check even if you changed `--seconds`. Each T1 and T2
+tool time must be positive and below 30 minutes. The total elapsed time
+for `d39` must be positive and below one hour. Reject the run if either
+check fails.
+
+```sh
+python3 -B - "$run/summary.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    cases = json.load(source)
+for name in ('d05', 'd20', 'd39', 'wide'):
+    for stage in ('T1', 'T2'):
+        seconds = cases[name][stage]['tool_s']
+        if not 0 < seconds < 1800:
+            raise SystemExit(f"{name} {stage} outside budget at {seconds} s")
+elapsed = cases['d39']['elapsed_s']
+if not 0 < elapsed < 3600:
+    raise SystemExit(f"d39 outside elapsed time budget at {elapsed} s")
+PY
+```
+
 ## Run 20261226_03
 
 The local evidence directory is `.worktrees/reset-scale-evidence/run_20261226_03/`.
