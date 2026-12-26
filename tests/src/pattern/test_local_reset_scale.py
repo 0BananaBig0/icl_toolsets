@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 import run_local_reset_scale as scale
+from local_reset_scale import case_spec
 from test_local_reset_scale_inputs import Construction
 from test_local_reset_scale_check import Schedule
 from test_local_reset_scale_resume import Resume
@@ -53,6 +54,62 @@ class Gates(unittest.TestCase):
         for row in rows.values():
             self.assertEqual(row['T1']['status'], 'UNRUN')
             self.assertEqual(row['E']['status'], 'BLOCKED')
+
+    def test_all_cases_summary_includes_hour_and_excludes_retired_sizes(self):
+        command = [sys.executable, '-B', scale.__file__, 'summarize', '--run', self.root,
+                   '--all-cases']
+        conflict = subprocess.run([*command, '--examples'], capture_output=True)
+        self.assertEqual(conflict.returncode, 2)
+        self.assertFalse((self.root / 'summary.json').exists())
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        rows = scale.load(self.root / 'summary.json')
+        self.assertCountEqual(rows, ('hundreds', 'thousands', 'ten_thousands',
+                                     'd05', 'd20', 'd39', 'wide', 'hour'))
+        hour = rows['hour']
+        self.assertEqual(hour['design'], dict(domains=345, banks_per_domain=2, total=89355,
+                                              sibs=44505, payloads=43470, resets=1380))
+        self.assertEqual(hour['expected'], dict(domains=345, targets=690, writes=1035,
+                                                reads=1381, releases=1380, compared_bits=11048,
+                                                reassertions=0))
+        self.assertEqual(sum(hour['expected'][key] for key in ('writes', 'reads', 'releases')),
+                         3796)
+        self.assertEqual(hour['T1']['status'], 'UNRUN')
+        self.assertEqual(hour['E']['status'], 'BLOCKED')
+        spec = case_spec('hour')
+        self.assertEqual((spec.domains, spec.banks), (345, 2))
+
+    def test_hour_requires_explicit_opt_in_before_any_stage(self):
+        case = self.root / 'test_hour'
+        case.mkdir()  # Even a broken gate cannot generate the large inputs here.
+        for command in (
+            ['generate', '--run', self.root, '--case', 'hour'],
+            ['generate', '--run', self.root, '--case', 'hour', '--all'],
+            ['prepare-vendor', '--case-dir', case, '--stage', 'T1'],
+            ['accept-vendor', '--case-dir', case, '--stage', 'T2', '--returned', self.root],
+            ['native', '--case-dir', case, '--stage', 'N1', '--generator', self.gen],
+            ['compare', '--case-dir', '.', '--generator', self.gen, '--trace', self.gen],
+        ):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, '-B', scale.__file__, *command],
+                                        cwd=case, capture_output=True)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                if '--all' not in command:
+                    self.assertIn(b'--all-cases', result.stderr)
+        self.assertEqual(list(case.iterdir()), [])
+
+    def test_hour_vendor_budget(self):
+        hour = self.root / 'test_hour'
+        for case, options, seconds in ((hour, ['--all-cases'], 4500),
+                                       (hour, ['--all-cases', '--seconds', '60'], 60),
+                                       (self.case, [], 120)):
+            args = [scale.__file__, 'prepare-vendor', '--case-dir', str(case), '--stage', 'T1',
+                    *options]
+            with self.subTest(args=args), mock.patch.object(sys, 'argv', args), \
+                    mock.patch.object(scale, 'prepare_vendor', side_effect=FileNotFoundError) as prepare:
+                with self.assertRaises(FileNotFoundError):
+                    scale.main()
+                prepare.assert_called_once_with(case, 'T1', seconds, 16384)
 
     def prepared(self):
         scale.generate(self.root, 'hundreds')
