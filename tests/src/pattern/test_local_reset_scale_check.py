@@ -1,0 +1,174 @@
+"""Hand-calculated resolved frames, independent of the planner and input writer."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import local_reset_scale_check as check
+
+
+IR = 'tap.INSTRUCTION'
+D = 'core.open_d0000'
+R = [f'core.d0000.r{i}.release' for i in range(4)]
+BANK = 'core.d0000.open_b00'
+A = 'core.d0000.b00.p00.value'
+B = 'core.d0000.b03.p62.value'
+
+
+def bits(target, value):
+    width = 4 if target == IR else 8 if target in (A, B) else 1
+    return [[target, i, str(value >> i & 1)] for i in range(width)]
+
+
+def frame(writes, reads=None):
+    return dict(apply=['iApply'],
+                writes=[row for k, v in writes.items() for row in bits(k, v)],
+                reads=[row for k, v in (reads or {}).items() for row in bits(k, v)])
+
+
+def schedule():
+    # The two distant banks stay open behind a closed entrance on the revisit.
+    domain = {D: 1}
+    operations = [['iReset'], frame({IR: 3}, {IR: 1}), frame(domain)]
+    for stage in R:
+        domain[stage] = 1
+        operations.append(frame(domain))
+    domain.update({f'core.d0000.open_b{i:02}': int(i in (0, 3)) for i in range(4)})
+    operations.append(frame(domain))
+    domain.update({f'core.d0000.b{b:02}.open_p{i:02}': int((b, i) in ((0, 0), (3, 62)))
+                   for b in (0, 3) for i in range(63)})
+    operations.append(frame(domain))
+    first = {**domain, A: 1, B: 0}
+    middle = {**domain, A: 1, B: 254}
+    last = {**domain, A: 128, B: 254}
+    return operations + [
+        frame(first), frame(first, {A: 1}),
+        frame(middle), frame(middle, {B: 254}),
+        frame(last), frame(last, {A: 128}), frame({**last, D: 0}, {B: 254}),
+        frame({D: 1}), frame(last, {A: 128})]
+
+
+class Schedule(unittest.TestCase):
+    def replay(self, operations):
+        with tempfile.TemporaryDirectory() as temp:
+            trace = Path(temp) / 'trace.json'
+            trace.write_text(json.dumps(dict(binding='ResetScaleTop', operations=operations)))
+            return check.check_schedule(Path(temp) / 'test_hundreds', trace)
+
+    def test_retention_and_revisit(self):
+        ops = schedule()
+        result = self.replay(ops)
+        self.assertEqual((result['frames'], result['shifts'], result['min_dr'],
+                          result['max_dr']), (17, 1394, 1, 151))
+        self.assertEqual((result['targets'], result['writes'], result['reads'],
+                          result['compared_bits']), (2, 3, 5, 40))
+        self.assertEqual((result['releases'], result['release_applies'],
+                          result['reassertions'], result['sib_only_frames']), (4, 4, 0, 4))
+        ops[1] = frame({IR: 4}, {IR: 1})
+        ops[3]['reads'] = [[R[1], 0, 'x']]
+        ops.insert(10, ops[9])
+        other = self.replay(ops)
+        self.assertEqual(result['projection_sha256'], other['projection_sha256'])
+        self.assertGreater(other['retained_loads'], result['retained_loads'])
+
+    def test_parent_before_child(self):
+        for loads in ({R[1]: 1}, {R[0]: 1, R[1]: 1}, {BANK: 1}):
+            ops = schedule()
+            ops[3] = frame({D: 1, **loads})
+            with self.subTest(loads=loads), self.assertRaisesRegex(ValueError, 'held'):
+                self.replay(ops)
+        for target in (R[0], 'core.d0001.r0.release', A):
+            ops = schedule()
+            ops[2]['writes'].extend(bits(target, 1))
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'off-route'):
+                self.replay(ops)
+
+    def test_capture_before_update(self):
+        ops = schedule()
+        ops[9]['reads'] = bits(A, 1)
+        with self.assertRaisesRegex(ValueError, 'capture.*expected 1.*observed 0'):
+            self.replay(ops)
+        ops = schedule()
+        ops[1] = frame({IR: 4}, {IR: 2})
+        with self.assertRaisesRegex(ValueError, 'instruction capture'):
+            self.replay(ops)
+        ops[1] = frame({IR: 15}, {IR: 1})
+        with self.assertRaisesRegex(ValueError, 'instruction opcode'):
+            self.replay(ops)
+
+    def test_domain_reset_chains_are_independent(self):
+        entrances = {f'core.open_d{d:04}': int(d < 2) for d in range(10)}
+        roots = {**entrances, R[0]: 1, 'core.d0001.r0.release': 1}
+        with tempfile.TemporaryDirectory() as temp:
+            case = Path(temp) / 'test_ten_thousands'
+            trace = Path(temp) / 'trace.json'
+            ops = schedule()[:2] + [frame(entrances), frame(roots)]
+            # r1 in domain 1 cannot release r2 in domain 0.
+            ops.append(frame({**roots, 'core.d0001.r1.release': 1, R[2]: 1}))
+            trace.write_text(json.dumps(dict(binding='ResetScaleTop', operations=ops)))
+            with self.assertRaisesRegex(ValueError, 'frame 4.*d0000.r2.release held'):
+                check.check_schedule(case, trace)
+
+    def test_malformed_bits(self):
+        for target, bit, value in ((D, 0, '1'), (D, 1, '1'), (D, 0, '2'), (None, 0, '0')):
+            ops = schedule()
+            ops[2]['writes'].append([target, bit, value])
+            with self.subTest(target=target, bit=bit, value=value), self.assertRaisesRegex(
+                    ValueError, 'frame 2.*bit'):
+                self.replay(ops)
+
+    def test_missing_observation(self):
+        ops = schedule()
+        ops[10]['reads'][2][2] = 'x'
+        with self.assertRaisesRegex(ValueError, 'mask'):
+            self.replay(ops)
+        ops[10]['reads'] = []
+        with self.assertRaisesRegex(ValueError, 'event 2.*read'):
+            self.replay(ops)
+        ops = schedule()
+        with self.assertRaisesRegex(ValueError, 'missing.*event 8'):
+            self.replay(ops[:-1])
+        with self.assertRaisesRegex(ValueError, 'unexpected.*read'):
+            self.replay(ops + [ops[-1]])
+
+    def test_reassertion(self):
+        ops = schedule()
+        ops[4]['writes'][1][2] = '0'
+        with self.assertRaisesRegex(ValueError, 'reassertion'):
+            self.replay(ops)
+        with self.assertRaisesRegex(ValueError, 'global reset'):
+            self.replay(schedule() + [['iReset']])
+
+    def test_transient_payload_corruption(self):
+        ops = schedule()
+        corrupt = [row if row[0] != B else [B, row[1], '0'] for row in ops[13]['writes']]
+        ops.insert(14, dict(ops[13], writes=corrupt))
+        with self.assertRaisesRegex(ValueError, 'event 6.*write'):
+            self.replay(ops)
+
+    def test_inconclusive_load(self):
+        ops = schedule()
+        ops[9]['writes'][-1][2] = 'x'
+        with self.assertRaisesRegex(check.Inconclusive, 'load'):
+            self.replay(ops)
+        ops[9]['writes'].pop()
+        with self.assertRaisesRegex(check.Inconclusive, 'load'):
+            self.replay(ops)
+
+    def test_stream_requires_complete_trace(self):
+        ops = schedule()
+        ops[10:10] = [ops[9]] * 40
+        with tempfile.TemporaryDirectory() as temp:
+            case = Path(temp) / 'test_hundreds'
+            trace = Path(temp) / 'trace.json'
+            data = json.dumps(dict(binding='ResetScaleTop', operations=ops))
+            trace.write_text(data)
+            self.assertEqual(check.check_schedule(case, trace)['frames'], 57)
+            for bad in (data[:-1], data[:-30], data + '{}', data.replace('ResetScaleTop', 'Bad')):
+                trace.write_text(bad)
+                with self.assertRaises(ValueError):
+                    check.check_schedule(case, trace)
+
+
+if __name__ == '__main__':
+    unittest.main()
