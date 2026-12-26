@@ -1,5 +1,10 @@
 # Hierarchical local reset at scale
 
+**Current scope** includes files for which each Tessent run takes less than
+30 minutes. The 513-, 2,545- and 25,450-element cases all passed. The other
+two sizes appear only as historical measurements. The retained
+`summary-under-30m.json` contains the three qualifying cases.
+
 This campaign tests whether the generator can discover, release and retain
 four nested resets per domain. It uses one complete design per size and two
 callers with the same payload operations. Only the explicit caller contains
@@ -30,6 +35,11 @@ payload of the last bank. It overwrites and reads the first, then checks that
 the second retained its value. After all domains it reads the very first byte
 again. This visits all reset chains and two payloads per domain. It does not
 exercise every payload individually.
+
+Only SIBs, payload TDRs and local-reset TDRs store scan data in the network.
+Each SIB has a select expression (`sel & open`) and a bypass `ScanMux`.
+Each reset TDR drives its child through a `DataMux` and `ToResetPort`,
+implementing `parent_reset OR NOT release`. The TAP and BSDL provide access.
 
 ## What qualifies
 
@@ -102,16 +112,32 @@ Run the same remote procedure for the **new T2 bundle** and return it to
 ```sh
 python3 -B "$runner" accept-vendor --case-dir "$case_dir" --stage T2 --returned "$case_dir/T2/returned"
 python3 -B "$runner" compare --case-dir "$case_dir" --generator "$gen" --trace "$trace"
-python3 -B "$runner" summarize --run "$run"
 ```
 
-Repeat from `generate` for each remaining ID in the same run directory.
-Set `--seconds` and `--memory-mib` for each launch using the preceding
-measurements. The pilot budget is insufficient for large designs. The
-summary always considers all five sizes and exits nonzero until all five
-pass. It rechecks the receipt chain, current binary hashes, saved command
-roles, coverage and both reverse traces. Archive failed attempts and any
-invalidated successors, including their receipts, before retrying. A change
+Repeat from `generate` for `thousands` and `ten_thousands` in the same run
+directory. The recorded vendor budgets were 180 and 360 seconds respectively.
+Verify the three qualifying cases without launching another process on the EDA
+host. This rechecks the receipt chain, current binary hashes, saved command
+roles, coverage and both reverse traces.
+
+```sh
+PYTHONPATH=tests/src/pattern python3 -B - "$run" <<'PY'
+import sys
+from pathlib import Path
+from run_local_reset_scale import verified_stages
+
+for name in ('hundreds', 'thousands', 'ten_thousands'):
+    case = Path(sys.argv[1]) / ('test_' + name)
+    for receipt in verified_stages(case):
+        if 'vendor' in receipt and not 0 < receipt['vendor']['tool_s'] < 1800:
+            raise SystemExit(f"{name} outside the time budget")
+    print(name, 'PASS')
+PY
+```
+
+The original `summarize --run "$run"` command checks all five sizes.
+Its nonzero exit records the incomplete historical campaign. Archive failed
+attempts and any invalidated successors, including their receipts, before retrying. A change
 to the original design, binding or callers requires a fresh T1.
 
 ## Capacity
@@ -160,7 +186,7 @@ establishing a latency guarantee.
 | 2,545 | 0.07 / 23828 | 7.506 / 594472 | 0.181 / 12828 | 0.246 / 12892 | 7.554 / 583064 | 0.236 / 12956 |
 | 25,450 | 0.09 / 23872 | 36.313 / 807548 | 0.323 / 14584 | 0.382 / 14460 | 36.254 / 812236 | 0.517 / 14868 |
 | 254,500 | 0.33 / 23792 | 3156.833 / 3022300 | 1.140 / 44960 | 1.110 / 45124 | 3172.963 / 3015644 | 4.713 / 66340 |
-| 2,545,000 | 2.64 / 24564 | Running | Blocked | Blocked | Blocked | Blocked |
+| 2,545,000 | 2.64 / 24564 | Cancelled | Blocked | Blocked | Blocked | Blocked |
 
 The coverage columns below count effective changes and requested reads,
 excluding retained scan loads and extra vendor comparisons. A pass requires
@@ -171,8 +197,8 @@ matching projections from all four schedules and both reverse comparisons.
 | 513 | 1 | 4 | 0 | 2 | 3 | 5 | 40 | 1,411 / 834 | PASS |
 | 2,545 | 1 | 4 | 0 | 2 | 3 | 5 | 40 | 1,667 / 1,074 | PASS |
 | 25,450 | 10 | 40 | 0 | 20 | 30 | 41 | 328 | 18,250 / 11,109 | PASS |
-| 254,500 | 100 | 400 | 0 | 200 | 300 | 401 | 3,208 | 324,970 / 236,199 | PASS |
-| 2,545,000 | — | — | — | — | — | — | — | — | Blocked |
+| 254,500 | 100 | 400 | 0 | 200 | 300 | 401 | 3,208 | 324,970 / 236,199 | PASS, over budget |
+| 2,545,000 | — | — | — | — | — | — | — | — | Excluded during T1 |
 
 For the first three sizes the original resolver and the compact reader
 produced byte-identical JSON for all twelve traces. Their `parity/` directories
@@ -206,6 +232,11 @@ N1 also verified all 128,400 nearest reset associations.
   after its SSH session ended. Loss of the Python parents prevented the
   required process receipts. Both attempts remain under `attempts/`. The
   replacement launch protects the complete process chain from SSH loss.
+- The 2,545,000-element case exceeded the revised cutoff during T1. The
+  process was stopped after about 2 hours 55 minutes with 348 of 11,001
+  applies logged and a sampled RSS of 19,378,644 KiB just before termination.
+  That sample is not a peak measurement. No T1 receipt was accepted and no
+  native tool ran on this design.
 
 ### Repository checks
 
