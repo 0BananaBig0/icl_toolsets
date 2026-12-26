@@ -58,6 +58,7 @@ expects both binaries in the same directory. The offline tests use stubs.
 
 ```sh
 set -eo pipefail
+make build/icl-pattern-generation build/pdl_pattern_trace
 runner=tests/src/pattern/run_local_reset_scale.py
 python3 -B tests/src/pattern/test_local_reset_scale.py -v
 gen="$PWD/build/icl-pattern-generation"
@@ -140,6 +141,9 @@ The run used the default generator mode and Tessent Shell 2026.2. Each
 verified receipts. See `summary.json` for per-process timing, emitted sizes,
 active path lengths, shift counts and schedule differences. See
 `remote-preflight/` for the executable hashes and remote session records.
+The workstation and EDA host clocks differed. To verify order, follow the
+local predecessor digests and the unique request nonce in each remote launch
+record. Comparing timestamps across the two hosts can reverse apparent order.
 
 The following cells show **wall seconds / peak child RSS in KiB**. Construction
 uses GNU time for the complete Python process. Vendor wall time covers the
