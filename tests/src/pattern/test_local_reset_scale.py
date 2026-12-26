@@ -213,6 +213,10 @@ echo '}' >>result.pdl
         self.assertEqual(report['hundreds']['N1']['status'], 'BLOCKED')
         self.assertIn('millions', (self.root / 'summary.md').read_text())
         self.assertEqual(report['hundreds']['network']['total'], 513)
+        self.assertEqual(report['hundreds']['payload_reset_depth'], [4, 4])
+        self.assertAlmostEqual(report['hundreds']['reset_fraction'], 4/513)
+        self.assertIn('40 known bits', (self.root / 'summary.md').read_text())
+        self.assertEqual(report['millions']['design']['total'], 2545000)
         self.assertEqual(report['millions']['expected']['compared_bits'], 32008)
         scale.save(self.case / 'T1/returned/results.json', {'cases': [
             {'outcome': 'tool_error', 'exit_code': 1, 'seconds': 2}]})

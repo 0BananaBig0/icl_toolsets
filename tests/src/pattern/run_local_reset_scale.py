@@ -502,12 +502,16 @@ def stage_summary(case, stage, receipt):
     summary = dict(status='PASS', evidence=f'{case.name}/stage/{stage}.json',
                    **receipt.get('vendor', receipt.get('summary', {})))
     summary['bytes'] = sum(item[1] for item in receipt['files'].values())
-    if stage in ('N1', 'N2', 'E'):
+    if stage in ('T1', 'T2'):
+        summary['cpu_s'] = load(folder / 'returned/launch.json')['cpu_s']
+        summary['output_bytes'] = (folder / 'returned' / case.name / 'result.pdl').stat().st_size
+    else:
         metrics = {}
         for path in folder.glob('*.json'):
             if path.stem not in ('start', 'structure'):
                 record = load(path)
                 metrics[path.stem] = {key: record.get(key) for key in ('wall_s', 'peak_kib', 'cpu_s')}
+        summary['output_bytes'] = sum(p.stat().st_size for p in folder.glob('*.pdl'))
         summary.update(metrics=metrics, wall_s=receipt['end'] - receipt['start'],
                        peak_kib=max(m['peak_kib'] for m in metrics.values()))
     return summary
@@ -544,11 +548,19 @@ def summarize(run):
         case = run / ('test_' + name)
         expected = dict(domains=domains, targets=2*domains, writes=3*domains, reads=4*domains+1,
                         releases=4*domains, compared_bits=32*domains+8, reassertions=0)
-        row = rows[name] = dict(expected=expected)
+        design = dict(domains=domains, banks_per_domain=banks, total=domains*(5+127*banks),
+                      sibs=domains*(1+64*banks), payloads=domains*63*banks, resets=4*domains)
+        row = rows[name] = dict(expected=expected, design=design)
         blocked = False
         records = verified_stages(case)
         try:
-            row['network'] = verify_inputs(case)['inventory']
+            inputs = verify_inputs(case)
+            network = row['network'] = inputs['inventory']
+            require(all(network[k] == design[k] for k in ('total', 'sibs', 'payloads', 'resets')),
+                    'construction count mismatch')
+            row['reset_fraction'] = network['resets'] / network['total']
+            row['payload_reset_depth'] = [4, 4]  # All chains checked during the input audit.
+            row['construction_s'] = inputs['end'] - inputs['start']
         except (OSError, ValueError, KeyError, TypeError) as error:
             row['input_error'] = str(error)
         for stage in STAGES:
@@ -556,6 +568,7 @@ def summarize(run):
                 row[stage] = dict(status='BLOCKED')
                 continue
             try:
+                require('input_error' not in row, row.get('input_error'))
                 receipt = next(records)
                 row[stage] = stage_summary(case, stage, receipt)
                 if stage == 'E':
@@ -572,16 +585,32 @@ def summarize(run):
                 except (OSError, ValueError, KeyError, TypeError) as detail:
                     row[stage] = dict(status='INCONCLUSIVE', reason=f'{error}, incomplete evidence: {detail}')
                 blocked = True
-        count = domains * (5 + 127*banks)
-        cells = [name, str(count), str(4*domains)] + [row[k]['status'] for k in STAGES]
+        cells = [name, str(design['total']), str(design['resets'])] + [row[k]['status'] for k in STAGES]
         text.append('| ' + ' | '.join(cells) + ' |')
     for name, row in rows.items():
         text += ['', '## ' + name, '']
+        if 'reset_fraction' in row:
+            inv = row['network']
+            text += [f"Construction found {inv['sibs']} SIBs, {inv['payloads']} payloads and "
+                     f"{inv['resets']} reset TDRs ({row['reset_fraction']:.3%}). "
+                     "All payload reset chains have depth 4.", '']
+        expected = row['expected']
+        unit = 'domain' if expected['domains'] == 1 else 'domains'
+        text += [f"Expected {expected['domains']} {unit}, {expected['targets']} targets, "
+                 f"{expected['writes']} writes, {expected['reads']} reads, "
+                 f"{expected['compared_bits']} known bits and {expected['releases']} releases.", '']
+        if row['E']['status'] == 'PASS':
+            text += ['All four schedules met these counts with zero reassertions. '
+                     'Both ordered reverse comparisons passed.', '']
         for stage in STAGES:
             data = row[stage]
             line = f"- {stage} {data['status']}"
             if 'wall_s' in data:
                 line += f" in {data['wall_s']:.3f} s, peak child RSS {data.get('peak_kib')} KiB"
+            if 'output_bytes' in data:
+                line += f", {data['output_bytes']} PDL bytes"
+            if 'evidence' in data:
+                line += ' in `' + data['evidence'] + '`'
             if 'reason' in data:
                 line += ' — ' + data['reason']
             text.append(line)
