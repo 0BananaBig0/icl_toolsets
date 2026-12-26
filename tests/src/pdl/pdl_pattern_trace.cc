@@ -11,6 +11,7 @@
 #include <string>
 
 #include "pattern/pattern_opaque.h"
+#include "pattern/pattern_segment_pdl.h"
 #include "pattern/pattern_tap.h"
 #include "pattern/pattern_values.h"
 #include "pdl/pdl_document.h"
@@ -30,6 +31,53 @@ std::string ReadFile(const std::string& path) {
 }
 
 using BitValues = std::map<std::pair<std::string, int64_t>, char>;
+
+// Emit the same ascending (name, index) rows as BitRows. Each register holds
+// MSB-first data and the compact tree proves descending zero-based ranges.
+void WriteRows(const std::map<std::string, std::string>& values) {
+  std::string rows = "[";
+  for (const auto& [name, bits] : values) {
+    const auto key = Json::String(name).Serialize();
+    for (size_t index = 0; index < bits.size(); ++index) {
+      if (rows.size() != 1) rows += ',';
+      rows += '[';
+      rows += key;
+      rows += ',';
+      rows += std::to_string(index);
+      rows += ",\"";
+      rows += bits[bits.size() - index - 1];
+      rows += "\"]";
+    }
+  }
+  std::cout << rows << ']';
+}
+
+bool StreamGroups(const pattern::SegmentTree& tree, const std::string& top,
+                  const std::string& source, const std::string& entry) {
+  // Validate before writing any bytes. A late unsupported command must still
+  // allow the full resolver to handle the entire input with clean stdout.
+  if (!pattern::ReadSegmentPdl(tree, top, source, entry,
+                               [](const auto&) { return true; })) {
+    return false;
+  }
+  std::cout << "{\"binding\":" << Json::String(top).Serialize()
+            << ",\"operations\":[[\"iReset\"]";
+  const auto emit = [](const pattern::SegmentFrame& frame) {
+    std::cout << ",{\"writes\":";
+    WriteRows(frame.writes);
+    std::cout << ",\"reads\":";
+    WriteRows(frame.reads);
+    std::cout << ",\"apply\":[\"iApply\"]}";
+    return std::cout.good();
+  };
+  if (!pattern::ReadSegmentPdl(tree, top, source, entry, emit) ||
+      !(std::cout << "]}\n"
+                  << std::flush)) {
+    throw std::runtime_error("cannot write resolved apply groups");
+  }
+  return true;
+}
+
 Json BitRows(const BitValues& values) {
   Json::Elements rows;
   for (const auto& [key, value] : values) {
@@ -259,7 +307,10 @@ int main(int argc, char** argv) {
           "usage: pdl_pattern_trace FILE ENTRY [--apply-groups TOP --icl FILE "
           "...]");
     }
-    auto trace = Trace(pdl::Document(ReadFile(argv[1])), argv[2]);
+    auto source = ReadFile(argv[1]);
+    const auto trace = [&] {
+      return Trace(pdl::Document(std::move(source)), argv[2]);
+    };
     if (argc > 3) {
       if (argc < 7 || std::string(argv[3]) != "--apply-groups") {
         throw std::runtime_error("expected --apply-groups TOP --icl FILE");
@@ -279,10 +330,17 @@ int main(int argc, char** argv) {
                                    option);
         }
       }
-      trace = ApplyGroups(
-          trace, pattern::ElaborateTapNetwork(design, top).netlist, top);
+      const auto tree = pattern::CompactSegmentTree(design, top);
+      if (tree && StreamGroups(*tree, top, source, argv[2])) return 0;
+      const auto operations = trace();
+      std::cout << ApplyGroups(
+                       operations,
+                       pattern::ElaborateTapNetwork(design, top).netlist, top)
+                       .Serialize()
+                << '\n';
+    } else {
+      std::cout << trace().Serialize() << '\n';
     }
-    std::cout << trace.Serialize() << '\n';
     return 0;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
