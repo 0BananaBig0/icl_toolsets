@@ -21,7 +21,7 @@ EXAMPLES = {
     "d39": (39, 20),
     "wide": (1, 0),
 }
-HOUR = {"hour": (345, 2)}
+HOUR = {"hour": (320, 2)}
 
 
 @dataclass(frozen=True)

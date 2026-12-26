@@ -67,17 +67,17 @@ class Gates(unittest.TestCase):
         self.assertCountEqual(rows, ('hundreds', 'thousands', 'ten_thousands',
                                      'd05', 'd20', 'd39', 'wide', 'hour'))
         hour = rows['hour']
-        self.assertEqual(hour['design'], dict(domains=345, banks_per_domain=2, total=89355,
-                                              sibs=44505, payloads=43470, resets=1380))
-        self.assertEqual(hour['expected'], dict(domains=345, targets=690, writes=1035,
-                                                reads=1381, releases=1380, compared_bits=11048,
+        self.assertEqual(hour['design'], dict(domains=320, banks_per_domain=2, total=82880,
+                                              sibs=41280, payloads=40320, resets=1280))
+        self.assertEqual(hour['expected'], dict(domains=320, targets=640, writes=960,
+                                                reads=1281, releases=1280, compared_bits=10248,
                                                 reassertions=0))
         self.assertEqual(sum(hour['expected'][key] for key in ('writes', 'reads', 'releases')),
-                         3796)
+                         3521)
         self.assertEqual(hour['T1']['status'], 'UNRUN')
         self.assertEqual(hour['E']['status'], 'BLOCKED')
         spec = case_spec('hour')
-        self.assertEqual((spec.domains, spec.banks), (345, 2))
+        self.assertEqual((spec.domains, spec.banks), (320, 2))
 
     def test_hour_requires_explicit_opt_in_before_any_stage(self):
         case = self.root / 'test_hour'
