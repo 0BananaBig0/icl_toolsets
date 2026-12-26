@@ -3069,8 +3069,10 @@ Zero clocks or a disabled shift leave the captured value intact.
 For targets of 64 through 256 bits, the greedy read preview also uses
 this history. A directly named access to the open register or a frame
 that writes the first selector high can try the same encoding during
-ordinary logical access and generated PDL replay. The scheduler solves
-all operations in that frame on a copy. It publishes the state, fill and
+ordinary logical access and generated PDL replay. Every one-bit stage
+before the target must control scan routing. An active reservation
+disables this trial even before the first assignment. The scheduler
+solves all operations in that frame on a copy. It publishes the state, fill and
 read observations only after concrete replay succeeds. Failure leaves
 the original solver available with the full request.
 
