@@ -1,0 +1,597 @@
+#!/usr/bin/env python3
+"""Run one checkpoint of the hierarchical local-reset campaign."""
+import argparse
+from contextlib import contextmanager
+from dataclasses import asdict
+import fcntl
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+
+from local_reset_scale_job import digest, files, load, save
+from local_reset_scale_check import Inconclusive, check_schedule
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'tests'))
+import tessent_oracle
+ORACLE = ROOT / 'tests/tessent_oracle.py'
+LAUNCHER = Path(__file__).with_name('local_reset_scale_job.py')
+STAGES = ('T1', 'N1', 'N2', 'T2', 'E')
+TOP = 'ResetScaleTop'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+@contextmanager
+def lock(case):
+    require(case.absolute() == case.resolve(), 'linked case directory')
+    fd = os.open(case, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
+
+
+def provenance():
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=ROOT)
+    import hashlib
+    return dict(revision=git('rev-parse', 'HEAD').decode().strip(),
+                diff=hashlib.sha256(git('diff', 'HEAD')).hexdigest(),
+                scripts={p.name: digest(p) for p in LAUNCHER.parent.glob('*local_reset_scale*.py')},
+                python=sys.version, command=sys.argv, cwd=str(Path.cwd()))
+
+
+def generate(run, name):
+    from local_reset_scale import case_spec, write_inputs, audit_inputs
+    spec = case_spec(name)
+    case = run / ('test_' + spec.id)
+    case.mkdir()
+    with lock(case):
+        start = time.time()
+        write_inputs(spec, case / 'inputs')
+        inventory = audit_inputs(case / 'inputs')
+        (case / 'stage').mkdir()
+        save(case / 'stage/inputs.json', dict(id=name, run=run.name, schema=1,
+             inventory=asdict(inventory), files=files(case / 'inputs'),
+             start=start, end=time.time(), **provenance()))
+    return case
+
+
+def predecessor(case, stage):
+    previous = 'inputs' if stage == 'T1' else STAGES[STAGES.index(stage)-1]
+    path = case / 'stage' / (previous + '.json')
+    require(path.is_file() and not path.is_symlink(), 'missing prerequisite ' + previous)
+    return digest(path)
+
+
+def verify_inputs(case):
+    path = case / 'stage/inputs.json'
+    require(not path.is_symlink() and not path.parent.is_symlink(), 'linked receipt')
+    original = load(path)
+    require(case.name == 'test_' + original['id'] and case.parent.name == original['run']
+            and original['files'] == files(case / 'inputs'), 'changed frozen inputs')
+    return original
+
+
+def require_stage(case, name):
+    original = verify_inputs(case)
+    for stage in STAGES[:STAGES.index(name)+1]:
+        path = case / 'stage' / (stage + '.json')
+        require(path.is_file() and not path.is_symlink(), 'missing ' + stage)
+        record = load(path)
+        require(record['status'] == 'PASS' and record['stage'] == stage
+                and record['id'] == original['id'] and record['run'] == original['run']
+                and record['previous'] == predecessor(case, stage)
+                and record['files'] == files(case / stage), 'stale or failed ' + stage)
+        if stage in ('T1', 'T2'):
+            require(record['vendor'] == vendor_evidence(case, stage), 'vendor evidence changed')
+        else:
+            require(len(record['tools']) == 2, 'missing tool identities')
+            if stage in ('N1', 'N2'):
+                check_rewrite(case, case / stage / 'released.pdl')
+                require(load(case / stage / 'generate.json')['exit_code'] == 0,
+                        'failed native publication')
+            for binary, sha in record['tools'].items():
+                require(digest(Path(binary)) == sha, 'changed tool ' + binary)
+        if stage == name:
+            return record
+
+
+def begin(case, stage):
+    if stage == 'T1':
+        verify_inputs(case)
+    else:
+        require_stage(case, STAGES[STAGES.index(stage)-1])
+    target = case / stage
+    target.mkdir()
+    save(target / 'start.json', dict(previous=predecessor(case, stage),
+         start=time.time(), **provenance()))
+    return target
+
+
+def publish(case, stage, **details):
+    folder = case / stage
+    info = load(folder / 'start.json')
+    require(info['previous'] == predecessor(case, stage), 'changed predecessor')
+    original = verify_inputs(case)
+    record = dict(schema=1, id=original['id'], run=original['run'], stage=stage,
+                  status='PASS', files=files(folder), end=time.time(), **info, **details)
+    path = case / 'stage' / (stage + '.json')
+    require(not path.exists(), 'stage already published')
+    save(path, record)
+    return record
+
+
+def manifest(case, stage):
+    require(stage in ('T1', 'T2'), 'invalid vendor stage')
+    return dict(id=case.name[5:], top=TOP, icl=['inputs/network.icl'],
+                pdl=['inputs/explicit.pdl' if stage == 'T1' else 'N2/released.pdl'],
+                bsdl='inputs/model.bsdl', bsdl_entity='AccessProbe',
+                requires_local_reset=False, expected='ok')
+
+
+def verify_bundle(case, stage):
+    folder = case / stage
+    bundle = folder / 'bundle'
+    item = manifest(case, stage)
+    report = load(bundle / 'bundle.json')
+    job, = report['cases']
+    require(report['mode'] == 'reference_only' and report['case_directory_prefix'] == 'test_'
+            and job['status'] == 'ready_reference_only'
+            and job['tessent_pdl_inputs'] == ['source_0.pdl']
+            and all(job[k] == v for k, v in item.items()), 'wrong prepared job')
+    for name, source in [('design_0.icl', item['icl'][0]), ('model.bsdl', item['bsdl']),
+                         ('source_0.pdl', item['pdl'][0]), ('run.tcl', bundle / case.name / 'run.tcl')]:
+        require(job['inputs'][name] == digest(bundle / case.name / name) == digest(case / source),
+                'wrong staged ' + name)
+    expected = tessent_oracle.tessent_script(item, ['design_0.icl'], ['source_0.pdl'])
+    require((bundle / case.name / 'run.tcl').read_text() == expected, 'altered vendor script')
+    return job
+
+
+def prepare_vendor(case, stage, seconds=120, memory_mib=16384):
+    item = manifest(case, stage)
+    require(seconds > 0 and memory_mib > 0, 'nonpositive budget')
+    with lock(case):
+        folder = begin(case, stage)
+        save(folder / 'manifest.json', dict(cases=[item]))
+        bundle = folder / 'bundle'
+        subprocess.run([sys.executable, '-B', ORACLE, 'prepare', '--reference-only',
+                        '--root', case, '--manifest', folder / 'manifest.json',
+                        '--output', bundle], check=True)
+        job = verify_bundle(case, stage)
+        inventory = files(bundle)
+        require(set(inventory) == {'bundle.json'} | {case.name + '/' + key for key in job['inputs']},
+                'unexpected vendor input')
+        save(bundle / 'request.json', dict(run=case.parent.name, id=item['id'], stage=stage,
+             nonce=secrets.token_hex(16), previous=predecessor(case, stage), files=inventory,
+             oracle=digest(ORACLE), launcher=digest(LAUNCHER), seconds=seconds, memory_mib=memory_mib))
+        return bundle
+
+
+def check_export(path, applies):
+    # Only a construction-level completeness check. Resolve operations after T2.
+    with path.open() as stream:
+        lines = (line.strip() for line in stream if line.strip() and not line.lstrip().startswith('#'))
+        require(next(lines, '').split() == ['iProcsForModule', TOP] and
+                next(lines, '').split() == ['iProc', 'oracle', '{}', '{'], 'wrong export binding')
+        counts = dict(iReset=0, iApply=0, iRead=0, iWrite=0)
+        for line in lines:
+            if line == '}':
+                break
+            command = line.split()[0]
+            require(command in counts, 'unexpected export command ' + command)
+            counts[command] += 1
+        else:
+            raise ValueError('truncated export')
+        require(not next(lines, '') and counts['iReset'] == 1 and counts['iApply'] >= applies
+                and counts['iRead'] and counts['iWrite'], 'incomplete oracle procedure')
+    return counts
+
+
+def check_logs(directory, version):
+    commands = ['set_context patterns -ijtag', 'read_icl ./design_0.icl -force -bsdl_file ./model.bsdl',
+                'set_current_design ResetScaleTop', 'set_system_mode analysis',
+                'open_pattern_set oracle -no_initial_ireset', 'dofile ./source_0.pdl',
+                'close_pattern_set', 'write_patterns ./result.pdl -pdl -pattern_sets oracle']
+    for name in ('console.log', 'tessent.log'):
+        position = 0
+        complete = reported = elaborated = False
+        with (directory / name).open(errors='replace') as stream:
+            for line in stream:
+                if re.search(r'^\s*(?://\s*)?(?:Error:|Fatal:|Warning:|ICL_TOOLSETS_ORACLE_ERROR:)|'
+                             r'auto.?flush|ignored target|segmentation fault', line, re.I):
+                    raise ValueError(name + ': ' + line.strip())
+                if version in line:
+                    reported = True
+                if line.strip() == 'ICL_TOOLSETS_ORACLE_COMPLETE':
+                    complete = position == len(commands)
+                if position == 3 and line.startswith('//  ICL elaboration completed,'):
+                    elaborated = True
+                if line.startswith('//  sub-command: '):
+                    require(position < len(commands) and line[17:].strip() == commands[position],
+                            'unexpected vendor command ' + line.strip())
+                    position += 1
+                    if position == 6:
+                        with (directory / 'source_0.pdl').open() as source:
+                            for number, command in enumerate(source, 1):
+                                require(next(stream, '').strip() == '//    command: ' + command.strip(),
+                                        f'{name}: execution differs at source line {number}')
+        require(complete and reported and elaborated, name + ': incomplete vendor execution')
+
+
+def vendor_evidence(case, stage):
+    from local_reset_scale import case_spec
+    folder = case / stage
+    bundle = folder / 'bundle'
+    returned = folder / 'returned'
+    job = verify_bundle(case, stage)
+    request = load(bundle / 'request.json')
+    actual = files(returned)
+    require(actual.pop('launch.json', None), 'missing remote launch receipt')
+    launch = load(returned / 'launch.json')
+    require(launch['request'] == request and launch['files'] == actual
+            and launch['exit_code'] == 0 and launch['end'] >= launch['start']
+            and request['stage'] == stage and request['id'] == job['id']
+            and request['run'] == case.parent.name and request['previous'] == predecessor(case, stage),
+            'wrong launch or vendor runner failure')
+    prepared = files(bundle)
+    require(request['files'] == {k: v for k, v in prepared.items() if k != 'request.json'}
+            and request['oracle'] == digest(ORACLE) and request['launcher'] == digest(LAUNCHER),
+            'changed launch request')
+    for name, identity in prepared.items():
+        require(actual[name] == identity, 'vendor changed ' + name)
+    result, = load(returned / 'results.json')['cases']
+    require(all(result[key] == value for key, value in job.items() if key != 'status')
+            and result['status'] == 'reference_pass' and result['outcome'] == 'ok'
+            and result['exit_code'] == 0 and result['expectation_met'] is True
+            and re.search(r'Tessent Shell .*\d{4}\.\d+', result['version']), 'vendor rejected job')
+    require(result['tessent_command'] == [launch['command'][-3], '-shell', '-dofile', 'run.tcl',
+                                          '-logfile', 'tessent.log'], 'unexpected vendor options')
+    directory = returned / case.name
+    require(result['result_sha256'] == actual[case.name + '/result.pdl'][0], 'changed export')
+    check_logs(directory, result['version'])
+    counts = check_export(directory / 'result.pdl', 11 * case_spec(job['id']).domains + 1)
+    if stage == 'T2':
+        first = load(case / 'stage/T1.json')['vendor']
+        require(first['version'] == result['version'] and first['command'] == result['tessent_command'],
+                'changed vendor release or options')
+    return dict(version=result['version'], counts=counts, command=result['tessent_command'],
+                tool_s=result['seconds'], wall_s=launch['wall_s'], peak_kib=launch['peak_kib'])
+
+
+def accept_vendor(case, stage, returned):
+    manifest(case, stage)
+    with lock(case):
+        if stage == 'T2':
+            require_stage(case, 'N2')
+        else:
+            verify_inputs(case)
+        target = case / stage / 'returned'
+        if returned != target:
+            files(returned)
+            shutil.copytree(returned, target)
+        evidence = vendor_evidence(case, stage)
+        return publish(case, stage, vendor=evidence)
+
+
+def tools(generator):
+    return {str(path): digest(path) for path in (generator, generator.with_name('pdl_pattern_trace'))}
+
+
+def execute(command, folder, name, seconds, memory_mib):
+    import signal
+    require(seconds > 0 and memory_mib > 0, 'nonpositive resource limit')
+    metrics = folder / (name + '.time')
+    args = ['/usr/bin/time', '-q', '-o', metrics, '-f', '%e %U %S %M',
+            'prlimit', f'--as={memory_mib * 1024**2}', '--', *command]
+    record = dict(command=list(map(str, args)), cwd=str(folder), start=time.time(),
+                  seconds=seconds, memory_mib=memory_mib)
+    output = folder / (name + '.stdout')
+    errors = folder / (name + '.stderr')
+    with output.open('xb') as stdout, errors.open('xb') as stderr:
+        process = subprocess.Popen(args, cwd=folder, stdin=subprocess.DEVNULL,
+                                   stdout=stdout, stderr=stderr, start_new_session=True)
+        try:
+            code = process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            code = 124
+    record.update(exit_code=code, end=time.time())
+    if metrics.exists() and metrics.stat().st_size:
+        wall, user, system, peak = metrics.read_text().split()
+        record.update(wall_s=float(wall), cpu_s=float(user)+float(system), peak_kib=int(peak))
+    save(folder / (name + '.json'), record)
+    if code:
+        with errors.open(errors='replace') as stream:
+            message = stream.read(1024)
+        if not message:
+            with output.open(errors='replace') as stream:
+                message = stream.read(1024)
+        raise ValueError(f'{name} exit {code}: {message.strip()}')
+    return output
+
+
+def binding(case):
+    return ['--icl', case / 'inputs/network.icl', '--bsdl', 'AccessProbe', case / 'inputs/model.bsdl']
+
+
+def check_rewrite(case, released):
+    # There is one domain per first-use apply. The explicit projection is
+    # independently audited against the implicit source and event stream.
+    require(digest(released) == digest(case / 'inputs/explicit.pdl'),
+            'caller differs from the ordered explicit projection')
+
+
+def check_structure(case, path):
+    from local_reset_scale import case_spec
+    spec = case_spec(case.name[5:])
+    actual = load(path)
+    count = len(actual)
+
+    def expect(instance, control):
+        require(actual.pop(instance, None) == control, 'incorrect nearest reset of ' + instance)
+
+    for d in range(spec.domains):
+        root = f'core.d{d:04}'
+        last = root + '.r3.release'
+        expect(root, last)
+        for i in range(1, 4):
+            expect(f'{root}.r{i}', f'{root}.r{i-1}.release')
+        for b in range(spec.banks):
+            bank = f'{root}.b{b:02}'
+            expect(bank, last)
+            for p in range(63):
+                expect(f'{bank}.p{p:02}', last)
+    require(not actual, 'unexpected reset targets ' + str(next(iter(actual), '')))
+    return count
+
+
+def resolved(case, trace, source, entry, folder, label, seconds, memory_mib):
+    return execute([trace, source, entry, '--apply-groups', TOP, *binding(case)],
+                   folder, label, seconds, memory_mib)
+
+
+def native_outputs(case, stage, generator, folder, seconds, memory_mib):
+    source = case / 'inputs' / ('explicit.pdl' if stage == 'N1' else 'implicit.pdl')
+    base = [generator, *binding(case), '--top_module', TOP]
+    command = [*base, '--pdl', source, '--output', 'native.pdl',
+               '--only_release_local_reset', 'released.pdl']
+    if stage == 'N1':
+        command += ['--local_reset_structure', 'structure.json']
+    execute(command, folder, 'generate', seconds, memory_mib)
+    check_rewrite(case, folder / 'released.pdl')
+    if stage == 'N2':
+        execute([*base, '--pdl', 'released.pdl', '--output', 'repeat.pdl',
+                 '--only_release_local_reset', 'repeat-released.pdl'],
+                folder, 'repeat', seconds, memory_mib)
+        check_rewrite(case, folder / 'repeat-released.pdl')
+        require(digest(folder / 'native.pdl') == digest(folder / 'repeat.pdl'),
+                'repeat changed scheduled output')
+    execute([*base, '--pdl', 'native.pdl', '--output', 'replay.pdl',
+             '--only_release_local_reset', 'replay-released.pdl'],
+            folder, 'replay', seconds, memory_mib)
+    require(digest(folder / 'native.pdl') == digest(folder / 'replay.pdl') ==
+            digest(folder / 'replay-released.pdl'), 'scheduled output did not replay exactly')
+    trace = generator.with_name('pdl_pattern_trace')
+    groups = resolved(case, trace, folder / 'native.pdl', '', folder, 'trace', seconds, memory_mib)
+    summary = check_schedule(case, groups, explicit=stage == 'N1')
+    if stage == 'N1':
+        summary['associations'] = check_structure(case, folder / 'structure.json')
+    return summary
+
+
+@contextmanager
+def record_failure(folder):
+    try:
+        yield
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        limit = isinstance(error, (Inconclusive, OSError)) or re.search(
+            r'resource limit|exit (124|137)|bad_alloc', str(error))
+        save(folder / 'failure.json', dict(status='INCONCLUSIVE' if limit else 'FAIL',
+                                          reason=str(error), end=time.time()))
+        raise
+
+
+def compare_case(case, generator, trace, seconds=300, memory_mib=20480):
+    with lock(case):
+        folder = begin(case, 'E')
+        with record_failure(folder):
+            binaries = tools(generator)
+            require(binaries == load(case / 'stage/N2.json')['tools'] and str(trace) in binaries,
+                    'changed comparison binaries')
+            schedules = {}
+            for name in ('N1', 'N2'):
+                schedules[name] = check_schedule(case, case / name / 'trace.stdout', explicit=name == 'N1')
+            (folder / 'invoke.pdl').write_text('iCall oracle\n')
+            for name in ('T1', 'T2'):
+                vendor = case / name / 'returned' / case.name / 'result.pdl'
+                original = resolved(case, trace, vendor, 'oracle', folder, name, seconds, memory_mib)
+                schedules[name] = check_schedule(case, original, vendor=True)
+                output = folder / (name + '-reverse.pdl')
+                execute([generator, *binding(case), '--top_module', TOP, '--pdl', vendor,
+                         folder / 'invoke.pdl', '--output', output], folder, name + '-generate',
+                        seconds, memory_mib)
+                regenerated = resolved(case, trace, output, '', folder, name + '-reverse', seconds, memory_mib)
+                check_roundtrip(original, regenerated)
+            require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
+                    'functional projection mismatch')
+            require(tools(generator) == binaries, 'changed binaries during comparison')
+            return publish(case, 'E', tools=binaries, summary=dict(schedules=schedules, reverse_matches=2))
+
+
+def run_native(case, stage, generator, seconds=300, memory_mib=20480):
+    require(stage in ('N1', 'N2'), 'invalid native stage')
+    with lock(case):
+        folder = begin(case, stage)
+        with record_failure(folder):
+            binaries = tools(generator)
+            if stage == 'N2':
+                require(binaries == load(case / 'stage/N1.json')['tools'], 'changed binary')
+            summary = native_outputs(case, stage, generator, folder, seconds, memory_mib)
+            require(tools(generator) == binaries, 'tool changed during execution')
+            return publish(case, stage, tools=binaries, summary=summary)
+
+
+def stage_summary(case, stage, receipt):
+    folder = case / stage
+    summary = dict(status='PASS', evidence=f'{case.name}/stage/{stage}.json',
+                   **receipt.get('vendor', receipt.get('summary', {})))
+    summary['bytes'] = sum(item[1] for item in receipt['files'].values())
+    if stage in ('N1', 'N2', 'E'):
+        metrics = {}
+        for path in folder.glob('*.json'):
+            if path.stem not in ('start', 'structure'):
+                record = load(path)
+                metrics[path.stem] = {key: record.get(key) for key in ('wall_s', 'peak_kib', 'cpu_s')}
+        summary.update(metrics=metrics, wall_s=receipt['end'] - receipt['start'],
+                       peak_kib=max(m['peak_kib'] for m in metrics.values()))
+    return summary
+
+
+def incomplete(folder, error):
+    info = dict(status='INCONCLUSIVE' if folder.exists() else 'UNRUN', reason=str(error))
+    if not folder.exists():
+        return info
+    info['evidence'] = f'{folder.parent.name}/{folder.name}'
+    if folder.name in ('T1', 'T2'):
+        returned = folder / 'returned'
+        if (returned / 'results.json').is_file():
+            job, = load(returned / 'results.json')['cases']
+            if job['outcome'] != 'ok':
+                info.update(reason=job['outcome'], tool_s=job['seconds'], exit_code=job['exit_code'])
+                if job['outcome'] in ('tool_error', 'crash'):
+                    info['status'] = 'FAIL'
+        if (returned / 'launch.json').is_file():
+            launch = load(returned / 'launch.json')
+            info.update(wall_s=launch['wall_s'], peak_kib=launch['peak_kib'])
+    elif (folder / 'failure.json').is_file():
+        info.update(load(folder / 'failure.json'))
+    return info
+
+
+def summarize(run):
+    from local_reset_scale import CASES
+    rows = {}
+    text = ['# Hierarchical reset validation', '',
+            '| Case | Elements | Reset TDRs | T1 | N1 | N2 | T2 | E |',
+            '| --- | ---: | ---: | --- | --- | --- | --- | --- |']
+    for name, (domains, banks) in CASES.items():
+        case = run / ('test_' + name)
+        expected = dict(domains=domains, targets=2*domains, writes=3*domains, reads=4*domains+1,
+                        releases=4*domains, compared_bits=32*domains+8, reassertions=0)
+        row = rows[name] = dict(expected=expected)
+        blocked = False
+        try:
+            row['network'] = verify_inputs(case)['inventory']
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            row['input_error'] = str(error)
+        for stage in STAGES:
+            if blocked:
+                row[stage] = dict(status='BLOCKED')
+                continue
+            try:
+                receipt = require_stage(case, stage)
+                row[stage] = stage_summary(case, stage, receipt)
+                if stage == 'E':
+                    schedules = receipt['summary']['schedules']
+                    require(set(schedules) == set(STAGES[:4]) and receipt['summary']['reverse_matches'] == 2,
+                            'incomplete directions')
+                    for schedule in schedules.values():
+                        require(all(schedule[k] == v for k, v in expected.items()), 'incomplete coverage')
+                    require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
+                            'functional projection mismatch')
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                row[stage] = incomplete(case / stage, error)
+                blocked = True
+        count = domains * (5 + 127*banks)
+        cells = [name, str(count), str(4*domains)] + [row[k]['status'] for k in STAGES]
+        text.append('| ' + ' | '.join(cells) + ' |')
+    for name, row in rows.items():
+        text += ['', '## ' + name, '']
+        for stage in STAGES:
+            data = row[stage]
+            line = f"- {stage} {data['status']}"
+            if 'wall_s' in data:
+                line += f" in {data['wall_s']:.3f} s, peak child RSS {data.get('peak_kib')} KiB"
+            if 'reason' in data:
+                line += ' — ' + data['reason']
+            text.append(line)
+    save(run / 'summary.json', rows)
+    (run / 'summary.md').write_text('\n'.join(text) + '\n')
+    return rows
+
+
+def check_roundtrip(first, second):
+    from itertools import zip_longest
+    from local_reset_scale_check import operations
+    with first.open() as left, second.open() as right:
+        for index, (a, b) in enumerate(zip_longest(operations(left), operations(right),
+                                                   fillvalue=object()), 1):
+            require(a == b, f'ordered apply mismatch at operation {index}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    for action in ('generate', 'prepare-vendor', 'accept-vendor', 'native', 'compare', 'summarize'):
+        cmd = commands.add_parser(action)
+        if action in ('generate', 'summarize'):
+            cmd.add_argument('--run', type=Path, required=True)
+        else:
+            cmd.add_argument('--case-dir', type=Path, required=True)
+        if action == 'generate':
+            cmd.add_argument('--case', required=True)
+        if action in ('prepare-vendor', 'accept-vendor', 'native'):
+            cmd.add_argument('--stage', choices=('N1', 'N2') if action == 'native' else ('T1', 'T2'),
+                             required=True)
+        if action == 'accept-vendor':
+            cmd.add_argument('--returned', type=Path, required=True)
+        if action in ('native', 'compare'):
+            cmd.add_argument('--generator', type=Path, required=True)
+        if action == 'compare':
+            cmd.add_argument('--trace', type=Path, required=True)
+        if action in ('prepare-vendor', 'native', 'compare'):
+            remote = action == 'prepare-vendor'
+            cmd.add_argument('--seconds', type=int, default=120 if remote else 300)
+            cmd.add_argument('--memory-mib', type=int, default=16384 if remote else 20480)
+    args = parser.parse_args()
+    if args.action == 'generate':
+        print(generate(args.run.absolute(), args.case), 'ready for T1 preparation')
+    elif args.action == 'summarize':
+        rows = summarize(args.run.absolute())
+        for name, row in rows.items():
+            print(name, *(step + '=' + row[step]['status'] for step in STAGES))
+        return int(any(row['E']['status'] != 'PASS' for row in rows.values()))
+    else:
+        case = args.case_dir.absolute()
+        if args.action == 'prepare-vendor':
+            print(prepare_vendor(case, args.stage, args.seconds, args.memory_mib), 'ready for vendor')
+            return
+        if args.action == 'accept-vendor':
+            result = accept_vendor(case, args.stage, args.returned.absolute())
+        elif args.action == 'native':
+            result = run_native(case, args.stage, args.generator.resolve(), args.seconds, args.memory_mib)
+        else:
+            result = compare_case(case, args.generator.resolve(), args.trace.resolve(),
+                                  args.seconds, args.memory_mib)
+        i = STAGES.index(result['stage'])
+        print(case.name, STAGES[i], 'PASS', 'next', (STAGES + ('summary',))[i+1])
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+        sys.exit(f'{sys.argv[1]} failed: {error}')

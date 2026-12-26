@@ -1996,8 +1996,9 @@ bool TrySegments(const Options& options, const pattern::Design& design,
       !options.local_reset_commands.empty() || !options.sets.empty() ||
       !options.setup.empty() || !options.end.empty() ||
       !options.skip_child_blocks.empty() || options.icl.size() != 1 ||
-      options.bsdl.size() != 1 || options.pdl.size() > 2)
+      options.bsdl.size() != 1 || options.pdl.size() > 2) {
     return false;
+  }
   const auto tree = pattern::CompactSegmentTree(design, top);
   if (!tree) return false;
   std::string entry;
@@ -2008,16 +2009,18 @@ bool TrySegments(const Options& options, const pattern::Design& design,
     const auto& words = call.commands().front().words;
     if (words.size() != 2 || !words[0].literal || words[0].value != "iCall" ||
         !words[1].literal || words[1].value.empty() ||
-        call.source() != "iCall " + words[1].value + "\n")
+        call.source() != "iCall " + words[1].value + "\n") {
       return false;
+    }
     entry = words[1].value;
   }
   if (!options.pdl.empty()) {
     auto scheduled =
         pattern::ScheduleSegments(*tree, top, Read(options.pdl.front()), entry);
     if (!scheduled ||
-        (!options.local_reset.empty() && scheduled->released.empty()))
+        (!options.local_reset.empty() && scheduled->released.empty())) {
       return false;
+    }
     if (!options.local_reset.empty()) {
       artifacts.emplace_back(options.local_reset,
                              std::move(scheduled->released));
@@ -2190,9 +2193,10 @@ int main(int argc, char** argv) {
     if (TrySegments(options, design, top, artifacts)) {
       for (const auto& warning : design.warnings()) messages += warning + "\n";
       std::string reassertions;
-      if (!output.empty())
+      if (!output.empty()) {
         AddResetReport(options, output, reassertions, paths, artifacts,
                        messages, log_path);
+      }
       return Publish(paths, artifacts,
                      output.empty() ? options.local_reset_structure : output,
                      log_path, messages);

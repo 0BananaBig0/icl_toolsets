@@ -56,8 +56,9 @@ class Module {
         item.width = msb + 1;
       }
       for (auto it = first + 2; it != tokens.end() && it->begin < span.end;
-           ++it)
+           ++it) {
         item.suffix += it->text;
+      }
       members_[kind].push_back(std::move(item));
     }
     for (auto id : module.instances) {
@@ -193,8 +194,9 @@ void Tap(const Design& design, Module& top, Scan& core, SegmentTree& tree) {
   auto interface = core.Take("ScanInterface");
   std::string ports;
   for (const auto& pin :
-       {core.si, core.so.name, core.sel, core.ce, core.se, core.ue, core.tck})
+       {core.si, core.so.name, core.sel, core.ce, core.se, core.ue, core.tck}) {
     ports += "Port" + pin + ";";
+  }
   Check(interface.suffix == "{" + ports + "}");
   auto links = BindAccessLinks(design, top.definition);
   Check(links.size() == 1);
