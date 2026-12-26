@@ -129,3 +129,87 @@ therefore require quadratic output in D. The trace helper writes one resolved
 group at a time, and the comparator reads the groups incrementally. The
 generator still holds its source and output in memory. A complete replay
 that preserves its caller also retains a source-sized copy.
+
+## Run 20261226_01
+
+The retained local root is `.worktrees/reset-scale-evidence/run_20261226_01/`.
+The EDA host retains vendor attempts below
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_hierarchical_local_reset_scale/run_20261226_01/`.
+The run used the default generator mode and Tessent Shell 2026.2. Each
+`test_<id>/stage/` directory contains the original input inventory and
+verified receipts. See `summary.json` for per-process timing, emitted sizes,
+active path lengths, shift counts and schedule differences. See
+`remote-preflight/` for the executable hashes and remote session records.
+
+The following cells show **wall seconds / peak child RSS in KiB**. Construction
+uses GNU time for the complete Python process. Vendor wall time covers the
+remote launcher and its child processes. Native and comparison times include
+stage processing after prerequisite checks, with the largest measured child
+RSS. The Python comparison driver's own peak is recorded separately in
+`compare.time`. File transfer, queueing and previous failed attempts are
+excluded. The samples measure completion under these conditions, without
+establishing a latency guarantee.
+
+| Elements | Construction | T1 | N1 | N2 | T2 | E |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 513 | 0.07 / 23340 | 7.254 / 575116 | 0.183 / 12716 | 0.246 / 12728 | 7.303 / 578696 | 0.233 / 12896 |
+| 2,545 | 0.07 / 23828 | 7.506 / 594472 | 0.181 / 12828 | 0.246 / 12892 | 7.554 / 583064 | 0.236 / 12956 |
+| 25,450 | 0.09 / 23872 | 36.313 / 807548 | 0.323 / 14584 | 0.382 / 14460 | 36.254 / 812236 | 0.517 / 14868 |
+| 254,500 | 0.33 / 23792 | 3156.833 / 3022300 | 1.140 / 44960 | 1.110 / 45124 | 3172.963 / 3015644 | 4.713 / 66340 |
+| 2,545,000 | 2.64 / 24564 | Running | Blocked | Blocked | Blocked | Blocked |
+
+The coverage columns below count effective changes and requested reads,
+excluding retained scan loads and extra vendor comparisons. A pass requires
+matching projections from all four schedules and both reverse comparisons.
+
+| Elements | Domains | Releases | Reassertions | Targets | Writes | Reads | Known bits | Shifts N2 / T2 | Equivalence |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 513 | 1 | 4 | 0 | 2 | 3 | 5 | 40 | 1,411 / 834 | PASS |
+| 2,545 | 1 | 4 | 0 | 2 | 3 | 5 | 40 | 1,667 / 1,074 | PASS |
+| 25,450 | 10 | 40 | 0 | 20 | 30 | 41 | 328 | 18,250 / 11,109 | PASS |
+| 254,500 | 100 | 400 | 0 | 200 | 300 | 401 | 3,208 | 324,970 / 236,199 | PASS |
+| 2,545,000 | — | — | — | — | — | — | — | — | Blocked |
+
+For the first three sizes the original resolver and the compact reader
+produced byte-identical JSON for all twelve traces. Their `parity/` directories
+retain the original resolver output. The original N1 failures under the same
+180-second and 20,480 MiB process limits remain in `attempts/original/`.
+The three failures took 2.81, 3.57 and 1.83 seconds and reached 133,004,
+214,464 and 429,424 KiB respectively. The corresponding new generation
+processes completed in 0.06, 0.05 and 0.06 seconds with 12,468, 12,728 and
+14,400 KiB peaks. The original processes stopped before producing a schedule.
+
+At 254,500 elements the original resolver failed on N1 at
+`core.d0064.b18.p45` with an ICL object expansion limit after 8.87 seconds
+and 1,814,020 KiB peak RSS. The new reader resolved that trace in 0.18 seconds
+at 25,540 KiB. Original-resolver parity at this size is unavailable. The
+independent checker verified all four projections and both reverse paths.
+N1 also verified all 128,400 nearest reset associations.
+
+### Attempts excluded from qualification
+
+- A separate synthetic one-bank diagnostic reached the trace reader's limit
+  before receiving T1 approval. This breached the vendor-first rule. Its
+  reconstruction and record are under `diagnostic-ungated/`. It contributes
+  no qualification or performance evidence. All five campaign designs stayed
+  behind the T1 gate.
+- The 2,545-element T2 launcher initially passed a file left in a shell loop
+  variable instead of the Tessent executable. The operating system denied
+  execution. The run used a fresh request and the verified binary for its
+  successful second attempt.
+- At 254,500 elements, the first T1 timed out at 900 seconds after logging
+  312 applies. The second completed all 1,101 applies and produced an export
+  after its SSH session ended. Loss of the Python parents prevented the
+  required process receipts. Both attempts remain under `attempts/`. The
+  replacement launch protects the complete process chain from SSH loss.
+
+### Repository checks
+
+`regression-04.log` records the successful combined dynamic, static, static
+runtime and static flatten checks. The run used the installed ANTLR reference,
+reached 342 grammar and 120 scanner rules and passed 11,240 IEEE checks.
+`static-02.log` records the static IEEE checks, seven offline Tessent goldens
+and 114 directional round trips. The three executable hashes in
+`binary-02.sha256` matched after rebuilding. `focused-03.log` records 40
+offline campaign tests, 26 oracle tests, 34 local-reset tests per generator
+and 18 trace tests. Formatting and naming checks passed in `style-04.log`.
