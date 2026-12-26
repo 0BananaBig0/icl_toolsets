@@ -101,7 +101,9 @@ class ScanScheduler {
       bool explicit_writes = true, bool physical = false,
       const PioObservation& observe = {},
       const std::map<size_t, std::string>& caller_goals = {},
-      ReadAhead next_read = {});
+      ReadAhead next_read = {},
+      // Only ordinary logical applies without outstanding reservations.
+      bool allow_selectors = false);
   // Execute planned primary frames on actual state, validating actual routes.
   // DataRegister goal markers do not drive or assume storage.
   // Read steps require Apply with a nonempty observation callback to record

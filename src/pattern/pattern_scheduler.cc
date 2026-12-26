@@ -4981,7 +4981,7 @@ class ScanScheduler::Impl {
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      bool preparation = false) {
+      bool preparation = false, bool allow_selectors = false) {
     if (shared_tap_input_ && !operations.empty()) {
       throw std::runtime_error(
           "shared TAP input requires one raw scan per apply");
@@ -5009,7 +5009,8 @@ class ScanScheduler::Impl {
     }
     if (!opaque_model_) {
       return ApplyNative(operations, together, preserved, explicit_writes,
-                         permitted_tap_data, physical, observe);
+                         permitted_tap_data, physical, observe,
+                         allow_selectors);
     }
     ValidateOpaquePreserved(preserved);
     if (operations.empty() && !physical && !permitted_tap_data) return {};
@@ -5196,10 +5197,10 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       bool physical, const PioObservation& observe,
-      const std::map<size_t, std::string>& caller_goals) {
+      const std::map<size_t, std::string>& caller_goals, bool allow_selectors) {
     if (caller_goals.empty()) {
       return Apply(operations, together, preserved, explicit_writes,
-                   std::nullopt, physical, observe);
+                   std::nullopt, physical, observe, false, allow_selectors);
     }
     ValidateOpaquePreserved(caller_goals);
     // Retain hardware state only; rebuilding structural solver caches is
@@ -5576,12 +5577,19 @@ class ScanScheduler::Impl {
       const auto gates = SelectorGates(id);
       if (gates.empty()) continue;
       if (required.count(id)) {
-        return std::all_of(gates.begin(), gates.end(), [&](size_t gate) {
-          return state_.Value(gate) == "1";
-        });
+        if (!std::all_of(gates.begin(), gates.end(), [&](size_t gate) {
+              return state_.Value(gate) == "1";
+            })) {
+          return false;
+        }
+      } else {
+        const auto first = goals.find(gates.front());
+        if (first == goals.end() || first->second != "1") continue;
       }
-      const auto first = goals.find(gates.front());
-      if (first != goals.end() && first->second == "1") return true;
+      // A serial predecessor may be payload, even if it is only one bit.
+      const auto routing = RoutingBits(false);
+      return std::all_of(gates.begin(), gates.end(),
+                         [&](size_t gate) { return routing.count(gate); });
     }
     return false;
   }
@@ -5665,7 +5673,7 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data, bool physical,
-      const PioObservation& observe) {
+      const PioObservation& observe, bool allow_selectors = false) {
     if (physical && !tap_) {
       throw std::runtime_error(
           "physical PDL requires one exact physical TAP CSU");
@@ -5685,7 +5693,7 @@ class ScanScheduler::Impl {
       const auto solve = [&] {
         return Solve(operations, together, kMaxSteps, {}, true, preserved,
                      explicit_writes, std::nullopt, permitted_tap_data,
-                     physical, observe);
+                     physical, observe, nullptr, allow_selectors);
       };
       if (!together && !physical && !permitted_tap_data && !observe &&
           explicit_writes && preserved.empty() && operations.size() == 1 &&
@@ -11907,7 +11915,7 @@ class ScanScheduler::Impl {
       bool explicit_writes = true, std::optional<bool> event_mode = false,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      const NetworkState* read_origin = nullptr) {
+      const NetworkState* read_origin = nullptr, bool allow_selectors = false) {
     if (!read_origin) read_origin = &state_;
     const auto end_goals = EndGoals(operations);
     if (operations.empty() && !NeedsEndState(end_goals)) return {};
@@ -12248,11 +12256,12 @@ class ScanScheduler::Impl {
                (client_group.empty() && (tap_ || client_controls_) &&
                 NeedsScanEvents());
       if (events) {
-        const bool wide =
-            !mixed && !stil_ && !opaque_model_ && explicit_writes &&
-            fixed_loads.empty() && preserved.empty() && !permitted_tap_data &&
-            data_reads.empty() && read_origin == &state_ && SelectorNetwork() &&
-            WideSelectorFrame(operations, required, goals);
+        const bool wide = allow_selectors && !mixed && !stil_ &&
+                          !opaque_model_ && explicit_writes &&
+                          fixed_loads.empty() && preserved.empty() &&
+                          !permitted_tap_data && data_reads.empty() &&
+                          read_origin == &state_ && SelectorNetwork() &&
+                          WideSelectorFrame(operations, required, goals);
         if (wide || RegularReads(operations)) {
           auto steps = TryBoundedScan(operations, together, preserved,
                                       explicit_writes, observe, wide);
@@ -13787,10 +13796,12 @@ std::vector<ScanStep> ScanScheduler::Apply(
     const std::vector<Operation>& operations, bool together,
     const std::map<size_t, std::string>& preserved, bool explicit_writes,
     bool physical, const PioObservation& observe,
-    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read) {
+    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read,
+    bool allow_selectors) {
   impl_->InvalidateRawRoute();
-  if (next_read.read && !physical && explicit_writes && !together &&
-      preserved.empty() && caller_goals.empty() && operations.size() == 1) {
+  if (allow_selectors && next_read.read && !physical && explicit_writes &&
+      !together && preserved.empty() && caller_goals.empty() &&
+      operations.size() == 1) {
     if (auto steps = impl_->TryAdjacentRead(operations, next_read)) {
       return std::move(*steps);
     }
@@ -13804,7 +13815,7 @@ std::vector<ScanStep> ScanScheduler::Apply(
   }
   auto steps =
       impl_->ApplyCallerGoals(operations, together, preserved, explicit_writes,
-                              physical, collect, caller_goals);
+                              physical, collect, caller_goals, allow_selectors);
   // A failed native attempt may cache the pre-state before symbolic fallback.
   impl_->InvalidateRawRoute();
   // Notify after commit and route cleanup, outside the solver's fill rollback.

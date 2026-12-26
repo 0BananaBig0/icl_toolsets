@@ -518,10 +518,8 @@ class ModelReadback {
               accesses, raw_pending_.empty() && together, preserved, true,
               physical_,
               bits.empty() ? ScanScheduler::PioObservation{} : observe,
-              op.callback_preserved,
-              raw_pending_.empty() && !reservations_.HasReservations()
-                  ? next_read
-                  : ReadAhead{});
+              op.callback_preserved, next_read,
+              raw_pending_.empty() && !reservations_.HasReservations());
         }
       }
       if (actual.find('?') != std::string::npos) {
