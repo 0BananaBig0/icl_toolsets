@@ -85,6 +85,18 @@ class Resume(unittest.TestCase):
             scale.prepare_vendor(self.case, 'T2')
         self.assertFalse((self.case / 'T2').exists())
 
+    def test_failure_metadata_cannot_replace_e_receipt(self):
+        returned, _ = self.vendor(scale.prepare_vendor(self.case, 'T2'), 'second')
+        scale.accept_vendor(self.case, 'T2', returned)
+        folder = self.case / 'E'
+        folder.mkdir()
+        for status, expected in [('PASS', 'INCONCLUSIVE'), ('FAIL', 'FAIL'),
+                                 ('INCONCLUSIVE', 'INCONCLUSIVE')]:
+            with self.subTest(status=status):
+                scale.save(folder / 'failure.json', dict(status=status, reason='interrupted'))
+                row = scale.summarize(self.root)['hundreds']
+                self.assertEqual(row['E']['status'], expected)
+
     def test_resume_equivalence(self):
         returned, _ = self.vendor(scale.prepare_vendor(self.case, 'T2'), 'second')
         scale.accept_vendor(self.case, 'T2', returned)

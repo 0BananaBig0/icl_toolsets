@@ -451,6 +451,7 @@ COV_BINARIES += $(COV_DIR)/pattern_address_test $(COV_DIR)/pattern_bsdl_test
 COV_BINARIES += $(COV_DIR)/pattern_readback_test $(COV_DIR)/pattern_opaque_test
 COV_BINARIES += $(COV_DIR)/pattern_access_link_test
 COV_BINARIES += $(COV_DIR)/pattern_tap_test $(COV_DIR)/pattern_state_test
+COV_BINARIES += $(COV_DIR)/pattern_segment_tree_test $(COV_DIR)/pattern_segment_pdl_test $(COV_DIR)/pattern_segment_schedule_test
 COV_BINARIES += $(COV_DIR)/pattern_symbolic_test $(COV_DIR)/pattern_scheduler_test $(COV_DIR)/icl-pattern-generation
 COV_BINARIES += $(COV_DIR)/pattern_logic_test $(COV_DIR)/pattern_flatten_test
 COV_REPORT_OBJECTS := $(COV_CLI) $(COV_DIR)/utility/json.o \
@@ -551,6 +552,9 @@ coverage: $(COV_BINARIES)
 	@$(COV_DIR)/pattern_access_link_test
 	@$(COV_DIR)/pattern_tap_test
 	@$(COV_DIR)/pattern_state_test
+	@$(COV_DIR)/pattern_segment_tree_test
+	@$(COV_DIR)/pattern_segment_pdl_test
+	@$(COV_DIR)/pattern_segment_schedule_test
 	@$(COV_DIR)/pattern_symbolic_test
 	@$(COV_DIR)/pattern_scheduler_test
 	@$(call pattern_generation_tests,$(COV_DIR)/icl-pattern-generation)
@@ -1082,8 +1086,13 @@ $(BUILD_DIR)/pattern_tap_test: tests/src/pattern/pattern_tap_test.cc $(TAP_TEST_
 $(BUILD_DIR)/pattern_tap_test-static: tests/src/pattern/pattern_tap_test.cc $(TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(CPPFLAGS) -static $^ -o $@
 
-$(COV_DIR)/pattern_tap_test: tests/src/pattern/pattern_tap_test.cc $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
+COV_TAP_TEST_OBJECTS := $(filter-out $(COV_DIR)/pattern/pattern_runtime.o,$(COV_PATTERN)) $(COV_SHARED) $(COV_DIR)/utility/json.o
+$(COV_DIR)/pattern_tap_test $(COV_DIR)/pattern_segment_tree_test: $(COV_DIR)/%: tests/src/pattern/%.cc $(COV_TAP_TEST_OBJECTS)
 	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) -o $@
+
+$(COV_DIR)/pattern_segment_pdl_test $(COV_DIR)/pattern_segment_schedule_test: $(COV_DIR)/%: tests/src/pattern/%.cc $(COV_DIR)/pattern/pattern_segment_pdl.o $(COV_DIR)/pdl/pdl_document.o $(COV_TAP_TEST_OBJECTS)
+	$(CXX) $(CXXSTD) $(COV_CXXFLAGS) $(CPPFLAGS) $(filter %.cc %.o,$^) $(TCL_LIBS) -o $@
+$(COV_DIR)/pattern_segment_schedule_test: $(COV_DIR)/pattern/pattern_segment_schedule.o
 
 check check-dynamic: pattern-tap-check
 check check-static: pattern-tap-static-check

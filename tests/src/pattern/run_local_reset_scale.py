@@ -534,7 +534,9 @@ def incomplete(folder, error):
             launch = load(returned / 'launch.json')
             info.update(wall_s=launch['wall_s'], peak_kib=launch['peak_kib'])
     elif (folder / 'failure.json').is_file():
-        info.update(load(folder / 'failure.json'))
+        failure = load(folder / 'failure.json')
+        if failure['status'] in ('FAIL', 'INCONCLUSIVE'):
+            info.update(status=failure['status'], reason=str(failure['reason']), end=failure.get('end'))
     return info
 
 
