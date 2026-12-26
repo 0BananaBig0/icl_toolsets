@@ -48,12 +48,68 @@ def schedule():
         frame({D: 1}), frame(last, {A: 128})]
 
 
+def full_capture_schedule():
+    # One payload is visible per scan. Switch the exposed leaf on read updates.
+    ops = schedule()[:8]
+    ops[2]['reads'] = bits(D, 0)
+    domain = {D: 1, **dict.fromkeys(R, 0),
+              **{f'core.d0000.open_b{i:02}': 0 for i in range(4)}}
+    for index, target in enumerate(R, 3):
+        ops[index]['reads'] = frame({}, domain)['reads']
+        domain[target] = 1
+    ops[7]['reads'] = frame({}, domain)['reads']
+    domain.update({'core.d0000.open_b00': 1, 'core.d0000.open_b03': 1})
+    domain.update({f'core.d0000.b{b:02}.open_p{i:02}': 0
+                   for b in (0, 3) for i in range(63)})
+    a = {**domain, 'core.d0000.b00.open_p00': 1}
+    b = {**domain, 'core.d0000.b03.open_p62': 1}
+    return ops + [
+        frame(a, domain),
+        frame({**a, A: 1}, {**a, A: 0}),
+        frame({**b, A: 1}, {**a, A: 1}),
+        frame({**b, B: 254}, {**b, B: 0}),
+        frame({**a, B: 254}, {**b, B: 254}),
+        frame({**a, A: 128}, {**a, A: 1}),
+        frame({**b, A: 128}, {**a, A: 128}),
+        frame({**a, B: 254}, {**b, B: 254}),
+        frame({**a, A: 128}, {**a, A: 128})]
+
+
 class Schedule(unittest.TestCase):
-    def replay(self, operations):
+    def replay(self, operations, *, vendor=False):
         with tempfile.TemporaryDirectory() as temp:
             trace = Path(temp) / 'trace.json'
             trace.write_text(json.dumps(dict(binding='ResetScaleTop', operations=operations)))
-            return check.check_schedule(Path(temp) / 'test_hundreds', trace)
+            return check.check_schedule(Path(temp) / 'test_hundreds', trace, vendor=vendor)
+
+    def test_vendor_self_capture(self):
+        result = self.replay(full_capture_schedule(), vendor=True)
+        native = self.replay(schedule())
+        self.assertEqual(result['projection_sha256'], native['projection_sha256'])
+        self.assertEqual((result['reads'], result['compared_bits']), (5, 40))
+        self.assertEqual((result['incidental_compared_bits'], result['incidental_payload_bits']),
+                         (1285, 24))
+        with self.assertRaisesRegex(ValueError, 'unexpected comparison'):
+            self.replay(full_capture_schedule())
+
+    def test_vendor_self_capture_errors(self):
+        for index, bit in ((2, 0), (3, 2), (9, -1), (13, -8)):
+            ops = full_capture_schedule()
+            row = ops[index]['reads'][bit]
+            row[2] = str(1 - int(row[2]))
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, 'capture'):
+                self.replay(ops, vendor=True)
+        ops = full_capture_schedule()
+        del ops[10]['reads'][-8:]
+        with self.assertRaisesRegex(ValueError, 'mask'):
+            self.replay(ops, vendor=True)
+
+    def test_read_requires_dedicated_frame(self):
+        ops = schedule()
+        ops[11]['reads'] = ops[10]['reads']
+        del ops[10]
+        with self.assertRaisesRegex(ValueError, 'merged payload'):
+            self.replay(ops)
 
     def test_retention_and_revisit(self):
         ops = schedule()

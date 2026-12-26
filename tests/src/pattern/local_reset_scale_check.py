@@ -90,8 +90,10 @@ def expected_events(spec):
 
 
 class Replay:
-    def __init__(self, spec):
+    def __init__(self, spec, vendor):
         self.spec = spec
+        self.vendor = vendor
+        self.incidental_bits = self.incidental_payload_bits = 0
         self.instruction = None
         # Reassertions fail immediately, so each domain's q bits form a prefix of ones.
         self.depth = bytearray(spec.domains)
@@ -165,18 +167,26 @@ class Replay:
             length += width
             full = (1 << width) - 1
             mask, compare = reads.pop(target, (0, 0))
-            if mask:
-                if kind != 'payload' or mask != full:
+            load_mask, load = writes.pop(target, (0, 0))
+            # Tessent compares every visible self-capture, including held q and
+            # the old payload on an effective write. Neither fulfills a later read.
+            if mask or self.vendor:
+                if mask != full or (kind != 'payload' and not self.vendor):
                     raise ValueError(f'unexpected comparison mask {mask:#x} on {target}')
                 if compare != old:
                     raise ValueError(f'capture {target} expected {compare}, observed {old}')
-                captures.append((target, compare, old))
-            mask, load = writes.pop(target, (0, 0))
+                if kind != 'payload':
+                    self.incidental_bits += width
+                elif self.vendor and load_mask == full and load != old:
+                    self.incidental_bits += width
+                    self.incidental_payload_bits += width
+                else:
+                    captures.append((target, compare, old))
             if held:
                 if load:
                     raise ValueError(f'{target} held in reset, expected 0, observed load {load}')
                 continue
-            if mask != full:
+            if load_mask != full:
                 missing = missing or target
             elif old == load:
                 self.retained_loads += 1
@@ -193,7 +203,7 @@ class Replay:
         self.shifts += length
 
         # Only the old route participated. A closing gate cannot suppress its child's update.
-        if len(captures) > 1 or sum(kind == 'payload' for _, kind, _, _ in changes) > 1:
+        if len(captures) + sum(kind == 'payload' for _, kind, _, _ in changes) > 1:
             raise ValueError('merged payload events have no established order')
         for target, compare, sample in captures:
             self.event('read', target, compare, sample)
@@ -226,6 +236,8 @@ class Replay:
             raise ValueError('final payload state mismatch')
         return dict(projection_sha256=self.projection.hexdigest(), domains=len(self.depth),
                     targets=len(self.payload), writes=self.writes, reads=self.reads,
+                    incidental_compared_bits=self.incidental_bits,
+                    incidental_payload_bits=self.incidental_payload_bits,
                     compared_bits=self.reads * 8, releases=sum(self.depth), reassertions=0,
                     release_applies=self.release_applies, frames=self.frames, shifts=self.shifts,
                     min_length=min(self.min_dr, 4), max_length=max(self.max_dr, 4),
@@ -234,8 +246,8 @@ class Replay:
                     open_sibs=sorted(self.open), instruction=self.instruction)
 
 
-def check_schedule(case: Path, trace_file: Path) -> dict:
-    replay = Replay(case_spec(case.name.removeprefix('test_')))
+def check_schedule(case: Path, trace_file: Path, *, vendor=False) -> dict:
+    replay = Replay(case_spec(case.name.removeprefix('test_')), vendor)
     with trace_file.open() as source:
         groups = operations(source)
         if next(groups, None) != ['iReset']:
