@@ -48,6 +48,13 @@ earlier releases. This policy applies to all tools, libraries, scripts
 and editor plugins. Do not add or retain aliases, wrappers, fallback
 readers or configuration modes solely to support an older release.
 
+Preserve required functions and their roles. When a replacement fulfills
+all responsibilities of an existing function or code block, migrate its
+callers and remove the superseded implementation. For example, if both
+blocks perform tasks A and B, one verified implementation is sufficient.
+If the replacement covers only B, retain or relocate A. Verify each
+responsibility under [A2](#a2-maintenance-and-regression-protection).
+
 When a CLI, API, setting or generated format changes, update in-tree callers,
 tests and documentation together. Document any required configuration
 changes or artifact regeneration. Preserve current functionality, replay
