@@ -90,9 +90,10 @@ def expected_events(spec):
 
 
 class Replay:
-    def __init__(self, spec, vendor):
+    def __init__(self, spec, vendor, explicit):
         self.spec = spec
         self.vendor = vendor
+        self.explicit = explicit or vendor
         self.incidental_bits = self.incidental_payload_bits = 0
         self.instruction = None
         # Reassertions fail immediately, so each domain's q bits form a prefix of ones.
@@ -203,8 +204,15 @@ class Replay:
         self.shifts += length
 
         # Only the old route participated. A closing gate cannot suppress its child's update.
-        if len(captures) + sum(kind == 'payload' for _, kind, _, _ in changes) > 1:
+        events = len(captures) + sum(kind == 'payload' for _, kind, _, _ in changes)
+        if events > 1:
             raise ValueError('merged payload events have no established order')
+        if self.explicit:
+            # Each domain has four dedicated release applies before its seven payload events.
+            for target, kind, d, _ in changes:
+                if kind == 'release' and (events or self.ordinal != 7 * d):
+                    raise ValueError(f'explicit release {target} expected alone after {7 * d} '
+                                     f'events, observed after {self.ordinal} with {events} in frame')
         for target, compare, sample in captures:
             self.event('read', target, compare, sample)
             self.reads += 1
@@ -246,8 +254,8 @@ class Replay:
                     open_sibs=sorted(self.open), instruction=self.instruction)
 
 
-def check_schedule(case: Path, trace_file: Path, *, vendor=False) -> dict:
-    replay = Replay(case_spec(case.name.removeprefix('test_')), vendor)
+def check_schedule(case: Path, trace_file: Path, *, vendor=False, explicit=False) -> dict:
+    replay = Replay(case_spec(case.name.removeprefix('test_')), vendor, explicit)
     with trace_file.open() as source:
         groups = operations(source)
         if next(groups, None) != ['iReset']:

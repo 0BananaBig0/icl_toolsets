@@ -3,7 +3,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
+import local_reset_scale
 import local_reset_scale_check as check
 
 
@@ -26,7 +28,7 @@ def frame(writes, reads=None):
                 reads=[row for k, v in (reads or {}).items() for row in bits(k, v)])
 
 
-def schedule():
+def schedule(x=1, y=254, z=128):
     # The two distant banks stay open behind a closed entrance on the revisit.
     domain = {D: 1}
     operations = [['iReset'], frame({IR: 3}, {IR: 1}), frame(domain)]
@@ -38,14 +40,32 @@ def schedule():
     domain.update({f'core.d0000.b{b:02}.open_p{i:02}': int((b, i) in ((0, 0), (3, 62)))
                    for b in (0, 3) for i in range(63)})
     operations.append(frame(domain))
-    first = {**domain, A: 1, B: 0}
-    middle = {**domain, A: 1, B: 254}
-    last = {**domain, A: 128, B: 254}
+    first = {**domain, A: x, B: 0}
+    middle = {**domain, A: x, B: y}
+    last = {**domain, A: z, B: y}
     return operations + [
-        frame(first), frame(first, {A: 1}),
-        frame(middle), frame(middle, {B: 254}),
-        frame(last), frame(last, {A: 128}), frame({**last, D: 0}, {B: 254}),
-        frame({D: 1}), frame(last, {A: 128})]
+        frame(first), frame(first, {A: x}),
+        frame(middle), frame(middle, {B: y}),
+        frame(last), frame(last, {A: z}), frame({**last, D: 0}, {B: y}),
+        frame({D: 1}), frame(last, {A: z})]
+
+
+def two_domains(early=None):
+    first = schedule()
+    second = schedule(2, 253, 129)[2:-2]
+    for group in second:
+        for target in group['writes'] + group['reads']:
+            target[0] = target[0].replace('d0000', 'd0001')
+        group['writes'].extend(bits(D, 0))
+    for group in first[2:]:
+        group['writes'].extend(bits('core.open_d0001', 0))
+    if early:
+        # Open domain one a frame early, release r0 while closing, and later
+        # reload that same one in its original frame. The final state still agrees.
+        first[early - 1]['writes'][-1][2] = '1'
+        first[early]['writes'].extend(bits('core.d0001.r0.release', 1))
+        second[1]['writes'].extend(bits('core.d0001.r1.release', 0))
+    return first[:-2] + second + first[-2:]
 
 
 def full_capture_schedule():
@@ -76,6 +96,34 @@ def full_capture_schedule():
 
 
 class Schedule(unittest.TestCase):
+    @patch.dict(local_reset_scale.CASES, {'pair': (2, 4)})
+    def test_explicit_release_boundaries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            trace = Path(temp) / 'trace.json'
+            case = Path(temp) / 'test_pair'
+
+            def pair(ops, **options):
+                trace.write_text(json.dumps(dict(binding='ResetScaleTop', operations=ops)))
+                return check.check_schedule(case, trace, **options)
+
+            self.assertEqual(pair(two_domains(3))['release_applies'], 7)
+            self.assertEqual(pair(two_domains(), explicit=True)['release_applies'], 8)
+            for index in (3, 8, 9, 10, 15):
+                with self.subTest(index=index), self.assertRaisesRegex(
+                        ValueError, f'frame {index},.*explicit release.*d0001'):
+                    pair(two_domains(index), explicit=True)
+
+            vendor = full_capture_schedule()[:4]
+            vendor[2]['writes'].extend(bits('core.open_d0001', 1))
+            vendor[2]['reads'].extend(bits('core.open_d0001', 0))
+            vendor[3]['writes'].extend(bits('core.open_d0001', 0))
+            vendor[3]['writes'].extend(bits('core.d0001.r0.release', 1))
+            vendor[3]['reads'].extend(bits('core.open_d0001', 1))
+            for target, bit, value in vendor[3]['reads'][1:-1]:
+                vendor[3]['reads'].append([target.replace('d0000', 'd0001'), bit, value])
+            with self.assertRaisesRegex(ValueError, 'frame 3,.*explicit release.*d0001'):
+                pair(vendor, vendor=True)
+
     def replay(self, operations, *, vendor=False):
         with tempfile.TemporaryDirectory() as temp:
             trace = Path(temp) / 'trace.json'
