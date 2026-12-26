@@ -422,8 +422,10 @@ def native_outputs(case, stage, generator, folder, run):
              '--only_release_local_reset', 'repeat-released.pdl'],
             folder, 'repeat')
         check_rewrite(case, folder / 'repeat-released.pdl')
-        require(digest(folder / 'native.pdl') == digest(folder / 'repeat.pdl'),
-                'repeat changed scheduled output')
+        # The rewrite is byte-identical to N1's input. Implicit planning
+        # may retain a different SIB route between prerequisite writes.
+        require(digest(case / 'N1/native.pdl') == digest(folder / 'repeat.pdl'),
+                'repeat changed explicit schedule')
     run([*base, '--pdl', 'native.pdl', '--output', 'replay.pdl',
          '--only_release_local_reset', 'replay-released.pdl'],
         folder, 'replay')
