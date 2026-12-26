@@ -1,7 +1,8 @@
 # Hierarchical local reset at scale
 
-**Current scope** includes files for which each Tessent run takes less than
-30 minutes. The [four new examples](#sub-100000-examples) include a shared
+**Routine checks** require each Tessent process to finish in under 30
+minutes. Only the [all-cases campaign](#all-cases-campaign) includes the
+longer `hour` case. The [four new examples](#sub-100000-examples) include a shared
 control domain with three 1,000-bit registers. The earlier 513-, 2,545- and
 25,450-element cases passed in run `20261226_02`. Its retained
 `summary-under-30m.json` covers those three cases. The two larger designs
@@ -207,6 +208,78 @@ if not 0 < elapsed < 3600:
     raise SystemExit(f"d39 outside elapsed time budget at {elapsed} s")
 PY
 ```
+
+### All-cases campaign
+
+After initial qualification, Codex and Pi may generate or run `hour` only
+when the user explicitly requests verification of **all cases**. Keep it
+out of routine checks and the four-example campaign.
+
+The `hour` profile uses 320 domains with two banks each. Its 82,880 elements
+include 41,280 SIBs, 40,320 payload TDRs and 1,280 reset TDRs. The explicit
+caller requests 3,521 applies for 1,280 releases, 960 writes and 1,281 reads.
+The 345-domain calibration in run `20261226_04` took 4,267.236 seconds in
+T1, exceeding the 70-minute upper bound by 67 seconds. We reduced the
+domain count and restarted at T1.
+
+Use one fresh `$run` for all eight cases. Complete `hundreds`, `thousands`,
+`ten_thousands`, `d05`, `d20`, `d39` and `wide` as above with their usual
+budgets. For `hour`, pass `--all-cases` after **every** runner subcommand.
+Each `generate` invocation still creates only the selected case.
+
+```sh
+case_dir="$run/test_hour"
+python3 -B "$runner" generate --all-cases --run "$run" --case hour
+python3 -B "$runner" prepare-vendor --all-cases --case-dir "$case_dir" --stage T1 --seconds 4500
+```
+
+Follow the same vendor and local steps above through E. Include
+`--all-cases` on both `accept-vendor` calls, both `native` calls, the T2
+`prepare-vendor` call and `compare`. Use the 4,500-second timeout for T2
+as well. This is the default for each `hour` vendor launch. Aim for
+50–70 minutes (3,000–4,200 seconds) each for T1 and T2. Check each
+`tool_s` separately in `summary.json` after running the command below.
+The full `elapsed_s` includes both launches.
+
+```sh
+python3 -B "$runner" summarize --all-cases --run "$run"
+```
+
+The command exits nonzero unless E passes for all eight cases in the same run.
+It excludes the retired `hundred_thousands` and `millions` cases. The runner
+rejects combining `--all-cases` with `--examples`.
+
+## Hour qualification in run 20261226_05
+
+Both Tessent Shell 2026.2 launches met the one-hour target. The full
+qualification of this single case took **2 h 4 min 24 s**, including
+transfers and verification. The original 345-domain calibration is
+separate. The 320-domain case started with fresh T1 acceptance.
+
+| Stage | Seconds | Peak child RSS (KiB) |
+| --- | ---: | ---: |
+| T1 original explicit caller | 3,543.385 | 3,508,700 |
+| N1 native explicit | 6.536 | 212,956 |
+| N2 native implicit | 6.952 | 213,012 |
+| T2 published release caller | 3,615.070 | 3,506,072 |
+| E equivalence | 28.117 | 242,708 |
+
+T1 and T2 measure Tessent through export. The other rows measure local
+stage time after prerequisite checks and the largest child RSS. All four
+schedules agreed on 960 writes, 1,281 reads and 10,248 compared bits.
+All 1,280 reset TDRs released in dependency order with zero reassertions.
+N1 verified 42,240 nearest reset associations. The callers exercised 640
+of 40,320 payload TDRs. Each native schedule shifted 2,073,752 bits and
+each vendor schedule shifted 1,660,561. Both ordered reverse comparisons
+passed. These are logical checks on one host configuration. Timing can
+vary with the host and tool version.
+
+The local evidence root is `.worktrees/reset-scale-evidence/run_20261226_05/`.
+See `hour-inputs.zip`, `hour-results.json`, `qualification.log` and
+`test_hour/stage/`. The remote launches are under
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_hierarchical_local_reset_scale/run_20261226_05/`.
+Use the request nonces, receipt hashes and workstation timestamps to check
+ordering across the two hosts. The clocks differ.
 
 ## Run 20261226_03
 
