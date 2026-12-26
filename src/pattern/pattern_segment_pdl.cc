@@ -57,7 +57,8 @@ struct Command {
 bool Parse(const Targets& targets, View line, Command* command) {
   // Each cache key must be a complete Tcl command independent of surrounding
   // lines, including when nested inside a braced procedure body.
-  if (line.size() > 4096 || line.find_first_of("\\{};\"#$") != View::npos) {
+  if (line.size() > kSegmentCommandBytes ||
+      line.find_first_of("\\{};\"#$") != View::npos) {
     return false;
   }
   const pdl::Document doc{std::string(line)};
@@ -124,8 +125,9 @@ bool ReadSegmentPdl(const SegmentTree& tree, const std::string& top,
     if (!envelope.ok() || envelope.commands().size() != 2) return false;
     const auto& proc = envelope.commands()[1].words;
     if (proc.size() != 4 || !proc[1].literal || proc[1].value != entry ||
-        !proc[3].body)
+        !proc[3].body) {
       return false;
+    }
   }
   const Targets targets{tree};
   Command reset;
@@ -141,8 +143,9 @@ bool ReadSegmentPdl(const SegmentTree& tree, const std::string& top,
   for (;;) {
     const auto line = NextLine(&input);
     if (line.empty()) return entry.empty() && !expanded;
-    if (line == "}")
+    if (line == "}") {
       return !entry.empty() && !expanded && NextLine(&input).empty();
+    }
     const auto found = cache.find(line);
     Command parsed;
     const Command* command;
@@ -163,9 +166,10 @@ bool ReadSegmentPdl(const SegmentTree& tree, const std::string& top,
       if (command->name == "iReset") return false;
       expanded += command->bits.size();
       auto& values = command->name == "iWrite" ? frame.writes : frame.reads;
-      if (expanded > 256 * 1024 ||
-          !values.emplace(command->target, command->bits).second)
+      if (expanded > kSegmentFrameBits ||
+          !values.emplace(command->target, command->bits).second) {
         return false;
+      }
     }
   }
 }

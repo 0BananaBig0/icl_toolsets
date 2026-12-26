@@ -31,9 +31,11 @@ int main() {
   const auto manual =
       pattern::ScheduleSegments(tree, "Chip", header + release + use, "");
   assert(manual && manual->pattern == automatic->pattern);
-  const auto replay =
-      pattern::ScheduleSegments(tree, "Chip", manual->pattern, "");
+  const auto source = "\n  " + manual->pattern;
+  const auto replay = pattern::ScheduleSegments(tree, "Chip", source, "");
   assert(replay && replay->pattern == manual->pattern);
+  // --only_release_local_reset must preserve an already complete caller.
+  assert(replay->released == source);
   auto wrong = manual->pattern;
   wrong.replace(wrong.find("fabric.left 0b1"), 15, "fabric.left 0b0");
   assert(!pattern::ScheduleSegments(tree, "Chip", wrong, ""));
@@ -48,5 +50,35 @@ int main() {
       "");
   assert(cross &&
          cross->released.find("fabric.b.y.enable") != std::string::npos);
+
+  auto wide = tree;
+  wide.width = 3970;
+  wide.leaves.clear();
+  for (int i = 0; i < 119; ++i) {
+    wide.leaves.push_back({"s" + std::to_string(i), "p" + std::to_string(i)});
+  }
+  // 2 domain gates + 2 releases + 1 bank gate + 119 leaf gates +
+  // 66 payloads of 3970 bits fill the reader's 256 Ki-bit frame exactly.
+  std::string loads = header + release;
+  const auto data = ".data 0b" + std::string(wide.width, '0') + "\niApply\n";
+  for (int i = 0; i < 66; ++i) {
+    loads += "iWrite fabric.a.bank.p" + std::to_string(i) + data;
+  }
+  const auto full = pattern::ScheduleSegments(wide, "Chip", loads, "");
+  assert(full && pattern::ScheduleSegments(wide, "Chip", full->pattern, ""));
+  assert(!pattern::ScheduleSegments(
+      wide, "Chip", loads + "iRead fabric.a.bank.p0" + data, ""));
+  assert(!pattern::ScheduleSegments(
+      wide, "Chip", loads + "iWrite fabric.a.bank.p66" + data, ""));
+
+  auto long_ir = tree;
+  long_ir.instruction = std::string(4084, 'r');
+  // "iWrite " + 4084-byte path + " 0b10" fills a 4096-byte command.
+  const auto limit =
+      pattern::ScheduleSegments(long_ir, "Chip", header + use, "");
+  assert(limit &&
+         pattern::ScheduleSegments(long_ir, "Chip", limit->pattern, ""));
+  long_ir.instruction += 'r';
+  assert(!pattern::ScheduleSegments(long_ir, "Chip", header + use, ""));
   std::cout << "Segment scheduling and concrete replay passed\n";
 }

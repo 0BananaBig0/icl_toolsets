@@ -3,6 +3,7 @@
 #include "pattern/pattern_segment_schedule.h"
 
 #include <algorithm>
+#include <string_view>
 #include <unordered_map>
 
 #include "pattern/pattern_segment_pdl.h"
@@ -21,13 +22,20 @@ const Segment* Child(const std::vector<Segment>& children, std::string* path) {
   return nullptr;
 }
 
-void Assignment(std::string& text, const char* command, const std::string& name,
-                const std::string& bits) {
+bool Assignment(std::string& text, size_t& expanded, std::string_view command,
+                const std::string& name, const std::string& bits) {
+  constexpr std::string_view prefix = " 0b";
+  const auto bytes = command.size() + name.size() + prefix.size() + bits.size();
+  expanded += bits.size();
+  if (bytes > kSegmentCommandBytes || expanded > kSegmentFrameBits) {
+    return false;
+  }
   text += command;
   text += name;
-  text += " 0b";
+  text += prefix;
   text += bits;
   text += '\n';
+  return true;
 }
 
 // Only the selected route participates in capture and shift. A closed
@@ -42,14 +50,19 @@ class SegmentState {
     if (frame.writes.size() != 1 || frame.reads.size() != 1 ||
         frame.reads.begin()->first != key ||
         frame.writes.begin()->first != key ||
-        frame.reads.begin()->second != tree_.capture)
+        frame.reads.begin()->second != tree_.capture) {
       return false;
+    }
     const auto& bits = frame.writes.begin()->second;
     if (std::find(tree_.opcodes.begin(), tree_.opcodes.end(), bits) ==
-        tree_.opcodes.end())
+        tree_.opcodes.end()) {
       return false;
-    Assignment(*output_, "iWrite ", key, bits);
-    Assignment(*output_, "iRead ", key, tree_.capture);
+    }
+    size_t expanded = 0;
+    if (!Assignment(*output_, expanded, "iWrite ", key, bits) ||
+        !Assignment(*output_, expanded, "iRead ", key, tree_.capture)) {
+      return false;
+    }
     *output_ += "iApply\n";
     return true;
   }
@@ -59,7 +72,7 @@ class SegmentState {
   bool Scan(const SegmentFrame& frame, bool complete) {
     // Stage all changes. The previous path and previous reset levels stay
     // authoritative even when the load opens a gate or releases a stage.
-    size_t writes = 0, reads = 0;
+    size_t writes = 0, reads = 0, expanded = 0;
     std::vector<std::pair<std::string, std::string>> changes;
     const auto shift = [&](const std::string& name, bool reset = false,
                            bool release = false, bool payload = false) {
@@ -83,10 +96,12 @@ class SegmentState {
           if (release && old == "1") return false;
           changes.emplace_back(name, next);
         }
-        Assignment(*output_, "iWrite ", name, next);
+        if (!Assignment(*output_, expanded, "iWrite ", name, next)) {
+          return false;
+        }
       }
-      if (read != frame.reads.end()) Assignment(*output_, "iRead ", name, old);
-      return true;
+      return read == frame.reads.end() ||
+             Assignment(*output_, expanded, "iRead ", name, old);
     };
     const auto core = tree_.core + ".";
     for (const auto& d : tree_.domains) {
@@ -108,18 +123,21 @@ class SegmentState {
           if (!shift(bank + p.selector)) return false;
           if (Open(bank + p.selector) &&
               !shift(bank + p.instance + "." + tree_.payload, false, false,
-                     true))
+                     true)) {
             return false;
+          }
         }
       }
     }
-    if (writes != frame.writes.size() || reads != frame.reads.size())
+    if (writes != frame.writes.size() || reads != frame.reads.size()) {
       return false;
+    }
     for (const auto& [name, bits] : changes) {
-      if (bits.find('1') == std::string::npos)
+      if (bits.find('1') == std::string::npos) {
         held_.erase(name);
-      else
+      } else {
         held_[name] = bits;
+      }
     }
     *output_ += "iApply\n";
     return true;
@@ -129,8 +147,9 @@ class SegmentState {
     if (frame.writes.size() + frame.reads.size() != 1) return false;
     const auto& [path, bits] =
         *(frame.writes.empty() ? frame.reads : frame.writes).begin();
-    if (path.compare(0, tree_.core.size() + 1, tree_.core + ".") != 0)
+    if (path.compare(0, tree_.core.size() + 1, tree_.core + ".") != 0) {
       return false;
+    }
     auto suffix = path.substr(tree_.core.size() + 1);
     const auto* d = Child(tree_.domains, &suffix);
     if (!d) return false;
@@ -151,7 +170,10 @@ class SegmentState {
       const auto control = root + stage;
       if (!Open(control)) {
         if (!insertions || !Set(control)) return false;
-        Assignment(*insertions, "iWrite ", control, "1");
+        size_t expanded = 0;
+        if (!Assignment(*insertions, expanded, "iWrite ", control, "1")) {
+          return false;
+        }
         *insertions += "iApply\n";
       }
     }
@@ -209,9 +231,10 @@ std::optional<SegmentSchedule> ScheduleSegments(const SegmentTree& tree,
     }
     return true;
   };
-  if (!ReadSegmentPdl(tree, top, source, entry, visit) || first)
+  if (!ReadSegmentPdl(tree, top, source, entry, visit) || first) {
     return std::nullopt;
-  if (complete) return result;
+  }
+  if (!entry.empty()) return result;
   result.released.append(source, copied, std::string::npos);
   if (copied) {
     // Replay the published caller without automatic releases. Compare all
@@ -223,14 +246,16 @@ std::optional<SegmentSchedule> ScheduleSegments(const SegmentTree& tree,
                         [&](const SegmentFrame& frame) {
                           if (!check.Request(frame, nullptr) ||
                               result.pattern.compare(offset, replay.size(),
-                                                     replay) != 0)
+                                                     replay) != 0) {
                             return false;
+                          }
                           offset += replay.size();
                           replay.clear();
                           return true;
                         }) ||
-        offset != result.pattern.size())
+        offset != result.pattern.size()) {
       return std::nullopt;
+    }
   }
   return result;
 }
@@ -248,15 +273,17 @@ std::string SegmentResetStructure(const SegmentTree& tree) {
     add(root, control);
     std::string previous;
     for (const auto& stage : tree.releases) {
-      if (!previous.empty())
+      if (!previous.empty()) {
         add(root + "." + stage.substr(0, stage.find('.')), previous);
+      }
       previous = root + "." + stage;
     }
     for (const auto& bank : tree.banks) {
       const auto path = root + "." + bank.instance;
       add(path, control);
-      for (const auto& child : tree.leaves)
+      for (const auto& child : tree.leaves) {
         add(path + "." + child.instance, control);
+      }
     }
   }
   return json + "}\n";

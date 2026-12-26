@@ -11,6 +11,9 @@
 #include "pattern/pattern_segment_tree.h"
 
 namespace pattern {
+inline constexpr size_t kSegmentCommandBytes = 4096;
+inline constexpr size_t kSegmentFrameBits = 256 * 1024;
+
 struct SegmentFrame {
   // Whole registers by dotted path, MSB first.
   std::map<std::string, std::string> writes, reads;
