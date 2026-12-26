@@ -8,6 +8,8 @@ from local_reset_scale import case_spec
 
 
 IR = 'tap.INSTRUCTION'
+WIDE_TDRS = tuple(f'core.d0000.tdr{i}' for i in range(3))
+WIDE_WIDTH = 1000
 SPACE = re.compile(r'\s*')
 
 
@@ -63,6 +65,8 @@ def packed(rows):
             raise ValueError(f'invalid resolved bit {row}')
         target, bit, value = row
         width = 4 if target == IR else 8 if target.endswith('.value') else 1
+        if width == 1 and target in WIDE_TDRS:
+            width = WIDE_WIDTH
         if type(bit) is not int or not 0 <= bit < width or value not in ('0', '1', 'x'):
             raise ValueError(f'invalid bit {target}[{bit}]={value}')
         flag = 1 << bit
@@ -76,6 +80,15 @@ def packed(rows):
 
 
 def expected_events(spec):
+    if spec.id == 'wide':
+        a, b, c = WIDE_TDRS
+        x, y, z, replacement = (int(byte * 125, 16) for byte in ('a5', '3c', '96', '5a'))
+        for target, value in ((a, x), (b, y), (c, z), (a, replacement)):
+            yield 'write', target, value
+            yield 'read', target, value
+        yield 'read', b, y
+        yield 'read', c, z
+        return
     for d in range(spec.domains):
         a = f'core.d{d:04}.b00.p00.value'
         b = f'core.d{d:04}.b{spec.banks - 1:02}.p62.value'
@@ -100,7 +113,9 @@ class Replay:
         self.depth = bytearray(spec.domains)
         self.open = set()
         self.payload = {}
+        self.payload_width = WIDE_WIDTH if spec.id == 'wide' else 8
         self.expected = expected_events(spec)
+        self.pending = next(self.expected, None)
         self.ordinal = 0
         self.projection = hashlib.sha256()
         self.reads = self.writes = self.release_applies = 0
@@ -118,6 +133,10 @@ class Replay:
             domain = f'core.d{d:04}'
             for stage in range(4):
                 yield f'{domain}.r{stage}.release', 'release', d, int(stage < depth), stage > depth
+            if self.spec.id == 'wide':
+                for target in WIDE_TDRS:
+                    yield target, 'payload', d, self.payload.get(target, 0), depth < 4
+                continue
             for b in range(self.spec.banks):
                 bank = f'{domain}.open_b{b:02}'
                 yield bank, 'sib', d, int(bank in self.open), depth < 4
@@ -132,13 +151,15 @@ class Replay:
 
     def event(self, kind, target, value, sample):
         self.ordinal += 1
-        expected = next(self.expected, None)
+        expected = self.pending
         if expected is None:
             raise ValueError(f'unexpected {kind} {target}={value}')
         if expected != (kind, target, value):
             raise ValueError(f'event {self.ordinal} expected {expected}, observed {kind} {target}={value}')
-        # Each payload event covers [7:0]. Track the post-event byte, excluding route state.
-        record = [self.ordinal, target, '7:0', kind, value, sample, 255, self.payload[target]]
+        self.pending = next(self.expected, None)
+        width = self.payload_width
+        record = [self.ordinal, target, f'{width - 1}:0', kind, value, sample,
+                  (1 << width) - 1, self.payload[target]]
         self.projection.update((json.dumps(record) + '\n').encode())
 
     def apply(self, op):
@@ -164,7 +185,7 @@ class Replay:
         missing = None
         length = 0
         for target, kind, d, old, held in self.route():
-            width = 8 if kind == 'payload' else 1
+            width = self.payload_width if kind == 'payload' else 1
             length += width
             full = (1 << width) - 1
             mask, compare = reads.pop(target, (0, 0))
@@ -204,11 +225,25 @@ class Replay:
         self.shifts += length
 
         # Only the old route participated. A closing gate cannot suppress its child's update.
-        events = len(captures) + sum(kind == 'payload' for _, kind, _, _ in changes)
+        updates = sum(kind == 'payload' for _, kind, _, _ in changes)
+        if self.vendor and self.spec.id == 'wide' and captures:
+            # Every wide comparison was checked above. Only one required read can
+            # be witnessed per stable scan, never during reset or a sibling write.
+            count = len(captures)
+            if self.depth[0] < 4 or updates:
+                captures.clear()
+            elif self.pending is None:
+                raise ValueError('unexpected read of wide payloads')
+            else:
+                captures = [row for row in captures if row[0] == self.pending[1]]
+            incidental = (count - len(captures)) * self.payload_width
+            self.incidental_bits += incidental
+            self.incidental_payload_bits += incidental
+        events = len(captures) + updates
         if events > 1:
             raise ValueError('merged payload events have no established order')
         if self.explicit:
-            # Each domain has four dedicated release applies before its seven payload events.
+            # Each domain has four dedicated releases. The sole wide domain starts at zero.
             for target, kind, d, _ in changes:
                 if kind == 'release' and (events or self.ordinal != 7 * d):
                     raise ValueError(f'explicit release {target} expected alone after {7 * d} '
@@ -233,7 +268,7 @@ class Replay:
         self.sib_only_frames += bool(changes) and not (released or written or captures)
 
     def finish(self):
-        missing = next(self.expected, None)
+        missing = self.pending
         if missing:
             raise ValueError(f'missing event {self.ordinal + 1} expected {missing}')
         if min(self.depth) != 4:
@@ -246,7 +281,8 @@ class Replay:
                     targets=len(self.payload), writes=self.writes, reads=self.reads,
                     incidental_compared_bits=self.incidental_bits,
                     incidental_payload_bits=self.incidental_payload_bits,
-                    compared_bits=self.reads * 8, releases=sum(self.depth), reassertions=0,
+                    compared_bits=self.reads * self.payload_width,
+                    releases=sum(self.depth), reassertions=0,
                     release_applies=self.release_applies, frames=self.frames, shifts=self.shifts,
                     min_length=min(self.min_dr, 4), max_length=max(self.max_dr, 4),
                     min_dr=self.min_dr, max_dr=self.max_dr, sib_changes=self.sib_changes,

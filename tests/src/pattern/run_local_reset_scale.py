@@ -255,7 +255,6 @@ def check_logs(directory, version):
 
 
 def vendor_evidence(case, stage):
-    from local_reset_scale import case_spec
     folder = case / stage
     bundle = folder / 'bundle'
     returned = folder / 'returned'
@@ -289,7 +288,9 @@ def vendor_evidence(case, stage):
     directory = returned / case.name
     require(result['result_sha256'] == actual[case.name + '/result.pdl'][0], 'changed export')
     check_logs(directory, result['version'])
-    counts = check_export(directory / 'result.pdl', 11 * case_spec(job['id']).domains + 1)
+    with (directory / 'source_0.pdl').open() as source:
+        applies = sum(line.strip() == 'iApply' for line in source)
+    counts = check_export(directory / 'result.pdl', applies)
     if stage == 'T2':
         first = load(case / 'stage/T1.json')['vendor']
         require(first['version'] == result['version'] and first['command'] == result['tessent_command'],
@@ -540,18 +541,22 @@ def incomplete(folder, error):
     return info
 
 
-def summarize(run):
-    from local_reset_scale import CASES
+def summarize(run, *, examples=False):
+    from local_reset_scale import CASES, EXAMPLES
     rows = {}
     text = ['# Hierarchical reset validation', '',
             '| Case | Elements | Reset TDRs | T1 | N1 | N2 | T2 | E |',
             '| --- | ---: | ---: | --- | --- | --- | --- | --- |']
-    for name, (domains, banks) in CASES.items():
+    cases = EXAMPLES if examples else CASES
+    for name, (domains, banks) in cases.items():
         case = run / ('test_' + name)
         expected = dict(domains=domains, targets=2*domains, writes=3*domains, reads=4*domains+1,
                         releases=4*domains, compared_bits=32*domains+8, reassertions=0)
         design = dict(domains=domains, banks_per_domain=banks, total=domains*(5+127*banks),
                       sibs=domains*(1+64*banks), payloads=domains*63*banks, resets=4*domains)
+        if name == 'wide':
+            design.update(total=8, payloads=3)
+            expected.update(targets=3, writes=4, reads=6, compared_bits=6000)
         row = rows[name] = dict(expected=expected, design=design)
         blocked = False
         records = verified_stages(case)
@@ -573,6 +578,8 @@ def summarize(run):
                 require('input_error' not in row, row.get('input_error'))
                 receipt = next(records)
                 row[stage] = stage_summary(case, stage, receipt)
+                if stage == 'T1':
+                    start = receipt['start']
                 if stage == 'E':
                     schedules = receipt['summary']['schedules']
                     require(set(schedules) == set(STAGES[:4]) and receipt['summary']['reverse_matches'] == 2,
@@ -581,6 +588,7 @@ def summarize(run):
                         require(all(schedule[k] == v for k, v in expected.items()), 'incomplete coverage')
                     require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
                             'functional projection mismatch')
+                    row['elapsed_s'] = receipt['end'] - start
             except (OSError, ValueError, KeyError, TypeError) as error:
                 try:
                     row[stage] = incomplete(case / stage, error)
@@ -603,7 +611,8 @@ def summarize(run):
                  f"{expected['compared_bits']} known bits and {expected['releases']} releases.", '']
         if row['E']['status'] == 'PASS':
             text += ['All four schedules met these counts with zero reassertions. '
-                     'Both ordered reverse comparisons passed.', '']
+                     'Both ordered reverse comparisons passed. '
+                     f"T1 preparation through E took {row['elapsed_s']:.3f} s.", '']
         for stage in STAGES:
             data = row[stage]
             line = f"- {stage} {data['status']}"
@@ -641,6 +650,9 @@ def main():
             cmd.add_argument('--case-dir', type=Path, required=True)
         if action == 'generate':
             cmd.add_argument('--case', required=True)
+        if action == 'summarize':
+            cmd.add_argument('--examples', action='store_true',
+                             help='check the three sub-100k networks and shared-port wide TDRs')
         if action in ('prepare-vendor', 'accept-vendor', 'native'):
             cmd.add_argument('--stage', choices=('N1', 'N2') if action == 'native' else ('T1', 'T2'),
                              required=True)
@@ -658,7 +670,7 @@ def main():
     if args.action == 'generate':
         print(generate(args.run.absolute(), args.case), 'ready for T1 preparation')
     elif args.action == 'summarize':
-        rows = summarize(args.run.absolute())
+        rows = summarize(args.run.absolute(), examples=args.examples)
         for name, row in rows.items():
             print(name, *(step + '=' + row[step]['status'] for step in STAGES))
         return int(any(row['E']['status'] != 'PASS' for row in rows.values()))
