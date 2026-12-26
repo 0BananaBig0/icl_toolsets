@@ -543,13 +543,16 @@ def incomplete(folder, error):
     return info
 
 
-def summarize(run, *, examples=False):
-    from local_reset_scale import CASES, EXAMPLES
+def summarize(run, *, examples=False, all_cases=False):
+    from local_reset_scale import CASES, EXAMPLES, HOUR
     rows = {}
     text = ['# Hierarchical reset validation', '',
             '| Case | Elements | Reset TDRs | T1 | N1 | N2 | T2 | E |',
             '| --- | ---: | ---: | --- | --- | --- | --- | --- |']
     cases = EXAMPLES if examples else CASES
+    if all_cases:
+        active = {name: CASES[name] for name in ('hundreds', 'thousands', 'ten_thousands')}
+        cases = active | EXAMPLES | HOUR
     for name, (domains, banks) in cases.items():
         case = run / ('test_' + name)
         expected = dict(domains=domains, targets=2*domains, writes=3*domains, reads=4*domains+1,
@@ -645,7 +648,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     for action in ('generate', 'prepare-vendor', 'accept-vendor', 'native', 'compare', 'summarize'):
-        cmd = commands.add_parser(action)
+        cmd = commands.add_parser(action, allow_abbrev=False)
         if action in ('generate', 'summarize'):
             cmd.add_argument('--run', type=Path, required=True)
         else:
@@ -653,8 +656,14 @@ def main():
         if action == 'generate':
             cmd.add_argument('--case', required=True)
         if action == 'summarize':
-            cmd.add_argument('--examples', action='store_true',
-                             help='check the three sub-100k networks and shared-port wide TDRs')
+            selection = cmd.add_mutually_exclusive_group()
+            selection.add_argument('--examples', action='store_true',
+                                   help='check the three sub-100k networks and shared-port wide TDRs')
+            selection.add_argument('--all-cases', action='store_true',
+                                   help='check all active cases including hour, excluding retired sizes')
+        else:
+            cmd.add_argument('--all-cases', action='store_true',
+                             help='allow hour for an explicitly requested all-case verification')
         if action in ('prepare-vendor', 'accept-vendor', 'native'):
             cmd.add_argument('--stage', choices=('N1', 'N2') if action == 'native' else ('T1', 'T2'),
                              required=True)
@@ -666,19 +675,25 @@ def main():
             cmd.add_argument('--trace', type=Path, required=True)
         if action in ('prepare-vendor', 'native', 'compare'):
             remote = action == 'prepare-vendor'
-            cmd.add_argument('--seconds', type=int, default=120 if remote else 300)
+            cmd.add_argument('--seconds', type=int, default=None if remote else 300)
             cmd.add_argument('--memory-mib', type=int, default=16384 if remote else 20480)
     args = parser.parse_args()
     if args.action == 'generate':
+        if args.case == 'hour' and not args.all_cases:
+            parser.error('hour requires --all-cases')
         print(generate(args.run.absolute(), args.case), 'ready for T1 preparation')
     elif args.action == 'summarize':
-        rows = summarize(args.run.absolute(), examples=args.examples)
+        rows = summarize(args.run.absolute(), examples=args.examples, all_cases=args.all_cases)
         for name, row in rows.items():
             print(name, *(step + '=' + row[step]['status'] for step in STAGES))
         return int(any(row['E']['status'] != 'PASS' for row in rows.values()))
     else:
         case = args.case_dir.absolute()
+        if case.name == 'test_hour' and not args.all_cases:
+            parser.error('hour requires --all-cases')
         if args.action == 'prepare-vendor':
+            if args.seconds is None:
+                args.seconds = 4500 if case.name == 'test_hour' else 120
             print(prepare_vendor(case, args.stage, args.seconds, args.memory_mib), 'ready for vendor')
             return
         if args.action == 'accept-vendor':

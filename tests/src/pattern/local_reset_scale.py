@@ -21,6 +21,7 @@ EXAMPLES = {
     "d39": (39, 20),
     "wide": (1, 0),
 }
+HOUR = {"hour": (320, 2)}
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class CaseSpec:
 
 
 def case_spec(case_id: str) -> CaseSpec:
-    return CaseSpec(case_id, *(CASES | EXAMPLES)[case_id])
+    return CaseSpec(case_id, *(CASES | EXAMPLES | HOUR)[case_id])
 
 
 @dataclass(frozen=True)
