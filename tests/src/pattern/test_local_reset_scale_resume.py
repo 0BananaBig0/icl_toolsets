@@ -85,6 +85,20 @@ class Resume(unittest.TestCase):
             scale.prepare_vendor(self.case, 'T2')
         self.assertFalse((self.case / 'T2').exists())
 
+    def test_rewrite_repeats_the_explicit_schedule(self):
+        # Implicit planning can keep a SIB open across releases. Its main
+        # must still replay exactly, while the rewritten input is explicit.
+        folder = self.case / 'N2'
+        for name in ('native.pdl', 'replay.pdl', 'replay-released.pdl'):
+            (folder / name).write_text('kept open\n')
+        self.rehash('N2')
+        self.assertEqual(scale.require_stage(self.case, 'N2')['status'], 'PASS')
+        (folder / 'repeat.pdl').write_text('kept open\n')
+        self.rehash('N2')
+        with self.assertRaisesRegex(ValueError, 'explicit schedule'):
+            scale.prepare_vendor(self.case, 'T2')
+        self.assertFalse((self.case / 'T2').exists())
+
     def test_failure_metadata_cannot_replace_e_receipt(self):
         returned, _ = self.vendor(scale.prepare_vendor(self.case, 'T2'), 'second')
         scale.accept_vendor(self.case, 'T2', returned)

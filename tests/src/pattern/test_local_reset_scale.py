@@ -11,6 +11,8 @@ import run_local_reset_scale as scale
 from test_local_reset_scale_inputs import Construction
 from test_local_reset_scale_check import Schedule
 from test_local_reset_scale_resume import Resume
+from test_local_reset_scale_wide_check import WideSchedule
+from test_local_reset_scale_wide_inputs import Examples, WideInputs
 
 
 class Gates(unittest.TestCase):
@@ -38,6 +40,19 @@ class Gates(unittest.TestCase):
         with scale.lock(self.case), self.assertRaises(BlockingIOError):
             with scale.lock(self.case):
                 self.fail('second owner')
+
+    def test_examples_require_all_four_receipt_chains(self):
+        result = subprocess.run([sys.executable, '-B', scale.__file__, 'summarize',
+                                 '--run', self.root, '--examples'], capture_output=True)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        rows = scale.load(self.root / 'summary.json')
+        self.assertEqual({name: row['design']['total'] for name, row in rows.items()},
+                         {'wide': 8, 'd05': 12725, 'd20': 50900, 'd39': 99255})
+        self.assertEqual(rows['wide']['expected'], dict(domains=1, targets=3, writes=4,
+                         reads=6, releases=4, compared_bits=6000, reassertions=0))
+        for row in rows.values():
+            self.assertEqual(row['T1']['status'], 'UNRUN')
+            self.assertEqual(row['E']['status'], 'BLOCKED')
 
     def prepared(self):
         scale.generate(self.root, 'hundreds')
@@ -80,13 +95,13 @@ class Gates(unittest.TestCase):
         self.assertEqual(summary['hundreds']['T1']['status'], 'INCONCLUSIVE')
         self.assertEqual(summary['millions']['T1']['status'], 'UNRUN')
 
-    def vendor(self, bundle, name='remote'):
+    def vendor(self, bundle, name='remote', *, omit_last=False):
         remote = self.root / name
         returned = shutil.copytree(bundle, remote / 'bundle')
         for script in (scale.ORACLE, scale.LAUNCHER):
             shutil.copy(script, remote)
         vendor = self.root / 'vendor'
-        vendor.write_text("""#!/bin/sh
+        vendor_program = """#!/bin/sh
 echo 'Tessent Shell 2026.2'
 {
 echo 'Tessent Shell 2026.2'
@@ -105,11 +120,24 @@ echo ICL_TOOLSETS_ORACLE_COMPLETE
 printf 'iProcsForModule ResetScaleTop\niProc oracle {} {\n' >result.pdl
 tail -n+3 source_0.pdl >>result.pdl
 echo '}' >>result.pdl
-""")
+"""
+        if omit_last:
+            vendor_program = vendor_program.replace('tail -n+3 source_0.pdl',
+                                                    'tail -n+3 source_0.pdl | head -n-2')
+        vendor.write_text(vendor_program)
         vendor.chmod(0o700)
         subprocess.run([sys.executable, '-B', remote / scale.LAUNCHER.name, returned, vendor],
                        check=True, cwd=remote)
         return returned, vendor
+
+    def test_short_wide_export_blocks_native(self):
+        self.case = scale.generate(self.root, 'wide')
+        bundle = scale.prepare_vendor(self.case, 'T1')
+        returned, vendor = self.vendor(bundle, omit_last=True)
+        with mock.patch.object(scale, 'TESSENT', str(vendor)):
+            with self.assertRaisesRegex(ValueError, 'incomplete oracle'):
+                scale.accept_vendor(self.case, 'T1', returned)
+        self.blocked('N1')
 
     def test_wrong_executable(self):
         self.case.rmdir()

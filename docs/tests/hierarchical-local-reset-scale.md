@@ -1,9 +1,11 @@
 # Hierarchical local reset at scale
 
 **Current scope** includes files for which each Tessent run takes less than
-30 minutes. The 513-, 2,545- and 25,450-element cases all passed. The other
-two sizes appear only as historical measurements. The retained
-`summary-under-30m.json` contains the three qualifying cases.
+30 minutes. The [four new examples](#sub-100000-examples) include a shared
+control domain with three 1,000-bit registers. The earlier 513-, 2,545- and
+25,450-element cases passed in run `20261226_02`. Its retained
+`summary-under-30m.json` covers those three cases. The two larger designs
+from the original series appear only as historical measurements.
 
 This campaign tests whether the generator can discover, release and retain
 four nested resets per domain. It uses one complete design per size and two
@@ -41,13 +43,41 @@ Each SIB has a select expression (`sel & open`) and a bypass `ScanMux`.
 Each reset TDR drives its child through a `DataMux` and `ToResetPort`,
 implementing `parent_reset OR NOT release`. The TAP and BSDL provide access.
 
+## Sub-100,000 examples
+
+| ID | Domains | SIBs | Payload TDRs | Reset TDRs | Total elements | Payload width |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| d05 | 5 | 6,405 | 6,300 | 20 | 12,725 | 8 |
+| d20 | 20 | 25,620 | 25,200 | 80 | 50,900 | 8 |
+| d39 | 39 | 49,959 | 49,140 | 156 | 99,255 | 8 |
+| wide | 1 | 1 | 3 | 4 | 8 | 1,000 |
+
+The first three use the same workload and 20 banks per domain. In `wide`,
+the single SIB opens a path through four reset TDRs and three adjacent
+registers. Module `Domain` declares `tdr0[999:0]`, `tdr1[999:0]` and
+`tdr2[999:0]` together. They share `ijtag_ce`, `ijtag_se`, `ijtag_ue`
+and `ijtag_reset`. The parent connects the enables to its capture, shift
+and update ports. The fourth reset stage drives the shared reset through
+`d0000.ijtag_to_reset`. The path grows from one bit to 3,005 bits.
+Bit 0 of each payload feeds the next register or the module output.
+
+The wide caller fills successive registers with 125 copies of byte `A5`,
+`3C` and `96`, reading each back before the next write. It replaces
+`tdr0` with 125 copies of `5A`, reads it and checks that `tdr1` and
+`tdr2` retained their original values. Six reads compare 6,000 bits across
+3,000 distinct payload bits. Each scan can observe all three self-captures.
+When a vendor frame compares all three, the checker verifies every bit and
+credits at most one requested read on a stable frame. The full comparison
+alone cannot identify which sibling the caller named. The source audit
+and target-specific native traces check that distinction.
+
 ## What qualifies
 
 | Stage | Required evidence |
 | --- | --- |
 | T1 | A fresh Tessent process reads the original ICL with the AccessProbe BSDL and executes the entire explicit caller. It exports a complete oracle procedure. This gate precedes every native operation on the case. |
 | N1 | The native generator schedules the explicit caller unchanged. Check the nearest reset associations, every requested event and exact replay. |
-| N2 | A separate invocation receives only the implicit caller, ICL and BSDL. The generated caller must match the explicit projection. Repeat it and replay the scheduled frames. |
+| N2 | A separate invocation receives only the implicit caller, ICL and BSDL. Its rewritten caller must match the explicit input. Running that rewrite must reproduce N1 without adding releases. Replay N2's scheduled frames exactly. |
 | T2 | A fresh Tessent process executes exactly N2's published `released.pdl` with the original setup. The T1 receipt cannot authorize this step even when both submitted programs have identical bytes. |
 | E | Replay four resolved schedules against the event model. Independently invoke each vendor procedure through the generator and compare every resolved apply in order with its original export. |
 
@@ -139,6 +169,91 @@ The original `summarize --run "$run"` command checks all five sizes.
 Its nonzero exit records the incomplete historical campaign. Archive failed
 attempts and any invalidated successors, including their receipts, before retrying. A change
 to the original design, binding or callers requires a fresh T1.
+
+For the four new cases, use a separate empty run directory and repeat the
+five stages above for each ID in the [examples table](#sub-100000-examples).
+Use `--seconds 1790` for both vendor preparations. Verify the four receipt
+chains and write `summary.md` and `summary.json` with
+
+```sh
+python3 -B "$runner" summarize --examples --run "$run"
+```
+
+The command exits nonzero if any comparison is incomplete. For a completed
+case, `elapsed_s` spans the start of T1 preparation through publication of E
+on the workstation clock. It includes transfers, waiting and local checks.
+Vendor tool time and peak child RSS appear separately in the JSON.
+
+`summarize` reports times without enforcing the budgets. After it succeeds,
+run this separate check even if you changed `--seconds`. Each T1 and T2
+tool time must be positive and below 30 minutes. The total elapsed time
+for `d39` must be positive and below one hour. Reject the run if either
+check fails.
+
+```sh
+python3 -B - "$run/summary.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as source:
+    cases = json.load(source)
+for name in ('d05', 'd20', 'd39', 'wide'):
+    for stage in ('T1', 'T2'):
+        seconds = cases[name][stage]['tool_s']
+        if not 0 < seconds < 1800:
+            raise SystemExit(f"{name} {stage} outside budget at {seconds} s")
+elapsed = cases['d39']['elapsed_s']
+if not 0 < elapsed < 3600:
+    raise SystemExit(f"d39 outside elapsed time budget at {elapsed} s")
+PY
+```
+
+## Run 20261226_03
+
+The local evidence directory is `.worktrees/reset-scale-evidence/run_20261226_03/`.
+It contains the four input sets in `examples.zip` and in each case's
+`inputs/` directory. The stage receipts link the inputs, commands, tool
+hashes and result files. Each vendor request has its own nonce.
+Remote attempts remain under
+`/data/workspaces/lianghuaxiao/test/tessent_ijtag/test_icl_toolsets/test_hierarchical_local_reset_scale/run_20261226_03/`.
+
+All four cases passed T1, N1, N2, T2 and E with Tessent Shell 2026.2
+and the dynamic generator. Each stage cell below gives **seconds / peak
+child RSS in KiB**. T1 and T2 use tool time. N1, N2 and E use stage wall
+time after predecessor verification and the largest measured child RSS.
+The elapsed column also includes waiting between stages and any retries.
+Cases can overlap while the vendor runs remain serial.
+
+| Case | T1 | N1 | N2 | T2 | E | Elapsed seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| d05 | 14.358 / 687,864 | 0.258 / 13,556 | 0.270 / 13,620 | 14.445 / 691,476 | 0.339 / 13,644 | 142.026 |
+| d20 | 121.772 / 1,060,072 | 0.394 / 17,852 | 0.436 / 17,876 | 120.113 / 1,057,376 | 0.712 / 17,500 | 401.902 |
+| d39 | 463.885 / 1,507,288 | 0.578 / 23,988 | 0.608 / 23,988 | 448.332 / 1,497,188 | 1.535 / 26,528 | 1,212.637 |
+| wide | 7.230 / 624,236 | 19.970 / 99,744 | 37.424 / 99,920 | 7.181 / 623,364 | 11.848 / 87,868 | 332.392 |
+
+| Case | Releases | Targeted payloads | Writes | Reads | Compared bits | N2 / T2 shifts | Reverse matches |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| d05 | 20 / 20 | 10 / 6,300 | 15 | 21 | 168 | 8,810 / 5,254 | 2 / 2 |
+| d20 | 80 / 80 | 40 / 25,200 | 60 | 81 | 648 | 39,530 / 24,919 | 2 / 2 |
+| d39 | 156 / 156 | 78 / 49,140 | 117 | 157 | 1,256 | 88,778 / 58,872 | 2 / 2 |
+| wide | 4 / 4 | 3 / 3 | 4 | 6 | 6,000 | 42,084 / 42,075 | 2 / 2 |
+
+All schedules agreed on the requested events and showed zero reset
+reassertions. Each vendor invocation stayed below 30 minutes. The largest
+case finished in 20 minutes 13 seconds, including setup and transfers.
+Vendor processing dominated those three repeated networks. The wide
+case used the general scheduler. Its native stages include separate
+generation and replay processes. The patterns check retention and both
+end bits without toggling every bit, so they establish no fault coverage.
+
+The first wide N2 attempt exposed a validator error. The explicit caller
+closes and reopens the SIB between releases. The implicit planner keeps
+it open. The four extra route frames account for the difference between
+42,088 shifts in N1 and 42,084 in N2. Comparing the two schedules byte
+for byte rejected valid routing. The corrected check compares generation
+from the rewritten caller with N1, since those inputs are identical.
+Both native patterns must independently replay byte for byte. The failed
+attempt remains under `test_wide/attempts/implicit-vs-explicit/`.
 
 ## Capacity
 

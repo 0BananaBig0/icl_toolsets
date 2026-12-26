@@ -15,6 +15,12 @@ CASES = {
     "hundred_thousands": (100, 20),
     "millions": (1000, 20),
 }
+EXAMPLES = {
+    "d05": (5, 20),
+    "d20": (20, 20),
+    "d39": (39, 20),
+    "wide": (1, 0),
+}
 
 
 @dataclass(frozen=True)
@@ -27,7 +33,7 @@ class CaseSpec:
 
 
 def case_spec(case_id: str) -> CaseSpec:
-    return CaseSpec(case_id, *CASES[case_id])
+    return CaseSpec(case_id, *(CASES | EXAMPLES)[case_id])
 
 
 @dataclass(frozen=True)
@@ -64,6 +70,10 @@ def inventory(spec: CaseSpec) -> Iterator[Element]:
             path = f"{prefix}.r{stage}.release"
             yield Element(path, "reset", 1, reset, (entrance,), stage)
             reset = path
+        if spec.id == "wide":
+            for i in range(3):
+                yield Element(f"{prefix}.tdr{i}", "payload", 1000, reset, (entrance,), 4 + i)
+            continue
         for b in range(spec.banks):
             bank = f"{prefix}.b{b:02d}"
             gate = f"{prefix}.open_b{b:02d}"
@@ -81,11 +91,11 @@ def audit_inventory(spec: CaseSpec, elements: Iterable[Element]) -> InventorySum
     counts = dict(sib=0, payload=0, reset=0)
     bits = 0
 
-    def check(path, role, reset, parents, position):
+    def check(path, role, reset, parents, position, width=1):
         nonlocal bits
         item = next(stream, None)
         if (item is None or item.path != path or item.role != role or
-                item.width != (8 if role == "payload" else 1) or item.default or
+                item.width != width or item.default or
                 item.reset != reset or item.selectors != parents or item.position != position):
             raise ValueError(f"invalid inventory at {path}, got {item}")
         counts[role] += 1
@@ -99,6 +109,10 @@ def audit_inventory(spec: CaseSpec, elements: Iterable[Element]) -> InventorySum
         chain = [root + ".r%d.release" % i for i in range(4)]
         for i, path in enumerate(chain):
             check(path, "reset", chain[i-1] if i else None, outer, i)
+        if spec.id == "wide":
+            for position, name in enumerate(("tdr0", "tdr1", "tdr2"), 4):
+                check(root + "." + name, "payload", chain[3], outer, position, 1000)
+            continue
         for b in range(spec.banks):
             bank = root + ".b%02d" % b
             inner = outer + (root + ".open_b%02d" % b,)
@@ -106,7 +120,7 @@ def audit_inventory(spec: CaseSpec, elements: Iterable[Element]) -> InventorySum
             for p in range(63):
                 route = inner + (bank + ".open_p%02d" % p,)
                 check(route[-1], "sib", chain[3], inner, p)
-                check(bank + ".p%02d.value" % p, "payload", chain[3], route, 0)
+                check(bank + ".p%02d.value" % p, "payload", chain[3], route, 0, 8)
     if next(stream, None) is not None:
         raise ValueError("unexpected trailing inventory")
     return InventorySummary(counts["sib"], counts["payload"], counts["reset"],
@@ -118,17 +132,22 @@ FILES = ("network.icl", "model.bsdl", "events.jsonl", "explicit.pdl", "implicit.
 
 
 def write_network(spec: CaseSpec, destination: Path) -> None:
+    wide = spec.id == "wide"
     with destination.open("w", encoding="ascii", newline="\n") as out:
         def begin(name):
+            prefix = "ijtag_" if wide and name == "Domain" else ""
             out.write(f"Module {name} {{\n"
                       "  ScanInPort si; SelectPort sel; TCKPort tck;\n"
-                      "  CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue;\n"
+                      f"  CaptureEnPort {prefix}ce; ShiftEnPort {prefix}se; UpdateEnPort {prefix}ue;\n"
                       "  ResetPort ijtag_reset;\n")
 
         def instance(name, module, source, select, reset):
+            port = "ijtag_" if wide and module == "Domain" else ""
+            net = "ijtag_" if wide and module == "ResetStage" else ""
             out.write(f"  Instance {name} Of {module} {{\n"
                       f"    InputPort si = {source}; InputPort sel = {select};\n"
-                      "    InputPort ce = ce; InputPort se = se; InputPort ue = ue;\n"
+                      f"    InputPort {port}ce = {net}ce; InputPort {port}se = {net}se; "
+                      f"InputPort {port}ue = {net}ue;\n"
                       f"    InputPort tck = tck; InputPort ijtag_reset = {reset};\n")
             if module == "Domain":
                 out.write("    InputPort trst = trst;\n")
@@ -140,7 +159,7 @@ def write_network(spec: CaseSpec, destination: Path) -> None:
                 out.write(f"  ScanRegister {gate} {{ ScanInSource {source}; "
                           f"CaptureSource {gate}; ResetValue 1'b0; }}\n"
                           f"  LogicSignal sel_{name} {{ sel & {gate}; }}\n")
-                # The domain's only ResetPort serves bank selectors. Its source
+                # The domain's only ResetPort serves selectors or wide TDRs. Its source
                 # exits at r3 and re-enters here. The stages use a separate TRST.
                 reset = name + ".ijtag_to_reset" if module == "Domain" else "ijtag_reset"
                 instance(name, module, gate, "sel_" + name, reset)
@@ -149,13 +168,14 @@ def write_network(spec: CaseSpec, destination: Path) -> None:
                           f"1'b0: {gate}; 1'b1: {name}.so; }}\n")
             out.write(f"  ScanOutPort so {{ Source {source}; }}\n")
 
-        begin("Leaf")
-        out.write("  ScanRegister value[7:0] { ScanInSource si; CaptureSource value; "
-                  "ResetValue 8'b00000000; }\n"
-                  "  ScanOutPort so { Source value[0]; }\n}\n")
-        begin("Bank")
-        segment("Leaf", (f"p{p:02d}" for p in range(63)), "si")
-        out.write("}\n")
+        if not wide:
+            begin("Leaf")
+            out.write("  ScanRegister value[7:0] { ScanInSource si; CaptureSource value; "
+                      "ResetValue 8'b00000000; }\n"
+                      "  ScanOutPort so { Source value[0]; }\n}\n")
+            begin("Bank")
+            segment("Leaf", (f"p{p:02d}" for p in range(63)), "si")
+            out.write("}\n")
         begin("ResetStage")
         out.write("  ScanRegister release { ScanInSource si; CaptureSource release; "
                   "ResetValue 1'b0; }\n"
@@ -169,7 +189,14 @@ def write_network(spec: CaseSpec, destination: Path) -> None:
             instance(f"r{i}", "ResetStage", si, "sel", rst)
             si, rst = f"r{i}.so", f"r{i}.ijtag_to_reset"
         out.write(f"  ToResetPort ijtag_to_reset {{ Source {rst}; }}\n")
-        segment("Bank", (f"b{b:02d}" for b in range(spec.banks)), si)
+        if wide:
+            for i in range(3):
+                out.write(f"  ScanRegister tdr{i}[999:0] {{ ScanInSource {si}; "
+                          f"CaptureSource tdr{i}; ResetValue 1000'b{'0' * 1000}; }}\n")
+                si = f"tdr{i}[0]"
+            out.write(f"  ScanOutPort so {{ Source {si}; }}\n")
+        else:
+            segment("Bank", (f"b{b:02d}" for b in range(spec.banks)), si)
         out.write("}\n")
         begin("Network")
         out.write("  TRSTPort trst;\n")
@@ -200,6 +227,14 @@ class Event:
 
 
 def functional_events(spec: CaseSpec) -> Iterator[Event]:
+    if spec.id == "wide":
+        writes = ((0, "a5"), (1, "3c"), (2, "96"), (0, "5a"))
+        operations = [(tdr, byte, kind) for tdr, byte in writes for kind in ("write", "read")]
+        operations.extend(((1, "3c", "read"), (2, "96", "read")))
+        for ordinal, (tdr, byte, kind) in enumerate(operations, 1):
+            yield Event(ordinal, 0, f"core.d0000.tdr{tdr}", kind, 1000,
+                        int(byte * 125, 16), (1 << 1000) - 1, ordinal)
+        return
     ordinal = 0
     for d in range(spec.domains):
         prefix = f"core.d{d:04d}"
@@ -243,7 +278,7 @@ def write_inputs(spec: CaseSpec, directory: Path) -> None:
             if event.ordinal == 7 * event.domain + 1:
                 for i in range(4):
                     explicit.write(f"iWrite core.d{event.domain:04d}.r{i}.release 0b1\niApply\n")
-            group = f"i{event.kind.title()} {event.target} 0b{event.value:08b}\niApply\n"
+            group = f"i{event.kind.title()} {event.target} 0b{event.value:0{event.width}b}\niApply\n"
             explicit.write(group)
             implicit.write(group)
     manifest = dict(asdict(spec), sha256=_hashes(directory))
@@ -269,17 +304,26 @@ class _Source:
 
 def _audit_network(spec, src):
     check = src.expect
+    wide = spec.id == "wide"
 
     def ports(module):
         check(f"Module {module} {{")
         check("  ScanInPort si; SelectPort sel; TCKPort tck;")
-        check("  CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue;")
+        if wide and module == "Domain":
+            check("  CaptureEnPort ijtag_ce; ShiftEnPort ijtag_se; UpdateEnPort ijtag_ue;")
+        else:
+            check("  CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue;")
         check("  ResetPort ijtag_reset;")
 
     def child(path, module, si, sel, rst):
         check(f"  Instance {path} Of {module} {{")
         check(f"    InputPort si = {si}; InputPort sel = {sel};")
-        check("    InputPort ce = ce; InputPort se = se; InputPort ue = ue;")
+        if wide and module == "Domain":
+            check("    InputPort ijtag_ce = ce; InputPort ijtag_se = se; InputPort ijtag_ue = ue;")
+        elif wide and module == "ResetStage":
+            check("    InputPort ce = ijtag_ce; InputPort se = ijtag_se; InputPort ue = ijtag_ue;")
+        else:
+            check("    InputPort ce = ce; InputPort se = se; InputPort ue = ue;")
         check(f"    InputPort tck = tck; InputPort ijtag_reset = {rst};")
         if module == "Domain":
             check("    InputPort trst = trst;")
@@ -298,13 +342,14 @@ def _audit_network(spec, src):
                   f"1'b0: open_{name}; 1'b1: {name}.so; }}")
         check("  ScanOutPort so { Source route_%s; }" % (pattern % (length - 1)))
 
-    ports("Leaf")
-    check("  ScanRegister value[7:0] { ScanInSource si; CaptureSource value; ResetValue 8'b00000000; }")
-    check("  ScanOutPort so { Source value[0]; }")
-    check("}")
-    ports("Bank")
-    chain("Leaf", "p%02d", 63, "si")
-    check("}")
+    if not wide:
+        ports("Leaf")
+        check("  ScanRegister value[7:0] { ScanInSource si; CaptureSource value; ResetValue 8'b00000000; }")
+        check("  ScanOutPort so { Source value[0]; }")
+        check("}")
+        ports("Bank")
+        chain("Leaf", "p%02d", 63, "si")
+        check("}")
     ports("ResetStage")
     check("  ScanRegister release { ScanInSource si; CaptureSource release; ResetValue 1'b0; }")
     # With q=0 assert for both parent levels, with q=1 pass both levels.
@@ -318,7 +363,13 @@ def _audit_network(spec, src):
     for i in (1, 2, 3):
         child(f"r{i}", "ResetStage", f"r{i-1}.so", "sel", f"r{i-1}.ijtag_to_reset")
     check("  ToResetPort ijtag_to_reset { Source r3.ijtag_to_reset; }")
-    chain("Bank", "b%02d", spec.banks, "r3.so")
+    if wide:
+        for i, source in enumerate(("r3.so", "tdr0[0]", "tdr1[0]")):
+            check(f"  ScanRegister tdr{i}[999:0] {{ ScanInSource {source}; "
+                  f"CaptureSource tdr{i}; ResetValue 1000'b{0:01000b}; }}")
+        check("  ScanOutPort so { Source tdr2[0]; }")
+    else:
+        chain("Bank", "b%02d", spec.banks, "r3.so")
     check("}")
     ports("Network")
     check("  TRSTPort trst;")
@@ -343,12 +394,12 @@ def _audit_programs(spec, events, explicit, implicit):
         source.expect("iProcsForModule ResetScaleTop")
         source.expect("iReset")
 
-    def group(number, domain, path, kind, value):
+    def group(number, domain, path, kind, value, width=8):
         events.expect(json.dumps(dict(ordinal=number, domain=domain, target=path, kind=kind,
-                                      width=8, value=value, mask=255, apply=number)))
+                                      width=width, value=value, mask=2**width - 1, apply=number)))
         for source in explicit, implicit:
             command = "iRead" if kind == "read" else "iWrite"
-            source.expect(f"{command} {path} 0b{value:08b}")
+            source.expect(f"{command} {path} 0b{value:0{width}b}")
             source.expect("iApply")
 
     for d in range(spec.domains):
@@ -356,6 +407,14 @@ def _audit_programs(spec, events, explicit, implicit):
         for stage in range(4):
             explicit.expect(f"iWrite {prefix}r{stage}.release 0b1")
             explicit.expect("iApply")
+        if spec.id == "wide":
+            held = {}
+            writes = {1: 0xa5, 3: 0x3c, 5: 0x96, 7: 0x5a}
+            for i, tdr in enumerate((0, 0, 1, 1, 2, 2, 0, 0, 1, 2), 1):
+                if i in writes:
+                    held[tdr] = int.from_bytes(bytes([writes[i]]) * 125, "big")
+                group(i, d, prefix + f"tdr{tdr}", "write" if i in writes else "read", held[tdr], 1000)
+            continue
         a = prefix + "b00.p00.value"
         b = prefix + "b%02d.p62.value" % (spec.banks - 1)
         offset = d % 127
@@ -363,7 +422,8 @@ def _audit_programs(spec, events, explicit, implicit):
         for i, (path, value) in enumerate(((a, x), (a, x), (b, y), (b, y),
                                             (a, z), (a, z), (b, y)), 1):
             group(7 * d + i, d, path, "write" if i in (1, 3, 5) else "read", value)
-    group(7 * spec.domains + 1, 0, "core.d0000.b00.p00.value", "read", 128)
+    if spec.id != "wide":
+        group(7 * spec.domains + 1, 0, "core.d0000.b00.p00.value", "read", 128)
     for source in events, explicit, implicit:
         source.expect()
 
