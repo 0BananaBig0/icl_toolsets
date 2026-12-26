@@ -12,7 +12,7 @@ BINARY = Path(os.environ.get('PDL_TRACE', ROOT / 'build/pdl_pattern_trace')).res
 
 
 class Trace(unittest.TestCase):
-    def grouped(self, source, design=None, bsdl=()):
+    def grouped(self, source, design=None, bsdl=(), entry=''):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             (root / 'input.pdl').write_text(source)
@@ -24,9 +24,28 @@ class Trace(unittest.TestCase):
  Alias inverse[3:0] = ~r;
  ScanOutPort so { Source s[0]; }
 }''')
-            return subprocess.run([str(BINARY), str(root / 'input.pdl'), '',
+            return subprocess.run([str(BINARY), str(root / 'input.pdl'), entry,
                                    '--apply-groups', 'M', '--icl', str(root / 'input.icl'), *bsdl],
                                   capture_output=True, text=True, timeout=10)
+
+    def test_grouped_wrapper_retains_masks_and_terminal_group(self):
+        body = ('iReset\niWrite r 0b0010\niWrite s 0b0001\n'
+                'iRead r[3:0] 0b01xx\niApply\niRead s 0b0001\niApply\n')
+        wrapped = 'iProcsForModule M\niProc export {} {\n' + body + '}\n'
+        proc = self.grouped(wrapped, entry='export')
+        main = self.grouped('iPDLLevel 0\niProcsForModule M\niReset\n'
+                            'iWrite s 1\niWrite r 3\niWrite r[0] 0\n'
+                            'iRead r 0b01xx\niApply\niRead s 1\niApply\n')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(main.returncode, 0, main.stderr)
+        self.assertEqual(proc.stdout, main.stdout)
+        events = json.loads(proc.stdout)['operations']
+        self.assertEqual(len(events), 3)
+        self.assertEqual(events[1]['reads'],
+                         [['r', i, v] for i, v in enumerate('xx10')])
+        pending = self.grouped(wrapped.replace('iApply\n}', '}'), entry='export')
+        self.assertNotEqual(pending.returncode, 0)
+        self.assertEqual(pending.stdout, '')
 
     def test_raw_default_chain_numeric_and_unknown_spelling(self):
         design = ("Module M { ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se; UpdateEnPort ue; TCKPort tck; ResetPort reset; ScanRegister r[7:0] { ScanInSource si; } "

@@ -36,6 +36,7 @@ SOURCES = ['icl_driver.cc', 'format_tree.cc', 'format_job.cc', 'json.cc',
            'pattern_tap.h', 'pattern_tap_execution.h', 'pattern_tap_network.cc', 'pattern_state.cc', 'pattern_tap_execution.cc',
            'pattern_address.cc', 'pattern_netlist.cc', 'pattern_netlist.h',
            'pattern_logic.cc', 'pattern_symbolic.cc', 'pattern_values.cc',
+           'pattern_segment_tree.cc', 'pattern_segment_pdl.cc', 'pattern_segment_schedule.cc',
            'pattern_scheduler.cc', 'icl_pattern_generation_main.cc', 'file_output.h',
            'pattern_runtime.cc', 'pattern_flatten.cc']
 SOURCES += ['pattern_data.cc', 'pattern_data.h', 'pattern_merge.cc',

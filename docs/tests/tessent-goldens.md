@@ -46,9 +46,12 @@ matches. Dynamic/unhandled commands, pending actions at a non-apply boundary,
 unknown targets and AccessTogether aliases fail qualification. AccessTogether
 needs explicit group-obligation support before it can be canonicalized safely.
 Repeated state assumptions retain their order, including known-to-X history.
-Expansion is bounded to 256 Ki bits per trace;
-canonicalization uses ordered maps, O(expanded bits × log distinct bits), with no
-schedule enumeration.
+The general resolver bounds expansion to 256 Ki bits per trace.
+Canonicalization uses ordered maps, O(expanded bits × log distinct bits).
+For [repeated scan segments](../src/pattern/pattern-generation.md#repeated-scan-segments),
+the static reader instead bounds expansion to 256 Ki bits per apply and emits
+one resolved group at a time. Both paths retain the same ordered JSON format.
+Discard partial output if the trace process fails.
 
 A TDR must be selected before its update. Its controlling SIB may close on that
 same update. The scheduler regression uses the existing ResourceAccessTop

@@ -30,6 +30,7 @@
 #include "pattern/pattern_resources.h"
 #include "pattern/pattern_runtime.h"
 #include "pattern/pattern_scheduler.h"
+#include "pattern/pattern_segment_schedule.h"
 #include "pattern/pattern_state.h"
 #include "pattern/pattern_stil.h"
 #include "pattern/pattern_symbolic.h"
@@ -1958,6 +1959,82 @@ int Publish(const ArtifactPaths& paths, Artifacts& artifacts,
   std::cout << success_messages;
   return std::cout ? 0 : 2;
 }
+void AddResetReport(const Options& options, const std::string& output,
+                    std::string& reassertions, ArtifactPaths& paths,
+                    Artifacts& artifacts, std::string& messages,
+                    std::string& log_path) {
+  const auto report =
+      std::filesystem::path(output).replace_extension(".rpt").string();
+  std::error_code ec;
+  const auto status = std::filesystem::symlink_status(report, ec);
+  const bool existing =
+      std::filesystem::is_regular_file(status) && IsResetReport(report);
+  if (!reassertions.empty() || existing) {
+    log_path.clear();
+    paths.outputs.push_back(report);
+    paths.Check();
+    log_path = options.log;
+    if (status.type() != std::filesystem::file_type::not_found && !existing) {
+      throw std::runtime_error("unrelated file at reset report path: " +
+                               report);
+    }
+    if (reassertions.empty()) {
+      reassertions = "No local reset reassertions.\n";
+    } else {
+      messages += "info: local reset reassertions reported in " + report + "\n";
+    }
+    artifacts.emplace_back(report, kResetHeading + reassertions);
+  }
+}
+
+// Only a single static program or a literal invocation of a vendor export.
+// Preserve the normal runtime for Tcl, entry selection and partial operations.
+bool TrySegments(const Options& options, const pattern::Design& design,
+                 const std::string& top, Artifacts& artifacts) {
+  if (options.strict_ieee || options.debug || options.model_readback ||
+      options.physical || options.active_tck.period || !options.stil.empty() ||
+      !options.local_reset_commands.empty() || !options.sets.empty() ||
+      !options.setup.empty() || !options.end.empty() ||
+      !options.skip_child_blocks.empty() || options.icl.size() != 1 ||
+      options.bsdl.size() != 1 || options.pdl.size() > 2) {
+    return false;
+  }
+  const auto tree = pattern::CompactSegmentTree(design, top);
+  if (!tree) return false;
+  std::string entry;
+  if (options.pdl.size() == 2) {
+    if (!options.local_reset.empty()) return false;
+    const pdl::Document call(Read(options.pdl.back()));
+    if (!call.ok() || call.commands().size() != 1) return false;
+    const auto& words = call.commands().front().words;
+    if (words.size() != 2 || !words[0].literal || words[0].value != "iCall" ||
+        !words[1].literal || words[1].value.empty() ||
+        call.source() != "iCall " + words[1].value + "\n") {
+      return false;
+    }
+    entry = words[1].value;
+  }
+  if (!options.pdl.empty()) {
+    auto scheduled =
+        pattern::ScheduleSegments(*tree, top, Read(options.pdl.front()), entry);
+    if (!scheduled ||
+        (!options.local_reset.empty() && scheduled->released.empty())) {
+      return false;
+    }
+    if (!options.local_reset.empty()) {
+      artifacts.emplace_back(options.local_reset,
+                             std::move(scheduled->released));
+    }
+    artifacts.emplace_back(
+        options.output.empty() ? "out/" + top + ".pdl" : options.output,
+        std::move(scheduled->pattern));
+  }
+  if (!options.local_reset_structure.empty()) {
+    artifacts.emplace_back(options.local_reset_structure,
+                           pattern::SegmentResetStructure(*tree));
+  }
+  return true;
+}
 }  // namespace
 int main(int argc, char** argv) {
   if (argc == 2 &&
@@ -2112,13 +2189,24 @@ int main(int argc, char** argv) {
                      options.stil};
     paths.Check();
     log_path = options.log;
+    Artifacts artifacts;
+    if (TrySegments(options, design, top, artifacts)) {
+      for (const auto& warning : design.warnings()) messages += warning + "\n";
+      std::string reassertions;
+      if (!output.empty()) {
+        AddResetReport(options, output, reassertions, paths, artifacts,
+                       messages, log_path);
+      }
+      return Publish(paths, artifacts,
+                     output.empty() ? options.local_reset_structure : output,
+                     log_path, messages);
+    }
     const auto network = pattern::ElaborateTapNetwork(design, "::" + top);
     if (options.strict_ieee) {
       pattern::CheckIeeeBindings(network.netlist);
       pattern::CheckIeeeAddressBindings(network.netlist);
       pattern::CheckIndependentSelections(network.netlist);
     }
-    Artifacts artifacts;
     if (!options.local_reset_structure.empty()) {
       icl::Json::Members entries;
       for (const auto& [instance, target] :
@@ -2446,29 +2534,8 @@ int main(int argc, char** argv) {
       artifacts.emplace_back(options.local_reset_commands,
                              std::move(*resets.commands));
     }
-    const auto report =
-        std::filesystem::path(output).replace_extension(".rpt").string();
-    std::error_code ec;
-    const auto status = std::filesystem::symlink_status(report, ec);
-    const bool existing =
-        std::filesystem::is_regular_file(status) && IsResetReport(report);
-    if (!resets.report.empty() || existing) {
-      log_path.clear();
-      paths.outputs.push_back(report);
-      paths.Check();
-      log_path = options.log;
-      if (status.type() != std::filesystem::file_type::not_found && !existing) {
-        throw std::runtime_error("unrelated file at reset report path: " +
-                                 report);
-      }
-      if (resets.report.empty()) {
-        resets.report = "No local reset reassertions.\n";
-      } else {
-        messages +=
-            "info: local reset reassertions reported in " + report + "\n";
-      }
-      artifacts.emplace_back(report, kResetHeading + resets.report);
-    }
+    AddResetReport(options, output, resets.report, paths, artifacts, messages,
+                   log_path);
     if (stil) artifacts.emplace_back(options.stil, stil->Finish());
     artifacts.emplace_back(output, pdl);
     return Publish(paths, artifacts, output, log_path, messages);

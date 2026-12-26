@@ -378,6 +378,24 @@ iCall generated_pattern
 The optional `--only_release_local_reset` file preserves the caller's source form.
 Only the main output uses the level-0 wrapper.
 
+### Repeated scan segments
+
+For a single BSDL-backed TAP, the generator can share a scan description
+across repeated domains, banks and leaves. It checks every connection,
+including the serial order and the reset chain, before using this path.
+Each instance retains its own state. A domain switch closes the previous
+entrance while opening the requested one. The route **before** that update
+determines which bits shift. A child release takes effect only after its
+parent has released on an earlier update.
+
+This path supports a literal initial reset followed by individual whole
+payload accesses or monotonic releases, and replay of complete scan frames.
+It checks an inserted release sequence by scheduling the rewritten caller
+again with automatic insertion disabled. Other inputs and options, including
+strict IEEE checking, Tcl and physical replay, use the general implementation.
+See the [scale campaign](../../tests/hierarchical-local-reset-scale.md)
+for measured coverage and limits.
+
 ### Ordered strict inputs
 
 A versioned stream must start with `iPDLLevel 0 -version STD_1687_2014` or
