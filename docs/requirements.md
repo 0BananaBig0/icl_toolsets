@@ -216,7 +216,8 @@ For a logical full write to hidden self-capturing storage followed by a
 read of the same register, two independent TAP lanes sharing TCK may
 use a greedy sequence of individually verified frames. This exception
 covers two through six initially closed, active-high selectors and a
-target of at most 128 bits. Allow at most one positive counted TCK wait
+target of at most 256 bits. Joint search retains its 128-bit limit.
+Allow at most one positive counted TCK wait
 between the applies. Both idle edges must preserve state. Preview the
 exact count and require unchanged state and fill. Execute the real wait
 once in its original position. Verify each selector's routing effect, every

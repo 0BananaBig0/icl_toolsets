@@ -195,6 +195,29 @@ class IndependentTapPhases(unittest.TestCase):
                 with self.subTest(width=width, mismatch=mismatch):
                     self.check_selector_read(width, shared, depth, tail, mismatch=mismatch)
 
+    def test_wide_selector_frames_with_downstream_storage(self):
+        self.check_selector_read(129, True, 4, 4, mismatch=True)
+
+    def test_wide_selector_frames_preserve_capture_across_wait(self):
+        source, models = self.selector_network(256, 4)
+        value = int('d2a570c3b6148f29' * 4, 16)
+        expected = value ^ (2**256 - 1)
+        body = ('iPDLLevel 1; iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; '
+                f'iApply; iWrite c1.value {value}; iApply; iRunLoop 23 -tck; '
+                f'iRead c1.value {expected}; iApply; '
+                'iNote c1=[iGetReadData c1.value -bin]; iNote status=[iGetStatus]; '
+                f'iRead c1.value {value}; iApply; iNote again=[iGetStatus];\n')
+        text = self.replay_source(source, models, 2, body, ('--model_readback',))
+        before, after = text.split('iRunLoop 23 -tck\n')
+        self.assertEqual(before.count('iApply'), 6)
+        self.assertEqual(before.count('iApply -together'), 3)
+        self.assertEqual(before.count('iRead tap0.INSTRUCTION 0b0001\n'), 3)
+        self.assertIn(f'iWrite c1.value 0b{value:0256b}\n', before.split('iApply')[-2])
+        self.assertEqual(after.count('iApply'), 2)
+        self.assertIn(f'iRead c1.value 0b{expected:0256b}\n', after.split('iApply')[0])
+        self.assertIn(f'iNote c1=0b{value:0256b}\niNote status=256\n', after)
+        self.assertTrue(after.endswith(f'iRead c1.value 0b{value:0256b}\niApply\niNote again=256\n'))
+
     def test_greedy_selector_preserves_ordinary_bit(self):
         source, models = self.selector_network()
         # Only after opening gate0 does the path reveal that payload and

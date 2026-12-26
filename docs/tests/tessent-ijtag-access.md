@@ -2146,6 +2146,112 @@ or retries, including 33 independent TAP tests. Both also passed
 11,240 IEEE checks, seven offline certified cases and 114 directional
 round trips.
 
+### Wide selector frames
+
+On 2026-12-26, `bf093528` completed 48 of 48 requests. The baseline
+at `df0909ad` completed 18 and reached its solver limit on 30. For the
+128-bit target behind four selectors, dynamic median time fell from
+16.87 to 3.05 seconds and peak RSS from 381,160 to 164,248 KiB.
+Every completed baseline run produced the same PDL as the revised
+scheduler. Times for failed attempts measure solver exhaustion.
+
+The [greedy scheduler](../src/pattern/pattern-generation.md#a-hidden-register-followed-by-an-immediate-read)
+uses bounded shift histories for the read preview, visible access and
+explicit replay. Terminal registers need wide values at possible stop
+lengths. A register feeding another shift stage still supplies its
+previous bit and known mask on each tick. A separate 100 ms proof can
+shorten the symbolic loop for early selector scans. Both optimizations
+add work before solving. Longer paths with many live producers can
+still exhaust the budget. The sequence has no global cost guarantee.
+
+Use the [counted-wait inputs and command](#counted-tck-waits-between-a-write-and-read)
+with the parameters below. Each pair of BSDL models occupies 2,733 bytes.
+Only `wide` and `tail` share TMS. Both include four downstream bits.
+The other six use separate TMS and no downstream bits. The first
+expectation is the written value for `maxwidth` and `w192` and its
+complement for the other cases. The matching second read retains the
+first mismatch count.
+
+| Case | Bits | Gates | TCK wait | ICL / PDL bytes | CPU | Frames / shifts / TCK excluding wait |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| wide | 64 | 4 | 11 | 1496 / 356 | 6 | 9 / 352 / 399 |
+| maxwidth | 128 | 4 | 23 | 1448 / 414 | 8 | 8 / 416 / 460 |
+| d6 | 128 | 6 | 17 | 1688 / 414 | 10 | 11 / 602 / 659 |
+| w129 | 129 | 4 | 23 | 1448 / 414 | 4 | 8 / 419 / 463 |
+| tail | 129 | 4 | 11 | 1498 / 414 | 10 | 9 / 547 / 594 |
+| w192 | 192 | 4 | 23 | 1448 / 471 | 4 | 8 / 608 / 652 |
+| w2 | 256 | 2 | 18446744073709551615 | 1208 / 546 | 6 | 6 / 784 / 816 |
+| w256 | 256 | 4 | 23 | 1448 / 528 | 8 | 8 / 800 / 844 |
+
+Run three rounds per build on a Ryzen 7 H 260 with GCC 16.2.1 at
+`-O2`, Z3 4.13.3 and Tcl 9.0.2. Use the same CPU for each pair.
+Dynamic runs started with the baseline in rounds one and three and
+with the revised build in round two. Static runs reversed that order.
+One-minute load ranged from 1.90 to 23.16 during concurrent regression.
+Each cell gives completions, median / worst wall seconds and peak KiB.
+
+| Case | Baseline dynamic | Baseline static | Revised dynamic | Revised static |
+| --- | --- | --- | --- | --- |
+| wide | 3/3, 6.34 / 6.37, 212,112 | 3/3, 6.56 / 6.87, 210,076 | 3/3, 2.17 / 2.18, 158,524 | 3/3, 1.92 / 1.99, 162,528 |
+| maxwidth | 3/3, 16.87 / 17.27, 381,160 | 3/3, 15.56 / 15.76, 380,124 | 3/3, 3.05 / 3.26, 164,248 | 3/3, 2.44 / 2.58, 167,732 |
+| d6 | 3/3, 11.65 / 13.00, 337,856 | 3/3, 12.21 / 13.00, 335,580 | 3/3, 3.58 / 3.66, 161,288 | 3/3, 3.49 / 4.38, 164,836 |
+| w129 | 0/3, 12.85 / 14.23, 341,844 | 0/3, 13.61 / 14.44, 340,060 | 3/3, 2.56 / 3.18, 164,576 | 3/3, 2.48 / 2.78, 168,188 |
+| tail | 0/3, 20.62 / 24.50, 596,588 | 0/3, 21.30 / 21.46, 594,688 | 3/3, 3.29 / 4.01, 161,648 | 3/3, 3.83 / 3.87, 165,296 |
+| w192 | 0/3, 32.06 / 37.70, 347,216 | 0/3, 30.58 / 32.25, 346,028 | 3/3, 3.93 / 5.22, 187,596 | 3/3, 3.59 / 4.08, 191,264 |
+| w2 | 0/3, 13.41 / 15.18, 572,332 | 0/3, 14.41 / 14.54, 570,220 | 3/3, 4.31 / 5.06, 188,700 | 3/3, 4.22 / 4.46, 192,220 |
+| w256 | 0/3, 13.30 / 14.97, 572,128 | 0/3, 15.40 / 15.63, 570,120 | 3/3, 5.81 / 7.67, 200,556 | 3/3, 5.08 / 7.91, 203,928 |
+
+The baseline binaries match the hashes for `85be7cc4` in the
+[counted-wait comparison](#counted-tck-waits-between-a-write-and-read).
+The following hashes identify the revised generators.
+
+| Build | SHA-256 |
+| --- | --- |
+| Dynamic | `d657516d0232f0ff9e9fe44568f0fa3bfb1cf809fbd29e8d9e73be2192e292b5` |
+| Static | `6c6686b159b6af47cc256530861e0feb60817e309f9822a34d408323dea76778` |
+
+Both builds reproduced the saved schedules on original and flat ICL
+with source and generated PDL. Flat ICL serialized identically. In the
+earlier trial, the baseline could replay 12 of the 16 explicit schedules.
+Both 256-bit cases exhausted its budget on each build. The independent
+fixture model checked the eight saved schedules one bit at a time,
+including hidden shifts, lane padding and actual capture data.
+In `w256`, both lanes first load instruction 3. The peer reloads
+that instruction on three mixed scans, then stays on its one-bit
+data path for the fourth selector, the write and both reads.
+The model counts 13 register value changes across the eight updates,
+including hidden storage, treating an unknown value as a distinct state.
+
+Run `python3 -B tests/src/pattern/test_independent_tap_phases.py "$gen" -k wide_selector_frames`
+to check shared TMS with a 129-bit producer and a dense 256-bit
+write with three peer instruction comparisons and a 23-clock wait.
+Separate probes checked both TAP owners, an intervening take, a held
+peer, two waits, ordinary payload storage and shared TDI. In both private
+builds, writing the first selector of `w129` high issued one clock query.
+Taking the peer selector without assigning it suppressed the query.
+Inserting a one-bit payload before the first selector and writing just
+the payload high also issued no query.
+
+Forcing an inconclusive short-loop query reproduced `w129` and
+`w256`. Rejecting `w129` after its read preview preserved the baseline
+diagnostic and existing output on both builds.
+
+Each build passed 2,087 generator tests in 103 scripts without skips,
+11,240 IEEE checks, seven offline goldens and 114 directional round
+trips. Two dynamic scripts hit time limits under concurrent load.
+`test_simultaneous_client_interfaces.py` and
+`test_automatic_primary_readback.py` both passed when run separately
+with unchanged limits.
+
+Both [1,024-branch controls](#scheduling-qualification-on-2026-12-24)
+retained their hashes across all replay directions. All five
+[full-chip requests](#full-chip-compatibility) matched in direct and
+reverse replay. CPU physical replay matched and PIC rejected physical
+access without an enclosing TAP. Strict mode rejected the ranged
+`RefEnum` inputs and preserved both artifacts. These results use
+local generators and archived exports. Live vendor and hardware
+behavior remain unverified.
+
 ### Sparse selector cover and repair
 
 On 2026-12-25 the [bounded cover search](../src/pattern/pattern-generation.md#greedy-selection-and-repair-on-one-scan-path)

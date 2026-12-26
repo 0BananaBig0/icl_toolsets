@@ -1759,32 +1759,36 @@ class ScanScheduler::Impl {
     queue.Complete({"iApply", {}, note.origin, note.call_stack});
     opaque_queues_.at(node->second) = std::move(queue);
   }
-  std::optional<std::vector<ScanStep>> TryRegularReads(
-      const std::vector<Operation>& operations, bool together,
-      const std::map<size_t, std::string>& preserved, bool explicit_writes,
-      const Observation& observe) {
+  bool RegularReads(const std::vector<Operation>& operations) const {
     if (tap_ || global_resets_ != "00" || operations.empty() ||
         std::any_of(operations.begin(), operations.end(),
                     [](const Operation& operation) {
                       return operation.command != "iRead";
                     })) {
-      return std::nullopt;
+      return false;
     }
     for (const auto& node : netlist_.nodes) {
       if (node.model == ModelKind::kRegister && node.reset &&
           (node.reset->node != kMissing ||
            node.reset->virtual_signal == VirtualSignal::kNone ||
            node.reset->inverted)) {
-        return std::nullopt;
+        return false;
       }
     }
     // Phase snapshots suffice only when serial activity cannot change controls.
     for (const auto& [id, index] : control_seen_) {
       const auto& node = netlist_.nodes[id];
       if (node.model == ModelKind::kRegister || node.kind == "ScanInPort") {
-        return std::nullopt;
+        return false;
       }
     }
+    return true;
+  }
+
+  std::optional<std::vector<ScanStep>> TryBoundedScan(
+      const std::vector<Operation>& operations, bool together,
+      const std::map<size_t, std::string>& preserved, bool explicit_writes,
+      const Observation& observe, bool shift_history) {
     Impl trial(*this);
     std::vector<ScanStep> steps;
     std::vector<std::pair<std::vector<BitReference>, std::string>> observations;
@@ -1795,8 +1799,11 @@ class ScanScheduler::Impl {
       };
     }
     try {
-      steps = trial.Solve(operations, together, 2, {}, false, preserved,
-                          explicit_writes, false, std::nullopt, false, collect);
+      if (shift_history && !trial.PrepareShiftHistory()) return {};
+      steps = trial.Solve(operations, together, shift_history ? 1 : 2, {},
+                          false, preserved, explicit_writes, shift_history,
+                          std::nullopt, false, collect);
+      if (shift_history && steps.size() != 1) return {};
     } catch (const std::runtime_error&) {
       return std::nullopt;
     }
@@ -4974,7 +4981,7 @@ class ScanScheduler::Impl {
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      bool preparation = false) {
+      bool preparation = false, bool allow_selectors = false) {
     if (shared_tap_input_ && !operations.empty()) {
       throw std::runtime_error(
           "shared TAP input requires one raw scan per apply");
@@ -5002,7 +5009,8 @@ class ScanScheduler::Impl {
     }
     if (!opaque_model_) {
       return ApplyNative(operations, together, preserved, explicit_writes,
-                         permitted_tap_data, physical, observe);
+                         permitted_tap_data, physical, observe,
+                         allow_selectors);
     }
     ValidateOpaquePreserved(preserved);
     if (operations.empty() && !physical && !permitted_tap_data) return {};
@@ -5189,10 +5197,10 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       bool physical, const PioObservation& observe,
-      const std::map<size_t, std::string>& caller_goals) {
+      const std::map<size_t, std::string>& caller_goals, bool allow_selectors) {
     if (caller_goals.empty()) {
       return Apply(operations, together, preserved, explicit_writes,
-                   std::nullopt, physical, observe);
+                   std::nullopt, physical, observe, false, allow_selectors);
     }
     ValidateOpaquePreserved(caller_goals);
     // Retain hardware state only; rebuilding structural solver caches is
@@ -5406,6 +5414,28 @@ class ScanScheduler::Impl {
     return !shift_lengths_.empty();
   }
 
+  std::vector<size_t> SelectorGates(size_t id) const {
+    const auto& nodes = netlist_.nodes;
+    const auto owner = register_taps_.at(id);
+    std::vector<size_t> gates;
+    auto input = nodes[id].inputs.at("ScanInSource").front();
+    while (input.node != kMissing && nodes[input.node].kind == "ScanRegister") {
+      const auto gate = input.node;
+      if (gates.size() == 6 || input.inverted || nodes[gate].Width() != 1 ||
+          !register_taps_.count(gate) || register_taps_.at(gate) != owner) {
+        return {};
+      }
+      gates.push_back(gate);
+      input = nodes[gate].inputs.at("ScanInSource").front();
+    }
+    if (gates.size() < 2 || input.node == kMissing ||
+        nodes[input.node].kind != "ScanInPort" || input.inverted) {
+      return {};
+    }
+    std::reverse(gates.begin(), gates.end());
+    return gates;
+  }
+
   // Open a simple chain one visible selector at a time. The one-frame
   // solves replay all lanes, including hidden shifts. We make no claim
   // about the minimum cost of the resulting sequence.
@@ -5424,23 +5454,11 @@ class ScanScheduler::Impl {
             .find('x') != std::string::npos) {
       return {};
     }
-    std::vector<size_t> gates;
-    auto input = nodes[id].inputs.at("ScanInSource").front();
-    while (input.node != kMissing && nodes[input.node].kind == "ScanRegister") {
-      const auto gate = input.node;
-      if (gates.size() == 6 || input.inverted || nodes[gate].Width() != 1 ||
-          !register_taps_.count(gate) || register_taps_.at(gate) != owner ||
-          state_.Value(gate) != "0") {
-        return {};
-      }
-      gates.push_back(gate);
-      input = nodes[gate].inputs.at("ScanInSource").front();
+    const auto gates = SelectorGates(id);
+    if (gates.empty()) return {};
+    for (size_t gate : gates) {
+      if (state_.Value(gate) != "0") return {};
     }
-    if (gates.size() < 2 || input.node == kMissing ||
-        nodes[input.node].kind != "ScanInPort" || input.inverted) {
-      return {};
-    }
-    std::reverse(gates.begin(), gates.end());
     const bool park =
         tap.pins.at("tap_scan_mode") == other.pins.at("tap_scan_mode") ||
         gates.size() > nodes[peer].Width();
@@ -5525,32 +5543,72 @@ class ScanScheduler::Impl {
     return steps;
   }
 
+  bool SelectorNetwork() const {
+    return instruction_registers_.size() == 2 && parallel_chains_ &&
+           !shared_tap_input_ && tap_clocks_.size() == 1 && clients_.empty() &&
+           inserted_bypass_registers_.empty() && netlist_.serial_taps.empty() &&
+           tap_ready_ && !feedback_resets_ && overrides_.pins.empty() &&
+           end_states_.empty() && state_.DataRegisters().order.empty();
+  }
+
+  bool SelfCapturingTarget(size_t id) const {
+    const auto& node = netlist_.nodes[id];
+    return node.kind == "ScanRegister" && node.Width() <= 256 &&
+           register_taps_.count(id) && node.inputs.count("CaptureSource") &&
+           node.inputs.at("CaptureSource") ==
+               ResolvePdlTarget(netlist_, node.name).bits;
+  }
+
+  // Recognize a visible wide access or an explicit selector-opening frame.
+  // This only selects an encoding. Every requested operation still has to
+  // solve and replay in a single frame, including the peer comparisons.
+  bool WideSelectorFrame(const std::vector<Operation>& operations,
+                         const std::set<size_t>& required,
+                         const std::map<size_t, std::string>& goals) const {
+    for (const auto& op : operations) {
+      const auto found = netlist_.node_ids.find(op.arguments.front());
+      if (found == netlist_.node_ids.end() ||
+          netlist_.nodes[found->second].kind != "ScanRegister") {
+        return false;
+      }
+    }
+    for (size_t id : registers_) {
+      if (netlist_.nodes[id].Width() < 64 || !SelfCapturingTarget(id)) continue;
+      const auto gates = SelectorGates(id);
+      if (gates.empty()) continue;
+      if (required.count(id)) {
+        if (!std::all_of(gates.begin(), gates.end(), [&](size_t gate) {
+              return state_.Value(gate) == "1";
+            })) {
+          return false;
+        }
+      } else {
+        const auto first = goals.find(gates.front());
+        if (first == goals.end() || first->second != "1") continue;
+      }
+      // A serial predecessor may be payload, even if it is only one bit.
+      const auto routing = RoutingBits(false);
+      return std::all_of(gates.begin(), gates.end(),
+                         [&](size_t gate) { return routing.count(gate); });
+    }
+    return false;
+  }
+
   std::optional<std::vector<ScanStep>> TryAdjacentRead(
       const std::vector<Operation>& writes, ReadAhead next_read) {
     const auto& read = *next_read.read;
-    if (instruction_registers_.size() != 2 || !parallel_chains_ ||
-        shared_tap_input_ || tap_clocks_.size() != 1 || !clients_.empty() ||
-        !inserted_bypass_registers_.empty() || !netlist_.serial_taps.empty() ||
-        !tap_ready_ || feedback_resets_ || !overrides_.pins.empty() ||
-        !end_states_.empty() || !state_.DataRegisters().order.empty() ||
-        (next_read.idle_count && stil_) || writes.front().command != "iWrite" ||
+    if (!SelectorNetwork() || (next_read.idle_count && stil_) ||
+        writes.front().command != "iWrite" ||
         writes.front().arguments.size() != 2 || read.command != "iRead" ||
         read.arguments.empty() ||
         writes.front().arguments.front() != read.arguments.front()) {
       return {};
     }
     const auto target = netlist_.node_ids.find(read.arguments.front());
-    if (target == netlist_.node_ids.end() ||
-        !register_taps_.count(target->second)) {
-      return {};
-    }
+    if (target == netlist_.node_ids.end()) return {};
     const auto id = target->second;
     const auto& node = netlist_.nodes[id];
-    if (node.kind != "ScanRegister" || node.Width() > 128 ||
-        node.name != read.arguments.front() ||
-        !node.inputs.count("CaptureSource") ||
-        node.inputs.at("CaptureSource") !=
-            ResolvePdlTarget(netlist_, node.name).bits) {
+    if (node.name != read.arguments.front() || !SelfCapturingTarget(id)) {
       return {};
     }
     uint64_t cycles = 0;
@@ -5566,6 +5624,7 @@ class ScanScheduler::Impl {
     // Retry a rejected greedy proposal from the original TAP state. A
     // visible target needs neither planner.
     for (bool greedy : {true, false}) {
+      if (!greedy && node.Width() > 128) break;
       if (greedy && stil_) continue;
       try {
         Impl trial(*this);
@@ -5592,6 +5651,9 @@ class ScanScheduler::Impl {
             continue;
           }
         }
+        if (greedy && node.Width() >= 64 && !preview.PrepareShiftHistory()) {
+          continue;
+        }
         if (preview.Solve({read}, false, 1, {}, false, {}, true, true).size() !=
             1) {
           continue;
@@ -5611,7 +5673,7 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data, bool physical,
-      const PioObservation& observe) {
+      const PioObservation& observe, bool allow_selectors = false) {
     if (physical && !tap_) {
       throw std::runtime_error(
           "physical PDL requires one exact physical TAP CSU");
@@ -5631,7 +5693,7 @@ class ScanScheduler::Impl {
       const auto solve = [&] {
         return Solve(operations, together, kMaxSteps, {}, true, preserved,
                      explicit_writes, std::nullopt, permitted_tap_data,
-                     physical, observe);
+                     physical, observe, nullptr, allow_selectors);
       };
       if (!together && !physical && !permitted_tap_data && !observe &&
           explicit_writes && preserved.empty() && operations.size() == 1 &&
@@ -9918,6 +9980,16 @@ class ScanScheduler::Impl {
       *shifts = frame.loads;
       maximum = 0;
     }
+    // Early selector frames often shift only the IR width. Keep the full
+    // history unless the frame constraints rule out every longer shift.
+    if (single_tap_frame && !shift_lengths_.empty() &&
+        next_capture_ == kMissing && maximum >= 64) {
+      z3::solver proof(context_);
+      proof.set("timeout", 100u);
+      proof.add(solver.assertions());
+      proof.add(clocks > ScanCount(16));
+      if (proof.check() == z3::unsat) maximum = 16;
+    }
     Values history, stopped;
     if (!shift_lengths_.empty() && maximum) stopped = *shifts;
     const auto initial = stopped;
@@ -11843,7 +11915,7 @@ class ScanScheduler::Impl {
       bool explicit_writes = true, std::optional<bool> event_mode = false,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      const NetworkState* read_origin = nullptr) {
+      const NetworkState* read_origin = nullptr, bool allow_selectors = false) {
     if (!read_origin) read_origin = &state_;
     const auto end_goals = EndGoals(operations);
     if (operations.empty() && !NeedsEndState(end_goals)) return {};
@@ -12184,9 +12256,17 @@ class ScanScheduler::Impl {
                (client_group.empty() && (tap_ || client_controls_) &&
                 NeedsScanEvents());
       if (events) {
-        auto regular = TryRegularReads(operations, together, preserved,
-                                       explicit_writes, observe);
-        if (regular) return std::move(*regular);
+        const bool wide = allow_selectors && !mixed && !stil_ &&
+                          !opaque_model_ && explicit_writes &&
+                          fixed_loads.empty() && preserved.empty() &&
+                          !permitted_tap_data && data_reads.empty() &&
+                          read_origin == &state_ && SelectorNetwork() &&
+                          WideSelectorFrame(operations, required, goals);
+        if (wide || RegularReads(operations)) {
+          auto steps = TryBoundedScan(operations, together, preserved,
+                                      explicit_writes, observe, wide);
+          if (steps) return std::move(*steps);
+        }
       }
     }
     if (allow_greedy && !mixed && !events && goals.size() >= 4 && !together &&
@@ -13716,10 +13796,12 @@ std::vector<ScanStep> ScanScheduler::Apply(
     const std::vector<Operation>& operations, bool together,
     const std::map<size_t, std::string>& preserved, bool explicit_writes,
     bool physical, const PioObservation& observe,
-    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read) {
+    const std::map<size_t, std::string>& caller_goals, ReadAhead next_read,
+    bool allow_selectors) {
   impl_->InvalidateRawRoute();
-  if (next_read.read && !physical && explicit_writes && !together &&
-      preserved.empty() && caller_goals.empty() && operations.size() == 1) {
+  if (allow_selectors && next_read.read && !physical && explicit_writes &&
+      !together && preserved.empty() && caller_goals.empty() &&
+      operations.size() == 1) {
     if (auto steps = impl_->TryAdjacentRead(operations, next_read)) {
       return std::move(*steps);
     }
@@ -13733,7 +13815,7 @@ std::vector<ScanStep> ScanScheduler::Apply(
   }
   auto steps =
       impl_->ApplyCallerGoals(operations, together, preserved, explicit_writes,
-                              physical, collect, caller_goals);
+                              physical, collect, caller_goals, allow_selectors);
   // A failed native attempt may cache the pre-state before symbolic fallback.
   impl_->InvalidateRawRoute();
   // Notify after commit and route cleanup, outside the solver's fill rollback.

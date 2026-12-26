@@ -1387,9 +1387,8 @@ std::string Generate(
         const auto steps = scheduler.Apply(
             accesses, together, preserved, true, physical, observe,
             operation.callback_preserved,
-            reservations.HasReservations()
-                ? pattern::ReadAhead{}
-                : pattern::ScanScheduler::AdjacentRead(operations, index));
+            pattern::ScanScheduler::AdjacentRead(operations, index),
+            !reservations.HasReservations());
         clocks.Invalidate();
         reservations.Assigned(accesses, scheduler);
         append_steps(steps);
