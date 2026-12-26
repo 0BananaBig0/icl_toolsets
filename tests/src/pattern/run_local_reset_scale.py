@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager
 from dataclasses import asdict
 import fcntl
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -23,6 +24,8 @@ ORACLE = ROOT / 'tests/tessent_oracle.py'
 LAUNCHER = Path(__file__).with_name('local_reset_scale_job.py')
 STAGES = ('T1', 'N1', 'N2', 'T2', 'E')
 TOP = 'ResetScaleTop'
+# Selected in the independent EDA host preflight, never from a returned command.
+TESSENT = '/data/eda/mentor/tessent_2026/tessent_2026.2/bin/tessent'
 
 
 def require(condition, message):
@@ -83,9 +86,10 @@ def verify_inputs(case):
     return original
 
 
-def require_stage(case, name):
+def verified_stages(case):
     original = verify_inputs(case)
-    for stage in STAGES[:STAGES.index(name)+1]:
+    binaries = None
+    for stage in STAGES:
         path = case / 'stage' / (stage + '.json')
         require(path.is_file() and not path.is_symlink(), 'missing ' + stage)
         record = load(path)
@@ -96,14 +100,25 @@ def require_stage(case, name):
         if stage in ('T1', 'T2'):
             require(record['vendor'] == vendor_evidence(case, stage), 'vendor evidence changed')
         else:
-            require(len(record['tools']) == 2, 'missing tool identities')
-            if stage in ('N1', 'N2'):
-                check_rewrite(case, case / stage / 'released.pdl')
-                require(load(case / stage / 'generate.json')['exit_code'] == 0,
-                        'failed native publication')
-            for binary, sha in record['tools'].items():
-                require(digest(Path(binary)) == sha, 'changed tool ' + binary)
-        if stage == name:
+            generators = [Path(k) for k in record['tools'] if Path(k).name != 'pdl_pattern_trace']
+            require(len(generators) == 1, 'missing generator identity')
+            generator = generators[0]
+            if binaries is None:
+                binaries = tools(generator)
+            require(binaries == record['tools'], 'changed tool identity')
+            folder = case / stage
+            if stage == 'E':
+                summary = comparison_outputs(case, generator, folder, recorded)
+            else:
+                summary = native_outputs(case, stage, generator, folder, recorded)
+            require(summary == record['summary'], 'changed evidence for ' + stage)
+        yield record
+
+
+def require_stage(case, name):
+    require(name in STAGES, 'unknown stage')
+    for record in verified_stages(case):
+        if record['stage'] == name:
             return record
 
 
@@ -186,15 +201,24 @@ def check_export(path, applies):
         require(next(lines, '').split() == ['iProcsForModule', TOP] and
                 next(lines, '').split() == ['iProc', 'oracle', '{}', '{'], 'wrong export binding')
         counts = dict(iReset=0, iApply=0, iRead=0, iWrite=0)
+        pending = False
+        assignment = re.compile(r'i(?:Write|Read)\s+[A-Za-z_]\w*(?:\.\w+)*(?:\[\d+:\d+\])?\s+0b[01]+')
+        require(next(lines, '') == 'iReset', 'missing initial reset')
+        counts['iReset'] = 1
         for line in lines:
             if line == '}':
                 break
             command = line.split()[0]
-            require(command in counts, 'unexpected export command ' + command)
+            if line == 'iApply':
+                require(pending, 'empty vendor apply')
+                pending = False
+            else:
+                require(assignment.fullmatch(line), 'malformed export command ' + line)
+                pending = True
             counts[command] += 1
         else:
             raise ValueError('truncated export')
-        require(not next(lines, '') and counts['iReset'] == 1 and counts['iApply'] >= applies
+        require(not pending and not next(lines, '') and counts['iApply'] >= applies
                 and counts['iRead'] and counts['iWrite'], 'incomplete oracle procedure')
     return counts
 
@@ -256,7 +280,11 @@ def vendor_evidence(case, stage):
             and result['status'] == 'reference_pass' and result['outcome'] == 'ok'
             and result['exit_code'] == 0 and result['expectation_met'] is True
             and re.search(r'Tessent Shell .*\d{4}\.\d+', result['version']), 'vendor rejected job')
-    require(result['tessent_command'] == [launch['command'][-3], '-shell', '-dofile', 'run.tcl',
+    cwd = Path(launch['cwd'])
+    require(launch['command'][1:] == [
+        '-B', str(cwd / ORACLE.name), 'run', '--output', str(cwd / 'bundle'),
+        '--tessent', TESSENT, '--timeout', str(request['seconds'])], 'unexpected vendor executable or command')
+    require(result['tessent_command'] == [TESSENT, '-shell', '-dofile', 'run.tcl',
                                           '-logfile', 'tessent.log'], 'unexpected vendor options')
     directory = returned / case.name
     require(result['result_sha256'] == actual[case.name + '/result.pdl'][0], 'changed export')
@@ -289,12 +317,16 @@ def tools(generator):
     return {str(path): digest(path) for path in (generator, generator.with_name('pdl_pattern_trace'))}
 
 
+def timed_command(command, folder, name, memory_mib):
+    return ['/usr/bin/time', '-q', '-o', folder / (name + '.time'), '-f', '%e %U %S %M',
+            'prlimit', f'--as={memory_mib * 1024**2}', '--', *command]
+
+
 def execute(command, folder, name, seconds, memory_mib):
     import signal
     require(seconds > 0 and memory_mib > 0, 'nonpositive resource limit')
     metrics = folder / (name + '.time')
-    args = ['/usr/bin/time', '-q', '-o', metrics, '-f', '%e %U %S %M',
-            'prlimit', f'--as={memory_mib * 1024**2}', '--', *command]
+    args = timed_command(command, folder, name, memory_mib)
     record = dict(command=list(map(str, args)), cwd=str(folder), start=time.time(),
                   seconds=seconds, memory_mib=memory_mib)
     output = folder / (name + '.stdout')
@@ -358,34 +390,46 @@ def check_structure(case, path):
     return count
 
 
-def resolved(case, trace, source, entry, folder, label, seconds, memory_mib):
-    return execute([trace, source, entry, '--apply-groups', TOP, *binding(case)],
-                   folder, label, seconds, memory_mib)
+def recorded(command, folder, name):
+    """Check a saved process against the same command used for a fresh launch."""
+    record = load(folder / (name + '.json'))
+    expected = timed_command(command, folder, name, record['memory_mib'])
+    require(record['command'] == list(map(str, expected)) and record['cwd'] == str(folder)
+            and record['exit_code'] == 0 and record['seconds'] > 0 and record['memory_mib'] > 0,
+            'wrong or unsuccessful process ' + name)
+    if '--output' in command:
+        output = folder / command[command.index('--output') + 1]
+        require(output.stat().st_size, 'empty output for ' + name)
+    return folder / (name + '.stdout')
 
 
-def native_outputs(case, stage, generator, folder, seconds, memory_mib):
+def resolved(case, trace, source, entry, folder, label, run):
+    return run([trace, source, entry, '--apply-groups', TOP, *binding(case)], folder, label)
+
+
+def native_outputs(case, stage, generator, folder, run):
     source = case / 'inputs' / ('explicit.pdl' if stage == 'N1' else 'implicit.pdl')
     base = [generator, *binding(case), '--top_module', TOP]
     command = [*base, '--pdl', source, '--output', 'native.pdl',
                '--only_release_local_reset', 'released.pdl']
     if stage == 'N1':
         command += ['--local_reset_structure', 'structure.json']
-    execute(command, folder, 'generate', seconds, memory_mib)
+    run(command, folder, 'generate')
     check_rewrite(case, folder / 'released.pdl')
     if stage == 'N2':
-        execute([*base, '--pdl', 'released.pdl', '--output', 'repeat.pdl',
-                 '--only_release_local_reset', 'repeat-released.pdl'],
-                folder, 'repeat', seconds, memory_mib)
+        run([*base, '--pdl', 'released.pdl', '--output', 'repeat.pdl',
+             '--only_release_local_reset', 'repeat-released.pdl'],
+            folder, 'repeat')
         check_rewrite(case, folder / 'repeat-released.pdl')
         require(digest(folder / 'native.pdl') == digest(folder / 'repeat.pdl'),
                 'repeat changed scheduled output')
-    execute([*base, '--pdl', 'native.pdl', '--output', 'replay.pdl',
-             '--only_release_local_reset', 'replay-released.pdl'],
-            folder, 'replay', seconds, memory_mib)
+    run([*base, '--pdl', 'native.pdl', '--output', 'replay.pdl',
+         '--only_release_local_reset', 'replay-released.pdl'],
+        folder, 'replay')
     require(digest(folder / 'native.pdl') == digest(folder / 'replay.pdl') ==
             digest(folder / 'replay-released.pdl'), 'scheduled output did not replay exactly')
     trace = generator.with_name('pdl_pattern_trace')
-    groups = resolved(case, trace, folder / 'native.pdl', '', folder, 'trace', seconds, memory_mib)
+    groups = resolved(case, trace, folder / 'native.pdl', '', folder, 'trace', run)
     summary = check_schedule(case, groups, explicit=stage == 'N1')
     if stage == 'N1':
         summary['associations'] = check_structure(case, folder / 'structure.json')
@@ -404,31 +448,39 @@ def record_failure(folder):
         raise
 
 
+def comparison_outputs(case, generator, folder, run):
+    trace = generator.with_name('pdl_pattern_trace')
+    schedules = {}
+    for name in ('N1', 'N2'):
+        schedules[name] = check_schedule(case, case / name / 'trace.stdout', explicit=name == 'N1')
+    require((folder / 'invoke.pdl').read_text() == 'iCall oracle\n', 'wrong vendor invocation')
+    for name in ('T1', 'T2'):
+        vendor = case / name / 'returned' / case.name / 'result.pdl'
+        original = resolved(case, trace, vendor, 'oracle', folder, name, run)
+        schedules[name] = check_schedule(case, original, vendor=True)
+        output = folder / (name + '-reverse.pdl')
+        run([generator, *binding(case), '--top_module', TOP, '--pdl', vendor,
+             folder / 'invoke.pdl', '--output', output], folder, name + '-generate')
+        regenerated = resolved(case, trace, output, '', folder, name + '-reverse', run)
+        check_roundtrip(original, regenerated)
+    require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
+            'functional projection mismatch')
+    return dict(schedules=schedules, reverse_matches=2)
+
+
 def compare_case(case, generator, trace, seconds=300, memory_mib=20480):
     with lock(case):
         folder = begin(case, 'E')
         with record_failure(folder):
             binaries = tools(generator)
-            require(binaries == load(case / 'stage/N2.json')['tools'] and str(trace) in binaries,
+            require(binaries == load(case / 'stage/N2.json')['tools'] and
+                    trace == generator.with_name('pdl_pattern_trace'),
                     'changed comparison binaries')
-            schedules = {}
-            for name in ('N1', 'N2'):
-                schedules[name] = check_schedule(case, case / name / 'trace.stdout', explicit=name == 'N1')
             (folder / 'invoke.pdl').write_text('iCall oracle\n')
-            for name in ('T1', 'T2'):
-                vendor = case / name / 'returned' / case.name / 'result.pdl'
-                original = resolved(case, trace, vendor, 'oracle', folder, name, seconds, memory_mib)
-                schedules[name] = check_schedule(case, original, vendor=True)
-                output = folder / (name + '-reverse.pdl')
-                execute([generator, *binding(case), '--top_module', TOP, '--pdl', vendor,
-                         folder / 'invoke.pdl', '--output', output], folder, name + '-generate',
-                        seconds, memory_mib)
-                regenerated = resolved(case, trace, output, '', folder, name + '-reverse', seconds, memory_mib)
-                check_roundtrip(original, regenerated)
-            require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
-                    'functional projection mismatch')
+            run = partial(execute, seconds=seconds, memory_mib=memory_mib)
+            summary = comparison_outputs(case, generator, folder, run)
             require(tools(generator) == binaries, 'changed binaries during comparison')
-            return publish(case, 'E', tools=binaries, summary=dict(schedules=schedules, reverse_matches=2))
+            return publish(case, 'E', tools=binaries, summary=summary)
 
 
 def run_native(case, stage, generator, seconds=300, memory_mib=20480):
@@ -439,7 +491,8 @@ def run_native(case, stage, generator, seconds=300, memory_mib=20480):
             binaries = tools(generator)
             if stage == 'N2':
                 require(binaries == load(case / 'stage/N1.json')['tools'], 'changed binary')
-            summary = native_outputs(case, stage, generator, folder, seconds, memory_mib)
+            run = partial(execute, seconds=seconds, memory_mib=memory_mib)
+            summary = native_outputs(case, stage, generator, folder, run)
             require(tools(generator) == binaries, 'tool changed during execution')
             return publish(case, stage, tools=binaries, summary=summary)
 
@@ -493,6 +546,7 @@ def summarize(run):
                         releases=4*domains, compared_bits=32*domains+8, reassertions=0)
         row = rows[name] = dict(expected=expected)
         blocked = False
+        records = verified_stages(case)
         try:
             row['network'] = verify_inputs(case)['inventory']
         except (OSError, ValueError, KeyError, TypeError) as error:
@@ -502,7 +556,7 @@ def summarize(run):
                 row[stage] = dict(status='BLOCKED')
                 continue
             try:
-                receipt = require_stage(case, stage)
+                receipt = next(records)
                 row[stage] = stage_summary(case, stage, receipt)
                 if stage == 'E':
                     schedules = receipt['summary']['schedules']
@@ -513,7 +567,10 @@ def summarize(run):
                     require(len({v['projection_sha256'] for v in schedules.values()}) == 1,
                             'functional projection mismatch')
             except (OSError, ValueError, KeyError, TypeError) as error:
-                row[stage] = incomplete(case / stage, error)
+                try:
+                    row[stage] = incomplete(case / stage, error)
+                except (OSError, ValueError, KeyError, TypeError) as detail:
+                    row[stage] = dict(status='INCONCLUSIVE', reason=f'{error}, incomplete evidence: {detail}')
                 blocked = True
         count = domains * (5 + 127*banks)
         cells = [name, str(count), str(4*domains)] + [row[k]['status'] for k in STAGES]

@@ -5,10 +5,12 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 
 import run_local_reset_scale as scale
 from test_local_reset_scale_inputs import Construction
 from test_local_reset_scale_check import Schedule
+from test_local_reset_scale_resume import Resume
 
 
 class Gates(unittest.TestCase):
@@ -53,6 +55,7 @@ class Gates(unittest.TestCase):
         with self.assertRaises((ValueError, KeyError, OSError)):
             scale.accept_vendor(self.case, 'T1', returned)
         self.blocked('N1')
+        self.assertEqual(scale.summarize(self.root)['hundreds']['T1']['status'], 'INCONCLUSIVE')
 
     def test_wrong_artifact(self):
         self.case.rmdir()
@@ -77,14 +80,12 @@ class Gates(unittest.TestCase):
         self.assertEqual(summary['hundreds']['T1']['status'], 'INCONCLUSIVE')
         self.assertEqual(summary['millions']['T1']['status'], 'UNRUN')
 
-    def test_returned_bundle(self):
-        self.case.rmdir()
-        bundle = self.prepared()
-        remote = self.root / 'remote'
+    def vendor(self, bundle, name='remote'):
+        remote = self.root / name
         returned = shutil.copytree(bundle, remote / 'bundle')
         for script in (scale.ORACLE, scale.LAUNCHER):
             shutil.copy(script, remote)
-        vendor = remote / 'vendor'
+        vendor = self.root / 'vendor'
         vendor.write_text("""#!/bin/sh
 echo 'Tessent Shell 2026.2'
 {
@@ -107,7 +108,22 @@ echo '}' >>result.pdl
 """)
         vendor.chmod(0o700)
         subprocess.run([sys.executable, '-B', remote / scale.LAUNCHER.name, returned, vendor],
-                       check=True)
+                       check=True, cwd=remote)
+        return returned, vendor
+
+    def test_wrong_executable(self):
+        self.case.rmdir()
+        returned, _ = self.vendor(self.prepared())
+        with self.assertRaisesRegex(ValueError, 'executable'):
+            scale.accept_vendor(self.case, 'T1', returned)
+        self.blocked('N1')
+
+    def test_returned_bundle(self):
+        self.case.rmdir()
+        returned, vendor = self.vendor(self.prepared())
+        patch = mock.patch.object(scale, 'TESSENT', str(vendor))
+        patch.start()
+        self.addCleanup(patch.stop)
         scale.accept_vendor(self.case, 'T1', returned)
         self.assertEqual(scale.require_stage(self.case, 'T1')['status'], 'PASS')
         self.blocked('N2')
@@ -207,6 +223,14 @@ echo '}' >>result.pdl
             scale.execute([self.gen], self.root, 'generate', 5, 1024)
         self.assertTrue((self.root / 'started').exists())
         self.assertEqual(scale.load(self.root / 'generate.json')['exit_code'], 1)
+
+    def test_bad_export_operands(self):
+        file = self.root / 'result.pdl'
+        for body in ('iReset\niWrite\niRead\niApply', 'iReset\niWrite x 0b0\niApply\niRead x 0b0',
+                     'iWrite x 0b0\niReset\niRead x 0b0\niApply'):
+            file.write_text('iProcsForModule ResetScaleTop\niProc oracle {} {\n' + body + '\n}\n')
+            with self.assertRaises(ValueError):
+                scale.check_export(file, 1)
 
     def test_bad_exports(self):
         file = self.root / 'result.pdl'

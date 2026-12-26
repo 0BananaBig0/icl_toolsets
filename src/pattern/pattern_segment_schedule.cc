@@ -24,15 +24,16 @@ const Segment* Child(const std::vector<Segment>& children, std::string* path) {
 
 bool Assignment(std::string& text, size_t& expanded, std::string_view command,
                 const std::string& name, const std::string& bits) {
-  constexpr std::string_view prefix = " 0b";
-  const auto bytes = command.size() + name.size() + prefix.size() + bits.size();
+  constexpr std::string_view kPrefix = " 0b";
+  const auto bytes =
+      command.size() + name.size() + kPrefix.size() + bits.size();
   expanded += bits.size();
   if (bytes > kSegmentCommandBytes || expanded > kSegmentFrameBits) {
     return false;
   }
   text += command;
   text += name;
-  text += prefix;
+  text += kPrefix;
   text += bits;
   text += '\n';
   return true;
