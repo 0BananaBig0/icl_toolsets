@@ -2,6 +2,10 @@
   "tests/cases/ours/lexical/crlf.icl": [
     ["M\t{", "M", "iclTypeName"]
   ],
+  "tests/cases/pass/origen/e19.icl": [
+    ["#include", "#include", "iclInclude"],
+    ["#include", "e4.icl", "iclString"]
+  ],
   "tests/cases/pass/published/liu_sib_and_chip_icl.icl": [
     ["ScanMux mux1 sr", "sr", "iclName"],
     ["AccessLink Tap1", "STD_1149_1", "iclConstant"],
@@ -147,6 +151,11 @@
     ["iNote -comment", "-comment", "pdlOption"],
     ["iNote -comment", "test conditions", "tclString"]
   ],
+  "tests/cases/standard/pdl/block_review/override_examples.pdl": [
+    ["-capture off", "off", "tclBoolean"],
+    ["-update off", "off", "tclBoolean"],
+    ["-broadcast on", "on", "tclBoolean"]
+  ],
   "tests/cases/tessent/pdl/block_review/integer_time.pdl": [
     ["iRunLoop -time 400ns", "iRunLoop", "pdlCommand"],
     ["iRunLoop -time 400ns", "-time", "pdlOption"],
@@ -160,6 +169,11 @@
     ["iWrite Value", "iWrite", "pdlCommand"],
     ["iWrite Value", "$value", "tclVarRef"],
     ["iRead Value", "iRead", "pdlCommand"]
+  ],
+  "tests/cases/pdl_eda/syn_slm/wrapped_pmm_ip_e6f7f2a9ffcc1d2c.pdl": [
+    ["path_monitor_unit0_loop1.path_sel_reg_inst.write_path_sel_reg 0b101;", "pmu_bundle_inst", "pdlProcedure"],
+    ["path_monitor_unit0_loop1.path_sel_reg_inst.write_path_sel_reg 0b101;", "write_path_sel_reg", "pdlProcedure"],
+    ["path_monitor_unit0_loop1.path_sel_reg_inst.write_path_sel_reg 0b101;", "0b101", "pdlNumber"]
   ],
   "tests/cases/pdl_eda/tessent/ICLNetwork_55ec04cdb29e44cf.pdl": [
     ["iProcsForModule gps_baseband", "iProcsForModule", "pdlCommand"],

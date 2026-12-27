@@ -72,6 +72,8 @@ pdlQuotedDefault       tclString
 iclTypeName includes global and qualified module names. iclConstant includes
 callback placeholders and standard AccessLink protocols. pdlNumber includes
 time values and braced binary, hex or decimal scan data after -si and -so.
+Tessent iRunLoop times such as 4.56E+2ns use pdlNumber throughout.
+The Tessent DataInOutPort and IRSelectPort declarations use iclPort.
 The dash in iPrefix - and iUseProcNameSpace - uses pdlPrefixReset.
 The -level switch in Synopsys TestMAX diagnostic PDL-1008 uses
 pdlLevelOption only as the first argument of iPDLLevel.
@@ -101,7 +103,8 @@ continued argument starts in column one.
 Tessent iForcePort and iComparePort use pdlTransition for literal pairs
 such as DRSELECT:DRCAPTURE after -after, including pairs in braced lists.
 The iWrite switch -ignore_when_value_already_present uses pdlWriteMode for
-auto. Tcl retains its colors for on, off and quoted text. After -period in
+auto. The on and off values for this switch and iOverrideScanInterface
+use tclBoolean even inside bracketed commands. After -period in
 iClockOverride, a separate unit uses pdlTimeUnit. In -period 10ns the whole
 value uses pdlNumber.
 
@@ -172,8 +175,9 @@ extremely deep namespace references. Use the default regexpengine=0 or
 brace the variable name in generated code.
 
 IEEE 1687-2014 takes priority over Tessent, Synopsys and then open-source
-extensions. Single-quoted Origen strings must close on one line and yield to
-IEEE based numbers outside #include paths.
+extensions. Single-quoted Origen strings can span lines. They yield to IEEE
+based numbers outside #include paths. Comments and blank lines can precede
+the path. In generic AccessLink text only double quotes delimit strings.
 
 Both languages use :syntax sync fromstart so a jump into a long enum,
 message or scan vector retains its context. The editor caches syntax state.

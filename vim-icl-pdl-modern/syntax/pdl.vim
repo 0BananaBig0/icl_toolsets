@@ -217,6 +217,7 @@ for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameCont
       \ ['pdlListContinue', 'pdlListArgs'],
       \ ['pdlPrefixContinue', 'pdlPrefixArg'], ['pdlScopeContinue', 'pdlScopeArg'],
       \ ['pdlAfterContinue', 'pdlAfterArg'], ['pdlModeContinue', 'pdlModeArg'],
+      \ ['pdlBooleanContinue', 'pdlBooleanArg'],
       \ ['pdlTapContinue', 'pdlTapState'], ['pdlScanContinue', 'pdlScanData']]
   execute 'syntax match ' . s:continuation . ' contained transparent /\\\r\=\ze\n\s*[^ \t\r]/'
         \ . ' contains=tclLineContinue nextgroup=@' . s:target . ' skipwhite skipnl'
@@ -312,8 +313,8 @@ syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedSt
 syntax match pdlNumber /\%#=1\<0[bB][01xXzZ]\+\>/ containedin=tclEmbeddedStatement
 " Leave computed digits to Tcl, including global commands like [::format].
 syntax match pdlNumber contained /\%#=1\<0[bBxX]\ze\%(\$\%(\h\|{\|::\)\|\[\s*\%(\h\|::\h\|\\\=\r\=\n\)\)/ nextgroup=tclEmbeddedStatement
-" IEEE fractional times and integer times found in vendor patterns.
-let s:time = '\d\+\%(\.\d\+\%(e-\d\+\)\=\)\='
+" IEEE 7.7 uses e-. Tessent iRunLoop also uses E+ and E-.
+let s:time = '\d\+\%(\.\d\+\%([eE][+-]\d\+\)\=\)\='
 let s:unit = '[afpnum]\=s'
 execute 'syntax match pdlNumber /\%#=1\<' . s:time . s:unit . '\>/ containedin=tclEmbeddedStatement'
 " Scan for a dash once, then let the matching option select its argument.
@@ -329,7 +330,7 @@ let s:optionEnd = s:wordEnd . '/'
 execute s:option . s:tag . '/'
 execute s:option . '\%(iProcNameSpace\|ir\|chain\|source\|sck\)' . s:optionEnd
       \ . ' nextgroup=@pdlOperand skipwhite'
-let s:options = 'version sync si so stable capture update broadcast'
+let s:options = 'version sync si so stable'
       \ . ' together freqMultiplier freqDivider tck time begin end'
       \ . ' bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_conflict release not_persistent'
@@ -347,9 +348,11 @@ execute 'syntax match pdlPeriodGap contained transparent /\%#=2' . s:gap
 execute 'syntax match pdlTimeUnit contained /' . s:unit . s:wordEnd . '/'
 unlet s:time s:unit s:variable s:gap
 
-" The Tcl runtime already highlights on and off. Only iWrite adds auto.
+" Tcl omits booleans inside command substitutions. Only iWrite adds auto.
+execute s:option . '\%(capture\|update\|broadcast\)' . s:optionEnd . ' nextgroup=@pdlBooleanArg skipwhite'
+syntax cluster pdlBooleanArg contains=tclBoolean,tclString,pdlBooleanContinue
 execute s:option . 'ignore_when_value_already_present' . s:optionEnd . ' nextgroup=@pdlModeArg skipwhite'
-syntax cluster pdlModeArg contains=pdlWriteMode,tclString,pdlModeContinue
+syntax cluster pdlModeArg contains=pdlWriteMode,tclBoolean,tclString,pdlModeContinue
 execute 'syntax match pdlWriteMode contained /auto' . s:wordEnd . '/'
 
 " Tessent iForcePort and iComparePort accept a state pair or a Tcl list

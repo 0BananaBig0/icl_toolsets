@@ -19,7 +19,7 @@ for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProto
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclLogicName', 'iclValues', 'iclCallback', 'iclCallbackScope', 'iclInterface',
       \ 'iclGenericBody', 'iclEntity', 'iclEntityEnd', 'iclInstruction',
-      \ 'iclLegacyBody', 'iclMuxName', 'iclMuxSelector']
+      \ 'iclLegacyBody', 'iclMuxName', 'iclMuxSelector', 'iclString']
   execute 'syntax cluster ' . s:target . ' contains=' . s:target . ',' . s:target . 'Comment'
   execute 'syntax match ' . s:target . 'Comment contained transparent !\%#=2\r\+\|//.*\|' . s:block
         \ . '! contains=iclLineComment,iclBlockComment nextgroup=@' . s:target . ' skipwhite skipnl skipempty'
@@ -74,8 +74,10 @@ syntax region iclLegacyBody contained transparent start=/[A-Za-z][A-Za-z0-9_]*/ 
 syntax region iclLegacyInstruction contained transparent matchgroup=iclLegacyBrace start=/{/ end=/}/
       \ contains=iclDeclaration,iclProperty,iclGenericBody,iclString,iclLineComment,iclBlockComment
 syntax keyword iclDeclaration contained ScanPath nextgroup=@iclValues skipwhite skipnl skipempty
+" In generic AccessLink text only double quotes can protect a brace.
+syntax match iclGenericQuote contained transparent /"/ contains=iclString
 syntax region iclGenericBody contained transparent start=/{/ end=/}/
-      \ contains=iclGenericBody,iclString,iclLineComment,iclBlockComment
+      \ contains=iclGenericBody,iclGenericQuote,iclLineComment,iclBlockComment
 " An entity introduces a sequence of named instruction blocks.
 " ScanInterface and ActiveSignals consume their own nested list braces.
 syntax keyword iclProperty BSDLEntity nextgroup=@iclEntity skipwhite skipnl skipempty
@@ -111,6 +113,8 @@ syntax keyword iclPort ScanInPort ScanOutPort ShiftEnPort CaptureEnPort UpdateEn
       \ ToTCKPort ToTMSPort ToTRSTPort ToShiftEnPort ToCaptureEnPort ToUpdateEnPort
       \ ToResetPort ToSelectPort ToIRSelectPort AddressPort WriteEnPort ReadEnPort
       \ DataInPort DataOutPort nextgroup=@iclName skipwhite skipnl skipempty
+" Tessent Shell 2023.4 port functions.
+syntax keyword iclPort DataInOutPort IRSelectPort nextgroup=@iclName skipwhite skipnl skipempty
 syntax match iclName contained /\<[A-Za-z][A-Za-z0-9_]*\>/
 syntax keyword iclProperty AccessTogether ActivePolarity AddressValue
       \ FreqDivider FreqMultiplier Period iApplyEndState LaunchEdge
@@ -126,10 +130,10 @@ syntax match iclCallback contained transparent /\$\=[A-Za-z][A-Za-z0-9_]*/
 syntax cluster iclCallbackScope add=iclName,iclParameter
 syntax match iclCallbackScope contained transparent /::/ contains=iclTypeName nextgroup=@iclCallback skipwhite skipnl skipempty
 syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Rising Falling
-syntax match iclInclude /#include\>/ nextgroup=iclString skipwhite
+syntax match iclInclude /#include\>/ nextgroup=@iclString skipwhite skipnl skipempty
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
 " Origen compatibility. Later IEEE number matches win at the same apostrophe.
-syntax match iclString /\%#=2\w\@<!'\%([^'\\]\|\\.\)*'\w\@!/
+syntax match iclString /\%#=2\w\@<!'\%(\_[^'\\]\|\\\_.\)*'\w\@!/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
 execute 'syntax match iclNumber !\%#=2\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\>! contains=iclBlockComment,iclLineComment'

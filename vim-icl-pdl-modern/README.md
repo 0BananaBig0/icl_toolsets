@@ -45,7 +45,12 @@ that limit unchanged. See `:help icl-pdl-modern-limits` for tuning.
 IEEE 1687-2014 takes priority, followed by Tessent, Synopsys and open-source
 extensions. A tool's restrictions do not remove standard highlighting.
 
-- Tessent Shell 2023.4 additions include `iTopProc`, `iForcePort`, `iComparePort`,
+- Tessent Shell 2023.4 adds the ICL port functions `DataInOutPort` and
+  `IRSelectPort`. Both use `iclPort`, alongside the IEEE `ToIRSelectPort`.
+  In PDL, the highlighter recognizes signed exponents in times such as
+  `4.56E+2ns` and `5.67E-1us`. The `on` and `off` values for scan interface
+  overrides and write modes retain Tcl boolean colors inside substitutions.
+  Tessent commands include `iTopProc`, `iForcePort`, `iComparePort`,
   `iPulseClock`, `iSuspendPdlRetargeting`, `iResumePdlRetargeting` and switches
   such as `-error_on_conflict`. Generated Tessent files also use `iEvent` and
   `iGoToTapState`. The latter highlights `IDLE`, `IRPAUSE` and `DRPAUSE`.
@@ -69,8 +74,9 @@ extensions. A tool's restrictions do not remove standard highlighting.
   The plugin highlights `-level` after `iPDLLevel` as shown in Synopsys
   TestMAX diagnostic PDL-1008. IEEE 1687-2014 uses a positional level.
 - Origen compatibility covers `#include`, lowercase `of` in instances and
-  single-line, single-quoted strings. Outside include paths, IEEE based
-  numbers win when spellings overlap. Legacy LiU `PortGroup` lists also
+  single-quoted strings across lines. Comments and newlines can separate
+  `#include` from the path. Outside include paths, IEEE based numbers win
+  when spellings overlap. Legacy LiU `PortGroup` lists also
   support keyword-like names.
 
 ## vim-plug installation

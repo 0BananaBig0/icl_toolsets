@@ -148,6 +148,23 @@ call CheckGroup(2, 'ps', 'iclNumber')
 call CheckGroup(2, 'delay', 'iclBlockComment')
 call CheckGroup(3, 'ns', 'iclName')
 
+" Tessent Shell 2023.4 adds two port functions to the IEEE declarations.
+call setline(1, ['DataInOutPort /* SPIO */ Module { Source u.DataInOutPort; }',
+      \ 'IRSelectPort // selector', '  ScanMux { Attribute IRSelectPort; }',
+      \ 'DataInoutPort a; IRSelectPortExtra b;', 'ToIRSelectPort IRSelectPort;'])
+call CheckGroup(1, 'DataInOutPort', 'iclPort')
+call CheckGroup(1, 'SPIO', 'iclBlockComment')
+call CheckGroup(1, 'Module', 'iclName')
+call CheckGroup(1, 'Source', 'iclProperty')
+call CheckGroup(1, 'DataInOutPort;', 'iclName')
+call CheckGroup(2, 'IRSelectPort', 'iclPort')
+call CheckGroup(3, 'ScanMux', 'iclName')
+call CheckGroup(3, 'IRSelectPort', 'iclName')
+call CheckGroup(4, 'DataInoutPort', '')
+call CheckGroup(4, 'IRSelectPortExtra', '')
+call CheckGroup(5, 'ToIRSelectPort', 'iclPort')
+call CheckGroup(5, 'IRSelectPort;', 'iclName')
+
 call setline(1, ['LogicSignal s { a ? vec[7:0] : b; }', 'LogicSignal t { a?b:c; }',
       \ 'Instance u Of ns::Leaf;', 'Attribute tag = "a ? b : c";'])
 call CheckGroup(1, '?', 'iclOperator')
@@ -169,7 +186,7 @@ call CheckGroup(3, 'Generic', 'iclTypeName')
 call CheckGroup(4, 'Generic', 'iclConstant')
 call CheckGroup(5, 'of', 'iclName')
 
-" Origen strings are single-line. IEEE based literals take precedence.
+" Origen strings yield to IEEE based literals outside include paths.
 call setline(1, ["#include 'file.icl'", "Attribute label = 'hello // Module';",
       \ "Parameter x = 'hA5, 'b01; Parameter y = 4'd7;",
       \ "Attribute a = 'unfinished;", 'Module Next {}'])
@@ -255,8 +272,9 @@ call CheckGroup(21, 'A5', 'iclBlockComment')
 let cases = expand('<sfile>:p:h') . '/../../cases/'
 let contexts = cases . 'ours/keyword_contexts/'
 let names = split(join(readfile(contexts . 'names.txt')))
+      \ + ['DataInOutPort', 'IRSelectPort']
 let templates = glob(contexts . '*.icl', 0, 1)
-call assert_true(len(names) >= 92 && len(templates) >= 58)
+call assert_true(len(names) >= 94 && len(templates) >= 58)
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/names.icl')
 for template in templates
   let parts = split(readfile(template)[0], 'ProbeName', 1)
@@ -372,15 +390,36 @@ call CheckGroup(2, '//', 'iclLineComment')
 call CheckGroup(4, 'Generic', 'iclConstant')
 call CheckGroup(4, 'ScanInPort', '')
 call CheckGroup(4, 'Module', 'iclTypeKeyword')
+" IEEE 6.4.17. An apostrophe in generic text cannot hide the closing brace.
+call setline(5, ["AccessLink tap Of Custom { ' }", 'Attribute title = "Users'' names";',
+      \ 'Module Done {}'])
+call CheckGroup(5, "'", '')
+call CheckGroup(6, 'Attribute', 'iclDeclaration')
+call CheckGroup(6, 'names', 'iclString')
+call CheckGroup(7, 'Done', 'iclTypeName')
 call setline(1, readfile(cases . 'ours/module/portgroup_keyword.icl'))
 call CheckGroup(1, 'Module[', 'iclName')
 call CheckGroup(1, 'Instance', 'iclName')
 call CheckGroup(1, 'AccessLink', 'iclName')
-call setline(1, ["#include 'b01.icl'", "#include 'hA5/path.icl'", "Parameter P = 'b01;"])
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/include.icl')
+call setline(1, ["#include 'b01.icl'", "#include 'hA5/path.icl'", "Parameter P = 'b01;",
+      \ '#include /* path */', '', "  'hA5/file.icl';", '#include // path',
+      \ "  'b01.icl'", "Parameter P = 'hA5;",
+      \ "Attribute label = 'first \\'quoted\\'", "  // Module'; Parameter next = 8'hAB;"])
 call CheckGroup(1, 'b01', 'iclString')
 call CheckGroup(1, '.icl', 'iclString')
 call CheckGroup(2, 'hA5', 'iclString')
 call CheckGroup(3, 'b01', 'iclNumber')
+call CheckGroup(4, 'path', 'iclBlockComment')
+call CheckGroup(6, 'hA5', 'iclString')
+call CheckGroup(6, '.icl', 'iclString')
+call CheckGroup(7, 'path', 'iclLineComment')
+call CheckGroup(8, 'b01', 'iclString')
+call CheckGroup(9, 'hA5', 'iclNumber')
+call CheckGroup(10, 'first', 'iclString')
+call CheckGroup(11, 'Module', 'iclString')
+call CheckGroup(11, 'next', 'iclName')
+call CheckGroup(11, 'AB', 'iclNumber')
 
 " Published ScanMux shorthand and the older structured AccessLink spelling.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/legacy.icl')
@@ -881,6 +920,20 @@ call CheckGroup(3, '1.0ms', 'tclString')
 call CheckGroup(4, '400ns', 'tclComment')
 call CheckGroup(5, 'nsuffix', '')
 
+" Tessent iRunLoop example 3 uses uppercase E with both exponent signs.
+call setline(1, ['iRunLoop -time 4.56E+2ns; iApply', 'iRunLoop -time 5.67E-1us',
+      \ 'iNote "4.56E+2ns"', '# 5.67E-1us', 'iRunLoop -time 4.56E+2ns_extra'])
+call CheckGroup(1, '4.56', 'pdlNumber')
+call CheckGroup(1, 'E+', 'pdlNumber')
+call CheckGroup(1, 'ns', 'pdlNumber')
+call CheckGroup(2, '5.67', 'pdlNumber')
+call CheckGroup(2, 'E-', 'pdlNumber')
+call CheckGroup(2, 'us', 'pdlNumber')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'E+', 'tclString')
+call CheckGroup(4, 'E-', 'tclComment')
+call CheckGroup(5, 'ns_extra', '')
+
 " Grouped IEEE binary and hexadecimal scan data.
 call setline(1, ['iScan tap 8 -si "0b1111 xxxx" -so {0xA 5} -stable',
       \ 'iScan tap 16 -so { 0xAB', '  CD } -si "\', '  0b11110000 \', '  0000xxxx"',
@@ -1208,6 +1261,25 @@ for i in range(len(stream))
 endfor
 call assert_equal(24, len(seen.pdlCommand))
 call assert_equal(30, len(seen.pdlOption))
+
+" IEEE 7.9.13 and 8.2. Bracketed scripts need the same switch values.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/booleans.pdl')
+call setline(1, ['iNote "[iOverrideScanInterface on -capture off -update on -broadcast \',
+      \ '  off] iRead"', 'iCall run [iWrite off on -ignore_when_value_already_present off] on',
+      \ 'iCall run [iWrite r 1 -ignore_when_value_already_present \', '  on] iRead',
+      \ 'iOverrideScanInterface off -capture "on"', 'iWrite r on'])
+call CheckGroup(1, 'on -capture', 'pdlName')
+call CheckGroup(1, 'off -update', 'tclBoolean')
+call CheckGroup(1, 'on -broadcast', 'tclBoolean')
+call CheckGroup(2, 'off]', 'tclBoolean')
+call CheckGroup(2, 'iRead', 'tclString')
+call CheckGroup(3, 'off on', 'pdlName')
+call CheckGroup(3, 'on -ignore', 'pdlName')
+call CheckGroup(3, 'off]', 'tclBoolean')
+call CheckGroup(5, 'on]', 'tclBoolean')
+call CheckGroup(5, 'iRead', 'pdlName')
+call CheckGroup(6, 'on"', 'tclString')
+call CheckGroup(7, 'on', 'pdlName')
 
 " IEEE 7.9.6–7.9.7. Only the first argument can reset a prefix or namespace.
 for cmd in ['iPrefix', 'iUseProcNameSpace']

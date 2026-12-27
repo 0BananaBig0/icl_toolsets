@@ -71,7 +71,7 @@ are tested independently. The page numbers below refer to the printed edition.
 
 | Clause | What the tests check |
 | --- | --- |
-| 6.3.3, 6.3.10, pp. 60, 65–68 | Substitute 92 legal names into 58 [ICL templates](../../../tests/cases/ours/keyword_contexts/README.md) and check all 6,532 declaration and reference positions. |
+| 6.3.3, 6.3.10, pp. 60, 65–68 | Substitute 92 fixture names plus two Tessent port spellings into 58 [ICL templates](../../../tests/cases/ours/keyword_contexts/README.md) and check all 6,674 declaration and reference positions. |
 | 6.3.5–6.3.9, pp. 61–65 | Check decimal, binary and hex literals, parameter widths, whitespace, embedded comments and strings. Check the module name in the [mixed line ending fixture](../../../tests/cases/ours/lexical/crlf.icl) and retained carriage returns in expressions and callback names. |
 | 6.3.11–6.3.12, pp. 68–72 | Preserve identifier colors through inversion, hierarchy dots and comments. |
 | 6.4.2–6.4.7, pp. 73–112 | Check namespace and module names, all 26 port forms, clock units, instance types, input connections and broadcast references. |
@@ -134,6 +134,18 @@ connectivity, widths, procedure binding and execution require other tools.
 
 ### Extension evidence
 
+- Tessent Shell Reference Manual v2023.4, ICL Statement Descriptions,
+  lists `DataInOutPort` and `IRSelectPort` in addition to the 26 IEEE port
+  functions. Check both declarations, intervening comments, keyword-like
+  names and the distinct IEEE `ToIRSelectPort`. The `DataInOutPort` topic
+  describes a two-pin serial interface. Highlighting does not check its use.
+- The same manual's `iRunLoop` example 3 uses uppercase E with positive
+  and negative exponents. Check the mantissa, exponent and unit separately,
+  alongside the IEEE 7.7 lowercase form (p. 154). For IEEE 7.9.13 (p. 171)
+  and 8.2 (p. 182), check `on` and `off` after all three override switches
+  inside Tcl substitutions. Exercise the same values in Tessent `iWrite`
+  modes and as ordinary names. The Synopsys SLM corpus also checks both
+  ends of a hierarchical procedure name and the argument after it.
 - The Tessent Shell Reference Manual v2023.4 `iNote` topic allows an optional
   tag and a string. Check bare message words separately from IEEE 7.9.21
   quoted notes. The `iForcePort` and `iComparePort` value arguments include
@@ -217,6 +229,10 @@ connectivity, widths, procedure binding and execution require other tools.
 - [Tessent 2026.2 conditional expressions](../src/ieee1687-review.md#conditional-expressions)
   use operator colors for the conditional while range colons stay uncolored.
 - [Origen examples](../../../tests/cases/pass/origen/README.md) cover includes
-  and lowercase instance `of`. Constructed cases check single-quoted strings
-  and precedence of IEEE based numbers outside include paths. The [original and completed PDL examples](../../../tests/cases/upstream/pdl/origen/README.md)
+  and lowercase instance `of`. The [Origen ICL grammar](https://github.com/Origen-SDK/ijtag/blob/134a5e084b7929342bc77a707a438329c3dbf3c3/grammars/icl.treetop)
+  supplies `include_def`, `S` and `single_quoted_string`. Check comments
+  and newlines before a path, escaped apostrophes in multiline strings and
+  IEEE based numbers outside include paths. Under 6.4.17 (p. 134), a lone
+  apostrophe in generic text must leave the next declaration visible.
+  The [original and completed PDL examples](../../../tests/cases/upstream/pdl/origen/README.md)
   check that omitting a formal argument list leaves body commands visible.
