@@ -436,3 +436,92 @@ and 114 directional round trips. The three executable hashes in
 `binary-02.sha256` matched after rebuilding. `focused-03.log` records 40
 offline campaign tests, 26 oracle tests, 34 local-reset tests per generator
 and 18 trace tests. Formatting and naming checks passed in `style-04.log`.
+
+## Wide TDR performance in run 20261227_01
+
+On this host the median time to generate the implicit schedule fell from
+**14.62 to 10.60 seconds** (27.5%). The complete N2 stage fell from
+**33.238 to 24.010 seconds** (27.8%). All six samples reproduced
+the previous native PDL and resolved traces byte for byte.
+
+### Where the time went
+
+In an instrumented baseline run, N2 generation replayed 83 frames across
+38 solves. This includes planning, strict checking of the rewrite and
+generation from the implicit caller. A frame with 3,005 shifts needs
+6,010 shift edges plus TAP transitions. Each of 253,364 calls to
+`TapExecution::Controls` made 32 ordinary reads across 24 distinct
+node and bit pairs. Each read built a fresh evaluator and
+recomputed shared dependencies. These reads took 5.45 of 15.16 seconds.
+They include 1.24 seconds for repeated pins alone.
+
+Commit `41f5eb52` shares one evaluator during each call and discards it
+before the next controller or state change. A call can retain the union
+of the requested dependency graphs. Networks with one-hot sources keep
+separate evaluations to preserve the per-read address resolution limit.
+No scan edges, solver checks or replay passes were removed.
+
+### Matched release measurements
+
+A is `5d25bbdc` and B is `41f5eb52`. Both dynamic builds used GCC 16.2.1
+with `-O2`, Z3 4.13.3 and Tcl 9.0 on the same Ryzen 7 H 260 under WSL2.
+Before each timing run we verified T1 in [run 20261226_03](#run-20261226_03)
+and copied all six files from `test_wide/inputs/` into a fresh directory,
+checking each byte. Each sample ran N1 then N2 with limits of 300 seconds
+and 20,480 MiB per child.
+
+We ran three pairs in the order AB, BA, AB. The table gives median wall
+seconds and ranges. Each full stage includes all child processes and the
+checks in `native_outputs`. N2 repeat generates from the rewritten caller.
+
+| Stage or process | A wall | B wall |
+| --- | ---: | ---: |
+| N1 | 18.678 (18.280–19.033) | 13.662 (13.562–13.866) |
+| N1 generate | 9.47 (9.31–9.73) | 6.91 (6.90–7.25) |
+| N1 replay | 9.07 (8.83–9.11) | 6.49 (6.43–6.62) |
+| N2 | 33.238 (33.039–33.636) | 24.010 (23.755–24.062) |
+| N2 generate | 14.62 (14.38–14.92) | 10.60 (10.58–10.70) |
+| N2 repeat | 9.54 (9.38–9.93) | 6.83 (6.82–6.96) |
+| N2 replay | 8.85 (8.78–8.96) | 6.30 (6.21–6.33) |
+
+All 42 child processes completed. The N1 and N2 schedules remained
+39,647 and 39,511 bytes respectively. Both release files remained
+10,533 bytes. N2 repeat matched its own N1 and both scheduled replays
+matched their source. Median N2 child CPU time fell from 33.02 to
+23.75 seconds. Median peak child RSS was 104,192 KiB for A and
+104,168 KiB for B. These results cover only `wide`.
+
+### Fresh qualification
+
+A separate run of B passed all five stages with Tessent Shell 2026.2.
+T1 and T2 used 1,790-second limits and report tool time. The other
+rows report stage wall time after prerequisite checks. E overlapped
+the regression suite, so its timing serves only as context.
+
+| Stage | Seconds | Peak child RSS (KiB) | Frames | Shifts |
+| --- | ---: | ---: | ---: | ---: |
+| T1 | 7.278 | 621,964 | 16 | 42,075 |
+| N1 | 13.738 | 104,092 | 29 | 42,088 |
+| N2 | 24.240 | 104,244 | 25 | 42,084 |
+| T2 | 7.378 | 607,936 | 16 | 42,075 |
+| E | 7.718 | 96,148 | — | — |
+
+After T1 completed, the Zsh wrapper exited 1 on assignment to its
+read-only `status` variable. A separate check confirmed launcher exit 0
+and `reference_pass`. The importer accepted the complete bundle before
+N1 ran. T2 received exactly `N2/released.pdl`.
+
+N1 verified four nearest reset associations. All four schedules agreed
+on four releases, zero reassertions, three targets, four writes, six
+reads and 6,000 requested comparison bits. Both ordered reverse traces
+matched. Scan costs stayed unchanged from run 20261226_03. All routes
+spanned 1 to 3,005 DR bits. The shift differences come from the
+SIB-only frames. N1 used 14, N2 used 10 and each vendor schedule used one.
+
+Under `.worktrees/reset-scale-evidence/`, see
+`wide_perf_20261227_01/profile/controls/scope-counts` for the diagnosis
+and `wide_perf_20261227_01/benchmark/` for `host.txt`, `commands.txt`,
+`samples.jsonl` and the per-process tables in `summary.txt`.
+The separate `run_20261227_01/` directory holds `qualification.log`,
+`qualification-details.log`, `qualified-bin/`, `remote-preflight/` and
+the receipts in `test_wide/stage/`.

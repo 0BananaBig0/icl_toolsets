@@ -1311,6 +1311,56 @@ Module AccessTop {
           "bypasses them");
 }
 
+void TestTapControlSnapshot() {
+  const std::string directory =
+      "tests/cases/ours/pattern_generation/access_link/";
+  pattern::Design design;
+  design.AddIcl("simple.icl", ReadFile(directory + "simple.icl"));
+  design.AddBsdl("simple.bsdl", ReadFile(directory + "simple.bsdl"),
+                 "AccessProbe");
+  auto network = pattern::ElaborateTapNetwork(design, "AccessTop");
+  // Feed TDI to capture as well as scan input to provoke a conflicting edge.
+  auto& netlist = network.netlist;
+  netlist.nodes.at(netlist.node_ids.at("core.capture")).inputs["Source"] = {
+      {netlist.node_ids.at("TDI"), 0}};
+  pattern::TapExecution run(netlist);
+  run.Drive("TRST", "0");
+  run.Drive("TRST", "1");
+  const auto cycle = [&](char tms, char tdi = '0') {
+    run.Drive("TMS", std::string(1, tms));
+    run.Drive("TDI", std::string(1, tdi));
+    run.RisingEdge("TCK");
+    run.FallingEdge("TCK");
+  };
+  for (char tms : std::string("01100")) cycle(tms);
+  const std::string instruction = "1100";  // IJTAG_ON, LSB first.
+  for (size_t i = 0; i < instruction.size(); ++i) {
+    cycle(i + 1 == instruction.size() ? '1' : '0', instruction[i]);
+  }
+  for (char tms : std::string("10100")) cycle(tms);
+  cycle('0');  // Shift one known zero into unknown storage.
+  const pattern::TapExecution before(run);
+  pattern::TapExecution trial(run);
+  trial.Drive("TDI", "1");
+  bool rejected = false;
+  try {
+    trial.RisingEdge("TCK");
+  } catch (const std::runtime_error& error) {
+    const std::string message = error.what();
+    rejected = message.find("CaptureEn and ShiftEn") != std::string::npos;
+  }
+  Require(rejected && run.SameState(before) && run.Value("TDO") == "x",
+          "a conflicting trial must not change the original TAP snapshot");
+  cycle('1');
+  Require(run.Value("core.r", true) == "00xxxxxx" &&
+              run.Value("core.r") == "xxxxxxxx",
+          "the valid shift keeps partially known data separate from update");
+  cycle('1');
+  Require(run.Value("core.r") == "00xxxxxx" &&
+              !run.TakeControlEvents().count(netlist.node_ids.at("core.r")),
+          "the falling update must not record a partially known write");
+}
+
 void TestSharedTapEdge(bool producer_first, const std::string& control,
                        bool separate_clocks = false) {
   const std::string producer = producer_first ? "a_source" : "z_source";
@@ -2162,6 +2212,7 @@ int main() {
     TestTapExecution(false, true);
     TestTapExecution(false, false, true);
     TestTapExecution(false, true, false, true);
+    TestTapControlSnapshot();
     TestInstructionReset();
     TestLongChain();
     std::cout << "pattern state tests passed\n";

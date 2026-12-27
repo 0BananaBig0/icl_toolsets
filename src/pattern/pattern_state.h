@@ -77,6 +77,8 @@ class NetworkState {
  private:
   friend class SignalEvaluator;
   friend class TapExecution;
+  // Valid only while this control snapshot remains unchanged.
+  std::function<char(const BitReference&)> ControlReader() const;
   void RecordReset(size_t id);
   void ClockRegisters(const std::map<size_t, ScanControl>& controls,
                       bool rising, bool only_listed,
@@ -86,6 +88,7 @@ class NetworkState {
                      const Check& check);
   mutable std::shared_ptr<const DataRegisterPlan> data_registers_;
   bool has_data_registers_ = false;
+  bool has_one_hot_sources_ = false;
   const Netlist& netlist_;
   std::vector<std::string> update_, shift_, driven_;
   std::set<size_t> updated_;
