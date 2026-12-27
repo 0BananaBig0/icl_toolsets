@@ -51,15 +51,76 @@ iclTodo                Todo
 iclBlockComment        Comment
 iclLineComment         Comment
 pdlCommand             Statement
+pdlName                Identifier
 pdlProcedure           Function
 pdlConstant            Constant
+pdlPrefixReset         pdlConstant
+pdlTransition          pdlConstant
+pdlWriteMode           pdlConstant
 pdlNumber              Number
+pdlTimeUnit            pdlNumber
 pdlOption              PreProc
+pdlMessage             tclString
+pdlQuotedDefault       tclString
 
 iclTypeName includes global and qualified module names. iclConstant includes
 callback placeholders and standard AccessLink protocols. pdlNumber includes
 time values and braced binary or hex scan data after -si and -so.
-Tessent commands and options use the same groups as IEEE commands and options.
+The dash in iPrefix - and iUseProcNameSpace - uses pdlPrefixReset.
+The Tessent Shell command get_icl_scope uses tclCommand. Its -iCall and
+-icall switches use pdlOption, including inside command substitutions.
+Tessent binary port vectors can include z. After iGoToTapState, IDLE,
+IRPAUSE and DRPAUSE use pdlConstant. Braced iNote and iSetFail messages,
+braced call arguments and braced values in simple Tcl set assignments use
+pdlMessage. Double-quoted values keep Tcl substitutions, including when a
+continued argument starts in column one.
+
+Tessent iForcePort and iComparePort use pdlTransition for literal pairs
+such as DRSELECT:DRCAPTURE after -after, including pairs in braced lists.
+The iWrite switch -ignore_when_value_already_present uses pdlWriteMode for
+auto. Tcl retains its colors for on, off and quoted text. After -period in
+iClockOverride, a separate unit uses pdlTimeUnit. In -period 10ns the whole
+value uses pdlNumber.
+
+iclName includes enum symbols, logic operands, port and chain names, BSDL
+instruction names and callback procedure names. Free text in a generic
+AccessLink body keeps string and comment highlighting. The legacy LiU and
+ScanWorks form uses STD_1149_1 followed by a block starting with BSDL_Entity,
+an entity name and a semicolon. ScanPath is local to its instruction blocks.
+LiU ScanMux selectors can omit SelectedBy. A callback module uses iclTypeName.
+
+pdlName covers static targets, enum operands and procedure parameters, even
+when they have command spellings. Numeric defaults and Tcl variables like
+$arg and ${arg} keep their groups, including in indexed ranges. After a Tcl
+scalar, simple array reference, flat [dict get ...] lookup or [get_icl_scope]
+query, static path components use pdlName or pdlProcedure. This includes
+suffixes starting with digits or underscores, as in blk${b}_sib_i.sib.
+The same rules apply to procedure names in iCall, iProc and iTopProc.
+In a Tcl argument list such as {x {mode {a b}}}, x and mode use pdlName.
+The braced default uses pdlMessage. Inside the braced argument list,
+quoted default text uses pdlQuotedDefault and keeps dollar signs and
+brackets literal. Both groups link to tclString. Nested braced defaults
+use recursive syntax regions. Distinguishing a multiline default from
+an Origen procedure that omits its argument list is heuristic. A braced
+call at the start of such a procedure can resemble a name-value pair.
+Only the radix prefix uses pdlNumber in 0b$value and 0x[format %X $value].
+In iWrite reg[7:0] iRead, iRead uses pdlName. The forms reg(7:0) and
+reg\[7:0\] keep the same highlighting. A switch must end at a word or
+script boundary. For example, -hex-extra gets no pdlOption prefix.
+The highlighter treats ] as a possible command boundary even in bare
+text, to support substitutions such as [iGetReadData reg -hex]suffix.
+Message tags -comment and -status require a separate word.
+An explicit backslash continuation carries a pending PDL name to the next
+line. An ordinary newline ends the command. Both forms work with LF and
+CRLF in the same file. In ICL, a carriage return is whitespace. The plugin
+leaves 'fileformat' and the original text unchanged.
+
+At the start of a script, # starts a comment. This includes common Tcl
+control blocks with simple headers and commands in square brackets. A #
+starting a continued iCall argument or note stays part of that argument.
+Braced data in a simple set assignment or the first argument of puts or
+list keeps its literal text. Complex Tcl headers can fall back to the
+editor's built-in rules.
 
                                                 *g:icl_pdl_modern_syntax_groups*
 By default (0), synID() reports iclTypeReference for AccessLink Of and
@@ -80,10 +141,26 @@ options are not a guarantee that an option is valid for the preceding command.
 Malformed source is displayed without parser diagnostics. Use an optional
 language server for syntax checking and navigation.
 
+With regexpengine=1 the built-in Tcl syntax can exceed maxmempattern on
+extremely deep namespace references. Use the default regexpengine=0 or
+brace the variable name in generated code.
+
 IEEE 1687-2014 takes priority over Tessent, Synopsys and then open-source
 extensions. Single-quoted Origen strings must close on one line and yield to
-IEEE based numbers. Redrawing in the middle of a very long multiline construct
-can lose context. Use :syntax sync fromstart for that buffer if needed.
+IEEE based numbers outside #include paths.
+
+Both languages use :syntax sync fromstart so a jump into a long enum,
+message or scan vector retains its context. The editor caches syntax state.
+The first jump deep into a large file or a jump after editing near the top
+can take longer. For faster jumps at the cost of accuracy in long blocks,
+use :syntax sync minlines=50 in that buffer.
+
+If highlighting stops partway through a wide scan vector, check 'synmaxcol'.
+Use :setlocal synmaxcol=0 to process the full line at additional redraw cost.
+Patterns for long vectors, names and comments select Vim's NFA engine locally.
+The plugin leaves 'regexpengine' and 'maxmempattern' unchanged. In headless
+Vim, use :syntax sync fromstart before querying synID() after scripted edits
+if the cached group still reflects the previous text.
 
 Maintained in icl_toolsets. Inspired by bfrg/vim-c-cpp-modern; original MIT code.
 
