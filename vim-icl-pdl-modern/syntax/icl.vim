@@ -6,6 +6,7 @@ endif
 let s:save_cpo = &cpo
 set cpo&vim
 syntax case match
+syntax iskeyword @,48-57,_,192-255
 
 " Keep the expected name across intervening comments, including keyword names.
 " Use the NFA engine for repeated comment and whitespace alternatives so

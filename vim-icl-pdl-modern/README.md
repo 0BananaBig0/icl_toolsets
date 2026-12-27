@@ -15,7 +15,8 @@ ICL and PDL syntax highlighting for Vim and Neovim, inspired by
   strings, comments and substitutions. ICL uses a separate syntax definition.
 - Automatic `.icl`/`.pdl` detection, including overriding Vim's `.icl` → Clean
   association. Ordinary `.tcl` files are unaffected.
-- Colors follow your colorscheme; indentation preferences are preserved.
+- Colors follow your colorscheme. The plugin preserves your indentation and
+  `iskeyword` settings. Custom word motions do not change syntax boundaries.
 
 No other plugin, compiler, executable or language server is required. This is a
 keyword/regex highlighter, not a parser or a syntax checker. In `Port Module;`,
@@ -50,15 +51,23 @@ extensions. A tool's restrictions do not remove standard highlighting.
   `iGoToTapState`. The latter highlights `IDLE`, `IRPAUSE` and `DRPAUSE`.
   The plugin also recognizes state transitions such as `-after DRSHIFT:DREXIT1`,
   separate clock units in `-period 10 ns` and the `iWrite` mode `auto`.
-  Tessent Shell queries such as `[get_icl_scope -iCall]` and
-  `[get_icl_scope -icall]` use option colors for the switch.
-  Binary port vectors can contain `z`. Braced `iNote` and `iSetFail` messages
-  use literal string colors. In generated paths such as
+  The `get_icl_scope` query highlights `-iCall`, `-iPrefix` and the generated
+  spelling `-icall`. Generated PDL also uses Tcl helpers such as
+  `get_icl_instances`, `get_iclock_option` and `display_message`. Their
+  switches use option colors inside the Shell command. In
+  `catch_output {iRead r; iApply} -output log -tee`, the script keeps its
+  PDL highlighting. The switches after it use `pdlShellOption`.
+  Binary port vectors can contain `z`. In `iForcePort X Z`, the first argument
+  is a port name and the second is a scalar value. Tessent also permits
+  grouped decimal scan data such as `-si {12 34}`. Bare and braced `iNote`
+  and `iSetFail` messages use string colors. In generated paths such as
   `[dict get $units m1].STATUS` and `${inst}.STATUS`, `STATUS` uses `pdlName`
   and the prefix retains its Tcl highlighting. ICL conditional expressions
   follow the Tessent 2026.2 examples.
 - Synopsys SLM examples use `iRunLoop -tck 4`. The standard count-first form
   also works. Attribute names such as `synopsys_access` use ICL name colors.
+  The plugin highlights `-level` after `iPDLLevel` as shown in Synopsys
+  TestMAX diagnostic PDL-1008. IEEE 1687-2014 uses a positional level.
 - Origen compatibility covers `#include`, lowercase `of` in instances and
   single-line, single-quoted strings. Outside include paths, IEEE based
   numbers win when spellings overlap. Legacy LiU `PortGroup` lists also
@@ -119,7 +128,9 @@ upgrading. A colorscheme can give different groups the same color.
 | `Of` in `AccessLink` | `iclTypeReference` | `iclLinkOf` |
 | Static PDL targets, enum operands and procedure parameters | `pdlName` | `pdlName` |
 | ICL enum members and logic operands | `iclName` | `iclName` |
-| Quoted binary or hex scan data after `-si` or `-so` | `tclString` | `pdlNumber` |
+| Quoted binary, hex or decimal scan data after `-si` or `-so` | `tclString` | `pdlNumber` |
+| Bare message text in `iNote` and `iSetFail` | `pdlBareMessage` | `pdlBareMessage` |
+| Scalar `X` and `Z` values in `iForcePort` and `iComparePort` | `pdlPortValue` | `pdlPortValue` |
 
 To use the opt-in groups, add this to your vimrc before opening files.
 

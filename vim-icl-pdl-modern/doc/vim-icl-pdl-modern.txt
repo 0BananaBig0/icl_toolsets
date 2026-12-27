@@ -28,6 +28,8 @@ buffers are not changed. Enable syntax and filetype plugins: >
   filetype plugin on
 <
 No indentation settings, mappings, format commands or LSP settings are changed.
+Syntax uses its own word boundaries. You can customize 'iskeyword' for word
+motions without losing highlighting in ns::Module or a.b[7:0].
 Reloading detection preserves custom hooks in the vim_icl_pdl_modern group.
 
 HIGHLIGHT GROUPS                                *icl-pdl-modern-groups*
@@ -58,21 +60,42 @@ pdlPrefixReset         pdlConstant
 pdlTransition          pdlConstant
 pdlWriteMode           pdlConstant
 pdlNumber              Number
+pdlPortValue           pdlNumber
 pdlTimeUnit            pdlNumber
 pdlOption              PreProc
+pdlLevelOption         pdlOption
+pdlShellOption         pdlOption
 pdlMessage             tclString
+pdlBareMessage         pdlMessage
 pdlQuotedDefault       tclString
 
 iclTypeName includes global and qualified module names. iclConstant includes
 callback placeholders and standard AccessLink protocols. pdlNumber includes
-time values and braced binary or hex scan data after -si and -so.
+time values and braced binary, hex or decimal scan data after -si and -so.
 The dash in iPrefix - and iUseProcNameSpace - uses pdlPrefixReset.
-The Tessent Shell command get_icl_scope uses tclCommand. Its -iCall and
--icall switches use pdlOption, including inside command substitutions.
-Tessent binary port vectors can include z. After iGoToTapState, IDLE,
+The -level switch in Synopsys TestMAX diagnostic PDL-1008 uses
+pdlLevelOption only as the first argument of iPDLLevel.
+The Tessent Shell command get_icl_scope uses tclCommand. Its -iCall,
+-icall and -iPrefix switches use pdlOption, including in substitutions.
+Generated Shell queries and messages use tclCommand and pdlShellOption,
+for example [get_icl_instances -silent] and display_message -warning.
+The first argument of catch_output is a script. Its braced form keeps
+Tcl and PDL highlighting. The following -output, -result and -tee
+switches use pdlShellOption. Global names such as ::get_icl_scope work
+inside substitutions.
+Their switch vocabulary is shared. The plugin does not validate which
+switches a given tool release accepts. A pair of trailing backslashes
+stays literal. An unpaired final backslash continues the command.
+Tessent binary port vectors can include z. A bare X or Z in the value slot
+of iForcePort or iComparePort uses pdlPortValue. Port names and iWrite enum
+symbols keep pdlName. In a computed target such as [list TDO].pin, the
+bracket closes the Tcl substitution. An index in arr[0].pin stays in
+the same target. After iGoToTapState, IDLE,
 IRPAUSE and DRPAUSE use pdlConstant. Braced iNote and iSetFail messages,
 braced call arguments and braced values in simple Tcl set assignments use
-pdlMessage. Double-quoted values keep Tcl substitutions, including when a
+pdlMessage. Bare message text such as iApply in iSetFail iApply -quit uses
+pdlBareMessage. Variables and bracketed commands retain their Tcl syntax.
+Double-quoted values keep Tcl substitutions, including when a
 continued argument starts in column one.
 
 Tessent iForcePort and iComparePort use pdlTransition for literal pairs
@@ -104,12 +127,15 @@ use recursive syntax regions. Distinguishing a multiline default from
 an Origen procedure that omits its argument list is heuristic. A braced
 call at the start of such a procedure can resemble a name-value pair.
 Only the radix prefix uses pdlNumber in 0b$value and 0x[format %X $value].
+This also applies to bare values stored with Tcl set and dict set.
 In iWrite reg[7:0] iRead, iRead uses pdlName. The forms reg(7:0) and
 reg\[7:0\] keep the same highlighting. A switch must end at a word or
 script boundary. For example, -hex-extra gets no pdlOption prefix.
 The highlighter treats ] as a possible command boundary even in bare
 text, to support substitutions such as [iGetReadData reg -hex]suffix.
-Message tags -comment and -status require a separate word.
+Only the first argument of iNote can be a -comment or -status tag.
+In iNote -status -comment, the second word after iNote is the message.
+In iSetFail #error -quit, #error is text and -quit is an option.
 An explicit backslash continuation carries a pending PDL name to the next
 line. An ordinary newline ends the command. Both forms work with LF and
 CRLF in the same file. In ICL, a carriage return is whitespace. The plugin
@@ -124,7 +150,7 @@ editor's built-in rules.
 
                                                 *g:icl_pdl_modern_syntax_groups*
 By default (0), synID() reports iclTypeReference for AccessLink Of and
-tclString for quoted binary or hex scan data. To use iclLinkOf and pdlNumber
+tclString for quoted numeric scan data. To use iclLinkOf and pdlNumber
 respectively, add this to your vimrc before loading syntax files: >
   let g:icl_pdl_modern_syntax_groups = 1
 <

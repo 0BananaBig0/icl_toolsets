@@ -86,6 +86,15 @@ are tested independently. The page numbers below refer to the printed edition.
 | 7.9.15–7.9.22, pp. 174–182 | Check clock, loop, merge, resource, note and state vocabulary. Preserve quoted note text. |
 | 8.1–8.4, pp. 182–188 | Check the four level-1 commands, output formats, status and failure switches. Exercise [literal Tcl data](../../../tests/cases/ours/pdl/golden/literal_data.pdl), continued quotes and command-like arguments after substitutions, including `${arg}` and `reg[${hi}:${lo}]`. |
 
+For 6.3.3–6.3.5, 6.3.10 and 7.6–7.7, add punctuation to the editor's
+`iskeyword` option and check namespace, hierarchy, index, arithmetic,
+command and number boundaries. For 8.4.4 (p. 188), check that `iSetFail iApply -quit`
+colors the message as `pdlBareMessage` and preserves the option. Check
+substitutions, escaped spaces, literal brackets and the command after the message.
+Check that a leading hash is text in a message and starts a comment after
+a semicolon. Only the initial `iNote` argument accepts a tag, even after a
+continuation. In `iNote -status -comment`, check `-comment` as message text.
+
 For 7.6–7.7, exercise [CRLF continuations](../../../tests/cases/ours/pdl/block_review/crlf.pdl)
 and construct mixed LF and CRLF buffers in both syntax modes. Check names,
 procedure declarations, Tcl comments, braced data, grouped scan vectors and
@@ -111,6 +120,11 @@ or command and verify that syntax loading preserves the editor's engine and
 memory settings. Level-1 defaults containing `#` or `;` must leave the
 following procedure body and its opening comment visible.
 
+For 7.6(k), cross the 26 [upstream operand names](../../../tests/cases/upstream/pdl/block_review/keyword_names.pdl)
+and 16 tool, Tcl and constant spellings with 44 PDL argument forms.
+Check the command, both ends of the substituted word and the command on the
+next line. This covers 1,848 combinations and 7,392 assertions per editor.
+
 The [command stream](../../../tests/cases/standard/pdl/commands.pdl) plus
 count-first `-tck` and readback `-dec` examples exercise all 24 commands and
 30 IEEE switches in context. Check all 39 IEEE and Tessent PDL switches with
@@ -120,10 +134,29 @@ connectivity, widths, procedure binding and execution require other tools.
 
 ### Extension evidence
 
+- The Tessent Shell Reference Manual v2023.4 `iNote` topic allows an optional
+  tag and a string. Check bare message words separately from IEEE 7.9.21
+  quoted notes. The `iForcePort` and `iComparePort` value arguments include
+  scalar `X` and `Z`. Check `pdlPortValue` after static and computed port
+  names, lists and continuations, with port and enum names as controls.
+  Distinguish the closing bracket in `[list TDO].pin` from an index in
+  `arr[0].pin`. Adjacent indices and bare suffixes exercise editor recovery.
+  The `iScan` topic permits spaces and newlines in decimal scan data.
+  Check braced and quoted data under both settings, incomplete groups,
+  nondecimal characters, substitutions and the following switch or command.
+  Check that a suffix, procedure default, Tcl list or dictionary prevents
+  scan grouping. Include a nested command substitution and a second command
+  on the same line as an `iScan`.
 - [Tessent Shell 2023.4 and Synopsys SLM fixtures](../../../tests/cases/pdl_eda/README.md#compatibility-evidence)
   cover additional commands and options, generated PDL, and option-first
   `iRunLoop -tck 4`. The count-first IEEE form remains covered. The corpus also
   checks the ICL attribute `synopsys_access`.
+- Synopsys TestMAX Command Reference Y-2026.03-SP1, message PDL-1008,
+  shows `iPDLLevel -level` with an invalid value. Check the spelling in
+  the first argument, including across a continuation. Preserve the
+  positional level from IEEE 7.9.3 and exclude Tcl `return -level`,
+  procedure names, suffixes, comments and strings. The diagnostic
+  establishes the spelling only. No TestMAX execution is assumed.
 - Generated Tessent `JtagBscanPatterns` exercise high-impedance binary vectors
   and TAP state names. The [braced note cases](../src/pdl/pdl-block-review.md)
   inform checks for literal Tcl messages, nested braces and escaped delimiters.
@@ -142,13 +175,31 @@ connectivity, widths, procedure binding and execution require other tools.
   with omitted argument lists in the same regression, including a braced
   call argument and a Tcl condition.
 - The [generated processor example](../../../tests/cases/pdl_eda/tessent/processor_core_d0e37c65772ca608.pdl)
-  supplies mixed Tcl and PDL paths and `0b$valuei` operands. Probes distinguish
+  supplies mixed Tcl and PDL paths and `0b$valuei` operands. Check the same
+  computed binary data in both `iWrite` and `dict set`. The radix uses
+  `pdlNumber`, and the variable and command substitutions retain their Tcl
+  groups. Quoted and braced strings and regular expressions such as
+  `{^0x[A-F]+$}` must not acquire a numeric prefix. Probes distinguish
   a static suffix in `${inst}.iRead` or `[dict get $units m1].iRead` from a
-  command. Check both `get_icl_scope -iCall` and `get_icl_scope -icall`
-  as Tessent Shell queries, including a substitution in a quoted message.
+  command. Check `get_icl_scope -iCall` and `get_icl_scope -iPrefix` from
+  the Tessent Shell Reference Manual v2023.4, topic `get_icl_scope`, plus
+  the generated `-icall` spelling, including inside a quoted message.
   In `iCall [get_icl_scope -icall].iApply iRead`, check the procedure and
   argument separately from the query, including after a continuation.
   Array keys, literal messages and comments have separate checks.
+- Check 17 more Tcl helpers in generated Tessent PDL. The Shell reference
+  usage sections supply query and message options. The corpus also supplies
+  `get_logic_bist_pattern_data` and the short forms `-of_module` and `-in`.
+  The tests check 120 command and option combinations with 93 distinct
+  switches. The Shell reference topic `catch_output` places `-output`,
+  `-result` and `-tee` after a Tcl script. Check nested scripts starting
+  with comments, escaped braces and literal `{# ok}` data separately.
+  Use the same helper names as PDL targets, dictionary keys and procedure
+  names. Check globally qualified queries such as `[::get_icl_scope -iCall]`.
+  Check nested queries, braced filters, quotes, Tcl script comments and the
+  next command after one through four backslashes with LF and CRLF.
+  The chip and CPU corpus probes check `display_message -error` and
+  `get_logic_bist_pattern_data -design_name` in generated scripts.
 - The [Tessent CPU example](../../../tests/cases/pdl_eda/tessent/cpu_top_0a445f16d2586cd1.pdl)
   checks names assembled inside a word, such as `blk${b}_sib_i.sib`. In
   `0x[format ...]` and the processor example's `0b[dict get ...]`, check

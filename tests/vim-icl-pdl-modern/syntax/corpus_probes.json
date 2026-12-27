@@ -34,14 +34,24 @@
     ["iWrite ${controller_instance}.MBISTPG_DIAG_EN 0b1", "controller_instance", "tclVarRef"],
     ["iWrite ${controller_instance}.MBISTPG_DIAG_EN 0b1", "MBISTPG_DIAG_EN", "pdlName"],
     ["iWrite $regi 0b$valuei", "0b", "pdlNumber"],
-    ["iWrite $regi 0b$valuei", "$valuei", "tclVarRef"]
+    ["iWrite $regi 0b$valuei", "$valuei", "tclVarRef"],
+    ["dict set short_chain_const_registers_dict $regi 0b$valuei", "0b", "pdlNumber"],
+    ["dict set short_chain_const_registers_dict $regi 0b$valuei", "$valuei", "tclVarRef"],
+    ["dict set short_chain_const_registers_dict ${controller_instance}.EDATA_REG 0b[", "0b[", "pdlNumber"],
+    ["dict set short_chain_const_registers_dict ${controller_instance}.EDATA_REG 0b[", "$data_generator", "tclVarRef"]
   ],
   "tests/cases/pdl_eda/tessent/cpu_top_0a445f16d2586cd1.pdl": [
+    ["-begin_pattern 0 -end_pattern 0]", "get_logic_bist_pattern_data", "tclCommand"],
+    ["-begin_pattern 0 -end_pattern 0]", "-design_name", "pdlShellOption"],
     ["0x[format %X $pattern_cnt]", "0x", "pdlNumber"],
     ["0x[format %X $pattern_cnt]", "format", "tclCommand"],
     ["blk${b}_sib_i.sib 0b1", "${b}", "tclVarRef"],
     ["blk${b}_sib_i.sib 0b1", "_sib_i.sib", "pdlName"],
     ["blk${b}_sib_i.sib 0b1", "sib 0b1", "pdlName"]
+  ],
+  "tests/cases/pdl_eda/tessent/chip_top_7c0df78ff536e5b2.pdl": [
+    ["Invalid value '$static_clock_control'. Valid values are 'off' and 'external'.", "display_message", "tclCommand"],
+    ["Invalid value '$static_clock_control'. Valid values are 'off' and 'external'.", "-error", "pdlShellOption"]
   ],
   "tests/cases/standard/access_link/ieee_examples.icl": [
     ["BSDLEntity chip2542", "ijtag_en", "iclName"],
