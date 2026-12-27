@@ -1,4 +1,56 @@
 {
+  "tests/cases/ours/lexical/crlf.icl": [
+    ["M\t{", "M", "iclTypeName"]
+  ],
+  "tests/cases/pass/published/liu_sib_and_chip_icl.icl": [
+    ["ScanMux mux1 sr", "sr", "iclName"],
+    ["AccessLink Tap1", "STD_1149_1", "iclConstant"],
+    ["BSDL_Entity Chip_ICL", "BSDL_Entity", "iclProperty"],
+    ["BSDL_Entity Chip_ICL", "Chip_ICL", "iclName"],
+    ["READINSTR {", "READINSTR", "iclName"],
+    ["ScanPath {", "ScanPath", "iclDeclaration"],
+    ["ScanPath {", "SIB2", "iclName"],
+    ["ActiveSignals {", "en_TDR", "iclName"]
+  ],
+  "tests/cases/pass/published/scanworks_accesslink_nested.icl": [
+    ["USER1 {", "USER1", "iclName"],
+    ["ScanInterface {", "ScanInterface", "iclDeclaration"],
+    ["IJTAG_Demo_1Bit_ET_0.BSCAN", "BSCAN_SPARTAN6_Gateway", "iclName"]
+  ],
+  "tests/cases/ours/pdl/golden/comments.pdl": [
+    ["# comment at body start", "comment", "tclComment"],
+    ["# trailing comment", "trailing", "tclComment"]
+  ],
+  "tests/cases/ours/pdl/golden/literal_data.pdl": [
+    ["iWrite bogus", "iWrite", "pdlMessage"],
+    ["unmatched [", "unmatched", "pdlMessage"],
+    ["puts", "puts", "tclCommand"]
+  ],
+  "tests/cases/pdl_eda/tessent/processor_core_d0e37c65772ca608.pdl": [
+    ["puts \"Setting $param to 1 for ICL Instance", "get_icl_scope", "tclCommand"],
+    ["puts \"Setting $param to 1 for ICL Instance", "-icall", "pdlOption"],
+    ["0b[dict get $address_generator load_row_address_a]", "0b[", "pdlNumber"],
+    ["0b[dict get $address_generator load_row_address_a]", "dict", "tclCommand"],
+    ["iWrite ${controller_instance}.MBISTPG_DIAG_EN 0b1", "controller_instance", "tclVarRef"],
+    ["iWrite ${controller_instance}.MBISTPG_DIAG_EN 0b1", "MBISTPG_DIAG_EN", "pdlName"],
+    ["iWrite $regi 0b$valuei", "0b", "pdlNumber"],
+    ["iWrite $regi 0b$valuei", "$valuei", "tclVarRef"]
+  ],
+  "tests/cases/pdl_eda/tessent/cpu_top_0a445f16d2586cd1.pdl": [
+    ["0x[format %X $pattern_cnt]", "0x", "pdlNumber"],
+    ["0x[format %X $pattern_cnt]", "format", "tclCommand"],
+    ["blk${b}_sib_i.sib 0b1", "${b}", "tclVarRef"],
+    ["blk${b}_sib_i.sib 0b1", "_sib_i.sib", "pdlName"],
+    ["blk${b}_sib_i.sib 0b1", "sib 0b1", "pdlName"]
+  ],
+  "tests/cases/standard/access_link/ieee_examples.icl": [
+    ["BSDLEntity chip2542", "ijtag_en", "iclName"],
+    ["BSDLEntity chip2542", "MyScanInterface", "iclName"]
+  ],
+  "tests/cases/pdl_eda/tessent/JtagBscanPatterns_21efd8cfb7cbd0ea.pdl": [
+    ["iGoToTapState IRPAUSE", "IRPAUSE", "pdlConstant"],
+    ["iComparePort [list \"TDO\"] 0bz", "0bz", "pdlNumber"]
+  ],
   "tests/cases/pass/ours/module_ref_global_namespace.icl": [
     ["Instance i Of ::M;", "::M", "iclTypeName"]
   ],
@@ -11,6 +63,8 @@
     ["Instance p1 of SRegP1", "SRegP1", "iclTypeName"]
   ],
   "tests/cases/standard/pdl/commands.pdl": [
+    ["iPrefix -", "-", "pdlPrefixReset"],
+    ["iUseProcNameSpace -", "-", "pdlPrefixReset"],
     ["0011} -so", "0011", "pdlNumber"],
     ["0011} -so", "0bxxxx", "tclString"],
     ["iRunLoop -time 1.0ms", "ms", "pdlNumber"]
@@ -23,6 +77,11 @@
     ["Enum blk_ops {", "blk_ops", "iclTypeName"],
     ["Instance u1 Of blk2", "blk2", "iclTypeName"],
     ["Instance u1 Of blk2", "~wrst", "iclOperator"]
+  ],
+  "tests/cases/upstream/pdl/origen/e22_original.pdl": [
+    ["iProc CheckInstr", "CheckInstr", "pdlProcedure"],
+    ["iWrite In 0x1", "iWrite", "pdlCommand"],
+    ["iRead Out", "iRead", "pdlCommand"]
   ],
   "tests/cases/upstream/pdl/origen/e22_completed.pdl": [
     ["iPDLLevel 0", "STD_1687_2014", "pdlConstant"],
@@ -51,6 +110,9 @@
     ["ScanInSource SIB1mux;", "ResetValue", "iclProperty"]
   ],
   "tests/cases/standard/pdl/basic.pdl": [
+    ["iProc start_bist", "bistID", "pdlName"],
+    ["iProc start_bist", "bist_mode", "pdlName"],
+    ["iProc start_bist", "0b110", "pdlNumber"],
     ["# Adapted/completed", "IEEE", "tclComment"],
     ["iPDLLevel 0", "iPDLLevel", "pdlCommand"],
     ["iPDLLevel 0", "-version", "pdlOption"],
