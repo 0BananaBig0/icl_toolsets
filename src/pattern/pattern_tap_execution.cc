@@ -771,6 +771,7 @@ std::map<size_t, ScanControl> TapExecution::Controls(
       internal &&
       (builtin_bypass_.at(tap.instruction_register) ||
        state_.Value(tap.ir_select) == "1" || IdcodeSelected(tap, state_));
+  const auto read = state_.ControlReader();
   std::map<size_t, ScanControl> result;
   const std::vector<InterfacePorts> empty;
   const auto add = [&](size_t id, const std::vector<InterfacePorts>& ports,
@@ -792,7 +793,7 @@ std::map<size_t, ScanControl> TapExecution::Controls(
               }
             }
           }
-          return state_.Read(pin);
+          return read(pin);
         });
     // Inserted BYPASS and IDCODE only capture and shift. Update-DR for
     // either register must never clock an instrument DataRegister.

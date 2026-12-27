@@ -3,6 +3,7 @@
 #include "pattern/pattern_state.h"
 
 #include <algorithm>
+#include <memory>
 #include <set>
 #include <stdexcept>
 #include <utility>
@@ -297,6 +298,7 @@ NetworkState::NetworkState(const Netlist& netlist)
       throw std::runtime_error("network state bit limit exceeded");
     }
     remaining -= node.Width();
+    if (!node.one_hot_sources.empty()) has_one_hot_sources_ = true;
     has_data_registers_ =
         has_data_registers_ ||
         (node.kind == "DataRegister" && node.inputs.count("WriteDataSource"));
@@ -380,6 +382,14 @@ std::string NetworkState::Value(
 char NetworkState::Read(const BitReference& bit, bool scan,
                         const std::map<size_t, char>& sampled_pins) const {
   return SignalEvaluator(*this, sampled_pins).Read(bit, scan);
+}
+std::function<char(const BitReference&)> NetworkState::ControlReader() const {
+  // One-hot address resolution has a cumulative work limit per read.
+  if (has_one_hot_sources_) {
+    return [this](const BitReference& bit) { return Read(bit); };
+  }
+  return [values = std::make_shared<SignalEvaluator>(*this)](
+             const BitReference& bit) { return values->Read(bit); };
 }
 std::string NetworkState::ReadBits(const std::vector<BitReference>& bits,
                                    bool scan) const {
