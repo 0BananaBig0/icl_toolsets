@@ -205,6 +205,32 @@ call CheckGroup(1, "8'hFF", 'iclNumber')
 call CheckGroup(2, 'Parameter', 'iclDeclaration')
 call CheckGroup(2, "4'd7", 'iclNumber')
 
+" A base-like prefix in an Origen string must not expose comment delimiters.
+call setline(1, ["Attribute a = 'hA5.icl // Module'; Module Next {}",
+      \ "Attribute b = 'd12#tag /*'; Parameter P = 'hF;",
+      \ "Attribute c = 'b01'; Parameter Q = 'b01/* ok */;",
+      \ "Parameter R = 'hA5 + 'd1; Attribute d = 'plain';",
+      \ "Attribute e = 'hA5-other // Module'; Module Visible {}",
+      \ "Attribute f = 'd12/folder // Module'; Module After {}",
+      \ "Parameter S = 'hFF// comment", '  ;'])
+call CheckGroup(1, 'hA5', 'iclString')
+call CheckGroup(1, '//', 'iclString')
+call CheckGroup(1, 'Next', 'iclTypeName')
+call CheckGroup(2, '/*', 'iclString')
+call CheckGroup(2, 'hF', 'iclNumber')
+call CheckGroup(3, "'b01'", 'iclString')
+call CheckGroup(3, 'b01/*', 'iclNumber')
+call CheckGroup(3, 'ok', 'iclBlockComment')
+call CheckGroup(4, 'hA5', 'iclNumber')
+call CheckGroup(4, 'd1', 'iclNumber')
+call CheckGroup(4, 'plain', 'iclString')
+call CheckGroup(5, 'other', 'iclString')
+call CheckGroup(5, 'Visible', 'iclTypeName')
+call CheckGroup(6, 'folder', 'iclString')
+call CheckGroup(6, 'After', 'iclTypeName')
+call CheckGroup(7, 'hFF', 'iclNumber')
+call CheckGroup(7, 'comment', 'iclLineComment')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')
@@ -640,6 +666,124 @@ for header in ['if {$mode} then', 'if {${mode}}', 'if {[expr {$n > 0}]}',
   call CheckGroup(n+1, 'iRead', 'tclComment')
   call CheckGroup(n+2, 'iApply', 'pdlCommand')
 endfor
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/script-comments.pdl')
+for header in ['lmap r $regs', 'foreach a $as b $bs', 'dict for {k v} $d',
+      \ 'dict map {k v} $d', 'dict with d', 'dict with d sub key',
+      \ 'dict update d k v', 'dict update d k v j u',
+      \ 'dict filter $d script {k v}']
+  let n = line('$')
+  call setline(n, [header . ' {# "iRead', '  iWrite r 1', '}', 'iApply', ''])
+  call CheckGroup(n, 'iRead', 'tclComment')
+  call CheckGroup(n+1, 'iWrite', 'pdlCommand')
+  call CheckGroup(n+3, 'iApply', 'pdlCommand')
+endfor
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/dict-filters.pdl')
+call setline(1, ['dict filter $d key iWrite; iApply', 'dict filter $d value {# iWrite}; iApply',
+      \ 'dict filter $d script {k v} {iRead r 1; iApply}',
+      \ 'iCall f [dict map {k v} $d {# "iRead', '  iGetStatus}] iWrite; iApply'])
+for row in [1, 2]
+  call CheckGroup(row, 'iWrite', '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(3, 'iRead', 'pdlCommand')
+call CheckGroup(4, 'iRead', 'tclComment')
+call CheckGroup(5, 'iGetStatus', 'pdlCommand')
+call CheckGroup(5, 'iWrite', 'pdlName')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/switch-bodies.pdl')
+call setline(1, ['switch -nocase $mode {', '  iRead -', '  iWrite {# "iReset',
+      \ '    if {$ok} {iApply}', '    iRead r 0', '  }', '  default { # iApply',
+      \ '    iWrite r 1', '  }', '}', 'iReset',
+      \ 'switch -- $mode {on {# "iWrite', '  iApply}}', 'iRead r 0',
+      \ 'switch -- $mode {off {iApply} {# literal} {iReset}}',
+      \ 'switch -- $mode 0 {# "iRead', '  iWrite r 1} default {iApply}', 'iReset'])
+call CheckGroup(1, '-nocase', 'tcltkSwitch')
+call CheckGroup(2, 'iRead', '')
+call CheckGroup(3, 'iWrite', '')
+call CheckGroup(3, 'iReset', 'tclComment')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'iRead', 'pdlCommand')
+call CheckGroup(7, 'iApply', 'tclComment')
+call CheckGroup(8, 'iWrite', 'pdlCommand')
+call CheckGroup(11, 'iReset', 'pdlCommand')
+call CheckGroup(12, 'iWrite', 'tclComment')
+call CheckGroup(13, 'iApply', 'pdlCommand')
+call CheckGroup(14, 'iRead', 'pdlCommand')
+call CheckGroup(15, 'iReset', 'pdlCommand')
+call CheckGroup(16, 'iRead', 'tclComment')
+call CheckGroup(17, 'iWrite', 'pdlCommand')
+call CheckGroup(17, 'iApply', 'pdlCommand')
+call CheckGroup(18, 'iReset', 'pdlCommand')
+call setline(19, ['catch_output {switch $m {0 {iApply} default {iReset}}} -tee; iRead r',
+      \ 'switch -regexp -matchvar vars -- $m {{0;1} - {2\{3} {iApply} default {iReset}}',
+      \ 'switch -- $m {iRead {iScan tap 8 -si {0xAB}} iApply {iReset}}'])
+call CheckGroup(19, '-tee', 'pdlShellOption')
+call CheckGroup(19, 'iRead', 'pdlCommand')
+call CheckGroup(20, 'iApply', 'pdlCommand')
+call CheckGroup(20, 'iReset', 'pdlCommand')
+call CheckGroup(21, 'iRead', '')
+call CheckGroup(21, '0xAB', 'pdlNumber')
+call CheckGroup(21, 'iApply', '')
+call CheckGroup(21, 'iReset', 'pdlCommand')
+call setline(22, ['dict map {iRead iWrite} $d {iApply}',
+      \ 'dict for {iRead iWrite} [dict get $d k] {iApply}',
+      \ 'foreach iRead {iWrite iReset} {iApply}',
+      \ 'lmap iRead [list iWrite] {iApply}'])
+for row in range(22, 25)
+  call CheckGroup(row, 'iRead', row < 24 ? 'pdlMessage' : '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(23, 'dict get', 'tclCommand')
+call CheckGroup(24, 'iWrite', 'pdlMessage')
+call CheckGroup(25, 'list', 'tclCommand')
+call setline(26, ['switch $m 0 {iApply}', 'iNote {iReset}', 'switch $m 1 {iRead r 0}',
+      \ '', 'iReset -sync', 'switch $m 2 {iRead r 1}', 'iPrefix -'])
+call CheckGroup(27, 'iNote', 'pdlCommand')
+call CheckGroup(27, 'iReset', 'pdlMessage')
+call CheckGroup(30, 'iReset', 'pdlCommand')
+call CheckGroup(30, '-sync', 'pdlOption')
+call CheckGroup(32, 'iPrefix', 'pdlCommand')
+call CheckGroup(32, '-', 'pdlPrefixReset')
+call setline(33, ['switch $m 0 {iApply} \', '  iRead {iReset}',
+      \ '# {iWrite}', 'switch $m {0 {iApply}', '  iRead {iReset}}'])
+for row in [34, 37]
+  call CheckGroup(row, 'iRead', '')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
+call CheckGroup(35, 'iWrite', 'tclComment')
+" IEEE 8.2. An argument with spaces is still one Tcl word. A quote in the
+" first comment of the following script must not consume later commands.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/script-headers.pdl')
+let headers = ['if "$x > 0" then', 'if {0} {} elseif "$x == 1"', 'while "$x > 0"',
+      \ 'foreach v "a b"', 'lmap v a\ b', 'foreach_in_collection v "a b"',
+      \ 'dict filter "a b" script {k v}', 'switch -- "a b" iWrite',
+      \ 'switch -- {a b} a\ b', 'if [expr [llength $l]]', 'if "[iGetStatus] == 1"']
+let lines = []
+for header in headers
+  call extend(lines, [header . ' {# "iRead', '  iApply', '}; iReset'])
+endfor
+call setline(1, lines)
+for row in range(1, len(lines), 3)
+  call CheckGroup(row, 'iRead', 'tclComment')
+  call CheckGroup(row + 1, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 2, 'iReset', 'pdlCommand')
+endfor
+call CheckGroup(search('iWrite', 'nw'), 'iWrite', '')
+call CheckGroup(search('iGetStatus', 'nw'), 'iGetStatus', 'pdlCommand')
+" Nested substitutions in the generated Tessent missing-register loop.
+call append('$', 'foreach k [lsort [array names missing_registers]] {iApply}')
+call CheckGroup(line('$'), '[lsort', 'tclEmbeddedStatement')
+call CheckGroup(line('$'), '[array', 'tclEmbeddedStatement')
+call CheckGroup(line('$'), 'iApply', 'pdlCommand')
+" An escaped opening brace is part of a bare word, not a braced list.
+let first = line('$') + 1
+call append('$', ['dict with \{ {iApply}', 'iRead r 0',
+      \ 'foreach v \\\{ {iApply}', 'iRead r 1',
+      \ 'dict with a\ \{ {iApply}', 'iRead r 2'])
+for row in range(first, line('$'), 2)
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 1, 'iRead', 'pdlCommand')
+endfor
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/substitution-comments.pdl')
 call setline(1, ['set data [# iWrite', '  iGetStatus]', 'iApply',
       \ 'iNote "value [ # ] iRead', '  iGetStatus; # iWrite',
@@ -707,6 +851,124 @@ call CheckGroup(7, 'iRead', '')
 call CheckGroup(7, 'iWrite', 'pdlName')
 call CheckGroup(9, 'iApply', 'tclComment')
 call CheckGroup(10, 'iRead', 'pdlCommand')
+
+" A continuation within a command supplies whitespace before a hash argument.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/hash-words.pdl')
+for header in ['set msg', 'puts', 'return -level 0', 'append message', 'lappend values']
+  let n = line('$')
+  call setline(n, [header . ' \', '  #iRead; iApply', header . " \\\r",
+        \ '  \', '#iWrite; iReset', ''])
+  call CheckGroup(n, '\', 'tclLineContinue')
+  call CheckGroup(n+1, 'iRead', '')
+  call CheckGroup(n+1, 'iApply', 'pdlCommand')
+  call CheckGroup(n+4, 'iWrite', '')
+  call CheckGroup(n+4, 'iReset', 'pdlCommand')
+endfor
+call setline(1, ['iRead r; \', ' # iWrite; iApply', '  \', '# iApply',
+      \ 'set x \\', ' # iReset', 'iRead r 1', 'set x [\', ' # iWrite', ' iGetStatus]'])
+for row in [2, 4, 6, 9]
+  call CheckGroup(row, '#', 'tclComment')
+endfor
+call CheckGroup(7, 'iRead', 'pdlCommand')
+call CheckGroup(10, 'iGetStatus', 'pdlCommand')
+
+" Level 1 uses Tcl separators. K05-levelone and K05-tcl-between use VT.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-boundaries.pdl')
+for gap in ["\x0b", "\x0c", "\r"]
+  call setline(1, [gap . '# iWrite', 'iApply;' . gap . '# iRead',
+        \ 'iProc p {} {' . gap . '# iReset', '  iApply', '}',
+        \ 'set status [' . gap . '# iWrite', '  iGetStatus]',
+        \ 'iCall' . gap . 'iRead' . gap . 'iWrite', 'iReset' . gap . '-sync',
+        \ 'iNote {keep' . gap . '# iApply}', 'iReset',
+        \ join(['iScan', 'si', '4', '-si', '{0xF}'], gap),
+        \ join(['iPDLLevel', '-level', '1'], gap),
+        \ join(['iNote', '-status', 'iApply'], gap),
+        \ join(['iCall', 'f', '"iWrite"', 'iApply'], gap),
+        \ join(['iPrefix', '-'], gap), join(['get_icl_scope', '-iCall'], gap),
+        \ join(['getenv', 'FLAG', '-default', '0'], gap)])
+  call CheckGroup(1, 'iWrite', 'tclComment')
+  call CheckGroup(2, 'iRead', 'tclComment')
+  call CheckGroup(3, 'iReset', 'tclComment')
+  call CheckGroup(4, 'iApply', 'pdlCommand')
+  call CheckGroup(6, 'iWrite', 'tclComment')
+  call CheckGroup(7, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(8, 'iRead', 'pdlProcedure')
+  call CheckGroup(8, 'iWrite', 'pdlName')
+  call CheckGroup(9, '-sync', 'pdlOption')
+  call CheckGroup(10, 'iApply', 'pdlMessage')
+  call CheckGroup(11, 'iReset', 'pdlCommand')
+  call CheckGroup(12, '0xF', 'pdlNumber')
+  call CheckGroup(13, '-level', 'pdlLevelOption')
+  call CheckGroup(14, 'iApply', 'pdlBareMessage')
+  call CheckGroup(15, 'iWrite', 'tclString')
+  call CheckGroup(15, 'iApply', 'pdlName')
+  call CheckGroup(16, '-', 'pdlPrefixReset')
+  call CheckGroup(17, '-iCall', 'pdlOption')
+  call CheckGroup(18, '-default', 'pdlShellOption')
+endfor
+
+" A braced argument expansion is list data, even when it contains a script.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/expansions.pdl')
+call setline(1, ['iNote {*}{-status {iRead}}; iApply',
+      \ 'iSetFail {*}{message -quit}; iReset', 'iReset {*}{-sync}; iApply',
+      \ 'set s [iGetStatus {*}{-clear}]; iReset',
+      \ 'iCall f {*}{iApply $literal} iWrite', 'iNote {*}; iReset'])
+call CheckGroup(1, 'iRead', 'pdlMessage')
+call CheckGroup(2, '-quit', 'pdlMessage')
+call CheckGroup(3, '-sync', 'pdlMessage')
+call CheckGroup(4, '-clear', 'pdlMessage')
+call CheckGroup(5, '$literal', 'pdlMessage')
+call CheckGroup(5, 'iWrite', 'pdlName')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(6, 'iReset', 'pdlCommand')
+" An expansion may itself supply the command or an entire iProc definition.
+call setline(7, ['{*}{iClock clk}', 'iProc {*}{p {} {iWrite r 1}}'])
+call CheckGroup(7, 'iClock', 'pdlCommand')
+call CheckGroup(8, 'iWrite', 'pdlCommand')
+call setline(9, ['iPDLLevel {*}"1\', '  -version STD_1687_2014"',
+      \ 'iCall f {*}"$arg iApply" iWrite; iReset',
+      \ 'iNote {*}"-comment [iGetStatus] iRead"; iApply'])
+call CheckGroup(10, '-version', 'tclString')
+call CheckGroup(10, 'STD_1687_2014', 'tclString')
+call CheckGroup(11, '$arg', 'tclVarRef')
+call CheckGroup(11, 'iApply', 'tclString')
+call CheckGroup(11, 'iWrite', 'pdlName')
+call CheckGroup(11, 'iReset', 'pdlCommand')
+call CheckGroup(12, 'iGetStatus', 'pdlCommand')
+call CheckGroup(12, 'iRead', 'tclString')
+call CheckGroup(12, 'iApply', 'pdlCommand')
+
+" The editor's Tk regions can consume everything up to the end of the line.
+call setline(1, ['iProc f {} { variable r; iWrite r 1; iApply }',
+      \ 'global message; iRead r 0; iApply', 'puts configure; iReset -sync',
+      \ 'set t [iGetStatus]; # iApply', 'iNote "message; iApply"'])
+call CheckGroup(1, 'variable', 'tclCommand')
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iRead', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(3, '-sync', 'pdlOption')
+call CheckGroup(4, 'iApply', 'tclComment')
+call CheckGroup(5, 'iApply', 'tclString')
+
+" Tcl consumes pairs of backslashes before deciding whether ; ends a command.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/escaped-boundaries.pdl')
+for count_slashes in range(1, 4)
+  let slashes = repeat('\', count_slashes)
+  call setline(1, ['set text data' . slashes . ';#tail; iApply',
+        \ 'iProc f {} {set text data' . slashes . ';#tail; iReset', '}',
+        \ 'set result [set text data' . slashes . ';#tail; iGetStatus', ']',
+        \ 'iRead r 0; # iApply'])
+  let expected = count_slashes % 2 ? 'pdlCommand' : 'tclComment'
+  call CheckGroup(1, 'iApply', expected)
+  call CheckGroup(2, 'iReset', expected)
+  call CheckGroup(4, 'iGetStatus', expected)
+  call CheckGroup(6, 'iApply', 'tclComment')
+endfor
 
 " Control blocks also occur in command substitutions and continued headers.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/nested-control.pdl')
@@ -799,6 +1061,19 @@ call CheckGroup(7, 'iRead', 'pdlName')
 call CheckGroup(8, 'iRead', 'tclString')
 call CheckGroup(9, 'iApply', 'pdlMessage')
 call CheckGroup(9, 'iReset', 'pdlCommand')
+call setline(10, ['set name iWrite; iApply', 'set p -sync; iRead r 1',
+      \ 'set table(iRead) iScan; iReset', 'set v \', '  iCall; iApply',
+      \ 'set v on', 'set v [iGetStatus -clear]'])
+call CheckGroup(10, 'iWrite', '')
+call CheckGroup(10, 'iApply', 'pdlCommand')
+call CheckGroup(11, '-sync', '')
+call CheckGroup(11, 'iRead', 'pdlCommand')
+call CheckGroup(12, 'iScan', '')
+call CheckGroup(12, 'iReset', 'pdlCommand')
+call CheckGroup(14, 'iCall', '')
+call CheckGroup(14, 'iApply', 'pdlCommand')
+call CheckGroup(15, 'on', 'tclBoolean')
+call CheckGroup(16, 'iGetStatus', 'pdlCommand')
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/continued-set.pdl')
 call setline(1, ['set table(key) {iWrite r 0xF}', 'set text \', '  {iApply}',
       \ 'set \', '  result {iReset}', 'set data \', '  "$arg [iGetStatus]"',
@@ -1365,9 +1640,134 @@ call CheckGroup(28, 'iApply', 'pdlName')
 call CheckGroup(29, 'iApply', 'pdlName')
 call CheckGroup(29, 'iRead', 'pdlName')
 
+" Tcl switches in generated Tessent PDL belong to their own commands.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-switches.pdl')
+call setline(1, ['return -code error', 'switch -nocase $mode {}',
+      \ 'if {[regexp -nocase {abc} $s]} {iApply}',
+      \ 'set a [string match -nocase $pattern $s]',
+      \ 'set b [string map -nocase $map $s]',
+      \ 'iNote "[string equal -nocase $s abc]"',
+      \ 'set c [string is boolean -strict $flag]',
+      \ 'set d [string is integer -strict $n]',
+      \ 'iCall regexp -nocase', 'iNote "return -code error"',
+      \ 'return -codeextra', 'string length -nocase', 'puts -strict',
+      \ 'regexp -code foo', 'string match -strict foo', 'return -nocase'])
+call CheckGroup(1, '-code', 'tcltkSwitch')
+for n in range(2, 6)
+  call CheckGroup(n, '-nocase', 'tcltkSwitch')
+endfor
+call CheckGroup(3, 'iApply', 'pdlCommand')
+call CheckGroup(7, '-strict', 'tcltkSwitch')
+call CheckGroup(8, '-strict', 'tcltkSwitch')
+call CheckGroup(10, '-code', 'tclString')
+for n in [9, 11, 12, 13, 14, 15, 16]
+  call CheckGroup(n, '-', '')
+endfor
+
+" Level-1 Tcl patterns and variable names are data. A literal semicolon
+" followed by a hash must not hide a later script or command.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/patterns.pdl')
+call setline(1, ['if {[regexp {^iWrite; # iRead} $s]} {iReset}',
+      \ 'regexp -nocase {iRead|iWrite} [iGetStatus]; iReset',
+      \ 'regsub -all {iRead} $s {iApply; # iCall}; iReset',
+      \ 'if {[string match -nocase {iWrite; # iRead} $s]} {iReset}',
+      \ 'string equal {iWrite; # iRead} $s; iReset',
+      \ 'string map {iRead iApply} [iGetStatus]; iReset',
+      \ 'if {[info exists regs(iRead)]} {iReset}',
+      \ 'if {[info exists regs([iGetStatus])]} {iReset}',
+      \ 'if {[iGetStatus] in {iRead iWrite}} {iReset}',
+      \ 'if {$s ni {iRead iWrite}} {iReset}',
+      \ 'regexp -all -nocase -- {iRead} [iGetStatus]; iReset',
+      \ 'regexp {^[a-zA-Z]{4,6}$} [iGetStatus]; iReset',
+      \ 'regexp {iRead\}; # iWrite} $s; iReset',
+      \ 'regexp {$iRead [iWrite]} "$s [iGetStatus]"; iReset',
+      \ 'if {[regexp \', '  {iRead; # iWrite} $s]} {iReset}',
+      \ 'regexp {^iRead$} $s; # iWrite', 'iReset'])
+for row in range(1, 14) + [16, 18]
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+  if stridx(getline(row), 'iRead') >= 0
+    call CheckGroup(row, 'iRead', '')
+  endif
+  if stridx(getline(row), 'iGetStatus') >= 0
+    call CheckGroup(row, 'iGetStatus', 'pdlCommand')
+  endif
+endfor
+call CheckGroup(3, 'iApply', '')
+call CheckGroup(3, 'iCall', '')
+call CheckGroup(7, 'info', 'tclCommand')
+call CheckGroup(11, '-nocase', 'tcltkSwitch')
+call CheckGroup(13, 'iWrite', '')
+call CheckGroup(14, 'iWrite', '')
+call CheckGroup(14, '$s', 'tclVarRef')
+call CheckGroup(17, 'iWrite', 'tclComment')
+
+call setline(19, ['if {$PARAM(enable) in {0 0b0}} {iApply}',
+      \ 'if {$mode ni {off external}} {iWrite ctrl 1}',
+      \ 'if {$mode in {{iRead iWrite} {iReset; # iScan}}} {iApply}',
+      \ 'foreach k in {iApply}', 'iCall in iRead; iReset'])
+call CheckGroup(19, '0 ', 'tclNumber')
+call CheckGroup(19, '0b0', 'pdlNumber')
+call CheckGroup(20, 'off', 'tclBoolean')
+call CheckGroup(21, 'iScan', '')
+call CheckGroup(21, 'iApply', 'pdlCommand')
+call CheckGroup(22, 'iApply', 'pdlCommand')
+call CheckGroup(23, 'in', 'pdlProcedure')
+call CheckGroup(23, 'iRead', 'pdlName')
+
+call setline(24, ['proc ::demo::regexp {x} {iWrite r 1; iApply}',
+      \ 'namespace eval demo::regexp {iReset}', 'proc regsub {} {iReset}',
+      \ 'set result [::regexp {iRead; # iWrite} $s]; iReset',
+      \ 'iApply; regexp {iRead; # iWrite} $s; iReset'])
+call CheckGroup(24, 'iWrite', 'pdlCommand')
+call CheckGroup(24, 'iApply', 'pdlCommand')
+for row in range(25, 28)
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
+call CheckGroup(27, 'iRead', '')
+call CheckGroup(28, 'iRead', '')
+
+call setline(29, ['proc $name in {iRead r 1; iApply}',
+      \ 'proc ${name} ni {iWrite r 0; iReset}', 'if {$::mode in {iWrite; # iRead}} {iApply}',
+      \ 'string is integer -strict 42', 'string equal yes false',
+      \ 'if {$ns::mode ni {iCall iRead}} {iReset}'])
+call CheckGroup(29, 'iRead', 'pdlCommand')
+call CheckGroup(30, 'iWrite', 'pdlCommand')
+call CheckGroup(31, 'iRead', '')
+call CheckGroup(31, 'iApply', 'pdlCommand')
+call CheckGroup(32, '42', 'tclNumber')
+call CheckGroup(33, 'false', 'tclBoolean')
+call CheckGroup(34, 'iCall', '')
+
+call setline(35, ['proc info exists {iRead r 0; iApply}',
+      \ 'proc a::string match {iReset}', 'iCall p [expr {$x in {iRead iWrite}}] iReset'])
+call CheckGroup(35, 'iRead', 'pdlCommand')
+call CheckGroup(36, 'iReset', 'pdlCommand')
+call CheckGroup(37, 'iRead', 'tclEmbeddedStatement')
+call CheckGroup(37, 'iReset', 'pdlName')
+
+call setline(38, ['if {$x in {0b1 1} && $ARGS(expect) ni {pass fail}} {iApply}',
+      \ 'regexp {0b.*1} $s; iReset'])
+call CheckGroup(38, '0b1', 'pdlNumber')
+call CheckGroup(38, '1}', 'tclNumber')
+call CheckGroup(38, '$ARGS', 'tclVarRef')
+call CheckGroup(38, 'iApply', 'pdlCommand')
+call CheckGroup(39, '1', '')
+
+let saved_col = &l:synmaxcol
+setlocal synmaxcol=0
+call setline(40, ['if {$arr(' . repeat('a', 16384) . ') in {iRead}} {iApply}',
+      \ 'if {$ns' . repeat('::a', 16384) . ' ni {iRead}} {iApply}',
+      \ 'string match' . repeat(' ', 16384) . '{iRead; # iReset} $s; iApply'])
+for row in range(40, 42)
+  call CheckGroup(row, 'iRead', '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+let &l:synmaxcol = saved_col
+
 " Generated Tessent scripts nest Shell queries inside Tcl and PDL commands.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/shell.pdl')
 let queries = {
+      \ 'getenv': 'default boolean_default',
       \ 'display_message': 'error warning info note screen_only abort',
       \ 'add_config_message': 'error warning info note display config_object',
       \ 'get_config_elements': 'hierarchical in in_wrappers partition count type filter regexp nocase silent',
@@ -1751,6 +2151,40 @@ call CheckGroup(16, 'iApply', 'pdlCommand')
 " Leave the last line LF-only, as in the mixed ICL fixture.
 for mode in [0, 1]
   let g:icl_pdl_modern_syntax_groups = mode
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/quoted-words-' . mode . '.pdl')
+  " Tcl separators before quoted data can be consumed by a pending argument.
+  for gap in [" ", "\t", "\x0b", "\x0c", "\r"]
+    call setline(1, ['iScan s 8 -si' . gap . '"0xA B" -stable',
+          \ 'iScan s 8 -so' . gap . '"$data iWrite"; iApply',
+          \ 'iCall f [list' . gap . '"iRead iWrite"] iReset',
+          \ 'iForcePort' . gap . '"iWrite iRead" Z; iApply'])
+    call CheckGroup(1, '0xA', mode ? 'pdlNumber' : 'tclString')
+    call CheckGroup(1, 'B"', mode ? 'pdlNumber' : 'tclString')
+    call CheckGroup(1, '-stable', 'pdlOption')
+    call CheckGroup(2, '$data', 'tclVarRef')
+    call CheckGroup(2, 'iWrite', 'tclString')
+    call CheckGroup(2, 'iApply', 'pdlCommand')
+    call CheckGroup(3, 'iRead', 'tclString')
+    call CheckGroup(3, 'iReset', 'pdlName')
+    call CheckGroup(4, 'iWrite', 'tclString')
+    call CheckGroup(4, 'Z', 'pdlPortValue')
+    call CheckGroup(4, 'iApply', 'pdlCommand')
+    " An escaped separator keeps the quote in a bare word.
+    for count_slashes in range(1, 4)
+      let part = 'x' . repeat('\', count_slashes) . gap
+      let item = part . (count_slashes % 2 ? '"' : '"iRead"')
+      call setline(5, ['set a [list ' . item . ']; iApply', 'iReset'])
+      if count_slashes % 2 == 0
+        call CheckGroup(5, 'iRead', 'tclString')
+      endif
+      call CheckGroup(5, 'iApply', 'pdlCommand')
+      call CheckGroup(6, 'iReset', 'pdlCommand')
+    endfor
+    call setline(7, ['set a x\' . gap . '"; iApply', 'iForcePort x\' . gap . '" Z; iReset'])
+    call CheckGroup(7, 'iApply', 'pdlCommand')
+    call CheckGroup(8, 'Z', 'pdlPortValue')
+    call CheckGroup(8, 'iReset', 'pdlCommand')
+  endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/decimal-' . mode . '.pdl')
   " Tessent also permits decimal data split inside a single scan argument.
   call setline(1, ['iScan t 16 -si {12 34} -so "56 78" -stable',
@@ -2245,6 +2679,166 @@ endfor
 call CheckGroup(30, '0x', 'pdlNumber')
 call CheckGroup(32, '0b', 'pdlNumber')
 call CheckGroup(33, 'iApply', 'pdlCommand')
+" Tcl variable references allow more names than an IEEE level-0 argument.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-variables.pdl')
+call setline(1, ['iWrite $_target 0b$_bits', 'iCall $_inst.iRead iApply',
+      \ 'iRead r[$_hi:$_lo] iWrite', 'iWrite $2 iApply',
+      \ 'iNote "value $::_scope::_value and $3"',
+      \ 'iWrite r 0x$4', 'set text $data(iApply); iReset',
+      \ 'iNote {literal $_name $2}', 'iWrite $reg($index) iApply'])
+call CheckGroup(1, '$_target', 'tclVarRef')
+call CheckGroup(1, '$_bits', 'tclVarRef')
+call CheckGroup(2, '$_inst', 'tclVarRef')
+call CheckGroup(2, 'iRead', 'pdlProcedure')
+call CheckGroup(2, 'iApply', 'pdlName')
+call CheckGroup(3, '$_hi', 'tclVarRef')
+call CheckGroup(3, '$_lo', 'tclVarRef')
+call CheckGroup(3, 'iWrite', 'pdlName')
+call CheckGroup(4, '$2', 'tclVarRef')
+call CheckGroup(4, 'iApply', 'pdlName')
+call CheckGroup(5, '_value', 'tclVarRef')
+call CheckGroup(5, '$3', 'tclVarRef')
+call CheckGroup(6, '0x', 'pdlNumber')
+call CheckGroup(6, '$4', 'tclVarRef')
+call CheckGroup(7, 'iApply', '')
+call CheckGroup(7, 'iReset', 'pdlCommand')
+call CheckGroup(8, '$_name', 'pdlMessage')
+call CheckGroup(9, '$index', 'tclVarRef')
+call CheckGroup(9, 'iApply', 'pdlName')
+
+" IEEE 8.2. A Tcl array index is data, with substitutions inside it.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/array-keys.pdl')
+let keys = ['', 'iWrite-iApply', 'iWrite iApply', 'iWrite; # iApply',
+      \ 'iWrite\)iApply', '$name-1', '$keys(iWrite)', '[iGetStatus]',
+      \ '[dict get $map iWrite]']
+call setline(1, map(copy(keys), '"iWrite $regs(" . v:val . ") iRead; iReset"'))
+for row in range(1, len(keys))
+  call CheckGroup(row, '$regs', 'tclVarRef')
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
+for row in range(2, 5)
+  call CheckGroup(row, 'iApply', '')
+endfor
+call CheckGroup(6, '$name', 'tclVarRef')
+call CheckGroup(7, '$keys', 'tclVarRef')
+call CheckGroup(8, 'iGetStatus', 'pdlCommand')
+call CheckGroup(9, 'dict', 'tclCommand')
+call CheckGroup(9, '$map', 'tclVarRef')
+call setline(10, ['iCall $units(block-1).iWrite iRead; iApply',
+      \ 'iRead r[$index(high-bit):0] iWrite; iReset',
+      \ 'set table(iRead-iWrite) {iReset}; iApply',
+      \ 'set table() {iRead}; iReset',
+      \ 'iNote {literal $regs(iWrite; # iApply)}; iReset'])
+call CheckGroup(10, 'iWrite', 'pdlProcedure')
+call CheckGroup(10, 'iRead', 'pdlName')
+call CheckGroup(11, 'iWrite', 'pdlName')
+call CheckGroup(12, 'iRead', '')
+call CheckGroup(12, 'iReset', 'pdlMessage')
+call CheckGroup(12, 'iApply', 'pdlCommand')
+call CheckGroup(13, 'iRead', 'pdlMessage')
+call CheckGroup(14, 'iApply', 'pdlMessage')
+call CheckGroup(14, 'iReset', 'pdlCommand')
+call setline(15, ['iWrite $regs([dict get [dict get $maps example] iCall]) iRead; iApply',
+      \ 'iCall f $regs(a\[iWrite\]) iReset', 'iWrite $regs(open', 'iApply',
+      \ 'iRead $regs([unfinished) 0', 'iReset'])
+call CheckGroup(15, '$maps', 'tclVarRef')
+call CheckGroup(15, 'iRead', 'pdlName')
+call CheckGroup(15, 'iApply', 'pdlCommand')
+call CheckGroup(16, 'iWrite', '')
+call CheckGroup(16, 'iReset', 'pdlName')
+call CheckGroup(18, 'iApply', 'pdlCommand')
+call CheckGroup(20, 'iReset', 'pdlCommand')
+
+call setline(21, ['iWrite $regs($keys(a\)b)) iRead; iApply',
+      \ 'iWrite $regs([dict get $map a\[b]) iRead; iApply'])
+for row in [21, 22]
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call setline(23, ['iCall $units(block-1)$suffix.iRead iWrite',
+      \ 'iCall $units(block-1)[dict get $map key].iRead iWrite'])
+call CheckGroup(23, '$suffix', 'tclVarRef')
+call CheckGroup(24, 'dict', 'tclCommand')
+for row in [23, 24]
+  call CheckGroup(row, 'iRead', 'pdlProcedure')
+  call CheckGroup(row, 'iWrite', 'pdlName')
+endfor
+
+" Dictionary keys and data are not PDL commands. A dict for body is a script.
+call setline(1, ['dict set flags iRead iWrite; iApply',
+      \ 'iCall [dict get $procs iScan].iWrite iReset',
+      \ 'set x [dict create iApply {iReset; iRead}]; iWrite r 1',
+      \ 'if {[dict exists $d iRead]} {iApply}',
+      \ 'dict set regs iScan [iGetReadData r -hex]; iReset',
+      \ 'dict for {name data} $regs {iWrite $name $data; iApply}',
+      \ 'iNote "[dict get $data iRead] [iGetStatus]"',
+      \ 'dict set d iRead 0b$_bits; iReset',
+      \ 'iWrite dict iRead; iCall dict iApply'])
+for [row, token] in [[1, 'iRead'], [1, 'iWrite'], [2, 'iScan'], [3, 'iApply'],
+      \ [3, 'iReset'], [4, 'iRead'], [5, 'iScan'], [7, 'iRead'], [8, 'iRead']]
+  let column = stridx(getline(row), token) + 1
+  call assert_true(column > 0)
+  call assert_notequal('pdlCommand', synIDattr(synID(row, column, 1), 'name'), getline(row))
+endfor
+call CheckGroup(1, 'iApply', 'pdlCommand')
+call CheckGroup(2, 'iWrite', 'pdlProcedure')
+call CheckGroup(2, 'iReset', 'pdlName')
+call CheckGroup(3, 'iWrite', 'pdlCommand')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'iGetReadData', 'pdlCommand')
+call CheckGroup(5, '-hex', 'pdlOption')
+call CheckGroup(5, 'iReset', 'pdlCommand')
+call CheckGroup(6, 'iWrite', 'pdlCommand')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'iGetStatus', 'pdlCommand')
+call CheckGroup(8, '0b', 'pdlNumber')
+call CheckGroup(8, '$_bits', 'tclVarRef')
+call CheckGroup(9, 'iRead', 'pdlName')
+call CheckGroup(9, 'iApply', 'pdlName')
+call setline(10, ['set 2 {iWrite}; iReset', 'dict set d pin {0b1}; iApply',
+      \ 'dict set d pin {a{b; iRead} c}; iReset',
+      \ 'dict set d pin prefix{foo; iApply', 'dict set d pin prefix"foo; iReset',
+      \ 'dict set d pin "iApply"; iRead r 0', 'iApply'])
+call CheckGroup(10, 'iWrite', 'pdlMessage')
+call CheckGroup(10, 'iReset', 'pdlCommand')
+call CheckGroup(11, '0b1', 'pdlNumber')
+call CheckGroup(12, 'iRead', '')
+call CheckGroup(12, 'iReset', 'pdlCommand')
+call CheckGroup(13, 'iApply', 'pdlCommand')
+call CheckGroup(14, 'iReset', 'pdlCommand')
+call CheckGroup(15, 'iApply', 'tclString')
+call CheckGroup(15, 'iRead', 'pdlCommand')
+call CheckGroup(16, 'iApply', 'pdlCommand')
+for operation in ['append', 'incr', 'lappend', 'remove', 'replace', 'unset']
+  call setline(17, 'dict ' . operation . ' d iRead 1; iApply')
+  call CheckGroup(17, 'iRead', '')
+  call CheckGroup(17, 'iApply', 'pdlCommand')
+endfor
+call setline(18, ['dict merge $d {iRead 0}; iReset',
+      \ 'dict size {iRead 0}; iApply', 'dict info {iRead 0}; iApply',
+      \ 'dict update d key var {iRead r; iApply}', 'dict with d {iRead r; iApply}'])
+for row in range(18, 20)
+  call CheckGroup(row, 'iRead', '')
+endfor
+for row in [21, 22]
+  call CheckGroup(row, 'iRead', 'pdlCommand')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+" An escaped space stays in the word. Only an unescaped space starts a list.
+for [prefix, literal] in [['dict set d', ''], ['display_message', 'pdlMessage']]
+  let first = line('$') + 1
+  call setline(first, [prefix . ' x\\ {iRead; iReset}; iApply',
+        \ prefix . ' \', '{iRead; iReset}; iApply',
+        \ prefix . ' x\ {; iApply', 'iReset'])
+  for row in [first, first + 2]
+    call CheckGroup(row, 'iRead', literal)
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+  endfor
+  call CheckGroup(first + 3, 'iApply', 'pdlCommand')
+  call CheckGroup(first + 4, 'iReset', 'pdlCommand')
+endfor
+
 " A quote in a procedure's opening comment must not hide later commands.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/computed-definitions.pdl')
 call setline(1, ['iProc ${name}_run {iRead} {# "iWrite',
@@ -2345,6 +2939,20 @@ for row in [5, 6, 8, 9, 10, 13]
 endfor
 call CheckGroup(11, '-level', 'tclString')
 call CheckGroup(12, '-level', 'tclComment')
+
+" K04 and T11 cover Tcl quoting and argument expansion in level declarations.
+call setline(1, ['iPDLLevel "0" {-version} "STD_1687_2014"',
+      \ 'iPDLLevel 1 {*}{-version STD_1687_2014}',
+      \ 'iPDLLevel $n {*}{-version iApply}',
+      \ 'iPDLLevel -level 1 -version {*}{iWrite}; iReset',
+      \ 'iPDLLevel 1 -version STD_1687_2014'])
+call CheckGroup(1, '0', 'tclString')
+call CheckGroup(1, '-version', 'pdlMessage')
+call CheckGroup(2, '-version', 'pdlMessage')
+call CheckGroup(3, 'iApply', 'pdlMessage')
+call CheckGroup(4, 'iWrite', 'pdlMessage')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'STD_1687_2014', 'pdlConstant')
 
 call setline(1, ['iScan tap 4 -si \', '  "0b11 00" -so \', '  {0b00 11}', 'iApply'])
 call CheckGroup(1, '\', 'tclLineContinue')
@@ -2517,6 +3125,21 @@ for language in ['icl', 'pdl']
 endfor
 call writefile(timings, $ICL_PDL_TEMP . '/timings')
 let helpfile = globpath(&runtimepath, 'doc/vim-icl-pdl-modern.txt', 0, 1)[0]
+
+" A missing editor runtime should be visible without losing PDL commands.
+enew!
+call setline(1, 'iWrite r $arg')
+let saved_runtimepath = &runtimepath
+let &runtimepath = fnamemodify(helpfile, ':h:h')
+call assert_notmatch('vim-icl-pdl-modern.*syntax/tcl\.vim', execute('messages'))
+setlocal syntax=pdl
+call assert_match('vim-icl-pdl-modern.*syntax/tcl\.vim', execute('messages'))
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+let &runtimepath = saved_runtimepath
+setlocal syntax=pdl
+call CheckGroup(1, 'iWrite', 'pdlCommand')
+call CheckGroup(1, '$arg', 'tclVarRef')
+
 execute 'helptags ' . fnameescape(fnamemodify(helpfile, ':h'))
 help vim-icl-pdl-modern
 call assert_equal('help', &filetype)

@@ -132,21 +132,25 @@ syntax match iclCallbackScope contained transparent /::/ contains=iclTypeName ne
 syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Rising Falling
 syntax match iclInclude /#include\>/ nextgroup=@iclString skipwhite skipnl skipempty
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
-" Origen compatibility. Later IEEE number matches win at the same apostrophe.
+" Origen compatibility. A complete IEEE number wins at the same apostrophe.
 syntax match iclString /\%#=2\w\@<!'\%(\_[^'\\]\|\\\_.\)*'\w\@!/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
 execute 'syntax match iclNumber !\%#=2\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\>! contains=iclBlockComment,iclLineComment'
 " Decimal widths already have the number color. Start at the apostrophe
 " or a parameter so Vim can skip unrelated numbers and vector indices.
+" Avoid taking a numeric prefix from an Origen label or path. A second
+" quote can introduce another literal. Keep // and /* after a number.
+" Use \ze instead of nested lookarounds on every digit of a long vector.
+let s:number_end = '\>\ze\%($\|[^.#@\\''/-]\|''\w\|[/-]\%($\|\A\)\)'
 for s:width in ['', '\$[A-Za-z][A-Za-z0-9_]*' . s:gap]
   execute 'syntax match iclNumber !\%#=2' . s:width . "'\\%("
         \ . '[bB]' . s:gap . '[01xX][01xX_]*'
         \ . '\|[hH]' . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*'
         \ . '\|[dD]' . s:gap . '[0-9][0-9_]*'
-        \ . '\)\>! contains=iclBlockComment,iclLineComment'
+        \ . '\)' . s:number_end . '! contains=iclBlockComment,iclLineComment'
 endfor
-unlet s:block s:gap s:width
+unlet s:block s:gap s:width s:number_end
 syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
 syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty

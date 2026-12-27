@@ -30,7 +30,19 @@
     ["unmatched [", "unmatched", "pdlMessage"],
     ["puts", "puts", "tclCommand"]
   ],
+  "tests/cases/ours/pdl/control_flow.pdl": [
+    ["lmap value {1 2}", "1 2", "pdlMessage"],
+    ["lmap value {1 2}", "$value", "tclVarRef"],
+    ["{2\\{3} {iApply}", "iApply", "pdlCommand"],
+    ["switch -- $limit 0", "iNote", "pdlCommand"]
+  ],
   "tests/cases/pdl_eda/tessent/processor_core_d0e37c65772ca608.pdl": [
+    ["foreach {regi valuei} $regSelDisableList", "regi", "pdlMessage"],
+    ["foreach {regi valuei} $regSelDisableList", "$regSelDisableList", "tclVarRef"],
+    ["dict set DefaultAlgo smarchchkbcil {0b0}", "0b0", "pdlNumber"],
+    ["getenv INIT_SCAN_LOAD_USED -default 0", "getenv", "tclCommand"],
+    ["getenv INIT_SCAN_LOAD_USED -default 0", "-default", "pdlShellOption"],
+    ["string match -nocase $data_compare_time_slots \"ALL\"", "-nocase", "tcltkSwitch"],
     ["puts \"Setting $param to 1 for ICL Instance", "get_icl_scope", "tclCommand"],
     ["puts \"Setting $param to 1 for ICL Instance", "-icall", "pdlOption"],
     ["0b[dict get $address_generator load_row_address_a]", "0b[", "pdlNumber"],
@@ -45,6 +57,8 @@
     ["dict set short_chain_const_registers_dict ${controller_instance}.EDATA_REG 0b[", "$data_generator", "tclVarRef"]
   ],
   "tests/cases/pdl_eda/tessent/cpu_top_0a445f16d2586cd1.pdl": [
+    ["regexp {0b.*1}", "1}", ""],
+    ["regexp {0b.*1}", "$chain_mask_binary", "tclVarRef"],
     ["-begin_pattern 0 -end_pattern 0]", "get_logic_bist_pattern_data", "tclCommand"],
     ["-begin_pattern 0 -end_pattern 0]", "-design_name", "pdlShellOption"],
     ["0x[format %X $pattern_cnt]", "0x", "pdlNumber"],
@@ -54,6 +68,9 @@
     ["blk${b}_sib_i.sib 0b1", "sib 0b1", "pdlName"]
   ],
   "tests/cases/pdl_eda/tessent/chip_top_7c0df78ff536e5b2.pdl": [
+    ["sticky_status_global) in {0b1 1} &&", "0b1", "pdlNumber"],
+    ["sticky_status_global) in {0b1 1} &&", "1}", "tclNumber"],
+    ["sticky_status_global) in {0b1 1} &&", "$ARGS(expect)", "tclVarRef"],
     ["Invalid value '$static_clock_control'. Valid values are 'off' and 'external'.", "display_message", "tclCommand"],
     ["Invalid value '$static_clock_control'. Valid values are 'off' and 'external'.", "-error", "pdlShellOption"]
   ],
@@ -61,8 +78,35 @@
     ["BSDLEntity chip2542", "ijtag_en", "iclName"],
     ["BSDLEntity chip2542", "MyScanInterface", "iclName"]
   ],
+  "tests/cases/standard/reset_port/example.icl": [
+    ["ActivePolarity 0;", "ActivePolarity", "iclProperty"]
+  ],
+  "tests/cases/standard/alias/standard_examples.icl": [
+    ["AccessTogether;", "AccessTogether", "iclProperty"]
+  ],
+  "tests/cases/standard/instance/ieee_examples.icl": [
+    ["AllowBroadcastOnScanInterface A,B,C;", "B,C", "iclName"]
+  ],
+  "tests/cases/tessent/to_clock_port/parameters.icl": [
+    ["FreqMultiplier $sclkMult", "FreqMultiplier", "iclProperty"],
+    ["FreqMultiplier $sclkMult", "$sclkMult", "iclParameter"],
+    ["FreqDivider $sclkDiv", "FreqDivider", "iclProperty"],
+    ["FreqDivider $sclkDiv", "$sclkDiv", "iclParameter"]
+  ],
+  "tests/cases/tessent/clock_mux/chip2.icl": [
+    ["ScanMux scanM SelectedBy dselA", "SelectedBy", "iclProperty"],
+    ["ScanMux scanM SelectedBy dselA", "dselA", "iclName"],
+    ["ClockMux clockM SelectedBy dselA", "SelectedBy", "iclProperty"],
+    ["ClockMux clockM SelectedBy dselA", "dselA", "iclName"],
+    ["3'b000|3'b100", "3'b000", "iclNumber"],
+    ["3'b000|3'b100", "3'b100", "iclNumber"],
+    ["3'b000|3'b100", "regA", "iclName"],
+    ["3'bx1x", "3'bx1x", "iclNumber"],
+    ["3'bx1x", "regB", "iclName"]
+  ],
   "tests/cases/pdl_eda/tessent/JtagBscanPatterns_21efd8cfb7cbd0ea.pdl": [
     ["iGoToTapState IRPAUSE", "IRPAUSE", "pdlConstant"],
+    ["iComparePort [list \"TDO\"] 0bz", "TDO", "tclString"],
     ["iComparePort [list \"TDO\"] 0bz", "0bz", "pdlNumber"]
   ],
   "tests/cases/pass/ours/module_ref_global_namespace.icl": [
@@ -162,7 +206,10 @@
     ["iRunLoop -time 400ns", "400ns", "pdlNumber"]
   ],
   "tests/cases/pass/syn_slm/eda/DELAY_SEL_LOOP_DELAY_SELECT_61c9a1ae5847dd1f.icl": [
-    ["Attribute synopsys_access", "synopsys_access", "iclName"]
+    ["ScanInSource SI_ijtag_si", "SI_ijtag_si", "iclName"],
+    ["ResetValue 5'b0", "5'b0", "iclNumber"],
+    ["Attribute synopsys_access", "synopsys_access", "iclName"],
+    ["Attribute synopsys_access", "RW", "iclString"]
   ],
   "tests/cases/pdl_eda/syn_slm/SIB_LOOP_SEL_8e49ca05bc6b56a1.pdl": [
     ["iProc write_Value", "write_Value", "pdlProcedure"],

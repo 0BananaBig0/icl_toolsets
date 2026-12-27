@@ -27,6 +27,17 @@ such as the one in `-hex-extra` prevents option highlighting.
 The highlighter recognizes comments at the start of procedure bodies,
 common Tcl control blocks and bracketed commands. Braced call arguments
 and simple Tcl `set` assignments keep their literal text.
+In level-1 scripts, Tcl whitespace before a comment can include a vertical
+tab, form feed or carriage return. A semicolon after `global message` or
+`variable r` starts a new command, so a following `iApply` stays visible.
+The plugin disables the editor's Tk widget and command regions in PDL buffers.
+Level-1 variable references include `$_target`, `$2` and `$::_scope::_value`.
+An escaped semicolon in `set text data\;#tail` keeps the hash in the value.
+Dictionary keys such as `iRead` in `[dict get $regs iRead]` stay data.
+Nested commands and the body of `dict for` retain their PDL colors.
+In `switch`, patterns such as `iRead` are data and braced actions are
+scripts. The highlighter also distinguishes the inputs to `foreach` and
+`lmap` from the script that runs for each item.
 In generated Tessent PDL, it distinguishes static path text in
 `blk${b}_sib_i.sib` and the radix in `0x[format %X $value]` from Tcl substitutions.
 Outside recognized name positions, keywords can retain keyword colors. Computed
@@ -62,6 +73,9 @@ extensions. A tool's restrictions do not remove standard highlighting.
   switches use option colors inside the Shell command. In
   `catch_output {iRead r; iApply} -output log -tee`, the script keeps its
   PDL highlighting. The switches after it use `pdlShellOption`.
+  Generated scripts also use `getenv` with `-default` or `-boolean_default`.
+  Common Tcl switches such as `return -code` and `regexp -nocase` use
+  `tcltkSwitch` in their command context.
   Binary port vectors can contain `z`. In `iForcePort X Z`, the first argument
   is a port name and the second is a scalar value. Tessent also permits
   grouped decimal scan data such as `-si {12 34}`. Bare and braced `iNote`
@@ -76,7 +90,8 @@ extensions. A tool's restrictions do not remove standard highlighting.
 - Origen compatibility covers `#include`, lowercase `of` in instances and
   single-quoted strings across lines. Comments and newlines can separate
   `#include` from the path. Outside include paths, IEEE based numbers win
-  when spellings overlap. Legacy LiU `PortGroup` lists also
+  when spellings overlap. For example, `'b01` is a number and `'b01'`
+  is a string. Legacy LiU `PortGroup` lists also
   support keyword-like names.
 
 ## vim-plug installation

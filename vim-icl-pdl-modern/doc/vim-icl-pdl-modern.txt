@@ -6,6 +6,10 @@ Standalone keyword/regex highlighting for IEEE 1687-2014 ICL and PDL.
 Requires Vim/Neovim with its standard syntax/tcl.vim runtime; no additional
 plugins or compiled tools. Syntax highlighting does not validate a program.
 
+If syntax/tcl.vim fails to load, the plugin warns in |:messages| and keeps
+PDL command highlighting. Restore the editor's Tcl syntax file on
+|'runtimepath'| and run :setlocal syntax=pdl to reload the current buffer.
+
 INSTALLATION                                   *icl-pdl-modern-install*
 
 With vim-plug, assuming GitHub publication at 0BananaBig0/icl_toolsets: >
@@ -77,10 +81,16 @@ The Tessent DataInOutPort and IRSelectPort declarations use iclPort.
 The dash in iPrefix - and iUseProcNameSpace - uses pdlPrefixReset.
 The -level switch in Synopsys TestMAX diagnostic PDL-1008 uses
 pdlLevelOption only as the first argument of iPDLLevel.
+Quoted levels keep their Tcl string colors. Braced lists supplied through
+{*} to commands such as iReset, iNote and iGetStatus use pdlMessage.
+The plugin does not evaluate list expansions.
 The Tessent Shell command get_icl_scope uses tclCommand. Its -iCall,
 -icall and -iPrefix switches use pdlOption, including in substitutions.
 Generated Shell queries and messages use tclCommand and pdlShellOption,
 for example [get_icl_instances -silent] and display_message -warning.
+The generated getenv switches -default and -boolean_default also use
+pdlShellOption. Tcl return -code, regexp -nocase and string is boolean
+-strict use tcltkSwitch for their switches.
 The first argument of catch_output is a script. Its braced form keeps
 Tcl and PDL highlighting. The following -output, -result and -tee
 switches use pdlShellOption. Global names such as ::get_icl_scope work
@@ -118,7 +128,7 @@ LiU ScanMux selectors can omit SelectedBy. A callback module uses iclTypeName.
 pdlName covers static targets, enum operands and procedure parameters, even
 when they have command spellings. Numeric defaults and Tcl variables like
 $arg and ${arg} keep their groups, including in indexed ranges. After a Tcl
-scalar, simple array reference, flat [dict get ...] lookup or [get_icl_scope]
+scalar, array reference, flat [dict get ...] lookup or [get_icl_scope]
 query, static path components use pdlName or pdlProcedure. This includes
 suffixes starting with digits or underscores, as in blk${b}_sib_i.sib.
 The same rules apply to procedure names in iCall, iProc and iTopProc.
@@ -131,6 +141,30 @@ an Origen procedure that omits its argument list is heuristic. A braced
 call at the start of such a procedure can resemble a name-value pair.
 Only the radix prefix uses pdlNumber in 0b$value and 0x[format %X $value].
 This also applies to bare values stored with Tcl set and dict set.
+In level-1 PDL, $_target, $2 and $::_scope::_value use tclVarRef.
+An array or dictionary key can have a PDL command's spelling.
+In $regs(iWrite; # iRead), the semicolon and hash belong to the key.
+Keys can be empty or contain spaces, escapes, variables and bracketed
+commands. Matching is limited to one line and bounded nesting. Deeper
+or incomplete references can lose context for the following operand.
+In [dict get $regs iRead], iRead is data. In dict for, the loop body
+remains a script. Nested command substitutions keep their command colors.
+In regexp {^iWrite; # iRead} $s the hash belongs to the pattern. This
+also applies to braced data in regsub, string match, string equal and
+string map. In info exists regs(iWrite), iWrite is a key. In a condition
+such as {$mode in {iRead iWrite}}, the list contains literal names.
+Recognition of in and ni covers simple variable and query operands.
+An odd number of backslashes escapes a semicolon, so the # in
+set text data\;#tail belongs to the value.
+After a continued Tcl command, a leading # can be part of an argument.
+After a semicolon it starts a comment. A bare value in set name iWrite
+is data. The same applies to switch patterns and loop variable lists.
+Braced switch actions and the bodies of foreach, lmap, dict map, dict
+with, dict update and dict filter script can start with a comment.
+Quoted arguments such as "a b" and bare arguments such as a\ b count
+as one word when locating the script. An escaped brace in a bare loop
+argument does not open a braced list.
+Computed patterns and script bodies still depend on Tcl evaluation.
 In iWrite reg[7:0] iRead, iRead uses pdlName. The forms reg(7:0) and
 reg\[7:0\] keep the same highlighting. A switch must end at a word or
 script boundary. For example, -hex-extra gets no pdlOption prefix.
@@ -150,6 +184,13 @@ starting a continued iCall argument or note stays part of that argument.
 Braced data in a simple set assignment or the first argument of puts or
 list keeps its literal text. Complex Tcl headers can fall back to the
 editor's built-in rules.
+
+Level-1 scripts also recognize vertical tabs, form feeds and carriage
+returns as Tcl separators, including before quoted scan data, list items
+and port names. The plugin clears the built-in tcltkWidget,
+tcltkCommand and tcltkPackConf regions in PDL buffers so that Tk names
+cannot hide a command after a semicolon. Ordinary Tcl buffers keep their
+original syntax.
 
                                                 *g:icl_pdl_modern_syntax_groups*
 By default (0), synID() reports iclTypeReference for AccessLink Of and
@@ -176,8 +217,9 @@ brace the variable name in generated code.
 
 IEEE 1687-2014 takes priority over Tessent, Synopsys and then open-source
 extensions. Single-quoted Origen strings can span lines. They yield to IEEE
-based numbers outside #include paths. Comments and blank lines can precede
-the path. In generic AccessLink text only double quotes delimit strings.
+based numbers outside #include paths. For example, 'hA5 is a number and
+'hA5.icl' is a string. Comments and blank lines can precede the path.
+In generic AccessLink text only double quotes delimit strings.
 
 Both languages use :syntax sync fromstart so a jump into a long enum,
 message or scan vector retains its context. The editor caches syntax state.
