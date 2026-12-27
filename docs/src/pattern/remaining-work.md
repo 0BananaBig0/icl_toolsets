@@ -218,6 +218,12 @@ accepting coincident updates.
 
 ## Ownership and scheduling scale
 
+The [extended scan](architecture.md#extended-scans-for-hidden-registers)
+supports one fully known hidden register on a standalone client or single
+TAP. Multiple simultaneous holds, partial holds and mixed reads and writes
+remain outside this optimization. Shorter scans that reuse captured bits
+need proof that those bits survive the actual shift and reset events.
+
 The [multi-TAP workload](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 compares 2, 4, 16 and 32 lanes under contention. Extend the comparison
 to longer schedules with multiple independent cost tradeoffs. Preserve

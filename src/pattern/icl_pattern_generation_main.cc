@@ -1025,6 +1025,10 @@ std::string Generate(
   auto* output_stil = phase ? nullptr : stil;
   LocalResetTrace resets(netlist, scheduler, reset_output);
   std::optional<std::set<std::pair<size_t, int64_t>>> selects;
+  // Ordinary output drops reservations. When extra shifts depend on a hold,
+  // bracket its actual assignment and last use without inventing an iState.
+  std::map<size_t, size_t> assignments;
+  std::map<std::pair<size_t, size_t>, size_t> holds;
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
       if (output_stil) output_stil->Append(step.tap_vectors);
@@ -1045,6 +1049,12 @@ std::string Generate(
           }
         }
         const auto begin = result.size();
+        if (!reservations.Values().empty()) {
+          const auto node = netlist.node_ids.find(name);
+          if (node != netlist.node_ids.end() &&
+              reservations.Values().count(node->second))
+            assignments[node->second] = begin;
+        }
         result += Command({"iWrite", name, "0b" + bits});
         resets.Load(name, bits, begin, result.size(),
                     step.writes.size() > 1 || !step.expected.empty());
@@ -1058,6 +1068,16 @@ std::string Generate(
       }
       if (!step.defer_apply) {
         result += step.together ? "iApply -together\n" : "iApply\n";
+      }
+      if (step.extended_hold && !phase) {
+        const auto id = *step.extended_hold;
+        const auto start = assignments.find(id);
+        if (start == assignments.end()) {
+          throw std::runtime_error(
+              "extended scan requires a replayable assignment to " +
+              netlist.nodes.at(id).name);
+        }
+        holds[{start->second, id}] = result.size();
       }
     }
   };
@@ -1344,6 +1364,7 @@ std::string Generate(
           }
           reservations.AssignedScans(assigned, scheduler);
           append_steps(preparations);
+          for (size_t id : assigned) assignments.erase(id);
           for (const auto& scan : applied) {
             result += OperationText(
                 scan, !pattern::ReadScanFields(scan).chain.empty());
@@ -1406,6 +1427,7 @@ std::string Generate(
         if (phase) phase->written.clear();
         clocks.Invalidate();
         reservations.Reset();
+        assignments.clear();
         pending.Clear();
         pending_scans.clear();
         pending_scan_bits = 0;
@@ -1518,6 +1540,20 @@ std::string Generate(
           }
           resets.Observe(operation);
           reservations.Assigned({operation}, scheduler);
+          if (!reservations.Values().empty()) {
+            // Indexed and aliased assumptions must supersede an older take.
+            std::map<size_t, std::set<int64_t>> covered_bits;
+            for (const auto& bit : target.bits) {
+              if (reservations.Values().count(bit.node))
+                covered_bits[bit.node].insert(bit.index);
+            }
+            for (const auto& [id, indices] : covered_bits) {
+              if (indices.size() == netlist.nodes.at(id).Width())
+                assignments[id] = result.size();
+              else
+                assignments.erase(id);
+            }
+          }
           result += Command({"iState", name, "0b" + bits});
         } else {
           for (const auto& bit : target.bits) {
@@ -1602,6 +1638,26 @@ std::string Generate(
     }
   }
   resets.FinishCommands();
+  if (!holds.empty()) {
+    // Earlier optional load omissions use byte offsets in the original text.
+    if (reset_output) reset_output->holds.clear();
+    std::map<size_t, std::string> inserts;
+    for (const auto& [assignment, end] : holds) {
+      const auto& [begin, id] = assignment;
+      const auto& name = netlist.nodes.at(id).name;
+      inserts[begin] += Command({"iTake", name});
+      inserts[end] += Command({"iRelease", name});
+    }
+    std::string output;
+    size_t start = 0;
+    for (const auto& [pos, text] : inserts) {
+      output.append(result, start, pos - start);
+      output += text;
+      start = pos;
+    }
+    output.append(result, start);
+    result = std::move(output);
+  }
   const pdl::Document validated(result);
   if (!validated.ok()) {
     throw std::runtime_error("generated PDL failed shared parser: " +

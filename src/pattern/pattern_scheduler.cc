@@ -8291,6 +8291,7 @@ class ScanScheduler::Impl {
   };
   struct Frame {
     Values state, loads, fill;
+    std::map<Key, SymbolicValue> extended_inputs;
     std::vector<CaptureComparison> comparisons;
     Values instructions;
     std::optional<z3::expr> parallel;
@@ -9872,7 +9873,10 @@ class ScanScheduler::Impl {
     // An unproved fast-path equivalence must use the concrete event model.
     return solver.check() != z3::unsat;
   }
-  size_t MaximumScanLength() const {
+  size_t MaximumScanLength() const { return ScanDepths(kMissing).first; }
+
+  std::pair<size_t, size_t> ScanDepths(size_t held) const {
+    size_t depth = 0;
     std::vector<size_t> lengths(graph_.size());
     for (size_t id : order_) {
       for (const auto& edge : graph_[id].edges) {
@@ -9881,11 +9885,12 @@ class ScanScheduler::Impl {
       const auto reg = graph_[id].bit.node;
       if (reg != kMissing && netlist_.nodes[reg].kind == "ScanRegister") {
         lengths[id] += netlist_.nodes[reg].Width();
+        if (reg == held) depth = std::max(depth, lengths[id]);
       }
     }
     size_t maximum = 0;
     for (size_t root : roots_) maximum = std::max(maximum, lengths[root]);
-    return maximum;
+    return {maximum, depth};
   }
   Values SerialPins(const Values& state, const Frame& frame, size_t time,
                     size_t tick) {
@@ -9897,14 +9902,18 @@ class ScanScheduler::Impl {
       const auto name = "serial_" + std::to_string(time) + "_" +
                         std::to_string(tick) + "_" + node.name + "_" +
                         std::to_string(key.second);
-      const SymbolicValue incoming{context_.bv_const(name.c_str(), 1),
-                                   context_.bv_val(1, 1)};
       const auto cycle = ShiftTick(tick);
-      const auto value =
-          Choose(active && cycle < *frame.clocks,
-                 Choose(cycle < *frame.clocks - length,
-                        SymbolicValue::Literal(context_, "0"), incoming),
-                 before.Read({key.first, key.second}));
+      const auto incoming =
+          frame.extended_inputs.empty()
+              ? Choose(
+                    cycle < *frame.clocks - length,
+                    SymbolicValue::Literal(context_, "0"),
+                    {context_.bv_const(name.c_str(), 1), context_.bv_val(1, 1)})
+              : SymbolicValue{
+                    frame.extended_inputs.at(key).bits.extract(tick, tick),
+                    context_.bv_val(1, 1)};
+      const auto value = Choose(active && cycle < *frame.clocks, incoming,
+                                before.Read({key.first, key.second}));
       auto found = pins.find(key.first);
       if (found == pins.end()) {
         found = pins.emplace(key.first, before.Value(key.first)).first;
@@ -10429,6 +10438,97 @@ class ScanScheduler::Impl {
         throw std::runtime_error(netlist_.nodes[id].origin +
                                  ": disconnected scan input/output for " +
                                  netlist_.nodes[id].name);
+      }
+    }
+  }
+
+  void CheckReservedGoals(const std::map<size_t, std::string>& goals,
+                          const std::map<size_t, std::string>& desired) const {
+    for (const auto& [id, held] : desired) {
+      const auto goal = goals.find(id);
+      if (goal == goals.end()) continue;
+      const auto& node = netlist_.nodes[id];
+      for (size_t i = 0; i < held.size(); ++i) {
+        const char required = goal->second.at(i);
+        if (held[i] == 'x' || required == 'x' || held[i] == required) continue;
+        const auto offset = static_cast<int64_t>(i);
+        const auto index =
+            node.left + (node.left <= node.right ? offset : -offset);
+        throw std::runtime_error("reserved goal conflict: " + node.name + "[" +
+                                 std::to_string(index) + "] held at " +
+                                 held[i] + ", required " + required);
+      }
+    }
+  }
+
+  // A pending self-capture cannot recover a bit which every selection resets.
+  // Leave all storage, instructions and external inputs free, including X.
+  void CheckCaptureReset(const std::set<Key>& scope,
+                         const NetworkState& origin) {
+    if (!tap_ || scope.empty()) return;
+    const auto& bindings = execution_->RegisterInterfaces();
+    std::optional<SymbolicNetwork> values;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    std::string original;
+    size_t cached = kMissing, previous = kMissing;
+    for (const auto& [id, index] : scope) {
+      const auto& node = netlist_.nodes[id];
+      if (id == previous || !node.reset || node.reset->node == kMissing ||
+          node.kind != "ScanRegister" || !node.inputs.count("CaptureSource") ||
+          !bindings.count(id) || bindings.at(id).empty())
+        continue;
+      const auto& source =
+          node.inputs.at("CaptureSource").at(Offset(node, index));
+      if (source.node != id) continue;
+      const auto offset = Offset(node, source.index);
+      const char reset = node.constants.at("ResetValue").data.at(offset);
+      if (cached != id) {
+        original = origin.Value(id);
+        cached = id;
+      }
+      const char initial = original.at(offset);
+      if (initial == 'x' || reset == 'x' || reset == initial) continue;
+      previous = id;
+      if (std::chrono::steady_clock::now() >= deadline) return;
+      if (!values) {
+        Values free;
+        for (size_t n = 0; n < netlist_.nodes.size(); ++n) {
+          const auto& terminal = netlist_.nodes[n];
+          if (terminal.model != ModelKind::kRegister &&
+              !(IsInputPort(terminal.kind) &&
+                !terminal.inputs.count("Source")) &&
+              !netlist_.IsTapFsmOutput(n))
+            continue;
+          const auto sort = context_.bv_sort(terminal.Width());
+          const auto any = [&] {
+            return z3::expr(context_,
+                            Z3_mk_fresh_const(context_, "capture", sort));
+          };
+          free.emplace(n, SymbolicValue{any(), any()});
+        }
+        values.emplace(netlist_, context_, std::move(free), global_resets_);
+      }
+      auto selected = context_.bool_val(false);
+      for (const auto& ports : bindings.at(id)) {
+        auto enabled = context_.bool_val(true);
+        if (ports.count("SelectPort")) {
+          for (const auto& [pin, bit] : ports.at("SelectPort")) {
+            if (netlist_.nodes[pin].inputs.count("Source")) {
+              enabled = enabled && Known(values->Read({pin, bit}), true);
+            }
+          }
+        }
+        selected = selected || enabled;
+      }
+      z3::solver proof(context_);
+      proof.set("timeout", 100u);
+      proof.add(selected);
+      auto released = !Known(values->Read(*node.reset), true);
+      if (proof.check(1, &released) == z3::unsat && proof.check() == z3::sat) {
+        throw std::runtime_error("selection resets " + node.name +
+                                 " before capture of bit " +
+                                 std::to_string(source.index));
       }
     }
   }
@@ -12105,6 +12205,10 @@ class ScanScheduler::Impl {
     CheckScanConnectivity(required);
     const auto desired_preserved =
         DesiredPreserved(preserved, end_goals, explicit_writes, operations);
+    if (!event_mode.has_value()) {
+      CheckReservedGoals(goals, desired_preserved);
+      CheckCaptureReset(read_scope, *read_origin);
+    }
     if (tap_ && preserved.count(tap_->instruction_register) && !mixed &&
         required.size() == 1 && !goals.count(tap_->instruction_register)) {
       const size_t target = *required.begin();
@@ -12275,7 +12379,21 @@ class ScanScheduler::Impl {
       auto planned = TryAddressedWrites(goals, preserved, explicit_writes);
       if (planned) return std::move(*planned);
     }
-    const size_t maximum = events ? MaximumScanLength() : 0;
+    // Try flushing a protected shadow through its full input depth. An
+    // unrelated TAP path (e.g. IDCODE) can be much longer than this chain.
+    size_t held = kMissing;
+    if (events && !event_mode && !mixed && !permitted_tap_data &&
+        netlist_.taps.size() <= 1 && !opaque_model_ &&
+        overrides_.pins.empty() && !goals.empty() && expected.empty() &&
+        data_reads.empty() && data_plan.order.empty() && end_states_.empty() &&
+        preserved.size() == 1 &&
+        preserved.begin()->second.find('x') == std::string::npos &&
+        !required.count(preserved.begin()->first) &&
+        !instruction_registers_.count(preserved.begin()->first)) {
+      held = preserved.begin()->first;
+    }
+    const auto [maximum, depth] =
+        events ? ScanDepths(held) : std::pair<size_t, size_t>{};
     // Keep joint optimization for small networks; wide event histories need
     // replayed prerequisite batches to bound cross-frame expression growth.
     if (allow_greedy && !mixed && data_plan.order.empty() &&
@@ -12287,7 +12405,11 @@ class ScanScheduler::Impl {
     }
     const size_t event_bits = events ? EventWorkSize() : 0;
     const auto start = std::chrono::steady_clock::now();
-    for (size_t horizon = 1; horizon <= max_steps; ++horizon) {
+    // Prefer the ordinary one-scan solution. Try one extended scan before
+    // increasing the horizon, without changing the remaining search.
+    for (size_t attempt = 1; attempt <= max_steps + (depth != 0); ++attempt) {
+      const bool extend = depth && attempt == 2;
+      const size_t horizon = attempt - (depth && attempt > 1);
       if (horizon * reset_work_ > 1048576) {
         throw std::runtime_error(
             "client reset resource limit; fixed point not proved");
@@ -12412,6 +12534,20 @@ class ScanScheduler::Impl {
         SelectScan(solver, values, time, frame);
         const auto scan_events =
             ConstrainScanControls(solver, state, frame, time, events);
+        if (extend) {
+          solver.add(*frame.clocks < ScanCount(depth));
+          solver.add(!frame.active.at(held) &&
+                     scan_events.at("shift").at(held) &&
+                     scan_events.at("update").at(held));
+          frame.clocks = ScanCount(depth);
+          for (const auto& [key, path] : frame.inputs) {
+            const auto name = "extended_" + netlist_.nodes[key.first].name +
+                              "_" + std::to_string(key.second);
+            frame.extended_inputs.emplace(
+                key, SymbolicValue{context_.bv_const(name.c_str(), depth),
+                                   ~context_.bv_val(0, depth)});
+          }
+        }
         auto data_event = scan || any_drive;
         if (tap_ || client_controls_) {
           data_event = any_drive;
@@ -12554,8 +12690,9 @@ class ScanScheduler::Impl {
           const bool single_tap_frame =
               horizon == 1 && netlist_.taps.size() > 1 && !mixed && !physical &&
               (independent_instructions || max_steps == 1);
-          next = ScanEvents(solver, state, frame, &shifts, time, maximum, event,
-                            scan_events, single_tap_frame);
+          next = ScanEvents(solver, state, frame, &shifts, time,
+                            extend ? depth : maximum, event, scan_events,
+                            single_tap_frame);
         }
         if (client_controls_) next = EventPins(next, frame, "update");
         SymbolicNetwork scan_after(netlist_, context_, next, global_resets_);
@@ -12835,6 +12972,10 @@ class ScanScheduler::Impl {
           }
         }
       }
+      if (extend) {
+        for (const auto& [key, stream] : frames.front().extended_inputs)
+          solver.minimize(z3::bv2int(stream.bits, false));
+      }
       // Prefer the earliest legal grouped comparisons after scan/load costs.
       for (const auto& frame : frames) {
         for (size_t id : read_order) {
@@ -12843,6 +12984,7 @@ class ScanScheduler::Impl {
         }
       }
       const auto result = solver.check();
+      if (extend && result == z3::unknown) continue;
       if (result == z3::unknown) {
         throw std::runtime_error(
             "scan solver resource limit; reachability not proved");
@@ -13422,6 +13564,21 @@ class ScanScheduler::Impl {
         read_lanes.push_back(std::move(read_lane));
       }
       lanes.emplace_back(input_bit, std::move(lane));
+    }
+    if (!frame.extended_inputs.empty()) {
+      step.extended_hold = preserved.begin()->first;
+      for (auto& [input, lane] : lanes) {
+        auto stream =
+            Decode(model, frame.extended_inputs.at({input.node, input.index}));
+        std::reverse(stream.begin(), stream.end());
+        if (stream.size() < lane.serial.size() ||
+            stream.compare(stream.size() - lane.serial.size(),
+                           lane.serial.size(), lane.serial) != 0) {
+          throw std::runtime_error("extended scan changed the visible load");
+        }
+        clocks = stream.size();
+        lane.serial = std::move(stream);
+      }
     }
     std::map<Key, size_t> longest_lanes;
     for (size_t i = 0; i < lanes.size(); ++i) {

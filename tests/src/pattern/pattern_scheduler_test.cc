@@ -26,6 +26,26 @@ namespace {
 void Require(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
+
+template <typename Action>
+void Rejects(Action action, const std::string& reason,
+             const std::string& detail = {}) {
+  try {
+    action();
+  } catch (const std::runtime_error& error) {
+    const std::string message = error.what();
+    if (message.find(reason) == std::string::npos ||
+        message.find(detail) == std::string::npos) {
+      throw;
+    }
+    // A resource limit is never the expected reason for a rejection.
+    if (message.find("resource limit") != std::string::npos) throw;
+    return;
+  }
+  throw std::runtime_error("expected rejection: " + reason +
+                           (detail.empty() ? "" : " " + detail));
+}
+
 std::string ParallelRawModel(bool ascending = false, bool invert_input = false,
                              bool invert_output = false,
                              bool constant_capture = false) {
@@ -1592,18 +1612,32 @@ void TestRawTapIrScans() {
       before[node.name] = scheduler.Value(node.name);
     }
   }
-  rejected = false;
-  try {
-    scheduler.Apply({{"iWrite", {"tap.INSTRUCTION", "3"}, "ir:automatic", {}}},
-                    false, {{ir, "0010"}}, false);
-  } catch (const std::runtime_error&) {
-    rejected = true;
-  }
-  Require(rejected,
-          "automatic IR setup cannot refresh an established reservation");
+  // Automatic IR setup cannot refresh an established reservation.
+  Rejects(
+      [&] {
+        scheduler.Apply(
+            {{"iWrite", {"tap.INSTRUCTION", "3"}, "ir:automatic", {}}}, false,
+            {{ir, "0010"}}, false);
+      },
+      "tap.INSTRUCTION[0] held at 0, required 1", "ir:automatic");
   for (const auto& [name, bits] : before) {
     Require(scheduler.Value(name) == bits,
             "failed IR setup preserves every endpoint");
+  }
+  for (const auto& [data, mask, authorize, result] :
+       std::vector<std::tuple<std::string, std::string, bool, std::string>>{
+           {"2", "0010", false, "0010"},
+           {"0b001x", "0010", false, "0010"},
+           {"3", "001x", false, "0011"},
+           {"3", "0010", true, "0011"}}) {
+    pattern::ScanScheduler trial(scheduler);
+    auto steps =
+        trial.Apply({{"iWrite", {"tap.INSTRUCTION", data}, "ir:control", {}}},
+                    false, {{ir, mask}}, authorize);
+    Require(steps.size() == 1 && steps.front().instruction &&
+                steps.front().writes.at("tap.INSTRUCTION") == result &&
+                trial.Value("tap.INSTRUCTION") == result,
+            "compatible IR goals retain the required update");
   }
   again({{"iWrite", {"tap.INSTRUCTION", "3"}, "ir:retry", {}},
          {"iRead", {"tap.INSTRUCTION", "0bxx01"}, "ir:retry-read", {}}},
@@ -4714,19 +4748,63 @@ void TestMixedPreparationRollback() {
   const std::map<size_t, std::string> held{
       {netlist.node_ids.at("b.value"), "1011"}};
   std::string history = "0110";
-  bool rejected = false;
-  try {
-    scheduler.Apply({{"iRead", {"pair", "27"}, "pending:1", {}}}, false, held,
-                    true, false,
-                    [&](const auto&, const auto& bits) { history = bits; });
-  } catch (const std::runtime_error&) {
-    rejected = true;
-  }
-  Require(rejected && history == "0110" &&
-              scheduler.Value("b.value") == "1011" &&
+  Rejects(
+      [&] {
+        scheduler.Apply({{"iRead", {"pair", "27"}, "pending:1", {}}}, false,
+                        held, true, false,
+                        [&](const auto&, const auto& bits) { history = bits; });
+      },
+      "selection resets b.value before capture", "reserved b.value = 1011");
+  Require(history == "0110" && scheduler.Value("b.value") == "1011" &&
               scheduler.Value("tapB.INSTRUCTION") == "0010",
           "destructive preparation must preserve the pending capture, held "
           "register and original instruction");
+  for (const std::string target : {"pair", "b.value"}) {
+    Rejects(
+        [&] { scheduler.Apply({{"iRead", {target}, "pending:released", {}}}); },
+        "selection resets b.value before capture", "pending:released");
+  }
+  auto retry = scheduler.Apply(
+      {{"iRead", {"tapA.INSTRUCTION", "1"}, "pending:retry", {}}}, false, held);
+  Require(retry.size() == 1 && scheduler.Value("b.value") == "1011",
+          "a failed grouped comparison permits an independent retry");
+
+  // A selected mux arm can still release reset. Exercise both the mux
+  // and a direct reset wire with the same observation and comparison.
+  for (bool use_mux : {false, true}) {
+    auto control_source = source;
+    if (use_mux) {
+      control_source.replace(control_source.find("1'b1:1'b0"), 9, "1'b1:TRSTA");
+    } else {
+      control_source.replace(control_source.find("reset = prep"), 12,
+                             "reset = TRSTB");
+    }
+    pattern::Design safe;
+    safe.AddIcl("safe.icl", control_source);
+    for (const std::string entity : {"ProbeA", "ProbeB"}) {
+      safe.AddBsdl("models.bsdl", models, entity);
+    }
+    const auto connected =
+        pattern::ElaborateTapNetwork(safe, "MultiTapTop").netlist;
+    pattern::ScanScheduler control(connected);
+    control.Reset();
+    control.Assume("b.value", "1011");
+    std::map<size_t, std::string> seen;
+    const auto steps =
+        control.Apply({{"iRead", {"pair", "16"}, "pending:safe", {}}}, false,
+                      {{connected.node_ids.at("b.value"), "1011"}}, true, false,
+                      [&](const auto& bits, const auto& data) {
+                        for (size_t i = 0; i < bits.size(); ++i)
+                          seen[bits[i].node] += data[i];
+                      });
+    Require(
+        steps.size() == 2 && steps.back().together &&
+            steps.back().expected.at("b.value") == "0000" &&
+            seen.at(connected.node_ids.at("tapA.INSTRUCTION")) == "0001" &&
+            seen.at(connected.node_ids.at("b.value")) == "1011",
+        "separate TMS pins permit grouped capture, independent of comparison "
+        "data");
+  }
 }
 void TestMultipleTapScheduling() {
   const std::string fixture =
@@ -5542,6 +5620,91 @@ Module Chains {
   }
 }
 
+// Reduced chain, in physical order SI -> gate -> target. The output mux
+// changes what is observed, not either shift enable. X must work for both
+// hardware values. Only Update transfers these stages to the held outputs.
+std::string HiddenUpdate(std::string gate, std::string target,
+                         const std::string& serial) {
+  for (char input : serial) {
+    target = gate.back() + target.substr(0, target.size() - 1);
+    gate = input + gate.substr(0, gate.size() - 1);
+  }
+  return gate + target;
+}
+
+void CheckHiddenClientClocks(const pattern::Netlist& netlist, bool parallel) {
+  const auto& ids = netlist.node_ids;
+  pattern::NetworkState state(netlist);
+  state.SetGlobalReset('1', '1');
+  state.Reset();
+  state.SetGlobalReset('0', '0');
+  const auto tick = [&](pattern::ScanControl control, char si) {
+    state.Drive(ids.at("si"), std::string("xx") + si + (parallel ? '0' : 'x'));
+    std::map<size_t, pattern::ScanControl> controls{
+        {ids.at("gate"), control}, {ids.at("target"), control}};
+    if (parallel) controls.emplace(ids.at("other"), control);
+    for (bool rising : {true, false}) {
+      state.Clock(controls, rising);
+      Require(state.Value(ids.at("target")) == "0000",
+              "client target changed on a protected edge");
+    }
+  };
+  tick({'1', '0', '0', '1'}, '0');
+  for (char bit : std::string("000001")) tick({'0', '1', '0', '1'}, bit);
+  tick({'0', '0', '1', '1'}, '0');
+  Require(state.Value(ids.at("gate")) == "10" &&
+              (!parallel || state.Value(ids.at("other")) == "0000"),
+          "six shifts load the gate and leave the parallel lane at zero");
+}
+
+void CheckHiddenTapClocks(const pattern::Netlist& netlist, size_t width,
+                          bool capture) {
+  pattern::TapExecution tap(netlist);
+  const std::string held(width, '1');
+  bool protected_target = false;
+  const auto check = [&] {
+    if (protected_target) {
+      Require(tap.Value("core.target") == held,
+              "held target changed at a TAP edge");
+    }
+  };
+  const auto tick = [&](char tms, char tdi) {
+    tap.Drive("TMS", std::string(1, tms));
+    tap.Drive("TDI", std::string(1, tdi));
+    tap.RisingEdge("TCK");
+    check();
+    tap.FallingEdge("TCK");
+    check();
+  };
+  const auto scan = [&](bool instruction, const std::string& serial) {
+    for (char tms : std::string(instruction ? "1100" : "100")) tick(tms, '0');
+    for (size_t i = 0; i < serial.size(); ++i) {
+      tick(i + 1 == serial.size() ? '1' : '0', serial[i]);
+    }
+    tick('1', '0');
+    tick('0', '0');
+  };
+  tap.Drive("TRST", "0");
+  tap.Drive("TRST", "1");
+  tick('0', '0');
+  scan(true, "1100");
+  scan(false, "01");
+  const std::string gate = capture ? "11" : "xx";
+  const std::string target =
+      capture ? std::string(width - 4, '0') + "1010" : std::string(width, 'x');
+  Require(tap.Value("core.gate") + tap.Value("core.target") ==
+              HiddenUpdate(gate, target, "01"),
+          "prefix matches the independent shadow shift model");
+  tap.Assume(netlist.node_ids.at("core.target"), held);
+  protected_target = true;
+  const auto stream = held + "00";
+  Require(HiddenUpdate(gate, target, stream) == "00" + held,
+          "full shadow load replaces all unknowns");
+  scan(false, stream);
+  Require(tap.Value("core.gate") == "00" && tap.InRunTestIdle(),
+          "long shift ends in idle after one gate update");
+}
+
 void TestHiddenClientEvents() {
   for (bool parallel : {false, true}) {
     std::string source = R"(
@@ -5573,19 +5736,54 @@ Module Hidden {
     pattern::Design design;
     design.AddIcl("hidden-client.icl", source);
     const auto netlist = pattern::Elaborate(design, "Hidden");
+    CheckHiddenClientClocks(netlist, parallel);
     pattern::ScanScheduler scheduler(netlist);
     scheduler.Reset();
-    bool rejected = false;
-    try {
-      scheduler.Apply({{"iWrite", {"gate", "2"}, "blocked", {}}}, false,
-                      {{netlist.node_ids.at("target"), "0000"}}, false);
-    } catch (const std::exception&) {
-      rejected = true;
+    const std::string short_stream = parallel ? "0001" : "01";
+    Require(HiddenUpdate("xx", "1010", short_stream) ==
+                    (parallel ? "1000xx" : "10xx10") &&
+                HiddenUpdate("xx", "1010", "000001") == "100000",
+            "client shift model distinguishes visible length from full shadow "
+            "load");
+    pattern::ScanScheduler masked(scheduler);
+    const auto visible = masked.Apply(
+        {{"iWrite", {"gate", "2"}, "safe-mask", {}}}, false,
+        {{netlist.node_ids.at("target"), parallel ? "00xx" : "xxx0"}}, false);
+    Require(visible.size() == 1 &&
+                masked.Value("target") == (parallel ? "00xx" : "xx10"),
+            "safe partial reservation allows short scan");
+    pattern::ScanScheduler held(scheduler);
+    const auto planned =
+        held.Apply({{"iWrite", {"gate", "2"}, parallel ? "C2" : "C1", {}}},
+                   false, {{netlist.node_ids.at("target"), "0000"}}, false);
+    Require(planned.size() == 1 && held.Value("gate") == "10" &&
+                held.Value("target") == "0000" &&
+                !planned[0].loads.count("target") &&
+                !planned[0].writes.count("target"),
+            "one client update must preserve hidden storage");
+    if (parallel) {
+      std::map<std::string, std::string> streams;
+      for (const auto& lane : planned[0].lanes) {
+        streams.emplace(lane.input, lane.serial);
+        Require(lane.serial_expected == "xxxxxx", "mask all parallel returns");
+      }
+      Require(streams.at("si[3]") == "000001" &&
+                  streams.at("si[2]") == "000000" &&
+                  held.Value("other") == "0000",
+              "all client lanes must shift together");
+    } else {
+      Require(planned[0].serial == "000001" &&
+                  planned[0].serial_expected == "xxxxxx",
+              "preserve the hidden client with six shifts");
     }
-    Require(rejected && scheduler.Value("gate") == "00" &&
-                scheduler.Value("target") == "0000",
-            "hidden client reservation failure rolls back visible and hidden "
-            "storage");
+    Rejects(
+        [&] {
+          held.Apply({{"iWrite", {"gate", "0"}, "held-gate", {}}}, false,
+                     {{netlist.node_ids.at("gate"), "10"}}, false);
+        },
+        "reserved goal conflict", "held-gate");
+    Require(held.Value("gate") == "10" && held.Value("target") == "0000",
+            "failed client write rolls back both registers");
     const auto first =
         scheduler.Apply({{"iWrite", {"gate", "2"}, "write", {}}});
     Require(
@@ -6992,6 +7190,7 @@ void TestHiddenScanState() {
       design.AddBsdl("simple.bsdl", read("access_link/simple.bsdl"),
                      "AccessProbe");
       auto network = pattern::ElaborateTapNetwork(design, "SliceTop");
+      CheckHiddenTapClocks(network.netlist, width, capture);
       pattern::ScanScheduler scheduler(network.netlist);
       scheduler.Reset();
       const auto steps =
@@ -7003,18 +7202,29 @@ void TestHiddenScanState() {
                            : std::string(width, 'x')),
               "two bypass clocks shift captured gate bits into hidden target");
       scheduler.Assume("core.target", std::string(width, '1'));
-      bool rejected = false;
-      try {
-        scheduler.Apply({{"iWrite", {"core.gate", "0"}, "hidden:2", {}}}, false,
-                        {{network.netlist.node_ids.at("core.target"),
-                          std::string(width, '1')}});
-      } catch (const std::exception&) {
-        rejected = true;
-      }
-      Require(rejected &&
-                  scheduler.Value("core.target") == std::string(width, '1') &&
-                  scheduler.Value("core.gate") == "10",
-              "hidden protected writes fail without changing live state");
+      const std::string held(width, '1');
+      const auto label =
+          std::string("D") + std::to_string(1 + 2 * (width == 32) + capture);
+      const auto planned =
+          scheduler.Apply({{"iWrite", {"core.gate", "0"}, label, {}}}, false,
+                          {{network.netlist.node_ids.at("core.target"), held}});
+      Require(planned.size() == 1 && !planned[0].instruction &&
+                  planned[0].serial == held + "00" &&
+                  planned[0].serial_expected == std::string(width + 2, 'x') &&
+                  !planned[0].writes.count("core.target") &&
+                  scheduler.Value("core.target") == held &&
+                  scheduler.Value("core.gate") == "00",
+              "one DR update must retain the hidden register");
+      Rejects(
+          [&] {
+            scheduler.Apply(
+                {{"iWrite", {"core.gate", "2"}, "held-gate", {}}}, false,
+                {{network.netlist.node_ids.at("core.gate"), "00"}}, false);
+          },
+          "reserved goal conflict", "held-gate");
+      Require(scheduler.Value("core.target") == held &&
+                  scheduler.Value("core.gate") == "00",
+              "failed TAP write rolls back both registers");
       scheduler.Reset();
       Require(
           scheduler.Value("core.target") == std::string(width, '0') &&
@@ -8405,6 +8615,13 @@ Module Top {
 }  // namespace
 int main(int argc, char* argv[]) {
   try {
+    if (argc == 2 && std::string(argv[1]) == "--reserved-search") {
+      TestRawTapIrScans();
+      TestHiddenClientEvents();
+      TestHiddenScanState();
+      TestMixedPreparationRollback();
+      return 0;
+    }
     if (argc == 2 && std::string(argv[1]) == "--actual-primary") {
       TestActualPrimaryReplay();
       return 0;
@@ -8490,7 +8707,7 @@ int main(int argc, char* argv[]) {
               "expected --primary-limits, --parallel-raw, "
               "--primary-callback-state, "
               "--reset-backend, --clock-snapshots, "
-              "--raw-reservations or no test arguments");
+              "--raw-reservations, --reserved-search or no test arguments");
       TestGroupedPrimaryScale();
       TestPrimaryLimits();
       return 0;

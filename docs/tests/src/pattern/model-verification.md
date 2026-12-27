@@ -6,6 +6,7 @@ Use the [generator manual](../../../src/pattern/pattern-generation.md) to identi
 - [Tessent or an independent model](#compare-with-tessent-or-an-independent-model)
 - [Clock and lifecycle checks](#clock-and-lifecycle-checks)
 - [Routing and callback checks](#routing-and-callback-checks)
+- [Reserved scan scheduling](#reserved-scan-scheduling)
 - [Event ordering and independent checks](#event-ordering-and-independent-checks)
 
 ## Audit the default model corpus
@@ -291,6 +292,54 @@ record the clause, inputs and results in the test or its comparison notes.
   reports 1,048,574 and 1,048,577 bits. The native test checks the first
   value and rejects the second at the 1,048,576-bit cap.
   [Native expression test](../../../../tests/src/pattern/pattern_expression_test.cc)
+
+### Reserved scan scheduling
+
+Run these checks from the repository root. The
+[`--reserved-search` selector](../../../../tests/src/pattern/pattern_scheduler_test.cc)
+runs four scheduler test functions. It exits silently on success. The
+Python checks exercise the generator through public PDL.
+
+```sh
+set -eo pipefail
+make -s build/pattern_scheduler_test build/icl-pattern-generation
+build/pattern_scheduler_test --reserved-search
+python3 tests/src/pattern/test_hidden_client_events.py build/icl-pattern-generation
+python3 tests/src/pattern/test_hidden_scan_events.py build/icl-pattern-generation
+python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_selection_resets_pending_capture
+```
+
+`TestRawTapIrScans` checks that automatic setup cannot change
+`tap.INSTRUCTION[0]` from the held IDCODE bit `0` to the IJTAG_ON bit
+`1`. Check that all endpoints survive rejection. The controls cover
+same-value updates, masks, a released bit and an authorized write.
+
+`TestMixedPreparationRollback` checks a grouped instruction and data
+read. Selecting the data register asserts its reset before capture.
+Rejection must preserve observation history `0110`, data `1011` and
+instruction `0010`. An independent instruction retry succeeds. The
+[multi-TAP generator check](../../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+compares that reset connection with direct TRST and checks that failed
+generation leaves the previous output intact.
+
+`TestHiddenClientEvents` and `TestHiddenScanState` compare an independent
+shift model with concrete edge replay. Each row requires one scan for the
+gate write after setup. Serial inputs are listed earliest bit first.
+Shift counts exclude TAP navigation.
+
+| Route and target capture | Visible shifts | Shifts with hold | Serial input | Final gate and held target |
+| --- | ---: | ---: | --- | --- |
+| Standalone client | 2 | 6 | `000001` | `10`, `0000` |
+| Two client lanes | 4 | 6 | `000001` and `000000` | `10`, `0000` with the peer also at `0000` |
+| TAP, four bits, omitted or fixed capture | 2 | 6 | `111100` | `00`, `1111` |
+| TAP, 32 bits, omitted or fixed capture | 2 | 34 | 32 ones then `00` | `00`, 32 ones |
+
+The [client](../../../../tests/src/pattern/test_hidden_client_events.py)
+and [TAP](../../../../tests/src/pattern/test_hidden_scan_events.py) tests
+compare source, flattened ICL and generated PDL. The TAP cases also run
+modeled readback. For the [nonuniform target example](../../../src/pattern/pattern-generation.md#hidden-serial-storage-events),
+require byte-identical PDL and STIL with 41 vectors in each run. Losing
+the reservation on replay drops the four shifts that restore `1011`.
 
 ### Event ordering and independent checks
 

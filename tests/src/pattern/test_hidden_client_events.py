@@ -65,10 +65,25 @@ class HiddenClients(unittest.TestCase):
                 else:
                     self.replay(NETWORK, body)
 
-    def test_hidden_reservation_cannot_be_destroyed(self):
+    def test_preserve_hidden_client(self):
         body = PDL.replace('iWrite target 5; iApply',
-                           'iTake target; iState target 0; iWrite gate 1; iApply')
-        self.reject(NETWORK, body)
+                           'iTake target; iState target 0; iWrite gate 1; iApply; iRelease target')
+        output = self.replay(NETWORK, body)
+        self.assertIn(b'iTake target\niState target 0b0000\niWrite gate 0b01\niApply\niRelease target', output)
+        source = NETWORK.replace("ResetValue 4'b0;", "CaptureSource 4'b1010; ResetValue 4'b0;")
+        source = source.replace('ScanInPort si;', 'ScanInPort si[5:2];').replace(
+            'ScanInSource si;', 'ScanInSource si[3];').replace('Port si;', 'Port si[3];')
+        for parallel in (False, True):
+            if parallel:
+                source = source.replace('  ScanInterface client', """
+  ScanRegister other[3:0] { ScanInSource si[2]; ResetValue 0; }
+  ScanOutPort other_so { Source other[0]; }
+  ScanInterface client""").replace('Port si[3]; Port so;',
+                    'Chain first { Port si[3]; Port so; } Chain second { Port si[2]; Port other_so; }')
+            output = self.replay(source, body.replace('gate 1', 'gate 2'))
+            self.assertEqual(output.count(b'iTake target'), 1)
+            self.assertEqual(output.count(b'iRelease target'), 1)
+            self.assertNotIn(b'iWrite target', output)
 
     def wrapper(self, capture='capture', shift='shift'):
         child = NETWORK.replace('SliceInstrument', 'Child')

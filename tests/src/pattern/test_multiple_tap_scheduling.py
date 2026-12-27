@@ -1158,6 +1158,26 @@ Module Side {{
         self.assertNotIn('tap1.INSTRUCTION', rewritten)
         self.assertEqual(text, self.run_tool(self.root / 'reset.pdl', 'reset-replay.pdl'))
 
+    def test_selection_resets_pending_capture(self):
+        source, models = network((4, 4), (4, 4))
+        source = source.replace('ScanRegister value', 'ToSelectPort on {Source select;} ScanRegister value')
+        source = source.replace('ScanInSource si;', 'ScanInSource si; CaptureSource value;')
+        source = source.replace('Instance c0', """Alias pair[7:0] = tap0.INSTRUCTION,c1.value {AccessTogether;}
+            DataMux prep SelectedBy c1.on {1'b0:TRST1;1'b1:1'b0;}
+            Instance c0""")
+        body = 'iReset; iTake c1.value; iState c1.value 11; iRead pair 27; iApply; iRelease c1.value\n'
+        program = self.prepare(source, models, 2, body)
+        result = self.run_tool(program, extra=('--debug',))
+        self.assertIn('iApply -together', result)
+        flat = ['--icl', 'debug/MultiTapTop.icl']
+        self.assertEqual(result, self.run_tool(program, 'flat.pdl', inputs=flat))
+        program = self.prepare(source.replace('reset = TRST1', 'reset = prep'), models, 2, body)
+        for flags in ((), ('--model_readback',)):
+            error = self.run_tool(program, extra=flags, ok=False)
+            self.assertIn('selection resets c1.value before capture', error)
+            self.assertIn('reserved c1.value = 1011', error)
+            self.assertEqual(result, (self.root / 'result.pdl').read_text())
+
     def test_cross_tap_access_together_alias(self):
         source, models = network()
         source = source.replace('Module MultiTapTop {',

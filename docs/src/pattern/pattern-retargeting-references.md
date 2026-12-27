@@ -845,6 +845,27 @@ link this backend. `make check` includes its native/static tests. The upstream
 sources, generated headers and compiled libraries are never Git inputs.
 See [Z3 license](../../licenses/Z3.txt) for redistribution of solver-linked binaries.
 
+### Reservations on bypassed scan registers
+
+IEEE 1687-2014 §6.4.8(j), (q) and (r) cover capture, reset and update.
+§6.4.17 covers AccessLink instructions, §6.5.2(i) covers alias grouping,
+§§7.9.10–11 and §7.9.14 cover observation, control and apply timing, and
+§§7.9.19–20 cover ownership. The [full-depth shift count](architecture.md#extended-scans-for-hidden-registers)
+is a scheduler choice. The [regressions](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling)
+check the held value at update and the actual serial inputs.
+
+Tessent Shell 2026.2 rejected the vector input association on the
+standalone client during ICL elaboration. With a scalar input and one
+lane, it exported a single gate apply both with and without a reservation.
+The export omitted `iTake`, so it cannot establish whether the hidden
+target retained its value.
+
+Synopsys `slmip_shell` Y-2026.03-SP1 rejected `read_icl`. The inspected
+`testmax_shell` release exposed no IJTAG commands. The
+[independent open-source replay](#independent-replay-of-the-pinned-scan-and-tap-models)
+uses different fixtures. Direct scheduling comparisons for these holds
+remain unavailable from those tools.
+
 ### TCK idle-cycle scheduling
 
 IEEE 1687-2014 §7.9.17, printed pp. 175–176, specifies `iRunLoop`: TCK is

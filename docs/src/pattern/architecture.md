@@ -181,6 +181,61 @@ untouched and a missing schedule can fall back to joint solving.
 [Dependency tests](../../../tests/src/pattern/test_dependency_scheduling.py) ·
 [Measurement procedure](pattern-retargeting-references.md#sparse-writes-to-a-wide-scan-network)
 
+### Reservation and capture conflicts
+
+In [`ScanScheduler::Impl::Solve`](../../../src/pattern/pattern_scheduler.cc),
+`DesiredPreserved` accounts for explicit assignments and end goals. The
+outer solve then checks two conditions before bounded search. Keeping
+these checks outside instruction preparation lets a failed preparation
+attempt fall back to joint planning.
+
+- `CheckReservedGoals` compares the normalized write goals with the
+  remaining holds bit by bit. Two different known values on the same
+  bit give a conflict. A masked goal or an unprotected bit leaves a
+  choice. A same-value write still requires its update.
+- `CheckCaptureReset` checks a pending TAP read whose capture source is
+  the same register. If the original source bit and its reset value are
+  known and differ, it asks whether any bound interface can select the
+  register without definitely asserting reset. Storage and external
+  inputs remain free. Rejection requires proof that selection is possible
+  and that every selection asserts reset. Each solver check has a 100 ms
+  timeout. An inconclusive check allows planning to continue.
+
+`ScanScheduler::Apply` buffers observations until commit. A rejected
+request leaves the previous observation available for a retry.
+
+### Extended scans for hidden registers
+
+`SelectScan` normally uses the longest selected output path. `SerialPins`
+pads shorter lanes with leading zeros. A bypass mux can hide a register
+that still shifts and updates. Adding another transaction cannot prevent
+a destructive first update.
+
+For [eligible logical writes](pattern-generation.md#hidden-serial-storage-events),
+`ScanDepths` computes both the maximum path length for the event budget
+and the maximum depth from a serial input through the protected register.
+After an unsatisfiable ordinary one-scan solve, `Solve` tries one scan at
+the latter depth. It requires a shorter visible path and a protected
+register outside that path with shift and update enabled. If the
+extra solve returns unsatisfiable or unknown, search continues with the
+next transaction count.
+
+`Frame::extended_inputs` stores a symbolic stream per input, with bit
+zero shifted first. All active lanes share the clock count. `ScanEvents`
+constrains visible loads and hidden storage on the actual edges.
+`ReplaySolution` calls `Replay` to check that each stream ends with its
+visible load and to run the complete stream on trial state before commit.
+
+[`ScanStep::extended_hold`](../../../src/pattern/pattern_scheduler.h)
+identifies the register that required extra shifts. In the
+[generator](../../../src/pattern/icl_pattern_generation_main.cc),
+`Generate` records the output position of a whole-register assignment.
+It resolves indexed and aliased `iState` targets to physical bits. A
+partial assumption or raw assignment invalidates an older position.
+Scans using the same assignment share one `iTake` and one `iRelease`
+through the last dependent apply. See the
+[replay checks](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling).
+
 ### Apply boundaries
 
 The primary and mixed scan/parallel schedulers serialize `iApplyEndState`

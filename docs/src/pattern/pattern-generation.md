@@ -883,6 +883,46 @@ A register outside the path needs qualified controls and an observable
 preservation proof when a later access relies on its held data.
 [Hidden-client fixture](../../../tests/cases/ours/pattern_generation/hidden_client/README.md)
 
+For a logical write, a bypassed register can still shift and update.
+If the ordinary one-scan constraints are unsatisfiable, the scheduler
+can try one longer scan before adding another transaction. It shifts
+through the full input depth of the protected register on all active
+lanes. For example, a two-bit gate followed by a hidden four-bit register
+can require six shifts before the update. The scheduler replays the
+entire stream and verifies the visible loads and held value.
+
+This [full-depth heuristic](architecture.md#extended-scans-for-hidden-registers) requires one
+fully known protected register on a standalone client or single TAP.
+It excludes reads, mixed port goals, pin overrides, opaque children
+and end-state restoration. If the extra solve is inconclusive or fails
+to find a schedule, ordinary bounded search continues. Explicit raw
+and exact physical scan lengths stay unchanged.
+
+For example, use [`slices.icl`](../../../tests/cases/ours/pattern_generation/resources/slices.icl)
+with [`simple.bsdl`](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl)
+bound to `AccessProbe`. Open the gate, write `1011` to the target while
+closing the gate, then change the gate again while the target is hidden.
+
+```tcl
+iPDLLevel 1
+iProcsForModule SliceTop
+iReset
+iWrite core.gate 1
+iApply
+iTake core.target
+iWrite core.target 11
+iWrite core.gate 2
+iApply -together
+iWrite core.gate 0
+iApply
+iRelease core.target
+```
+
+The final scan shifts `110100` in time order. The first four bits
+restore `1011` to the target shift stages and the final two load `00`
+into the gate. The [reservation](#resource-reservations) keeps the
+target's update value at `1011` throughout this scan.
+
 ### Dependency-guided scheduling
 
 Write-only applies on networks with at least 32 ScanRegisters can use a
@@ -1847,6 +1887,25 @@ applicable port constraints on their actual events. Storage protection still
 applies to both forms.
 [Reservation examples](../../../tests/cases/ours/pattern_generation/resources/README.md) ·
 [Raw ownership examples](../../../tests/cases/ours/pattern_generation/raw_scan_reservations/README.md)
+
+When a [longer scan](#hidden-serial-storage-events) depends on a
+reservation, generated PDL includes `iTake` before the whole-register
+assignment and `iRelease` after the last dependent apply. Replay can
+then reproduce the extra shifts. Use a whole-register write or a single
+controlling `iState` covering the register. If only split assumptions or
+a raw assignment establish the value, generation fails before publishing
+output with `extended scan requires a replayable assignment`.
+
+Two [scheduler diagnostics](architecture.md#reservation-and-capture-conflicts)
+identify conflicts before a search reaches its limit.
+
+- `reserved goal conflict` identifies the physical bit, its held value
+  and the conflicting requirement. Check which assignment established
+  the hold and whether the requested setup may change that bit.
+- `selection resets … before capture` means that selecting the register
+  always resets a bit needed for a pending read. Check the reset source
+  and polarity during selection. Releasing ownership alone cannot recover
+  the original value.
 
 ## Reset and initial state
 
