@@ -1505,6 +1505,68 @@ call CheckGroup(row + 7, 'tail', 'pdlBareMessage')
 call CheckGroup(row + 7, 'iApply', 'pdlCommand')
 let &l:synmaxcol = saved_col
 
+" A closing brace in a bare Tcl word is data outside a braced script.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/closers.pdl')
+let row = 1
+for cmd in ['iNote', 'iNote -status', 'iNote -comment', 'iSetFail']
+  let tail = cmd ==# 'iSetFail' ? ' -quit; iApply' : '; iApply'
+  for text in ['a}]tail', 'a}}tail', '}]tail', '}}tail', 'x}}]tail', 'a}\;tail']
+    call setline(row, cmd . ' ' . text . tail)
+    call CheckGroup(row, '}', 'pdlBareMessage')
+    call CheckGroup(row, 'tail', 'pdlBareMessage')
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+    if cmd ==# 'iSetFail'
+      call CheckGroup(row, '-quit', 'pdlOption')
+    endif
+    let row += 1
+  endfor
+  call setline(row, ['set s "[if {1} {if {1} {' . cmd . ' text}}]tail"; iApply',
+        \ 'set v [' . cmd . ' text}}more]tail; iApply',
+        \ 'set v [if {1} {' . cmd . ' x]more}]tail; iApply',
+        \ 'if {1} {if {1} {' . cmd . ' text}}; iApply'])
+  call CheckGroup(row, 'text', 'pdlBareMessage')
+  call CheckGroup(row, 'tail', 'tclString')
+  call CheckGroup(row + 1, 'more', 'pdlBareMessage')
+  call CheckGroup(row + 1, 'tail', '')
+  call CheckGroup(row + 2, 'more', 'pdlBareMessage')
+  call CheckGroup(row + 2, 'tail', '')
+  call CheckGroup(row + 3, '}}', '')
+  for n in range(row, row + 3)
+    call CheckGroup(n, 'iApply', 'pdlCommand')
+  endfor
+  let row += 4
+endfor
+call setline(row, ['iSetFail \', '  }]$name[iGetStatus]tail -quit; iApply',
+      \ 'set x "[iSetFail error}]tail"', 'iCall f 42]}]tail iWrite; iApply',
+      \ 'set x "[if {1} {iCall f 42]a}]tail"; iApply',
+      \ 'catch_output {iSetFail problem} -output log -tee; iApply'])
+call CheckGroup(row + 1, '}', 'pdlBareMessage')
+call CheckGroup(row + 1, '$name', 'tclVarRef')
+call CheckGroup(row + 1, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 1, 'tail', 'pdlBareMessage')
+call CheckGroup(row + 1, '-quit', 'pdlOption')
+call CheckGroup(row + 2, '}', 'pdlBareMessage')
+call CheckGroup(row + 2, 'tail', 'tclString')
+call CheckGroup(row + 3, 'iWrite', 'pdlName')
+call CheckGroup(row + 4, 'tail', 'tclString')
+call CheckGroup(row + 5, '-output', 'pdlShellOption')
+call CheckGroup(row + 5, '-tee', 'pdlShellOption')
+let row += 6
+for text in ['}', 'a}', 'a}}', 'a{b}}']
+  call setline(row, ['iSetFail ' . text . ' -quit; iApply', 'iNote -comment ' . text . '; iApply',
+        \ 'iCall f 42]' . text . ' iWrite; iApply'])
+  call CheckGroup(row, '} -quit', 'pdlBareMessage')
+  call CheckGroup(row, '-quit', 'pdlOption')
+  call CheckGroup(row + 1, '};', 'pdlBareMessage')
+  call CheckGroup(row + 2, 'iWrite', 'pdlName')
+  let row += 3
+endfor
+call setline(row, ['iProc check {} {', '  if {$flag} {', '    iNote -comment done}}; iApply',
+      \ 'iSetFail next} -quit; iApply'])
+call CheckGroup(row + 2, '}}', '')
+call CheckGroup(row + 2, 'iApply', 'pdlCommand')
+call CheckGroup(row + 3, '} -quit', 'pdlBareMessage')
+
 " Tessent port values are distinct from targets and IEEE enum names.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/ports.pdl')
 call setline(1, ['iForcePort X Z -not_persistent', 'iComparePort [list "TDO"] X',
