@@ -260,6 +260,9 @@ syntax keyword pdlCommand iPulseClock iEvent
       \ contained nextgroup=@pdlOperand skipwhite
 syntax keyword pdlCommand iForcePort iComparePort contained
       \ nextgroup=pdlOuterPortStart,pdlPortStart
+" A semicolon or newline can start another command inside the same [].
+execute 'syntax match pdlCommand contained containedin=tclEmbeddedStatement excludenl'
+      \ . ' /\%#=1' . s:initial . '\%(Force\|Compare\)Port' . s:wordEnd . '/ nextgroup=@pdlPortArg skipwhite'
 syntax cluster pdlPortArg contains=pdlPortTarget,pdlPortContinue
 syntax cluster pdlOuterPortArg contains=pdlOuterPortTarget,pdlOuterPortContinue
 syntax cluster pdlPortData contains=@pdlOperand,pdlPortValue,pdlPortDataContinue
@@ -533,7 +536,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " it to the surrounding port target or list item after a substitution.
   execute 'syntax region pdlIndex contained transparent start=/\%#=2' . s:open
         \ . '\ze\%(' . s:first . '\|' . s:index . ':' . s:commandIndex . '\)/'
-        \ . ' end=/' . s:close . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
+        \ . ' excludenl end=/' . s:close . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
         \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub' . s:next
   " Give the common literal and variable forms priority over substitutions.
   let s:vector = s:open . s:range . s:close

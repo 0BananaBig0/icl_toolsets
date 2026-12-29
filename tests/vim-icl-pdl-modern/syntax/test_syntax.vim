@@ -1494,6 +1494,26 @@ for n in range(74, 77)
   call CheckGroup(n, 'iWrite', 'tclString')
   call CheckGroup(n, 'iApply', 'pdlCommand')
 endfor
+" A command inside [] can start after a separator, even on a new line.
+call setline(78, ['set s "[set x 1; iForcePort pin] iWrite"; iApply',
+      \ 'set s "[', '  ::iComparePort pin] iWrite"; iApply',
+      \ 'set s "[set x 1; iComparePort pin[0:[expr 1]] X] iWrite"; iApply'])
+for n in [78, 80, 81]
+  call CheckGroup(n, 'iWrite', 'tclString')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(78, 'iForcePort', 'pdlCommand')
+call CheckGroup(80, 'iComparePort', 'pdlCommand')
+call CheckGroup(81, 'X', 'pdlPortValue')
+" A completed or partially typed range must not consume the next command.
+call setline(82, ['list r[0:[expr 1]]', 'iReset',
+      \ 'iForcePort pin[0:[expr 1]', 'iReset',
+      \ 'iComparePort r[0:[expr 1]]', 'iReset',
+      \ 'list pin([expr 1])', 'iReset',
+      \ 'list pin\[0:[expr 1]\]', 'iReset'])
+for n in range(83, 91, 2)
+  call CheckGroup(n, 'iReset', 'pdlCommand')
+endfor
 
 " Tessent IJTAG 2023.4, PDL Namespaces uses iProcTargetModule.
 call setline(1, ['iProcTargetModule iRead -iProcNameSpace iScan', 'iCall I1.R::init'])
