@@ -2030,6 +2030,11 @@ let forms = {
       \   'iProc f {@} {iApply}', 'iProc f {{@ 1}} {iApply}', 'iProc f {{x @}} {iApply}',
       \   'iUseProcNameSpace @', 'iPrefix @', 'iCall f @', 'iRead @ 0xA', 'iRead r @',
       \   'iWrite @ 0xA', 'iWrite r @', 'iWrite a.@ 1', 'iRead a.@ 1', 'iWrite @\[3:0\] 0b1111',
+      \   'iRead [format %s $unit].@ 1', 'iWrite [dict get $d [list key]].r @',
+      \   'iProcsForModule [format %s $ns]::@', 'iCall run [list reg][7:0] @',
+      \   'iScan [format %s $unit].@ 8 -si {0xA B}', 'iRead [list reg](7:0) @',
+      \   'iRead [$cmd $arg].@ 1', 'iRead [[list format] %s $unit].@ 1',
+      \   'iRead [_lookup $unit].@ 1', 'iWrite [list reg][$hi:$lo] @',
       \   'iScan @ 8 -si {12 34}', 'iScan -ir @ 8 -si 0xA', 'iScan s -chain @ 8 -so {12 34}',
       \   'iOverrideScanInterface @ -capture on', 'iOverrideScanInterface a @ -update on',
       \   'iClock @', 'iClockOverride @ -source c', 'iClockOverride c -source @',
@@ -2595,6 +2600,29 @@ call CheckGroup(3, '0b1', 'pdlNumber')
 call CheckGroup(3, 'iWrite', 'pdlName')
 " Generated Tcl substitutions can end in the middle of a PDL word.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/interpolated.pdl')
+call setline(1, ['iRead [format %s [lindex {x ]} 0]', '].iWrite[7:0] iApply; iReset',
+      \ 'iWrite [list unit][format %d $n].iRead iApply; iReset',
+      \ 'iScan [list x].iScan 8 -si {0xA B}; iApply',
+      \ 'iCall run [list x] [iGetReadData r -hex]; iApply',
+      \ 'iWrite r 0x[[list format] %X $arg]',
+      \ 'iScan x 8 -si 0b[$convert $arg] -so {0xFF}'])
+call CheckGroup(1, 'lindex', 'tclCommand')
+for row in [2, 3]
+  call CheckGroup(row, row == 2 ? 'iWrite' : 'iRead', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
+call CheckGroup(4, 'iScan 8', 'pdlName')
+call CheckGroup(4, '0xA', 'pdlNumber')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'iGetReadData', 'pdlCommand')
+call CheckGroup(5, '-hex', 'pdlOption')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+call CheckGroup(6, '0x', 'pdlNumber')
+call CheckGroup(6, 'list', 'tclCommand')
+call CheckGroup(7, '0b', 'pdlNumber')
+call CheckGroup(7, '$convert', 'tclVarRef')
+call CheckGroup(7, '-so', 'pdlOption')
 call setline(1, ['iWrite ${inst}.${name}_misr_i.iRead 0b[dict get $addr row]',
       \ 'iWrite block${b}_sib_i.sib 0x[format %X $value]',
       \ 'iRead ${inst}2.iWrite iApply; iReset',

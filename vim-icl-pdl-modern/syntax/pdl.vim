@@ -385,8 +385,12 @@ syntax match pdlHashArg contained transparent /#[A-Za-z0-9_.:-]*/ contains=NONE
 " and all nested text, then nextgroup resumes the outer argument list.
 syntax match pdlGrouped contained transparent /{/ contains=pdlMessage nextgroup=@pdlOperand skipwhite
 syntax match pdlGrouped contained transparent /\%#=1[[:space:]]\="/ contains=tclString nextgroup=@pdlOperand skipwhite
-syntax match pdlGrouped contained transparent /\[\ze[[:space:]]*\%([A-Za-z#]\|::\h\|\\\=\r\=\n\)/
-      \ contains=tclEmbeddedStatement nextgroup=@pdlOperand skipwhite
+" Keep digit-led ranges with pdlIndex. A Tcl command can itself be computed.
+let s:subStart = '[[:space:]]*\%(\h\|[#$[{"]\|::\h\|\\\=\r\=\n\)'
+execute 'syntax match pdlGrouped contained transparent /\[\ze' . s:subStart . '/'
+      \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
+" A path separator must touch the closing bracket of the substitution.
+syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
 syntax match pdlValue contained transparent /\%#=1\d\w*/
       \ contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite
 " Generated Tessent paths mix static names with scalars, simple array
@@ -397,14 +401,10 @@ let s:separator = '\%(\.\|\w\@1<!::\)'
 " A procedure may continue with a separator, a static suffix or another substitution.
 " End before the next substitution without running a lookahead for each key.
 let s:more = '\%(' . s:separator . '\|\<\|\ze[$[]\)'
-let s:query = '\[' . s:space . '\%(::\)\=\%(dict' . s:gap . 'get\|get_icl_scope\)\>'
-      \ . '\%([^][]\|\\\r\=\n\)*\%(\r\=\n\s*\)*\]'
-for s:part in [s:variable, s:query]
-  execute 'syntax match pdlValue contained transparent /\%#=2' . s:part . s:separator . '\=/'
-        \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
-  execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:part . s:more . '/'
-        \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
-endfor
+execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . s:separator . '\=/'
+      \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
+execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable . s:more . '/'
+      \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
 " Tcl substitutions can span lines and contain spaces. Stop at the end
 " of the outer name so a definition resumes with formals rather than operands.
 execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '/'
@@ -424,7 +424,7 @@ execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex
 syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
       \ nextgroup=pdlProcJoin,@pdlOperand skipwhite
 execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
-unlet s:part s:separator s:more s:word s:query s:ws
+unlet s:separator s:more s:word s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
       \ . ' nextgroup=pdlGrouped,pdlValue,pdlNameContinue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
@@ -475,7 +475,9 @@ syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedSt
 " Tessent port vectors also use z for high impedance.
 syntax match pdlNumber /\%#=1\<0[bB][01xXzZ]\+\>/ containedin=tclEmbeddedStatement
 " Leave computed digits to Tcl, including global commands like [::format].
-syntax match pdlNumber contained /\%#=1\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\[[[:space:]]*\%(\h\|::\h\|\\\=\r\=\n\)\)/ nextgroup=tclEmbeddedStatement
+execute 'syntax match pdlNumber contained /\%#=1\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
+      \ . s:subStart . '\)/ nextgroup=tclEmbeddedStatement'
+unlet s:subStart
 " IEEE 7.7 uses e-. Tessent iRunLoop also uses E+ and E-.
 let s:time = '\d\+\%(\.\d\+\%([eE][+-]\d\+\)\=\)\='
 let s:unit = '[afpnum]\=s'
