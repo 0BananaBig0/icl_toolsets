@@ -866,6 +866,8 @@ for header in ['set msg', 'puts', 'return -level 0', 'append message', 'lappend 
 endfor
 call setline(1, ['iRead r; \', ' # iWrite; iApply', '  \', '# iApply',
       \ 'set x \\', ' # iReset', 'iRead r 1', 'set x [\', ' # iWrite', ' iGetStatus]'])
+" Drop cached continuation state from the puts and return lines replaced above.
+syntax sync fromstart
 for row in [2, 4, 6, 9]
   call CheckGroup(row, '#', 'tclComment')
 endfor
@@ -1670,6 +1672,64 @@ call CheckGroup(10, '-code', 'tclString')
 for n in [9, 11, 12, 13, 14, 15, 16]
   call CheckGroup(n, '-', '')
 endfor
+
+" IEEE 8.2. A literal word can contain script punctuation and PDL names.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-data.pdl')
+for header in ['append msg', 'lappend args', 'puts -nonewline stdout',
+      \ 'return', 'return -code error', 'lsort', 'array names vars', 'binary format a*']
+  let row = line('$')
+  call setline(row, [header . ' {iRead; # iWrite}; iApply',
+        \ '::' . header . ' \', '  {iScan {nested} " ]}; iReset', 'iRead r 0', ''])
+  call CheckGroup(row, 'iRead', 'pdlMessage')
+  call CheckGroup(row, 'iWrite', 'pdlMessage')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 1, '\', 'tclLineContinue')
+  call CheckGroup(row + 2, 'iScan', 'pdlMessage')
+  call CheckGroup(row + 2, 'iReset', 'pdlCommand')
+  call CheckGroup(row + 3, 'iRead', 'pdlCommand')
+endfor
+let row = line('$')
+call setline(row, ['append iWrite 0b01 0xFF; iApply', 'lappend words iRead -si; iReset',
+      \ 'incr iApply; iRead r', 'array names iScan; iReset',
+      \ 'binary scan $data B* iWrite; iApply', 'return -code error iScan; iReset',
+      \ 'iCall f [lappend xs {iRead ]} [iGetReadData r -hex]] iWrite; iApply',
+      \ 'puts stderr "iRead [iGetStatus] $msg"; iApply',
+      \ 'iProc append {iWrite} {iApply}', 'proc return {} {iRead r; iReset}',
+      \ 'append msg data\;#tail; # iWrite', 'iReset'])
+for [offset, word] in [[0, 'iWrite'], [1, 'iRead'], [1, '-si'], [2, 'iApply'],
+      \ [3, 'iScan'], [4, 'iWrite'], [5, 'iScan']]
+  call CheckGroup(row + offset, word, '')
+endfor
+call CheckGroup(row, '0b01', 'pdlNumber')
+call CheckGroup(row, '0xFF', 'pdlNumber')
+call CheckGroup(row + 4, 'scan', 'tclCommand')
+call CheckGroup(row + 5, '-code', 'tcltkSwitch')
+call CheckGroup(row + 6, 'iRead', 'pdlMessage')
+call CheckGroup(row + 6, 'iGetReadData', 'pdlCommand')
+call CheckGroup(row + 6, '-hex', 'pdlOption')
+call CheckGroup(row + 6, 'iWrite', 'pdlName')
+call CheckGroup(row + 6, 'iApply', 'pdlCommand')
+call CheckGroup(row + 7, 'iRead', 'tclString')
+call CheckGroup(row + 7, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 7, '$msg', 'tclVarRef')
+call CheckGroup(row + 8, 'append', 'pdlProcedure')
+call CheckGroup(row + 8, 'iWrite', 'pdlName')
+call CheckGroup(row + 8, 'iApply', 'pdlCommand')
+call CheckGroup(row + 9, 'iRead', 'pdlCommand')
+call CheckGroup(row + 10, '#tail', '')
+call CheckGroup(row + 10, 'iWrite', 'tclComment')
+call CheckGroup(row + 11, 'iReset', 'pdlCommand')
+call append('$', ['lappend names {*}{iRead; # iWrite}; iApply',
+      \ 'append msg {*}"iRead [iGetStatus]"; iReset',
+      \ 'iCall f [lappend names \', '{*}{iRead ]}] iWrite; iApply'])
+call CheckGroup(row + 12, 'iRead', 'pdlMessage')
+call CheckGroup(row + 12, 'iApply', 'pdlCommand')
+call CheckGroup(row + 13, 'iRead', 'tclString')
+call CheckGroup(row + 13, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 13, 'iReset', 'pdlCommand')
+call CheckGroup(row + 15, 'iRead', 'pdlMessage')
+call CheckGroup(row + 15, 'iWrite', 'pdlName')
+call CheckGroup(row + 15, 'iApply', 'pdlCommand')
 
 " Level-1 Tcl patterns and variable names are data. A literal semicolon
 " followed by a hash must not hide a later script or command.

@@ -213,9 +213,15 @@ leaves 'fileformat' and the original text unchanged.
 At the start of a script, # starts a comment. This includes common Tcl
 control blocks with simple headers and commands in square brackets. A #
 starting a continued iCall argument or note stays part of that argument.
-Braced data in a simple set assignment or the first argument of puts or
-list keeps its literal text. Complex Tcl headers can fall back to the
-editor's built-in rules.
+Braced data in a simple set assignment or a list keeps its literal text.
+The plugin also recognizes data arguments to append, lappend, incr, puts,
+return, lsort, array and binary. In the example below, iRead and the hash
+are literal text, iGetStatus runs inside a substitution and iApply starts
+the next command. >
+    append msg {iRead; # status } [iGetStatus]; iApply
+<
+Braced arguments use pdlMessage. Double quotes allow Tcl substitutions.
+Complex Tcl headers can fall back to the editor's built-in rules.
 
 Level-1 scripts also recognize vertical tabs, form feeds and carriage
 returns as Tcl separators, including before quoted scan data, list items
