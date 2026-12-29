@@ -2422,6 +2422,53 @@ call setline(row, ['set x [iReset; list a]; iGetReadData reg -hex]tail',
 call CheckGroup(row, '-hex', '')
 call CheckGroup(row + 2, '-hex', '')
 call CheckGroup(row + 3, '-strict', '')
+call setline(row + 4, ['namespace eval list {iWrite r 1; iApply}',
+      \ 'set x [namespace eval ::list {iRead r; iGetStatus}]',
+      \ 'set x [iReset; ::list iRead iWrite]'])
+call CheckGroup(row + 4, 'iWrite', 'pdlCommand')
+call CheckGroup(row + 4, 'iApply', 'pdlCommand')
+call CheckGroup(row + 5, 'iRead', 'pdlCommand')
+call CheckGroup(row + 5, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 6, 'iRead', 'pdlName')
+call CheckGroup(row + 6, 'iWrite', 'pdlName')
+let row += 7
+call setline(row, ['dict create {*}{iRead; #}; iApply',
+      \ 'set v [dict create {*}{k {iRead; #}}]; iApply',
+      \ 'dict set d {*}"k [iGetStatus]"; iApply',
+      \ 'string equal x}y {iRead; # iWrite}; iApply',
+      \ 'set x [string equal x}y {iRead; # iWrite}]; iApply',
+      \ 'dict set d x}y {iRead; # iWrite}; iApply',
+      \ 'if {1} {string length $s}; iApply',
+      \ 'set x [if {1} {dict get $d k}]; iApply'])
+for n in range(row, row + 7)
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+  if stridx(getline(n), 'iRead') >= 0
+    call CheckGroup(n, 'iRead', '')
+  endif
+endfor
+call CheckGroup(row + 2, 'iGetStatus', 'pdlCommand')
+let row += 8
+call setline(row, ['string compare -length 1 -nocase a b',
+      \ 'string is integer -failindex pos -strict $s',
+      \ 'regexp -start 1 -nocase x $s',
+      \ 'set x [regsub -all -start $offset -nocase x $s y]',
+      \ 'string equal -length [iGetStatus] \', '  -nocase a b',
+      \ 'string equal -length 1 -- -nocase', 'regexp -- -nocase $s'])
+for n in [row, row + 2, row + 3, row + 5]
+  call CheckGroup(n, '-nocase', 'tcltkSwitch')
+endfor
+call CheckGroup(row + 1, '-strict', 'tcltkSwitch')
+call CheckGroup(row + 3, '$offset', 'tclVarRef')
+call CheckGroup(row + 4, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 6, '-nocase', '')
+call CheckGroup(row + 7, '-nocase', '')
+call setline(row + 8, ['string equal -length 1 a b',
+      \ 'string compare -nocase -length $n a b',
+      \ 'string is integer -strict -failindex pos $v'])
+call CheckGroup(row + 8, '-length', 'tcltkSwitch')
+call CheckGroup(row + 9, '-length', 'tcltkSwitch')
+call CheckGroup(row + 10, '-failindex', 'tcltkSwitch')
+call CheckGroup(row + 2, '-start', 'tcltkSwitch')
 
 " Generated Tessent scripts nest Shell queries inside Tcl and PDL commands.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/shell.pdl')
