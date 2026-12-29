@@ -232,7 +232,7 @@ syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinition
 syntax keyword pdlCommand iCall contained nextgroup=@pdlProc skipwhite
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
-syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix
+syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix,pdlProcSub
 " IEEE 7.9.5 uses pairs for defaults. Level 1 can also brace the value.
 " Look for the body opener so an omitted argument list in Origen examples
 " leaves commands visible.
@@ -327,7 +327,7 @@ execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s
 " Balance braced formals separately so nested defaults stay literal.
 execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s:gap
       \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcFormals'
-unlet s:procName s:flat s:quoted
+unlet s:procName s:flat s:quoted s:subcmd
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
@@ -403,11 +403,6 @@ for s:part in s:parts
   execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:part . s:more . '/'
         \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
 endfor
-" A computed iCall name can use a single-line substitution, including
-" [format %d [iGetReadData r]]. Resume the procedure only for a joined suffix.
-execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:subcmd . s:more . '/'
-      \ . ' contains=tclEmbeddedStatement nextgroup=@pdlProc'
-unlet s:subcmd
 " Use the NFA engine for long names and formal lists with repeated alternatives.
 execute 'syntax match pdlDefinition contained transparent /\%#=2' . s:ws . '*'
       \ . '[A-Za-z$[]\@=\%([A-Za-z0-9_.:]\|' . join(s:parts, '\|') . '\)\+/'
@@ -419,6 +414,11 @@ execute 'syntax match pdlProcedure contained /\%#=1' . s:word . '\>/ nextgroup=@
 " Use the NFA to avoid retrying the remaining path at every namespace boundary.
 execute 'syntax match pdlProcedure contained /\%#=2' . s:word . '\ze[$[]/ nextgroup=@pdlProc'
 execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex,@pdlOperand skipwhite'
+" Let Tcl balance nested and multiline commands. After pdlName, give a
+" suffix touching the closing bracket priority over a separate operand.
+syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
+      \ nextgroup=pdlProcJoin,@pdlOperand skipwhite
+execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
 unlet s:parts s:part s:separator s:more s:word s:query s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
       \ . ' nextgroup=pdlGrouped,pdlValue,pdlNameContinue skipwhite'

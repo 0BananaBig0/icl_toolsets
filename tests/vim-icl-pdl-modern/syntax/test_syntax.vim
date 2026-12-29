@@ -3132,6 +3132,37 @@ for word in spellings
   call CheckGroup(row + 3, 'iWrite;', 'pdlName')
   call CheckGroup(row + 3, 'iReset -sync', 'pdlCommand')
 endfor
+" A closing bracket can finish a nested substitution or the procedure word.
+for suffix in ['::iRead', '.iRead', 'iRead', '_iRead', '3iRead', '[format %d $n]::iRead']
+  let row = line('$')
+  call setline(row, ['iCall run[format %d [llength [list $n]]]' . suffix . ' iWrite; iApply',
+        \ 'iCall [', '  format %d [iGetReadData r]', ']' . suffix . ' iWrite; iApply',
+        \ 'iCall run[format %d \', '  $n]' . suffix . ' iWrite; iApply', ''])
+  call CheckGroup(row, '$n', 'tclVarRef')
+  call CheckGroup(row + 2, 'iGetReadData', 'pdlCommand')
+  call CheckGroup(row + 4, '\', 'tclLineContinue')
+  for tail in [row, row + 3, row + 5]
+    call CheckGroup(tail, 'iRead', 'pdlProcedure')
+    call CheckGroup(tail, 'iWrite', 'pdlName')
+    call CheckGroup(tail, 'iApply', 'pdlCommand')
+  endfor
+endfor
+for gap in [' ', "\t", ' [format %d $n] ', ' $arg ', ' {iWrite} ', ' "iWrite" ']
+  call setline(line('$'), 'iCall [format %d [llength [list $n]]]' . gap . 'iRead; iApply')
+  call CheckGroup(line('$'), 'iRead', 'pdlName')
+  call CheckGroup(line('$'), 'iApply', 'pdlCommand')
+  call append('$', '')
+endfor
+let row = line('$')
+call setline(row, ['iCall run[format %s [iGetReadData r[7:0] -hex]]::iRead iWrite',
+      \ 'iCall [format %d $n]\', '  iRead; iApply', 'iCall [format %d $n]', 'iWrite r 1', ''])
+call CheckGroup(row, 'iGetReadData', 'pdlCommand')
+call CheckGroup(row, '-hex', 'pdlOption')
+call CheckGroup(row, 'iRead', 'pdlProcedure')
+call CheckGroup(row, 'iWrite', 'pdlName')
+call CheckGroup(row + 2, 'iRead', 'pdlName')
+call CheckGroup(row + 2, 'iApply', 'pdlCommand')
+call CheckGroup(row + 4, 'iWrite', 'pdlCommand')
 let row = line('$')
 call setline(row, ['iScan tap 8 -si {0x01}; iApply; iReset',
       \ 'iCall [format %d [iGetReadData r]].iRead iWrite',

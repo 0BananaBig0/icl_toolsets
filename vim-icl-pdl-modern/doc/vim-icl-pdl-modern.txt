@@ -138,8 +138,9 @@ query, static path components use pdlName or pdlProcedure. This includes
 suffixes starting with digits or underscores, as in blk${b}_sib_i.sib.
 The same rules apply to procedure names in iCall, iProc and iTopProc.
 In iCall run[format %d $n]::iRead iWrite, iRead remains part of the
-procedure name and iWrite is an operand. This also works for a single-line
-substitution containing one level of nested bracketed commands.
+procedure name and iWrite is an operand. The Tcl syntax handles nested
+commands and line breaks within the brackets. A suffix joined directly
+to the closing bracket continues the name. Whitespace starts an operand.
 In an iProc argument list such as {x {mode {a b}}}, x and mode use pdlName.
 The braced default uses pdlMessage. Inside the braced argument list,
 quoted default text uses pdlQuotedDefault and keeps dollar signs and
