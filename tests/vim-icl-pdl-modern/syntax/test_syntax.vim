@@ -3259,6 +3259,18 @@ for mode in [0, 1]
   call CheckGroup(1, 'iApply', 'pdlCommand')
   call CheckGroup(2, '{0b1 X}', 'pdlNumber')
   call CheckGroup(2, 'iReset', 'pdlCommand')
+  for gap in ["\x0b", "\x0c"]
+    call setline(1, ['iScan t 8 -si {0b' . gap . '10', '11} -so {0xA B}; iApply',
+          \ 'set v [iScan t 8 -si {' . gap . '0xA\', 'B} -so {0b10 X}]; iReset',
+          \ 'iScan t 8 -si "0b' . gap . '10', 'iApply', 'iReset'])
+    syntax sync fromstart
+    call CheckGroup(1, '{0b', '')
+    call CheckGroup(2, '{0xA B}', 'pdlNumber')
+    call CheckGroup(4, '{0b10 X}', 'pdlNumber')
+    call CheckGroup(4, 'iReset', 'pdlCommand')
+    call CheckGroup(6, 'iApply', 'pdlCommand')
+    call CheckGroup(7, 'iReset', 'pdlCommand')
+  endfor
   " Tessent also permits decimal data split inside a single scan argument.
   call setline(1, ['iScan t 16 -si {12 34} -so "56 78" -stable',
         \ 'iScan t 16 -so { 09', '  87 } -si \', '  "12 \', '  34"; iApply',

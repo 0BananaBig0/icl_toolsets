@@ -805,9 +805,14 @@ for [s:kind, s:cmd] in [['Write', 'iWrite'], ['Port', 'i\%(Force\|Compare\)Port'
   execute 'syntax region pdlOuter' . s:kind . s:begin . s:outerStart . '/' . s:outerEnd . ' contains=TOP'
 endfor
 unlet s:kind s:cmd s:begin
-" A closed, nonnumeric field still owns its brace. Keep the next scan
-" switch active, but never search another line for a missing close.
+" A closed, nonnumeric field still owns its brace. Across lines only
+" follow digit-led vector text, so recovery stops before the next command.
 syntax match pdlScanField contained transparent /\%#=1{[^{};\\]*}/ contains=NONE
+let s:partial = s:space . '\d\%([0-9a-fA-FxX[:space:]]\|' . s:lineBreak . '\)*'
+execute 'syntax match pdlScanField contained transparent excludenl /\%#=2{' . s:partial . '}/ contains=NONE'
+execute 'syntax match pdlScanField contained transparent excludenl /\%#=2"' . s:partial
+      \ . '\ze\r\=\n\s*i[A-Z]/ contains=NONE'
+unlet s:partial
 syntax cluster pdlScanData contains=pdlNumber,pdlScanField,tclString,tclEmbeddedStatement,pdlScanContinue
 syntax cluster pdlOuterScanData contains=pdlOuterVector,pdlScanField,pdlBareInteger,tclString,tclEmbeddedStatement,pdlOuterScanContinue
 for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:bareEnd, s:outerEnd]]
