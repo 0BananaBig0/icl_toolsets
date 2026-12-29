@@ -531,6 +531,10 @@ for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameCont
         \ . ' contains=tclLineContinue nextgroup=@' . s:target . ' skipwhite skipnl'
 endfor
 unlet s:continuation s:target
+" After complete escape pairs, cross the newline so the surrounding
+" call cannot end before the next operand. Do not skip a blank line.
+syntax match pdlNameContinue contained transparent /\\\@1<=\\\r\=\n\s*\ze[^ \t\r]/
+      \ contains=tclLineContinue nextgroup=@pdlOperand
 syntax cluster pdlOperand contains=pdlName,pdlNameContinue,pdlValue,pdlGrouped,pdlHashArg
 " IEEE 7.6(k). A hash within a command is data even in column one after continuation.
 syntax match pdlHashArg contained transparent /#[A-Za-z0-9_.:-]*/ contains=NONE
@@ -684,11 +688,18 @@ execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NO
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
 " Resume the call argument list after the complete bare word.
+" In level 1, a backslash can keep spaces and semicolons inside the word.
+" Let pdlIndex claim escaped vector indices and leave continuations alone.
+syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
 for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
   execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
-        \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/'
-        \ . ' excludenl' . s:wordStops[s:p] . ' nextgroup=@pdlOperand skipwhite'
+        \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
+        \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=@pdlOperand skipwhite'
 endfor
+" Consume a simple escaped tail in one match. Substitutions and closing
+" delimiters still need the surrounding region's Tcl context.
+syntax match pdlCallWord contained transparent containedin=pdlOuterCallArgs,pdlBracedCallArgs,pdlCallArgs
+      \ /\%#=1\\[;[:space:]]\w\+\ze[;[:space:]]/ contains=NONE nextgroup=@pdlOperand skipwhite
 unlet s:p s:callSuffix
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlCallArgs,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'

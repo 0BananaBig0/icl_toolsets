@@ -3235,6 +3235,39 @@ for mode in [0, 1]
     call CheckGroup(8, 'Z', 'pdlPortValue')
     call CheckGroup(8, 'iReset', 'pdlCommand')
   endfor
+  " Level 1 iCall arguments can contain escaped Tcl word and command separators.
+  for count_slashes in range(1, 4)
+    let part = 'iCall f a' . repeat('\', count_slashes)
+    call setline(9, [part . ' iApply iRead; iReset',
+          \ 'set r [' . part . ';iApply iRead]; iReset'])
+    if count_slashes % 2
+      call CheckGroup(9, 'iApply', '')
+      call CheckGroup(10, 'iApply', '')
+      call CheckGroup(10, 'iRead', 'pdlName')
+    else
+      call CheckGroup(9, 'iApply', 'pdlName')
+      call CheckGroup(10, 'iApply', 'pdlCommand')
+    endif
+    call CheckGroup(9, 'iRead', 'pdlName')
+    call CheckGroup(9, 'iReset', 'pdlCommand')
+    call CheckGroup(10, 'iReset', 'pdlCommand')
+    call setline(11, [part . "\riApply iRead; iReset", part, 'iRead; iReset',
+          \ part . "\r", '  iRead; iReset'])
+    syntax sync fromstart
+    call CheckGroup(11, 'iApply', count_slashes % 2 ? '' : 'pdlName')
+    call CheckGroup(11, 'iRead', 'pdlName')
+    for row in [13, 15]
+      call CheckGroup(row, 'iRead', count_slashes % 2 ? 'pdlName' : 'pdlCommand')
+      call CheckGroup(row, 'iReset', 'pdlCommand')
+    endfor
+  endfor
+  call setline(11, ['iProc f {} { iCall g a\ [iGetStatus] iRead; iReset }',
+        \ 'iCall f a\;#tail iRead; iReset', 'iCall f a\ "iApply iRead; iReset'])
+  call CheckGroup(11, 'iGetStatus', 'pdlCommand')
+  for row in range(11, 13)
+    call CheckGroup(row, 'iRead', 'pdlName')
+    call CheckGroup(row, 'iReset', 'pdlCommand')
+  endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/decimal-' . mode . '.pdl')
   " Tcl word separators and whitespace inside an iScan vector differ.
   for gap in [" ", "\t", "\r", "\x0b", "\x0c"]
@@ -4288,7 +4321,11 @@ for word in spellings
   call setline(row, ['proc ' . word . ' {x} {iRead r 1; iApply; iReset}',
         \ 'proc ::demo::' . word . ' {' . word . ' {arg ' . word . '}} {iRead r 1; iApply; iReset}',
         \ word . '-mock tap 8 -si {0x01}; iReset -sync',
-        \ 'iCall run[format %d $n]::' . word . ' iWrite; iReset -sync', ''])
+        \ 'iCall run[format %d $n]::' . word . ' iWrite; iReset -sync',
+        \ tolower(word) . '; ' . word, ''])
+  " IEEE 7.6(k) is case sensitive. Apply the same check to extensions.
+  call CheckGroup(row + 4, tolower(word), '')
+  call CheckGroup(row + 4, word, 'pdlCommand')
   call CheckGroup(row, word . ' {x}', '')
   call CheckGroup(row + 1, word . ' {', '')
   call CheckGroup(row + 1, word . ' {arg', '')
