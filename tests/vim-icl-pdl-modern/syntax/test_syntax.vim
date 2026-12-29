@@ -3114,6 +3114,11 @@ call CheckGroup(3, 'iRead', 'pdlName')
 call setline(4, 'iWrite reg[$ns' . repeat('::a', 16384) . '::hi:0] iRead')
 call CheckGroup(4, '::hi', 'tclVarRef')
 call CheckGroup(4, 'iRead', 'pdlName')
+" A braced-data search over the gap before a quote can stall the editor.
+call setline(5, 'iProc' . repeat(' ', 65536) . '"run' . repeat('a', 65536) . '" {iRead} {iReset}')
+call CheckGroup(5, 'run', 'tclString')
+call CheckGroup(5, 'iRead', 'pdlName')
+call CheckGroup(5, 'iReset', 'pdlCommand')
 
 " Query the last bit of an actual 4096-bit state before visiting the header.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mirror.pdl')

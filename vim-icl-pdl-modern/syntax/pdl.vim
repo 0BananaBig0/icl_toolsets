@@ -413,9 +413,12 @@ execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable .
 execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '/'
       \ . ' contains=tclLineContinue nextgroup=pdlDefinition'
 " Include the gap so tclString sees the character before the opening quote.
-" An expansion can supply the entire definition, including its body.
-execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '\%("\|{\%(\*}\)\@!\)/'
-      \ . ' contains=tclLineContinue,tclString,pdlMessage nextgroup=pdlFormals,pdlBodyOpen'
+execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '"/'
+      \ . ' contains=tclLineContinue,tclString nextgroup=pdlFormals,pdlBodyOpen'
+" Match a brace only after the gap. Avoid retrying pdlMessage at every
+" space before a quote, and leave {*} expansions to Tcl.
+syntax match pdlDefinition contained transparent /{\%(\*}\)\@!/
+      \ contains=pdlMessage nextgroup=pdlFormals,pdlBodyOpen
 execute 'syntax region pdlDefinition contained transparent start=/[A-Za-z$[]\|::/'
       \ . ' end=/' . s:argumentEnd . '/ contains=pdlProcedure,pdlValue,pdlProcPrefix,pdlProcSub '
       \ . 'nextgroup=pdlFormals,pdlBodyOpen'
