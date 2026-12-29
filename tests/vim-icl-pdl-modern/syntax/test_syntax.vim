@@ -3325,6 +3325,26 @@ for mode in [0, 1]
   call CheckGroup(23, 'iRead', 'pdlMessage')
   call CheckGroup(23, '{12', 'pdlNumber')
   call CheckGroup(24, 'iApply', 'pdlCommand')
+  " A Tcl list expansion can supply scan data or the remaining options.
+  call setline(25, ['iScan t 8 -si {*}{0xFF} -so {0xA B} -stable; iApply',
+        \ 'set v [iScan t 8 -si \', '  {*}{{0b10 01}} -so {0b1 X}]; iReset',
+        \ 'iScan t 8 -si 0xFF {*}{-so {0xA B} -stable}; iApply',
+        \ 'iScan t 8 -si 0xFF {*}$flags -so {0xA B}; iApply',
+        \ 'iScan t 8 -si {*}"$bits" -so {0xA B}; iApply'])
+  call CheckGroup(25, '0xFF', 'pdlMessage')
+  call CheckGroup(25, '-stable', 'pdlOption')
+  call CheckGroup(27, '0b10', 'pdlMessage')
+  call CheckGroup(27, '{0b1 X}', 'pdlNumber')
+  call CheckGroup(27, 'iReset', 'pdlCommand')
+  call CheckGroup(28, '-so', 'pdlMessage')
+  call CheckGroup(28, '0xA', 'pdlMessage')
+  call CheckGroup(28, 'iApply', 'pdlCommand')
+  call CheckGroup(29, '$flags', 'tclVarRef')
+  call CheckGroup(30, '$bits', 'tclVarRef')
+  for row in [25, 29, 30]
+    call CheckGroup(row, '{0xA B}', 'pdlNumber')
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+  endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mixed-' . mode . '.pdl')
   let mixed = ['iCall \', ' iRead iApply', 'iWrite r \', ' iReset',
         \ 'iNote -status\', ' {iCall}', 'iScan t 4 -si {0b11', ' 00} -so \',

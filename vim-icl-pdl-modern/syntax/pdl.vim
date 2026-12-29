@@ -41,8 +41,10 @@ let s:bareEnd = '\ze}*\%([;[:space:]]\|\\\=\r\=$\|}]\)'
 " For longer runs pdlMessageEscape consumes pairs and tclLineContinue
 " extends the region over any remaining backslash. Bound the lookbehind.
 let s:lineEnd = '\|\%($\)\%(\\\@1<!\\\r\=\)\@3<!/'
-let s:commandEnd = ' end=/\%#=1\ze[]};]' . s:lineEnd
-let s:outerEnd = ' end=/\%#=1\ze[};]' . s:lineEnd
+let s:innerStop = '\ze[]};]' . s:lineEnd
+let s:outerStop = '\ze[};]' . s:lineEnd
+let s:commandEnd = ' end=/\%#=1' . s:innerStop
+let s:outerEnd = ' end=/\%#=1' . s:outerStop
 unlet s:lineEnd
 " Tcl's string pattern needs the character before the quote. A continuation,
 " expansion or pending argument can already have consumed that character.
@@ -813,19 +815,27 @@ execute 'syntax match pdlScanField contained transparent excludenl /\%#=2{' . s:
 execute 'syntax match pdlScanField contained transparent excludenl /\%#=2"' . s:partial
       \ . '\ze\r\=\n\s*i[A-Z]/ contains=NONE'
 unlet s:partial
+" An expanded Tcl list can supply data after -si or -so, or more switches
+" after a value. Keep its closing brace inside the scan command.
+syntax match pdlScanField contained transparent containedin=pdlScanArgs,pdlOuterScanArgs
+      \ /\%#=1{\*}\%([^[:space:]]{\*}\)\@4<!\ze[^]};[:space:]]/ contains=NONE
+      \ nextgroup=pdlMessage,tclString,tclEmbeddedStatement
 syntax cluster pdlScanData contains=pdlNumber,pdlScanField,tclString,tclEmbeddedStatement,pdlScanContinue
 syntax cluster pdlOuterScanData contains=pdlOuterVector,pdlScanField,pdlBareInteger,tclString,tclEmbeddedStatement,pdlOuterScanContinue
-for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:bareEnd, s:outerEnd]]
-  execute 'syntax region ' . s:p . 'ClockArgs contained transparent start=/iClockOverride\>/' . s:stop . ' contains=TOP'
+for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:innerStop], ['pdlOuter', s:bareEnd, s:outerStop]]
+  execute 'syntax region ' . s:p . 'ClockArgs contained transparent start=/iClockOverride\>/ end=/\%#=1' . s:stop . ' contains=TOP'
   execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=' . s:p . 'ClockArgs '
         \ . s:dash . 'freq\%(Multiplier\|Divider\)' . s:end . '/ contains=pdlOption nextgroup=pdlVectorGap'
+  " Stop the end search at a grouped word. Its contained match extends
+  " the region so earlier arguments need not rescan a long vector.
   execute 'syntax region ' . s:p . 'ScanArgs contained transparent start=/iScan\>/'
-        \ . s:stop . ' contains=pdlCommand,pdlSwitch,pdlMessageEscape,tclString,tclNumber,'
+        \ . ' end=/\%#=1[{"]\%([[:space:]][{"]\)\@2<=\|' . s:stop
+        \ . ' contains=pdlCommand,pdlSwitch,pdlMessageEscape,tclString,tclNumber,'
         \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement'
   execute 'syntax match pdlScanSwitch contained transparent excludenl containedin=' . s:p . 'ScanArgs '
         \ . s:dash . 's[io]' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'ScanData skipwhite'
 endfor
-unlet s:p s:end s:stop s:commandStart s:commandEnd s:outerStart s:outerEnd s:option s:optionEnd s:tag s:dash
+unlet s:p s:end s:stop s:innerStop s:outerStop s:commandStart s:commandEnd s:outerStart s:outerEnd s:option s:optionEnd s:tag s:dash
 " IEEE 7.7 and 7.9.12. Inside scan data allow CR as well as line breaks,
 " but leave Tcl's VT and FF separators outside. Tessent also groups decimals.
 let s:scanGap = '\%([ \t\r]\|' . s:lineBreak . '\)*'
