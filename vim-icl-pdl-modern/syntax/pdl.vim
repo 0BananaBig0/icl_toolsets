@@ -531,10 +531,6 @@ for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameCont
         \ . ' contains=tclLineContinue nextgroup=@' . s:target . ' skipwhite skipnl'
 endfor
 unlet s:continuation s:target
-" After complete escape pairs, cross the newline so the surrounding
-" call cannot end before the next operand. Do not skip a blank line.
-syntax match pdlNameContinue contained transparent /\\\@1<=\\\r\=\n\s*\ze[^ \t\r]/
-      \ contains=tclLineContinue nextgroup=@pdlOperand
 syntax cluster pdlOperand contains=pdlName,pdlNameContinue,pdlValue,pdlGrouped,pdlHashArg
 " IEEE 7.6(k). A hash within a command is data even in column one after continuation.
 syntax match pdlHashArg contained transparent /#[A-Za-z0-9_.:-]*/ contains=NONE
@@ -644,8 +640,10 @@ syntax match pdlIndexClose contained transparent /\%#=1\%(\\]\|[[:space:]]\)\@2<
 let s:indexMatch = ' contained transparent excludenl contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub /\%#=2'
 " Let Tcl balance the command before checking the rest of the range.
 syntax match pdlIndexSub contained transparent /[(:[]\@1<=\[/ contains=tclEmbeddedStatement
+" skipwhite can reach a separate Tcl word. An escaped [ only indexes
+" a target when the backslash touches it.
 for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
-      \ ['Escaped', '\\\[', '\%(\\\]\|]\@=\)']]
+      \ ['Escaped', '[[:space:]]\@1<!\\\[', '\%(\\\]\|]\@=\)']]
   let s:next = ' nextgroup=' . (s:kind ==# 'Escaped' ? 'pdlIndexClose,' : '') . '@pdlOperand skipwhite'
   let s:commandIndex = '\%(0[bBxX]\)\=\['
   if s:kind ==# 'Round'
@@ -691,10 +689,14 @@ execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NO
 " In level 1, a backslash can keep spaces and semicolons inside the word.
 " Let pdlIndex claim escaped vector indices and leave continuations alone.
 syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
+" Cross the newline after escape pairs, leaving any indentation for
+" pdlGrouped to recognize a quoted operand. Never cross a blank line.
+syntax match pdlCallContinue contained transparent /\\\r\=\n\ze\s*[^ \t\r]/
+      \ contains=tclLineContinue nextgroup=@pdlOperand skipwhite
 for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
   execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
-        \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=@pdlOperand skipwhite'
+        \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
 endfor
 " Consume a simple escaped tail in one match. Substitutions and closing
 " delimiters still need the surrounding region's Tcl context.

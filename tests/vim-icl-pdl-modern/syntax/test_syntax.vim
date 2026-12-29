@@ -3268,6 +3268,42 @@ for mode in [0, 1]
     call CheckGroup(row, 'iRead', 'pdlName')
     call CheckGroup(row, 'iReset', 'pdlCommand')
   endfor
+  " IEEE 7.7. An index touches its target. Separate escaped brackets and
+  " a word with an escaped semicolon suffix are literal Tcl data.
+  call setline(14, ['iCall f \[7:0\] iRead; iReset',
+        \ 'iCall f reg\[7:0\]\;iApply iRead; iReset',
+        \ 'iCall f unit\[7:0\].pin iRead; iReset'])
+  for row in range(14, 16)
+    call CheckGroup(row, '7:0', row == 16 ? 'tclNumber' : '')
+    call CheckGroup(row, '0\]', row == 16 ? 'tclNumber' : '')
+    call CheckGroup(row, 'iRead', 'pdlName')
+    call CheckGroup(row, 'iReset', 'pdlCommand')
+  endfor
+  call CheckGroup(15, 'iApply', '')
+  call CheckGroup(16, 'pin', 'pdlName')
+  for target in ['reg', '$reg', '[list reg]', 'reg[3]']
+    let part = 'iCall f ' . target
+    call setline(17, [part . ' \[7:0\] iRead; iReset',
+          \ part . "\t" . '\[[iGetStatus]:0\] iRead; iReset'])
+    call CheckGroup(17, '7:0', '')
+    call CheckGroup(18, 'iGetStatus', 'pdlCommand')
+    for row in [17, 18]
+      call CheckGroup(row, '0\]', '')
+      call CheckGroup(row, 'iRead', 'pdlName')
+      call CheckGroup(row, 'iReset', 'pdlCommand')
+    endfor
+  endfor
+  " Leave leading whitespace for Tcl's opening quote after escape pairs.
+  for ending in ['', "\r"]
+    call setline(19, ['iCall f a' . repeat('\', 3) . ending,
+          \ '  "iRead; iReset" iWrite; iApply', 'iGetStatus'])
+    syntax sync fromstart
+    call CheckGroup(20, 'iRead', 'tclString')
+    call CheckGroup(20, 'iReset', 'tclString')
+    call CheckGroup(20, 'iWrite', 'pdlName')
+    call CheckGroup(20, 'iApply', 'pdlCommand')
+    call CheckGroup(21, 'iGetStatus', 'pdlCommand')
+  endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/decimal-' . mode . '.pdl')
   " Tcl word separators and whitespace inside an iScan vector differ.
   for gap in [" ", "\t", "\r", "\x0b", "\x0c"]
