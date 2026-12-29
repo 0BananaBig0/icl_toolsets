@@ -70,10 +70,13 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 execute 'syntax match pdlCommandStart transparent containedin=tclEmbeddedStatement'
       \ . ' /\%#=1' . s:initial . '\u\a*' . s:wordEnd . '/me=s nextgroup=pdlCommand'
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
-" Check the gap once for both IEEE counts and the Synopsys -tck first form.
-syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlRunCount
-execute 'syntax match pdlRunCount contained transparent /\%#=2' . s:gap . '\%(-tck' . s:gap . '\)\='
-      \ . '\ze0[bBxX][$[]/ contains=tclLineContinue,pdlOption nextgroup=pdlNumber'
+" Check the gap once for IEEE counts, Synopsys -tck first and computed
+" durations. Leave the whitespace before a quoted argument to Tcl.
+let s:timeStart = '[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)'
+syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlRunPrefix
+execute 'syntax match pdlRunPrefix contained transparent /\%#=2' . s:gap
+      \ . '\%(\%(-tck' . s:gap . '\)\=\ze0[bBxX][$[]\|-time' . s:gap . '\ze' . s:timeStart . '\)'
+      \ . '/ contains=tclLineContinue,pdlOption nextgroup=pdlNumber,pdlDurationWord'
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
 syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue
@@ -175,7 +178,7 @@ for [s:group, s:extra, s:end] in [['pdlShellArgs', 'pdlShellOption', s:commandEn
         \ . ' contains=pdlShellLiteral,pdlQuotedWord,pdlMessageEscape,tclNumber,tclBoolean,'
         \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement,' . s:extra
 endfor
-unlet s:group s:extra s:end s:outerEnd
+unlet s:extra
 " Match the separator too, so pdlMessageEscape can consume an escaped space.
 syntax match pdlShellLiteral contained transparent /[[:space:]]{\|^{/ contains=pdlMessage
 syntax match pdlShellLiteral contained transparent /\%([[:space:]]\|^\){\*}\ze[{"]/
@@ -183,15 +186,18 @@ syntax match pdlShellLiteral contained transparent /\%([[:space:]]\|^\){\*}\ze[{
 syntax match pdlQuotedWord contained transparent /[[:space:]]"\|^"/ contains=tclString
 " Braced Tcl patterns are literal, including command names, brackets and ;#.
 " Keep substitutions in the other words and stop at the surrounding command.
-execute 'syntax region pdlDataArgs contained transparent start=/[[:space:]]\|\\\r\=$/' . s:commandEnd
-      \ . ' contains=pdlDataLiteral,pdlQuotedWord,pdlMessageEscape,tclNumber,tclBoolean,tclVarRef,tclLineContinue,tclEmbeddedStatement'
+for [s:group, s:end] in [['pdlDataArgs', s:commandEnd], ['pdlOuterDataArgs', s:outerEnd]]
+  execute 'syntax region ' . s:group . ' contained transparent start=/[[:space:]]\|\\\r\=$/' . s:end
+        \ . ' contains=pdlDataLiteral,pdlQuotedWord,pdlMessageEscape,tclNumber,tclBoolean,tclVarRef,tclLineContinue,tclEmbeddedStatement'
+endfor
+unlet s:group s:end s:outerEnd
 syntax match pdlDataLiteral contained transparent /[[:space:]]{\|^{/ contains=pdlDataBraces
 syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdlDataBraces,pdlMessageEscape
 " Only enter data arguments after a command. A procedure named regexp
 " can have a script body. Check the boundary once before scanning long gaps.
 for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFlag,pdlDataArgs'],
       \ ['format llength lindex', 'pdlDataStart', 'pdlDataArgs'],
-      \ ['info', 'pdlInfoStart', 'pdlInfoArgs'], ['string', 'pdlStringStart', 'pdlStringArgs']]
+      \ ['info', 'pdlInfoStart', 'pdlInfoArgs']]
   execute 'syntax keyword tclCommand ' . s:word . ' containedin=tclEmbeddedStatement nextgroup=' . s:group
   execute 'syntax match ' . s:group . ' contained transparent /\%#=1' . s:commandStart . '/ nextgroup=' . s:args
 endfor
@@ -205,17 +211,22 @@ for [s:word, s:group] in [['List', 'ListArgs'], ['Port', 'PortArg']]
         \ . '/ nextgroup=@pdlOuter' . s:group . ' skipwhite'
 endfor
 for [s:word, s:group] in [['tclCommand append lappend incr puts lsort', 'TextStart'],
+      \ ['tclCommand concat', 'ConcatStart'], ['tclCommand string', 'StringStart'],
       \ ['tclCommand array binary', 'OperationStart'], ['tclProcCommand return', 'ReturnStart']]
   execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group . ',pdl' . s:group
   execute 'syntax keyword ' . s:word . ' contained containedin=tclEmbeddedStatement nextgroup=pdl' . s:group
 endfor
 for [s:prefix, s:start] in [['pdl', s:commandStart], ['pdlOuter', s:outerStart]]
   let s:args = s:prefix . 'TextArgs'
-  for [s:group, s:first] in [['TextStart', ''], ['OperationStart', s:prefix . 'Operation,'],
-        \ ['ReturnStart', s:prefix . 'ReturnArgs,']]
+  for [s:group, s:next] in [['TextStart', s:args], ['OperationStart', s:prefix . 'Operation,' . s:args],
+        \ ['ReturnStart', s:prefix . 'ReturnArgs,' . s:args], ['ConcatStart', s:prefix . 'DataArgs'],
+        \ ['StringStart', 'pdlStringArgs,' . s:prefix . 'Cat']]
     execute 'syntax match ' . s:prefix . s:group . ' contained transparent /\%#=1' . s:start
-          \ . '/ nextgroup=' . s:first . s:args
+          \ . '/ nextgroup=' . s:next
   endfor
+  " concat and string cat assemble data. Only substitutions execute PDL.
+  execute 'syntax match ' . s:prefix . 'Cat contained transparent /\%#=2' . s:gap . 'cat' . s:wordEnd
+        \ . '/ contains=tclLineContinue nextgroup=' . s:prefix . 'DataArgs'
   " Retain special highlighting for bare subcommands and return -code.
   " Computed subcommands go straight to the ordinary word rules.
   execute 'syntax match ' . s:prefix . 'Operation contained transparent /\%#=2' . s:gap . '\w\+' . s:wordEnd
@@ -223,7 +234,7 @@ for [s:prefix, s:start] in [['pdl', s:commandStart], ['pdlOuter', s:outerStart]]
   execute 'syntax match ' . s:prefix . 'ReturnArgs contained transparent /\%#=2' . s:gap . '-code' . s:wordEnd
         \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=' . s:args
 endfor
-unlet s:word s:group s:args s:commandStart s:outerStart s:prefix s:start s:first
+unlet s:word s:group s:args s:commandStart s:outerStart s:prefix s:start s:next
 execute 'syntax match pdlRegexFlag contained transparent /\%#=2' . s:gap
       \ . '-\%(nocase\|all\|expanded\|indices\|inline\|line\|lineanchor\|linestop\)' . s:wordEnd
       \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlRegexFlag,pdlDataArgs'
@@ -585,22 +596,27 @@ execute s:option . 'version' . s:optionEnd . ' nextgroup=pdlExpansion,pdlMessage
 let s:options = 'sync si so stable'
       \ . ' together freqMultiplier freqDivider tck time begin end'
       \ . ' bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
-let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_conflict release not_persistent'
+let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_conflict release not_persistent period'
 execute s:option . '\%(' . join(split(s:options . ' ' . s:tessent), '\|') . '\)' . s:optionEnd
 unlet s:options s:tessent
 
 " Tessent iClockOverride permits a separate unit. A computed value can
 " continue after a substitution, so let Tcl finish the entire bare word.
-execute s:option . 'period' . s:optionEnd . ' nextgroup=pdlPeriod'
+execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=pdlClockArgs '
+      \ . '/[^[:space:]]\@1<!-period' . s:optionEnd . ' contains=pdlOption nextgroup=pdlPeriod'
 execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
       \ . '/ contains=tclLineContinue nextgroup=pdlPeriodWord'
 execute 'syntax match pdlPeriod contained transparent excludenl /\%#=2' . s:gap
       \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
       \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=pdlPeriodGap'
-" Leave a numeric suffix with an attached unit to pdlNumber.
-execute 'syntax region pdlPeriodWord contained transparent start=/\%#=2[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)/'
+" Both commands can attach a unit to a substitution. Only -period also
+" accepts a separate unit. Leave a numeric suffix like 5ms to pdlNumber.
+let s:timeWord = ' contained transparent start=/\%#=2' . s:timeStart . '/'
       \ . ' excludenl end=/\%#=1\ze\%([^0-9.eE+$[(-]\|$\|' . s:duration . '\)/'
-      \ . ' contains=tclNumber,tclVarRef,tclEmbeddedStatement,pdlPeriodKey nextgroup=pdlPeriodGap'
+      \ . ' contains=tclNumber,tclVarRef,tclEmbeddedStatement,pdlPeriodKey nextgroup=pdlTimeUnit'
+execute 'syntax region pdlPeriodWord' . s:timeWord . ',pdlPeriodGap'
+execute 'syntax region pdlDurationWord' . s:timeWord
+unlet s:timeWord s:timeStart
 " A nested command can exceed the flat array key pattern. Keep spaces
 " and punctuation in the key until its closing parenthesis.
 syntax region pdlPeriodKey contained transparent start=/(/ excludenl end=/)\|$/

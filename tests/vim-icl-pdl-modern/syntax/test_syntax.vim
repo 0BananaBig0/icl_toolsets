@@ -1833,6 +1833,65 @@ call CheckGroup(43, 'iApply', 'pdlCommand')
 call CheckGroup(45, 'ns', '')
 call CheckGroup(45, 'ps', 'pdlTimeUnit')
 
+" Only an override takes a separate period unit. A computed time can
+" attach its suffix directly to the end of a Tcl substitution.
+call setline(1, ['string cat -period 10 ns', 'foo -period $n ps',
+      \ 'iClockOverride clk -period 2 fs; concat -period 1 ns',
+      \ 'iClockOverride clk -period ${n}ms; iApply',
+      \ 'iClockOverride clk -period [expr {$n + 1}]ns ps',
+      \ 'iRunLoop -time ${n}us; iApply',
+      \ 'iRunLoop -time [expr {$n + 1}]as',
+      \ 'iRunLoop -time $ticks(idx)ns',
+      \ 'iRunLoop -time $ticksns', 'iRunLoop -time $ticks ns',
+      \ 'iRunLoop -time [expr 1]0.5e-3ms', 'iRunLoop -time [expr 1]ms_more',
+      \ 'set t [::iRunLoop -time \', '  [expr 2]ps]; iReset',
+      \ 'iClockOverride clk -source [string cat -period 1 ns] -period 3 ms',
+      \ 'iNote {iRunLoop -time ${n}ns}',
+      \ 'iRunLoop -time "10ns"; iApply', 'iRunLoop -time "${n}us"; iReset'])
+syntax sync fromstart
+call CheckGroup(1, 'ns', '')
+call CheckGroup(2, 'ps', '')
+call CheckGroup(3, 'fs', 'pdlTimeUnit')
+call CheckGroup(3, 'ns', '')
+call CheckGroup(4, 'ms', 'pdlTimeUnit')
+call CheckGroup(4, 'iApply', 'pdlCommand')
+call CheckGroup(5, 'ns', 'pdlTimeUnit')
+call CheckGroup(5, 'ps', '')
+call CheckGroup(6, 'us', 'pdlTimeUnit')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(7, 'as', 'pdlTimeUnit')
+call CheckGroup(8, 'ns', 'pdlTimeUnit')
+call CheckGroup(9, 'ns', 'tclVarRef')
+call CheckGroup(10, 'ns', '')
+call CheckGroup(11, '0.5e-3ms', 'pdlNumber')
+call CheckGroup(12, 'ms_more', '')
+call CheckGroup(14, 'ps', 'pdlTimeUnit')
+call CheckGroup(14, 'iReset', 'pdlCommand')
+call CheckGroup(15, 'ns', 'tclEmbeddedStatement')
+call CheckGroup(15, 'ms', 'pdlTimeUnit')
+call CheckGroup(16, 'ns', 'pdlMessage')
+call CheckGroup(17, '10ns', 'tclString')
+call CheckGroup(17, 'iApply', 'pdlCommand')
+call CheckGroup(18, 'us', 'tclString')
+call CheckGroup(18, 'iReset', 'pdlCommand')
+call setline(19, ['concat iClockOverride clk -period 2 ns',
+      \ 'string cat iRunLoop -time ${n}ms',
+      \ 'set cmd [concat iClockOverride clk -period 3 ns]; iApply',
+      \ 'string cat iApply [iRunLoop -time ${n}ms]; iReset',
+      \ 'string cat ] iRunLoop -time ${n}ms', 'concat ] iClockOverride clk -period 4 ns'])
+call CheckGroup(19, 'iClockOverride', '')
+call CheckGroup(19, 'ns', '')
+call CheckGroup(20, 'iRunLoop', '')
+call CheckGroup(20, 'ms', '')
+call CheckGroup(21, 'ns', '')
+call CheckGroup(21, 'iApply', 'pdlCommand')
+call CheckGroup(22, 'iApply', '')
+call CheckGroup(22, 'iRunLoop', 'pdlCommand')
+call CheckGroup(22, 'ms', 'pdlTimeUnit')
+call CheckGroup(22, 'iReset', 'pdlCommand')
+call CheckGroup(23, 'ms', '')
+call CheckGroup(24, 'ns', '')
+
 " Check every IEEE command and switch in a command stream, including Tcl calls.
 let stream = readfile(cases . 'standard/pdl/commands.pdl')
       \ + ['iRunLoop 10 -tck', 'set d [iGetReadData iface -chain data -dec]']
