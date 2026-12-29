@@ -2,6 +2,7 @@
 """Exercise the standalone runtime in real Vim/Neovim, optionally with vim-plug."""
 import csv
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -158,7 +159,7 @@ def rule_examples(language):
 
 
 def rule_contexts(language):
-    """Check words in source order for provisions without a named statement or command."""
+    """Check words in source order for provisions without linked examples."""
     contexts = json.loads(SCRIPT.with_name('rule_contexts.json').read_text())
     examples = {}
     for clause, (source, *tokens) in contexts[language].items():
@@ -186,13 +187,13 @@ class Corpus(unittest.TestCase):
         for language in ('icl', 'pdl'):
             heads = {}
             contexts = rule_contexts(language)
-            for key, (lines, probes) in rule_examples(language).items():
+            for key, (lines, probes) in chain(rule_examples(language).items(), contexts.items()):
                 # Each word has two probes, at its first and last bytes.
                 heads[key] = set()
                 for (row, start, group), (_, end, _) in zip(probes[::2], probes[1::2]):
                     if group in ('iclPort', 'iclDeclaration', 'iclTypeKeyword', 'pdlCommand'):
                         heads[key].add(lines[row - 1].encode()[start - 1:end].decode())
-            spellings = set().union(*heads.values())
+            linked = heads.keys() - contexts.keys()
             for rule in rules:
                 clause = rule['clause']
                 expected_language = 'icl' if clause.startswith('6.') else 'pdl'
@@ -207,13 +208,13 @@ class Corpus(unittest.TestCase):
                     named = subject.endswith((' command', ' statement')) or word == 'Parameter'
                     cases = rule['examples'].split()
                     if not cases:
+                        self.assertIn(clause, contexts)
+                        self.assertTrue(contexts[clause][1])
                         if named:
-                            self.assertIn(word, spellings)
-                        else:
-                            self.assertIn(clause, contexts)
-                            self.assertTrue(contexts[clause][1])
+                            self.assertIn(word, heads[clause])
+                            self.assertGreater(len(contexts[clause][1]), 2)
                         continue
-                    self.assertFalse(set(cases) - heads.keys())
+                    self.assertFalse(set(cases) - linked)
                     words = set().union(*(heads[key] for key in cases))
                     self.assertTrue(words)
                     if clause in ('6.4.6.3(c)', '6.4.6.4(c)', '6.4.6.5(c)'):
