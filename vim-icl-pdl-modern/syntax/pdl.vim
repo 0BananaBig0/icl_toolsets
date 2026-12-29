@@ -70,10 +70,10 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 execute 'syntax match pdlCommandStart transparent containedin=tclEmbeddedStatement'
       \ . ' /\%#=1' . s:initial . '\u\a*' . s:wordEnd . '/me=s nextgroup=pdlCommand'
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
-" Synopsys SLM also places the count after -tck.
-syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlVectorGap,pdlRunTck
-execute 'syntax match pdlRunTck contained transparent excludenl /\%#=2' . s:gap . '-tck' . s:wordEnd
-      \ . '/ contains=tclLineContinue,pdlOption nextgroup=pdlVectorGap'
+" Check the gap once for both IEEE counts and the Synopsys -tck first form.
+syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlRunCount
+execute 'syntax match pdlRunCount contained transparent /\%#=2' . s:gap . '\%(-tck' . s:gap . '\)\='
+      \ . '\ze0[bBxX][$[]/ contains=tclLineContinue,pdlOption nextgroup=pdlNumber'
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
 syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue

@@ -276,6 +276,47 @@ call CheckGroup(6, '/*', 'iclString')
 call CheckGroup(6, 'Module', 'iclName')
 call CheckGroup(7, 'Visible', 'iclTypeName')
 
+" Punctuation in a closed Origen label can look like a mux or concatenation.
+call setline(1, ["Attribute a = 'hA5: state // Module'; Module Source {}",
+      \ "Parameter b = 'd12 (test) // Enum'; DataOutPort Port;",
+      \ "LocalParameter c = 'B01, mode /* ScanMux'; DataInPort Enum;",
+      \ "Attribute d = 'hF:", "  it\\'s ready // Source'; Module Visible {}",
+      \ "ScanMux m SelectedBy s { 'hA: Source; 'hB: Port; }",
+      \ "Parameter p = 'b1, 8'hFF; Attribute s = 'next';",
+      \ "Attribute a = 'hF /* actual 'comment' */; Module Next {}"])
+call CheckGroup(1, 'hA5', 'iclString')
+call CheckGroup(1, '//', 'iclString')
+call CheckGroup(1, 'Source', 'iclTypeName')
+call CheckGroup(2, 'test', 'iclString')
+call CheckGroup(2, 'Port;', 'iclName')
+call CheckGroup(3, '/*', 'iclString')
+call CheckGroup(3, 'Enum', 'iclName')
+call CheckGroup(4, 'hF', 'iclString')
+call CheckGroup(5, 'Source', 'iclString')
+call CheckGroup(5, 'Visible', 'iclTypeName')
+call CheckGroup(6, 'hA', 'iclNumber')
+call CheckGroup(6, 'Source', 'iclName')
+call CheckGroup(6, 'hB', 'iclNumber')
+call CheckGroup(7, 'b1', 'iclNumber')
+call CheckGroup(7, 'hFF', 'iclNumber')
+call CheckGroup(7, 'next', 'iclString')
+call CheckGroup(8, 'hF', 'iclNumber')
+call CheckGroup(8, 'actual', 'iclBlockComment')
+call CheckGroup(8, 'Next', 'iclTypeName')
+call setline(9, ["Attribute name = /* label */ 'hA[0] // text'; Module After {}",
+      \ "Attribute tag = 'one', 'b1+status // text'; DataInPort Source;",
+      \ "Parameter num = 'd1, /* quote '; */ 4'b0101;",
+      \ "ScanMux mux SelectedBy s { 'hF: Port // devices';", '  ; }'])
+call CheckGroup(9, 'label', 'iclBlockComment')
+call CheckGroup(9, '[0]', 'iclString')
+call CheckGroup(9, 'After', 'iclTypeName')
+call CheckGroup(10, '+', 'iclString')
+call CheckGroup(10, 'Source', 'iclName')
+call CheckGroup(11, 'd1', 'iclNumber')
+call CheckGroup(11, 'quote', 'iclBlockComment')
+call CheckGroup(12, 'hF', 'iclNumber')
+call CheckGroup(12, 'devices', 'iclLineComment')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')

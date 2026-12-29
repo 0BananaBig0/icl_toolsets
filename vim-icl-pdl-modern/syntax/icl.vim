@@ -15,7 +15,7 @@ let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
 " IEEE 6.3.6 includes CR. In mixed files Vim leaves it before some newlines,
 " and neither skipwhite nor skipnl consumes it.
 let s:gap = '\%(\_[ \t\r]\|//.*\n\|' . s:block . '\)*'
-for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
+for s:target in ['iclName', 'iclAssignment', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclLogicName', 'iclValues', 'iclCallback', 'iclCallbackScope', 'iclInterface',
       \ 'iclGenericBody', 'iclEntity', 'iclEntityEnd', 'iclInstruction',
@@ -153,10 +153,20 @@ for s:width in ['', '\$[A-Za-z][A-Za-z0-9_]*' . s:gap]
         \ . '\|[dD]' . s:gap . '[0-9][0-9_]*'
         \ . '\)' . s:number_end . '! contains=iclBlockComment,iclLineComment'
 endfor
-unlet s:block s:gap s:width s:number_end
-syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
+syntax match iclOperator /[~!&|^+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
-syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
+syntax match iclSeparator transparent /[.:]/ nextgroup=@iclName skipwhite skipnl skipempty
+syntax match iclOperator /=/ nextgroup=@iclAssignment skipwhite skipnl skipempty
+syntax match iclSeparator transparent /,/ nextgroup=@iclAssignment skipwhite skipnl skipempty
+syntax cluster iclAssignment add=iclName
+" A closed Origen label can start like a number followed by punctuation.
+" Limit the override to assignment and concatenation. A slash immediately
+" after the digits or a comma may start a real IEEE comment.
+execute 'syntax match iclAssignment contained transparent !\%#=2''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|,\_[ \t\r]*[A-Za-z]\)'
+      \ . '\%(\_[^'';{}\\]\|\\\_.\)*''\ze' . s:gap . '[,;]!'
+      \ . ' contains=iclString'
+unlet s:block s:gap s:width s:number_end
 " Tessent LogicSignal expressions. Skip namespace and range colons.
 syntax region iclConditional transparent matchgroup=iclOperator start=/?/
       \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=@iclExpression
