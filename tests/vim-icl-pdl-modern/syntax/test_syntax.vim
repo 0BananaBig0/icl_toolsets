@@ -1566,6 +1566,52 @@ call setline(row, ['iProc check {} {', '  if {$flag} {', '    iNote -comment don
 call CheckGroup(row + 2, '}}', '')
 call CheckGroup(row + 2, 'iApply', 'pdlCommand')
 call CheckGroup(row + 3, '} -quit', 'pdlBareMessage')
+let row += 4
+for text in ['42}', '42}]tail', '-42}}extra', '+0xAF}']
+  call setline(row, 'iCall f ' . text . ' iWrite; iApply')
+  call CheckGroup(row, text[0] =~# '[+-]' ? text[1:] : text, '')
+  call CheckGroup(row, 'iWrite', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  let row += 1
+endfor
+call setline(row, ['set x "[iCall f 42} iWrite]tail"; iApply',
+      \ 'if {1} {iCall f 42}; iApply', 'set x "[iCall f 42]tail"',
+      \ 'iNote -status}]tail; iApply', 'iNote -comment}; iApply',
+      \ 'set x "[iNote -status}]tail"; iApply'])
+call CheckGroup(row, '42', 'tclEmbeddedStatement')
+call CheckGroup(row, 'iWrite', 'pdlName')
+call CheckGroup(row, 'tail', 'tclString')
+call CheckGroup(row + 1, '42', 'tclNumber')
+call CheckGroup(row + 2, '42', 'tclNumber')
+call CheckGroup(row + 3, '-status', '')
+call CheckGroup(row + 4, '-comment', '')
+call CheckGroup(row + 5, '-status', 'tclEmbeddedStatement')
+call CheckGroup(row + 5, 'tail', 'tclString')
+let row += 6
+for script in [['set foo a\ {'], ['set foo a\\\ {'],
+      \ ['if {1} { iNote hi; # done }'], ['if {1} {# done }'],
+      \ ['if {1} { iNote hi; # {detail} and \} done }'],
+      \ ['try {iNote hi} on error {msg opts} {# err', '  iNote failed}']]
+  call setline(row, script + ['iSetFail next}]tail -quit; iApply'])
+  if script[0] =~# '# .*done'
+    call CheckGroup(row, 'done', 'tclComment')
+  endif
+  let row += len(script)
+  call CheckGroup(row, 'tail', 'pdlBareMessage')
+  call CheckGroup(row, '-quit', 'pdlOption')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  let row += 1
+endfor
+
+call setline(row, ['if {1} {iScan sc 0Xx1}', 'set x [if {1} {list 0b01X}]',
+      \ 'if {1} {# ' . repeat('\', 4096) . ' done }; iApply'])
+call CheckGroup(row, '0Xx1', 'pdlNumber')
+call CheckGroup(row + 1, '0b01X', 'pdlNumber')
+let saved_col = &l:synmaxcol
+setlocal synmaxcol=0
+call CheckGroup(row + 2, 'done', 'tclComment')
+call CheckGroup(row + 2, 'iApply', 'pdlCommand')
+let &l:synmaxcol = saved_col
 
 " Tessent port values are distinct from targets and IEEE enum names.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/ports.pdl')

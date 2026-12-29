@@ -75,22 +75,26 @@ let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u
 let s:dispatch = '/me=s nextgroup=pdlCommand,'
 execute s:head . s:bareEnd . s:dispatch
       \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs'
-" A braced script owns its closing brace even when a substitution follows.
-let s:bodyContext = ' contained containedin=pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody'
-" Leave ordinary calls on the keyword path. Stop looking for a literal ]
-" at a separator, escape, substitution or grouped argument.
-for [s:p, s:where] in [['pdlOuter', ''], ['pdlBraced', s:bodyContext]]
-  execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
-        \ . '\%([^];\\[{"$]*[]\\[{"$]\)\@=' . s:bareEnd . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
-  execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/' . s:outerEnd . ' contains=TOP'
-endfor
-unlet s:p s:where
 " Tcl's runtime only opens tclEmbeddedStatement in a contained context.
 " Keep bare substitutions active across semicolons and newlines too.
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
-execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs'
-      \ . ' contained containedin=tclEmbeddedStatement,pdlBareScript'
-unlet s:head s:dispatch
+" Leave ordinary calls on the keyword path. A literal closing delimiter
+" requires the enclosing context to resume operands after a numeric prefix.
+let s:bodies = 'pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody'
+let s:callSuffix = {'pdlOuter': ']}', 'pdlBraced': ']', 'pdl': '}'}
+for [s:p, s:where, s:stop] in [['pdlOuter', '', s:outerEnd],
+      \ ['pdlBraced', ' contained containedin=' . s:bodies, s:outerEnd],
+      \ ['pdl', ' contained containedin=tclEmbeddedStatement,pdlBareScript', s:commandEnd]]
+  if s:p ==# 'pdl'
+    " Give substitutions precedence over both outer call patterns.
+    execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs' . s:where
+  endif
+  execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
+        \ . '\%([^]};\\[{"$]*[' . (s:p ==# 'pdl' ? '}' : ']}') . '\\[{"$]\)\@='
+        \ . s:bareEnd . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
+  execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/' . s:stop . ' contains=TOP'
+endfor
+unlet s:p s:where s:stop s:head s:dispatch
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
@@ -106,10 +110,9 @@ for [s:cmd, s:args] in [['RunLoop', 'pdlExpansion,pdlRunPrefix'],
         \ . ' /\%#=1' . s:initial . s:cmd . s:wordEnd . '/ contains=pdlCommand nextgroup=' . s:args
 endfor
 for [s:cmd, s:args] in [['Note', '@pdlBracedNote'], ['SetFail', '@pdlBracedText']]
-  execute 'syntax match pdlInnerCommand transparent excludenl' . s:bodyContext
+  execute 'syntax match pdlInnerCommand contained transparent excludenl containedin=' . s:bodies
         \ . ' /\%#=1' . s:initial . s:cmd . s:bareEnd . '/ contains=pdlCommand nextgroup=' . s:args
 endfor
-unlet s:bodyContext
 unlet s:initial s:cmd s:args
 for s:p in ['pdl', 'pdlOuter']
   execute 'syntax match ' . s:p . 'RunPrefix contained transparent /\%#=2' . s:gap
@@ -150,6 +153,11 @@ for [s:p, s:close, s:end] in [['pdl', ']', s:wordEnd], ['pdlOuter', '', s:bareEn
   execute 'syntax cluster ' . s:p . 'Note add=' . s:p . 'MessageTag'
   execute 'syntax match ' . s:p . 'MessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag . s:end
         \ . '/ contains=pdlOption nextgroup=@' . s:p . 'Text'
+  " A tag prefix followed by a literal brace is not an option.
+  if s:close !=# '}'
+    execute 'syntax match ' . s:p . 'MessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag
+          \ . '\ze}/ contains=NONE'
+  endif
   " A brace inside a bare word is literal. Do not group spaces or commands
   " inside it, and leave the closing bracket of a substitution to Tcl.
   let s:separator = '\ze\%([' . s:close . ';[:space:]]\|\\\=\r\=$\)'
@@ -358,7 +366,7 @@ execute 'syntax match pdlOuterConstant contained transparent excludenl /\%(IDLE\
       \ . s:bareEnd . '/ contains=pdlConstant'
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
 syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinitionGap
-syntax keyword pdlCommand iCall contained containedin=pdlOuterCallArgs,pdlBracedCallArgs nextgroup=@pdlProc skipwhite
+syntax keyword pdlCommand iCall contained containedin=pdlOuterCallArgs,pdlBracedCallArgs,pdlCallArgs nextgroup=@pdlProc skipwhite
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
 syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix,pdlProcSub
@@ -471,24 +479,32 @@ execute 'syntax match pdlDictScript contained transparent /\%#=2' . s:gap
 unlet s:pairs s:loopBody
 execute 'syntax match pdlForArgs contained transparent /\%#=2' . repeat(s:arg, 3) . s:body
 execute 'syntax match pdlNamespace contained transparent /\%#=2' . s:gap . 'eval' . s:arg . s:body
+" Require the preceding brace but let it end the previous script.
 execute 'syntax match pdlHandler transparent containedin=tclEmbeddedStatement /\%#=2}'
-      \ . s:gap . '\%(on\|trap\)' . repeat(s:arg, 2) . s:body
+      \ . s:gap . '\%(on\|trap\)' . repeat(s:arg, 2) . substitute(s:body, '/', '/lc=1', '')
 unlet s:arg s:body
 " A comment can end after zero or more complete escape pairs.
 let s:commentEnd = ' end=/\%#=2[\\\r]\@1<!\%(\\\\\)*\r\=$/ contains=tclTodo,@Spell'
 " Consume escaped separators before the comment and string rules.
-syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]"\)/ contains=NONE containedin=tclEmbeddedStatement
+syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]["{]\)/ contains=NONE containedin=tclEmbeddedStatement
 " Continued arguments may start with # or a command name. A command after
 " a semicolon, opening bracket, body opener or blank line is still fresh.
 syntax match pdlDataContinue transparent /\%#=1\\\%([^;[{[:space:]][[:space:]]*\\\)\@<=\r\=\n\%([[:space:]]*\\\r\=\n\)*[[:space:]]*\%(#[A-Za-z0-9_.:-]*\|\%(::\)\=i\%(Write\|ForcePort\|ComparePort\)\>\)/
       \ contains=tclLineContinue containedin=tclEmbeddedStatement
 " A leading # in a braced data word such as {# ok} is literal.
-execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlOuterCatchBody,pdlCommentBody,pdlCaseArm'
-      \ . ' start=/\%#=1#\%({[[:space:]]*#\)\@<=/' . s:commentEnd
 execute 'syntax region tclComment containedin=tclEmbeddedStatement start=/^[[:space:]]*#/ start=/;[[:space:]]*#/hs=s+1' . s:commentEnd
 " Inside a substitution Tcl must see each opening bracket to pair the closing one.
 execute 'syntax region tclComment contained containedin=tclEmbeddedStatement,pdlBareScript start=/\%#=1#\%(\[[[:space:]]*#\)\@<=/' . s:commentEnd
-unlet s:commentEnd
+" The outer Tcl parser balances braces even in a script's comments.
+let s:bracedEnd = ' end=/\%#=1[{\\]\|\ze}\|$/ contains=tclTodo,@Spell,pdlCommentPair,pdlMessageEscape,pdlCommentContinue'
+syntax match pdlCommentContinue contained transparent /\\\r\=\n/ contains=NONE
+syntax region pdlCommentPair contained transparent start=/{/ excludenl end=/[{}\\]\|$/
+      \ contains=pdlCommentPair,pdlMessageEscape,pdlCommentContinue,tclTodo,@Spell
+execute 'syntax region tclComment contained containedin=' . s:bodies
+      \ . ' start=/^[[:space:]]*#/ start=/;[[:space:]]*#/hs=s+1' . s:bracedEnd
+execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlOuterCatchBody,pdlCommentBody,pdlCaseArm'
+      \ . ' start=/\%#=1#\%({[[:space:]]*#\)\@<=/' . s:bracedEnd
+unlet s:commentEnd s:bracedEnd s:bodies
 " skipwhite plus skipnl can cross a whitespace-only line. A backslash
 " escapes just one newline, so require a word on that next physical line.
 for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameContinue', 'pdlOperand'],
@@ -532,9 +548,9 @@ syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=
 " A sign at the start of a Tcl word is distinct from the operator in 1+2.
 syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\d/
       \ contains=NONE nextgroup=pdlValue
-" Only the enclosing command knows whether ] ends a numeric word.
+" Only the enclosing command knows which delimiter ends a numeric word.
 let s:numberWord = '\d\%([^[:space:]+-]\d\|[^[:space:]][+-]\d\)\@3<!\w*'
-execute 'syntax match pdlValue contained transparent /\%#=1\<\%(' . s:numberWord . ']\)\@!\d\w*/'
+execute 'syntax match pdlValue contained transparent /\%#=1\<\%(' . s:numberWord . '[]}]\)\@!\d\w*/'
       \ . ' contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite'
 " Generated Tessent paths mix static names with scalars, simple array
 " references, dictionary lookups and scope queries. Tcl owns each substitution.
@@ -664,13 +680,17 @@ execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NO
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
 " Resume the call argument list after the complete bare word.
-for s:p in ['pdlOuter', 'pdlBraced']
-  execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=' . s:numberEnd
+for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
+  execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
+        \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/'
         \ . ' excludenl' . s:wordStops[s:p] . ' nextgroup=@pdlOperand skipwhite'
 endfor
-unlet s:p
+unlet s:p s:callSuffix
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
-      \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
+      \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlCallArgs,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
+" A braced script can end immediately after a list element or scan count.
+execute 'syntax match pdlInnerInteger contained transparent /\%#=1\<' . s:numberWord . '\ze}/'
+      \ . ' contains=pdlNumber,tclNumber containedin=pdlOuterListItem,pdlOuterScanArgs,pdlOuterPortTarget'
 unlet s:numberEnd s:numberWord s:wordStops
 " Leave computed digits to Tcl, including global commands like [::format].
 execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
