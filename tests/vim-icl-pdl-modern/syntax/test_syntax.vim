@@ -366,6 +366,21 @@ call CheckGroup(8, 'b0', 'iclNumber')
 call CheckGroup(8, '$width', 'iclParameter')
 call CheckGroup(8, 'quote', 'iclBlockComment')
 call CheckGroup(8, 'Next', 'iclTypeName')
+call setline(1, ['Parameter W = 8;',
+      \ "Parameter P = $W'hAB, 8'hF, (2) /* quote '; */; Module Next {}",
+      \ "Parameter Q = $W'hAB, 8 'hF, 2+3 /* quote '; */; Module Next {}"])
+for row in [2, 3]
+  call CheckGroup(row, 'hF', 'iclNumber')
+  call CheckGroup(row, '2', 'iclNumber')
+  call CheckGroup(row, 'quote', 'iclBlockComment')
+  call CheckGroup(row, 'Next', 'iclTypeName')
+endfor
+for op in ['+', '-', '*', '/', '%']
+  call setline(1, "Attribute a = $W'hAB, 8 'hF, 12" . op . "3 // quote ';")
+  call CheckGroup(1, 'hF', 'iclNumber')
+  call CheckGroup(1, '12', 'iclNumber')
+  call CheckGroup(1, 'quote', 'iclLineComment')
+endfor
 
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])

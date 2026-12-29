@@ -160,11 +160,12 @@ endfor
 " A comma in a mux selector must leave the next number and colon alone.
 execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
       \ . ' end=/\ze[;{}]/ contains=TOP'
-" After a comma, leave numbers, parameter references, inversion and comments
-" to IEEE syntax. Once punctuation establishes a label, ; and braces are data.
-" Start at the apostrophe. The contained iclString checks the left boundary.
-let s:after_comma = ',\_[ \t\r]*[0-9_]*\%([^0-9_ \t\r''";{},/$~\\]\|/[/*]\@!\)'
-execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+" A comma can introduce an integer expression (IEEE 6.3.12). A slash
+" before the digits can start a path, but after them it can mean division.
+let s:after_comma = ',\_[ \t\r]*\%([0-9_]*[^0-9_ \t\r''";{},/$~\\()+*%-]\|/[/*]\@!\)'
+" Find the apostrophe first, then reject a preceding word character.
+" Otherwise the transparent match could hide a sized literal like 8'hF.
+execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2''\%(\w''\)\@2<![bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
       \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
       \ . '\%(\_[^''\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
