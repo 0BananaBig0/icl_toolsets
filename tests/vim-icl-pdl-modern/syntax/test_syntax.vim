@@ -2181,6 +2181,42 @@ call CheckGroup(16, 'iApply', 'pdlCommand')
 " Leave the last line LF-only, as in the mixed ICL fixture.
 for mode in [0, 1]
   let g:icl_pdl_modern_syntax_groups = mode
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/computed-index-' . mode . '.pdl')
+  " IEEE 7.6(k), 7.7 and 8.2. Tcl owns the substitution inside an index.
+  for [open, close] in [['(', ')'], ['[', ']'], ['\[', '\]']]
+    for eol in ['', "\r"]
+      let target = 'iWrite [list reg]' . open
+      let rest = close . ' iRead; iApply'
+      call setline(1, [target . '[expr \' . eol, '  {$n - 1}]:0' . rest,
+            \ target . '7:[expr {$n \' . eol, '  - 1}]' . rest,
+            \ target . '[expr {[llength [list $n]] - 1}]:[lindex {0 ]} 0]' . rest,
+            \ target . '[llength [list a', ']]:0' . close . '.iScan iRead; iApply',
+            \ 'iCall run [[list format] %s $unit].iWrite iRead; iApply'])
+      syntax sync fromstart
+      call CheckGroup(1, 'expr', 'tclCommand')
+      for row in [2, 4, 5, 7, 8]
+        call CheckGroup(row, 'iRead', 'pdlName')
+        call CheckGroup(row, 'iApply', 'pdlCommand')
+      endfor
+      call CheckGroup(2, '$n', 'tclVarRef')
+      call CheckGroup(5, 'llength', 'tclCommand')
+      call CheckGroup(5, 'lindex', 'tclCommand')
+      call CheckGroup(7, 'iScan', 'pdlName')
+      call CheckGroup(8, 'iWrite', 'pdlName')
+      call setline(9, ['iForcePort pin' . open . '[expr {($n + 1) \' . eol,
+            \ '  - 1}]' . close . ' Z; iApply',
+            \ target . '[expr 1]:0x[format %X $lo]' . rest])
+      call CheckGroup(10, 'Z', 'pdlPortValue')
+      call CheckGroup(10, 'iApply', 'pdlCommand')
+      call CheckGroup(11, '0x', 'pdlNumber')
+      call CheckGroup(11, 'iRead', 'pdlName')
+    endfor
+  endfor
+  call setline(1, ['iWrite r([unfinished) iRead', 'dict set d key {iWrite}; iApply',
+        \ 'iRead $regs([unfinished) 0', 'dict set d key {iRead}; iReset'])
+  syntax sync fromstart
+  call CheckGroup(2, 'iWrite', '')
+  call CheckGroup(4, 'iRead', '')
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/quoted-words-' . mode . '.pdl')
   " Tcl separators before quoted data can be consumed by a pending argument.
   for gap in [" ", "\t", "\x0b", "\x0c", "\r"]

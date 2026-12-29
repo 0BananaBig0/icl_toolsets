@@ -139,9 +139,13 @@ iWrite and iApply are names. Substitutions can be nested or span lines.
 The path separator must touch the closing bracket. A computed register
 can take an index or range, as in iRead [list reg](7:0) iWrite.
 Level-1 ranges can use a command such as [expr {$n - 1}] at either end.
-Within an index the command must fit on one line and can contain one
-further level of bracketed commands. A path can resume after the index,
-as in iCall run unit\[0\].pin.
+Tcl substitutions in a range can span lines and contain nested commands.
+In the following example iRead is the expected value and iApply starts
+the next command. >
+    iRead reg([expr \
+        {$n - 1}]:0) iRead; iApply
+<
+A path can resume after the index, as in iCall run unit\[0\].pin.
 Suffixes can start with digits or underscores, as in blk${b}_sib_i.sib.
 The same rules apply to procedure names in iCall, iProc and iTopProc.
 In iCall run[format %d $n]::iRead iWrite, iRead remains part of the
