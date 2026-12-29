@@ -1881,6 +1881,16 @@ call CheckGroup(row + 9, 'format', 'tclCommand')
 call setline(row + 10, ['set x [list 123]tail', 'iCall f [list 0] iWrite'])
 call CheckGroup(row + 10, '123', 'tclNumber')
 call CheckGroup(row + 11, '0', 'tclNumber')
+let row += 12
+for cmd in ['string cat', 'format %s', 'display_message', 'get_icl_instances -name']
+  call setline(row, [cmd . ' 0xAF]tail; iApply', 'set x [' . cmd . ' 0xAF]tail',
+        \ cmd . ' 42]tail; iApply', 'set x [' . cmd . ' 42]tail'])
+  call CheckGroup(row, '0xAF', '')
+  call CheckGroup(row + 1, '0xAF', 'tclNumber')
+  call CheckGroup(row + 2, '42', '')
+  call CheckGroup(row + 3, '42', 'tclNumber')
+  let row += 4
+endfor
 
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')

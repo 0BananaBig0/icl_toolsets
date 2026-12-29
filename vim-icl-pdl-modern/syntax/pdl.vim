@@ -626,7 +626,8 @@ syntax match pdlOuterVector contained transparent /0[bBxX]/ contains=pdlNumber
 " before a literal bracket and let a bracketed script keep its number.
 let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
 execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
-      \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs'
+      \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
+      \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
 unlet s:numberEnd s:numberWord
