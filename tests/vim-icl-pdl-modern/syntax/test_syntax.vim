@@ -257,6 +257,25 @@ call CheckGroup(8, '$W', 'iclNumber')
 call CheckGroup(8, 'b1', 'iclNumber')
 call CheckGroup(8, 'Next', 'iclTypeName')
 
+" Decimal words inside a label can also occur as separate callback arguments.
+call setline(1, ["ReadCallBack M p 'hA5 123 8'hFF <D>;",
+      \ "WriteCallBack M p 'd1 0 1_2 3;", "Attribute tag = 'b01 123';",
+      \ "Attribute a = 'hA5 123 status // Module'; Module Source {}",
+      \ "Attribute b = 'D12 0 1_2", "  status /* Port'; DataInPort Module;",
+      \ 'Module Visible {}'])
+call CheckGroup(1, 'hA5', 'iclNumber')
+call CheckGroup(1, '123', 'iclNumber')
+call CheckGroup(1, 'hFF', 'iclNumber')
+call CheckGroup(2, 'd1', 'iclNumber')
+call CheckGroup(2, '1_2', 'iclNumber')
+call CheckGroup(3, '123', 'iclString')
+call CheckGroup(4, '//', 'iclString')
+call CheckGroup(4, 'Source', 'iclTypeName')
+call CheckGroup(5, '1_2', 'iclString')
+call CheckGroup(6, '/*', 'iclString')
+call CheckGroup(6, 'Module', 'iclName')
+call CheckGroup(7, 'Visible', 'iclTypeName')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')
