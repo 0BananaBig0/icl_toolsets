@@ -162,10 +162,10 @@ execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s
       \ . ' end=/\ze[;{}]/ contains=TOP'
 " A comma can introduce an integer expression (IEEE 6.3.12). A slash
 " before the digits can start a path, but after them it can mean division.
-let s:after_comma = ',\_[ \t\r]*\%([0-9_]*[^0-9_ \t\r''";{},/$~\\()+*%-]\|/[/*]\@!\)'
-" Find the apostrophe first, then reject a preceding word character.
-" Otherwise the transparent match could hide a sized literal like 8'hF.
-execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2''\%(\w''\)\@2<![bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+let s:after_comma = ',\_[ \t\r]*\%([0-9_]*[a-zA-Z.:@#!?]\|/[/*]\@!\)'
+" Keep the left boundary check outside the transparent match so a sized
+" literal such as 8'hF cannot be hidden before iclString checks it.
+execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
       \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
       \ . '\%(\_[^''\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
