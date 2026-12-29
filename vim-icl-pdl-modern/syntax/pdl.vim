@@ -582,9 +582,11 @@ execute 'syntax region pdlDefinition contained transparent start=/[A-Za-z$[]\|::
 " Define it after pdlValue so an adjacent digit stays part of the name.
 let s:word = '\<\%([A-Za-z]\|[]})]\@1<=[0-9_]\)[A-Za-z0-9_.:]*'
 syntax match pdlProcedure contained /::\ze[A-Za-z$[]/ nextgroup=@pdlProc
-execute 'syntax match pdlProcedure contained /\%#=1' . s:word . '\>/ nextgroup=@pdlOperand skipwhite'
-" Use the NFA to avoid retrying the remaining path at every namespace boundary.
-execute 'syntax match pdlProcedure contained /\%#=2' . s:word . '\ze[$[]/ nextgroup=@pdlProc'
+" Scan the path once, including a separator in forms like unit.$name.
+" After skipwhite, only an adjacent substitution continues the procedure.
+execute 'syntax match pdlProcedure contained /\%#=1' . s:word
+      \ . '\%(\>\|\ze[$[]\)/ nextgroup=pdlProcSubst,@pdlOperand skipwhite'
+syntax match pdlProcSubst contained transparent /\%#=1[$[]\%([[:space:]][$[]\)\@2<!/me=s nextgroup=@pdlProc
 execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex,@pdlOperand skipwhite'
 " Let Tcl balance nested and multiline commands. After pdlName, give a
 " suffix touching the closing bracket priority over a separate operand.

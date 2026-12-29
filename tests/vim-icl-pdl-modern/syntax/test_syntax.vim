@@ -4091,6 +4091,22 @@ call setline(5, 'iProc' . repeat(' ', 65536) . '"run' . repeat('a', 65536) . '" 
 call CheckGroup(5, 'run', 'tclString')
 call CheckGroup(5, 'iRead', 'pdlName')
 call CheckGroup(5, 'iReset', 'pdlCommand')
+" IEEE 7.9.8 permits an instance path and namespace before the procedure.
+" An adjacent Tcl substitution continues that word. A gap starts an argument.
+let path = repeat('unit.', 8192) . 'vendor::run'
+call setline(6, 'iCall ' . path . ' iWrite; iApply')
+call CheckGroup(6, 'vendor::run', 'pdlProcedure')
+call CheckGroup(6, 'iWrite', 'pdlName')
+for suffix in ['${site}', '[set site]']
+  for gap in ['', ' ', "\t"]
+    call setline(7, 'iCall ' . path . gap . suffix . '::iRead iWrite; iApply')
+    call CheckGroup(7, 'run', 'pdlProcedure')
+    call CheckGroup(7, 'iRead', empty(gap) ? 'pdlProcedure' : 'pdlName')
+    call CheckGroup(7, 'iWrite', 'pdlName')
+    call CheckGroup(7, 'iApply', 'pdlCommand')
+  endfor
+endfor
+unlet path
 
 " Query the last bit of an actual 4096-bit state before visiting the header.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mirror.pdl')
