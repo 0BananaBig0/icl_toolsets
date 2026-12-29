@@ -3236,11 +3236,35 @@ for mode in [0, 1]
     call CheckGroup(8, 'iReset', 'pdlCommand')
   endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/decimal-' . mode . '.pdl')
+  " Tcl word separators and whitespace inside an iScan vector differ.
+  for gap in [" ", "\t", "\r", "\x0b", "\x0c"]
+    let numeric = gap !=# "\x0b" && gap !=# "\x0c"
+    call setline(1, ['iScan t 8 -si {' . gap . '0xAB} -so "0b' . gap . '10" -stable',
+          \ 'set r [iScan t 8 -si {0xA' . gap . 'B} -so "0b10' . gap . '"]; iApply',
+          \ 'iScan t 8 -si {1' . gap . '2} -so' . gap . '{0xF}'])
+    for row in [1, 2]
+      call CheckGroup(row, '{', numeric ? 'pdlNumber' : '')
+      call CheckGroup(row, '0b', mode && numeric ? 'pdlNumber' : 'tclString')
+    endfor
+    call CheckGroup(1, '-stable', 'pdlOption')
+    call CheckGroup(2, 'iApply', 'pdlCommand')
+    call CheckGroup(3, '{1', numeric ? 'pdlNumber' : '')
+    call CheckGroup(3, '{0xF}', 'pdlNumber')
+  endfor
+  " A closed nonnumeric field must not end the command before -so.
+  call setline(1, ['iScan t 8 -si {0 b1010} -so {0xA B}; iApply',
+        \ 'set v [iScan t 8 -si {bad} -so {0b1 X}]; iReset'])
+  call CheckGroup(1, '0 b1010', '')
+  call CheckGroup(1, '{0xA B}', 'pdlNumber')
+  call CheckGroup(1, 'iApply', 'pdlCommand')
+  call CheckGroup(2, '{0b1 X}', 'pdlNumber')
+  call CheckGroup(2, 'iReset', 'pdlCommand')
   " Tessent also permits decimal data split inside a single scan argument.
   call setline(1, ['iScan t 16 -si {12 34} -so "56 78" -stable',
         \ 'iScan t 16 -so { 09', '  87 } -si \', '  "12 \', '  34"; iApply',
         \ 'iScan t 16 -si {12 3x} -so "1 $bits"', 'iNote "12 34"',
         \ 'iScan t 16 -so {12', 'iReset'])
+  syntax sync fromstart
   call CheckGroup(1, '34}', 'pdlNumber')
   call CheckGroup(1, '78', mode ? 'pdlNumber' : 'tclString')
   call CheckGroup(1, '-stable', 'pdlOption')

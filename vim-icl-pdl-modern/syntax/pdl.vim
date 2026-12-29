@@ -805,8 +805,11 @@ for [s:kind, s:cmd] in [['Write', 'iWrite'], ['Port', 'i\%(Force\|Compare\)Port'
   execute 'syntax region pdlOuter' . s:kind . s:begin . s:outerStart . '/' . s:outerEnd . ' contains=TOP'
 endfor
 unlet s:kind s:cmd s:begin
-syntax cluster pdlScanData contains=pdlNumber,tclString,tclEmbeddedStatement,pdlScanContinue
-syntax cluster pdlOuterScanData contains=pdlOuterVector,pdlBareInteger,tclString,tclEmbeddedStatement,pdlOuterScanContinue
+" A closed, nonnumeric field still owns its brace. Keep the next scan
+" switch active, but never search another line for a missing close.
+syntax match pdlScanField contained transparent /\%#=1{[^{};\\]*}/ contains=NONE
+syntax cluster pdlScanData contains=pdlNumber,pdlScanField,tclString,tclEmbeddedStatement,pdlScanContinue
+syntax cluster pdlOuterScanData contains=pdlOuterVector,pdlScanField,pdlBareInteger,tclString,tclEmbeddedStatement,pdlOuterScanContinue
 for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:bareEnd, s:outerEnd]]
   execute 'syntax region ' . s:p . 'ClockArgs contained transparent start=/iClockOverride\>/' . s:stop . ' contains=TOP'
   execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=' . s:p . 'ClockArgs '
@@ -818,10 +821,12 @@ for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:ba
         \ . s:dash . 's[io]' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'ScanData skipwhite'
 endfor
 unlet s:p s:end s:stop s:commandStart s:commandEnd s:outerStart s:outerEnd s:option s:optionEnd s:tag s:dash
-" Tessent also groups decimal digits. Each form needs at least one digit.
-let s:scan = s:space . '\%(0[bB]' . s:space . '[01xX]\%([01xX \t]\|' . s:lineBreak . '\)*'
-      \ . '\|0[xX]' . s:space . '[0-9a-fA-FxX]\%([0-9a-fA-FxX \t]\|' . s:lineBreak . '\)*'
-      \ . '\|\d\%([0-9 \t]\|' . s:lineBreak . '\)*\)'
+" IEEE 7.7 and 7.9.12. Inside scan data allow CR as well as line breaks,
+" but leave Tcl's VT and FF separators outside. Tessent also groups decimals.
+let s:scanGap = '\%([ \t\r]\|' . s:lineBreak . '\)*'
+let s:scan = s:scanGap . '\%(0[bB]' . s:scanGap . '[01xX]\%([01xX \t\r]\|' . s:lineBreak . '\)*'
+      \ . '\|0[xX]' . s:scanGap . '[0-9a-fA-FxX]\%([0-9a-fA-FxX \t\r]\|' . s:lineBreak . '\)*'
+      \ . '\|\d\%([0-9 \t\r]\|' . s:lineBreak . '\)*\)'
 " Keep the NFA for long vectors even with regexpengine=1. The transparent
 " outer match checks the word end before handing the text to pdlNumber.
 for [s:group, s:end, s:extra] in [['pdlNumber', s:wordEnd, ''],
@@ -834,7 +839,7 @@ for [s:group, s:end, s:extra] in [['pdlNumber', s:wordEnd, ''],
     execute s:vector . '"' . s:scan . '"' . s:end . '/' . s:extra
   endif
 endfor
-unlet s:group s:end s:extra s:vector s:space s:scan s:lineBreak s:wordEnd s:bareEnd
+unlet s:group s:end s:extra s:vector s:space s:scan s:scanGap s:lineBreak s:wordEnd s:bareEnd
 " Scan vectors and literal messages can span arbitrarily many lines.
 syntax sync fromstart
 

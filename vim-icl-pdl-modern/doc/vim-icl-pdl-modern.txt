@@ -261,7 +261,12 @@ Complex Tcl headers can fall back to the editor's built-in rules.
 
 Level-1 scripts also recognize vertical tabs, form feeds and carriage
 returns as Tcl separators, including before quoted scan data, list items
-and port names. The plugin clears the built-in tcltkWidget,
+and port names. Inside grouped iScan data, spaces, tabs, line breaks and
+backslash continuations can separate digits. The plugin also accepts a
+bare carriage return there for tool compatibility. A vertical tab or
+form feed inside the data prevents the group from matching a number.
+
+The plugin clears the built-in tcltkWidget,
 tcltkCommand and tcltkPackConf regions in PDL buffers so that Tk names
 cannot hide a command after a semicolon. Ordinary Tcl buffers keep their
 original syntax.
