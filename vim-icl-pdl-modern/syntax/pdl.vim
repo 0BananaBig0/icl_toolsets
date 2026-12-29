@@ -59,7 +59,7 @@ execute 'syntax match pdlSetVariable contained transparent /\%#=2' . s:gap
 " Static assignment values such as iWrite and -sync are ordinary Tcl data.
 execute 'syntax match pdlSetData contained transparent /\%#=2' . s:gap . '-\=\h[A-Za-z0-9_.:]*'
       \ . s:wordEnd . '/ contains=tclBoolean,tclLineContinue'
-" A simple Tcl set can cache a computed scan vector.
+" Tcl set, PDL cycle counts and clock factors can supply computed digits.
 execute 'syntax match pdlVectorGap contained transparent /\%#=2' . s:gap
       \ . '\ze0[bBxX][$[]/ contains=tclLineContinue nextgroup=pdlNumber'
 
@@ -69,7 +69,8 @@ execute 'syntax match pdlVectorGap contained transparent /\%#=2' . s:gap
 let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 execute 'syntax match pdlCommandStart transparent containedin=tclEmbeddedStatement'
       \ . ' /\%#=1' . s:initial . '\u\a*' . s:wordEnd . '/me=s nextgroup=pdlCommand'
-syntax keyword pdlCommand iReset iApply iRunLoop iMerge iGetStatus contained nextgroup=pdlExpansion
+syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
+syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlVectorGap
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
 syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue
@@ -578,8 +579,10 @@ execute s:option . s:tag . '/'
 execute s:option . '\%(iProcNameSpace\|ir\|chain\|source\|sck\)' . s:optionEnd
       \ . ' nextgroup=@pdlOperand skipwhite'
 execute s:option . 'version' . s:optionEnd . ' nextgroup=pdlExpansion,pdlMessage'
+" Synopsys SLM also places the count after -tck.
+execute s:option . '\%(freqMultiplier\|freqDivider\|tck\)' . s:optionEnd . ' nextgroup=pdlVectorGap'
 let s:options = 'sync si so stable'
-      \ . ' together freqMultiplier freqDivider tck time begin end'
+      \ . ' together time begin end'
       \ . ' bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_conflict release not_persistent'
 execute s:option . '\%(' . join(split(s:options . ' ' . s:tessent), '\|') . '\)' . s:optionEnd

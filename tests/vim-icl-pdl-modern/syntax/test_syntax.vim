@@ -1608,6 +1608,29 @@ for row in range(20, 24)
 endfor
 call CheckGroup(24, '-sync', 'pdlOption')
 
+" Cycle counts and frequency factors can assemble digits in level-1 PDL.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
+call setline(1, ['iRunLoop 0b$cycles -tck', 'iRunLoop -tck 0x[format %X $n]; iApply',
+      \ 'iClockOverride clk -freqMultiplier 0B${mult} -freqDivider \',
+      \ '  0X[format %X [expr {$n + 1}]]',
+      \ 'iRunLoop 0x1A -sck iWrite', 'iRunLoop -time 0x$n', 'iRunLoop', '0x$n',
+      \ 'iNote {iRunLoop 0x$n}', 'iRunLoop 0x$'])
+call CheckGroup(1, '0b', 'pdlNumber')
+call CheckGroup(1, '$cycles', 'tclVarRef')
+call CheckGroup(2, '0x', 'pdlNumber')
+call CheckGroup(2, 'format', 'tclCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(3, '0B', 'pdlNumber')
+call CheckGroup(3, '${mult}', 'tclVarRef')
+call CheckGroup(4, '0X', 'pdlNumber')
+call CheckGroup(4, 'expr', 'tclCommand')
+call CheckGroup(5, '0x1A', 'pdlNumber')
+call CheckGroup(5, 'iWrite', 'pdlName')
+call CheckGroup(6, '0x', '')
+call CheckGroup(8, '0x', '')
+call CheckGroup(9, '0x', 'pdlMessage')
+call CheckGroup(10, '0x', '')
+
 " Attached units, a separate unit and a Tcl variable are distinct tokens.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-override.pdl')
 let units = split('s ms us ns ps fs as')

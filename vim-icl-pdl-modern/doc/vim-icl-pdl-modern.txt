@@ -177,7 +177,9 @@ use recursive syntax regions. Distinguishing a multiline default from
 an Origen procedure that omits its argument list is heuristic. A braced
 call at the start of such a procedure can resemble a name-value pair.
 Only the radix prefix uses pdlNumber in 0b$value and 0x[format %X $value].
-This also applies to bare values stored with Tcl set and dict set.
+This applies to bare values stored with Tcl set and dict set, iRunLoop
+counts (including the Synopsys form iRunLoop -tck 0b$cycles) and the
+iClockOverride options -freqMultiplier and -freqDivider.
 In level-1 PDL, $_target, $2 and $::_scope::_value use tclVarRef.
 An array or dictionary key can have a PDL command's spelling.
 In $regs(iWrite; # iRead), the semicolon and hash belong to the key.

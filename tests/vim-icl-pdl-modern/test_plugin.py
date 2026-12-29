@@ -157,9 +157,26 @@ def rule_examples(language):
     return examples
 
 
+def rule_contexts(language):
+    """Check words in source order for provisions without a named statement or command."""
+    contexts = json.loads(SCRIPT.with_name('rule_contexts.json').read_text())
+    examples = {}
+    for clause, (source, *tokens) in contexts[language].items():
+        line = source.encode()
+        offset = 0
+        probes = []
+        for word, group in tokens:
+            token = word.encode()
+            start = line.index(token, offset)
+            offset = start + len(token)
+            probes.extend([[1, start + 1, group], [1, offset, group]])
+        examples[clause] = [[source], probes]
+    return examples
+
+
 class Corpus(unittest.TestCase):
     def test_rule_links(self):
-        """Every linked provision must reach a checked example in its language."""
+        """Require lexical evidence for every provision, independent of parser coverage."""
         root = ROOT / 'tests/cases/ieee1687'
         with (root / 'rules.csv').open(newline='') as stream:
             rules = list(csv.DictReader(stream))
@@ -168,24 +185,37 @@ class Corpus(unittest.TestCase):
         self.assertGreaterEqual(sum(bool(rule['examples']) for rule in rules), 354)
         for language in ('icl', 'pdl'):
             heads = {}
+            contexts = rule_contexts(language)
             for key, (lines, probes) in rule_examples(language).items():
                 # Each word has two probes, at its first and last bytes.
                 heads[key] = set()
                 for (row, start, group), (_, end, _) in zip(probes[::2], probes[1::2]):
                     if group in ('iclPort', 'iclDeclaration', 'iclTypeKeyword', 'pdlCommand'):
                         heads[key].add(lines[row - 1].encode()[start - 1:end].decode())
+            spellings = set().union(*heads.values())
             for rule in rules:
                 clause = rule['clause']
                 expected_language = 'icl' if clause.startswith('6.') else 'pdl'
-                if language != expected_language or not rule['examples']:
+                if not rule['examples'] and clause == '7.6(e)':
+                    # The initial state example shows ICL load and reset values.
+                    expected_language = 'icl'
+                if language != expected_language:
                     continue
                 with self.subTest(clause=clause):
+                    subject = rule['subject']
+                    word = subject.split()[0]
+                    named = subject.endswith((' command', ' statement')) or word == 'Parameter'
                     cases = rule['examples'].split()
+                    if not cases:
+                        if named:
+                            self.assertIn(word, spellings)
+                        else:
+                            self.assertIn(clause, contexts)
+                            self.assertTrue(contexts[clause][1])
+                        continue
                     self.assertFalse(set(cases) - heads.keys())
                     words = set().union(*(heads[key] for key in cases))
                     self.assertTrue(words)
-                    subject = rule['subject']
-                    word = subject.split()[0]
                     if clause in ('6.4.6.3(c)', '6.4.6.4(c)', '6.4.6.5(c)'):
                         # Internal modules with a register may omit these ports.
                         self.assertTrue(any('ScanRegister' in heads[key] and word not in heads[key]
@@ -193,7 +223,7 @@ class Corpus(unittest.TestCase):
                     elif clause == '6.4.6.11(d)':
                         # Page 94 refers to the output despite the SelectPort heading.
                         self.assertIn('ToSelectPort', words)
-                    elif subject.endswith((' command', ' statement')) or word == 'Parameter':
+                    elif named:
                         self.assertIn(word, words)
 
     def run_corpus(self, editor):
@@ -214,6 +244,9 @@ class Corpus(unittest.TestCase):
                 self.assertTrue(selected.keys() <= before.keys())
                 examples = rule_examples(language)
                 self.assertTrue(examples)
+                contexts = rule_contexts(language)
+                self.assertFalse(examples.keys() & contexts.keys())
+                examples.update(contexts)
                 manifest = {'files': list(before), 'probes': selected, 'examples': examples}
                 (temp / 'manifest.json').write_text(json.dumps(manifest))
                 shutil.copytree(PLUGIN, temp / 'plugin')
