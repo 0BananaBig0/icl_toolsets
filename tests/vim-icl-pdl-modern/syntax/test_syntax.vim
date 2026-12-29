@@ -2117,8 +2117,29 @@ call CheckGroup(7, '$hi', 'tclVarRef')
 call CheckGroup(7, 'iRead', 'pdlName')
 call CheckGroup(8, '0x', 'pdlNumber')
 call CheckGroup(8, 'iRead', 'pdlName')
+" Tcl may compute either endpoint of a level-1 vector.
+call setline(1, ['iWrite [list reg]([expr {$n - 1}]:0) iRead; iApply',
+      \ 'iWrite [list reg]\[[expr {$n - 1}]:0\] iRead; iApply',
+      \ 'iWrite reg(7:[expr {[llength $bits] - 1}]) iRead; iApply',
+      \ 'iWrite reg\[$hi:[expr {$n - 1}]\] iRead; iApply'])
+for row in range(1, 4)
+  call CheckGroup(row, 'expr', 'tclCommand')
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(3, 'llength', 'tclCommand')
+call CheckGroup(4, '$hi', 'tclVarRef')
+call setline(1, ['iCall run [list unit]\[0\].iWrite iApply; iReset',
+      \ 'iWrite unit(0).iWrite iApply; iReset',
+      \ 'iCall run unit[0].iScan iApply; iReset'])
+for row in range(1, 3)
+  call CheckGroup(row, row == 3 ? 'iScan' : 'iWrite iApply', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
 " Malformed ranges must not extend the name context.
-let broken = ['r[7)', 'r(7]', 'r[1:]', 'r[1:2:3]', 'r[0]tail', 'r[0b2]', 'r[0xG]']
+let broken = ['r[7)', 'r(7]', 'r[1:]', 'r[1:2:3]', 'r[0]tail', 'r[0b2]', 'r[0xG]',
+      \ 'r[$hi:]', 'r[$hi:$lo:0]', 'r[$hi:0)']
 call setline(1, map(copy(broken), '"iWrite " . v:val . " iRead"'))
 for i in range(len(broken))
   call CheckGroup(i + 1, 'iRead', 'pdlCommand')
@@ -3098,6 +3119,11 @@ try
     call setline(13, ['display_message "' . long_word . '" -warning', 'iReset'])
     call CheckGroup(13, '-warning', 'pdlShellOption')
     call CheckGroup(14, 'iReset', 'pdlCommand')
+    call setline(15, ['iWrite reg 0x[$convert(' . long_word . ') $n]; iApply',
+          \ 'iRead [$lookup(' . long_word . ') $n].reg iWrite'])
+    call CheckGroup(15, '0x', 'pdlNumber')
+    call CheckGroup(15, 'iApply', 'pdlCommand')
+    call CheckGroup(16, 'iWrite', 'pdlName')
   endfor
   call assert_equal(1, &regexpengine)
   call assert_equal(saved_memory, &maxmempattern)

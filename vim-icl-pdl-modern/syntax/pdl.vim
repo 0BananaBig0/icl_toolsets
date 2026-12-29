@@ -329,7 +329,7 @@ execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s
 " Balance braced formals separately so nested defaults stay literal.
 execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s:gap
       \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcFormals'
-unlet s:procName s:flat s:quoted s:subcmd
+unlet s:procName s:flat s:quoted
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
@@ -386,8 +386,10 @@ syntax match pdlHashArg contained transparent /#[A-Za-z0-9_.:-]*/ contains=NONE
 syntax match pdlGrouped contained transparent /{/ contains=pdlMessage nextgroup=@pdlOperand skipwhite
 syntax match pdlGrouped contained transparent /\%#=1[[:space:]]\="/ contains=tclString nextgroup=@pdlOperand skipwhite
 " Keep digit-led ranges with pdlIndex. A Tcl command can itself be computed.
-let s:subStart = '[[:space:]]*\%(\h\|[#$[{"]\|::\h\|\\\=\r\=\n\)'
-execute 'syntax match pdlGrouped contained transparent /\[\ze' . s:subStart . '/'
+" A variable command ends at a word boundary. A colon after $hi starts a range.
+let s:subStart = '[[:space:]]*\%(\h\|[#[{"]\|::\h\|\\\=\r\=\n\|'
+      \ . s:variable . '\%([];[:space:]]\|\\\=\r\=\n\)\)'
+execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart . '/'
       \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
 " A path separator must touch the closing bracket of the substitution.
 syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
@@ -456,26 +458,30 @@ execute 'syntax match pdlShellOption contained excludenl /\%#=1[^[:space:]]\@1<!
 unlet s:shell
 " IEEE 7.7 vector_id has one or two indices. Tcl may escape literal brackets.
 " Testing the word boundary at $ must not extend a port or list argument.
-let s:index = '\%(\d\+\|0[xX][0-9a-fA-FxX]\+\|0[bB][01xX]\+\|\%(0[bBxX]\)\=' . s:variable . '\)'
+let s:index = '\%(\d\+\|0[xX][0-9a-fA-FxX]\+\|0[bB][01xX]\+\|\%(0[bBxX]\)\='
+      \ . '\%(' . s:variable . '\|' . s:subcmd . '\)\)'
 let s:range = s:index . '\%(:' . s:index . '\)\='
+" Only the inner bracket in reg[[expr ...]:0] opens a Tcl command.
+syntax match pdlIndexSub contained transparent /[(:[]\@1<=\[/ contains=tclEmbeddedStatement
 for [s:open, s:close] in [['\[', '\]'], ['(', ')'], ['\\\[', '\\\=\]']]
   let s:vector = '\%#=2' . s:open . s:range . s:close
-  execute 'syntax match pdlIndex contained transparent excludenl /' . s:vector . s:wordEnd
-        \ . '/ contains=tclNumber,pdlNumber,tclVarRef nextgroup=@pdlOperand skipwhite'
+  execute 'syntax match pdlIndex contained transparent excludenl /' . s:vector
+        \ . '\%(\.\|::\|' . s:wordEnd . '\)/'
+        \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub nextgroup=@pdlOperand skipwhite'
   " Only a complete index can hide ] inside a word such as arr[0].pin.
   " The bracket in [list arr].pin belongs to the Tcl substitution.
   if s:open !=# '('
     execute 'syntax match pdlWordIndex contained transparent /' . s:vector
-          \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
+          \ . '/ contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub'
   endif
 endfor
-unlet s:index s:range s:open s:close s:vector
+unlet s:index s:range s:open s:close s:vector s:subcmd
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
 syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 " Tessent port vectors also use z for high impedance.
 syntax match pdlNumber /\%#=1\<0[bB][01xXzZ]\+\>/ containedin=tclEmbeddedStatement
 " Leave computed digits to Tcl, including global commands like [::format].
-execute 'syntax match pdlNumber contained /\%#=1\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
+execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
       \ . s:subStart . '\)/ nextgroup=tclEmbeddedStatement'
 unlet s:subStart
 " IEEE 7.7 uses e-. Tessent iRunLoop also uses E+ and E-.
