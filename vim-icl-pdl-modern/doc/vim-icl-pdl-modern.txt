@@ -125,6 +125,11 @@ ScanWorks form uses STD_1149_1 followed by a block starting with BSDL_Entity,
 an entity name and a semicolon. ScanPath is local to its instruction blocks.
 LiU ScanMux selectors can omit SelectedBy. A callback module uses iclTypeName.
 
+pdlCommand matches whole words. Names such as iScan-mock and iScan.mock
+leave grouped scan vectors disabled. In a Tcl proc definition, the name
+and braced formal list are data. The body can contain PDL commands even
+when the procedure itself is named iWrite.
+
 pdlName covers static targets, enum operands and procedure parameters, even
 when they have command spellings. Numeric defaults and Tcl variables like
 $arg and ${arg} keep their groups, including in indexed ranges. After a Tcl
@@ -132,7 +137,10 @@ scalar, array reference, flat [dict get ...] lookup or [get_icl_scope]
 query, static path components use pdlName or pdlProcedure. This includes
 suffixes starting with digits or underscores, as in blk${b}_sib_i.sib.
 The same rules apply to procedure names in iCall, iProc and iTopProc.
-In a Tcl argument list such as {x {mode {a b}}}, x and mode use pdlName.
+In iCall run[format %d $n]::iRead iWrite, iRead remains part of the
+procedure name and iWrite is an operand. This also works for a single-line
+substitution containing one level of nested bracketed commands.
+In an iProc argument list such as {x {mode {a b}}}, x and mode use pdlName.
 The braced default uses pdlMessage. Inside the braced argument list,
 quoted default text uses pdlQuotedDefault and keeps dollar signs and
 brackets literal. Both groups link to tclString. Nested braced defaults

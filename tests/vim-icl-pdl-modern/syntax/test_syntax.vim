@@ -3106,6 +3106,55 @@ for line in range(1, line('$'))
   call assert_equal('pdlCommand', synIDattr(synID(line, 1, 1), 'name'), getline(line))
 endfor
 
+" Tcl names and arguments can use any IEEE or extension command spelling.
+let spellings = map(getline(1, '$'), 'split(v:val)[0]') + ['iTopProc'] + commands
+call assert_equal(32, len(uniq(sort(spellings))))
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/command-words.pdl')
+for word in spellings
+  let row = line('$')
+  call setline(row, ['proc ' . word . ' {x} {iRead r 1; iApply; iReset}',
+        \ 'proc ::demo::' . word . ' {' . word . ' {arg ' . word . '}} {iRead r 1; iApply; iReset}',
+        \ word . '-mock tap 8 -si {0x01}; iReset -sync',
+        \ 'iCall run[format %d $n]::' . word . ' iWrite; iReset -sync', ''])
+  call CheckGroup(row, word . ' {x}', '')
+  call CheckGroup(row + 1, word . ' {', '')
+  call CheckGroup(row + 1, word . ' {arg', '')
+  call CheckGroup(row + 1, word . '}}', '')
+  for script in [row, row + 1]
+    call CheckGroup(script, 'iRead r', 'pdlCommand')
+    call CheckGroup(script, 'iApply;', 'pdlCommand')
+  endfor
+  call CheckGroup(row + 2, word . '-mock', '')
+  call CheckGroup(row + 2, '{0x01}', '')
+  call CheckGroup(row + 2, 'iReset -sync', 'pdlCommand')
+  call CheckGroup(row + 3, '$n', 'tclVarRef')
+  call CheckGroup(row + 3, word . ' iWrite;', 'pdlProcedure')
+  call CheckGroup(row + 3, 'iWrite;', 'pdlName')
+  call CheckGroup(row + 3, 'iReset -sync', 'pdlCommand')
+endfor
+let row = line('$')
+call setline(row, ['iScan tap 8 -si {0x01}; iApply; iReset',
+      \ 'iCall [format %d [iGetReadData r]].iRead iWrite',
+      \ 'proc iWrite {{a {iRead iApply}}} {iRead r 1; iApply}',
+      \ 'iScan.mock tap 8 -si {0x01}; iReset',
+      \ 'iScan$mode tap 8 -si {0x01}; iReset',
+      \ 'mock-iScan tap 8 -si {0x01}; iReset',
+      \ 'iScanner tap 8 -si {0x01}; iReset'])
+call CheckGroup(row, 'iScan', 'pdlCommand')
+call CheckGroup(row, '{0x01}', 'pdlNumber')
+call CheckGroup(row, 'iApply', 'pdlCommand')
+call CheckGroup(row, 'iReset', 'pdlCommand')
+call CheckGroup(row + 1, 'iGetReadData', 'pdlCommand')
+call CheckGroup(row + 1, 'iRead', 'pdlProcedure')
+call CheckGroup(row + 1, 'iWrite', 'pdlName')
+call CheckGroup(row + 2, 'iWrite', '')
+call CheckGroup(row + 2, 'iRead r', 'pdlCommand')
+for offset in [3, 4, 5, 6]
+  call CheckGroup(row + offset, 'iScan', '')
+  call CheckGroup(row + offset, '{0x01}', '')
+  call CheckGroup(row + offset, 'iReset', 'pdlCommand')
+endfor
+
 " Force syntax queries across representative ~1 MB buffers, not just file loading.
 let timings = []
 for language in ['icl', 'pdl']

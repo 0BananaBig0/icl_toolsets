@@ -62,13 +62,18 @@ execute 'syntax match pdlSetData contained transparent /\%#=2' . s:gap . '-\=\h[
 execute 'syntax match pdlVectorGap contained transparent /\%#=2' . s:gap
       \ . '\ze0[bBxX][$[]/ contains=tclLineContinue nextgroup=pdlNumber'
 
-syntax keyword pdlCommand iReset iApply iRunLoop iMerge iGetStatus containedin=tclEmbeddedStatement nextgroup=pdlExpansion
+" Check Tcl word boundaries once. me=s leaves the word for keyword lookup
+" and the command's own nextgroup, including inside a bracketed script.
+let s:joined = '[^[:space:][{;:]'
+execute 'syntax match pdlCommandStart transparent containedin=tclEmbeddedStatement'
+      \ . ' /\%#=1\<i\%(' . s:joined . 'i\)\@2<!\u\a*' . s:wordEnd . '/me=s nextgroup=pdlCommand'
+syntax keyword pdlCommand iReset iApply iRunLoop iMerge iGetStatus contained nextgroup=pdlExpansion
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
-syntax keyword pdlCommand iPDLLevel containedin=tclEmbeddedStatement nextgroup=@pdlLevelArg skipwhite
+syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue
 " Tcl braces make the message literal. Quoted messages still use Tcl syntax.
-syntax keyword pdlCommand iNote containedin=tclEmbeddedStatement nextgroup=@pdlNote
-syntax keyword pdlCommand iSetFail containedin=tclEmbeddedStatement nextgroup=@pdlText
+syntax keyword pdlCommand iNote contained nextgroup=@pdlNote
+syntax keyword pdlCommand iSetFail contained nextgroup=@pdlText
 syntax cluster pdlNote contains=pdlExpansion,pdlMessage,pdlNoteContinue,pdlMessageTag,pdlNoteGap
 syntax cluster pdlText contains=pdlExpansion,pdlMessage,pdlTextContinue,pdlTextGap
 " Only the first iNote word can be a tag. Leave the space for Tcl quotes.
@@ -122,10 +127,10 @@ syntax match pdlMessageEscape contained transparent /\\\%([[:space:]]"\|[^\r]\)/
 " IEEE 7.6(k): a command spelling in a static target or enum position is a name.
 syntax keyword pdlCommand iProcsForModule iRead iWrite
       \ iOverrideScanInterface iClock iClockOverride iTake iRelease iState
-      \ iGetReadData iGetMiscompares containedin=tclEmbeddedStatement
+      \ iGetReadData iGetMiscompares contained
       \ nextgroup=@pdlOperand skipwhite
 " IEEE 7.9.6–7.9.7 reserve a lone dash for resetting the first argument.
-syntax keyword pdlCommand iUseProcNameSpace iPrefix containedin=tclEmbeddedStatement
+syntax keyword pdlCommand iUseProcNameSpace iPrefix contained
       \ nextgroup=@pdlPrefixArg skipwhite
 syntax cluster pdlPrefixArg contains=@pdlOperand,pdlPrefixReset,pdlPrefixContinue
 " Check the command boundary only after matching a known helper. Its
@@ -212,18 +217,18 @@ syntax region pdlDictBraces contained transparent start=/{/ end=/}/
       \ contains=pdlDictBraces,pdlMessageEscape,pdlDictDigits
 syntax match pdlDictDigits contained transparent /\<0[bBxX]\ze\w/ contains=pdlNumber
 syntax keyword pdlCommand iPulseClock iEvent
-      \ containedin=tclEmbeddedStatement nextgroup=@pdlOperand skipwhite
-syntax keyword pdlCommand iForcePort iComparePort containedin=tclEmbeddedStatement
+      \ contained nextgroup=@pdlOperand skipwhite
+syntax keyword pdlCommand iForcePort iComparePort contained
       \ nextgroup=@pdlPortArg skipwhite
 syntax cluster pdlPortArg contains=pdlPortTarget,pdlPortContinue
 syntax cluster pdlPortData contains=@pdlOperand,pdlPortValue,pdlPortDataContinue
 syntax keyword pdlCommand iSuspendPdlRetargeting iResumePdlRetargeting
-      \ containedin=tclEmbeddedStatement
+      \ contained
 syntax cluster pdlTapState contains=pdlConstant,tclString,pdlTapContinue
-syntax keyword pdlCommand iGoToTapState containedin=tclEmbeddedStatement nextgroup=@pdlTapState skipwhite
+syntax keyword pdlCommand iGoToTapState contained nextgroup=@pdlTapState skipwhite
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
-syntax keyword pdlCommand iProc iTopProc containedin=tclEmbeddedStatement nextgroup=pdlDefinition
-syntax keyword pdlCommand iCall containedin=tclEmbeddedStatement nextgroup=@pdlProc skipwhite
+syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinition
+syntax keyword pdlCommand iCall contained nextgroup=@pdlProc skipwhite
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
 syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix
@@ -280,7 +285,7 @@ syntax keyword tclRepeat foreach containedin=tclEmbeddedStatement nextgroup=pdlL
 syntax keyword tclCommand lmap containedin=tclEmbeddedStatement nextgroup=pdlLoopArgs
 " for takes scripts in positions one, three and four.
 syntax keyword tclRepeat for containedin=tclEmbeddedStatement nextgroup=pdlBodyOpen,pdlTwoArgs,pdlForArgs
-syntax keyword tclProcCommand proc containedin=tclEmbeddedStatement nextgroup=pdlTwoArgs
+syntax keyword tclProcCommand proc containedin=tclEmbeddedStatement nextgroup=pdlProcArgs
 syntax keyword tclCommand namespace nextgroup=pdlNamespace
 " Count quoted words and escaped spaces once when locating a script body.
 " A switch pattern can also be a literal list element. Only the command
@@ -304,7 +309,7 @@ execute 'syntax region pdlCaseList contained transparent matchgroup=pdlFormalBra
 syntax match pdlCaseArm contained transparent /-/ nextgroup=pdlCasePattern skipwhite
 syntax region pdlCaseArm contained transparent matchgroup=pdlFormalBrace start=/{/ end=/}/
       \ contains=TOP nextgroup=pdlCasePattern skipwhite
-unlet s:caseFlags s:pattern s:flat s:quoted s:bare s:subcmd
+unlet s:caseFlags s:pattern s:flat s:quoted s:bare
 " Tk's widget regions would consume the rest of e.g. on error {message options}.
 let s:body = '\ze' . s:gap . '{[[:space:]]*#/ contains=TOP nextgroup=pdlBodyOpen'
 execute 'syntax match pdlCondition contained transparent /\%#=2' . s:arg . '\%(' . s:gap . 'then\)\=' . s:body
@@ -314,6 +319,13 @@ let s:pairs = '\%(' . repeat(s:arg, 2) . '\)\+'
 let s:loopBody = '\ze' . s:gap . '{/ contains=pdlMessage,pdlMessageEscape,tclLineContinue,tclString,tclVarRef,'
       \ . 'tclEmbeddedStatement nextgroup=pdlBodyOpen'
 execute 'syntax match pdlLoopArgs contained transparent /\%#=2' . s:pairs . s:loopBody
+" Tcl proc takes two data words before its script, even for proc iWrite.
+execute 'syntax match pdlProcArgs contained transparent /\%#=2' . repeat(s:arg, 2) . s:loopBody
+" Balance braced formals separately so nested defaults stay literal.
+execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:arg . s:gap
+      \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcList'
+syntax region pdlProcList contained transparent start=/{/ end=/}/
+      \ contains=pdlProcList,pdlMessageEscape nextgroup=pdlBodyOpen
 " Only the script filter evaluates its last argument. Other filters take patterns.
 execute 'syntax match pdlDictOp contained transparent /\%#=2' . s:gap . 'filter\ze'
       \ . s:arg . s:gap . '\%(key\|value\)' . s:gap . '/ contains=tclLineContinue nextgroup=pdlDictArgs'
@@ -387,6 +399,11 @@ for s:part in s:parts
   execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:part . s:more . '/'
         \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
 endfor
+" A computed iCall name can use a single-line substitution, including
+" [format %d [iGetReadData r]]. Resume the procedure only for a joined suffix.
+execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:subcmd . s:more . '/'
+      \ . ' contains=tclEmbeddedStatement nextgroup=@pdlProc'
+unlet s:subcmd
 " Use the NFA engine for long names and formal lists with repeated alternatives.
 execute 'syntax match pdlDefinition contained transparent /\%#=2' . s:ws . '*'
       \ . '[A-Za-z$[]\@=\%([A-Za-z0-9_.:]\|' . join(s:parts, '\|') . '\)\+/'
@@ -511,10 +528,11 @@ unlet s:state s:pair s:listSpace
 " current iScan command can introduce a grouped vector. Use excludenl
 " on options and vectors so a word ending at $ cannot extend the command.
 syntax keyword pdlCommand iScan contained nextgroup=@pdlOperand skipwhite
-execute 'syntax region pdlScanArgs transparent containedin=tclEmbeddedStatement start=/\<iScan\>/'
+execute 'syntax region pdlScanArgs transparent containedin=tclEmbeddedStatement '
+      \ . 'start=/\%#=1\<iScan\%(' . s:joined . 'iScan\)\@6<!' . s:wordEnd . '/'
       \ . s:commandEnd . ' contains=pdlCommand,pdlSwitch,pdlScanSwitch,pdlMessageEscape,tclString,tclNumber,'
       \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement'
-unlet s:commandEnd
+unlet s:joined s:commandEnd
 syntax cluster pdlScanData contains=pdlNumber,tclString,tclEmbeddedStatement,pdlScanContinue
 execute 'syntax match pdlScanSwitch contained transparent excludenl /[^[:space:]]\@1<!-s[io]' . s:optionEnd
       \ . ' contains=pdlOption nextgroup=@pdlScanData skipwhite'
