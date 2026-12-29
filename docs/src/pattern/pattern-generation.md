@@ -883,20 +883,19 @@ A register outside the path needs qualified controls and an observable
 preservation proof when a later access relies on its held data.
 [Hidden-client fixture](../../../tests/cases/ours/pattern_generation/hidden_client/README.md)
 
-For a logical write, a bypassed register can still shift and update.
-If the ordinary one-scan constraints are unsatisfiable, the scheduler
-can try one longer scan before adding another transaction. It shifts
-through the full input depth of the protected register on all active
-lanes. For example, a two-bit gate followed by a hidden four-bit register
-can require six shifts before the update. The scheduler replays the
-entire stream and verifies the visible loads and held value.
+A register behind a bypass mux can still shift and update. When a logical
+write cannot preserve all assigned bits at the visible length, the
+scheduler tries [additional shift counts](architecture.md#extended-scans-for-hidden-registers)
+before adding a transaction. Reservations can cover slices or several
+registers. All active lanes shift together. A read in the same apply
+observes the original capture, even when extra bits leave the chain.
 
-This [full-depth heuristic](architecture.md#extended-scans-for-hidden-registers) requires one
-fully known protected register on a standalone client or single TAP.
-It excludes reads, mixed port goals, pin overrides, opaque children
-and end-state restoration. If the extra solve is inconclusive or fails
-to find a schedule, ordinary bounded search continues. Explicit raw
-and exact physical scan lengths stay unchanged.
+The scheduler checks actual shifts and updates before committing a
+candidate. A known capture can supply part of the final value. Without
+that evidence, the scan may need to reach the full input depth.
+Mixed primary-port goals, pin overrides, opaque children and end-state
+restoration remain outside this search. Explicit raw and exact physical
+scan lengths stay unchanged.
 
 For example, use [`slices.icl`](../../../tests/cases/ours/pattern_generation/resources/slices.icl)
 with [`simple.bsdl`](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl)
@@ -1889,12 +1888,13 @@ applies to both forms.
 [Raw ownership examples](../../../tests/cases/ours/pattern_generation/raw_scan_reservations/README.md)
 
 When a [longer scan](#hidden-serial-storage-events) depends on a
-reservation, generated PDL includes `iTake` before the whole-register
-assignment and `iRelease` after the last dependent apply. Replay can
-then reproduce the extra shifts. Use a whole-register write or a single
-controlling `iState` covering the register. If only split assumptions or
-a raw assignment establish the value, generation fails before publishing
-output with `extended scan requires a replayable assignment`.
+reservation, generated PDL brackets the assignments needed for replay
+with `iTake` and `iRelease`. Taking `core.target[1:0]` leaves the upper
+bits free, even after a full-width assignment. Separate controlling
+`iState` commands on `[3:2]` and `[1:0]` can establish a whole target.
+A raw scan can refresh an already assigned hold in place. It cannot
+establish protection for a previously unwritten take. Generation
+requires a replayable assignment for every bit used by an extended scan.
 
 Two [scheduler diagnostics](architecture.md#reservation-and-capture-conflicts)
 identify conflicts before a search reaches its limit.
@@ -2379,13 +2379,19 @@ each register's reset either inactive or directly tied to that TAP's TRST
 or Test-Logic-Reset output. The model checks the declared reset polarity
 and rejects a reset driven through another controller's register.
 
-Start with `iReset`. Submit one named, full-width binary IR or DR scan per
-apply. The other controller stays in Run-Test/Idle with its clock low.
-STIL lists the common tester TDI once and compares only the selected return.
-With separate clock overrides, each scan uses the timeplate of the active
-TCK. Shared TDI supports raw scans, including `--physical_pdl` and
-`--model_readback`. Use separate tester inputs for ordinary register
-applies or apply end-state constraints.
+Start with `iReset`. For a raw transfer submit one named, full-width
+binary IR or DR scan per apply. The other controller stays in
+Run-Test/Idle with its clock low. STIL lists the common TDI once and
+compares only the selected return. Raw scans support separate clock
+overrides, `--physical_pdl` and `--model_readback`.
+
+For a simultaneous logical transfer, write every TAP in one
+`iApply -together`. All lanes must share that TDI and use matching
+clock timing. Select the instructions in a separate grouped apply first.
+Each group must fit a single physical scan. Each coincident shift drives
+one value, so two equal-width, noninverted lanes can both load `1001`
+but cannot load `1001` and `0110` together. Use named raw scans for
+individual transfers. Shared inputs still exclude apply end-state constraints.
 [Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
 
 ### Share one TMS across independent TAPs

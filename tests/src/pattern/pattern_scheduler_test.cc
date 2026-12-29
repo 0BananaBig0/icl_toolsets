@@ -5697,9 +5697,11 @@ void CheckHiddenTapClocks(const pattern::Netlist& netlist, size_t width,
           "prefix matches the independent shadow shift model");
   tap.Assume(netlist.node_ids.at("core.target"), held);
   protected_target = true;
-  const auto stream = held + "00";
+  const auto stream = capture
+                          ? std::string(width == 4 ? 1 : width - 2, '1') + "00"
+                          : held + "00";
   Require(HiddenUpdate(gate, target, stream) == "00" + held,
-          "full shadow load replaces all unknowns");
+          "the surviving capture prefix supplies only known ones");
   scan(false, stream);
   Require(tap.Value("core.gate") == "00" && tap.InRunTestIdle(),
           "long shift ends in idle after one gate update");
@@ -7160,6 +7162,84 @@ Module TooWide { DataInPort data[4096:0]; }
   Require(rejected && limited.Value("data") == std::string(4097, 'x'),
           "oversized primary input fails atomically");
 }
+void TestHiddenReservations() {
+  const auto read = [](const std::string& name) {
+    std::ifstream input("tests/cases/ours/pattern_generation/" + name);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+  };
+  for (const std::string mode : {"partial", "multiple", "mixed"}) {
+    const bool tail = mode == "multiple", mixed = mode == "mixed";
+    auto source = read("resources/slices.icl");
+    if (tail) {
+      source.insert(source.find("ScanMux route"),
+                    "ScanRegister tail[1:0] { ScanInSource target[0]; "
+                    "ResetValue 0; }\n  ");
+      source.replace(source.find("target[0]", source.find("ScanMux route")), 9,
+                     "tail[0]");
+    }
+    if (mixed) source.insert(source.find("ResetValue"), "CaptureSource gate; ");
+    pattern::Design design;
+    design.AddIcl("hidden.icl", source);
+    design.AddBsdl("simple.bsdl", read("access_link/simple.bsdl"),
+                   "AccessProbe");
+    auto network = pattern::ElaborateTapNetwork(design, "SliceTop");
+    const auto& ids = network.netlist.node_ids;
+    pattern::ScanScheduler scheduler(network.netlist);
+    scheduler.Reset();
+    scheduler.Apply({{"iWrite", {"core.gate", "2"}, mode, {}}});
+    scheduler.Assume("core.target", "1011");
+    const std::string mask = mode == "partial" ? "xx11" : "1011";
+    std::map<size_t, std::string> held{{ids.at("core.target"), mask}};
+    if (tail) {
+      scheduler.Assume("core.tail", "10");
+      held.emplace(ids.at("core.tail"), "10");
+    }
+    Rejects(
+        [&] {
+          scheduler.Apply({{"iWrite", {"core.target[0]", "0"}, mode, {}}},
+                          false, held, false);
+        },
+        "reserved goal conflict", "core.target");
+    Require(scheduler.Value("core.target") == "1011" &&
+                scheduler.Value("core.gate") == "10",
+            "failed bit must roll back");
+    std::vector<pattern::Operation> ops{
+        {"iWrite", {"core.gate", "0"}, mode, {}}};
+    if (mixed) ops.push_back({"iRead", {"core.gate", "2"}, mode, {}});
+    std::vector<std::string> observed;
+    const auto steps = scheduler.Apply(
+        ops, false, held, true, false,
+        [&](const auto&, const auto& bits) { observed.push_back(bits); });
+    Require(steps.size() == 1 && scheduler.Value("core.gate") == "00",
+            "one gate update with hidden storage");
+    const auto& step = steps.front();
+    Require(step.serial.size() == (tail    ? 8u
+                                   : mixed ? 5u
+                                           : 6u) &&
+                scheduler.Value("core.target").substr(2) == "11",
+            "shortest safe hidden scan");
+    if (tail)
+      Require(step.serial == "01110100" && scheduler.Value("core.tail") == "10",
+              "the final update preserves both registers");
+    if (mixed)
+      Require(step.serial == "10100" && step.serial_expected == "01xxx" &&
+                  observed == std::vector<std::string>{"10"},
+              "sample the gate once before overwriting it");
+    // Enumerate every concrete capture. Only the self-capturing gate is known.
+    const size_t width = tail ? 8 : 6;
+    for (size_t value = 0; value < (1u << width); ++value) {
+      std::string bits(width, '0');
+      for (size_t i = 0; i < width; ++i)
+        if ((value >> i) & 1) bits[i] = '1';
+      const auto result = HiddenUpdate(mixed ? "10" : bits.substr(0, 2),
+                                       bits.substr(2), step.serial);
+      Require(result == scheduler.Value("core.gate") +
+                            scheduler.Value("core.target") +
+                            (tail ? scheduler.Value("core.tail") : ""),
+              "all captures must yield the same loaded state");
+    }
+  }
+}
 void TestHiddenScanState() {
   const auto read = [](const std::string& name) {
     std::ifstream file("tests/cases/ours/pattern_generation/" + name);
@@ -7208,9 +7288,10 @@ void TestHiddenScanState() {
       const auto planned =
           scheduler.Apply({{"iWrite", {"core.gate", "0"}, label, {}}}, false,
                           {{network.netlist.node_ids.at("core.target"), held}});
+      const auto count = capture ? (width == 4 ? 3 : width) : width + 2;
       Require(planned.size() == 1 && !planned[0].instruction &&
-                  planned[0].serial == held + "00" &&
-                  planned[0].serial_expected == std::string(width + 2, 'x') &&
+                  planned[0].serial == std::string(count - 2, '1') + "00" &&
+                  planned[0].serial_expected == std::string(count, 'x') &&
                   !planned[0].writes.count("core.target") &&
                   scheduler.Value("core.target") == held &&
                   scheduler.Value("core.gate") == "00",
@@ -8618,6 +8699,7 @@ int main(int argc, char* argv[]) {
     if (argc == 2 && std::string(argv[1]) == "--reserved-search") {
       TestRawTapIrScans();
       TestHiddenClientEvents();
+      TestHiddenReservations();
       TestHiddenScanState();
       TestMixedPreparationRollback();
       return 0;
@@ -8815,6 +8897,7 @@ int main(int argc, char* argv[]) {
     TestPrimaryLimits();
     TestPrimaryControllingState();
     TestDataReservationRollback();
+    TestHiddenReservations();
     TestHiddenScanState();
     TestTapScheduling(false, false, false);
     TestTapScheduling(true, false, false);

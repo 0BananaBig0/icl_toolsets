@@ -58,6 +58,15 @@ Module Chains { ScanInPort si;
                     self.assertIn(b'iWrite a 0b1001', output)
                     self.assertIn(f'iWrite b 0b{value:04b}'.encode(), output)
 
+    def test_reserved_inverted_input(self):
+        source = NETWORK.replace('ScanInSource si; CaptureSource b;',
+                                 'ScanInSource ~si; CaptureSource b;')
+        setup = 'iTake b[1:0]; iState b 6; '
+        text = self.replay(source, 'iPDLLevel 1\niProcsForModule Chains\niReset; ' + setup +
+                           'iWrite a 9; iWrite b[3:2] 1; iApply -together; iRelease b[1:0];\n')
+        self.assertIn(b'iWrite a 0b1001', text)
+        self.reject(source, setup + 'iWrite a 8; iWrite b[3:2] 1; iApply -together;')
+
     def test_different_register_boundaries_and_ascending_indices(self):
         source = NETWORK.replace('ScanRegister b[3:0] {ScanInSource si; CaptureSource b; ResetValue 0;}',
                                  'ScanRegister hi[0:1] {ScanInSource si; CaptureSource hi; ResetValue 0;} '

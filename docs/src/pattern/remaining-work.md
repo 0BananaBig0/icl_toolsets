@@ -219,10 +219,12 @@ accepting coincident updates.
 ## Ownership and scheduling scale
 
 The [extended scan](architecture.md#extended-scans-for-hidden-registers)
-supports one fully known hidden register on a standalone client or single
-TAP. Multiple simultaneous holds, partial holds and mixed reads and writes
-remain outside this optimization. Shorter scans that reuse captured bits
-need proof that those bits survive the actual shift and reset events.
+tries a fixed-path capture overlap for a single hold and bounded full-depth
+alternatives for multiple holds. Finding the shortest compatible stream
+across several masks, switched routes and independently gated lanes remains
+open. Shared-TDI logical writes currently need an explicit all-lane group
+that fits one scan. More general setup and serialization require proof
+that peer captures, updates and user barriers survive the change.
 
 The [multi-TAP workload](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 compares 2, 4, 16 and 32 lanes under contention. Extend the comparison

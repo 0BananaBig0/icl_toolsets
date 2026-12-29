@@ -53,6 +53,18 @@ Module MultiTapTop {
     return source + '}\n', '\n'.join(models)
 
 
+def hidden_network(peer, separate=False):
+    source, models = network((4, peer), (4, 4), separate_clocks=separate)
+    hidden = source.split('Module MultiTapTop')[0].replace('TapCell', 'HiddenCell')
+    hidden = hidden.replace('Source value[0];', 'Source route;')
+    hidden = hidden.replace('ScanRegister value[$W-1:0] { ScanInSource si;',
+        "ScanRegister gate[1:0] { ScanInSource si; ResetValue 0; }\n"
+        " ScanMux route SelectedBy gate[0] { 1'b0: gate[0]; 1'b1: value[0]; }\n"
+        " ScanRegister value[$W-1:0] { ScanInSource gate[0];")
+    source = hidden + source.replace('c0 Of TapCell', 'c0 Of HiddenCell')
+    return source, models
+
+
 class MultipleTaps(unittest.TestCase):
     setUp = helpers.TapPdlReplay.setUp
     run_tool = helpers.TapPdlReplay.run_tool
@@ -847,6 +859,73 @@ Module Side {{
         self.assertEqual(output, self.run_tool(pdl, 'flat.pdl', inputs=flat))
         self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'flat-replay.pdl', inputs=flat))
         return output
+
+    def test_hidden_hold_with_peer(self):
+        for separate, peer in ((False, 3), (True, 5), (False, 7)):
+            with self.subTest(separate=separate, peer=peer):
+                source, models = hidden_network(peer, separate)
+                program = self.prepare(source, models, 2,
+                    'iReset\niWrite tap0.INSTRUCTION 3\niWrite tap1.INSTRUCTION 3\niApply -together\n'
+                    'iWrite c0.gate 2\niWrite c1.value 1\niApply -together\n'
+                    'iTake c0.value\niState c0.value 11\n'
+                    'iWrite c0.gate 0\niWrite c1.value 5\niApply -together\niRelease c0.value\n')
+                output = self.run_tool(program, extra=('--debug',))
+                self.assertIn('iWrite c1.value 0b' + format(5, f'0{peer}b'), output)
+                self.assertIn('iTake c0.value\n', output)
+                self.assertEqual(output, self.run_tool(self.root / 'result.pdl', 'replay.pdl'))
+                self.assertEqual(output, self.run_tool(program, 'flat.pdl',
+                                                       inputs=['--icl', 'debug/MultiTapTop.icl']))
+
+    def test_reserved_peer_keeps_replay_length(self):
+        source, models = hidden_network(8)
+        program = self.prepare(source, models, 2,
+            'iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; iApply -together; '
+            'iWrite c0.gate 1; iApply; iTake c0.value; iTake c1.value; '
+            'iWrite c0.value 11; iWrite c0.gate 2; iWrite c1.value 1; iApply -together; '
+            'iWrite c0.gate 0; iWrite tap1.INSTRUCTION 4; iApply -together;\n')
+        timing = ('--stil', 'peer.stil', '--stil_timing', '100', '25', '75', '20')
+        text = self.run_tool(program, extra=('--debug', *timing))
+        vectors = (self.root / 'peer.stil').read_bytes()
+        for model in (self.inputs, ['--icl', 'debug/MultiTapTop.icl']):
+            self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'again.pdl',
+                                                 inputs=model, extra=timing))
+            self.assertEqual(vectors, (self.root / 'peer.stil').read_bytes())
+
+    def test_hidden_hold_with_composite_peer(self):
+        source, models = hidden_network(4)
+        source = source.replace('ScanRegister value[$W-1:0] { ScanInSource si;',
+            'ScanRegister head[2:0] { ScanInSource si; ResetValue 0; } '
+            'ScanRegister value[$W-1:0] { ScanInSource head[0];')
+        program = self.prepare(source, models, 2,
+            'iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; iApply -together; '
+            'iWrite c0.gate 2; iWrite c1.value 1; iApply -together; '
+            'iTake c0.value; iState c0.value 11; iWrite c0.gate 0; '
+            'iWrite c1.head 4; iWrite c1.value 5; iApply -together; iRelease c0.value;\n')
+        text = self.run_tool(program)
+        self.assertIn('iWrite c1.head 0b100', text)
+        self.assertIn('iWrite c1.value 0b0101', text)
+        self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'again.pdl'))
+
+    def test_shared_tdi_hidden_hold(self):
+        # 110100 on TDI loads 00 into the gate, 1011 into hidden storage
+        # and 001 into the shorter peer. The seventh tick case adds a prefix.
+        for peer, value, conflict in ((3, 1, 0), (7, 22, 20)):
+            with self.subTest(peer=peer):
+                source, models = hidden_network(peer, separate=True)
+                program = self.prepare(source, models.replace('TDI1', 'TDI0'), 2,
+                    'iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; iApply -together; '
+                    f'iWrite c0.gate 2; iWrite c1.value {1 << (peer - 1)}; iApply -together; '
+                    'iTake c0.value; iState c0.value 11; iWrite c0.gate 0; '
+                    f'iWrite c1.value {value}; iApply -together; iRelease c0.value;\n')
+                text = self.run_tool(program, extra=('--debug',))
+                self.assertIn(f'iWrite c1.value 0b{value:0{peer}b}\n', text)
+                self.assertEqual(text, self.run_tool(self.root / 'result.pdl', 'replay.pdl'))
+                self.assertEqual(text, self.run_tool(program, 'flat.pdl',
+                                                      inputs=['--icl', 'debug/MultiTapTop.icl']))
+                program.write_text(program.read_text().replace(f'c1.value {value};',
+                                                              f'c1.value {conflict};'))
+                self.run_tool(program, ok=False)
+                self.assertEqual(text, (self.root / 'result.pdl').read_text())
 
     def test_physical_replay_of_serial_bound_taps(self):
         # Tessent ExpandedPlain exported the two separately expanded controllers.

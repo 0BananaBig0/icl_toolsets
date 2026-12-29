@@ -152,6 +152,23 @@ iScan IFB 4 -si 10 -so 0; iApply
             self.assertEqual(previous.read_text(), 'previous result')
             self.assertEqual(stil.read_text(), 'previous STIL')
 
+    def test_shared_tdi_grouped_logical_scans(self):
+        self.shared_input_board()
+        setup = 'iWrite cA.tapA.INSTRUCTION 3; iWrite cB.tapA.INSTRUCTION 3; iApply -together\n'
+        source = self.source(setup + 'iWrite cA.a.value 9; iWrite cB.a.value 9; iApply -together\n')
+        timing = ('--stil', 'joint.stil', '--stil_timing', '100', '25', '75', '20')
+        result = self.run_tool(source, extra=timing)
+        self.assertEqual(result.count('iApply -together'), 2)
+        waveform = (self.root / 'joint.stil').read_text()
+        self.assertEqual(waveform.count('"DINA" In;'), 1)
+        self.assertIn('"CKA" = P; "CKB" = P;', waveform)
+        self.assertEqual(result, self.run_tool(self.root / 'result.pdl', 'again.pdl', extra=timing))
+        self.assertEqual(waveform, (self.root / 'joint.stil').read_text())
+        conflict = self.source(setup + 'iWrite cA.a.value 9; iWrite cB.a.value 6; iApply -together\n')
+        self.run_tool(conflict, ok=False, extra=timing)
+        self.assertEqual(result, (self.root / 'result.pdl').read_text())
+        self.assertEqual(waveform, (self.root / 'joint.stil').read_text())
+
     def test_shared_tdi_rejects_ordinary_and_multiple_raw_applies(self):
         self.shared_input_board()
         for body in ('iWrite cA.a.value 3; iApply\n',

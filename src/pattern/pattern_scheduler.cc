@@ -4983,8 +4983,29 @@ class ScanScheduler::Impl {
       bool physical = false, const PioObservation& observe = {},
       bool preparation = false, bool allow_selectors = false) {
     if (shared_tap_input_ && !operations.empty()) {
-      throw std::runtime_error(
-          "shared TAP input requires one raw scan per apply");
+      // Only explicit all-lane groups can opt in to coincident clock edges.
+      // Targeted raw scans continue to park every unrequested peer.
+      std::set<size_t> owners;
+      if (together && !physical && !permitted_tap_data && !preparation &&
+          (!stil_ || !stil_->HasDifferentTimeplates()) &&
+          std::all_of(netlist_.taps.begin(), netlist_.taps.end(),
+                      [&](const auto& item) {
+                        return item.second.pins.at("tap_scan_in") ==
+                               tap_->pins.at("tap_scan_in");
+                      })) {
+        for (const auto& op : operations) {
+          if (op.command != "iWrite") continue;
+          const auto target = ResolvePdlTarget(netlist_, op.arguments.at(0));
+          for (const auto& bit : target.bits) {
+            const auto owner = register_taps_.find(bit.node);
+            if (owner != register_taps_.end()) owners.insert(owner->second);
+          }
+        }
+      }
+      if (owners.size() != netlist_.taps.size())
+        throw std::runtime_error(
+            "shared TAP input requires one raw scan per apply or an explicit "
+            "simultaneous write to every TAP with matching clock timing");
     }
     if (!overrides_.pins.empty()) {
       for (const auto& operation : operations) {
@@ -5691,9 +5712,10 @@ class ScanScheduler::Impl {
       // Match Solve's empty-apply exit before constructing an event proof.
       if (operations.empty() && !NeedsEndState(end_states_)) return {};
       const auto solve = [&] {
-        return Solve(operations, together, kMaxSteps, {}, true, preserved,
-                     explicit_writes, std::nullopt, permitted_tap_data,
-                     physical, observe, nullptr, allow_selectors);
+        return Solve(operations, together, shared_tap_input_ ? 1 : kMaxSteps,
+                     {}, true, preserved, explicit_writes, std::nullopt,
+                     permitted_tap_data, physical, observe, nullptr,
+                     allow_selectors);
       };
       if (!together && !physical && !permitted_tap_data && !observe &&
           explicit_writes && preserved.empty() && operations.size() == 1 &&
@@ -8292,6 +8314,7 @@ class ScanScheduler::Impl {
   struct Frame {
     Values state, loads, fill;
     std::map<Key, SymbolicValue> extended_inputs;
+    std::vector<size_t> extended_holds;
     std::vector<CaptureComparison> comparisons;
     Values instructions;
     std::optional<z3::expr> parallel;
@@ -8577,8 +8600,13 @@ class ScanScheduler::Impl {
         if (paired_inputs) {
           solver.add(z3::implies(enabled, sources[id] == sources[next]));
         }
+        // Coincident TAP lanes use the longest active suffix on their TDI.
+        const auto longer =
+            shared_tap_input_
+                ? enabled && input_lengths[id] > input_lengths[next]
+                : enabled;
         input_lengths[next] =
-            z3::ite(enabled, input_lengths[id], input_lengths[next]);
+            z3::ite(longer, input_lengths[id], input_lengths[next]);
         observed[next] =
             observed[next].is_false() ? enabled : observed[next] || enabled;
       }
@@ -9873,10 +9901,9 @@ class ScanScheduler::Impl {
     // An unproved fast-path equivalence must use the concrete event model.
     return solver.check() != z3::unsat;
   }
-  size_t MaximumScanLength() const { return ScanDepths(kMissing).first; }
-
-  std::pair<size_t, size_t> ScanDepths(size_t held) const {
-    size_t depth = 0;
+  // Collect the input depth of each protected register in the same pass
+  // that bounds the ordinary event model, including hidden mux arms.
+  size_t MaximumScanLength(std::map<size_t, size_t>* depths = nullptr) const {
     std::vector<size_t> lengths(graph_.size());
     for (size_t id : order_) {
       for (const auto& edge : graph_[id].edges) {
@@ -9885,13 +9912,58 @@ class ScanScheduler::Impl {
       const auto reg = graph_[id].bit.node;
       if (reg != kMissing && netlist_.nodes[reg].kind == "ScanRegister") {
         lengths[id] += netlist_.nodes[reg].Width();
-        if (reg == held) depth = std::max(depth, lengths[id]);
+        if (depths) {
+          auto found = depths->find(reg);
+          if (found != depths->end())
+            found->second = std::max(found->second, lengths[id]);
+        }
       }
     }
     size_t maximum = 0;
     for (size_t root : roots_) maximum = std::max(maximum, lengths[root]);
-    return {maximum, depth};
+    return maximum;
   }
+  // For a fixed input chain, the last N-k updated bits are the first
+  // N-k captures. Nominate one overlap. ScanEvents still proves the actual
+  // enables, resets, route, SI and every other load before accepting it.
+  size_t ShorterScan(size_t id, size_t depth, const std::string& held) const {
+    if (depth > 1024 || depth <= held.size()) return depth;
+    size_t remaining = depth;
+    std::string capture(depth, 'x');
+    auto vertex = ids_.at({id, netlist_.nodes[id].right});
+    while (remaining) {
+      const auto& v = graph_[vertex];
+      if (v.bit.node == kMissing || v.edges.size() != 1 ||
+          v.edges.front().inverted || v.edges.front().choice != kMissing)
+        return depth;
+      const auto& node = netlist_.nodes[v.bit.node];
+      if (node.kind == "ScanRegister") {
+        remaining -= node.Width();
+        const auto source = node.inputs.find("CaptureSource");
+        if (source != node.inputs.end()) {
+          if (std::any_of(source->second.begin(), source->second.end(),
+                          [&](const auto& bit) {
+                            return bit.node != kMissing &&
+                                   bit.node != v.bit.node;
+                          }))
+            return depth;
+          capture.replace(remaining, node.Width(),
+                          state_.ReadBits(source->second));
+        }
+      }
+      vertex = v.edges.front().next;
+    }
+    for (size_t overlap = held.size() - 1; overlap; --overlap) {
+      const size_t start = held.size() - overlap;
+      size_t i = 0;
+      while (i < overlap &&
+             (held[start + i] == 'x' || held[start + i] == capture[i]))
+        ++i;
+      if (i == overlap) return depth - overlap;
+    }
+    return depth;
+  }
+
   Values SerialPins(const Values& state, const Frame& frame, size_t time,
                     size_t tick) {
     auto pins = EventPins(state, frame, "shift");
@@ -11191,7 +11263,10 @@ class ScanScheduler::Impl {
       }
     }
     if (together && !targets.goals.empty()) {
-      if (netlist_.taps.size() > 1 && netlist_.serial_taps.empty()) {
+      // Shared TDI groups already passed the all-lane isolation check.
+      // Their event model enforces one input value on each coincident edge.
+      if (!shared_tap_input_ && netlist_.taps.size() > 1 &&
+          netlist_.serial_taps.empty()) {
         std::optional<size_t> first;
         for (const auto& [id, bits] : targets.goals) {
           const auto owner = register_taps_.find(id);
@@ -12342,7 +12417,7 @@ class ScanScheduler::Impl {
         !client_group.empty() && NeedsScanEvents(client_group);
     bool events =
         independent_instructions || client_events || event_mode.value_or(false);
-    if (!overrides_.pins.empty() ||
+    if (shared_tap_input_ || !overrides_.pins.empty() ||
         (netlist_.strict_ieee && !independent_clients_.empty())) {
       events = true;
     } else if (!event_mode) {
@@ -12379,21 +12454,35 @@ class ScanScheduler::Impl {
       auto planned = TryAddressedWrites(goals, preserved, explicit_writes);
       if (planned) return std::move(*planned);
     }
-    // Try flushing a protected shadow through its full input depth. An
-    // unrelated TAP path (e.g. IDCODE) can be much longer than this chain.
-    size_t held = kMissing;
-    if (events && !event_mode && !mixed && !permitted_tap_data &&
-        netlist_.taps.size() <= 1 && !opaque_model_ &&
-        overrides_.pins.empty() && !goals.empty() && expected.empty() &&
-        data_reads.empty() && data_plan.order.empty() && end_states_.empty() &&
-        preserved.size() == 1 &&
-        preserved.begin()->second.find('x') == std::string::npos &&
-        !required.count(preserved.begin()->first) &&
-        !instruction_registers_.count(preserved.begin()->first)) {
-      held = preserved.begin()->first;
+    // Include TryGreedy's one-frame attempt before it starts looking for
+    // prerequisites. A destructive first update cannot be repaired later.
+    std::map<size_t, size_t> depths;
+    if (events && (!event_mode || max_steps == 1) && fixed_loads.empty() &&
+        !physical && !mixed && !permitted_tap_data &&
+        next_capture_ == kMissing && shift_lengths_.empty() && !opaque_model_ &&
+        overrides_.pins.empty() && !goals.empty() && data_reads.empty() &&
+        data_plan.order.empty() && end_states_.empty()) {
+      for (const auto& [id, bits] : preserved) {
+        if (!required.count(id) && !instruction_registers_.count(id) &&
+            netlist_.nodes[id].kind == "ScanRegister" &&
+            bits.find_first_of("01") != std::string::npos)
+          depths.emplace(id, 0);
+      }
     }
-    const auto [maximum, depth] =
-        events ? ScanDepths(held) : std::pair<size_t, size_t>{};
+    const size_t maximum =
+        events ? MaximumScanLength(depths.empty() ? nullptr : &depths) : 0;
+    std::vector<size_t> lengths;
+    for (const auto& [id, depth] : depths) {
+      if (depth > 1) lengths.push_back(depth);
+    }
+    std::sort(lengths.begin(), lengths.end(), std::greater<size_t>());
+    lengths.erase(std::unique(lengths.begin(), lengths.end()), lengths.end());
+    if (lengths.size() > 4) lengths.resize(4);
+    if (depths.size() == 1 && !lengths.empty()) {
+      const auto& [id, depth] = *depths.begin();
+      const auto shorter = ShorterScan(id, depth, preserved.at(id));
+      if (shorter < depth) lengths.insert(lengths.begin(), shorter);
+    }
     // Keep joint optimization for small networks; wide event histories need
     // replayed prerequisite batches to bound cross-frame expression growth.
     if (allow_greedy && !mixed && data_plan.order.empty() &&
@@ -12405,11 +12494,14 @@ class ScanScheduler::Impl {
     }
     const size_t event_bits = events ? EventWorkSize() : 0;
     const auto start = std::chrono::steady_clock::now();
-    // Prefer the ordinary one-scan solution. Try one extended scan before
-    // increasing the horizon, without changing the remaining search.
-    for (size_t attempt = 1; attempt <= max_steps + (depth != 0); ++attempt) {
-      const bool extend = depth && attempt == 2;
-      const size_t horizon = attempt - (depth && attempt > 1);
+    // Ordinary first, then bounded one-frame alternatives before horizon 2.
+    for (size_t attempt = 1; attempt <= max_steps + lengths.size(); ++attempt) {
+      const bool extend = attempt > 1 && attempt <= lengths.size() + 1;
+      const size_t depth = extend ? lengths[attempt - 2] : 0;
+      const size_t event_length =
+          extend && roots_.size() == 1 ? depth : maximum;
+      const size_t horizon =
+          attempt == 1 || extend ? 1 : attempt - lengths.size();
       if (horizon * reset_work_ > 1048576) {
         throw std::runtime_error(
             "client reset resource limit; fixed point not proved");
@@ -12535,17 +12627,35 @@ class ScanScheduler::Impl {
         const auto scan_events =
             ConstrainScanControls(solver, state, frame, time, events);
         if (extend) {
-          solver.add(*frame.clocks < ScanCount(depth));
-          solver.add(!frame.active.at(held) &&
-                     scan_events.at("shift").at(held) &&
-                     scan_events.at("update").at(held));
-          frame.clocks = ScanCount(depth);
+          // A peer may span several registers. Keep its entire selected
+          // length and allow programmable leading ticks on shorter lanes.
+          const auto candidate = ScanCount(depth);
+          if (roots_.size() == 1) {
+            solver.add(*frame.clocks <= candidate);
+            frame.clocks = candidate;
+          } else {
+            frame.clocks =
+                z3::ite(*frame.clocks > candidate, *frame.clocks, candidate);
+          }
+          auto any_hidden = context_.bool_val(false);
+          for (const auto& [id, length] : depths) {
+            // Even an idle peer can affect which lengths are tried and
+            // whether capture shortening applies. Retain it for replay.
+            frame.extended_holds.push_back(id);
+            if (length < depth) continue;
+            const auto hidden = !frame.active.at(id) &&
+                                scan_events.at("shift").at(id) &&
+                                scan_events.at("update").at(id);
+            any_hidden = any_hidden || hidden;
+          }
+          solver.add(any_hidden);
           for (const auto& [key, path] : frame.inputs) {
             const auto name = "extended_" + netlist_.nodes[key.first].name +
                               "_" + std::to_string(key.second);
             frame.extended_inputs.emplace(
-                key, SymbolicValue{context_.bv_const(name.c_str(), depth),
-                                   ~context_.bv_val(0, depth)});
+                key,
+                SymbolicValue{context_.bv_const(name.c_str(), event_length),
+                              ~context_.bv_val(0, event_length)});
           }
         }
         auto data_event = scan || any_drive;
@@ -12690,9 +12800,8 @@ class ScanScheduler::Impl {
           const bool single_tap_frame =
               horizon == 1 && netlist_.taps.size() > 1 && !mixed && !physical &&
               (independent_instructions || max_steps == 1);
-          next = ScanEvents(solver, state, frame, &shifts, time,
-                            extend ? depth : maximum, event, scan_events,
-                            single_tap_frame);
+          next = ScanEvents(solver, state, frame, &shifts, time, event_length,
+                            event, scan_events, single_tap_frame);
         }
         if (client_controls_) next = EventPins(next, frame, "update");
         SymbolicNetwork scan_after(netlist_, context_, next, global_resets_);
@@ -12942,8 +13051,8 @@ class ScanScheduler::Impl {
       for (const auto& [id, observed] : data_read_done) solver.add(observed);
       for (const auto& complete : simultaneous) solver.add(complete);
       const bool lookahead = next_capture_ != kMissing;
-      if (lookahead || (horizon <= 2 && netlist_.taps.size() > 1 && !mixed &&
-                        read_order.empty())) {
+      if (lookahead || (!extend && horizon <= 2 && netlist_.taps.size() > 1 &&
+                        !mixed && read_order.empty())) {
         auto model =
             lookahead ? LookaheadModel(solver, state, frames, cycles, changes)
                       : MinimumTapLoads(solver, frames, cycles, changes);
@@ -13236,9 +13345,8 @@ class ScanScheduler::Impl {
     std::map<size_t, std::string> parked;
     std::set<size_t> clock, modes;
     if (shared_tap_input_) {
-      if (!lane || lanes.size() != 1) {
-        throw std::runtime_error(
-            "shared TAP input requires one raw scan per apply");
+      if (lanes.size() != (lane ? 1u : netlist_.taps.size())) {
+        throw std::runtime_error("incomplete shared TAP scan group");
       }
       for (const auto& [name, tap] : netlist_.taps) {
         const auto reset = tap.pins.find("tap_scan_reset");
@@ -13566,11 +13674,16 @@ class ScanScheduler::Impl {
       lanes.emplace_back(input_bit, std::move(lane));
     }
     if (!frame.extended_inputs.empty()) {
-      step.extended_hold = preserved.begin()->first;
+      for (size_t id : frame.extended_holds)
+        step.extended_holds.emplace(id, preserved.at(id));
+      const auto ticks = model.eval(*frame.clocks, true).get_numeral_uint();
       for (auto& [input, lane] : lanes) {
         auto stream =
             Decode(model, frame.extended_inputs.at({input.node, input.index}));
         std::reverse(stream.begin(), stream.end());
+        if (ticks > stream.size())
+          throw std::logic_error("extended scan exceeds event history");
+        stream.resize(ticks);
         if (stream.size() < lane.serial.size() ||
             stream.compare(stream.size() - lane.serial.size(),
                            lane.serial.size(), lane.serial) != 0) {

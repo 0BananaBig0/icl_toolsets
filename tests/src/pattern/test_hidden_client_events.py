@@ -65,6 +65,32 @@ class HiddenClients(unittest.TestCase):
                 else:
                     self.replay(NETWORK, body)
 
+    def test_callback_cannot_restore_expired_assignment(self):
+        source = NETWORK.replace('Module SliceInstrument {',
+            'Module SliceInstrument { DataRegister proxy { WriteCallBack SliceInstrument store <D>; }')
+        for setup in ('', 'iTake target; iState target 11; iRelease target; ',
+                      'iProc own {} {iTake target; iState target 11}; iCall own; '):
+            with self.subTest(setup=setup):
+                body = ('iPDLLevel 1\niProcsForModule SliceInstrument\n'
+                        'iProc store {d} {iWrite gate 2; iApply; iWrite gate 0; iApply}\n'
+                        'iReset; iWrite gate 1; iApply; ' + setup +
+                        'iWrite target 11; iWrite proxy 0; iApply;\n')
+                self.assertIn('extended scan requires a replayable assignment to target',
+                              self.reject(source, body))
+
+    def test_raw_refresh_keeps_original_hold(self):
+        prefix = 'iPDLLevel 1\niProcsForModule SliceInstrument\niReset\niWrite gate 1\niApply\n'
+        raw = 'iScan client 6 -si 0b101110 -so 0bxxxxxx\niApply\n'
+        for state in ('iState target 5\n', ''):
+            with self.subTest(state=state):
+                output = self.replay(NETWORK, prefix + 'iTake target\n' + state + raw +
+                                     'iWrite gate 0\niApply\niRelease target\n')
+                self.assertEqual(output.count(raw.encode()), 1)
+                self.assertEqual(output.count(b'iTake target\n'), int(bool(state)))
+                if state:
+                    self.assertIn(b'iTake target\niState target 0b0101\n' + raw.encode(), output)
+                    self.assertTrue(output.endswith(b'iRelease target\n'))
+
     def test_preserve_hidden_client(self):
         body = PDL.replace('iWrite target 5; iApply',
                            'iTake target; iState target 0; iWrite gate 1; iApply; iRelease target')

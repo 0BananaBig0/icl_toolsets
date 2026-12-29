@@ -432,6 +432,18 @@ void FinishPattern(std::string& text, const std::string& top, bool modeled,
   }
 }
 
+std::string SliceName(const pattern::NetlistNode& node, size_t begin,
+                      size_t end) {
+  if (!begin && end == node.Width()) return node.name;
+  const auto index = [&](size_t n) {
+    const auto d = static_cast<int64_t>(n);
+    return node.left + (node.left <= node.right ? d : -d);
+  };
+  auto target = node.BaseName() + "[" + std::to_string(index(begin));
+  if (end - begin > 1) target += ":" + std::to_string(index(end - 1));
+  return target + "]";
+}
+
 template <typename Predicate>
 void WriteSlices(std::string& out, const pattern::NetlistNode& node,
                  const std::string& bits, Predicate include) {
@@ -444,16 +456,7 @@ void WriteSlices(std::string& out, const pattern::NetlistNode& node,
     }
     size_t j = i + 1;
     while (j < bits.size() && include(j)) ++j;
-    auto target = node.name;
-    const auto index = [&](size_t n) {
-      const auto d = static_cast<int64_t>(n);
-      return node.left + (node.left <= node.right ? d : -d);
-    };
-    if (i || j < bits.size()) {
-      target = node.BaseName() + "[" + std::to_string(index(i));
-      if (j - i > 1) target += ":" + std::to_string(index(j - 1));
-      target += "]";
-    }
+    const auto target = SliceName(node, i, j);
     out += Command({"iWrite", target, "0b" + bits.substr(i, j - i)});
     i = j;
   }
@@ -1027,8 +1030,15 @@ std::string Generate(
   std::optional<std::set<std::pair<size_t, int64_t>>> selects;
   // Ordinary output drops reservations. When extra shifts depend on a hold,
   // bracket its actual assignment and last use without inventing an iState.
-  std::map<size_t, size_t> assignments;
-  std::map<std::pair<size_t, size_t>, size_t> holds;
+  // Each assigned bit has an independent origin. A new take cannot use
+  // that origin until Assigned observes a fresh controlling assignment.
+  std::map<std::pair<size_t, size_t>, size_t> assignments;
+  std::map<std::tuple<size_t, size_t, size_t>, size_t> holds;
+  const auto remember = [&](size_t id, size_t offset, size_t position) {
+    const auto held = reservations.Values().find(id);
+    if (held != reservations.Values().end() && held->second.at(offset) != 'x')
+      assignments[{id, offset}] = position;
+  };
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
       if (output_stil) output_stil->Append(step.tap_vectors);
@@ -1052,8 +1062,10 @@ std::string Generate(
         if (!reservations.Values().empty()) {
           const auto node = netlist.node_ids.find(name);
           if (node != netlist.node_ids.end() &&
-              reservations.Values().count(node->second))
-            assignments[node->second] = begin;
+              reservations.Values().count(node->second)) {
+            for (size_t bit = 0; bit < bits.size(); ++bit)
+              remember(node->second, bit, begin);
+          }
         }
         result += Command({"iWrite", name, "0b" + bits});
         resets.Load(name, bits, begin, result.size(),
@@ -1069,15 +1081,23 @@ std::string Generate(
       if (!step.defer_apply) {
         result += step.together ? "iApply -together\n" : "iApply\n";
       }
-      if (step.extended_hold && !phase) {
-        const auto id = *step.extended_hold;
-        const auto start = assignments.find(id);
-        if (start == assignments.end()) {
-          throw std::runtime_error(
-              "extended scan requires a replayable assignment to " +
-              netlist.nodes.at(id).name);
+      if (phase) continue;
+      for (const auto& [id, mask] : step.extended_holds) {
+        // Callback caller goals can constrain a released bit. Only a live
+        // reservation authorizes replay of its earlier assignment.
+        const auto live = reservations.Values().find(id);
+        for (size_t bit = 0; bit < mask.size(); ++bit) {
+          if (mask[bit] == 'x') continue;
+          const auto origin = assignments.find({id, bit});
+          if (origin == assignments.end() ||
+              live == reservations.Values().end() ||
+              live->second.at(bit) == 'x') {
+            throw std::runtime_error(
+                "extended scan requires a replayable assignment to " +
+                netlist.nodes.at(id).name);
+          }
+          holds[{origin->second, id, bit}] = result.size();
         }
-        holds[{start->second, id}] = result.size();
       }
     }
   };
@@ -1364,7 +1384,8 @@ std::string Generate(
           }
           reservations.AssignedScans(assigned, scheduler);
           append_steps(preparations);
-          for (size_t id : assigned) assignments.erase(id);
+          // Raw SI refreshes an existing hold. Replay it in place inside
+          // that interval, without creating an origin for an unwritten take.
           for (const auto& scan : applied) {
             result += OperationText(
                 scan, !pattern::ReadScanFields(scan).chain.empty());
@@ -1541,17 +1562,13 @@ std::string Generate(
           resets.Observe(operation);
           reservations.Assigned({operation}, scheduler);
           if (!reservations.Values().empty()) {
-            // Indexed and aliased assumptions must supersede an older take.
-            std::map<size_t, std::set<int64_t>> covered_bits;
             for (const auto& bit : target.bits) {
-              if (reservations.Values().count(bit.node))
-                covered_bits[bit.node].insert(bit.index);
-            }
-            for (const auto& [id, indices] : covered_bits) {
-              if (indices.size() == netlist.nodes.at(id).Width())
-                assignments[id] = result.size();
-              else
-                assignments.erase(id);
+              if (!reservations.Values().count(bit.node)) continue;
+              const auto& node = netlist.nodes.at(bit.node);
+              remember(bit.node,
+                       node.left <= node.right ? bit.index - node.left
+                                               : node.left - bit.index,
+                       result.size());
             }
           }
           result += Command({"iState", name, "0b" + bits});
@@ -1642,9 +1659,16 @@ std::string Generate(
     // Earlier optional load omissions use byte offsets in the original text.
     if (reset_output) reset_output->holds.clear();
     std::map<size_t, std::string> inserts;
-    for (const auto& [assignment, end] : holds) {
-      const auto& [begin, id] = assignment;
-      const auto& name = netlist.nodes.at(id).name;
+    // In origin order, a release is inserted before a retake at the same
+    // position. Merge only adjacent bits with identical lifetimes.
+    for (auto it = holds.begin(); it != holds.end();) {
+      const auto [begin, id, first] = it->first;
+      const auto end = it->second;
+      size_t last = first + 1;
+      while (++it != holds.end() &&
+             it->first == std::make_tuple(begin, id, last) && it->second == end)
+        ++last;
+      const auto name = SliceName(netlist.nodes.at(id), first, last);
       inserts[begin] += Command({"iTake", name});
       inserts[end] += Command({"iRelease", name});
     }

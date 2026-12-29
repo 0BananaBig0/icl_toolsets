@@ -297,7 +297,7 @@ record the clause, inputs and results in the test or its comparison notes.
 
 Run these checks from the repository root. The
 [`--reserved-search` selector](../../../../tests/src/pattern/pattern_scheduler_test.cc)
-runs four scheduler test functions. It exits silently on success. The
+runs five scheduler test functions. It exits silently on success. The
 Python checks exercise the generator through public PDL.
 
 ```sh
@@ -306,7 +306,10 @@ make -s build/pattern_scheduler_test build/icl-pattern-generation
 build/pattern_scheduler_test --reserved-search
 python3 tests/src/pattern/test_hidden_client_events.py build/icl-pattern-generation
 python3 tests/src/pattern/test_hidden_scan_events.py build/icl-pattern-generation
-python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_selection_resets_pending_capture
+python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_selection_resets_pending_capture MultipleTaps.test_hidden_hold_with_peer MultipleTaps.test_shared_tdi_hidden_hold MultipleTaps.test_reserved_peer_keeps_replay_length MultipleTaps.test_hidden_hold_with_composite_peer
+python3 tests/src/pattern/test_independent_tap_phases.py build/icl-pattern-generation IndependentTapPhases.test_hidden_hold_during_peer_ir
+python3 tests/src/pattern/test_shared_scan_inputs.py build/icl-pattern-generation SharedScanInputs.test_reserved_inverted_input
+python3 tests/src/pattern/test_raw_board_tap.py build/icl-pattern-generation RawBoardTap.test_shared_tdi_grouped_logical_scans
 ```
 
 `TestRawTapIrScans` checks that automatic setup cannot change
@@ -331,8 +334,17 @@ Shift counts exclude TAP navigation.
 | --- | ---: | ---: | --- | --- |
 | Standalone client | 2 | 6 | `000001` | `10`, `0000` |
 | Two client lanes | 4 | 6 | `000001` and `000000` | `10`, `0000` with the peer also at `0000` |
-| TAP, four bits, omitted or fixed capture | 2 | 6 | `111100` | `00`, `1111` |
-| TAP, 32 bits, omitted or fixed capture | 2 | 34 | 32 ones then `00` | `00`, 32 ones |
+| TAP, four bits, omitted capture | 2 | 6 | `111100` | `00`, `1111` |
+| TAP, four bits, fixed capture | 2 | 3 | `100` | `00`, `1111` |
+| TAP, 32 bits, omitted capture | 2 | 34 | 32 ones then `00` | `00`, 32 ones |
+| TAP, 32 bits, fixed capture | 2 | 32 | 30 ones then `00` | `00`, 32 ones |
+
+`TestHiddenReservations` enumerates the possible captures for each
+chosen stream. With only the low two target bits held at `11`, six clocks
+are sufficient. With target `1011` and tail `10` held, require eight
+clocks of `01110100`. For a self-capturing gate at `10`, require five
+clocks of `10100` and compare `01xxx` in time order. A wrong expectation
+must change the comparison status while the observed gate remains `10`.
 
 The [client](../../../../tests/src/pattern/test_hidden_client_events.py)
 and [TAP](../../../../tests/src/pattern/test_hidden_scan_events.py) tests
@@ -340,6 +352,28 @@ compare source, flattened ICL and generated PDL. The TAP cases also run
 modeled readback. For the [nonuniform target example](../../../src/pattern/pattern-generation.md#hidden-serial-storage-events),
 require byte-identical PDL and STIL with 41 vectors in each run. Losing
 the reservation on replay drops the four shifts that restore `1011`.
+With self-capture and a simultaneous gate read, the corresponding
+40-vector case checks the exact five input and comparison bits.
+The eight-bit peer case compares all STIL vectors after the peer
+switches to an instruction scan. A second case uses a three-bit register
+and a four-bit register on the peer to exercise the full selected length.
+
+The [optional edge driver](../../../../tests/src/pattern/hidden_scan_oracle.sv)
+uses the unmodified `ScanRegister` from
+[Honza255/icl_parser at 333f8bc7](https://github.com/Honza255/icl_parser/blob/333f8bc7a54964138ac14a34fde9e942c496436d/tests/test_icls/benchmarks_conv/HDL/Verilog/test_icl_syntax_5.sv).
+Set `REFERENCE` to that file and `TMPDIR` to a private directory.
+The driver connects a gate, a target and a tail. The final scan bypasses
+the target and tail on SO while both still shift and update. The driver
+checks protected storage after both clock edges.
+
+```sh
+iverilog -g2012 -s hidden_scan_oracle -o "$TMPDIR/oracle" "$REFERENCE" tests/src/pattern/hidden_scan_oracle.sv
+vvp "$TMPDIR/oracle"
+```
+
+Expect the gate to finish at `00` in all four cases. The target finishes
+at `1011`, `0011`, `1011` and `1011` respectively. Only case 2 protects
+the tail, which must remain `10`.
 
 ### Event ordering and independent checks
 

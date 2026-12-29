@@ -211,30 +211,42 @@ pads shorter lanes with leading zeros. A bypass mux can hide a register
 that still shifts and updates. Adding another transaction cannot prevent
 a destructive first update.
 
-For [eligible logical writes](pattern-generation.md#hidden-serial-storage-events),
-`ScanDepths` computes both the maximum path length for the event budget
-and the maximum depth from a serial input through the protected register.
-After an unsatisfiable ordinary one-scan solve, `Solve` tries one scan at
-the latter depth. It requires a shorter visible path and a protected
-register outside that path with shift and update enabled. If the
-extra solve returns unsatisfiable or unknown, search continues with the
-next transaction count.
+For [eligible logical applies](pattern-generation.md#hidden-serial-storage-events),
+`MaximumScanLength` computes the event-work bound and the largest input
+depth through each protected, unrequested ScanRegister in one graph
+traversal. A long inactive IDCODE path need not set the shift count.
+After an unsatisfiable ordinary frame, `Solve` can try up to four distinct
+depths, deepest first. The longest selected peer route can
+raise this minimum, including a route through several registers.
+The one-frame attempt in `TryGreedy` uses the same candidates before
+spending its budget on prerequisites.
 
-`Frame::extended_inputs` stores a symbolic stream per input, with bit
-zero shifted first. All active lanes share the clock count. `ScanEvents`
-constrains visible loads and hidden storage on the actual edges.
-`ReplaySolution` calls `Replay` to check that each stream ends with its
-visible load and to run the complete stream on trial state before commit.
+For one protected register on a fixed, noninverting input path of at
+most 1,024 bits, `ShorterScan` can propose an earlier stop. After `k`
+shifts, the last `N-k` stages of an `N`-bit chain contain its captured
+prefix. A surviving unknown cannot meet a known requirement. This check
+only proposes a length. `ScanEvents` checks capture enables, route,
+shift, update, reset and all held bits together. A failed or inconclusive
+optional solve leaves the remaining bounded search available.
 
-[`ScanStep::extended_hold`](../../../src/pattern/pattern_scheduler.h)
-identifies the register that required extra shifts. In the
-[generator](../../../src/pattern/icl_pattern_generation_main.cc),
-`Generate` records the output position of a whole-register assignment.
-It resolves indexed and aliased `iState` targets to physical bits. A
-partial assumption or raw assignment invalidates an older position.
-Scans using the same assignment share one `iTake` and one `iRelease`
-through the last dependent apply. See the
-[replay checks](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling).
+`Frame::extended_inputs` contains one symbolic stream per physical input,
+with bit zero shifted first. At least one hidden protected register must
+shift and update. The longest visible lane can already provide enough
+clocks if the shorter lane uses its leading ticks for hidden data.
+`Replay` checks visible suffixes and replays the entire stream on trial
+state. Capture comparisons start at their actual outgoing positions.
+Additional outgoing ticks are masked.
+
+[`ScanStep::extended_holds`](../../../src/pattern/pattern_scheduler.h)
+carries the masks used to choose the scan length to the
+[generator](../../../src/pattern/icl_pattern_generation_main.cc).
+An idle peer can affect the choice of length, so replay keeps its hold.
+`Generate` tracks output positions per assigned physical bit. Indexed
+and aliased assumptions can establish different bits at different points.
+A raw refresh keeps the original assignment position. Adjacent bits
+with the same origin and last use share a take and release. When one
+interval ends where another starts, the release precedes the next take.
+See the [replay checks](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling).
 
 ### Apply boundaries
 

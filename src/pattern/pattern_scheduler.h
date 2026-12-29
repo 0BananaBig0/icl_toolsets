@@ -43,8 +43,8 @@ struct ScanStep {
   // Selected IR lanes; an empty set retains the scalar instruction flag.
   std::set<size_t> instruction_taps;
   std::vector<TapVector> tap_vectors;
-  // The preceding assignment must remain protected on logical PDL replay.
-  std::optional<size_t> extended_hold;
+  // Resolved 01x masks needed to reproduce extra shifts on logical replay.
+  std::map<size_t, std::string> extended_holds;
 };
 struct RawHistoryProjection {
   std::string target, expected;

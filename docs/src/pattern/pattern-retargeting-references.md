@@ -848,11 +848,23 @@ See [Z3 license](../../licenses/Z3.txt) for redistribution of solver-linked bina
 ### Reservations on bypassed scan registers
 
 IEEE 1687-2014 §6.4.8(j), (q) and (r) cover capture, reset and update.
-§6.4.17 covers AccessLink instructions, §6.5.2(i) covers alias grouping,
-§§7.9.10–11 and §7.9.14 cover observation, control and apply timing, and
-§§7.9.19–20 cover ownership. The [full-depth shift count](architecture.md#extended-scans-for-hidden-registers)
-is a scheduler choice. The [regressions](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling)
-check the held value at update and the actual serial inputs.
+§6.4.11 covers ScanMux routing, §6.4.17 covers AccessLink instructions
+and §6.5.2(i) covers alias grouping. §§7.9.10–14 describe reads, writes,
+raw scans, interface overrides and apply timing. §§7.9.19–20 cover
+ownership. IEEE 1149.1-2001 §6.1.2 describes the TAP states.
+The [AccessProbe BSDL](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl)
+sets the four-bit IR capture to `0001` and selects IJTAG_ON with `0011`.
+The [candidate lengths](architecture.md#extended-scans-for-hidden-registers)
+are scheduler choices. The [regressions](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling)
+check masked holds, actual serial inputs and observations at the gate.
+
+With Icarus Verilog 14.0 (devel, 78c0c2f-dirty), the
+[edge driver](../../../tests/src/pattern/hidden_scan_oracle.sv) reused the
+`ScanRegister` module from the [pinned source](#honza255icl_parser).
+The whole, partial, multiple and self-capture streams passed. This tests
+register behavior on the reduced wiring. The driver supplies the shift
+counts and controls, so this comparison does not test another scheduler
+or a complete TAP. See the [reproduction commands](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling).
 
 Tessent Shell 2026.2 rejected the vector input association on the
 standalone client during ICL elaboration. With a scalar input and one
@@ -861,10 +873,8 @@ The export omitted `iTake`, so it cannot establish whether the hidden
 target retained its value.
 
 Synopsys `slmip_shell` Y-2026.03-SP1 rejected `read_icl`. The inspected
-`testmax_shell` release exposed no IJTAG commands. The
-[independent open-source replay](#independent-replay-of-the-pinned-scan-and-tap-models)
-uses different fixtures. Direct scheduling comparisons for these holds
-remain unavailable from those tools.
+`testmax_shell` release exposed no IJTAG commands. Direct comparisons
+with vendor scheduling remain unavailable.
 
 ### TCK idle-cycle scheduling
 

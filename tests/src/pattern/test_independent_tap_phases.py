@@ -57,6 +57,18 @@ class IndependentTapPhases(unittest.TestCase):
                                               extra=extra))
         return output
 
+    def test_hidden_hold_during_peer_ir(self):
+        source, models = helpers.hidden_network(3)
+        text = self.replay_source(source, models, 2,
+            'iReset; iWrite tap0.INSTRUCTION 3; iWrite tap1.INSTRUCTION 3; iApply -together; '
+            'iWrite c0.gate 2; iWrite c1.value 4; iApply -together; '
+            'iTake c0.value; iState c0.value 11; iWrite c0.gate 0; '
+            'iWrite tap1.INSTRUCTION 4; iRead tap1.INSTRUCTION 9; iApply -together; '
+            'iRelease c0.value;\n')
+        self.assertEqual(text.count('iRead tap1.INSTRUCTION 0b1001'), 1)
+        self.assertIn('iWrite c0.gate 0b00\niWrite tap1.INSTRUCTION 0b0100\n', text)
+        self.assertTrue(text.endswith('iApply -together\niRelease c0.value\n'))
+
     def test_repeated_mixed_groups(self):
         for count in (2, 4, 16, 32):
             with self.subTest(count=count):
