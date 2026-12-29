@@ -46,8 +46,8 @@ unlet s:lineEnd
 syntax region tclString start=/^"/ start=/"\%({\*}"\|[\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
       \ contains=@tclSpecialC,@tclVarRefC,tclEmbeddedStatement,@Spell
 " Keep option-like list elements such as -si out of the PDL switch rules.
-syntax keyword tclCommand list nextgroup=@pdlListArgs skipwhite
 syntax cluster pdlListArgs contains=pdlListItem,pdlListContinue
+syntax cluster pdlOuterListArgs contains=pdlOuterListItem,pdlOuterListContinue
 syntax match pdlLiteralContinue contained transparent /\%([[:space:]]*\\\r\=\n\)\+\ze[[:space:]]*{/
       \ contains=tclLineContinue nextgroup=pdlMessage
 syntax keyword tclCommand set nextgroup=pdlSetVariable
@@ -193,6 +193,13 @@ for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFl
 endfor
 " A bare ] is data outside a substitution. Prefer the contained keyword
 " inside a multiline substitution. A direct [command also works at TOP.
+syntax keyword tclCommand list nextgroup=pdlOuterListStart,pdlListStart
+syntax keyword tclCommand list contained containedin=tclEmbeddedStatement nextgroup=@pdlListArgs skipwhite
+for [s:word, s:group] in [['List', 'ListArgs'], ['Port', 'PortArg']]
+  execute 'syntax match pdl' . s:word . 'Start contained transparent /\>/ nextgroup=@pdl' . s:group . ' skipwhite'
+  execute 'syntax match pdlOuter' . s:word . 'Start contained transparent /\%#=1' . s:outerStart
+        \ . '/ nextgroup=@pdlOuter' . s:group . ' skipwhite'
+endfor
 for [s:word, s:group] in [['tclCommand append lappend incr puts lsort', 'TextStart'],
       \ ['tclCommand array binary', 'OperationStart'], ['tclProcCommand return', 'ReturnStart']]
   execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group . ',pdl' . s:group
@@ -252,8 +259,9 @@ syntax match pdlDictDigits contained transparent /\<0[bBxX]\ze\w/ contains=pdlNu
 syntax keyword pdlCommand iPulseClock iEvent
       \ contained nextgroup=@pdlOperand skipwhite
 syntax keyword pdlCommand iForcePort iComparePort contained
-      \ nextgroup=@pdlPortArg skipwhite
+      \ nextgroup=pdlOuterPortStart,pdlPortStart
 syntax cluster pdlPortArg contains=pdlPortTarget,pdlPortContinue
+syntax cluster pdlOuterPortArg contains=pdlOuterPortTarget,pdlOuterPortContinue
 syntax cluster pdlPortData contains=@pdlOperand,pdlPortValue,pdlPortDataContinue
 syntax keyword pdlCommand iSuspendPdlRetargeting iResumePdlRetargeting
       \ contained
@@ -394,8 +402,9 @@ unlet s:commentEnd
 " escapes just one newline, so require a word on that next physical line.
 for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameContinue', 'pdlOperand'],
       \ ['pdlLevelContinue', 'pdlLevelArg'],
-      \ ['pdlPortContinue', 'pdlPortArg'], ['pdlPortDataContinue', 'pdlPortData'],
-      \ ['pdlListContinue', 'pdlListArgs'],
+      \ ['pdlPortContinue', 'pdlPortArg'], ['pdlOuterPortContinue', 'pdlOuterPortArg'],
+      \ ['pdlPortDataContinue', 'pdlPortData'],
+      \ ['pdlListContinue', 'pdlListArgs'], ['pdlOuterListContinue', 'pdlOuterListArgs'],
       \ ['pdlPrefixContinue', 'pdlPrefixArg'], ['pdlScopeContinue', 'pdlScopeArg'],
       \ ['pdlAfterContinue', 'pdlAfterArg'], ['pdlModeContinue', 'pdlModeArg'],
       \ ['pdlBooleanContinue', 'pdlBooleanArg'],
@@ -469,12 +478,15 @@ execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-leve
       \ . ' nextgroup=pdlGrouped,pdlValue,pdlNameContinue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
 " port target can introduce a scalar X/Z. A list continues with another item.
-for [s:group, s:target] in [['pdlPortTarget', 'pdlPortData'], ['pdlListItem', 'pdlListArgs']]
+let s:outerWordEnd = '\ze\%([};[:space:]]\|\\\=\r\=$\)'
+for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEnd],
+      \ ['pdlOuterPortTarget', 'pdlPortData', s:outerWordEnd],
+      \ ['pdlOuterListItem', 'pdlOuterListArgs', s:outerWordEnd], ['pdlListItem', 'pdlListArgs', s:argumentEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/\s\=\%([^]};\\[:space:]]\|\\[^\r]\)/'
-        \ . ' skip=/\\[^\r]/ end=/' . s:argumentEnd . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
+        \ . ' skip=/\\[^\r]/ end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
-unlet s:argumentEnd s:group s:target
+unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
 execute 'syntax match pdlPortValue contained /[XZ]' . s:wordEnd . '/'
 execute 'syntax match pdlPrefixReset contained /[^[:space:]]\@1<!-' . s:wordEnd . '/'
 " Keep Shell switches local to their query so -in and -error remain Tcl data elsewhere.
@@ -498,14 +510,15 @@ unlet s:shell
 " Testing the word boundary at $ must not extend a port or list argument.
 let s:index = '\%(\d\+\|0[xX][0-9a-fA-FxX]\+\|0[bB][01xX]\+\|\%(0[bBxX]\)\=' . s:variable . '\)'
 let s:range = s:index . '\%(:' . s:index . '\)\='
-let s:endIndex = '\%(\.\|::\|' . s:wordEnd . '\)/ nextgroup=@pdlOperand skipwhite'
+" Leave a bare ] after \[ for an enclosing Tcl substitution. If no script
+" ends there, resume the operand, port or list at the literal bracket.
+syntax match pdlIndexClose contained transparent /\%#=1\%(\\]\|[[:space:]]\)\@2<!]\%(\.\|::\)\=/ nextgroup=@pdlOperand skipwhite
 let s:indexMatch = ' contained transparent excludenl contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub /\%#=2'
 " Let Tcl balance the command before checking the rest of the range.
 syntax match pdlIndexSub contained transparent /[(:[]\@1<=\[/ contains=tclEmbeddedStatement
 for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
-      \ ['Escaped', '\\\[', '\\\=\]']]
-  let s:tail = 'pdlIndexTail' . s:kind
-  let s:end = 'pdlIndexEnd' . s:kind
+      \ ['Escaped', '\\\[', '\%(\\\]\|]\@=\)']]
+  let s:next = ' nextgroup=' . (s:kind ==# 'Escaped' ? 'pdlIndexClose,' : '') . '@pdlOperand skipwhite'
   let s:commandIndex = '\%(0[bBxX]\)\=\['
   if s:kind ==# 'Round'
     " A bare ) can end an unfinished key such as $regs([unfinished).
@@ -516,14 +529,15 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " A leading [[ can also compute the Tcl command name. pdlGrouped already
   " balances both brackets in that case, including a following path.
   let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
-  execute 'syntax match pdlIndex' . s:indexMatch . s:open . s:first . '/ nextgroup=' . s:tail . ',' . s:end
-  execute 'syntax match pdlIndex' . s:indexMatch . s:open . s:index . ':' . s:commandIndex . '/ nextgroup=' . s:end
-  execute 'syntax match ' . s:tail . s:indexMatch . ':' . s:index . s:close . s:endIndex
-  execute 'syntax match ' . s:tail . s:indexMatch . ':' . s:commandIndex . '/ nextgroup=' . s:end
-  execute 'syntax match ' . s:end . ' contained transparent excludenl /' . s:close . s:endIndex
+  " Keep the closing bracket inside the index. A separate nextgroup loses
+  " it to the surrounding port target or list item after a substitution.
+  execute 'syntax region pdlIndex contained transparent start=/\%#=2' . s:open
+        \ . '\ze\%(' . s:first . '\|' . s:index . ':' . s:commandIndex . '\)/'
+        \ . ' end=/' . s:close . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
+        \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub' . s:next
   " Give the common literal and variable forms priority over substitutions.
   let s:vector = s:open . s:range . s:close
-  execute 'syntax match pdlIndex' . s:indexMatch . s:vector . s:endIndex
+  execute 'syntax match pdlIndex' . s:indexMatch . s:vector . '\%(\.\|::\|' . s:wordEnd . '\)/' . s:next
   " Only a complete index can hide ] inside a word such as arr[0].pin.
   " The bracket in [list arr].pin belongs to the Tcl substitution.
   if s:open !=# '('
@@ -531,7 +545,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
   endif
 endfor
-unlet s:index s:range s:open s:close s:vector s:kind s:tail s:end s:first s:indexMatch s:endIndex s:commandIndex
+unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
 syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
 syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 " Tessent port vectors also use z for high impedance.

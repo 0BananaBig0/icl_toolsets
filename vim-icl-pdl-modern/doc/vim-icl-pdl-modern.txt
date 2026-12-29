@@ -144,6 +144,10 @@ The path separator must touch the closing bracket. A computed register
 can take an index or range, as in iRead [list reg](7:0) iWrite.
 Level-1 ranges can use a command such as [expr {$n - 1}] at either end.
 Tcl substitutions in a range can span lines and contain nested commands.
+In iForcePort pin[0:[expr 1]] Z, the first ] ends the Tcl command and
+the second ends the range. Z keeps its pdlPortValue group. Inside a
+substitution, escape both brackets to pass a literal range to Tcl list,
+as in [list pin\[0:[expr 1]\] other].
 In the following example iRead is the expected value and iApply starts
 the next command. >
     iRead reg([expr \

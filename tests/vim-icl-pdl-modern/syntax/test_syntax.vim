@@ -1439,6 +1439,62 @@ call CheckGroup(54, 'X', 'pdlPortValue')
 call CheckGroup(55, 'Z', 'pdlPortValue')
 call CheckGroup(56, 'iApply', 'pdlCommand')
 
+" IEEE 7.5.3 and 8.2. A nested command ends before the vector does.
+call setline(57, ['iForcePort r[0:[expr 1]] Z; iApply',
+      \ 'iComparePort pin[0x[format %X $bit]] X; iApply',
+      \ 'iForcePort bus[$hi:[expr {$lo + 1}]].pin Z; iApply',
+      \ 'iComparePort [list pin][0x[format %X 1]:[expr 0]] X; iApply',
+      \ 'iForcePort r\[0:[expr 1]] Z; iApply',
+      \ 'iCall f [iForcePort r[0:[expr 1]] Z] iScan; iApply',
+      \ 'iCall f [list r[0:[expr 1]] iRead] iScan; iApply',
+      \ 'list r[0:[expr 1]] iWrite; iApply',
+      \ 'iComparePort r[7:[expr {[llength [list $n]] \',
+      \ '  - 1}]] X; iApply', 'iReset'])
+for n in [57, 59, 61, 62]
+  call CheckGroup(n, 'Z', 'pdlPortValue')
+endfor
+for n in [58, 60, 66]
+  call CheckGroup(n, 'X;', 'pdlPortValue')
+endfor
+for n in range(57, 64) + [66]
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(58, '0x', 'pdlNumber')
+call CheckGroup(58, '$bit', 'tclVarRef')
+call CheckGroup(59, 'pin', 'pdlName')
+call CheckGroup(62, 'iScan', 'pdlName')
+call CheckGroup(63, 'iRead', 'pdlName')
+call CheckGroup(63, 'iScan', 'pdlName')
+call CheckGroup(64, 'iWrite', 'pdlName')
+call CheckGroup(65, 'llength', 'tclCommand')
+call CheckGroup(67, 'iReset', 'pdlCommand')
+" In a substitution an escaped [ is literal. Only an escaped ] pairs with it.
+call setline(68, ['set s "[list pin\[0:[expr 1]] iRead"; iApply',
+      \ 'set s "[list pin\[0:1] iWrite"; iApply',
+      \ 'set s "[list pin\[0:[expr 1]\] iScan] iReset"; iApply',
+      \ 'iWrite r\[0:[expr 1]] iRead; iApply',
+      \ 'iForcePort bus\[0:[expr 1]].pin X; iApply',
+      \ 'list r\[0:[expr 1]] iWrite; iApply'])
+call CheckGroup(68, 'iRead', 'tclString')
+call CheckGroup(69, 'iWrite', 'tclString')
+call CheckGroup(70, 'iScan', 'pdlName')
+call CheckGroup(70, 'iReset', 'tclString')
+call CheckGroup(71, 'iRead', 'pdlName')
+call CheckGroup(72, 'pin', 'pdlName')
+call CheckGroup(72, 'X', 'pdlPortValue')
+call CheckGroup(73, 'iWrite', 'pdlName')
+for n in range(68, 73)
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call setline(74, ['set s "[iRead r\[0\]] iWrite"; iApply',
+      \ 'set s "[iRead r\[0:[expr 1]\]] iWrite"; iApply',
+      \ 'set s "[iRead r\[0\] ] iWrite"; iApply',
+      \ 'set s "[iForcePort pin] iWrite"; iApply'])
+for n in range(74, 77)
+  call CheckGroup(n, 'iWrite', 'tclString')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+
 " Tessent IJTAG 2023.4, PDL Namespaces uses iProcTargetModule.
 call setline(1, ['iProcTargetModule iRead -iProcNameSpace iScan', 'iCall I1.R::init'])
 call CheckGroup(1, 'iProcTargetModule', 'pdlCommand')
