@@ -1788,12 +1788,19 @@ let endings = [
       \ ['iPDLLevel -level', '-level', 'pdlLevelOption'],
       \ ['iPDLLevel 1 -version STD_1687_2014', 'STD_1687_2014', 'pdlConstant'],
       \ ['iGoToTapState IDLE', 'IDLE', 'pdlConstant'],
+      \ ['get_icl_scope', 'get_icl_scope', 'tclCommand'],
+      \ ['get_icl_scope -iCall', '-iCall', 'pdlOption'],
+      \ ['get_iclock_option -period', '-period', 'pdlShellOption'],
+      \ ['display_message msg -warning', '-warning', 'pdlShellOption'],
+      \ ['catch_output {iApply} -tee', '-tee', 'pdlShellOption'],
       \ ['iWrite reg 1 -ignore_when_value_already_present auto', 'auto', 'pdlWriteMode'],
       \ ['iForcePort pin X', 'X', 'pdlPortValue'],
       \ ['iComparePort pin Z -after RESET:IDLE', 'RESET', 'pdlTransition'],
       \ ['iForcePort pin 1 -after {DRSHIFT:DREXIT1 RESET:IDLE}', 'DRSHIFT', 'pdlTransition'],
       \ ['iClockOverride clk -period 10 ns', 'ns', 'pdlTimeUnit'],
       \ ['iRunLoop -time ${ticks}ms', 'ms', 'pdlTimeUnit'],
+      \ ['iRunLoop -time 10ns', '10ns', 'pdlNumber'],
+      \ ['iClockOverride clk -period 1.0e-3s', '1.0e-3s', 'pdlNumber'],
       \ ['iScan sc 8 -si {0xA B}', '{0x', 'pdlNumber']]
 let row = 1
 for [cmd, word, group] in endings
@@ -1820,6 +1827,19 @@ call setline(row + 7, ['iPDLLevel -level {iWrite} -version STD_1687_2014',
 call CheckGroup(row + 7, 'iWrite', 'pdlMessage')
 call CheckGroup(row + 8, '0x', 'pdlNumber')
 call CheckGroup(row + 10, '-hex', 'pdlOption')
+call setline(row + 11, ['set x [if {0} {iNote name]tail}; iGetReadData reg -hex]suffix',
+      \ 'set x "[if {0} {set tmp name]tail}; iGetReadData reg -bin]suffix"',
+      \ 'iCall run [if {1} {if {0} {iNote name]tail}}; iGetReadData reg -dec] iWrite'])
+call CheckGroup(row + 11, '-hex', 'pdlOption')
+call CheckGroup(row + 12, '-bin', 'pdlOption')
+call CheckGroup(row + 12, 'suffix', 'tclString')
+call CheckGroup(row + 13, '-dec', 'pdlOption')
+call CheckGroup(row + 13, 'iWrite', 'pdlName')
+call setline(row + 14, ['set match [expr {"prpg" in $required ? 1 : 0}]',
+      \ 'iGetReadData reg -hex]tail; iReset'])
+call CheckGroup(row + 14, 'prpg', 'tclString')
+call CheckGroup(row + 15, '-hex', '')
+call CheckGroup(row + 15, 'iReset', 'pdlCommand')
 
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')

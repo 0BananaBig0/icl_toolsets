@@ -46,7 +46,7 @@ let s:outerEnd = ' end=/\%#=1\ze[};]' . s:lineEnd
 unlet s:lineEnd
 " Tcl's string pattern needs the character before the quote. A continuation,
 " expansion or pending argument can already have consumed that character.
-syntax region tclString start=/^"/ start=/"\%({\*}"\|[\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
+syntax region tclString start=/^"/ start=/"\%({\*}"\|[{\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
       \ contains=@tclSpecialC,@tclVarRefC,tclEmbeddedStatement,@Spell
 " Keep option-like list elements such as -si out of the PDL switch rules.
 syntax cluster pdlListArgs contains=pdlListItem,pdlListContinue
@@ -156,7 +156,7 @@ execute 'syntax match pdlCaseArgs contained transparent /\%#=2' . s:gap . '-noca
 " Match pairs together to avoid rescanning the enclosing region for each
 " escape. Keep a quote after escaped whitespace in the same bare word.
 syntax match pdlMessageEscape contained transparent /\%#=2\%(\\\\\)\+\|\\\%([[:space:]]"\|[^\r]\)/ contains=NONE
-      \ containedin=pdlCatchBody,pdlCommentBody,pdlScriptBrace
+      \ containedin=pdlCatchBody,pdlOuterCatchBody,pdlCommentBody,pdlScriptBrace,pdlSubstBrace
 " IEEE 7.6(k): a command spelling in a static target or enum position is a name.
 " Tessent IJTAG 2023.4 uses iProcTargetModule in its PDL Namespaces examples.
 syntax keyword pdlCommand iProcsForModule iProcTargetModule iRead
@@ -172,6 +172,8 @@ execute 'syntax match pdlOuterPrefixReset contained transparent excludenl /-' . 
 " Check the command boundary only after matching a known helper. Its
 " opening bracket may already belong to a Tcl substitution.
 syntax cluster pdlScopeArg contains=pdlOption,pdlScopeContinue
+syntax cluster pdlOuterScopeArg contains=pdlOuterScopeOption,pdlOuterScopeContinue
+execute 'syntax match pdlOuterScopeOption contained transparent excludenl /-\a\w*' . s:bareEnd . '/ contains=pdlOption'
 let s:queries = 'display_message add_config_message getenv get_config_elements get_config_value'
       \ . ' get_current_design get_icl_instances get_icl_modules get_iclock_option'
       \ . ' get_logic_bist_pattern_data get_name_list get_pattern_set_option get_single_attribute_value'
@@ -181,28 +183,34 @@ let s:commandHead = '[[:space:]]*\%(::\)\=\w\+\)\@<='
 let s:commandStart = '\%(\%(^\|[[;{]\)' . s:commandHead
 let s:outerStart = '\%(\%(^\|[;{]\)' . s:commandHead
 unlet s:commandHead
-for [s:pattern, s:args] in [[s:queries, 'pdlShellArgs'], ['get_icl_scope', '@pdlScopeArg skipwhite'],
-      \ ['catch_output', 'pdlCatchScript'], ['foreach_in_collection', 'pdlTwoArgs']]
-  execute 'syntax match tclCommand excludenl /\%#=1\<' . s:pattern
-        \ . s:commandStart . s:wordEnd
-        \ . '/ containedin=tclEmbeddedStatement nextgroup=' . s:args
+" Keep the bracket context through catch_output's first script and the
+" options that follow it. A bare ] cannot end a Shell query or its option.
+for [s:p, s:end, s:where] in [['pdlOuter', s:bareEnd, ''],
+      \ ['pdl', s:wordEnd, ' contained containedin=tclEmbeddedStatement,pdlBareScript']]
+  for [s:pattern, s:args] in [[s:queries, s:p . 'ShellArgs'], ['get_icl_scope', '@' . s:p . 'ScopeArg skipwhite'],
+        \ ['catch_output', s:p . 'CatchScript'], ['foreach_in_collection', 'pdlTwoArgs']]
+    execute 'syntax match tclCommand excludenl /\%#=1\<' . s:pattern . s:commandStart . s:end
+          \ . '/' . s:where . ' nextgroup=' . s:args
+  endfor
+  let s:catch = 'syntax match ' . s:p . 'CatchScript contained transparent /\%#=2' . s:gap
+  execute s:catch . '\ze{/ contains=tclLineContinue nextgroup=' . s:p . 'CatchBody'
+  execute 'syntax region ' . s:p . 'CatchBody contained transparent matchgroup=pdlFormalBrace'
+        \ . ' start=/{/ end=/}/ contains=TOP nextgroup=' . s:p . 'ShellArgs'
+  execute s:catch . '\%(::\)\=\h\w*\%(::\h\w*\)*/ contains=TOP nextgroup=' . s:p . 'ShellArgs'
+  execute s:catch . '\%(' . s:variable . '\|["[]\)/'
+        \ . ' contains=tclVarRef,tclString,tclEmbeddedStatement,tclLineContinue nextgroup=' . s:p . 'ShellArgs'
 endfor
-unlet s:queries s:pattern s:args
-" catch_output evaluates its first argument before processing the switches.
-execute 'syntax match pdlCatchScript contained transparent /\%#=2' . s:gap . '\ze{/'
-      \ . ' contains=tclLineContinue nextgroup=pdlCatchBody'
-syntax region pdlCatchBody contained transparent matchgroup=pdlFormalBrace
-      \ start=/{/ end=/}/ contains=TOP nextgroup=pdlShellArgs
-syntax region pdlScriptBrace contained transparent containedin=pdlCatchBody,pdlCommentBody,pdlCaseArm,pdlScriptBrace
+unlet s:queries s:pattern s:args s:p s:end s:where s:catch
+syntax region pdlScriptBrace contained transparent containedin=pdlCatchBody,pdlOuterCatchBody,pdlCommentBody,pdlCaseArm,pdlScriptBrace
       \ matchgroup=pdlFormalBrace start=/{/ end=/}/ contains=TOP
-execute 'syntax match pdlCatchScript contained transparent /\%#=2' . s:gap . '\%(::\)\=\h\w*\%(::\h\w*\)*/'
-      \ . ' contains=TOP nextgroup=pdlShellArgs'
-execute 'syntax match pdlCatchScript contained transparent /\%#=2' . s:gap
-      \ . '\%(' . s:variable . '\|["[]\)/'
-      \ . ' contains=tclVarRef,tclString,tclEmbeddedStatement,tclLineContinue nextgroup=pdlShellArgs'
+" A closing bracket inside a braced Tcl word cannot end the substitution.
+syntax match pdlSubstStart contained transparent containedin=pdlBareScript,tclEmbeddedStatement
+      \ /{\%([^[:space:]]{\)\@2<!/me=s nextgroup=pdlSubstBrace
+syntax region pdlSubstBrace contained transparent containedin=pdlSubstBrace start=/{/ end=/}/ contains=TOP
 " Only substitutions run commands inside these arguments. A literal ;# or ]
 " must not hide the end of the command or close a surrounding substitution.
 for [s:group, s:extra, s:end] in [['pdlShellArgs', 'pdlShellOption', s:commandEnd],
+      \ ['pdlOuterShellArgs', 'pdlOuterShellOption', s:outerEnd],
       \ ['pdlTextArgs', 'pdlDictNumber', s:commandEnd], ['pdlOuterTextArgs', 'pdlDictNumber', s:outerEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/[[:space:]]\|\\\r\=$/' . s:end
         \ . ' contains=pdlShellLiteral,pdlQuotedWord,pdlMessageEscape,tclNumber,tclBoolean,'
@@ -438,7 +446,7 @@ syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]"\)/ cont
 syntax match pdlDataContinue transparent /\%#=1\\\%([^;[{[:space:]][[:space:]]*\\\)\@<=\r\=\n\%([[:space:]]*\\\r\=\n\)*[[:space:]]*\%(#[A-Za-z0-9_.:-]*\|\%(::\)\=i\%(Write\|ForcePort\|ComparePort\)\>\)/
       \ contains=tclLineContinue containedin=tclEmbeddedStatement
 " A leading # in a braced data word such as {# ok} is literal.
-execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlCommentBody,pdlCaseArm'
+execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlOuterCatchBody,pdlCommentBody,pdlCaseArm'
       \ . ' start=/\%#=1#\%({[[:space:]]*#\)\@<=/' . s:commentEnd
 execute 'syntax region tclComment containedin=tclEmbeddedStatement start=/^[[:space:]]*#/ start=/;[[:space:]]*#/hs=s+1' . s:commentEnd
 " Inside a substitution Tcl must see each opening bracket to pair the closing one.
@@ -454,6 +462,7 @@ for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameCont
       \ ['pdlListContinue', 'pdlListArgs'], ['pdlOuterListContinue', 'pdlOuterListArgs'],
       \ ['pdlOuterPrefixContinue', 'pdlOuterPrefixArg'],
       \ ['pdlPrefixContinue', 'pdlPrefixArg'], ['pdlScopeContinue', 'pdlScopeArg'],
+      \ ['pdlOuterScopeContinue', 'pdlOuterScopeArg'],
       \ ['pdlAfterContinue', 'pdlAfterArg'], ['pdlOuterAfterContinue', 'pdlOuterAfterArg'],
       \ ['pdlModeContinue', 'pdlModeArg'], ['pdlOuterModeContinue', 'pdlOuterModeArg'],
       \ ['pdlOuterScanContinue', 'pdlOuterScanData'],
@@ -557,6 +566,7 @@ let s:shell = 'error warning info note screen_only abort display config_object o
       \ . ' begin_pattern end_pattern sim_monitor warmup_pattern_cnt scan_unload_values diag_mode'
 execute 'syntax match pdlShellOption contained excludenl /\%#=1[^[:space:]]\@1<!-\%('
       \ . join(split(s:shell), '\|') . '\)' . s:wordEnd . '/'
+execute 'syntax match pdlOuterShellOption contained transparent excludenl /-\a\w*' . s:bareEnd . '/ contains=pdlShellOption'
 unlet s:shell
 " IEEE 7.7 vector_id has one or two indices. Tcl may escape literal brackets.
 " Testing the word boundary at $ must not extend a port or list argument.
@@ -611,7 +621,9 @@ unlet s:subStart
 let s:time = '\d\+\%(\.\d\+\%([eE][+-]\d\+\)\=\)\='
 let s:unit = '[afpnum]\=s'
 let s:duration = '\<' . s:time . s:unit . '\>'
-execute 'syntax match pdlNumber /\%#=1' . s:duration . '/ containedin=tclEmbeddedStatement'
+execute 'syntax match pdlNumber excludenl /\%#=1' . s:duration . s:bareEnd . '/'
+execute 'syntax match pdlNumber contained excludenl /\%#=1' . s:duration . s:wordEnd
+      \ . '/ containedin=tclEmbeddedStatement,pdlBareScript,pdlClockArgs'
 " Start both matches with a literal dash so Vim can skip ordinary text.
 " me=s leaves the dash for pdlOption. The later scope match takes priority.
 " Outside get_icl_scope, consume its switches as data so iCall and iPrefix
