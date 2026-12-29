@@ -338,6 +338,35 @@ call CheckGroup(7, '/*', 'iclString')
 call CheckGroup(7, '//', 'iclString')
 call CheckGroup(7, 'Last', 'iclTypeName')
 
+" Punctuation that distinguishes a label can precede braces and semicolons.
+call setline(1, ["Attribute label = 'hF[2] { // text }'; Module First {}",
+      \ "LocalParameter Source = 'hA5: state; // Module'; DataInPort Enum;",
+      \ "Parameter p = $prefix, 'b0,@address // label'; Module Second {}",
+      \ "Attribute path = 'hA, /data // label'; Module Third {}",
+      \ "Attribute rev = 'd1, 2.3 /* label'; Module Fourth {}",
+      \ "Parameter mask = 'd1, 8'hFF /* quote '; */; Module Last {}",
+      \ "Parameter n = 'hA; // actual comment ';",
+      \ "Parameter k = 'b0, $width /* quote '; */; Module Next {}"])
+call CheckGroup(1, '//', 'iclString')
+call CheckGroup(1, 'First', 'iclTypeName')
+call CheckGroup(2, 'state', 'iclString')
+call CheckGroup(2, 'Enum', 'iclName')
+call CheckGroup(3, '@address', 'iclString')
+call CheckGroup(3, 'Second', 'iclTypeName')
+call CheckGroup(4, '/data', 'iclString')
+call CheckGroup(4, 'Third', 'iclTypeName')
+call CheckGroup(5, '/*', 'iclString')
+call CheckGroup(5, 'Fourth', 'iclTypeName')
+call CheckGroup(6, 'd1', 'iclNumber')
+call CheckGroup(6, 'quote', 'iclBlockComment')
+call CheckGroup(6, 'Last', 'iclTypeName')
+call CheckGroup(7, 'hA', 'iclNumber')
+call CheckGroup(7, 'actual', 'iclLineComment')
+call CheckGroup(8, 'b0', 'iclNumber')
+call CheckGroup(8, '$width', 'iclParameter')
+call CheckGroup(8, 'quote', 'iclBlockComment')
+call CheckGroup(8, 'Next', 'iclTypeName')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')

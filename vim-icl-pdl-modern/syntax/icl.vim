@@ -160,12 +160,15 @@ endfor
 " A comma in a mux selector must leave the next number and colon alone.
 execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
       \ . ' end=/\ze[;{}]/ contains=TOP'
-" Distinguish /2 from a comment and ', 2nd' from a numeric concatenation.
-execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
-      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|,\_[ \t\r]*[0-9_]*[A-Za-z]\)'
-      \ . '\%(\_[^'';{}\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
+" After a comma, leave numbers, parameter references, inversion and comments
+" to IEEE syntax. Once punctuation establishes a label, ; and braces are data.
+" Start at the apostrophe. The contained iclString checks the left boundary.
+let s:after_comma = ',\_[ \t\r]*[0-9_]*\%([^0-9_ \t\r''";{},/$~\\]\|/[/*]\@!\)'
+execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
+      \ . '\%(\_[^''\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
-unlet s:block s:gap s:width s:number_end
+unlet s:block s:gap s:width s:number_end s:after_comma
 syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
 syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
