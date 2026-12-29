@@ -468,11 +468,12 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
       \ ['Escaped', '\\\[', '\\\=\]']]
   let s:tail = 'pdlIndexTail' . s:kind
   let s:end = 'pdlIndexEnd' . s:kind
-  " A lone ) in an unfinished key such as $regs([unfinished) must not
-  " leave the rest of the buffer inside a command substitution.
   let s:commandIndex = '\%(0[bBxX]\)\=\['
   if s:kind ==# 'Round'
-    let s:commandIndex .= '\ze\%([^][(]*[][(]\|[^)]*$\)'
+    " A bare ) can end an unfinished key such as $regs([unfinished).
+    " Accept a Tcl opener before it, or a close/continuation before the
+    " next opening bracket. A later operand like [expr 0] cannot close it.
+    let s:commandIndex .= '\ze\%([^)]*\%([[({"\\]\|$\)\|[^][]*\%(\]\|\\\r\=$\)\)'
   endif
   " A leading [[ can also compute the Tcl command name. pdlGrouped already
   " balances both brackets in that case, including a following path.

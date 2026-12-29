@@ -2205,18 +2205,23 @@ for mode in [0, 1]
       call CheckGroup(8, 'iWrite', 'pdlName')
       call setline(9, ['iForcePort pin' . open . '[expr {($n + 1) \' . eol,
             \ '  - 1}]' . close . ' Z; iApply',
-            \ target . '[expr 1]:0x[format %X $lo]' . rest])
+            \ target . '[expr 1]:0x[format %X $lo]' . rest,
+            \ target . '[lindex {3 ) \' . eol, '  2} 0]:0' . rest])
       call CheckGroup(10, 'Z', 'pdlPortValue')
       call CheckGroup(10, 'iApply', 'pdlCommand')
       call CheckGroup(11, '0x', 'pdlNumber')
       call CheckGroup(11, 'iRead', 'pdlName')
+      call CheckGroup(13, 'iRead', 'pdlName')
+      call CheckGroup(13, 'iApply', 'pdlCommand')
     endfor
   endfor
   call setline(1, ['iWrite r([unfinished) iRead', 'dict set d key {iWrite}; iApply',
-        \ 'iRead $regs([unfinished) 0', 'dict set d key {iRead}; iReset'])
+        \ 'iRead $regs([unfinished) 0', 'dict set d key {iRead}; iReset',
+        \ 'iRead $regs([unfinished) [expr 0]', 'dict set d key {iWrite}; iApply'])
   syntax sync fromstart
   call CheckGroup(2, 'iWrite', '')
   call CheckGroup(4, 'iRead', '')
+  call CheckGroup(6, 'iWrite', '')
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/quoted-words-' . mode . '.pdl')
   " Tcl separators before quoted data can be consumed by a pending argument.
   for gap in [" ", "\t", "\x0b", "\x0c", "\r"]
