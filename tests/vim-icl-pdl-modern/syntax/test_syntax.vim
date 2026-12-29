@@ -1647,6 +1647,31 @@ call CheckGroup(24, '10', 'tclString')
 call CheckGroup(24, 'ms', 'pdlTimeUnit')
 call CheckGroup(25, 'iApply', 'pdlCommand')
 
+" One period word can mix numeric text and Tcl substitutions.
+call setline(26, ['iClockOverride clk -period ${whole}.${part} ns; iApply',
+      \ 'iClockOverride clk -period 0.$part ns',
+      \ 'iClockOverride clk -period [expr 1].0 ns',
+      \ 'iClockOverride clk -period $ticks([list [list [list key]]]) ns',
+      \ 'set t [iClockOverride clk -period $n.[expr {',
+      \ '  2 * $half}] \', '  ps]; iApply',
+      \ 'iClockOverride clk -period $n.5', 'ns',
+      \ 'iClockOverride clk -period 10ms ns', 'iClockOverride clk -period bogus ns',
+      \ 'iClockOverride clk -period [expr 1]ms ns', 'iClockOverride clk -period $n.5ms ns'])
+for i in range(26, 29)
+  call CheckGroup(i, 'ns', 'pdlTimeUnit')
+endfor
+call CheckGroup(26, '${part}', 'tclVarRef')
+call CheckGroup(26, 'iApply', 'pdlCommand')
+call CheckGroup(28, '.0', 'tclNumber')
+call CheckGroup(29, 'list', 'tclCommand')
+call CheckGroup(31, '$half', 'tclVarRef')
+call CheckGroup(32, 'ps', 'pdlTimeUnit')
+call CheckGroup(32, 'iApply', 'pdlCommand')
+call CheckGroup(35, '10ms', 'pdlNumber')
+for i in range(34, 38)
+  call CheckGroup(i, 'ns', '')
+endfor
+
 " Check every IEEE command and switch in a command stream, including Tcl calls.
 let stream = readfile(cases . 'standard/pdl/commands.pdl')
       \ + ['iRunLoop 10 -tck', 'set d [iGetReadData iface -chain data -dec]']

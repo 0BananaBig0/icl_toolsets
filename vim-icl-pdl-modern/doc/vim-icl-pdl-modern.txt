@@ -119,8 +119,9 @@ such as DRSELECT:DRCAPTURE after -after, including pairs in braced lists.
 The iWrite switch -ignore_when_value_already_present uses pdlWriteMode for
 auto. The on and off values for this switch and iOverrideScanInterface
 use tclBoolean even inside bracketed commands. After -period in
-iClockOverride, a separate unit uses pdlTimeUnit. In -period 10ns the whole
-value uses pdlNumber.
+iClockOverride, a separate unit uses pdlTimeUnit, including after a computed
+value such as -period ${whole}.${part} ns. In -period 10ns the whole value
+uses pdlNumber.
 
 iclName includes enum symbols, logic operands, port and chain names, BSDL
 instruction names and callback procedure names. Free text in a generic

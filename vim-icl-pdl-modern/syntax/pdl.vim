@@ -584,12 +584,18 @@ let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_co
 execute s:option . '\%(' . join(split(s:options . ' ' . s:tessent), '\|') . '\)' . s:optionEnd
 unlet s:options s:tessent
 
-" Tessent iClockOverride permits a separate unit. As in pdlGrouped, let
-" Tcl consume a bracketed or quoted value before looking for the next word.
+" Tessent iClockOverride permits a separate unit. A computed value can
+" continue after a substitution, so let Tcl finish the entire bare word.
 execute s:option . 'period' . s:optionEnd . ' nextgroup=pdlPeriod'
 execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
-      \ . '\%(["[]\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
-      \ . '/ contains=tclNumber,tclVarRef,tclString,tclEmbeddedStatement,tclLineContinue nextgroup=pdlPeriodGap'
+      \ . '/ contains=tclLineContinue nextgroup=pdlPeriodWord'
+execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
+      \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
+      \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=pdlPeriodGap'
+" Stop before an attached unit so it cannot introduce another unit.
+syntax region pdlPeriodWord contained transparent start=/\%#=2[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)/
+      \ excludenl end=/\ze\%([^0-9.eE+$[()-]\|$\)/
+      \ contains=tclNumber,tclVarRef,tclEmbeddedStatement nextgroup=pdlPeriodGap
 execute 'syntax match pdlPeriodGap contained transparent /\%#=2' . s:gap
       \ . '/ contains=tclLineContinue nextgroup=pdlTimeUnit'
 execute 'syntax match pdlTimeUnit contained /' . s:unit . s:wordEnd . '/'
