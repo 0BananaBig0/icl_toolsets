@@ -1891,6 +1891,18 @@ call CheckGroup(22, 'ms', 'pdlTimeUnit')
 call CheckGroup(22, 'iReset', 'pdlCommand')
 call CheckGroup(23, 'ms', '')
 call CheckGroup(24, 'ns', '')
+call setline(25, ['string cat {*}{; iRunLoop -time ${n}ms}; iApply',
+      \ 'concat {*}{[iRunLoop -time ${n}ms]}; iApply',
+      \ 'join {iRunLoop -time ${n}ms}; iApply',
+      \ 'concat {*}"iRead [iRunLoop -time ${n}ms]"; iApply'])
+for row in range(25, 27)
+  call CheckGroup(row, 'iRunLoop', '')
+  call CheckGroup(row, 'ms', '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(28, 'iRead', 'tclString')
+call CheckGroup(28, 'ms', 'pdlTimeUnit')
+call CheckGroup(28, 'iApply', 'pdlCommand')
 
 " Check every IEEE command and switch in a command stream, including Tcl calls.
 let stream = readfile(cases . 'standard/pdl/commands.pdl')

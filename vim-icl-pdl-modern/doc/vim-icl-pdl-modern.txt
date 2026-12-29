@@ -124,8 +124,9 @@ value such as -period ${whole}.${part} ns. A unit attached to a Tcl
 substitution also uses pdlTimeUnit in iClockOverride -period and
 iRunLoop -time, as in ${ticks}ms or [expr {$n + 1}]ns. In 10ns the
 whole value uses pdlNumber. In $ticksns the letters ns belong to the
-variable name. Bare arguments to concat and string cat are data, while
-commands in bracket substitutions retain their PDL highlighting.
+variable name. Arguments to concat, join and string cat are data.
+Braced arguments stay literal after {*} expansion. Commands in bracket
+substitutions in bare or double-quoted words retain PDL highlighting.
 
 iclName includes enum symbols, logic operands, port and chain names, BSDL
 instruction names and callback procedure names. Free text in a generic

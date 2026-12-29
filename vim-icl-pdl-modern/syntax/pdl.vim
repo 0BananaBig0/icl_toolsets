@@ -192,6 +192,8 @@ for [s:group, s:end] in [['pdlDataArgs', s:commandEnd], ['pdlOuterDataArgs', s:o
 endfor
 unlet s:group s:end s:outerEnd
 syntax match pdlDataLiteral contained transparent /[[:space:]]{\|^{/ contains=pdlDataBraces
+syntax match pdlDataLiteral contained transparent /\%([[:space:]]\|^\){\*}\ze[{"]/
+      \ contains=tclExpand nextgroup=pdlDataBraces,tclString
 syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdlDataBraces,pdlMessageEscape
 " Only enter data arguments after a command. A procedure named regexp
 " can have a script body. Check the boundary once before scanning long gaps.
@@ -211,7 +213,7 @@ for [s:word, s:group] in [['List', 'ListArgs'], ['Port', 'PortArg']]
         \ . '/ nextgroup=@pdlOuter' . s:group . ' skipwhite'
 endfor
 for [s:word, s:group] in [['tclCommand append lappend incr puts lsort', 'TextStart'],
-      \ ['tclCommand concat', 'ConcatStart'], ['tclCommand string', 'StringStart'],
+      \ ['tclCommand concat join', 'ConcatStart'], ['tclCommand string', 'StringStart'],
       \ ['tclCommand array binary', 'OperationStart'], ['tclProcCommand return', 'ReturnStart']]
   execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group . ',pdl' . s:group
   execute 'syntax keyword ' . s:word . ' contained containedin=tclEmbeddedStatement nextgroup=pdl' . s:group
@@ -224,7 +226,7 @@ for [s:prefix, s:start] in [['pdl', s:commandStart], ['pdlOuter', s:outerStart]]
     execute 'syntax match ' . s:prefix . s:group . ' contained transparent /\%#=1' . s:start
           \ . '/ nextgroup=' . s:next
   endfor
-  " concat and string cat assemble data. Only substitutions execute PDL.
+  " concat, join and string cat assemble data. Only substitutions execute PDL.
   execute 'syntax match ' . s:prefix . 'Cat contained transparent /\%#=2' . s:gap . 'cat' . s:wordEnd
         \ . '/ contains=tclLineContinue nextgroup=' . s:prefix . 'DataArgs'
   " Retain special highlighting for bare subcommands and return -code.
