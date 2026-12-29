@@ -560,7 +560,8 @@ unlet s:subStart
 " IEEE 7.7 uses e-. Tessent iRunLoop also uses E+ and E-.
 let s:time = '\d\+\%(\.\d\+\%([eE][+-]\d\+\)\=\)\='
 let s:unit = '[afpnum]\=s'
-execute 'syntax match pdlNumber /\%#=1\<' . s:time . s:unit . '\>/ containedin=tclEmbeddedStatement'
+let s:duration = '\<' . s:time . s:unit . '\>'
+execute 'syntax match pdlNumber /\%#=1' . s:duration . '/ containedin=tclEmbeddedStatement'
 " Start both matches with a literal dash so Vim can skip ordinary text.
 " me=s leaves the dash for pdlOption. The later scope match takes priority.
 " Outside get_icl_scope, consume its switches as data so iCall and iPrefix
@@ -592,14 +593,18 @@ execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
 execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
       \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
       \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=pdlPeriodGap'
-" Stop before an attached unit so it cannot introduce another unit.
-syntax region pdlPeriodWord contained transparent start=/\%#=2[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)/
-      \ excludenl end=/\ze\%([^0-9.eE+$[()-]\|$\)/
-      \ contains=tclNumber,tclVarRef,tclEmbeddedStatement nextgroup=pdlPeriodGap
+" Leave a numeric suffix with an attached unit to pdlNumber.
+execute 'syntax region pdlPeriodWord contained transparent start=/\%#=2[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)/'
+      \ . ' excludenl end=/\%#=1\ze\%([^0-9.eE+$[(-]\|$\|' . s:duration . '\)/'
+      \ . ' contains=tclNumber,tclVarRef,tclEmbeddedStatement,pdlPeriodKey nextgroup=pdlPeriodGap'
+" A nested command can exceed the flat array key pattern. Keep spaces
+" and punctuation in the key until its closing parenthesis.
+syntax region pdlPeriodKey contained transparent start=/(/ excludenl end=/)\|$/
+      \ contains=@pdlSubstitution,pdlMessageEscape,pdlPeriodKey,tclLineContinue
 execute 'syntax match pdlPeriodGap contained transparent /\%#=2' . s:gap
       \ . '/ contains=tclLineContinue nextgroup=pdlTimeUnit'
 execute 'syntax match pdlTimeUnit contained /' . s:unit . s:wordEnd . '/'
-unlet s:time s:unit s:variable s:gap
+unlet s:time s:unit s:duration s:variable s:gap
 
 " Tcl omits booleans inside command substitutions. Only iWrite adds auto.
 execute s:option . '\%(capture\|update\|broadcast\)' . s:optionEnd . ' nextgroup=@pdlBooleanArg skipwhite'

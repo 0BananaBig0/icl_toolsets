@@ -1656,7 +1656,12 @@ call setline(26, ['iClockOverride clk -period ${whole}.${part} ns; iApply',
       \ '  2 * $half}] \', '  ps]; iApply',
       \ 'iClockOverride clk -period $n.5', 'ns',
       \ 'iClockOverride clk -period 10ms ns', 'iClockOverride clk -period bogus ns',
-      \ 'iClockOverride clk -period [expr 1]ms ns', 'iClockOverride clk -period $n.5ms ns'])
+      \ 'iClockOverride clk -period [expr 1]ms ns', 'iClockOverride clk -period $n.5ms ns',
+      \ 'iClockOverride clk -period [expr 1]0.5e-3ms ns; iApply',
+      \ 'iClockOverride clk -period $ticks([list [list [list key]]],0) ns',
+      \ 'iClockOverride clk -period $ticks([list [list [list key]]] ns ) ps; iApply',
+      \ 'iClockOverride clk -period $ticks([list [list [list key]]] ns', 'iApply',
+      \ 'iClockOverride clk -period $ticks([list key] \', '  ns ) ps'])
 for i in range(26, 29)
   call CheckGroup(i, 'ns', 'pdlTimeUnit')
 endfor
@@ -1668,9 +1673,21 @@ call CheckGroup(31, '$half', 'tclVarRef')
 call CheckGroup(32, 'ps', 'pdlTimeUnit')
 call CheckGroup(32, 'iApply', 'pdlCommand')
 call CheckGroup(35, '10ms', 'pdlNumber')
-for i in range(34, 38)
+call CheckGroup(38, '5ms', 'pdlNumber')
+call CheckGroup(39, '0.5e-3ms', 'pdlNumber')
+call CheckGroup(39, 'ms', 'pdlNumber')
+call CheckGroup(39, 'iApply', 'pdlCommand')
+for i in range(34, 39)
   call CheckGroup(i, 'ns', '')
 endfor
+call CheckGroup(40, 'ns', 'pdlTimeUnit')
+call CheckGroup(41, 'ns', '')
+call CheckGroup(41, 'ps', 'pdlTimeUnit')
+call CheckGroup(41, 'iApply', 'pdlCommand')
+call CheckGroup(42, 'ns', '')
+call CheckGroup(43, 'iApply', 'pdlCommand')
+call CheckGroup(45, 'ns', '')
+call CheckGroup(45, 'ps', 'pdlTimeUnit')
 
 " Check every IEEE command and switch in a command stream, including Tcl calls.
 let stream = readfile(cases . 'standard/pdl/commands.pdl')
