@@ -1892,6 +1892,56 @@ for cmd in ['string cat', 'format %s', 'display_message', 'get_icl_instances -na
   let row += 4
 endfor
 
+" Level 1 iCall arguments can include literal brackets and signed words.
+for [value, group] in [['42', 'tclNumber'], ['0xAF', 'pdlNumber'], ['0b10', 'pdlNumber']]
+  for sign in ['', '+', '-']
+    let arg = 'iCall f ' . sign . value
+    call setline(row, [arg . ']tail iWrite; iApply', arg . '] iWrite',
+          \ arg . ' iWrite', 'iCall run [' . arg . ']tail iWrite',
+          \ 'iCall f \', sign . value . ']tail iWrite'])
+    for n in [row, row + 1, row + 5]
+      call CheckGroup(n, value, '')
+      call CheckGroup(n, 'iWrite', 'pdlName')
+    endfor
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+    for n in [row + 2, row + 3]
+      call CheckGroup(n, value, group)
+      call CheckGroup(n, 'iWrite', 'pdlName')
+    endfor
+    let row += 6
+  endfor
+endfor
+for cmd in ['format %s', 'display_message', 'string cat', 'get_icl_instances -name']
+  call setline(row, [cmd . ' -42]tail iWrite', 'set x [' . cmd . ' -42]tail',
+        \ cmd . ' +0xAF]tail iWrite', 'set x [' . cmd . ' +0xAF]tail'])
+  call CheckGroup(row, '42', '')
+  call CheckGroup(row + 1, '42', 'tclNumber')
+  call CheckGroup(row + 2, '0xAF', '')
+  call CheckGroup(row + 3, '0xAF', 'tclNumber')
+  call CheckGroup(row, 'iWrite', '')
+  call CheckGroup(row + 2, 'iWrite', '')
+  let row += 4
+endfor
+call setline(row, ['set x [expr 10-42]', 'set x [expr 10+0xAF]', 'iCall f 42]tail; iWrite r 1'])
+call CheckGroup(row, '42', 'tclNumber')
+call CheckGroup(row + 1, '0xAF', 'pdlNumber')
+call CheckGroup(row + 2, 'iWrite', 'pdlCommand')
+let row += 3
+for suffix in [']tail', 'long-tail', 'a/b', 'a\ b', 'a\;b', '[format %s v]-more', '$name-more']
+  call setline(row, 'iCall f -42]' . suffix . ' iWrite; iApply')
+  call CheckGroup(row, '42', '')
+  call CheckGroup(row, 'iWrite', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  let row += 1
+endfor
+call CheckGroup(row - 2, 'format', 'tclCommand')
+call CheckGroup(row - 1, 'name', 'tclVarRef')
+call setline(row, ['set x [list 0x1/2]tail', 'set x [list 0x1+0x2]tail',
+      \ 'iScan sc 0x1+0x2; iApply'])
+call CheckGroup(row, '2', 'tclNumber')
+call CheckGroup(row + 1, '0x2', 'pdlNumber')
+call CheckGroup(row + 2, '0x2', 'tclNumber')
+
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
 call setline(1, ['iRunLoop 0b$cycles -tck', 'iRunLoop -tck 0x[format %X $n]; iApply',

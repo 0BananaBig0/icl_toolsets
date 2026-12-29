@@ -74,7 +74,7 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u\a*'
 let s:dispatch = '/me=s nextgroup=pdlCommand,'
 execute s:head . s:bareEnd . s:dispatch
-      \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs'
+      \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs,pdlOuterCallArgs'
 " Tcl's runtime only opens tclEmbeddedStatement in a contained context.
 " Keep bare substitutions active across semicolons and newlines too.
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
@@ -326,7 +326,11 @@ execute 'syntax match pdlOuterConstant contained transparent excludenl /\%(IDLE\
       \ . s:bareEnd . '/ contains=pdlConstant'
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
 syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinitionGap
-syntax keyword pdlCommand iCall contained nextgroup=@pdlProc skipwhite
+syntax match pdlCommand contained /\<iCall\>/ containedin=pdlOuterCallArgs nextgroup=@pdlProc skipwhite
+" Plain calls need no region. Stop at a separator, literal bracket, escape,
+" substitution or grouped argument, as for iWrite below.
+execute 'syntax region pdlOuterCallArgs contained transparent start=/\%#=1iCall\>\%([^];\\[{"$]*[]\\[{"$]\)\@=/'
+      \ . s:outerEnd . ' contains=TOP'
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
 syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix,pdlProcSub
@@ -497,8 +501,11 @@ execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart
       \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
 " A path separator must touch the closing bracket of the substitution.
 syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
+" A sign at the start of a Tcl word is distinct from the operator in 1+2.
+syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\d/
+      \ contains=NONE nextgroup=pdlValue
 " Only the enclosing command knows whether ] ends a numeric word.
-let s:numberWord = '\d\%([^[:space:]]\d\)\@2<!\w*'
+let s:numberWord = '\d\%([^[:space:]+-]\d\|[^[:space:]][+-]\d\)\@3<!\w*'
 execute 'syntax match pdlValue contained transparent /\%#=1\<\%(' . s:numberWord . ']\)\@!\d\w*/'
       \ . ' contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite'
 " Generated Tessent paths mix static names with scalars, simple array
@@ -553,7 +560,7 @@ for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEn
         \ . ' skip=/\\[^\r]/ excludenl end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
-unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
+unlet s:argumentEnd s:group s:target s:end
 execute 'syntax match pdlPortValue contained excludenl /[XZ]' . s:wordEnd . '/'
 execute 'syntax match pdlOuterPortValue contained transparent excludenl /[XZ]' . s:bareEnd . '/ contains=pdlPortValue'
 execute 'syntax match pdlPrefixReset contained /[^[:space:]]\@1<!-' . s:wordEnd . '/'
@@ -628,9 +635,13 @@ let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
 execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
+" A bare call resumes after the whole word, including any substitutions.
+execute 'syntax region pdlCallWord contained transparent containedin=pdlOuterCallArgs start=' . s:numberEnd
+      \ . ' skip=/\\[^\r]/ excludenl end=/' . s:outerWordEnd . '/'
+      \ . ' contains=tclVarRef,tclEmbeddedStatement,pdlMessageEscape nextgroup=@pdlOperand skipwhite'
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
-unlet s:numberEnd s:numberWord
+unlet s:numberEnd s:numberWord s:outerWordEnd
 " Leave computed digits to Tcl, including global commands like [::format].
 execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
       \ . s:subStart . '\)/ containedin=tclEmbeddedStatement nextgroup=tclEmbeddedStatement'

@@ -228,6 +228,10 @@ In [iRead reg 0xAF]tail the number ends at the closing bracket. Indices
 such as reg[0xF:0b1] keep their numeric highlighting. This distinction also
 applies to Tessent write modes, port values and transitions, time units
 and grouped scan data.
+In level-1 Tcl, iCall f -42]tail iWrite passes two arguments to f.
+The first is one literal word and iWrite is a name. In [iCall f -42]tail
+the bracket ends the substitution and the digits keep their number color.
+This highlighting does not extend the level-0 number grammar.
 Only the first argument of iNote can be a -comment or -status tag.
 In iNote -status -comment, the second word after iNote is the message.
 In iSetFail #error -quit, #error is text and -quit is an option.
