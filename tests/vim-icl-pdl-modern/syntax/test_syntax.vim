@@ -1935,17 +1935,21 @@ call CheckGroup(30, '-tee', 'pdlShellOption')
 call CheckGroup(30, 'iReset', 'pdlCommand')
 call CheckGroup(31, '{}', '')
 " Even backslash runs end the command. Odd runs continue its arguments.
+" Long runs must not exhaust maxmempattern.
 call append(line('$'), '')
 for cr in ['', "\r"]
-  for n in range(1, 4)
+  for n in [1, 2, 3, 4, 1024, 1025]
     let start = line('$')
     let tail = repeat('\', n) . cr
     call setline(start, ['display_message path' . tail, '  -warning', 'iApply',
-          \ 'iScan tap 8 -si 0xFF' . tail, '  -so {12 34}', 'iReset', ''])
+          \ 'iScan tap 8 -si 0xFF' . tail, '  -so {12 34}', 'iReset',
+          \ '# note' . tail, 'iRead r', 'iApply', ''])
     call CheckGroup(start + 1, '-warning', n % 2 ? 'pdlShellOption' : '')
     call CheckGroup(start + 2, 'iApply', 'pdlCommand')
     call CheckGroup(start + 4, '{12', n % 2 ? 'pdlNumber' : '')
     call CheckGroup(start + 5, 'iReset', 'pdlCommand')
+    call CheckGroup(start + 7, 'iRead', n % 2 ? 'tclComment' : 'pdlCommand')
+    call CheckGroup(start + 8, 'iApply', 'pdlCommand')
   endfor
 endfor
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/scope-paths.pdl')
@@ -3167,12 +3171,34 @@ call CheckGroup(row + 4, 'iWrite', 'pdlCommand')
 for query in ['format %s [string trim $x \]]', 'format %s [string trim $x \[]',
       \ 'format %d [scan \] %c]', 'format %d [scan \[ %c]',
       \ 'format %s [iGetReadData r\[7:0\] -hex]', 'format %d [llength {a ]}]',
+      \ 'format %s [lindex {unit ]} 0]', 'lindex {unit [} 0',
       \ 'llength {a [}', 'format %.0s {a ]}', 'format %s [string trim $x {]}]']
   call setline(line('$'), 'iCall run[' . query . ']::iRead iWrite; iApply')
   call CheckGroup(line('$'), 'iRead', 'pdlProcedure')
   call CheckGroup(line('$'), 'iWrite', 'pdlName')
   call CheckGroup(line('$'), 'iApply', 'pdlCommand')
   call append('$', '')
+endfor
+" A computed definition takes formal parameters where a call takes operands.
+for command in ['iProc', 'iTopProc']
+  let row = line('$')
+  call setline(row, [command . ' run[format %d [llength [list $n]]]iRead {iWrite} {iApply}',
+        \ command . ' [format %s $name] {{iRead 0}} {# "iReset', '  iWrite r 1; iApply', '}',
+        \ command . ' \', '  unit[', '    format %d $n', '  ]_run {iScan} {iReset}', ''])
+  call CheckGroup(row, '$n', 'tclVarRef')
+  call CheckGroup(row, 'iRead', 'pdlProcedure')
+  call CheckGroup(row, 'iWrite', 'pdlName')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 1, 'iRead', 'pdlName')
+  call CheckGroup(row + 1, 'iReset', 'tclComment')
+  call CheckGroup(row + 2, 'iWrite', 'pdlCommand')
+  call CheckGroup(row + 2, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 4, '\', 'tclLineContinue')
+  call CheckGroup(row + 5, 'unit', 'pdlProcedure')
+  call CheckGroup(row + 6, 'format', 'tclCommand')
+  call CheckGroup(row + 7, '_run', 'pdlProcedure')
+  call CheckGroup(row + 7, 'iScan', 'pdlName')
+  call CheckGroup(row + 7, 'iReset', 'pdlCommand')
 endfor
 let row = line('$')
 call setline(row, ['iScan tap 8 -si {0x01}; iApply; iReset',

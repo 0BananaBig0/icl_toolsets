@@ -141,6 +141,12 @@ In iCall run[format %d $n]::iRead iWrite, iRead remains part of the
 procedure name and iWrite is an operand. The Tcl syntax handles nested
 commands and line breaks within the brackets. A suffix joined directly
 to the closing bracket continues the name. Whitespace starts an operand.
+In an iProc or iTopProc definition, the end of a computed name starts
+the parameter list instead. In the example below, iRead is a parameter
+and iApply is a command. >
+    iProc run[format %d $n] {iRead} {iApply}
+<
+Braced list data in llength and lindex can contain literal square brackets.
 In an iProc argument list such as {x {mode {a b}}}, x and mode use pdlName.
 The braced default uses pdlMessage. Inside the braced argument list,
 quoted default text uses pdlQuotedDefault and keeps dollar signs and

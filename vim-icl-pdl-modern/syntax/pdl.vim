@@ -34,10 +34,10 @@ let s:listSpace = '\%([[:space:]]\|' . s:lineBreak . '\)'
 let s:space = s:listSpace . '*'
 " A command substitution can end before a suffix, as in [iGetReadData r -hex]x.
 let s:wordEnd = '\ze}*\%([];[:space:]]\|\\\=\r\=$\)'
-" Only an unpaired final backslash continues a Tcl command or comment.
-" Check for end of line first. A scan vector can be thousands of bits long.
-let s:unpaired = '\\\@1<!\%(\\\\\)*\\\r\='
-let s:commandEnd = ' end=/\ze[]};]\|\%($\)\%(' . s:unpaired . '\)\@<!/'
+" Protect a lone continuation even when a pending argument consumes it.
+" For longer runs pdlMessageEscape consumes pairs and tclLineContinue
+" extends the region over any remaining backslash. Bound the lookbehind.
+let s:commandEnd = ' end=/\%#=1\ze[]};]\|\%($\)\%(\\\@1<!\\\r\=\)\@3<!/'
 " Tcl's string pattern needs the character before the quote. A continuation,
 " expansion or pending argument can already have consumed that character.
 syntax region tclString start=/^"/ start=/"\%({\*}"\|[\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
@@ -121,9 +121,9 @@ for [s:group, s:pattern] in [['pdlReturnArgs', '-code'], ['pdlCaseArgs', '-nocas
         \ . s:wordEnd . '/ contains=tclLineContinue,tcltkSwitch'
 endfor
 unlet s:group s:pattern
-" Consume a quote after escaped whitespace as part of the bare word.
-" Leave a retained CR at end of line to tclLineContinue in defaults.
-syntax match pdlMessageEscape contained transparent /\\\%([[:space:]]"\|[^\r]\)/ contains=NONE
+" Match pairs together to avoid rescanning the enclosing region for each
+" escape. Keep a quote after escaped whitespace in the same bare word.
+syntax match pdlMessageEscape contained transparent /\%#=2\%(\\\\\)\+\|\\\%([[:space:]]"\|[^\r]\)/ contains=NONE
       \ containedin=pdlCatchBody,pdlCommentBody,pdlScriptBrace
 " IEEE 7.6(k): a command spelling in a static target or enum position is a name.
 syntax keyword pdlCommand iProcsForModule iRead iWrite
@@ -177,10 +177,10 @@ syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdl
 " Only enter data arguments after a command. A procedure named regexp
 " can have a script body. Check the boundary once before scanning long gaps.
 for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFlag,pdlDataArgs'],
-      \ ['format llength', 'pdlDataStart', 'pdlDataArgs'],
+      \ ['format llength lindex', 'pdlDataStart', 'pdlDataArgs'],
       \ ['info', 'pdlInfoStart', 'pdlInfoArgs'], ['string', 'pdlStringStart', 'pdlStringArgs']]
   execute 'syntax keyword tclCommand ' . s:word . ' containedin=tclEmbeddedStatement nextgroup=' . s:group
-  execute 'syntax match ' . s:group . ' contained transparent /\%#=2' . s:commandStart . '/ nextgroup=' . s:args
+  execute 'syntax match ' . s:group . ' contained transparent /\%#=1' . s:commandStart . '/ nextgroup=' . s:args
 endfor
 unlet s:word s:group s:args s:commandStart
 execute 'syntax match pdlRegexFlag contained transparent /\%#=2' . s:gap
@@ -230,7 +230,7 @@ syntax keyword pdlCommand iSuspendPdlRetargeting iResumePdlRetargeting
 syntax cluster pdlTapState contains=pdlConstant,tclString,pdlTapContinue
 syntax keyword pdlCommand iGoToTapState contained nextgroup=@pdlTapState skipwhite
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
-syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinition
+syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinitionGap
 syntax keyword pdlCommand iCall contained nextgroup=@pdlProc skipwhite
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
@@ -344,7 +344,8 @@ execute 'syntax match pdlNamespace contained transparent /\%#=2' . s:gap . 'eval
 execute 'syntax match pdlHandler transparent containedin=tclEmbeddedStatement /\%#=2}'
       \ . s:gap . '\%(on\|trap\)' . repeat(s:arg, 2) . s:body
 unlet s:arg s:body
-let s:commentEnd = ' skip=/' . s:unpaired . '$/ end=/$/ contains=tclTodo,@Spell'
+" A comment can end after zero or more complete escape pairs.
+let s:commentEnd = ' end=/\%#=2[\\\r]\@1<!\%(\\\\\)*\r\=$/ contains=tclTodo,@Spell'
 " Consume escaped separators before the comment and string rules.
 syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]"\)/ contains=NONE containedin=tclEmbeddedStatement
 " A continued Tcl argument can start with #. Leave a fresh command after
@@ -358,7 +359,7 @@ execute 'syntax region tclComment containedin=tclEmbeddedStatement start=/^[[:sp
 " Inside a substitution Tcl must see each opening bracket to pair the closing one.
 execute 'syntax region tclComment start=/\%#=1\[\%(\\\[\)\@<![[:space:]]*#/hs=s+1' . s:commentEnd
 execute 'syntax region tclComment contained containedin=tclEmbeddedStatement start=/\%#=1#\%(\[[[:space:]]*#\)\@<=/' . s:commentEnd
-unlet s:commentEnd s:unpaired
+unlet s:commentEnd
 " skipwhite plus skipnl can cross a whitespace-only line. A backslash
 " escapes just one newline, so require a word on that next physical line.
 for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameContinue', 'pdlOperand'],
@@ -398,17 +399,19 @@ let s:separator = '\%(\.\|\w\@1<!::\)'
 let s:more = '\%(' . s:separator . '\|\<\|\ze[$[]\)'
 let s:query = '\[' . s:space . '\%(::\)\=\%(dict' . s:gap . 'get\|get_icl_scope\)\>'
       \ . '\%([^][]\|\\\r\=\n\)*\%(\r\=\n\s*\)*\]'
-let s:parts = [s:variable, s:query]
-for s:part in s:parts
+for s:part in [s:variable, s:query]
   execute 'syntax match pdlValue contained transparent /\%#=2' . s:part . s:separator . '\=/'
         \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
   execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:part . s:more . '/'
         \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
 endfor
-" Use the NFA engine for long names and formal lists with repeated alternatives.
-execute 'syntax match pdlDefinition contained transparent /\%#=2' . s:ws . '*'
-      \ . '[A-Za-z$[]\@=\%([A-Za-z0-9_.:]\|' . join(s:parts, '\|') . '\)\+/'
-      \ . ' contains=pdlProcedure,pdlValue,pdlProcPrefix,tclLineContinue nextgroup=pdlFormals,pdlBodyOpen'
+" Tcl substitutions can span lines and contain spaces. Stop at the end
+" of the outer name so a definition resumes with formals rather than operands.
+execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '/'
+      \ . ' contains=tclLineContinue nextgroup=pdlDefinition'
+execute 'syntax region pdlDefinition contained transparent start=/[A-Za-z$[]/'
+      \ . ' end=/' . s:argumentEnd . '/ contains=pdlProcedure,pdlValue,pdlProcPrefix,pdlProcSub '
+      \ . 'nextgroup=pdlFormals,pdlBodyOpen'
 " A suffix after a Tcl substitution can start with a digit or underscore.
 " Define it after pdlValue so an adjacent digit stays part of the name.
 let s:word = '\<\%([A-Za-z]\|[]})]\@1<=[0-9_]\)[A-Za-z0-9_.:]*'
@@ -421,7 +424,7 @@ execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex
 syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
       \ nextgroup=pdlProcJoin,@pdlOperand skipwhite
 execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
-unlet s:parts s:part s:separator s:more s:word s:query s:ws
+unlet s:part s:separator s:more s:word s:query s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
       \ . ' nextgroup=pdlGrouped,pdlValue,pdlNameContinue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
