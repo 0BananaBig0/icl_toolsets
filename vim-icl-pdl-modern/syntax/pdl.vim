@@ -177,6 +177,7 @@ syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdl
 " Only enter data arguments after a command. A procedure named regexp
 " can have a script body. Check the boundary once before scanning long gaps.
 for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFlag,pdlDataArgs'],
+      \ ['format llength', 'pdlDataStart', 'pdlDataArgs'],
       \ ['info', 'pdlInfoStart', 'pdlInfoArgs'], ['string', 'pdlStringStart', 'pdlStringArgs']]
   execute 'syntax keyword tclCommand ' . s:word . ' containedin=tclEmbeddedStatement nextgroup=' . s:group
   execute 'syntax match ' . s:group . ' contained transparent /\%#=2' . s:commandStart . '/ nextgroup=' . s:args
@@ -186,6 +187,7 @@ execute 'syntax match pdlRegexFlag contained transparent /\%#=2' . s:gap
       \ . '-\%(nocase\|all\|expanded\|indices\|inline\|line\|lineanchor\|linestop\)' . s:wordEnd
       \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlRegexFlag,pdlDataArgs'
 for [s:group, s:pattern] in [['pdlInfoArgs', 'exists'],
+      \ ['pdlStringArgs', 'trim\%(left\|right\)\='],
       \ ['pdlStringArgs', '\%(equal\|map\|match\)\%(' . s:gap . '-nocase\)\='],
       \ ['pdlStringArgs', 'is' . s:gap . '\%(boolean\|integer\)' . s:gap . '-strict']]
   execute 'syntax match ' . s:group . ' contained transparent /\%#=2' . s:gap . s:pattern
@@ -344,7 +346,7 @@ execute 'syntax match pdlHandler transparent containedin=tclEmbeddedStatement /\
 unlet s:arg s:body
 let s:commentEnd = ' skip=/' . s:unpaired . '$/ end=/$/ contains=tclTodo,@Spell'
 " Consume escaped separators before the comment and string rules.
-syntax match pdlEscapedSeparator transparent /\\\%([\\;]\|[[:space:]]"\)/ contains=NONE containedin=tclEmbeddedStatement
+syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]"\)/ contains=NONE containedin=tclEmbeddedStatement
 " A continued Tcl argument can start with #. Leave a fresh command after
 " a semicolon, opening bracket, body opener or blank line to tclComment.
 syntax match pdlHashContinue transparent /\%#=1\\\%([^;[{[:space:]][[:space:]]*\\\)\@<=\r\=\n\%([[:space:]]*\\\r\=\n\)*[[:space:]]*#[A-Za-z0-9_.:-]*/

@@ -3163,6 +3163,17 @@ call CheckGroup(row, 'iWrite', 'pdlName')
 call CheckGroup(row + 2, 'iRead', 'pdlName')
 call CheckGroup(row + 2, 'iApply', 'pdlCommand')
 call CheckGroup(row + 4, 'iWrite', 'pdlCommand')
+" A literal bracket inside the computation cannot close or extend the call.
+for query in ['format %s [string trim $x \]]', 'format %s [string trim $x \[]',
+      \ 'format %d [scan \] %c]', 'format %d [scan \[ %c]',
+      \ 'format %s [iGetReadData r\[7:0\] -hex]', 'format %d [llength {a ]}]',
+      \ 'llength {a [}', 'format %.0s {a ]}', 'format %s [string trim $x {]}]']
+  call setline(line('$'), 'iCall run[' . query . ']::iRead iWrite; iApply')
+  call CheckGroup(line('$'), 'iRead', 'pdlProcedure')
+  call CheckGroup(line('$'), 'iWrite', 'pdlName')
+  call CheckGroup(line('$'), 'iApply', 'pdlCommand')
+  call append('$', '')
+endfor
 let row = line('$')
 call setline(row, ['iScan tap 8 -si {0x01}; iApply; iReset',
       \ 'iCall [format %d [iGetReadData r]].iRead iWrite',
