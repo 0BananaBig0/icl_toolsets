@@ -74,7 +74,12 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u\a*'
 let s:dispatch = '/me=s nextgroup=pdlCommand,'
 execute s:head . s:bareEnd . s:dispatch
-      \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs,pdlOuterCallArgs'
+      \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs'
+" Leave ordinary calls on the keyword path. Stop looking for a literal ]
+" at a separator, escape, substitution or grouped argument.
+execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
+      \ . '\%([^];\\[{"$]*[]\\[{"$]\)\@=' . s:bareEnd . '/me=s nextgroup=pdlOuterCallArgs'
+execute 'syntax region pdlOuterCallArgs contained transparent start=/iCall\>/' . s:outerEnd . ' contains=TOP'
 " Tcl's runtime only opens tclEmbeddedStatement in a contained context.
 " Keep bare substitutions active across semicolons and newlines too.
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
@@ -326,11 +331,7 @@ execute 'syntax match pdlOuterConstant contained transparent excludenl /\%(IDLE\
       \ . s:bareEnd . '/ contains=pdlConstant'
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
 syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinitionGap
-syntax match pdlCommand contained /\<iCall\>/ containedin=pdlOuterCallArgs nextgroup=@pdlProc skipwhite
-" Plain calls need no region. Stop at a separator, literal bracket, escape,
-" substitution or grouped argument, as for iWrite below.
-execute 'syntax region pdlOuterCallArgs contained transparent start=/\%#=1iCall\>\%([^];\\[{"$]*[]\\[{"$]\)\@=/'
-      \ . s:outerEnd . ' contains=TOP'
+syntax keyword pdlCommand iCall contained containedin=pdlOuterCallArgs nextgroup=@pdlProc skipwhite
 " Give tclString a chance to match before skipwhite consumes the space
 " that Tcl's opening-quote pattern needs. Keep spaces out of name groups.
 syntax cluster pdlProc contains=pdlProcedure,pdlProcContinue,pdlGrouped,pdlValue,pdlProcPrefix,pdlProcSub
@@ -635,10 +636,13 @@ let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
 execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
-" A bare call resumes after the whole word, including any substitutions.
+" Braces inside a bare word are literal. Stop at a separator even if the
+" opening brace has no mate. A closing script brace stays with the caller.
+syntax region pdlCallBrace contained transparent start=/{/ excludenl end=/}\|\ze[;[:space:]]\|$/
+      \ contains=pdlCallBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape
 execute 'syntax region pdlCallWord contained transparent containedin=pdlOuterCallArgs start=' . s:numberEnd
-      \ . ' skip=/\\[^\r]/ excludenl end=/' . s:outerWordEnd . '/'
-      \ . ' contains=tclVarRef,tclEmbeddedStatement,pdlMessageEscape nextgroup=@pdlOperand skipwhite'
+      \ . ' skip=/\\[^\r]\|}\ze[^]};[:space:]\\]/ excludenl end=/' . s:outerWordEnd . '/'
+      \ . ' contains=pdlCallBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape nextgroup=@pdlOperand skipwhite'
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
 unlet s:numberEnd s:numberWord s:outerWordEnd

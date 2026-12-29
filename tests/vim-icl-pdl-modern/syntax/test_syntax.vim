@@ -1927,7 +1927,8 @@ call CheckGroup(row, '42', 'tclNumber')
 call CheckGroup(row + 1, '0xAF', 'pdlNumber')
 call CheckGroup(row + 2, 'iWrite', 'pdlCommand')
 let row += 3
-for suffix in [']tail', 'long-tail', 'a/b', 'a\ b', 'a\;b', '[format %s v]-more', '$name-more']
+for suffix in [']tail', 'long-tail', 'a/b', 'a\ b', 'a\;b', 'a{b}c', '{}', '{{}}',
+      \ 'a}b', 'a\}b', 'a{b', '[format %s v]-more', '$name-more']
   call setline(row, 'iCall f -42]' . suffix . ' iWrite; iApply')
   call CheckGroup(row, '42', '')
   call CheckGroup(row, 'iWrite', 'pdlName')
@@ -1941,6 +1942,12 @@ call setline(row, ['set x [list 0x1/2]tail', 'set x [list 0x1+0x2]tail',
 call CheckGroup(row, '2', 'tclNumber')
 call CheckGroup(row + 1, '0x2', 'pdlNumber')
 call CheckGroup(row + 2, '0x2', 'tclNumber')
+call setline(row + 3, ['if {1} {iCall f -42]a{b}} else {iWrite r 1}; iApply',
+      \ 'iCall f +0xFF]{$name} iWrite; iApply'])
+call CheckGroup(row + 3, 'iWrite', 'pdlCommand')
+call CheckGroup(row + 3, 'iApply', 'pdlCommand')
+call CheckGroup(row + 4, 'name', 'tclVarRef')
+call CheckGroup(row + 4, 'iWrite', 'pdlName')
 
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
