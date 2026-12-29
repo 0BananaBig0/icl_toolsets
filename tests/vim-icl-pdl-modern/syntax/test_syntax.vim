@@ -1714,6 +1714,49 @@ for row in range(20, 24)
 endfor
 call CheckGroup(24, '-sync', 'pdlOption')
 
+" Switch spellings can be ordinary arguments to other PDL and Tcl commands.
+call setline(25, ['iCall f -after IDLE:DRSELECT',
+      \ 'iRead r -ignore_when_value_already_present auto',
+      \ 'iWrite r 1 -after {DRSHIFT:DREXIT1 DREXIT1:DRUPDATE}',
+      \ 'iForcePort p X -ignore_when_value_already_present auto',
+      \ 'iComparePort [foo -after RESET:IDLE] Z -after IRUPDATE:IDLE',
+      \ 'iWrite r [foo -ignore_when_value_already_present auto] \',
+      \ '  -ignore_when_value_already_present auto; iCall f -after RESET:IDLE',
+      \ 'set x [iForcePort p X -after DRSHIFT:DREXIT1] -after RESET:IDLE',
+      \ 'set x [iWrite r 1 -ignore_when_value_already_present auto]',
+      \ 'foo -ignore_when_value_already_present auto',
+      \ '::iForcePort p -release -after {RESET:IDLE IDLE:DRSELECT}'])
+call CheckGroup(25, 'IDLE', '')
+call CheckGroup(26, 'auto', '')
+call CheckGroup(27, 'DRSHIFT', '')
+call CheckGroup(28, 'auto', '')
+call CheckGroup(29, 'RESET', 'tclEmbeddedStatement')
+call CheckGroup(29, 'Z', 'pdlPortValue')
+call CheckGroup(29, 'IRUPDATE', 'pdlTransition')
+call CheckGroup(30, 'auto', 'tclEmbeddedStatement')
+call CheckGroup(31, 'auto', 'pdlWriteMode')
+call CheckGroup(31, 'RESET', '')
+call CheckGroup(32, 'DRSHIFT', 'pdlTransition')
+call CheckGroup(32, 'RESET', '')
+call CheckGroup(33, 'auto', 'pdlWriteMode')
+call CheckGroup(34, 'auto', '')
+call CheckGroup(35, 'DRSELECT', 'pdlTransition')
+call setline(36, ['foo iWrite reg 1 -ignore_when_value_already_present auto',
+      \ 'foo iComparePort pin 1 -after RESET:IDLE',
+      \ 'iWrite reg 1 -ignore_when_value_already_present xiWrite',
+      \ 'iForcePort pin X -after iForcePort.mock'])
+call CheckGroup(36, 'auto', '')
+call CheckGroup(37, 'RESET', '')
+call assert_equal('', synIDattr(synID(38, strridx(getline(38), 'iWrite') + 1, 1), 'name'))
+call CheckGroup(39, 'iForcePort.mock', '')
+call setline(40, ['iWrite reg 1 -ignore_when_value_already_present auto',
+      \ 'iCall f -ignore_when_value_already_present auto',
+      \ 'iForcePort pin X -after RESET:IDLE', 'iCall f -after RESET:IDLE',
+      \ 'iComparePort pin Z', 'iCall f -after RESET:IDLE'])
+call CheckGroup(41, 'auto', '')
+call CheckGroup(43, 'RESET', '')
+call CheckGroup(45, 'RESET', '')
+
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
 call setline(1, ['iRunLoop 0b$cycles -tck', 'iRunLoop -tck 0x[format %X $n]; iApply',
@@ -3648,6 +3691,8 @@ try
     call CheckGroup(15, '0x', 'pdlNumber')
     call CheckGroup(15, 'iApply', 'pdlCommand')
     call CheckGroup(16, 'iWrite', 'pdlName')
+    call setline(17, 'set x [iWrite r 1' . gap . '-ignore_when_value_already_present auto]')
+    call CheckGroup(17, 'auto', 'pdlWriteMode')
   endfor
   call assert_equal(1, &regexpengine)
   call assert_equal(saved_memory, &maxmempattern)
