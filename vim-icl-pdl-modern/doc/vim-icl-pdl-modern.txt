@@ -215,8 +215,11 @@ Computed patterns and script bodies still depend on Tcl evaluation.
 In iWrite reg[7:0] iRead, iRead uses pdlName. The forms reg(7:0) and
 reg\[7:0\] keep the same highlighting. A switch must end at a word or
 script boundary. For example, -hex-extra gets no pdlOption prefix.
-The highlighter treats ] as a possible command boundary even in bare
-text, to support substitutions such as [iGetReadData reg -hex]suffix.
+A closing ] ends a bracketed command, even before more text. For example,
+[iGetReadData reg -hex]suffix highlights -hex as an option. In the bare
+command iGetReadData reg -hex]suffix the ] belongs to the same word, so
+-hex gets no option highlighting. This distinction also applies to Tessent
+write modes, port values and transitions, time units and grouped scan data.
 Only the first argument of iNote can be a -comment or -status tag.
 In iNote -status -comment, the second word after iNote is the message.
 In iSetFail #error -quit, #error is text and -quit is an option.

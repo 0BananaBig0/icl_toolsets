@@ -1776,6 +1776,51 @@ call setline(57, ['iForcePort p', 'foo -after RESET:IDLE',
 call CheckGroup(58, 'RESET', '')
 call CheckGroup(60, 'RESET', '')
 
+" A bare ] is data. Inside a substitution it ends the script before a suffix.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/closing-bracket.pdl')
+let endings = [
+      \ ['iApply', 'iApply', 'pdlCommand'],
+      \ ['iGetReadData reg -hex', '-hex', 'pdlOption'],
+      \ ['iNote -status', '-status', 'pdlOption'],
+      \ ['iNote -comment', '-comment', 'pdlOption'],
+      \ ['iPrefix -', '-', 'pdlPrefixReset'],
+      \ ['iUseProcNameSpace -', '-', 'pdlPrefixReset'],
+      \ ['iPDLLevel -level', '-level', 'pdlLevelOption'],
+      \ ['iPDLLevel 1 -version STD_1687_2014', 'STD_1687_2014', 'pdlConstant'],
+      \ ['iGoToTapState IDLE', 'IDLE', 'pdlConstant'],
+      \ ['iWrite reg 1 -ignore_when_value_already_present auto', 'auto', 'pdlWriteMode'],
+      \ ['iForcePort pin X', 'X', 'pdlPortValue'],
+      \ ['iComparePort pin Z -after RESET:IDLE', 'RESET', 'pdlTransition'],
+      \ ['iForcePort pin 1 -after {DRSHIFT:DREXIT1 RESET:IDLE}', 'DRSHIFT', 'pdlTransition'],
+      \ ['iClockOverride clk -period 10 ns', 'ns', 'pdlTimeUnit'],
+      \ ['iRunLoop -time ${ticks}ms', 'ms', 'pdlTimeUnit'],
+      \ ['iScan sc 8 -si {0xA B}', '{0x', 'pdlNumber']]
+let row = 1
+for [cmd, word, group] in endings
+  call setline(row, [cmd . ']suffix; iReset', cmd . ']',
+        \ 'set x [' . cmd . ']suffix', 'set x "[iReset; ' . cmd . ']suffix"'])
+  for n in [row, row + 1]
+    let column = stridx(getline(n), word) + 1
+    call assert_notequal(group, synIDattr(synID(n, column, 1), 'name'), getline(n))
+  endfor
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+  call CheckGroup(row + 2, word, group)
+  call CheckGroup(row + 3, word, group)
+  let row += 4
+endfor
+call setline(row, ['iWrite reg 1 -ignore_when_value_already_present \', '  auto]tail',
+      \ 'iForcePort pin X -after \', '  {RESET:IDLE', '   IDLE:DRSELECT}]tail',
+      \ 'set x [iForcePort pin Z -after \', '  {RESET:IDLE IDLE:DRSELECT}]tail'])
+call CheckGroup(row + 1, 'auto', '')
+call CheckGroup(row + 3, 'RESET', '')
+call CheckGroup(row + 4, 'DRSELECT', '')
+call CheckGroup(row + 6, 'DRSELECT', 'pdlTransition')
+call setline(row + 7, ['iPDLLevel -level {iWrite} -version STD_1687_2014',
+      \ 'iPDLLevel -level 0x$n', 'set x [# open', ' iGetReadData r -hex]suffix'])
+call CheckGroup(row + 7, 'iWrite', 'pdlMessage')
+call CheckGroup(row + 8, '0x', 'pdlNumber')
+call CheckGroup(row + 10, '-hex', 'pdlOption')
+
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
 call setline(1, ['iRunLoop 0b$cycles -tck', 'iRunLoop -tck 0x[format %X $n]; iApply',
@@ -2541,6 +2586,8 @@ call setline(1, ['iNote -comment]extra', 'iNote -status}more', 'iNote -status{fo
       \ 'set x [iGetReadData reg -hex]suffix', 'set x "[iGetReadData reg -bin]suffix"',
       \ 'iProc p {} {if {$ok} {iReset -sync}}', 'set x "[iGetReadData reg \',
       \ '  -hex]suffix"', 'set x [iGetReadData \', '  reg -bin]suffix'])
+" Discard cached line starts from the previous single-line switch cases.
+syntax sync fromstart
 call CheckGroup(1, '-comment', '')
 call CheckGroup(2, '-status', '')
 call CheckGroup(3, '{foo}', '')

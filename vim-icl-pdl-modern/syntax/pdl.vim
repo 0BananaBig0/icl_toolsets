@@ -34,6 +34,9 @@ let s:listSpace = '\%([[:space:]]\|' . s:lineBreak . '\)'
 let s:space = s:listSpace . '*'
 " A command substitution can end before a suffix, as in [iGetReadData r -hex]x.
 let s:wordEnd = '\ze}*\%([];[:space:]]\|\\\=\r\=$\)'
+" Outside a substitution, ] belongs to the word. A closing script brace
+" can still precede the end of an enclosing substitution, as in {iApply}].
+let s:bareEnd = '\ze}*\%([;[:space:]]\|\\\=\r\=$\|}]\)'
 " Protect a lone continuation even when a pending argument consumes it.
 " For longer runs pdlMessageEscape consumes pairs and tclLineContinue
 " extends the region over any remaining backslash. Bound the lookbehind.
@@ -68,25 +71,43 @@ execute 'syntax match pdlVectorGap contained transparent /\%#=2' . s:gap
 " and the command's own nextgroup, including inside a bracketed script.
 " A global :: prefix is allowed only at the beginning of a word.
 let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
-let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u\a*' . s:wordEnd
-      \ . '/me=s nextgroup=pdlCommand,pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs'
-execute s:head . ',pdlOuterWriteArgs,pdlOuterPortArgs'
+let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u\a*'
+let s:dispatch = '/me=s nextgroup=pdlCommand,'
+execute s:head . s:bareEnd . s:dispatch
+      \ . 'pdlOuterClockArgs,pdlOuterScanArgs,pdlOuterWriteArgs,pdlOuterPortArgs'
 " Tcl's runtime only opens tclEmbeddedStatement in a contained context.
 " Keep bare substitutions active across semicolons and newlines too.
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
-execute s:head . ' contained containedin=tclEmbeddedStatement,pdlBareScript'
-unlet s:head s:initial
+execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs'
+      \ . ' contained containedin=tclEmbeddedStatement,pdlBareScript'
+unlet s:head s:dispatch
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
 let s:timeStart = '[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)'
-syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlRunPrefix
-execute 'syntax match pdlRunPrefix contained transparent /\%#=2' . s:gap
-      \ . '\%(\%(-tck' . s:gap . '\)\=\ze0[bBxX][$[]\|-time' . s:gap . '\ze' . s:timeStart . '\)'
-      \ . '/ contains=tclLineContinue,pdlOption nextgroup=pdlNumber,pdlDurationWord'
+syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlOuterRunPrefix
+" Bracketed scripts use the same keywords, but the final argument can
+" end at ]. The transparent match keeps each command's public group.
+for [s:cmd, s:args] in [['RunLoop', 'pdlExpansion,pdlRunPrefix'],
+      \ ['\%(Prefix\|UseProcNameSpace\)', '@pdlPrefixArg skipwhite'],
+      \ ['PDLLevel', '@pdlLevelArg skipwhite'], ['GoToTapState', '@pdlTapState skipwhite']]
+  execute 'syntax match pdlInnerCommand contained transparent excludenl containedin=tclEmbeddedStatement,pdlBareScript'
+        \ . ' /\%#=1' . s:initial . s:cmd . s:wordEnd . '/ contains=pdlCommand nextgroup=' . s:args
+endfor
+unlet s:initial s:cmd s:args
+for s:p in ['pdl', 'pdlOuter']
+  execute 'syntax match ' . s:p . 'RunPrefix contained transparent /\%#=2' . s:gap
+        \ . '\%(\%(-tck' . s:gap . '\)\=\ze0[bBxX][$[]\|-time' . s:gap . '\ze' . s:timeStart . '\)'
+        \ . '/ contains=tclLineContinue,pdlOption nextgroup=pdlNumber,' . s:p . 'DurationWord'
+endfor
+unlet s:p
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
-syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
+syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlOuterLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue
+syntax cluster pdlOuterLevelArg contains=pdlOuterLevelOption,pdlOuterLevelContinue,pdlGrouped,pdlValue
+syntax cluster pdlLevelValue contains=pdlGrouped,pdlValue,pdlNameContinue
+execute 'syntax match pdlOuterLevelOption contained transparent excludenl /-level' . s:bareEnd
+      \ . '/ contains=pdlLevelOption nextgroup=@pdlLevelValue skipwhite'
 " Tcl braces make the message literal. Quoted messages still use Tcl syntax.
 syntax keyword pdlCommand iNote contained nextgroup=@pdlNote
 syntax keyword pdlCommand iSetFail contained nextgroup=@pdlText
@@ -119,8 +140,8 @@ execute 'syntax region pdlBareMessage contained start=/\S/ skip=/\\[^\r]/'
       \ . ' end=/' . s:argumentEnd . '/ contains=pdlMessageEscape,tclVarRef,tclEmbeddedStatement'
 " A message tag introduces a separate argument. Punctuation inside a
 " bare word such as -status{foo}bar must not start a braced message.
-let s:tag .= '\ze[]}]*\%([;[:space:]]\|\\\=\r\=$\)'
-execute 'syntax match pdlMessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag
+" Inside brackets a final tag can still be recognized as a standalone option.
+execute 'syntax match pdlMessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag . s:bareEnd
       \ . '/ contains=pdlOption nextgroup=@pdlText'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
@@ -144,8 +165,10 @@ syntax keyword pdlCommand iProcsForModule iProcTargetModule iRead
       \ nextgroup=@pdlOperand skipwhite
 " IEEE 7.9.6–7.9.7 reserve a lone dash for resetting the first argument.
 syntax keyword pdlCommand iUseProcNameSpace iPrefix contained
-      \ nextgroup=@pdlPrefixArg skipwhite
+      \ nextgroup=@pdlOuterPrefixArg skipwhite
 syntax cluster pdlPrefixArg contains=@pdlOperand,pdlPrefixReset,pdlPrefixContinue
+syntax cluster pdlOuterPrefixArg contains=@pdlOperand,pdlOuterPrefixReset,pdlOuterPrefixContinue
+execute 'syntax match pdlOuterPrefixReset contained transparent excludenl /-' . s:bareEnd . '/ contains=pdlPrefixReset'
 " Check the command boundary only after matching a known helper. Its
 " opening bracket may already belong to a Tcl substitution.
 syntax cluster pdlScopeArg contains=pdlOption,pdlScopeContinue
@@ -282,11 +305,15 @@ syntax keyword pdlCommand iPulseClock iEvent
       \ contained nextgroup=@pdlOperand skipwhite
 syntax cluster pdlPortArg contains=pdlPortTarget,pdlPortContinue
 syntax cluster pdlOuterPortArg contains=pdlOuterPortTarget,pdlOuterPortContinue
+syntax cluster pdlOuterPortData contains=@pdlOperand,pdlOuterPortValue,pdlOuterPortDataContinue
 syntax cluster pdlPortData contains=@pdlOperand,pdlPortValue,pdlPortDataContinue
 syntax keyword pdlCommand iSuspendPdlRetargeting iResumePdlRetargeting
       \ contained
+syntax keyword pdlCommand iGoToTapState contained nextgroup=@pdlOuterTapState skipwhite
 syntax cluster pdlTapState contains=pdlConstant,tclString,pdlTapContinue
-syntax keyword pdlCommand iGoToTapState contained nextgroup=@pdlTapState skipwhite
+syntax cluster pdlOuterTapState contains=pdlOuterConstant,tclString,pdlOuterTapContinue
+execute 'syntax match pdlOuterConstant contained transparent excludenl /\%(IDLE\|IRPAUSE\|DRPAUSE\)'
+      \ . s:bareEnd . '/ contains=pdlConstant'
 syntax keyword pdlConstant contained IDLE IRPAUSE DRPAUSE
 syntax keyword pdlCommand iProc iTopProc contained nextgroup=pdlDefinitionGap
 syntax keyword pdlCommand iCall contained nextgroup=@pdlProc skipwhite
@@ -415,19 +442,23 @@ execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlCommentB
       \ . ' start=/\%#=1#\%({[[:space:]]*#\)\@<=/' . s:commentEnd
 execute 'syntax region tclComment containedin=tclEmbeddedStatement start=/^[[:space:]]*#/ start=/;[[:space:]]*#/hs=s+1' . s:commentEnd
 " Inside a substitution Tcl must see each opening bracket to pair the closing one.
-execute 'syntax region tclComment start=/\%#=1\[\%(\\\[\)\@<![[:space:]]*#/hs=s+1' . s:commentEnd
-execute 'syntax region tclComment contained containedin=tclEmbeddedStatement start=/\%#=1#\%(\[[[:space:]]*#\)\@<=/' . s:commentEnd
+execute 'syntax region tclComment contained containedin=tclEmbeddedStatement,pdlBareScript start=/\%#=1#\%(\[[[:space:]]*#\)\@<=/' . s:commentEnd
 unlet s:commentEnd
 " skipwhite plus skipnl can cross a whitespace-only line. A backslash
 " escapes just one newline, so require a word on that next physical line.
 for [s:continuation, s:target] in [['pdlProcContinue', 'pdlProc'], ['pdlNameContinue', 'pdlOperand'],
+      \ ['pdlOuterLevelContinue', 'pdlOuterLevelArg'],
       \ ['pdlLevelContinue', 'pdlLevelArg'],
       \ ['pdlPortContinue', 'pdlPortArg'], ['pdlOuterPortContinue', 'pdlOuterPortArg'],
-      \ ['pdlPortDataContinue', 'pdlPortData'],
+      \ ['pdlPortDataContinue', 'pdlPortData'], ['pdlOuterPortDataContinue', 'pdlOuterPortData'],
       \ ['pdlListContinue', 'pdlListArgs'], ['pdlOuterListContinue', 'pdlOuterListArgs'],
+      \ ['pdlOuterPrefixContinue', 'pdlOuterPrefixArg'],
       \ ['pdlPrefixContinue', 'pdlPrefixArg'], ['pdlScopeContinue', 'pdlScopeArg'],
-      \ ['pdlAfterContinue', 'pdlAfterArg'], ['pdlModeContinue', 'pdlModeArg'],
+      \ ['pdlAfterContinue', 'pdlAfterArg'], ['pdlOuterAfterContinue', 'pdlOuterAfterArg'],
+      \ ['pdlModeContinue', 'pdlModeArg'], ['pdlOuterModeContinue', 'pdlOuterModeArg'],
+      \ ['pdlOuterScanContinue', 'pdlOuterScanData'],
       \ ['pdlBooleanContinue', 'pdlBooleanArg'],
+      \ ['pdlOuterTapContinue', 'pdlOuterTapState'],
       \ ['pdlTapContinue', 'pdlTapState'], ['pdlScanContinue', 'pdlScanData']]
   " Tcl also accepts VT, FF and CR between words. Never skip a plain newline.
   execute 'syntax match ' . s:continuation . ' contained transparent /[\x0b\x0c\r]\+/'
@@ -495,12 +526,12 @@ syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
 execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
 unlet s:separator s:more s:word s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
-      \ . ' nextgroup=pdlGrouped,pdlValue,pdlNameContinue skipwhite'
+      \ . ' nextgroup=@pdlLevelValue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
 " port target can introduce a scalar X/Z. A list continues with another item.
 let s:outerWordEnd = '\ze\%([};[:space:]]\|\\\=\r\=$\)'
 for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEnd],
-      \ ['pdlOuterPortTarget', 'pdlPortData', s:outerWordEnd],
+      \ ['pdlOuterPortTarget', 'pdlOuterPortData', s:outerWordEnd],
       \ ['pdlOuterListItem', 'pdlOuterListArgs', s:outerWordEnd], ['pdlListItem', 'pdlListArgs', s:argumentEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/\s\=\%([^]};\\[:space:]]\|\\[^\r]\)/'
         \ . ' skip=/\\[^\r]/ excludenl end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
@@ -508,6 +539,7 @@ for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEn
 endfor
 unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
 execute 'syntax match pdlPortValue contained excludenl /[XZ]' . s:wordEnd . '/'
+execute 'syntax match pdlOuterPortValue contained transparent excludenl /[XZ]' . s:bareEnd . '/ contains=pdlPortValue'
 execute 'syntax match pdlPrefixReset contained /[^[:space:]]\@1<!-' . s:wordEnd . '/'
 " Keep Shell switches local to their query so -in and -error remain Tcl data elsewhere.
 let s:shell = 'error warning info note screen_only abort display config_object output result tee default boolean_default'
@@ -566,7 +598,8 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   endif
 endfor
 unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
-syntax keyword pdlConstant STD_1687_2014 containedin=tclEmbeddedStatement
+execute 'syntax match pdlConstant /\<STD_1687_2014' . s:bareEnd . '/'
+execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdlBareScript /\<STD_1687_2014' . s:wordEnd . '/'
 syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 " Tessent port vectors also use z for high impedance.
 syntax match pdlNumber /\%#=1\<0[bB][01xXzZ]\+\>/ containedin=tclEmbeddedStatement
@@ -585,13 +618,14 @@ execute 'syntax match pdlNumber /\%#=1' . s:duration . '/ containedin=tclEmbedde
 " cannot start a command in the middle of a word.
 let s:scopeOption = 'i\%([Cc]all\|Prefix\)'
 execute 'syntax match pdlOption contained /[^[:space:]]\@1<!-' . s:scopeOption . s:wordEnd . '/'
-syntax match pdlSwitch transparent /\%#=1-\a/me=s contains=NONE
-      \ nextgroup=pdlOption containedin=tclEmbeddedStatement
+execute 'syntax match pdlSwitch transparent /\%#=1-\a\w*' . s:bareEnd . '/me=s contains=NONE nextgroup=pdlOption'
+syntax match pdlInnerSwitch contained transparent /\%#=1-\a/me=s contains=NONE nextgroup=pdlOption
+      \ containedin=tclEmbeddedStatement,pdlBareScript,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs
 execute 'syntax match pdlSwitch transparent /\%#=1-' . s:scopeOption . '\>/ contains=NONE containedin=tclEmbeddedStatement'
 unlet s:scopeOption
 let s:option = 'syntax match pdlOption contained excludenl /\%#=1[^[:space:]]\@1<!-'
 let s:optionEnd = s:wordEnd . '/'
-execute s:option . s:tag . '/'
+execute s:option . s:tag . s:optionEnd
 execute s:option . '\%(iProcNameSpace\|ir\|chain\|source\|sck\)' . s:optionEnd
       \ . ' nextgroup=@pdlOperand skipwhite'
 execute s:option . 'version' . s:optionEnd . ' nextgroup=pdlExpansion,pdlMessage'
@@ -605,54 +639,58 @@ unlet s:options s:tessent
 
 " Let the backtracking engine skip to a literal dash before testing the gap.
 let s:dash = '/\%#=1-\%([^[:space:]]-\)\@2<!'
-" Tessent iClockOverride permits a separate unit. A computed value can
-" continue after a substitution, so let Tcl finish the entire bare word.
-execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=pdlClockArgs '
-      \ . s:dash . 'period' . s:optionEnd . ' contains=pdlOption nextgroup=pdlPeriod'
-execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
-      \ . '/ contains=tclLineContinue nextgroup=pdlPeriodWord'
-execute 'syntax match pdlPeriod contained transparent excludenl /\%#=2' . s:gap
-      \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
-      \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=pdlPeriodGap'
-" Both commands can attach a unit to a substitution. Only -period also
-" accepts a separate unit. Leave a numeric suffix like 5ms to pdlNumber.
+" Only a bracketed script can end a computed time with ]. Pass this
+" context along the value after Tcl finishes each substitution.
 let s:timeWord = ' contained transparent start=/\%#=2' . s:timeStart . '/'
       \ . ' excludenl end=/\%#=1\ze\%([^0-9.eE+$[(-]\|$\|' . s:duration . '\)/'
-      \ . ' contains=tclNumber,tclVarRef,tclEmbeddedStatement,pdlPeriodKey nextgroup=pdlTimeUnit'
-execute 'syntax region pdlPeriodWord' . s:timeWord . ',pdlPeriodGap'
-execute 'syntax region pdlDurationWord' . s:timeWord
-unlet s:timeWord s:timeStart
+      \ . ' contains=tclNumber,tclVarRef,tclEmbeddedStatement,pdlPeriodKey nextgroup='
+for [s:p, s:end] in [['pdl', s:wordEnd], ['pdlOuter', s:bareEnd]]
+  execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=' . s:p . 'ClockArgs '
+        \ . s:dash . 'period' . s:end . '/ contains=pdlOption nextgroup=' . s:p . 'Period'
+  execute 'syntax match ' . s:p . 'Period contained transparent /\%#=2' . s:gap
+        \ . '/ contains=tclLineContinue nextgroup=' . s:p . 'PeriodWord'
+  execute 'syntax match ' . s:p . 'Period contained transparent excludenl /\%#=2' . s:gap
+        \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:end . '\)'
+        \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=' . s:p . 'PeriodGap'
+  execute 'syntax region ' . s:p . 'PeriodWord' . s:timeWord . s:p . 'TimeUnit,' . s:p . 'PeriodGap'
+  execute 'syntax region ' . s:p . 'DurationWord' . s:timeWord . s:p . 'TimeUnit'
+  execute 'syntax match ' . s:p . 'PeriodGap contained transparent /\%#=2' . s:gap
+        \ . '/ contains=tclLineContinue nextgroup=' . s:p . 'TimeUnit'
+endfor
+unlet s:p s:end s:timeWord s:timeStart
 " A nested command can exceed the flat array key pattern. Keep spaces
 " and punctuation in the key until its closing parenthesis.
 syntax region pdlPeriodKey contained transparent start=/(/ excludenl end=/)\|$/
       \ contains=@pdlSubstitution,pdlMessageEscape,pdlPeriodKey,tclLineContinue
-execute 'syntax match pdlPeriodGap contained transparent /\%#=2' . s:gap
-      \ . '/ contains=tclLineContinue nextgroup=pdlTimeUnit'
 execute 'syntax match pdlTimeUnit contained excludenl /' . s:unit . s:wordEnd . '/'
-unlet s:time s:unit s:duration s:variable s:gap
+execute 'syntax match pdlOuterTimeUnit contained transparent excludenl /' . s:unit . s:bareEnd . '/ contains=pdlTimeUnit'
+unlet s:time s:unit s:duration s:variable
 
-" Tcl omits booleans inside command substitutions. Only iWrite adds auto.
+" Keep values local to the switch. Only the inner form can end at ].
 execute s:option . '\%(capture\|update\|broadcast\)' . s:optionEnd . ' nextgroup=@pdlBooleanArg skipwhite'
 syntax cluster pdlBooleanArg contains=tclBoolean,tclString,pdlBooleanContinue
-execute 'syntax match pdlWriteSwitch contained transparent excludenl containedin=pdlWriteArgs,pdlOuterWriteArgs '
-      \ . s:dash . 'ignore_when_value_already_present' . s:optionEnd
-      \ . ' contains=pdlOption nextgroup=@pdlModeArg skipwhite'
 syntax cluster pdlModeArg contains=pdlWriteMode,tclBoolean,tclString,pdlModeContinue
+syntax cluster pdlOuterModeArg contains=pdlOuterWriteMode,tclBoolean,tclString,pdlOuterModeContinue
 execute 'syntax match pdlWriteMode contained excludenl /auto' . s:wordEnd . '/'
+execute 'syntax match pdlOuterWriteMode contained transparent excludenl /auto' . s:bareEnd . '/ contains=pdlWriteMode'
 
-" Tessent iForcePort and iComparePort accept a state pair or a Tcl list
-" of pairs. Leave quoted and computed values to the Tcl runtime.
-execute 'syntax match pdlPortSwitch contained transparent excludenl containedin=pdlPortArgs,pdlOuterPortArgs '
-      \ . s:dash . 'after' . s:optionEnd
-      \ . ' contains=pdlOption nextgroup=@pdlAfterArg skipwhite'
-syntax cluster pdlAfterArg contains=pdlTransition,pdlTransitionList,tclString,pdlAfterContinue
+" Tessent iForcePort and iComparePort accept a state pair or a Tcl list.
+syntax cluster pdlAfterArg contains=pdlTransition,pdlPairs,tclString,pdlAfterContinue
+syntax cluster pdlOuterAfterArg contains=pdlOuterTransition,pdlOuterPairs,tclString,pdlOuterAfterContinue
 let s:state = '\%(RESET\|IDLE\|[DI]R\%(SELECT\|CAPTURE\|SHIFT\|EXIT[12]\|PAUSE\|UPDATE\)\)'
 let s:pair = s:state . ':' . s:state
-execute 'syntax match pdlTransition contained excludenl /' . s:pair . s:wordEnd . '/'
-execute 'syntax match pdlTransitionList contained excludenl transparent /\%#=2{' . s:space . s:pair
-      \ . '\%(' . s:listSpace . '\+' . s:pair . '\)*' . s:space . '}' . s:wordEnd
-      \ . '/ contains=pdlTransition,tclLineContinue'
-unlet s:state s:pair s:listSpace
+let s:pairs = '{' . s:space . s:pair . '\%(' . s:listSpace . '\+' . s:pair . '\)*' . s:space . '}'
+execute 'syntax match pdlTransition contained excludenl /\%#=1' . s:pair . s:wordEnd . '/'
+execute 'syntax match pdlOuterTransition contained transparent excludenl /\%#=1' . s:pair . s:bareEnd . '/ contains=pdlTransition'
+for [s:p, s:end] in [['pdl', s:wordEnd], ['pdlOuter', s:bareEnd]]
+  execute 'syntax match pdlWriteSwitch contained transparent excludenl containedin=' . s:p . 'WriteArgs '
+        \ . s:dash . 'ignore_when_value_already_present' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'ModeArg skipwhite'
+  execute 'syntax match pdlPortSwitch contained transparent excludenl containedin=' . s:p . 'PortArgs '
+        \ . s:dash . 'after' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'AfterArg skipwhite'
+  execute 'syntax match ' . s:p . 'Pairs contained transparent excludenl /\%#=2' . s:pairs . s:end
+        \ . '/ contains=tclLineContinue,pdlTransition'
+endfor
+unlet s:p s:end s:state s:pair s:pairs s:listSpace s:gap
 
 " Regions take priority over these matches in pdlCommandStart's nextgroup.
 " Inside a region the command itself starts the normal operand rules.
@@ -660,7 +698,7 @@ let s:cmd = 'syntax match pdlCommand contained excludenl /\%#=1\<i'
 execute s:cmd . '\%(Force\|Compare\)Port' . s:wordEnd . '/ containedin=pdlPortArgs nextgroup=@pdlPortArg skipwhite'
 execute s:cmd . '\%(Force\|Compare\)Port' . s:wordEnd . '/ containedin=pdlOuterPortArgs nextgroup=@pdlOuterPortArg skipwhite'
 execute s:cmd . '\%(Write\|ClockOverride\|Scan\)' . s:wordEnd
-      \ . '/ containedin=pdlWriteArgs,pdlOuterWriteArgs,pdlClockArgs nextgroup=@pdlOperand skipwhite'
+      \ . '/ containedin=pdlWriteArgs,pdlOuterWriteArgs,pdlClockArgs,pdlOuterClockArgs nextgroup=@pdlOperand skipwhite'
 " A bare ] ends a bracketed command but can be part of a top-level path.
 " Check the command position before enabling the Tessent value rules.
 for [s:kind, s:cmd] in [['Write', 'iWrite'], ['Port', 'i\%(Force\|Compare\)Port']]
@@ -674,35 +712,37 @@ for [s:kind, s:cmd] in [['Write', 'iWrite'], ['Port', 'i\%(Force\|Compare\)Port'
   execute 'syntax region pdlOuter' . s:kind . s:begin . s:outerStart . '/' . s:outerEnd . ' contains=TOP'
 endfor
 unlet s:kind s:cmd s:begin
-execute 'syntax region pdlClockArgs contained transparent start=/iClockOverride\>/' . s:commandEnd . ' contains=TOP'
-execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=pdlClockArgs '
-      \ . s:dash . 'freq\%(Multiplier\|Divider\)' . s:optionEnd
-      \ . ' contains=pdlOption nextgroup=pdlVectorGap'
-
-" A Tcl list or dictionary can contain -si or -so as data. Only the
-" current iScan command can introduce a grouped vector. Use excludenl
-" on options and vectors so a word ending at $ cannot extend the command.
-execute 'syntax region pdlScanArgs contained transparent start=/iScan\>/'
-      \ . s:commandEnd . ' contains=pdlCommand,pdlSwitch,pdlScanSwitch,pdlMessageEscape,tclString,tclNumber,'
-      \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement'
-unlet s:commandStart s:commandEnd s:outerStart s:outerEnd
 syntax cluster pdlScanData contains=pdlNumber,tclString,tclEmbeddedStatement,pdlScanContinue
-execute 'syntax match pdlScanSwitch contained transparent excludenl ' . s:dash . 's[io]' . s:optionEnd
-      \ . ' contains=pdlOption nextgroup=@pdlScanData skipwhite'
-unlet s:option s:optionEnd s:tag s:dash
+syntax cluster pdlOuterScanData contains=pdlOuterVector,tclString,tclEmbeddedStatement,pdlOuterScanContinue
+for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:bareEnd, s:outerEnd]]
+  execute 'syntax region ' . s:p . 'ClockArgs contained transparent start=/iClockOverride\>/' . s:stop . ' contains=TOP'
+  execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=' . s:p . 'ClockArgs '
+        \ . s:dash . 'freq\%(Multiplier\|Divider\)' . s:end . '/ contains=pdlOption nextgroup=pdlVectorGap'
+  execute 'syntax region ' . s:p . 'ScanArgs contained transparent start=/iScan\>/'
+        \ . s:stop . ' contains=pdlCommand,pdlSwitch,pdlMessageEscape,tclString,tclNumber,'
+        \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement'
+  execute 'syntax match pdlScanSwitch contained transparent excludenl containedin=' . s:p . 'ScanArgs '
+        \ . s:dash . 's[io]' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'ScanData skipwhite'
+endfor
+unlet s:p s:end s:stop s:commandStart s:commandEnd s:outerStart s:outerEnd s:option s:optionEnd s:tag s:dash
 " Tessent also groups decimal digits. Each form needs at least one digit.
 let s:scan = s:space . '\%(0[bB]' . s:space . '[01xX]\%([01xX \t]\|' . s:lineBreak . '\)*'
       \ . '\|0[xX]' . s:space . '[0-9a-fA-FxX]\%([0-9a-fA-FxX \t]\|' . s:lineBreak . '\)*'
       \ . '\|\d\%([0-9 \t]\|' . s:lineBreak . '\)*\)'
-" Avoid a backtracking record per scan bit, even with regexpengine=1.
-execute 'syntax match pdlNumber contained excludenl /\%#=2{' . s:scan . '}' . s:wordEnd . '/'
-" An unfinished quoted vector should not turn the next PDL command into text.
-execute 'syntax match pdlNumber contained /\%#=2"' . s:scan . '\ze\r\=\n\s*i[A-Z]/'
-" Otherwise the existing Tcl string region handles complete quoted vectors.
-if get(g:, 'icl_pdl_modern_syntax_groups', 0)
-  execute 'syntax match pdlNumber contained excludenl /\%#=2"' . s:scan . '"' . s:wordEnd . '/'
-endif
-unlet s:space s:scan s:lineBreak s:wordEnd
+" Keep the NFA for long vectors even with regexpengine=1. The transparent
+" outer match checks the word end before handing the text to pdlNumber.
+syntax match pdlOuterVector contained transparent /0[bBxX]/ contains=pdlNumber
+for [s:group, s:end, s:extra] in [['pdlNumber', s:wordEnd, ''],
+      \ ['pdlOuterVector transparent', s:bareEnd, ' contains=pdlNumber']]
+  let s:vector = 'syntax match ' . s:group . ' contained excludenl /\%#=2'
+  execute s:vector . '{' . s:scan . '}' . s:end . '/' . s:extra
+  " An unfinished quoted vector must not hide the next command.
+  execute s:vector . '"' . s:scan . '\ze\r\=\n\s*i[A-Z]/' . s:extra
+  if get(g:, 'icl_pdl_modern_syntax_groups', 0)
+    execute s:vector . '"' . s:scan . '"' . s:end . '/' . s:extra
+  endif
+endfor
+unlet s:group s:end s:extra s:vector s:space s:scan s:lineBreak s:wordEnd s:bareEnd
 " Scan vectors and literal messages can span arbitrarily many lines.
 syntax sync fromstart
 
