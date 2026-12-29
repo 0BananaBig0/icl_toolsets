@@ -15,7 +15,7 @@ let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
 " IEEE 6.3.6 includes CR. In mixed files Vim leaves it before some newlines,
 " and neither skipwhite nor skipnl consumes it.
 let s:gap = '\%(\_[ \t\r]\|//.*\n\|' . s:block . '\)*'
-for s:target in ['iclName', 'iclAssignment', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
+for s:target in ['iclName', 'iclValueName', 'iclAssignment', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclLogicName', 'iclValues', 'iclCallback', 'iclCallbackScope', 'iclInterface',
       \ 'iclGenericBody', 'iclEntity', 'iclEntityEnd', 'iclInstruction',
@@ -104,7 +104,10 @@ syntax region iclMuxSelector contained transparent start=/\[/ end=/\]/ end=/\ze[
       \ contains=@iclExpression nextgroup=@iclMuxSelector skipwhite skipnl skipempty
 execute 'syntax match iclMuxSelector contained transparent !\%#=2\<[A-Za-z][A-Za-z0-9_]*\>\ze'
       \ . s:gap . '{! contains=iclName'
-syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias
+syntax keyword iclDeclaration Parameter LocalParameter Attribute nextgroup=@iclValueName skipwhite skipnl skipempty
+syntax match iclValueName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclAssignment skipwhite skipnl skipempty
+syntax keyword iclDeclaration Alias
       \ ScanRegister DataRegister DataMux ClockMux
       \ OneHotScanGroup OneHotDataGroup
       \ NameSpace UseNameSpace nextgroup=@iclName skipwhite skipnl skipempty
@@ -153,20 +156,19 @@ for s:width in ['', '\$[A-Za-z][A-Za-z0-9_]*' . s:gap]
         \ . '\|[dD]' . s:gap . '[0-9][0-9_]*'
         \ . '\)' . s:number_end . '! contains=iclBlockComment,iclLineComment'
 endfor
-syntax match iclOperator /[~!&|^+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
-" Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
-syntax match iclSeparator transparent /[.:]/ nextgroup=@iclName skipwhite skipnl skipempty
-syntax match iclOperator /=/ nextgroup=@iclAssignment skipwhite skipnl skipempty
-syntax match iclSeparator transparent /,/ nextgroup=@iclAssignment skipwhite skipnl skipempty
-syntax cluster iclAssignment add=iclName
-" A closed Origen label can start like a number followed by punctuation.
-" Limit the override to assignment and concatenation. A slash immediately
-" after the digits or a comma may start a real IEEE comment.
-execute 'syntax match iclAssignment contained transparent !\%#=2''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
-      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|,\_[ \t\r]*[A-Za-z]\)'
-      \ . '\%(\_[^'';{}\\]\|\\\_.\)*''\ze' . s:gap . '[,;]!'
+" Only parameter and attribute values can concatenate Origen strings.
+" A comma in a mux selector must leave the next number and colon alone.
+execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
+      \ . ' end=/\ze[;{}]/ contains=TOP'
+" Distinguish /2 from a comment and ', 2nd' from a numeric concatenation.
+execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|,\_[ \t\r]*[0-9_]*[A-Za-z]\)'
+      \ . '\%(\_[^'';{}\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
 unlet s:block s:gap s:width s:number_end
+syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
+" Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
+syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Tessent LogicSignal expressions. Skip namespace and range colons.
 syntax region iclConditional transparent matchgroup=iclOperator start=/?/
       \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=@iclExpression

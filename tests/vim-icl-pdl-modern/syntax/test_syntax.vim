@@ -316,6 +316,27 @@ call CheckGroup(11, 'd1', 'iclNumber')
 call CheckGroup(11, 'quote', 'iclBlockComment')
 call CheckGroup(12, 'hF', 'iclNumber')
 call CheckGroup(12, 'devices', 'iclLineComment')
+call setline(1, ["ScanMux mux SelectedBy s { 1'b0, 'hF: Port // devices';",
+      \ '  ; }', "Attribute a = 'hF/2 // text'; Module Visible {}",
+      \ "Attribute e = 'hF, 2nd /* text'; Module After {}",
+      \ "Parameter N = 'd1, 2 /* quote '; */; Module Next {}",
+      \ "LocalParameter /* name */ Module /* value */ = $tag,",
+      \ "  'hF, 2nd /* text', 'b1/2 // more'; Module Last {}"])
+call CheckGroup(1, 'hF', 'iclNumber')
+call CheckGroup(1, 'Port', 'iclName')
+call CheckGroup(1, 'devices', 'iclLineComment')
+call CheckGroup(3, '//', 'iclString')
+call CheckGroup(3, 'Visible', 'iclTypeName')
+call CheckGroup(4, '/*', 'iclString')
+call CheckGroup(4, 'After', 'iclTypeName')
+call CheckGroup(5, 'd1', 'iclNumber')
+call CheckGroup(5, 'quote', 'iclBlockComment')
+call CheckGroup(5, 'Next', 'iclTypeName')
+call CheckGroup(6, 'Module', 'iclName')
+call CheckGroup(6, '$tag', 'iclParameter')
+call CheckGroup(7, '/*', 'iclString')
+call CheckGroup(7, '//', 'iclString')
+call CheckGroup(7, 'Last', 'iclTypeName')
 
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
