@@ -111,6 +111,10 @@ IRPAUSE and DRPAUSE use pdlConstant. Braced iNote and iSetFail messages,
 braced call arguments and braced values in simple Tcl set assignments use
 pdlMessage. Bare message text such as iApply in iSetFail iApply -quit uses
 pdlBareMessage. Variables and bracketed commands retain their Tcl syntax.
+In iSetFail bad]value -quit the bracket is part of the message. In
+[iSetFail bad]value it closes the command before value. Embedded braces
+such as those in bad{code}tail stay in the same bare word. These Tcl
+forms supplement the quoted iNote text in IEEE 1687-2014 section 7.9.21.
 Double-quoted values keep Tcl substitutions, including when a
 continued argument starts in column one.
 

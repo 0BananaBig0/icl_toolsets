@@ -1450,6 +1450,61 @@ call CheckGroup(36, 'iApply', 'pdlBareMessage')
 call CheckGroup(36, 'iReset', 'pdlCommand')
 call CheckGroup(38, 'iRead', 'pdlBareMessage')
 
+" A bare Tcl message can contain ] outside a command substitution.
+let row = 39
+for cmd in ['iNote', 'iNote -comment', 'iNote -status', 'iSetFail']
+  let tail = cmd ==# 'iSetFail' ? ' -quit; iApply' : '; iApply'
+  for part in [']', 'wait]', 'wait]]', 'a{b}', 'a}b', 'a\;b]', 'x\ y]', 'a{{b}}', '}tail']
+    call setline(row, cmd . ' ' . part . 'iWrite' . tail)
+    call CheckGroup(row, 'iWrite', 'pdlBareMessage')
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+    if cmd ==# 'iSetFail'
+      call CheckGroup(row, '-quit', 'pdlOption')
+    endif
+    let row += 1
+  endfor
+  call setline(row, [cmd . ' \', ']$name[iGetStatus]iRead' . tail,
+        \ 'set v "[iReset; ' . cmd . ' iRead]suffix"; iApply',
+        \ 'set v [' . cmd . ' \', '  alert]suffix; iApply',
+        \ 'set v [if {1} {' . cmd . ' alert]iWrite}; iReset]suffix; iApply'])
+  call CheckGroup(row + 1, ']', 'pdlBareMessage')
+  call CheckGroup(row + 1, '$name', 'tclVarRef')
+  call CheckGroup(row + 1, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(row + 1, 'iRead', 'pdlBareMessage')
+  call CheckGroup(row + 2, 'iRead', 'pdlBareMessage')
+  call CheckGroup(row + 2, 'suffix', 'tclString')
+  call CheckGroup(row + 4, 'alert', 'pdlBareMessage')
+  call CheckGroup(row + 4, 'suffix', '')
+  call CheckGroup(row + 5, 'iWrite', 'pdlBareMessage')
+  call CheckGroup(row + 5, 'iReset', 'pdlCommand')
+  call CheckGroup(row + 5, 'iApply', 'pdlCommand')
+  let row += 6
+endfor
+call setline(row, ['iSetFail a{} -quit; iApply', 'set x "[iNote -status a{{b}}]suffix"',
+      \ 'set x "[iNote -comment a{b]suffix"', 'if {1} {iNote -status done} else {iWrite r 1}',
+      \ 'iNote -status x{$name}[iGetStatus]tail; iApply'])
+call CheckGroup(row, '}', 'pdlBareMessage')
+call CheckGroup(row, '-quit', 'pdlOption')
+call CheckGroup(row + 1, '}]', 'pdlBareMessage')
+call CheckGroup(row + 1, 'suffix', 'tclString')
+call CheckGroup(row + 2, 'suffix', 'tclString')
+call CheckGroup(row + 3, '} else', '')
+call CheckGroup(row + 3, 'iWrite', 'pdlCommand')
+call CheckGroup(row + 4, '$name', 'tclVarRef')
+call CheckGroup(row + 4, 'iGetStatus', 'pdlCommand')
+call CheckGroup(row + 4, 'tail', 'pdlBareMessage')
+let saved_col = &l:synmaxcol
+setlocal synmaxcol=0
+call setline(row + 5, ['iNote -status fee$-paid; iApply',
+      \ 'iSetFail ' . repeat('x{}', 4096) . 'tail -quit; iApply',
+      \ 'iNote -comment ' . repeat('x$a.', 2048) . 'tail; iApply'])
+call CheckGroup(row + 5, 'paid', 'pdlBareMessage')
+call CheckGroup(row + 6, 'tail', 'pdlBareMessage')
+call CheckGroup(row + 6, '-quit', 'pdlOption')
+call CheckGroup(row + 7, 'tail', 'pdlBareMessage')
+call CheckGroup(row + 7, 'iApply', 'pdlCommand')
+let &l:synmaxcol = saved_col
+
 " Tessent port values are distinct from targets and IEEE enum names.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/ports.pdl')
 call setline(1, ['iForcePort X Z -not_persistent', 'iComparePort [list "TDO"] X',

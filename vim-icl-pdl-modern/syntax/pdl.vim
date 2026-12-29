@@ -94,6 +94,7 @@ syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlOuterRunP
 " Bracketed scripts use the same keywords, but the final argument can
 " end at ]. The transparent match keeps each command's public group.
 for [s:cmd, s:args] in [['RunLoop', 'pdlExpansion,pdlRunPrefix'],
+      \ ['Note', '@pdlNote'], ['SetFail', '@pdlText'],
       \ ['\%(Prefix\|UseProcNameSpace\)', '@pdlPrefixArg skipwhite'],
       \ ['PDLLevel', '@pdlLevelArg skipwhite'], ['GoToTapState', '@pdlTapState skipwhite']]
   execute 'syntax match pdlInnerCommand contained transparent excludenl containedin=tclEmbeddedStatement,pdlBareScript'
@@ -114,20 +115,42 @@ syntax cluster pdlLevelValue contains=pdlGrouped,pdlValue,pdlNameContinue
 execute 'syntax match pdlOuterLevelOption contained transparent excludenl /-level' . s:bareEnd
       \ . '/ contains=pdlLevelOption nextgroup=@pdlLevelValue skipwhite'
 " Tcl braces make the message literal. Quoted messages still use Tcl syntax.
-syntax keyword pdlCommand iNote contained nextgroup=@pdlNote
-syntax keyword pdlCommand iSetFail contained nextgroup=@pdlText
-syntax cluster pdlNote contains=pdlExpansion,pdlMessage,pdlNoteContinue,pdlMessageTag,pdlNoteGap
-syntax cluster pdlText contains=pdlExpansion,pdlMessage,pdlTextContinue,pdlTextGap
+syntax keyword pdlCommand iNote contained nextgroup=@pdlOuterNote
+syntax keyword pdlCommand iSetFail contained nextgroup=@pdlOuterText
 " Only the first iNote word can be a tag. Leave the space for Tcl quotes.
 " A continuation can place the next word in column one.
 let s:tag = '\%(comment\|status\)'
-for [s:target, s:guard] in [['pdlNote', '\%(-' . s:tag . '[]{}]\)\@!'], ['pdlText', '']]
-  execute 'syntax match ' . s:target . 'Gap contained transparent /[[:space:]]*\ze' . s:guard
-        \ . '[^]};{"[:space:]]/ contains=NONE nextgroup=pdlBareMessage'
-  execute 'syntax match ' . s:target . 'Continue contained transparent /[[:space:]]*\\\r\=$/'
-        \ . ' contains=tclLineContinue nextgroup=@' . s:target . ' skipnl'
+let s:literalClose = '}\ze[^]};[:space:]\\]'
+" Vim searches for the end again after each contained item. Stop the
+" search on its first character so long words with many items stay linear.
+" The contained item takes precedence there and extends the region.
+let s:child = '\%#=1[{[]\|\\\ze[^\r]\|\$\ze\%(\w\|::\w\)\|'
+let s:wordStops = {}
+for [s:p, s:close, s:end] in [['pdl', ']', s:wordEnd], ['pdlOuter', '', s:bareEnd]]
+  for s:kind in ['Note', 'Text']
+    let s:target = s:p . s:kind
+    let s:guard = s:kind ==# 'Note' ? '\%(-' . s:tag . '[]{}]\)\@!' : ''
+    execute 'syntax cluster ' . s:target . ' contains=pdlExpansion,pdlMessage,' . s:target . 'Continue,' . s:target . 'Gap'
+    " Include the first character so the enclosing gap selects the word end.
+    execute 'syntax match ' . s:target . 'Gap contained transparent /[[:space:]]*' . s:guard
+          \ . '\%([^' . s:close . '};{"[:space:]]\|' . s:literalClose . '\)/ contains=NONE'
+    execute 'syntax match ' . s:target . 'Continue contained transparent /[[:space:]]*\\\r\=$/'
+          \ . ' contains=tclLineContinue nextgroup=@' . s:target . ' skipnl'
+  endfor
+  execute 'syntax cluster ' . s:p . 'Note add=' . s:p . 'MessageTag'
+  execute 'syntax match ' . s:p . 'MessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag . s:end
+        \ . '/ contains=pdlOption nextgroup=@' . s:p . 'Text'
+  " A brace inside a bare word is literal. Do not group spaces or commands
+  " inside it, and leave the closing bracket of a substitution to Tcl.
+  let s:separator = '\ze\%([' . s:close . ';[:space:]]\|\\\=\r\=$\)'
+  let s:items = ' contains=' . s:p . 'WordBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape'
+  execute 'syntax region ' . s:p . 'WordBrace contained transparent start=/{/ excludenl end=/'
+        \ . s:child . '}\|' . s:separator . '/' . s:items
+  let s:wordStops[s:p] = ' end=/' . s:child . s:separator . '\|\ze}\%([^]};[:space:]\\]\)\@!/' . s:items
+  execute 'syntax region pdlBareMessage contained containedin=' . s:p . 'NoteGap,' . s:p . 'TextGap start=/\S/'
+        \ . s:wordStops[s:p]
 endfor
-unlet s:target s:guard
+unlet s:target s:guard s:kind s:p s:close s:end s:separator s:items s:child s:literalClose
 " Level 1 uses Tcl names, including $_name and $1. An array index can
 " contain spaces and separators. Require a closing parenthesis on this
 " line, allowing escaped characters, a nested key or a bracketed command.
@@ -141,13 +164,6 @@ execute 'syntax match pdlArrayKey contained transparent /\%#=2' . s:arrayKey
 let s:variable = '\$\%({[^}]*}\|' . s:scalar . '\%(' . s:arrayKey . '\)\=\)'
 unlet s:scalar s:arrayKey
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
-execute 'syntax region pdlBareMessage contained start=/\S/ skip=/\\[^\r]/'
-      \ . ' end=/' . s:argumentEnd . '/ contains=pdlMessageEscape,tclVarRef,tclEmbeddedStatement'
-" A message tag introduces a separate argument. Punctuation inside a
-" bare word such as -status{foo}bar must not start a braced message.
-" Inside brackets a final tag can still be recognized as a standalone option.
-execute 'syntax match pdlMessageTag contained transparent /\%#=1[[:space:]]*-' . s:tag . s:bareEnd
-      \ . '/ contains=pdlOption nextgroup=@pdlText'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
 " Treat expansions as list data only in argument positions. An expansion
@@ -561,7 +577,7 @@ for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEn
         \ . ' skip=/\\[^\r]/ excludenl end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
-unlet s:argumentEnd s:group s:target s:end
+unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
 execute 'syntax match pdlPortValue contained excludenl /[XZ]' . s:wordEnd . '/'
 execute 'syntax match pdlOuterPortValue contained transparent excludenl /[XZ]' . s:bareEnd . '/ contains=pdlPortValue'
 execute 'syntax match pdlPrefixReset contained /[^[:space:]]\@1<!-' . s:wordEnd . '/'
@@ -636,16 +652,12 @@ let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
 execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
-" Braces inside a bare word are literal. Stop at a separator even if the
-" opening brace has no mate. A closing script brace stays with the caller.
-syntax region pdlCallBrace contained transparent start=/{/ excludenl end=/}\|\ze[;[:space:]]\|$/
-      \ contains=pdlCallBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape
+" Resume the call argument list after the complete bare word.
 execute 'syntax region pdlCallWord contained transparent containedin=pdlOuterCallArgs start=' . s:numberEnd
-      \ . ' skip=/\\[^\r]\|}\ze[^]};[:space:]\\]/ excludenl end=/' . s:outerWordEnd . '/'
-      \ . ' contains=pdlCallBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape nextgroup=@pdlOperand skipwhite'
+      \ . ' excludenl' . s:wordStops.pdlOuter . ' nextgroup=@pdlOperand skipwhite'
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
-unlet s:numberEnd s:numberWord s:outerWordEnd
+unlet s:numberEnd s:numberWord s:wordStops
 " Leave computed digits to Tcl, including global commands like [::format].
 execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
       \ . s:subStart . '\)/ containedin=tclEmbeddedStatement nextgroup=tclEmbeddedStatement'
