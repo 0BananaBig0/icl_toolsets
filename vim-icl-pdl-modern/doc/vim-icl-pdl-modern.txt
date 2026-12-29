@@ -256,7 +256,9 @@ brace the variable name in generated code.
 IEEE 1687-2014 takes priority over Tessent, Synopsys and then open-source
 extensions. Single-quoted Origen strings can span lines. They yield to IEEE
 based numbers outside #include paths. For example, 'hA5 is a number and
-'hA5.icl' is a string. Comments and blank lines can precede the path.
+'hA5.icl' is a string. In 'hA5 status // text' the word after the digits
+keeps the comment marker inside the string. In 'hA5 // text the comment
+follows a number. Comments and blank lines can precede the #include path.
 In generic AccessLink text only double quotes delimit strings.
 
 Both languages use :syntax sync fromstart so a jump into a long enum,

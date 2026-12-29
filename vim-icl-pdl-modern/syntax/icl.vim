@@ -142,7 +142,9 @@ execute 'syntax match iclNumber !\%#=2\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\>! 
 " Avoid taking a numeric prefix from an Origen label or path. A second
 " quote can introduce another literal. Keep // and /* after a number.
 " Use \ze instead of nested lookarounds on every digit of a long vector.
-let s:number_end = '\>\ze\%($\|[^.#@\\''/-]\|''\w\|[/-]\%($\|\A\)\)'
+" In 'hA5 status // text' the next word belongs to the Origen label.
+let s:number_end = '\>\ze\%(\%$\|[^ \t\r.#@\\''/-]\|''\w\|[/-]\%($\|\A\)'
+      \ . '\|\_[ \t\r]\+\%(\%$\|[^ \t\rA-Za-z_]\)\)'
 for s:width in ['', '\$[A-Za-z][A-Za-z0-9_]*' . s:gap]
   execute 'syntax match iclNumber !\%#=2' . s:width . "'\\%("
         \ . '[bB]' . s:gap . '[01xX][01xX_]*'

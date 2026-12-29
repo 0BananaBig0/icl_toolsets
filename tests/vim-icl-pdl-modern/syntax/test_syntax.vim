@@ -231,6 +231,32 @@ call CheckGroup(6, 'After', 'iclTypeName')
 call CheckGroup(7, 'hFF', 'iclNumber')
 call CheckGroup(7, 'comment', 'iclLineComment')
 
+" Origen labels can start with a radix and digits followed by another word.
+call setline(1, ["Attribute a = 'hA5 status // Module'; Module Source {}",
+      \ "Attribute b = 'B01\t  Port /*'; DataInPort Module;",
+      \ "Attribute c = 'd 12", "  mode // Port'; Module Visible {}",
+      \ "Parameter P = 'hA5   // Module", "  , 'b01 /* Port */;",
+      \ "ReadCallBack Module Port 'd12 3 'hF <R>;",
+      \ "Parameter Q = $W'hF  + 'b1; Module Next {}"])
+call CheckGroup(1, 'hA5', 'iclString')
+call CheckGroup(1, '//', 'iclString')
+call CheckGroup(1, 'Source', 'iclTypeName')
+call CheckGroup(2, '/*', 'iclString')
+call CheckGroup(2, 'Module', 'iclName')
+call CheckGroup(3, '12', 'iclString')
+call CheckGroup(4, 'Port', 'iclString')
+call CheckGroup(4, 'Visible', 'iclTypeName')
+call CheckGroup(5, 'hA5', 'iclNumber')
+call CheckGroup(5, 'Module', 'iclLineComment')
+call CheckGroup(6, 'b01', 'iclNumber')
+call CheckGroup(6, 'Port', 'iclBlockComment')
+call CheckGroup(7, 'd12', 'iclNumber')
+call CheckGroup(7, 'hF', 'iclNumber')
+call CheckGroup(7, '<R>', 'iclConstant')
+call CheckGroup(8, '$W', 'iclNumber')
+call CheckGroup(8, 'b1', 'iclNumber')
+call CheckGroup(8, 'Next', 'iclTypeName')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')
