@@ -1731,6 +1731,39 @@ call CheckGroup(row + 15, 'iRead', 'pdlMessage')
 call CheckGroup(row + 15, 'iWrite', 'pdlName')
 call CheckGroup(row + 15, 'iApply', 'pdlCommand')
 
+" Tcl subcommands may be computed. A bare ] closes only a substitution.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/tcl-data-boundaries.pdl')
+call setline(1, ['array {set} vars {iRead; # x 1}; iApply',
+      \ 'binary $op a* {iRead; # x}; iApply',
+      \ 'array [list names] d {iRead; # text}; iApply',
+      \ 'binary "format" a* {iRead; # text}; iApply',
+      \ 'append m ] {iRead; # hi}; iApply',
+      \ 'lappend m [iGetStatus] word] {iRead " in braced text}; iApply',
+      \ 'iReset', 'iCall f [append m data] iWrite; iApply',
+      \ 'iCall f [', '  append m data] iWrite; iApply',
+      \ 'set x "[append m text]"; iReset',
+      \ 'iProc p {} {append msg a}; iReset',
+      \ 'array set ] {iRead; # 0 1}; iApply',
+      \ 'binary format a*a* ] {iRead; # hi}; iApply',
+      \ 'return -errorinfo ] {iRead; # x}; iApply',
+      \ 'iCall f [array names d] iWrite; iApply',
+      \ 'iCall f [binary $op a* $v] iWrite; iApply',
+      \ 'iCall f [return -code error text] iWrite; iApply',
+      \ 'iCall f [iApply; append m data] iWrite; iReset'])
+for n in range(1, 6) + [13, 14, 15]
+  call CheckGroup(n, 'iRead', 'pdlMessage')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(2, '$op', 'tclVarRef')
+call CheckGroup(6, 'iGetStatus', 'pdlCommand')
+for n in [7, 11, 12, 19]
+  call CheckGroup(n, 'iReset', 'pdlCommand')
+endfor
+for n in [8, 10, 16, 17, 18, 19]
+  call CheckGroup(n, 'iWrite', 'pdlName')
+  call CheckGroup(n, 'iApply', 'pdlCommand')
+endfor
+
 " Level-1 Tcl patterns and variable names are data. A literal semicolon
 " followed by a hash must not hide a later script or command.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/patterns.pdl')

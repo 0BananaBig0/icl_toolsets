@@ -37,7 +37,10 @@ let s:wordEnd = '\ze}*\%([];[:space:]]\|\\\=\r\=$\)'
 " Protect a lone continuation even when a pending argument consumes it.
 " For longer runs pdlMessageEscape consumes pairs and tclLineContinue
 " extends the region over any remaining backslash. Bound the lookbehind.
-let s:commandEnd = ' end=/\%#=1\ze[]};]\|\%($\)\%(\\\@1<!\\\r\=\)\@3<!/'
+let s:lineEnd = '\|\%($\)\%(\\\@1<!\\\r\=\)\@3<!/'
+let s:commandEnd = ' end=/\%#=1\ze[]};]' . s:lineEnd
+let s:outerEnd = ' end=/\%#=1\ze[};]' . s:lineEnd
+unlet s:lineEnd
 " Tcl's string pattern needs the character before the quote. A continuation,
 " expansion or pending argument can already have consumed that character.
 syntax region tclString start=/^"/ start=/"\%({\*}"\|[\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
@@ -137,7 +140,10 @@ let s:queries = 'display_message add_config_message getenv get_config_elements g
       \ . ' get_logic_bist_pattern_data get_name_list get_pattern_set_option get_single_attribute_value'
       \ . ' get_single_name sizeof_collection get_instrument_parent_icl_module_list'
 let s:queries = '\%(' . join(split(s:queries), '\|') . '\)'
-let s:commandStart = '\%(\%(^\|[[;{]\)[[:space:]]*\%(::\)\=\w\+\)\@<='
+let s:commandHead = '[[:space:]]*\%(::\)\=\w\+\)\@<='
+let s:commandStart = '\%(\%(^\|[[;{]\)' . s:commandHead
+let s:outerStart = '\%(\%(^\|[;{]\)' . s:commandHead
+unlet s:commandHead
 for [s:pattern, s:args] in [[s:queries, 'pdlShellArgs'], ['get_icl_scope', '@pdlScopeArg skipwhite'],
       \ ['catch_output', 'pdlCatchScript'], ['foreach_in_collection', 'pdlTwoArgs']]
   execute 'syntax match tclCommand excludenl /\%#=1\<' . s:pattern
@@ -159,12 +165,13 @@ execute 'syntax match pdlCatchScript contained transparent /\%#=2' . s:gap
       \ . ' contains=tclVarRef,tclString,tclEmbeddedStatement,tclLineContinue nextgroup=pdlShellArgs'
 " Only substitutions run commands inside these arguments. A literal ;# or ]
 " must not hide the end of the command or close a surrounding substitution.
-for [s:group, s:extra] in [['pdlShellArgs', 'pdlShellOption'], ['pdlTextArgs', 'pdlDictNumber']]
-  execute 'syntax region ' . s:group . ' contained transparent start=/[[:space:]]\|\\\r\=$/' . s:commandEnd
+for [s:group, s:extra, s:end] in [['pdlShellArgs', 'pdlShellOption', s:commandEnd],
+      \ ['pdlTextArgs', 'pdlDictNumber', s:commandEnd], ['pdlOuterTextArgs', 'pdlDictNumber', s:outerEnd]]
+  execute 'syntax region ' . s:group . ' contained transparent start=/[[:space:]]\|\\\r\=$/' . s:end
         \ . ' contains=pdlShellLiteral,pdlQuotedWord,pdlMessageEscape,tclNumber,tclBoolean,'
         \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement,' . s:extra
 endfor
-unlet s:group s:extra
+unlet s:group s:extra s:end s:outerEnd
 " Match the separator too, so pdlMessageEscape can consume an escaped space.
 syntax match pdlShellLiteral contained transparent /[[:space:]]{\|^{/ contains=pdlMessage
 syntax match pdlShellLiteral contained transparent /\%([[:space:]]\|^\){\*}\ze[{"]/
@@ -180,20 +187,32 @@ syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdl
 " can have a script body. Check the boundary once before scanning long gaps.
 for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFlag,pdlDataArgs'],
       \ ['format llength lindex', 'pdlDataStart', 'pdlDataArgs'],
-      \ ['append lappend incr puts lsort', 'pdlTextStart', 'pdlTextArgs'],
-      \ ['array binary', 'pdlOperationStart', 'pdlOperation'],
       \ ['info', 'pdlInfoStart', 'pdlInfoArgs'], ['string', 'pdlStringStart', 'pdlStringArgs']]
   execute 'syntax keyword tclCommand ' . s:word . ' containedin=tclEmbeddedStatement nextgroup=' . s:group
   execute 'syntax match ' . s:group . ' contained transparent /\%#=1' . s:commandStart . '/ nextgroup=' . s:args
 endfor
-execute 'syntax match pdlOperation contained transparent /\%#=2' . s:gap . '\w\+' . s:wordEnd
-      \ . '/ contains=tclLineContinue,tclCommand nextgroup=pdlTextArgs'
-syntax keyword tclProcCommand return containedin=tclEmbeddedStatement nextgroup=pdlReturnStart
-execute 'syntax match pdlReturnStart contained transparent /\%#=1' . s:commandStart
-      \ . '/ nextgroup=pdlReturnArgs,pdlTextArgs'
-execute 'syntax match pdlReturnArgs contained transparent /\%#=2' . s:gap . '-code' . s:wordEnd
-      \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlTextArgs'
-unlet s:word s:group s:args s:commandStart
+" A bare ] is data outside a substitution. Prefer the contained keyword
+" inside a multiline substitution. A direct [command also works at TOP.
+for [s:word, s:group] in [['tclCommand append lappend incr puts lsort', 'TextStart'],
+      \ ['tclCommand array binary', 'OperationStart'], ['tclProcCommand return', 'ReturnStart']]
+  execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group . ',pdl' . s:group
+  execute 'syntax keyword ' . s:word . ' contained containedin=tclEmbeddedStatement nextgroup=pdl' . s:group
+endfor
+for [s:prefix, s:start] in [['pdl', s:commandStart], ['pdlOuter', s:outerStart]]
+  let s:args = s:prefix . 'TextArgs'
+  for [s:group, s:first] in [['TextStart', ''], ['OperationStart', s:prefix . 'Operation,'],
+        \ ['ReturnStart', s:prefix . 'ReturnArgs,']]
+    execute 'syntax match ' . s:prefix . s:group . ' contained transparent /\%#=1' . s:start
+          \ . '/ nextgroup=' . s:first . s:args
+  endfor
+  " Retain special highlighting for bare subcommands and return -code.
+  " Computed subcommands go straight to the ordinary word rules.
+  execute 'syntax match ' . s:prefix . 'Operation contained transparent /\%#=2' . s:gap . '\w\+' . s:wordEnd
+        \ . '/ contains=tclLineContinue,tclCommand nextgroup=' . s:args
+  execute 'syntax match ' . s:prefix . 'ReturnArgs contained transparent /\%#=2' . s:gap . '-code' . s:wordEnd
+        \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=' . s:args
+endfor
+unlet s:word s:group s:args s:commandStart s:outerStart s:prefix s:start s:first
 execute 'syntax match pdlRegexFlag contained transparent /\%#=2' . s:gap
       \ . '-\%(nocase\|all\|expanded\|indices\|inline\|line\|lineanchor\|linestop\)' . s:wordEnd
       \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlRegexFlag,pdlDataArgs'
