@@ -815,6 +815,9 @@ execute 'syntax match pdlScanField contained transparent excludenl /\%#=2{' . s:
 execute 'syntax match pdlScanField contained transparent excludenl /\%#=2"' . s:partial
       \ . '\ze\r\=\n\s*i[A-Z]/ contains=NONE'
 unlet s:partial
+" pdlMessageEscape consumes backslash pairs. A remaining backslash
+" escapes the space, so the following brace cannot start a new word.
+syntax match pdlScanEscape contained transparent /\\[[:space:]]{/ contains=NONE
 " An expanded Tcl list can supply data after -si or -so, or more switches
 " after a value. Keep its closing brace inside the scan command.
 syntax match pdlScanField contained transparent containedin=pdlScanArgs,pdlOuterScanArgs
@@ -830,7 +833,7 @@ for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:innerStop], ['pdlOuter', s:bar
   " the region so earlier arguments need not rescan a long vector.
   execute 'syntax region ' . s:p . 'ScanArgs contained transparent start=/iScan\>/'
         \ . ' end=/\%#=1[{"]\%([[:space:]][{"]\)\@2<=\|' . s:stop
-        \ . ' contains=pdlCommand,pdlSwitch,pdlMessageEscape,tclString,tclNumber,'
+        \ . ' contains=pdlCommand,pdlSwitch,pdlMessageEscape,pdlScanEscape,tclString,tclNumber,'
         \ . 'tclVarRef,tclLineContinue,tclEmbeddedStatement'
   execute 'syntax match pdlScanSwitch contained transparent excludenl containedin=' . s:p . 'ScanArgs '
         \ . s:dash . 's[io]' . s:end . '/ contains=pdlOption nextgroup=@' . s:p . 'ScanData skipwhite'

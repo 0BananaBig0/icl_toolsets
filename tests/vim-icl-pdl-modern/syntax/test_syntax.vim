@@ -3345,6 +3345,22 @@ for mode in [0, 1]
     call CheckGroup(row, '{0xA B}', 'pdlNumber')
     call CheckGroup(row, 'iApply', 'pdlCommand')
   endfor
+  " An escaped separator leaves the brace inside a bare Tcl word.
+  for count_slashes in range(1, 4)
+    let part = 'iScan t 8 -si x' . repeat('\', count_slashes) . ' '
+    if count_slashes % 2
+      call setline(31, [part . '{ -so {0xA B}; iApply',
+            \ part . '{*}{iRead; iReset', 'iWrite r 0xFF', 'iApply'])
+      call CheckGroup(31, '{0xA B}', 'pdlNumber')
+      call CheckGroup(32, 'iReset', 'pdlCommand')
+      call CheckGroup(33, 'iWrite', 'pdlCommand')
+      call CheckGroup(34, 'iApply', 'pdlCommand')
+    else
+      call setline(31, part . '{*}{-so {0xA B}}; iApply')
+      call CheckGroup(31, '-so', 'pdlMessage')
+      call CheckGroup(31, 'iApply', 'pdlCommand')
+    endif
+  endfor
   execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/mixed-' . mode . '.pdl')
   let mixed = ['iCall \', ' iRead iApply', 'iWrite r \', ' iReset',
         \ 'iNote -status\', ' {iCall}', 'iScan t 4 -si {0b11', ' 00} -so \',
