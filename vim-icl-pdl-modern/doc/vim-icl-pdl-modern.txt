@@ -222,8 +222,12 @@ script boundary. For example, -hex-extra gets no pdlOption prefix.
 A closing ] ends a bracketed command, even before more text. For example,
 [iGetReadData reg -hex]suffix highlights -hex as an option. In the bare
 command iGetReadData reg -hex]suffix the ] belongs to the same word, so
--hex gets no option highlighting. This distinction also applies to Tessent
-write modes, port values and transitions, time units and grouped scan data.
+-hex gets no option highlighting. The same rule applies to decimal, binary
+and hexadecimal operands. In iWrite reg 0xAF]tail the word is literal.
+In [iRead reg 0xAF]tail the number ends at the closing bracket. Indices
+such as reg[0xF:0b1] keep their numeric highlighting. This distinction also
+applies to Tessent write modes, port values and transitions, time units
+and grouped scan data.
 Only the first argument of iNote can be a -comment or -status tag.
 In iNote -status -comment, the second word after iNote is the message.
 In iSetFail #error -quit, #error is text and -quit is an option.

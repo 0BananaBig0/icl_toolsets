@@ -497,8 +497,10 @@ execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart
       \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
 " A path separator must touch the closing bracket of the substitution.
 syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
-syntax match pdlValue contained transparent /\%#=1\d\w*/
-      \ contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite
+" Only the enclosing command knows whether ] ends a numeric word.
+let s:numberWord = '\d\%([^[:space:]]\d\)\@2<!\w*'
+execute 'syntax match pdlValue contained transparent /\%#=1\<\%(' . s:numberWord . ']\)\@!\d\w*/'
+      \ . ' contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite'
 " Generated Tessent paths mix static names with scalars, simple array
 " references, dictionary lookups and scope queries. Tcl owns each substitution.
 syntax cluster pdlSubstitution contains=tclVarRef,tclEmbeddedStatement,tclNumber,pdlNumber
@@ -618,6 +620,16 @@ execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdl
 syntax match pdlNumber /\%#=1\<0[xX][0-9a-fA-FxX]\+\>/ containedin=tclEmbeddedStatement
 " Tessent port vectors also use z for high impedance.
 syntax match pdlNumber /\%#=1\<0[bB][01xXzZ]\+\>/ containedin=tclEmbeddedStatement
+" The literal-bracket check below takes priority over this scan prefix.
+syntax match pdlOuterVector contained transparent /0[bBxX]/ contains=pdlNumber
+" Tcl also matches decimal and hexadecimal prefixes. Mask both matches
+" before a literal bracket and let a bracketed script keep its number.
+let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
+execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
+      \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs'
+execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
+      \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
+unlet s:numberEnd s:numberWord
 " Leave computed digits to Tcl, including global commands like [::format].
 execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
       \ . s:subStart . '\)/ containedin=tclEmbeddedStatement nextgroup=tclEmbeddedStatement'
@@ -730,7 +742,7 @@ for [s:kind, s:cmd] in [['Write', 'iWrite'], ['Port', 'i\%(Force\|Compare\)Port'
 endfor
 unlet s:kind s:cmd s:begin
 syntax cluster pdlScanData contains=pdlNumber,tclString,tclEmbeddedStatement,pdlScanContinue
-syntax cluster pdlOuterScanData contains=pdlOuterVector,tclString,tclEmbeddedStatement,pdlOuterScanContinue
+syntax cluster pdlOuterScanData contains=pdlOuterVector,pdlBareInteger,tclString,tclEmbeddedStatement,pdlOuterScanContinue
 for [s:p, s:end, s:stop] in [['pdl', s:wordEnd, s:commandEnd], ['pdlOuter', s:bareEnd, s:outerEnd]]
   execute 'syntax region ' . s:p . 'ClockArgs contained transparent start=/iClockOverride\>/' . s:stop . ' contains=TOP'
   execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=' . s:p . 'ClockArgs '
@@ -748,7 +760,6 @@ let s:scan = s:space . '\%(0[bB]' . s:space . '[01xX]\%([01xX \t]\|' . s:lineBre
       \ . '\|\d\%([0-9 \t]\|' . s:lineBreak . '\)*\)'
 " Keep the NFA for long vectors even with regexpengine=1. The transparent
 " outer match checks the word end before handing the text to pdlNumber.
-syntax match pdlOuterVector contained transparent /0[bBxX]/ contains=pdlNumber
 for [s:group, s:end, s:extra] in [['pdlNumber', s:wordEnd, ''],
       \ ['pdlOuterVector transparent', s:bareEnd, ' contains=pdlNumber']]
   let s:vector = 'syntax match ' . s:group . ' contained excludenl /\%#=2'

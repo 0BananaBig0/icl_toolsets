@@ -1841,6 +1841,47 @@ call CheckGroup(row + 14, 'prpg', 'tclString')
 call CheckGroup(row + 15, '-hex', '')
 call CheckGroup(row + 15, 'iReset', 'pdlCommand')
 
+" IEEE 7.7–7.8. A literal closing bracket belongs to the same Tcl word.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/radix-words.pdl')
+let row = 1
+for cmd in ['iWrite r', 'iWrite r[7:0]', 'iRead r', 'iCall f', 'iState r',
+      \ 'iForcePort pin', 'iComparePort pin', 'iScan sc 8 -si', 'iScan sc 8 -so',
+      \ 'iRunLoop', 'iRunLoop -tck', 'iClockOverride clk -freqDivider',
+      \ 'set x', 'append x', 'dict set d k', 'list']
+  for value in ['0xAF', '0XxF', '0b10X', '0B01z', '42']
+    let arg = cmd . ' ' . value
+    call setline(row, [arg . ']tail; iApply', arg . ']', arg . '; iApply',
+          \ 'set x [iReset; ' . arg . ']tail', 'iCall f [' . arg . '] iWrite'])
+    call CheckGroup(row, value, '')
+    call CheckGroup(row, 'iApply', 'pdlCommand')
+    call CheckGroup(row + 1, value, '')
+    for n in range(row + 2, row + 4)
+      call CheckGroup(n, value, value ==# '42' ? 'tclNumber' : 'pdlNumber')
+    endfor
+    call CheckGroup(row + 4, '] iWrite', 'tclEmbeddedStatement')
+    let row += 5
+  endfor
+endfor
+call setline(row, ['iRead r[0xF:0b1] iWrite', 'iRead r(0b1:0xA) iWrite',
+      \ 'iRead r\[0xA:0b1\] iWrite', 'iCall f [iRead r[0xF] 0xA] iWrite',
+      \ 'iScan s 4 -si \', '  0xA]tail; iReset', 'set x [iScan s 4 -si \', '  0xA]tail',
+      \ 'set n [expr {0xF+0b1}]', 'iWrite reg 0x[format %X $n]'])
+for n in range(row, row + 3)
+  call CheckGroup(n, '0x', 'pdlNumber')
+  call CheckGroup(n, 'iWrite', 'pdlName')
+endfor
+call CheckGroup(row, '0b1', 'pdlNumber')
+call CheckGroup(row + 3, '0xA', 'pdlNumber')
+call CheckGroup(row + 5, '0xA', '')
+call CheckGroup(row + 5, 'iReset', 'pdlCommand')
+call CheckGroup(row + 7, '0xA', 'pdlNumber')
+call CheckGroup(row + 8, '0xF', 'pdlNumber')
+call CheckGroup(row + 8, '0b1', 'pdlNumber')
+call CheckGroup(row + 9, 'format', 'tclCommand')
+call setline(row + 10, ['set x [list 123]tail', 'iCall f [list 0] iWrite'])
+call CheckGroup(row + 10, '123', 'tclNumber')
+call CheckGroup(row + 11, '0', 'tclNumber')
+
 " Cycle counts and frequency factors can assemble digits in level-1 PDL.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-counts.pdl')
 call setline(1, ['iRunLoop 0b$cycles -tck', 'iRunLoop -tck 0x[format %X $n]; iApply',
