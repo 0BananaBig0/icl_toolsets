@@ -71,7 +71,10 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 let s:head = 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . '\u\a*' . s:wordEnd
       \ . '/me=s nextgroup=pdlCommand,pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs'
 execute s:head . ',pdlOuterWriteArgs,pdlOuterPortArgs'
-execute s:head . ' contained containedin=tclEmbeddedStatement'
+" Tcl's runtime only opens tclEmbeddedStatement in a contained context.
+" Keep bare substitutions active across semicolons and newlines too.
+syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
+execute s:head . ' contained containedin=tclEmbeddedStatement,pdlBareScript'
 unlet s:head s:initial
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
@@ -403,9 +406,9 @@ unlet s:arg s:body
 let s:commentEnd = ' end=/\%#=2[\\\r]\@1<!\%(\\\\\)*\r\=$/ contains=tclTodo,@Spell'
 " Consume escaped separators before the comment and string rules.
 syntax match pdlEscapedSeparator transparent /\\\%([][\\;]\|[[:space:]]"\)/ contains=NONE containedin=tclEmbeddedStatement
-" A continued Tcl argument can start with #. Leave a fresh command after
-" a semicolon, opening bracket, body opener or blank line to tclComment.
-syntax match pdlHashContinue transparent /\%#=1\\\%([^;[{[:space:]][[:space:]]*\\\)\@<=\r\=\n\%([[:space:]]*\\\r\=\n\)*[[:space:]]*#[A-Za-z0-9_.:-]*/
+" Continued arguments may start with # or a command name. A command after
+" a semicolon, opening bracket, body opener or blank line is still fresh.
+syntax match pdlDataContinue transparent /\%#=1\\\%([^;[{[:space:]][[:space:]]*\\\)\@<=\r\=\n\%([[:space:]]*\\\r\=\n\)*[[:space:]]*\%(#[A-Za-z0-9_.:-]*\|\%(::\)\=i\%(Write\|ForcePort\|ComparePort\)\>\)/
       \ contains=tclLineContinue containedin=tclEmbeddedStatement
 " A leading # in a braced data word such as {# ok} is literal.
 execute 'syntax region tclComment contained containedin=pdlCatchBody,pdlCommentBody,pdlCaseArm'
@@ -500,7 +503,7 @@ for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEn
       \ ['pdlOuterPortTarget', 'pdlPortData', s:outerWordEnd],
       \ ['pdlOuterListItem', 'pdlOuterListArgs', s:outerWordEnd], ['pdlListItem', 'pdlListArgs', s:argumentEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/\s\=\%([^]};\\[:space:]]\|\\[^\r]\)/'
-        \ . ' skip=/\\[^\r]/ end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
+        \ . ' skip=/\\[^\r]/ excludenl end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
 unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
