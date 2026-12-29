@@ -159,19 +159,27 @@ def rule_examples(language):
 
 
 def rule_contexts(language):
-    """Check words in source order for provisions without linked examples."""
+    """Locate each fixture token in source order using Vim's byte columns."""
     contexts = json.loads(SCRIPT.with_name('rule_contexts.json').read_text())
     examples = {}
     for clause, (source, *tokens) in contexts[language].items():
-        line = source.encode()
+        lines = source.split('\n')
+        row = 1
+        line = lines[0].encode()
         offset = 0
         probes = []
         for word, group in tokens:
             token = word.encode()
-            start = line.index(token, offset)
+            start = line.find(token, offset)
+            while start < 0:
+                if row == len(lines):
+                    raise ValueError(f'{clause}: missing token {word!r}')
+                line = lines[row].encode()
+                row += 1
+                start = line.find(token)
             offset = start + len(token)
-            probes.extend([[1, start + 1, group], [1, offset, group]])
-        examples[clause] = [[source], probes]
+            probes.extend([[row, start + 1, group], [row, offset, group]])
+        examples[clause] = [lines, probes]
     return examples
 
 
@@ -207,12 +215,14 @@ class Corpus(unittest.TestCase):
                     word = subject.split()[0]
                     named = subject.endswith((' command', ' statement')) or word == 'Parameter'
                     cases = rule['examples'].split()
-                    if not cases:
+                    # A statement head alone says nothing about, for example,
+                    # a numeric literal or a comment in the linked example.
+                    if not cases or not named:
                         self.assertIn(clause, contexts)
-                        self.assertTrue(contexts[clause][1])
+                        self.assertGreater(len(contexts[clause][1]), 2)
                         if named:
                             self.assertIn(word, heads[clause])
-                            self.assertGreater(len(contexts[clause][1]), 2)
+                    if not cases:
                         continue
                     self.assertFalse(set(cases) - linked)
                     words = set().union(*(heads[key] for key in cases))
