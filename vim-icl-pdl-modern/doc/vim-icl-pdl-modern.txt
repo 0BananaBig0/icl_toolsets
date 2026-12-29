@@ -196,9 +196,13 @@ commands. Matching is limited to one line and bounded nesting. Deeper
 or incomplete references can lose context for the following operand.
 In [dict get $regs iRead], iRead is data. In dict for, the loop body
 remains a script. Nested command substitutions keep their command colors.
-In regexp {^iWrite; # iRead} $s the hash belongs to the pattern. This
-also applies to braced data in regsub, string match, string equal and
-string map. In info exists regs(iWrite), iWrite is a key. In a condition
+In regexp {^iWrite; # iRead} $s the hash belongs to the pattern. Braced
+data stays literal in regsub, string, scan, split, format, info and list
+operations such as lrange and lsearch. For example, in
+set n [string length {iRead; # text}]; iApply
+only iApply is a PDL command. In format {%s %s} x]y {iRead; # text}
+the bare ] is part of the first value and the second value stays literal.
+In info exists regs(iWrite), iWrite is a key. In a condition
 such as {$mode in {iRead iWrite}}, the list contains literal names.
 Recognition of in and ni covers simple variable and query operands.
 An odd number of backslashes escapes a semicolon, so the # in

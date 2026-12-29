@@ -2369,6 +2369,60 @@ for row in range(40, 42)
 endfor
 let &l:synmaxcol = saved_col
 
+" IEEE 8.2. Braced strings and list elements cannot start Tcl scripts.
+execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/data-boundaries.pdl')
+let row = 1
+for cmd in ['string length', 'string tolower', 'string range', 'string replace',
+      \ 'string compare -nocase x', 'string is double -strict', 'scan', 'split',
+      \ 'lrange', 'lsearch -exact $xs', 'info commands']
+  let args = get({'string range': ' 0 end', 'string replace': ' 0 end',
+        \ 'lrange': ' 0 end', 'scan': ' %s'}, cmd, '')
+  call setline(row, ['set n [' . cmd . ' {iRead; # iWrite}' . args . ']; iApply',
+        \ 'iCall f [::' . cmd . ' {iRead ] [}' . args . '; iGetStatus] iWrite; iReset'])
+  call CheckGroup(row, 'iRead', '')
+  call CheckGroup(row, 'iWrite', '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 1, 'iRead', 'tclEmbeddedStatement')
+  call CheckGroup(row + 1, 'iGetStatus', 'pdlCommand')
+  call CheckGroup(row + 1, 'iWrite', 'pdlName')
+  call CheckGroup(row + 1, 'iReset', 'pdlCommand')
+  let row += 2
+endfor
+for cmd in ['format {%s %s}', 'string equal -nocase', 'string map', 'regsub -all x',
+      \ 'regexp -nocase --', 'dict set d', 'dict filter $d key', 'split']
+  call setline(row, [cmd . ' x]y {iRead; # iWrite}; iApply',
+        \ 'set n [iReset; ' . cmd . ' x y]suffix; iGetReadData r -hex]tail'])
+  call CheckGroup(row, 'iRead', '')
+  call CheckGroup(row, 'iWrite', '')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+  call CheckGroup(row + 1, 'iGetReadData', 'pdlCommand')
+  call CheckGroup(row + 1, '-hex', '')
+  let row += 2
+endfor
+call setline(row, ['string compare -nocase a b', 'string is double -strict $n',
+      \ 'string tolower \', '  {iRead; # text}; iApply', 'proc scan {} {iWrite r 1}',
+      \ 'dict for {k v} $d {iApply}', 'dict filter $d script {k v} {iGetStatus}'])
+call CheckGroup(row, '-nocase', 'tcltkSwitch')
+call CheckGroup(row + 1, '-strict', 'tcltkSwitch')
+call CheckGroup(row + 3, 'iRead', '')
+call CheckGroup(row + 3, 'iApply', 'pdlCommand')
+call CheckGroup(row + 4, 'iWrite', 'pdlCommand')
+call CheckGroup(row + 5, 'iApply', 'pdlCommand')
+call CheckGroup(row + 6, 'iGetStatus', 'pdlCommand')
+let row += 7
+for cmd in ['regexp -nocase', 'string match -nocase', 'string is integer -strict', 'return -code']
+  call setline(row, [cmd . ']tail; iApply', 'set v [' . cmd . ']tail; iApply'])
+  call CheckGroup(row, '-', '')
+  call CheckGroup(row + 1, '-', 'tcltkSwitch')
+  let row += 2
+endfor
+call setline(row, ['set x [iReset; list a]; iGetReadData reg -hex]tail',
+      \ 'set x [', '  list a]; iGetReadData reg -hex]tail',
+      \ 'string is unknown -strict $s'])
+call CheckGroup(row, '-hex', '')
+call CheckGroup(row + 2, '-hex', '')
+call CheckGroup(row + 3, '-strict', '')
+
 " Generated Tessent scripts nest Shell queries inside Tcl and PDL commands.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/shell.pdl')
 let queries = {

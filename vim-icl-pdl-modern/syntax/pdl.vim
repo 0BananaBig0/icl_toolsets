@@ -233,57 +233,59 @@ syntax match pdlDataLiteral contained transparent /[[:space:]]{\|^{/ contains=pd
 syntax match pdlDataLiteral contained transparent /\%([[:space:]]\|^\){\*}\ze[{"]/
       \ contains=tclExpand nextgroup=pdlDataBraces,tclString
 syntax region pdlDataBraces contained transparent start=/{/ end=/}/ contains=pdlDataBraces,pdlMessageEscape
-" Only enter data arguments after a command. A procedure named regexp
-" can have a script body. Check the boundary once before scanning long gaps.
-for [s:word, s:group, s:args] in [['regexp regsub', 'pdlRegexStart', 'pdlRegexFlag,pdlDataArgs'],
-      \ ['format llength lindex', 'pdlDataStart', 'pdlDataArgs'],
-      \ ['info', 'pdlInfoStart', 'pdlInfoArgs']]
-  execute 'syntax keyword tclCommand ' . s:word . ' containedin=tclEmbeddedStatement nextgroup=' . s:group
-  execute 'syntax match ' . s:group . ' contained transparent /\%#=1' . s:commandStart . '/ nextgroup=' . s:args
-endfor
-" A bare ] is data outside a substitution. Prefer the contained keyword
-" inside a multiline substitution. A direct [command also works at TOP.
-syntax keyword tclCommand list nextgroup=pdlOuterListStart,pdlListStart
-syntax keyword tclCommand list contained containedin=tclEmbeddedStatement nextgroup=@pdlListArgs skipwhite
-syntax match pdlListStart contained transparent /\>/ nextgroup=@pdlListArgs skipwhite
-execute 'syntax match pdlOuterListStart contained transparent /\%#=1' . s:outerStart
-      \ . '/ nextgroup=@pdlOuterListArgs skipwhite'
+" Only start data arguments in command position. A procedure named regexp
+" can have a script body that still needs PDL highlighting.
+syntax keyword tclCommand list nextgroup=@pdlOuterListArgs skipwhite
+syntax keyword tclCommand list contained containedin=tclEmbeddedStatement,pdlBareScript nextgroup=@pdlListArgs skipwhite
 for [s:word, s:group] in [['tclCommand append lappend incr puts lsort', 'TextStart'],
-      \ ['tclCommand concat join', 'ConcatStart'], ['tclCommand string', 'StringStart'],
+      \ ['tclCommand concat join format scan split info llength lindex lrange lsearch linsert lreplace lrepeat lreverse lset', 'DataStart'],
+      \ ['tclCommand regexp regsub', 'RegexStart'], ['tclCommand string', 'StringStart'],
+      \ ['tclCommand dict', 'DictStart'],
       \ ['tclCommand array binary', 'OperationStart'], ['tclProcCommand return', 'ReturnStart']]
-  execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group . ',pdl' . s:group
-  execute 'syntax keyword ' . s:word . ' contained containedin=tclEmbeddedStatement nextgroup=pdl' . s:group
+  " A semicolon or newline inside a substitution still belongs to that script.
+  execute 'syntax keyword ' . s:word . ' nextgroup=pdlOuter' . s:group
+  execute 'syntax keyword ' . s:word . ' contained containedin=tclEmbeddedStatement,pdlBareScript nextgroup=pdl' . s:group
 endfor
-for [s:prefix, s:start] in [['pdl', s:commandStart], ['pdlOuter', s:outerStart]]
+let s:class = 'alnum alpha ascii boolean control digit double entier false graph integer list'
+      \ . ' lower print punct space true upper wideinteger wordchar xdigit'
+let s:class = '\%(' . join(split(s:class), '\|') . '\)'
+for [s:prefix, s:start, s:end, s:stop] in [['pdl', s:commandStart, s:commandEnd, s:wordEnd],
+      \ ['pdlOuter', s:outerStart, s:outerEnd, s:bareEnd]]
+  let s:data = s:prefix . 'DataArgs'
   let s:args = s:prefix . 'TextArgs'
   for [s:group, s:next] in [['TextStart', s:args], ['OperationStart', s:prefix . 'Operation,' . s:args],
-        \ ['ReturnStart', s:prefix . 'ReturnArgs,' . s:args], ['ConcatStart', s:prefix . 'DataArgs'],
-        \ ['StringStart', 'pdlStringArgs,' . s:prefix . 'Cat']]
+        \ ['ReturnStart', s:prefix . 'ReturnArgs,' . s:args], ['DataStart', s:data],
+        \ ['DictStart', s:prefix . 'DictOp,pdlDictScript'],
+        \ ['RegexStart', s:prefix . 'RegexFlag,' . s:data],
+        \ ['StringStart', s:prefix . 'StringFlags,' . s:data]]
     execute 'syntax match ' . s:prefix . s:group . ' contained transparent /\%#=1' . s:start
           \ . '/ nextgroup=' . s:next
   endfor
-  " concat, join and string cat assemble data. Only substitutions execute PDL.
-  execute 'syntax match ' . s:prefix . 'Cat contained transparent /\%#=2' . s:gap . 'cat' . s:wordEnd
-        \ . '/ contains=tclLineContinue nextgroup=' . s:prefix . 'DataArgs'
+  " Keep switches scoped to the operation. Other words are literal data.
+  execute 'syntax match ' . s:prefix . 'RegexFlag contained transparent /\%#=2' . s:gap
+        \ . '-\%(nocase\|all\|expanded\|indices\|inline\|line\|lineanchor\|linestop\)' . s:stop
+        \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=' . s:prefix . 'RegexFlag,' . s:data
+  for s:pattern in ['\%(compare\|equal\|map\|match\)' . s:gap . '-nocase',
+        \ 'is' . s:gap . s:class . s:gap . '-strict']
+    execute 'syntax match ' . s:prefix . 'StringFlags contained transparent /\%#=2' . s:gap . s:pattern
+          \ . s:stop . '/ contains=tclLineContinue,tcltkSwitch nextgroup=' . s:data
+  endfor
+  " Dictionary data can hold scan vectors. Script operations use pdlDictScript.
+  execute 'syntax match ' . s:prefix . 'DictOp contained transparent /\%#=2' . s:gap
+        \ . '\%(get\|set\|create\|exists\|keys\|values\|unset\|append\|incr\|lappend'
+        \ . '\|remove\|replace\|merge\|size\|info\)' . s:stop
+        \ . '/ contains=tclLineContinue,tclCommand nextgroup=' . s:prefix . 'DictArgs'
+  execute 'syntax region ' . s:prefix . 'DictArgs contained transparent start=/[[:space:]]\|\\\r\=$/' . s:end
+        \ . ' contains=pdlDictLiteral,pdlMessageEscape,pdlDictNumber,tclNumber,tclBoolean,'
+        \ . 'pdlQuotedWord,tclVarRef,tclLineContinue,tclEmbeddedStatement'
   " Retain special highlighting for bare subcommands and return -code.
   " Computed subcommands go straight to the ordinary word rules.
-  execute 'syntax match ' . s:prefix . 'Operation contained transparent /\%#=2' . s:gap . '\w\+' . s:wordEnd
+  execute 'syntax match ' . s:prefix . 'Operation contained transparent /\%#=2' . s:gap . '\w\+' . s:stop
         \ . '/ contains=tclLineContinue,tclCommand nextgroup=' . s:args
-  execute 'syntax match ' . s:prefix . 'ReturnArgs contained transparent /\%#=2' . s:gap . '-code' . s:wordEnd
+  execute 'syntax match ' . s:prefix . 'ReturnArgs contained transparent /\%#=2' . s:gap . '-code' . s:stop
         \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=' . s:args
 endfor
-unlet s:word s:group s:args s:prefix s:start s:next
-execute 'syntax match pdlRegexFlag contained transparent /\%#=2' . s:gap
-      \ . '-\%(nocase\|all\|expanded\|indices\|inline\|line\|lineanchor\|linestop\)' . s:wordEnd
-      \ . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlRegexFlag,pdlDataArgs'
-for [s:group, s:pattern] in [['pdlInfoArgs', 'exists'],
-      \ ['pdlStringArgs', 'trim\%(left\|right\)\='],
-      \ ['pdlStringArgs', '\%(equal\|map\|match\)\%(' . s:gap . '-nocase\)\='],
-      \ ['pdlStringArgs', 'is' . s:gap . '\%(boolean\|integer\)' . s:gap . '-strict']]
-  execute 'syntax match ' . s:group . ' contained transparent /\%#=2' . s:gap . s:pattern
-        \ . s:wordEnd . '/ contains=tclLineContinue,tcltkSwitch nextgroup=pdlDataArgs'
-endfor
-unlet s:group s:pattern
+unlet s:word s:group s:args s:prefix s:start s:next s:pattern s:data s:end s:stop s:class
 " Generated conditions compare a variable or query result with a literal list.
 for s:op in ['in', 'ni']
   execute 'syntax match pdlMembership transparent containedin=tclEmbeddedStatement /\%#=2' . s:op . '\>'
@@ -293,16 +295,6 @@ endfor
 unlet s:op
 syntax region pdlMembers contained transparent start=/{/ end=/}/
       \ contains=pdlMembers,pdlMessageEscape,tclNumber,tclBoolean,pdlDictDigits
-" Generated Tessent procedures store scan vectors in Tcl dictionaries.
-" Only data operations use this region. A dict for body remains a script.
-syntax keyword tclCommand dict nextgroup=pdlDictOp,pdlDictScript
-execute 'syntax match pdlDictOp contained transparent /\%#=2' . s:gap
-      \ . '\%(get\|set\|create\|exists\|keys\|values\|unset\|append\|incr\|lappend'
-      \ . '\|remove\|replace\|merge\|size\|info\)' . s:wordEnd
-      \ . '/ contains=tclLineContinue,tclCommand nextgroup=pdlDictArgs'
-execute 'syntax region pdlDictArgs contained transparent start=/[[:space:]]\|\\\r\=$/' . s:commandEnd
-      \ . ' contains=pdlDictLiteral,pdlMessageEscape,pdlDictNumber,tclNumber,tclBoolean,'
-      \ . 'pdlQuotedWord,tclVarRef,tclLineContinue,tclEmbeddedStatement'
 " A grouped decimal word is scan data only after iScan -si or -so.
 syntax match pdlDictNumber contained transparent /\<0[bBxX]/ contains=pdlNumber
 syntax match pdlDictLiteral contained transparent /[[:space:]]{\|^{/ contains=pdlDictBraces
@@ -426,8 +418,11 @@ unlet s:procName s:flat s:quoted s:subcmd
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
-execute 'syntax match pdlDictOp contained transparent /\%#=2' . s:gap . 'filter\ze'
-      \ . s:arg . s:gap . '\%(key\|value\)' . s:gap . '/ contains=tclLineContinue nextgroup=pdlDictArgs'
+for s:prefix in ['pdl', 'pdlOuter']
+  execute 'syntax match ' . s:prefix . 'DictOp contained transparent /\%#=2' . s:gap . 'filter\ze'
+        \ . s:arg . s:gap . '\%(key\|value\)' . s:gap . '/ contains=tclLineContinue nextgroup=' . s:prefix . 'DictArgs'
+endfor
+unlet s:prefix
 execute 'syntax match pdlDictScript contained transparent /\%#=2' . s:gap
       \ . '\%(\%(for\|map\)' . repeat(s:arg, 2) . '\|with\%(' . s:arg . '\)\+'
       \ . '\|update' . s:arg . s:pairs . '\|filter' . s:arg . s:gap . 'script' . s:arg . '\)' . s:loopBody
