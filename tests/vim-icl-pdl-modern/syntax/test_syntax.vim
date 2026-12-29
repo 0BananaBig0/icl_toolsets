@@ -1392,7 +1392,14 @@ call CheckGroup(54, 'X', 'pdlPortValue')
 call CheckGroup(55, 'Z', 'pdlPortValue')
 call CheckGroup(56, 'iApply', 'pdlCommand')
 
-let commands = ['iForcePort', 'iComparePort', 'iPulseClock',
+" Tessent IJTAG 2023.4, PDL Namespaces uses iProcTargetModule.
+call setline(1, ['iProcTargetModule iRead -iProcNameSpace iScan', 'iCall I1.R::init'])
+call CheckGroup(1, 'iProcTargetModule', 'pdlCommand')
+call CheckGroup(1, 'iRead', 'pdlName')
+call CheckGroup(1, '-iProcNameSpace', 'pdlOption')
+call CheckGroup(1, 'iScan', 'pdlName')
+call CheckGroup(2, 'init', 'pdlProcedure')
+let commands = ['iForcePort', 'iComparePort', 'iPulseClock', 'iProcTargetModule',
       \ 'iSuspendPdlRetargeting', 'iResumePdlRetargeting', 'iEvent', 'iGoToTapState']
 call setline(1, commands)
 for i in range(len(commands))
@@ -3207,7 +3214,7 @@ endfor
 
 " Tcl names and arguments can use any IEEE or extension command spelling.
 let spellings = map(getline(1, '$'), 'split(v:val)[0]') + ['iTopProc'] + commands
-call assert_equal(32, len(uniq(sort(spellings))))
+call assert_equal(33, len(uniq(sort(spellings))))
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/command-words.pdl')
 for word in spellings
   let row = line('$')
@@ -3333,6 +3340,36 @@ for name in ['::${ns}::iWrite', '[format %d $n]::iWrite', '${name}']
   call CheckGroup(line('$'), 'iRead}', '')
   call CheckGroup(line('$'), 'iRead r', 'pdlCommand')
   call CheckGroup(line('$'), 'iApply', 'pdlCommand')
+endfor
+
+" IEEE 8.2. A grouped name is one Tcl word before the parameter list.
+for command in ['iProc', 'iTopProc']
+  execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/grouped-' . command . '.pdl')
+  call setline(1, [command . ' {iRead} {iApply} {iReset}',
+        \ command . ' ::iCall {{iWrite 0}} {iApply}',
+        \ 'iCall ::iRead iWrite; ::iApply',
+        \ command . ' "iRead" {iApply} {iReset}', 'iScan s 4 -si {0xA}',
+        \ command . ' \', '"run[format %d $n]" {iWrite} {# "iRead',
+        \ '  iApply', '}', 'iReset'])
+  call CheckGroup(1, 'iRead', 'pdlMessage')
+  call CheckGroup(1, 'iApply', 'pdlName')
+  call CheckGroup(1, 'iReset', 'pdlCommand')
+  call CheckGroup(2, 'iCall', 'pdlProcedure')
+  call CheckGroup(2, 'iWrite', 'pdlName')
+  call CheckGroup(2, 'iApply', 'pdlCommand')
+  call CheckGroup(3, 'iRead', 'pdlProcedure')
+  call CheckGroup(3, 'iWrite', 'pdlName')
+  call CheckGroup(3, 'iApply', 'pdlCommand')
+  call CheckGroup(4, 'iRead', 'tclString')
+  call CheckGroup(4, 'iApply', 'pdlName')
+  call CheckGroup(4, 'iReset', 'pdlCommand')
+  call CheckGroup(5, '{0xA}', 'pdlNumber')
+  call CheckGroup(7, 'format', 'tclCommand')
+  call CheckGroup(7, '$n', 'tclVarRef')
+  call CheckGroup(7, 'iWrite', 'pdlName')
+  call CheckGroup(7, 'iRead', 'tclComment')
+  call CheckGroup(8, 'iApply', 'pdlCommand')
+  call CheckGroup(10, 'iReset', 'pdlCommand')
 endfor
 
 " Force syntax queries across representative ~1 MB buffers, not just file loading.

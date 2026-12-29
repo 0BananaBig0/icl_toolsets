@@ -84,6 +84,10 @@ pdlLevelOption only as the first argument of iPDLLevel.
 Quoted levels keep their Tcl string colors. Braced lists supplied through
 {*} to commands such as iReset, iNote and iGetStatus use pdlMessage.
 The plugin does not evaluate list expansions.
+
+The Tessent IJTAG 2023.4 PDL Namespaces examples use iProcTargetModule.
+It receives the same highlighting as the IEEE command iProcsForModule.
+This does not establish whether a given Shell release accepts that spelling.
 The Tessent Shell command get_icl_scope uses tclCommand. Its -iCall,
 -icall and -iPrefix switches use pdlOption, including in substitutions.
 Generated Shell queries and messages use tclCommand and pdlShellOption,
@@ -153,8 +157,10 @@ procedure name and iWrite is an operand. The Tcl syntax handles nested
 commands and line breaks within the brackets. A suffix joined directly
 to the closing bracket continues the name. Whitespace starts an operand.
 In an iProc or iTopProc definition, the end of a computed name starts
-the parameter list instead. In the example below, iRead is a parameter
-and iApply is a command. >
+the parameter list instead. Level-1 quoted names use tclString and allow
+substitutions. Braced names use pdlMessage and keep their text literal.
+A leading :: stays with the procedure name in definitions and iCall.
+In the example below, iRead is a parameter and iApply is a command. >
     iProc run[format %d $n] {iRead} {iApply}
 <
 Braced list data in llength and lindex can contain literal square brackets.

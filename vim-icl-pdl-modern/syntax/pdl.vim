@@ -126,7 +126,8 @@ unlet s:group s:pattern
 syntax match pdlMessageEscape contained transparent /\%#=2\%(\\\\\)\+\|\\\%([[:space:]]"\|[^\r]\)/ contains=NONE
       \ containedin=pdlCatchBody,pdlCommentBody,pdlScriptBrace
 " IEEE 7.6(k): a command spelling in a static target or enum position is a name.
-syntax keyword pdlCommand iProcsForModule iRead iWrite
+" Tessent IJTAG 2023.4 uses iProcTargetModule in its PDL Namespaces examples.
+syntax keyword pdlCommand iProcsForModule iProcTargetModule iRead iWrite
       \ iOverrideScanInterface iClock iClockOverride iTake iRelease iState
       \ iGetReadData iGetMiscompares contained
       \ nextgroup=@pdlOperand skipwhite
@@ -411,12 +412,17 @@ execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable .
 " of the outer name so a definition resumes with formals rather than operands.
 execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '/'
       \ . ' contains=tclLineContinue nextgroup=pdlDefinition'
-execute 'syntax region pdlDefinition contained transparent start=/[A-Za-z$[]/'
+" Include the gap so tclString sees the character before the opening quote.
+" An expansion can supply the entire definition, including its body.
+execute 'syntax match pdlDefinitionGap contained transparent /\%#=2' . s:gap . '\%("\|{\%(\*}\)\@!\)/'
+      \ . ' contains=tclLineContinue,tclString,pdlMessage nextgroup=pdlFormals,pdlBodyOpen'
+execute 'syntax region pdlDefinition contained transparent start=/[A-Za-z$[]\|::/'
       \ . ' end=/' . s:argumentEnd . '/ contains=pdlProcedure,pdlValue,pdlProcPrefix,pdlProcSub '
       \ . 'nextgroup=pdlFormals,pdlBodyOpen'
 " A suffix after a Tcl substitution can start with a digit or underscore.
 " Define it after pdlValue so an adjacent digit stays part of the name.
 let s:word = '\<\%([A-Za-z]\|[]})]\@1<=[0-9_]\)[A-Za-z0-9_.:]*'
+syntax match pdlProcedure contained /::\ze[A-Za-z$[]/ nextgroup=@pdlProc
 execute 'syntax match pdlProcedure contained /\%#=1' . s:word . '\>/ nextgroup=@pdlOperand skipwhite'
 " Use the NFA to avoid retrying the remaining path at every namespace boundary.
 execute 'syntax match pdlProcedure contained /\%#=2' . s:word . '\ze[$[]/ nextgroup=@pdlProc'
