@@ -3139,7 +3139,10 @@ call setline(row, ['iScan tap 8 -si {0x01}; iApply; iReset',
       \ 'iScan.mock tap 8 -si {0x01}; iReset',
       \ 'iScan$mode tap 8 -si {0x01}; iReset',
       \ 'mock-iScan tap 8 -si {0x01}; iReset',
-      \ 'iScanner tap 8 -si {0x01}; iReset'])
+      \ 'iScanner tap 8 -si {0x01}; iReset',
+      \ 'mock:iScan tap 8 -si {0x01}; iReset',
+      \ '::iScan tap 8 -si {0x01}; ::iApply',
+      \ 'proc iWrite {{a iRead} {#x iWrite}} {iRead r; iApply}'])
 call CheckGroup(row, 'iScan', 'pdlCommand')
 call CheckGroup(row, '{0x01}', 'pdlNumber')
 call CheckGroup(row, 'iApply', 'pdlCommand')
@@ -3149,10 +3152,24 @@ call CheckGroup(row + 1, 'iRead', 'pdlProcedure')
 call CheckGroup(row + 1, 'iWrite', 'pdlName')
 call CheckGroup(row + 2, 'iWrite', '')
 call CheckGroup(row + 2, 'iRead r', 'pdlCommand')
-for offset in [3, 4, 5, 6]
+for offset in range(3, 7)
   call CheckGroup(row + offset, 'iScan', '')
   call CheckGroup(row + offset, '{0x01}', '')
   call CheckGroup(row + offset, 'iReset', 'pdlCommand')
+endfor
+call CheckGroup(row + 8, 'iScan', 'pdlCommand')
+call CheckGroup(row + 8, '{0x01}', 'pdlNumber')
+call CheckGroup(row + 8, 'iApply', 'pdlCommand')
+call CheckGroup(row + 9, '#x', '')
+call CheckGroup(row + 9, 'iApply', 'pdlCommand')
+for name in ['::${ns}::iWrite', '[format %d $n]::iWrite', '${name}']
+  call append('$', 'proc ' . name . ' {iRead} {iRead r; iApply}')
+  if name =~# 'iWrite'
+    call CheckGroup(line('$'), 'iWrite', '')
+  endif
+  call CheckGroup(line('$'), 'iRead}', '')
+  call CheckGroup(line('$'), 'iRead r', 'pdlCommand')
+  call CheckGroup(line('$'), 'iApply', 'pdlCommand')
 endfor
 
 " Force syntax queries across representative ~1 MB buffers, not just file loading.
