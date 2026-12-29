@@ -1630,6 +1630,21 @@ call CheckGroup(6, '0x', '')
 call CheckGroup(8, '0x', '')
 call CheckGroup(9, '0x', 'pdlMessage')
 call CheckGroup(10, '0x', '')
+call setline(11, ['string cat -tck 0x$n', 'concat -freqMultiplier 0x$n',
+      \ 'foo -freqDivider 0x$n', 'iClockOverride clk; foo -freqDivider 0x$n',
+      \ 'iClockOverride clk -source [list iWrite] -freqDivider 0b$div',
+      \ 'foo -freqMultiplier 0x$n', 'iRunLoop -tck \', '  0x$count; iApply'])
+for i in [11, 12, 13, 14, 16]
+  call CheckGroup(i, '0x', '')
+endfor
+call CheckGroup(15, 'iWrite', 'pdlName')
+call CheckGroup(15, '0b', 'pdlNumber')
+call CheckGroup(18, '0x', 'pdlNumber')
+call CheckGroup(18, 'iApply', 'pdlCommand')
+call setline(19, ['iClockOverride clk -period 2.5 ns', 'foo -freqDivider 0x$n',
+      \ 'iClockOverride clk -period 2.5', 'foo -freqMultiplier 0x$n'])
+call CheckGroup(20, '0x', '')
+call CheckGroup(22, '0x', '')
 
 " Attached units, a separate unit and a Tcl variable are distinct tokens.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/clock-override.pdl')

@@ -70,7 +70,10 @@ let s:initial = '\<i\%(\%(^\|[[{;[:space:]]\)\%(::\)\=i\)\@4<='
 execute 'syntax match pdlCommandStart transparent containedin=tclEmbeddedStatement'
       \ . ' /\%#=1' . s:initial . '\u\a*' . s:wordEnd . '/me=s nextgroup=pdlCommand'
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
-syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlVectorGap
+" Synopsys SLM also places the count after -tck.
+syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlVectorGap,pdlRunTck
+execute 'syntax match pdlRunTck contained transparent excludenl /\%#=2' . s:gap . '-tck' . s:wordEnd
+      \ . '/ contains=tclLineContinue,pdlOption nextgroup=pdlVectorGap'
 " TestMAX PDL-1008 shows -level here. Tcl return also takes -level.
 syntax keyword pdlCommand iPDLLevel contained nextgroup=@pdlLevelArg skipwhite
 syntax cluster pdlLevelArg contains=pdlLevelOption,pdlLevelContinue,pdlGrouped,pdlValue
@@ -579,10 +582,8 @@ execute s:option . s:tag . '/'
 execute s:option . '\%(iProcNameSpace\|ir\|chain\|source\|sck\)' . s:optionEnd
       \ . ' nextgroup=@pdlOperand skipwhite'
 execute s:option . 'version' . s:optionEnd . ' nextgroup=pdlExpansion,pdlMessage'
-" Synopsys SLM also places the count after -tck.
-execute s:option . '\%(freqMultiplier\|freqDivider\|tck\)' . s:optionEnd . ' nextgroup=pdlVectorGap'
 let s:options = 'sync si so stable'
-      \ . ' together time begin end'
+      \ . ' together freqMultiplier freqDivider tck time begin end'
       \ . ' bin hex dec clear quit LastWrittenValue LastReadValue LastMiscompareValue'
 let s:tessent = 'end_in_pause persistent skip_model_state_simulation error_on_conflict release not_persistent'
 execute s:option . '\%(' . join(split(s:options . ' ' . s:tessent), '\|') . '\)' . s:optionEnd
@@ -593,7 +594,7 @@ unlet s:options s:tessent
 execute s:option . 'period' . s:optionEnd . ' nextgroup=pdlPeriod'
 execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
       \ . '/ contains=tclLineContinue nextgroup=pdlPeriodWord'
-execute 'syntax match pdlPeriod contained transparent /\%#=2' . s:gap
+execute 'syntax match pdlPeriod contained transparent excludenl /\%#=2' . s:gap
       \ . '\%("\|\%(' . s:time . '\|{' . s:time . '}\|' . s:variable . '\)' . s:wordEnd . '\)'
       \ . '/ contains=tclNumber,tclVarRef,tclString,tclLineContinue nextgroup=pdlPeriodGap'
 " Leave a numeric suffix with an attached unit to pdlNumber.
@@ -606,7 +607,7 @@ syntax region pdlPeriodKey contained transparent start=/(/ excludenl end=/)\|$/
       \ contains=@pdlSubstitution,pdlMessageEscape,pdlPeriodKey,tclLineContinue
 execute 'syntax match pdlPeriodGap contained transparent /\%#=2' . s:gap
       \ . '/ contains=tclLineContinue nextgroup=pdlTimeUnit'
-execute 'syntax match pdlTimeUnit contained /' . s:unit . s:wordEnd . '/'
+execute 'syntax match pdlTimeUnit contained excludenl /' . s:unit . s:wordEnd . '/'
 unlet s:time s:unit s:duration s:variable s:gap
 
 " Tcl omits booleans inside command substitutions. Only iWrite adds auto.
@@ -627,6 +628,13 @@ execute 'syntax match pdlTransitionList contained transparent /\%#=2{' . s:space
       \ . '\%(' . s:listSpace . '\+' . s:pair . '\)*' . s:space . '}' . s:wordEnd
       \ . '/ contains=pdlTransition,tclLineContinue'
 unlet s:state s:pair s:listSpace
+
+" Keep computed frequency factors local to the current clock command.
+execute 'syntax region pdlClockArgs transparent containedin=tclEmbeddedStatement '
+      \ . 'start=/\%#=1' . s:initial . 'ClockOverride' . s:wordEnd . '/' . s:commandEnd . ' contains=TOP'
+execute 'syntax match pdlClockSwitch contained transparent excludenl containedin=pdlClockArgs '
+      \ . '/[^[:space:]]\@1<!-freq\%(Multiplier\|Divider\)' . s:optionEnd
+      \ . ' contains=pdlOption nextgroup=pdlVectorGap'
 
 " A Tcl list or dictionary can contain -si or -so as data. Only the
 " current iScan command can introduce a grouped vector. Use excludenl
