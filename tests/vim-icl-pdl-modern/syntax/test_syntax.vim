@@ -3465,6 +3465,20 @@ for mode in [0, 1]
     endfor
   endfor
   unlet deep bound
+  " A braced or quoted value can end the chain at any depth. A later
+  " argument cannot contribute brackets to the range.
+  for depth in [65, 129, 321, 512]
+    for leaf in ['0', '{0}', '"0"', '[lindex {0 1} 0]']
+      let deep = 'iCall f reg\[7:' . repeat('[expr ', depth) . leaf . repeat(']', depth) . ']'
+      for closes in [8, 16]
+        call setline(17, deep . ' +1' . repeat(']', closes) . 'tail iRead; iReset')
+        call CheckGroup(17, '7:', 'tclNumber')
+      endfor
+      call setline(17, deep . 'tail iRead; iReset')
+      call CheckGroup(17, '7:', '')
+    endfor
+  endfor
+  unlet deep
   " The brace and bracket ending a surrounding script do not belong to
   " the list inside the lower bound.
   call setline(17, 'set r "[if {1} {iCall f reg\[7:[lindex {0 {{] :foo ]]:3}}} 0]]tail iRead}]"; iReset')

@@ -705,18 +705,19 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
         let s:short = s:preview
       elseif s:depth == 6
         let s:operand = s:preview
-        " Balance another 256 plain substitutions before trying blocks.
-        " Independent runs can borrow eight closes from a later word.
-        let s:plainCalls = repeat('\[\%([^][{}"\\]\|', 256)
-              \ . s:operand . repeat('\)*]', 256)
+        " Inside the 56 outer calls, balance to depth 512 before trying
+        " blocks. Allow simple lists and quotes at every level so a
+        " braced leaf cannot send a short chain to the greedy fallback.
+        let s:inner = '\[\%([^][{}"\\]\|\\.\|{[^{}\\]*}\|"[^"\\]*"\|'
+        let s:balanced = repeat(s:inner, 456) . '\[' . s:atom . '*]' . repeat('\)*]', 456)
         " Keep the outer calls balanced when a long run surrounds this
         " eight-level core. Skip simple opens and closes in blocks of
         " eight so a later signed word cannot supply just two closes.
         let s:opens = '\%(\%(\[[^][{}"\\]*\)\{8}\)\+'
         let s:closes = '\%(\%(\%(' . s:atom . '\|' . s:operand . '\)*]\)\{8}\)\+'
-        let s:preview = '\%(' . s:operand . '\|' . s:plainCalls . '\|'
+        let s:preview = '\%(' . s:operand . '\|' . s:balanced . '\|'
               \ . s:opens . s:operand . s:closes . '\)'
-        unlet s:plainCalls s:opens s:closes
+        unlet s:inner s:balanced s:opens s:closes
       endif
     endfor
     " Balance calls on complete lines so a literal [ in a list cannot
