@@ -4569,6 +4569,48 @@ call CheckGroup(32, 'iApply', '')
 call CheckGroup(33, 'iRead', 'pdlName')
 call CheckGroup(33, 'iReset', 'pdlCommand')
 call CheckGroup(35, 'iApply', 'pdlCommand')
+" Plain Tcl indices can be longer than the nested substitution preview.
+let middle = repeat(['  iApply; # data'], 32)
+for [first, last, token, role] in [
+      \ ['iWrite $a(first', 'end) iRead; iReset', 'iRead', 'pdlName'],
+      \ ['iCall $units(first', 'end).iWrite iRead; iReset', 'iWrite', 'pdlProcedure'],
+      \ ['iRead r[$hi(first', 'end):0] iWrite; iReset', 'iWrite', 'pdlName'],
+      \ ['iForcePort $pads(first', 'end) Z; iReset', 'Z', 'pdlPortValue']]
+  call setline(1, [first] + middle + [last])
+  syntax sync fromstart
+  call CheckGroup(2, 'iApply', '')
+  call CheckGroup(33, '#', '')
+  call CheckGroup(34, token, role)
+  call CheckGroup(34, 'iReset', 'pdlCommand')
+endfor
+for part in ['a\)b', '$b(x)', '$b([format {a}])', '[format {a[}]', '${key)}',
+      \ '[format {a] )}]', '[format "a] )"]', '[format {a {b} [}]']
+  call setline(1, ['iCall $units(first'] + repeat(['  ' . part . '; iApply; # data'], 32)
+        \ + ['end).iWrite iRead; iReset'])
+  syntax sync fromstart
+  call CheckGroup(2, 'iApply', '')
+  call CheckGroup(34, 'iWrite', 'pdlProcedure')
+  call CheckGroup(34, 'iRead', 'pdlName')
+  call CheckGroup(34, 'iReset', 'pdlCommand')
+endfor
+call setline(1, 'iWrite $a([format {a] )}]; iApply; # text) iRead; iReset')
+syntax sync fromstart
+call CheckGroup(1, 'iApply', '')
+call CheckGroup(1, 'iRead', 'pdlName')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+for part in ['[format {a {b}}]', '[format "[list x]"]', '[format a{]']
+  call setline(1, ['iWrite $a(first', '  ' . part . '; iApply; # data) iRead; iReset'])
+  syntax sync fromstart
+  call CheckGroup(2, 'iApply', '')
+  call CheckGroup(2, 'iRead', 'pdlName')
+  call CheckGroup(2, 'iReset', 'pdlCommand')
+endfor
+call setline(1, ['iWrite $a(unfinished'] + middle + ['iApply; # \)', 'iReset'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(34, 'iApply', 'pdlCommand')
+call CheckGroup(35, 'iReset', 'pdlCommand')
+unlet middle
 syntax sync fromstart
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.

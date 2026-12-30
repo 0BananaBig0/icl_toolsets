@@ -191,32 +191,45 @@ let s:keyPart = s:keyAtom . '\|' . s:subcmd
 let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
 let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
-" Look for a possible close before walking a multiline substitution.
-" This keeps an open key followed by an unfinished child from scanning
-" the rest of the buffer when there is no closing parenthesis nearby.
+" A complete match must protect ] and ) in braced and quoted arguments.
+" The recursive fallback only previews a possible continuation. It lets
+" Tcl handle ambiguous quoting, comments and deeper substitutions.
+function! s:KeyItems(commandChar) abort
+  let cmd = '\[\%(' . a:commandChar . '\)*\]'
+  for depth in range(2)
+    let cmd = '\[\%(' . a:commandChar . '\|' . cmd . '\)*\]'
+  endfor
+  let part = s:keyAtom . '\|' . cmd
+  let items = part
+  for depth in range(3)
+    let items = part . '\|(\%(\n\|' . items . '\)*)'
+  endfor
+  return items
+endfunction
+let s:item = '\_[^{}\\]\|\\\_.'
+let s:braces = '{\%(' . s:item . '\)*}'
+let s:flat = '{\%(' . s:item . '\|' . s:braces . '\)*}'
+let s:quoted = '"\%(\_[^"\\[]\|\\\_.\)*"'
+let s:grouped = '\%(\_s\|[[;]\)\@1<=\%(' . s:flat . '\|' . s:quoted . '\)'
+let s:items = s:KeyItems('\_[^][\\{"#]\|\\\_.\|' . s:grouped)
+let s:completeKey = '(\%(\n\|' . s:items . '\)*)'
+" Only the fallback can revisit the tail at each newline. Limit that
+" search and check for a nearby close before trying to balance it.
 let s:nearClose = '\%(\%(\n[^)]*\)\{1,32})\)\@='
-" Count outer lines only. Expanding a separate line count at every
-" nesting level makes the NFA expensive even on single-line lookups.
-" A bracket inside a braced argument belongs to the data.
-let s:cmdChar = '\_[^][\\]\|\\\_.\|{\%(\_[^{}\\]\|\\\_.\)*}'
-let s:cmd = '\[\%(' . s:cmdChar . '\)*\]'
-for s:depth in range(2)
-  let s:cmd = '\[\%(' . s:cmdChar . '\|' . s:cmd . '\)*\]'
-endfor
-let s:part = s:keyAtom . '\|' . s:cmd
-let s:items = s:part
-for s:depth in range(3)
-  let s:items = s:part . '\|(\%(\n\|' . s:items . '\)*)'
-endfor
+let s:items = s:KeyItems('\_[^][\\]\|\\\_.\|' . s:braces)
 let s:keyTail = s:nearClose . '\%(\n\%(' . s:items . '\)*\)\{1,32})'
-unlet s:cmdChar s:keyAtom s:keyPart s:arrayKey s:nearClose s:cmd s:part s:items s:depth
+delfunction s:KeyItems
+unlet s:cmdChar s:keyAtom s:keyPart s:arrayKey s:nearClose s:item s:braces s:quoted s:grouped s:items
 " A contained command extends the key past its opener. Stop searching
 " there if another bracket follows before the close. Leave an unfinished
 " [ without a partner to the ordinary recovery at the parenthesis.
-execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
+execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey,pdlCompleteKey'
+let s:keyContents = ' contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue'
 execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\[\ze[^][)]*[][]\|\%($\)\%(' . s:keyTail . '\)\@!/'
-      \ . ' contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey'
-unlet s:keyTail
+      \ . s:keyContents . ',pdlArrayKey'
+" Match a complete key once instead of previewing each line.
+execute 'syntax match pdlCompleteKey contained transparent /\%#=2' . s:completeKey . '/' . s:keyContents
+unlet s:keyTail s:completeKey s:keyContents
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
@@ -413,8 +426,6 @@ execute 'syntax match pdlFormals contained transparent /\%#=2' . s:gap . '\ze{/'
       \ . ' contains=tclLineContinue nextgroup=pdlFormalList'
 " Match simple pairs directly, including escaped braces and Tcl variable
 " references inside quotes. Deeper lists use the recursive pdlMessage.
-let s:item = '\_[^{}\\]\|\\\_.'
-let s:flat = '{\%(' . s:item . '\|{\%(' . s:item . '\)*}\)*}'
 let s:body = '}' . s:ws . '*{'
 let s:pairStart = '{' . s:space . '\a\w*' . s:listSpace
 " A leading name-value pair identifies a list before inspecting its contents.
@@ -431,7 +442,7 @@ execute 'syntax region pdlFormalList contained transparent matchgroup=pdlFormalB
       \ . ' start=/\%#=2{\ze\%(' . s:firstPair . '\|\%(\_[^{};#"]\|' . s:flat . '\)*'
       \ . '\%(' . s:body . '\|' . s:nested . '\)\)/ end=/}/'
       \ . ' contains=pdlFormal,pdlDefault,tclLineContinue nextgroup=pdlBodyOpen'
-unlet s:item s:body s:nested s:pairStart s:firstPair s:nextPair s:tail
+unlet s:body s:nested s:pairStart s:firstPair s:nextPair s:tail
 syntax region pdlDefault contained transparent matchgroup=pdlFormalBrace start=/{/ end=/}/
       \ contains=pdlFormal,pdlDefaultNumber,tclVarRef,pdlQuotedDefault,tclLineContinue,pdlMessage,pdlMessageEscape
 " Grouped digits in defaults are Tcl strings. Only bare digits start numbers.

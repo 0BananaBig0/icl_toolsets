@@ -198,8 +198,12 @@ In level-1 PDL, $_target, $2 and $::_scope::_value use tclVarRef.
 An array or dictionary key can have a PDL command's spelling.
 In $regs(iWrite; # iRead), the semicolon and hash belong to the key.
 Keys can be empty or contain spaces, escapes, variables and bracketed
-commands. Matching is limited to one line and bounded nesting. Deeper
-or incomplete references can lose context for the following operand.
+commands. A complete key can span many lines. The direct match handles
+up to three nested keys and three levels of bracketed commands. For
+deeper or ambiguous substitutions the highlighter falls back to recursive
+matching. At a newline in that fallback, it looks for a possible closing
+parenthesis within 32 lines. An incomplete or complex key can lose context
+for the following operand.
 In [dict get $regs iRead], iRead is data. In dict for, the loop body
 remains a script. Nested command substitutions keep their command colors.
 In regexp {^iWrite; # iRead} $s the hash belongs to the pattern. Braced
