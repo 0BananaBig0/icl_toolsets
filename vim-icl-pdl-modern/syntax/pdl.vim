@@ -144,6 +144,7 @@ let s:tag = '\%(comment\|status\)'
 " The contained item takes precedence there and extends the region.
 let s:child = '\%#=1[{[]\|\\\ze[^\r]\|\$\ze\%(\w\|::\w\)\|'
 let s:wordStops = {}
+let s:callEnd = {}
 " Only an enclosing substitution or script can claim a closing delimiter.
 for [s:p, s:close, s:end] in [['pdl', ']', s:wordEnd], ['pdlOuter', '', s:bareEnd], ['pdlBraced', '}', s:bareEnd]]
   for s:kind in ['Note', 'Text']
@@ -167,6 +168,7 @@ for [s:p, s:close, s:end] in [['pdl', ']', s:wordEnd], ['pdlOuter', '', s:bareEn
   " A brace inside a bare word is literal. Do not group spaces or commands
   " inside it, and leave the closing bracket of a substitution to Tcl.
   let s:separator = '\ze\%([' . s:close . ';[:space:]]\|\\\=\r\=$\)'
+  let s:callEnd[s:p] = s:separator
   let s:items = ' contains=' . s:p . 'WordBrace,tclVarRef,tclEmbeddedStatement,pdlMessageEscape'
   execute 'syntax region ' . s:p . 'WordBrace contained transparent start=/{/ excludenl end=/'
         \ . s:child . '}\|' . s:separator . '/' . s:items
@@ -798,10 +800,9 @@ execute 'syntax match pdlSwitch transparent /\%#=1-\a\w*' . s:bareEnd . '/me=s c
 syntax match pdlInnerSwitch contained transparent /\%#=1-\a/me=s contains=NONE nextgroup=pdlOption
       \ containedin=tclEmbeddedStatement,pdlBareScript,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs
 execute 'syntax match pdlSwitch transparent /\%#=1-' . s:scopeOption . '\>/ contains=NONE containedin=tclEmbeddedStatement'
-unlet s:scopeOption
 " Resume the call argument list after the complete bare word.
-" Give an internal hyphen priority over pdlSwitch but leave a leading
-" sign to the existing option and number rules.
+" Only a leading sign followed by a digit belongs to the number rules.
+" Complete switch spellings get priority below.
 " In level 1, a backslash can keep spaces and semicolons inside the word.
 " Let pdlIndex claim escaped vector indices and leave continuations alone.
 syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
@@ -816,6 +817,7 @@ for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
         \ . ' start=/\%#=1\%(]\%(\.\|::\)\)\@![' . s:callSuffix[s:p] . ']/'
         \ . ' start=/\%#=1[' . s:callPunct . ']\%([[:space:]][+-]\)\@2<!/'
+        \ . ' start=/\%#=1[+-]\d\@!/'
         \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
 endfor
 " A literal ] can introduce a path even without a preceding pdlIndex.
@@ -910,6 +912,16 @@ for [s:p, s:end] in [['pdl', s:wordEnd], ['pdlOuter', s:bareEnd]]
   execute 'syntax match ' . s:p . 'Pairs contained transparent excludenl /\%#=2' . s:pairs . s:end
         \ . '/ contains=tclLineContinue,pdlTransition'
 endfor
+" IEEE 7.6(k), 7.9.8. A switch spelling in iCall is a procedure argument.
+" Keep known option colors, but leave scope switches to get_icl_scope and
+" keep the Tessent port and write values literal outside those commands.
+for [s:p, s:end] in items(s:callEnd)
+  execute 'syntax match pdlCallSwitch contained transparent excludenl containedin=' . s:p . 'CallArgs '
+        \ . s:dash . '\%(' . s:scopeOption . '\>\)\@!'
+        \ . '\%(after\s\+' . s:pair . '\|ignore_when_value_already_present\s\+auto\|\a\w*\)' . s:end
+        \ . '/ contains=pdlOption nextgroup=pdlCallContinue,@pdlOperand skipwhite'
+endfor
+unlet s:callEnd s:scopeOption
 unlet s:p s:end s:state s:pair s:pairs s:listSpace s:gap
 
 " Regions take priority over these matches in pdlCommandStart's nextgroup.

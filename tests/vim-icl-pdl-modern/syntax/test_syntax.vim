@@ -3458,6 +3458,34 @@ for mode in [0, 1]
   call CheckGroup(17, 'iRead', 'pdlName')
   call CheckGroup(17, 'tail', 'tclString')
   call CheckGroup(17, 'iReset', 'pdlCommand')
+  " IEEE 7.6(k) and 7.9.8. Option-like words are procedure arguments.
+  for arg in ['-opt', '+opt', '-', '--', '-x-y', '-opt value', '-opt -other',
+        \ '-opt $value', '-opt {two words}', '-opt "two words"', '-tag=[expr 0]',
+        \ '-after RESET:IDLE', '-ignore_when_value_already_present auto']
+    call setline(17, 'iCall f ' . arg . ' iRead; iReset')
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  for [arg, token, group] in [['-opt -42', '42', 'tclNumber'], ['+0xA', '0xA', 'pdlNumber'],
+        \ ['-sync', '-sync', 'pdlOption'], ['-iPrefix', '-iPrefix', ''], ['-sync]tail', '-sync', ''],
+        \ ['-opt [get_icl_scope -iCall]', '-iCall', 'pdlOption']]
+    call setline(17, 'iCall f ' . arg . ' iRead; iReset')
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(17, token, group)
+    call CheckGroup(17, 'iRead', 'pdlName')
+  endfor
+  call setline(17, ['set x "[iCall f -opt iRead]tail"; iReset',
+        \ 'if {1} {iCall f -after \', '  iWrite}; iApply'])
+  syntax sync fromstart
+  call CheckGroup(17, 'set', 'tclCommand')
+  call CheckGroup(17, 'iRead', 'pdlName')
+  call CheckGroup(17, 'tail', 'tclString')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
+  call CheckGroup(18, '-after', 'pdlOption')
+  call CheckGroup(18, '\', 'tclLineContinue')
+  call CheckGroup(19, 'iWrite', 'pdlName')
+  call CheckGroup(19, 'iApply', 'pdlCommand')
   for path in ['reg\[7:0].pin', 'reg\[[expr 7]:0]::pin', 'reg\[7:[expr 0]].pin']
     call setline(17, 'iCall f ' . path . ' iRead; iReset')
     call CheckGroup(17, 'pin', 'pdlName')
