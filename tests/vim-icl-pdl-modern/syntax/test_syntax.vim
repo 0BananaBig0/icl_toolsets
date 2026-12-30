@@ -4527,6 +4527,25 @@ call CheckGroup(8, '0]', 'tclNumber')
 call CheckGroup(8, 'iWrite', 'pdlName')
 call CheckGroup(8, 'iReset', 'pdlCommand')
 let &l:synmaxcol = saved_col
+" A key can contain a command split across lines inside another lookup.
+call setline(1, ['iWrite $a(first', '  $b(second', '  [format {a', 'b}]',
+      \ '   third); iApply; # tag) iRead; iReset',
+      \ 'iCall $units(first', '  [list [format {a', 'b}]]).iWrite iRead; iReset'])
+syntax sync fromstart
+call CheckGroup(3, 'format', 'tclCommand')
+call CheckGroup(5, 'iApply', '')
+call CheckGroup(5, 'iRead', 'pdlName')
+call CheckGroup(5, 'iReset', 'pdlCommand')
+call CheckGroup(8, 'iWrite', 'pdlProcedure')
+call CheckGroup(8, 'iRead', 'pdlName')
+call setline(1, ['iWrite $a(first'] + repeat(['  iApply; # data'], 31)
+      \ + ['  end) iRead; iReset', 'iWrite $a(unfinished', 'iApply; # \)'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(32, 'iApply', '')
+call CheckGroup(33, 'iRead', 'pdlName')
+call CheckGroup(33, 'iReset', 'pdlCommand')
+call CheckGroup(35, 'iApply', 'pdlCommand')
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.
 call setline(1, ['dict set flags iRead iWrite; iApply',
