@@ -3384,6 +3384,10 @@ for mode in [0, 1]
           \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' ne 0]',
           \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' in {{1 2}}]',
           \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' ni {{0 1}}]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' ? true : 0]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . '; expr 0]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' + ' . repeat('[expr ', 9) . '0' . repeat(']', 10),
+          \ '[expr ' . repeat('[lindex ', 15) . '0' . repeat(' 0]', 15) . ']',
           \ "[expr 1\nexpr [expr [expr 0]]+1]",
           \ '[' . repeat("expr 1\n", 16) . 'expr 0]',
           \ "[expr 1\nlindex {0 ]]:a} 0]", "[expr 1\nlindex \"0 ]]:a\" 0]",
@@ -3414,7 +3418,8 @@ for mode in [0, 1]
   " completed index, even if the later text begins with a digit or sign.
   let deep = 'iCall f reg\[7:' . repeat('[expr ', 9) . '0' . repeat(']', 9)
   for close in [']', '\]']
-    for rest in ['; puts a]]tail', ' 0 foo]]tail', ' -option foo]]tail', ' -foo; # ]]tail']
+    for rest in ['; puts a]]tail', ' 0 foo]]tail', ' -option foo]]tail', ' -foo; # ]]tail',
+          \ ' +1]]tail', ' -1]]tail', ' + [expr 0]]tail', ' in {{1 2}} ]]tail']
       call setline(17, deep . close . rest)
       call CheckGroup(17, '7:', 'tclNumber')
     endfor
@@ -3422,6 +3427,22 @@ for mode in [0, 1]
     call CheckGroup(17, '7:', '')
   endfor
   unlet deep
+  " The brace and bracket ending a surrounding script do not belong to
+  " the list inside the lower bound.
+  call setline(17, 'set r "[if {1} {iCall f reg\[7:[lindex {0 {{] :foo ]]:3}}} 0]]tail iRead}]"; iReset')
+  syntax sync fromstart
+  call CheckGroup(17, 'set', 'tclCommand')
+  call CheckGroup(17, '7:', 'tclEmbeddedStatement')
+  call CheckGroup(17, 'iRead', 'pdlName')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
+  call setline(17, 'iScan reg\[0xF:0x[expr 0]\]tail 8 -si 0xA; iReset')
+  call CheckGroup(17, '0xF', 'tclNumber')
+  call CheckGroup(17, '0xA', 'pdlNumber')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
+  call setline(17, 'iRead reg\[7:[expr 0]\]tail 1; iReset')
+  call CheckGroup(17, '[expr', '')
+  call CheckGroup(17, 'expr', 'tclCommand')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
   " A literal [ inside list data cannot pair with the index close and
   " let a later command change this complete vector's highlighting.
   call setline(17, ['iCall f reg\[7:[expr [lindex {0 [} 0]]].pin iRead; iReset',

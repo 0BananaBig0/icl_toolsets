@@ -672,9 +672,18 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " balances both brackets in that case, including a following path.
   let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
   let s:regionClose = s:close
+  let s:region = 'pdlIndex'
   if s:kind ==# 'Escaped'
     " Leave a bare ] to Tcl or pdlIndexClose.
     let s:regionClose = '\\]'
+    " Only run the large Tcl pattern for indices containing a substitution.
+    execute 'syntax match pdlIndex contained transparent /\%#=2\%(' . s:open
+          \ . '\%(' . s:index . ':\)\=' . s:first . '\)\@=/ nextgroup=pdlComputedIndex,pdlIndexWord'
+    " For literal text inherit the command's rules for the upper bound.
+    " Leave the colon in place so the substitution isn't a new operand.
+    execute 'syntax match pdlIndexWord contained transparent /\%#=2\\\[' . s:index
+          \ . '/ nextgroup=pdlCallContinue,@pdlOperand skipwhite'
+    let s:region = 'pdlComputedIndex'
     " When the lower bound has a literal suffix let pdlCallWord own the
     " whole argument, including radix prefixes, substitutions and escapes.
     " A bracket inside quoted or braced Tcl data does not end a command.
@@ -684,11 +693,15 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:list = '{\%(' . s:data . '\|' . s:list . '\)*}'
     let s:quoted = '\%([^"\\]\|\\.\)*'
     let s:atom = '\%([^][{}"\\]\|\\.\|' . s:list . '\|"' . s:quoted . '"\)'
+    " Balance up to 64 levels before falling back to the greedy chain.
+    " A later argument like +1]]tail must not extend a complete range.
     let s:preview = '\[' . s:atom . '*]'
-    for s:depth in range(7)
+    for s:depth in range(63)
       let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
       if s:depth == 1
         let s:short = s:preview
+      elseif s:depth == 6
+        let s:operand = s:preview
       endif
     endfor
     " Balance calls on complete lines so a literal [ in a list cannot
@@ -700,11 +713,12 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " when another command follows it inside the same expression.
     let s:mathOp = '\%([-+*/%&|^<>=!?:(),~]\|\<\%(eq\|ne\|in\|ni\)\>\)'
     let s:mathArg = '\%([.0-9][[:alnum:]_.]*\|\h\w*(\|' . s:variable
-          \ . '\|' . s:list . '\|"' . s:quoted . '"\|' . s:preview . '\%(;\s*\h\w*\s\+\)\=\)'
+          \ . '\|' . s:list . '\|"' . s:quoted . '"\|' . s:operand . '\%(;\s*\h\w*\s\+\)\=\)'
     let s:math = '\s*\%(' . s:mathOp . '\s*\%(' . s:mathArg . '\s*\)*\)*'
-    " Consume the delimiter atomically. Only check the suffix once, after
-    " the full chain, so an inner ]] followed by arithmetic cannot win.
-    let s:chain = '\%(\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)*]\%(:\%(:\)\@!\|\\\=]\)\)\@>'
+    let s:chain = '\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)*]'
+    " Require a range delimiter before committing to a match. A list
+    " could otherwise absorb the closing brace of an enclosing script.
+    let s:single = '\%(\%(' . s:preview . '\|' . s:chain . '\)\%(:\%(:\)\@!\|\\\=]\)\)\@>'
     let s:lines = '\%(\%(' . s:line . '\\\=\n\|\s*#.*\n\)\{1,8}\)\='
     let s:plain = '\%(\%([^][{}"\\#]*\\\=\n\)\{1,64}\)\='
     " A braced expression can itself contain a list on any line.
@@ -713,19 +727,19 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '\|"' . s:quoted . '\%(\n' . s:quoted . '\)\{1,16}"'
     " A complete command on this line takes priority. Otherwise an
     " adjacent run of braces could absorb the enclosing procedure.
-    let s:multi = '\%(' . s:preview . '\)\@!\[' . s:plain . s:lines
+    let s:multi = '\%(' . s:operand . '\)\@!\[' . s:plain . s:lines
           \ . '\%(' . s:line . '\%(\[' . s:line . '\)\='
           \ . '\%(\\\=\n\|\%(' . s:block . '\)\n\=\)\|\s*#.*\n\)' . s:line . ']\+'
     let s:literalTail = '\%(\\]\)\@!' . s:indexEnd . '\@!'
-    let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:multi
-          \ . '\)\%(:\%(:\)\@!\|\\\=]' . s:literalTail . '\)'
-          \ . '\|' . s:chain . s:literalTail . '\)\@!\['
+    let s:commandIndex = '\%(0[bBxX]\)\=\%(' . s:single . s:literalTail . '\|'
+          \ . s:multi . '\%(:\%(:\)\@!\|\\\=]' . s:literalTail . '\)\)\@!\['
+    unlet s:operand s:single
     unlet s:data s:list s:quoted s:atom s:preview s:depth s:mathOp s:mathArg s:math s:chain s:literalTail
     unlet s:line s:lines s:plain s:short s:field s:block s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.
-  execute 'syntax region pdlIndex contained transparent start=/\%#=2' . s:open
+  execute 'syntax region ' . s:region . ' contained transparent start=/\%#=2' . s:open
         \ . '\ze\%(' . s:first . '\|' . s:index . ':' . s:commandIndex . '\)/'
         \ . ' excludenl end=/' . s:regionClose . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
         \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub,pdlIndexData,pdlLowerBound,pdlLastIndexSub' . s:next
@@ -739,7 +753,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
   endif
 endfor
-unlet s:indexEnd s:escapedClose s:regionClose
+unlet s:indexEnd s:escapedClose s:regionClose s:region
 unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
 execute 'syntax match pdlConstant /\<STD_1687_2014' . s:bareEnd . '/'
 execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdlBareScript /\<STD_1687_2014' . s:wordEnd . '/'
