@@ -4293,6 +4293,44 @@ call CheckGroup(8, '$_name', 'pdlMessage')
 call CheckGroup(9, '$index', 'tclVarRef')
 call CheckGroup(9, 'iApply', 'pdlName')
 
+" Tcl namespace separators have two or more colons. A single colon
+" separates PDL bounds or starts literal text after a substitution.
+call setline(1, ['iCall f $:::x $ns:: iRead; iReset',
+      \ 'iCall $ns:::unit.iWrite iRead; iReset',
+      \ 'iRead r[$:::hi:$ns::::lo] iApply; iReset',
+      \ 'iCall f $x:suffix iRead; iReset',
+      \ 'iWrite $(key; iApply; # tag) iRead; iReset',
+      \ 'iCall $().iWrite iRead; iReset',
+      \ 'set (key) {iRead}; iApply', 'set ns:::x {iRead}; iApply',
+      \ 'iNote {literal $:::x $(key)}; iReset',
+      \ 'iWrite r 0x$(key); iReset', 'iRunLoop $(cycles) -tck; iReset'])
+call CheckGroup(1, '$:::x', 'tclVarRef')
+call CheckGroup(1, ':: iRead', 'tclVarRef')
+call CheckGroup(2, 'unit', 'tclVarRef')
+call CheckGroup(2, 'iWrite', 'pdlProcedure')
+call CheckGroup(3, 'hi', 'tclVarRef')
+call CheckGroup(3, ':$', '')
+call CheckGroup(3, 'lo', 'tclVarRef')
+call CheckGroup(3, 'iApply', 'pdlName')
+call CheckGroup(4, ':suffix', '')
+call CheckGroup(5, '$(', 'tclVarRef')
+call CheckGroup(5, 'iApply', '')
+call CheckGroup(6, 'iWrite', 'pdlProcedure')
+for row in [1, 2, 4, 5, 6]
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
+for row in [7, 8]
+  call CheckGroup(row, 'iRead', 'pdlMessage')
+  call CheckGroup(row, 'iApply', 'pdlCommand')
+endfor
+call CheckGroup(9, '$:::x', 'pdlMessage')
+call CheckGroup(9, '$(key)', 'pdlMessage')
+call CheckGroup(10, '0x', 'pdlNumber')
+call CheckGroup(10, '$(', 'tclVarRef')
+call CheckGroup(11, '$(', 'tclVarRef')
+call CheckGroup(11, '-tck', 'pdlOption')
+
 " IEEE 8.2. A Tcl array index is data, with substitutions inside it.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/array-keys.pdl')
 let keys = ['', 'iWrite-iApply', 'iWrite iApply', 'iWrite; # iApply',

@@ -56,10 +56,12 @@ syntax cluster pdlOuterListArgs contains=pdlOuterListItem,pdlOuterListContinue
 syntax match pdlLiteralContinue contained transparent /\%#=2\%([[:space:]]*\\\r\=\n\)\+\ze[[:space:]]*{/
       \ contains=tclLineContinue nextgroup=pdlMessage
 syntax keyword tclCommand set nextgroup=pdlSetVariable
-let s:scalar = '\%(::\)\=\w\+\%(::\w\+\)*'
+" Tcl permits runs of two or more colons and an empty array name.
+" Keep a single colon available for the range in r[$hi:$lo].
+let s:varName = '\%(\%(\w\|::\+\)\+\|(\@=\)'
 " A bare set target must stay within one word, unlike a $name(index) reference.
 execute 'syntax match pdlSetVariable contained transparent /\%#=2' . s:gap
-      \ . s:scalar . '\%(([$:A-Za-z0-9_{},.\/-]*)\)\=/'
+      \ . s:varName . '\%(([$:A-Za-z0-9_{},.\/-]*)\)\=/'
       \ . ' contains=tclVarRef,tclLineContinue nextgroup=pdlMessage,pdlLiteralContinue,pdlVectorGap,pdlSetData'
 " Static assignment values such as iWrite and -sync are ordinary Tcl data.
 execute 'syntax match pdlSetData contained transparent /\%#=2' . s:gap . '-\=\h[A-Za-z0-9_.:]*'
@@ -104,7 +106,7 @@ unlet s:p s:where s:close s:head s:dispatch s:lineEnd s:callSpecial
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
-let s:timeStart = '[0-9.eE+-]*\%(\$\%(\w\|{\|::\)\|\[\)'
+let s:timeStart = '[0-9.eE+-]*\%(\$\%(\w\|[({]\|::\)\|\[\)'
 syntax keyword pdlCommand iRunLoop contained nextgroup=pdlExpansion,pdlOuterRunPrefix
 " Bracketed scripts use the same keywords, but the final argument can
 " end at ]. The transparent match keeps each command's public group.
@@ -184,11 +186,11 @@ let s:cmdChar = '\%([^][\\]\|\\.\)'
 let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
 unlet s:cmdChar
 let s:arrayKey = '(\%([^()\\[]\|\\.\|(\%([^()\\]\|\\.\)*)\|' . s:subcmd . '\)*)'
-execute 'syntax match tclVarRef /\%#=2\$' . s:scalar . '/ nextgroup=pdlArrayKey'
+execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
 execute 'syntax match pdlArrayKey contained transparent /\%#=2' . s:arrayKey
       \ . '/ contains=tclVarRef,tclNumber,pdlNumber,tclEmbeddedStatement,pdlMessageEscape'
-let s:variable = '\$\%({[^}]*}\|' . s:scalar . '\%(' . s:arrayKey . '\)\=\)'
-unlet s:scalar s:arrayKey
+let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
+unlet s:varName s:arrayKey
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
@@ -571,12 +573,11 @@ syntax match pdlValue contained transparent /\%#=1\%([[:space:]+-]\@1<=\)\@>\d*[
 " Generated Tessent paths mix static names with scalars, simple array
 " references, dictionary lookups and scope queries. Tcl owns each substitution.
 syntax cluster pdlSubstitution contains=tclVarRef,tclEmbeddedStatement,tclNumber,pdlNumber
-" Keep :: inside $ns::var, but allow a namespace after a closing delimiter.
-let s:separator = '\%(\.\|\w\@1<!::\)'
-" A procedure may continue with a separator, a static suffix or another substitution.
-" End before the next substitution without running a lookahead for each key.
-let s:more = '\%(' . s:separator . '\|\<\|\ze[$[]\)'
-execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . s:separator . '\=/'
+" A namespace or static suffix can follow a closing delimiter. Inside
+" $ns::var the word boundary before var still belongs to the variable.
+let s:more = '\%(\.\|[]})]\@1<=\%(::\|\<\)\|\ze[$[]\)'
+" A single literal colon can also join parts of an argument in $x:suffix.
+execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . '\%(\.\|::\=\)\=/'
       \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
 execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable . s:more . '/'
       \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
@@ -609,7 +610,7 @@ execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex
 syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
       \ nextgroup=pdlProcJoin,@pdlOperand skipwhite
 execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
-unlet s:separator s:more s:word s:ws
+unlet s:more s:word s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
       \ . ' nextgroup=@pdlLevelValue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
@@ -850,7 +851,7 @@ execute 'syntax match pdlInnerInteger contained transparent /\%#=1\<' . s:number
       \ . ' contains=pdlNumber,tclNumber containedin=pdlOuterListItem,pdlOuterScanArgs,pdlOuterPortTarget'
 unlet s:numberEnd s:numberWord s:wordStops
 " Leave computed digits to Tcl, including global commands like [::format].
-execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|{\|::\)\|\['
+execute 'syntax match pdlNumber contained /\%#=2\<0[bBxX]\ze\%(\$\%(\w\|[({]\|::\)\|\['
       \ . s:subStart . '\)/ containedin=tclEmbeddedStatement nextgroup=tclEmbeddedStatement'
 unlet s:subStart
 " IEEE 7.7 uses e-. Tessent iRunLoop also uses E+ and E-.
