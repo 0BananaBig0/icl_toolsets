@@ -163,13 +163,17 @@ execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s
 " A comma can introduce an integer expression (IEEE 6.3.12). A slash
 " before the digits can start a path, but after them it can mean division.
 let s:after_comma = ',\_[ \t\r]*\%([0-9_]*[a-zA-Z.:@#!?]\|/[/*]\@!\)'
+" With only numbers or arithmetic after a comma, require a closing quote
+" before any statement end, double quote or comment. A quote inside a
+" comment on an IEEE concatenation must not turn it into an Origen label.
+let s:quoted_list = ',\%(\_[^''";/\\]\|/[/*]\@!\|\\\_.\)*'
 " Keep the left boundary check outside the transparent match so a sized
 " literal such as 8'hF cannot be hidden before iclString checks it.
 execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
-      \ . '\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
-      \ . '\%(\_[^''\\]\|\\\_.\)*''\ze' . s:gap . '[,;]?'
+      \ . '\%(\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
+      \ . '\%(\_[^''\\]\|\\\_.\)*\|' . s:quoted_list . '\)''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
-unlet s:block s:gap s:width s:number_end s:after_comma
+unlet s:block s:gap s:width s:number_end s:after_comma s:quoted_list
 syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
 syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty

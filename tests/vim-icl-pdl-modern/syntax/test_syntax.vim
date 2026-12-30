@@ -382,6 +382,38 @@ for op in ['+', '-', '*', '/', '%']
   call CheckGroup(1, 'quote', 'iclLineComment')
 endfor
 
+" Origen quoted lists can have the same prefix as an IEEE concatenation.
+call setline(1, ["Attribute tag = 'hF, 2'; Module After {}",
+      \ "Parameter p = 'B1, 3, 4' /* end */, 'next';",
+      \ "LocalParameter q = $prefix, 'd12, (4 +",
+      \ "  $count) / 2'; DataInPort Source;",
+      \ "Attribute tag = 'hA, 2 \\'units\\''; Module Visible {}",
+      \ "Parameter n = 'hF, 8'b0101, $W'hFF;",
+      \ "Attribute n = 'hF, 2 / 1 /* real '; */; Module Last {}",
+      \ "Parameter n = 'hF, 2 // quote ',", '  ; Module Next {}'])
+call CheckGroup(1, 'hF', 'iclString')
+call CheckGroup(1, '2', 'iclString')
+call CheckGroup(1, 'After', 'iclTypeName')
+call CheckGroup(2, '4', 'iclString')
+call CheckGroup(2, 'end', 'iclBlockComment')
+call CheckGroup(2, 'next', 'iclString')
+call CheckGroup(3, '$prefix', 'iclParameter')
+call CheckGroup(3, 'd12', 'iclString')
+call CheckGroup(4, '$count', 'iclString')
+call CheckGroup(4, 'Source', 'iclName')
+call CheckGroup(5, 'units', 'iclString')
+call CheckGroup(5, 'Visible', 'iclTypeName')
+call CheckGroup(6, 'hF', 'iclNumber')
+call CheckGroup(6, 'b0101', 'iclNumber')
+call CheckGroup(6, '$W', 'iclNumber')
+call CheckGroup(7, 'hF', 'iclNumber')
+call CheckGroup(7, '/', 'iclOperator')
+call CheckGroup(7, 'real', 'iclBlockComment')
+call CheckGroup(7, 'Last', 'iclTypeName')
+call CheckGroup(8, 'hF', 'iclNumber')
+call CheckGroup(8, 'quote', 'iclLineComment')
+call CheckGroup(9, 'Next', 'iclTypeName')
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')

@@ -306,8 +306,10 @@ keeps the comment marker inside the string. In Parameter, LocalParameter
 and Attribute values, punctuation can identify a label even when it
 contains braces, semicolons or comment markers, as in 'hF[2] { // text }'
 and 'hA5, 2.3; // text'. The closing quote must be followed by a comma
-or semicolon, possibly after whitespace or comments. A comma alone can
-also introduce another number, as in 'hA5, 4'b0011. In 'hA5 // text
+or semicolon, possibly after whitespace or comments. In 'hF, 2' the
+closing quote makes the whole list a string. In 'hF, 4'b0011 the second
+quote starts a based number. When only numbers or arithmetic follow the
+comma, a quote inside a comment cannot close the label. In 'hA5 // text
 the comment follows a number. Comments and blank lines can precede the
 #include path.
 In generic AccessLink text only double quotes delimit strings.
