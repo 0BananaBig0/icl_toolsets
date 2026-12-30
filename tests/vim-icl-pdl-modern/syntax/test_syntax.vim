@@ -4481,6 +4481,32 @@ call CheckGroup(4, 'iRead', 'pdlName')
 call CheckGroup(4, 'iReset', 'pdlCommand')
 call CheckGroup(6, 'iWrite', 'pdlProcedure')
 call CheckGroup(6, 'iRead', 'pdlName')
+" Plain newlines in a Tcl array index are part of the word. Balance nested
+" substitutions before deciding whether an unfinished word can continue.
+call setline(1, ['iWrite $a(first', '  middle\(; iApply; # tag', '  end) iRead; iReset',
+      \ 'iCall $units(id', '  $b($c(key))', '  name).iWrite iRead; iReset',
+      \ 'iRead r[$regs(a', ' # iApply', ' b):0] iWrite; iReset'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(2, '#', '')
+call CheckGroup(3, 'iRead', 'pdlName')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(5, '$c', 'tclVarRef')
+call CheckGroup(6, 'iWrite', 'pdlProcedure')
+call CheckGroup(6, 'iRead', 'pdlName')
+call CheckGroup(8, 'iApply', '')
+call CheckGroup(9, '0]', 'tclNumber')
+call CheckGroup(9, 'iWrite', 'pdlName')
+call CheckGroup(9, 'iReset', 'pdlCommand')
+call setline(1, ['iWrite $a(first', '  $b(', '    key); iApply; # tag) iRead; iReset',
+      \ 'iWrite $a(unclosed', 'iApply; # \)', 'iCall $units($b(key)).iRead iWrite'])
+syntax sync fromstart
+call CheckGroup(3, 'iApply', '')
+call CheckGroup(3, 'iRead', 'pdlName')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+call CheckGroup(5, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iRead', 'pdlProcedure')
+call CheckGroup(6, 'iWrite', 'pdlName')
 " Each child should stop at its own close without scanning the line again.
 let saved_col = &l:synmaxcol
 setlocal synmaxcol=0

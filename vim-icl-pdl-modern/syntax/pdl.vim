@@ -187,20 +187,21 @@ let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
 " key region as ordinary operands once the array opener is known.
 let s:keyPart = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
       \ . '\|' . s:subcmd
-let s:keyEnd = '\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
-let s:arrayKey = '(' . s:keyEnd
-unlet s:cmdChar s:keyPart
+let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
 let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
-unlet s:arrayKey
-" In ordinary words let Vim balance the actual key, including deeper keys
-" and bracketed commands. Cross a plain newline only for a complete
-" key tail. One end pattern stops at the first close instead of also
-" searching to the end of the line for every nested lookup.
+" At a plain newline look ahead for the matching close, allowing a child
+" key to span two lines. Limit the search while editing an unfinished key.
+let s:childLine = '\%(' . s:keyPart . '\|' . s:arrayKey . '\)*'
+let s:childKey = '(' . s:childLine . '\%(\n' . s:childLine . '\)\=)'
+let s:keyTail = '\%(\n\%(' . s:keyPart . '\|' . s:childKey . '\)*\)\{1,8})'
+unlet s:cmdChar s:keyPart s:arrayKey s:childLine s:childKey
+" Keep one end pattern so adjacent lookups stop at their own close
+" without also searching to the end of the line for every child.
 execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
-execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\%($\)\%(\n' . s:keyEnd . '\)\@!/'
+execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\%($\)\%(' . s:keyTail . '\)\@!/'
       \ . ' contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey'
-unlet s:keyEnd
+unlet s:keyTail
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
