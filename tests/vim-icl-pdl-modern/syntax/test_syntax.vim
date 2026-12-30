@@ -3445,6 +3445,19 @@ for mode in [0, 1]
     call CheckGroup(17, 'iRead', 'pdlName')
     call CheckGroup(17, 'iReset', 'pdlCommand')
   endfor
+  " Punctuation can continue a name, including a path after a vector.
+  for word in ['foo].foo-bar', 'foo]::foo-bar', 'foo-bar', 'block-1', 'name=value',
+        \ 'data/input.dat', 'reg[7:0].foo-bar', 'reg\[7:0].foo-bar', 'foo+bar']
+    call setline(17, 'iCall f ' . word . ' iRead; iReset')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  call setline(17, 'set x "[iCall f foo-bar iRead]tail"; iReset')
+  syntax sync fromstart
+  call CheckGroup(17, 'set', 'tclCommand')
+  call CheckGroup(17, 'iRead', 'pdlName')
+  call CheckGroup(17, 'tail', 'tclString')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
   for path in ['reg\[7:0].pin', 'reg\[[expr 7]:0]::pin', 'reg\[7:[expr 0]].pin']
     call setline(17, 'iCall f ' . path . ' iRead; iReset')
     call CheckGroup(17, 'pin', 'pdlName')

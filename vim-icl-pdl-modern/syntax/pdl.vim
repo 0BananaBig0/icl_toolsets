@@ -82,6 +82,10 @@ syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
 " Leave ordinary calls on the keyword path. Only a braced script ends
 " iCall at }, and only a command substitution ends it at ].
 let s:bodies = 'pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody'
+" Punctuation in a bare Tcl word can follow a PDL name. Spell slash as
+" a character code so the class never includes a literal backslash.
+let s:callPunct = '+=,\x2f%&|*!?@~^<>-'
+let s:callSpecial = '\\[{"$' . s:callPunct
 let s:callSuffix = {'pdlOuter': ']}', 'pdlBraced': ']', 'pdl': '}'}
 for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
       \ ['pdlBraced', ' contained containedin=' . s:bodies, '}'],
@@ -91,12 +95,12 @@ for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
     execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs' . s:where
   endif
   execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
-        \ . '\%([^]};\\[{"$]*[' . (s:p ==# 'pdl' ? '}' : ']}') . '\\[{"$]\)\@='
+        \ . '\%([^]};' . s:callSpecial . ']*[' . (s:p ==# 'pdl' ? '}' : ']}') . s:callSpecial . ']\)\@='
         \ . s:bareEnd . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
   execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/'
         \ . ' end=/\%#=1\ze[' . s:close . ';]' . s:lineEnd . ' contains=TOP'
 endfor
-unlet s:p s:where s:close s:head s:dispatch s:lineEnd
+unlet s:p s:where s:close s:head s:dispatch s:lineEnd s:callSpecial
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
@@ -784,7 +788,20 @@ let s:numberEnd = '/\%#=1\<' . s:numberWord . '\ze]/'
 execute 'syntax match pdlBareInteger transparent ' . s:numberEnd . ' contains=NONE'
       \ . ' containedin=pdlOuterDictArgs,pdlOuterTextArgs,pdlOuterListItem,pdlOuterPortTarget,pdlOuterScanArgs,'
       \ . 'pdlOuterDataArgs,pdlOuterShellArgs'
+" Start both matches with a literal dash so Vim can skip ordinary text.
+" me=s leaves the dash for pdlOption. The later scope match takes priority.
+" Outside get_icl_scope, consume its switches as data so iCall and iPrefix
+" cannot start a command in the middle of a word.
+let s:scopeOption = 'i\%([Cc]all\|Prefix\)'
+execute 'syntax match pdlOption contained /[^[:space:]]\@1<!-' . s:scopeOption . s:wordEnd . '/'
+execute 'syntax match pdlSwitch transparent /\%#=1-\a\w*' . s:bareEnd . '/me=s contains=NONE nextgroup=pdlOption'
+syntax match pdlInnerSwitch contained transparent /\%#=1-\a/me=s contains=NONE nextgroup=pdlOption
+      \ containedin=tclEmbeddedStatement,pdlBareScript,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs
+execute 'syntax match pdlSwitch transparent /\%#=1-' . s:scopeOption . '\>/ contains=NONE containedin=tclEmbeddedStatement'
+unlet s:scopeOption
 " Resume the call argument list after the complete bare word.
+" Give an internal hyphen priority over pdlSwitch but leave a leading
+" sign to the existing option and number rules.
 " In level 1, a backslash can keep spaces and semicolons inside the word.
 " Let pdlIndex claim escaped vector indices and leave continuations alone.
 syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
@@ -798,6 +815,7 @@ for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
   execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
         \ . ' start=/\%#=1\%(]\%(\.\|::\)\)\@![' . s:callSuffix[s:p] . ']/'
+        \ . ' start=/\%#=1[' . s:callPunct . ']\%([[:space:]][+-]\)\@2<!/'
         \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
 endfor
 " A literal ] can introduce a path even without a preceding pdlIndex.
@@ -807,7 +825,7 @@ syntax match pdlIndexClose contained transparent /]\%(\.\|::\)/
 " delimiters still need the surrounding region's Tcl context.
 syntax match pdlCallWord contained transparent containedin=pdlOuterCallArgs,pdlBracedCallArgs,pdlCallArgs
       \ /\%#=1\\[;[:space:]]\w\+\ze[;[:space:]]/ contains=NONE nextgroup=@pdlOperand skipwhite
-unlet s:p s:callSuffix
+unlet s:p s:callSuffix s:callPunct
 execute 'syntax match pdlInnerInteger contained transparent ' . s:numberEnd . ' contains=pdlNumber,tclNumber'
       \ . ' containedin=pdlBareScript,tclEmbeddedStatement,pdlCallArgs,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs,pdlListItem,pdlPortTarget'
 " A braced script can end immediately after a list element or scan count.
@@ -825,17 +843,6 @@ let s:duration = '\<' . s:time . s:unit . '\>'
 execute 'syntax match pdlNumber excludenl /\%#=1' . s:duration . s:bareEnd . '/'
 execute 'syntax match pdlNumber contained excludenl /\%#=1' . s:duration . s:wordEnd
       \ . '/ containedin=tclEmbeddedStatement,pdlBareScript,pdlClockArgs'
-" Start both matches with a literal dash so Vim can skip ordinary text.
-" me=s leaves the dash for pdlOption. The later scope match takes priority.
-" Outside get_icl_scope, consume its switches as data so iCall and iPrefix
-" cannot start a command in the middle of a word.
-let s:scopeOption = 'i\%([Cc]all\|Prefix\)'
-execute 'syntax match pdlOption contained /[^[:space:]]\@1<!-' . s:scopeOption . s:wordEnd . '/'
-execute 'syntax match pdlSwitch transparent /\%#=1-\a\w*' . s:bareEnd . '/me=s contains=NONE nextgroup=pdlOption'
-syntax match pdlInnerSwitch contained transparent /\%#=1-\a/me=s contains=NONE nextgroup=pdlOption
-      \ containedin=tclEmbeddedStatement,pdlBareScript,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs
-execute 'syntax match pdlSwitch transparent /\%#=1-' . s:scopeOption . '\>/ contains=NONE containedin=tclEmbeddedStatement'
-unlet s:scopeOption
 let s:option = 'syntax match pdlOption contained excludenl /\%#=1[^[:space:]]\@1<!-'
 let s:optionEnd = s:wordEnd . '/'
 execute s:option . s:tag . s:optionEnd
