@@ -691,13 +691,15 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
         let s:short = s:preview
       endif
     endfor
-    " Don't stop partway through a run of closes followed by arithmetic.
-    let s:math = '[[:space:]0-9+*%./-]*'
-    let s:chain = '\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)\{8,}]'
-          \ . '\%(]' . s:math . ']\)\@!'
     " Balance calls on complete lines so a literal [ in a list cannot
     " consume the vector close and continue into an unrelated command.
     let s:line = '\%(\s*#\)\@!\%(' . s:atom . '\|' . s:short . '\)*'
+    " Beyond the balanced preview, follow runs of calls and their operands.
+    " Reuse Tcl grouping after an operator, including brackets in list data.
+    let s:math = '\s*\%([-+*/%&|^<>=!?:);0-9]' . s:line . '\)\='
+    " Consume the delimiter atomically. Only check the suffix once, after
+    " the full chain, so an inner ]] followed by arithmetic cannot win.
+    let s:chain = '\%(\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)*]\%(:\%(:\)\@!\|\\\=]\)\)\@>'
     let s:lines = '\%(\%(' . s:line . '\\\=\n\|\s*#.*\n\)\{1,8}\)\='
     let s:plain = '\%(\%([^][{}"\\#]*\\\=\n\)\{1,64}\)\='
     " A braced expression can itself contain a list on any line.
@@ -709,9 +711,11 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:multi = '\%(' . s:preview . '\)\@!\[' . s:plain . s:lines
           \ . '\%(' . s:line . '\%(\[' . s:line . '\)\='
           \ . '\%(\\\=\n\|\%(' . s:block . '\)\n\=\)\|\s*#.*\n\)' . s:line . ']\+'
-    let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:chain . '\|' . s:multi
-          \ . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!' . s:indexEnd . '\@!\)\)\@!\['
-    unlet s:data s:list s:quoted s:atom s:preview s:depth s:math s:chain
+    let s:literalTail = '\%(\\]\)\@!' . s:indexEnd . '\@!'
+    let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:multi
+          \ . '\)\%(:\%(:\)\@!\|\\\=]' . s:literalTail . '\)'
+          \ . '\|' . s:chain . s:literalTail . '\)\@!\['
+    unlet s:data s:list s:quoted s:atom s:preview s:depth s:math s:chain s:literalTail
     unlet s:line s:lines s:plain s:short s:field s:block s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
