@@ -4458,6 +4458,8 @@ call CheckGroup(1, 'expr', 'tclCommand')
 call CheckGroup(2, 'iApply', '')
 call CheckGroup(2, 'iRead', 'pdlName')
 call CheckGroup(2, 'iReset', 'pdlCommand')
+" Remove the earlier set table(...) line. Its ) would close the unfinished key.
+%delete _
 call setline(1, ['iWrite $a(key', '  iApply; # text) iRead; iReset',
       \ 'iCall $units($ids(port)', '  name).iWrite iRead; iReset',
       \ 'iWrite $a(unfinished', 'iApply; iCall $units(key).iRead iWrite'])
@@ -4611,6 +4613,26 @@ call CheckGroup(2, 'iApply', 'pdlCommand')
 call CheckGroup(34, 'iApply', 'pdlCommand')
 call CheckGroup(35, 'iReset', 'pdlCommand')
 unlet middle
+" Tcl 8.6 accepts a literal ( in an index. Only a variable opens a child.
+call setline(1, ['iWrite $a(foo(bar) iRead; iReset'] + repeat(['iApply'], 64)
+      \ + ['iNote x); iReset'])
+syntax sync fromstart
+call CheckGroup(1, 'iRead', 'pdlName')
+call CheckGroup(1, 'iReset', 'pdlCommand')
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(65, 'iApply', 'pdlCommand')
+call CheckGroup(66, 'iNote', 'pdlCommand')
+call setline(1, ['iWrite $a(first', 'iApply; # text', 'set table(iRead-iWrite) iCall; iReset'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(3, 'iCall', 'pdlName')
+call CheckGroup(3, 'iReset', 'pdlCommand')
+for key in ['foo(bar', '\$b(x', '$b(x)(foo', '$b(x(y)', '$::b(x(y)', '$(x(y)']
+  call setline(1, 'iWrite $a(' . key . ') iRead; iReset')
+  syntax sync fromstart
+  call CheckGroup(1, 'iRead', 'pdlName')
+  call CheckGroup(1, 'iReset', 'pdlCommand')
+endfor
 syntax sync fromstart
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.

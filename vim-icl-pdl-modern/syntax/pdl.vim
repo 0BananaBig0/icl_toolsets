@@ -186,7 +186,8 @@ let s:cmdChar = '\%([^][\\]\|\\.\)'
 let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
 " Keep the common preview small. Deeper indices use the same recursive
 " key region as ordinary operands once the array opener is known.
-let s:keyAtom = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
+let s:keyEscape = '\\\%(\r\=\n\|.\)\|\${[^}]*}'
+let s:keyAtom = '[^()\\[$]\|' . s:keyEscape . '\|\${\@!'
 let s:keyPart = s:keyAtom . '\|' . s:subcmd
 let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
@@ -194,15 +195,15 @@ let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
 " A complete match must protect ] and ) in braced and quoted arguments.
 " The recursive fallback only previews a possible continuation. It lets
 " Tcl handle ambiguous quoting, comments and deeper substitutions.
-function! s:KeyItems(commandChar) abort
+function! s:KeyItems(atom, opener, commandChar) abort
   let cmd = '\[\%(' . a:commandChar . '\)*\]'
   for depth in range(2)
     let cmd = '\[\%(' . a:commandChar . '\|' . cmd . '\)*\]'
   endfor
-  let part = s:keyAtom . '\|' . cmd
+  let part = a:atom . '\|' . cmd
   let items = part
   for depth in range(3)
-    let items = part . '\|(\%(\n\|' . items . '\)*)'
+    let items = part . '\|' . a:opener . '\%(\n\|' . items . '\)*)'
   endfor
   return items
 endfunction
@@ -211,12 +212,17 @@ let s:braces = '{\%(' . s:item . '\)*}'
 let s:flat = '{\%(' . s:item . '\|' . s:braces . '\)*}'
 let s:quoted = '"\%(\_[^"\\[]\|\\\_.\)*"'
 let s:grouped = '\%(\_s\|[[;]\)\@1<=\%(' . s:flat . '\|' . s:quoted . '\)'
-let s:items = s:KeyItems('\_[^][\\{"#]\|\\\_.\|' . s:grouped)
+" In Tcl 8.6 a bare ( is index data. Reserve $name( for child lookups
+" so a missing outer close cannot be satisfied by a child's close.
+let s:child = s:varName . '('
+let s:literal = '[^)\\[$]\|' . s:keyEscape . '\|\$\%({\|' . s:child . '\)\@!'
+let s:items = s:KeyItems(s:literal, '\$' . s:child, '\_[^][\\{"#]\|\\\_.\|' . s:grouped)
 let s:completeKey = '(\%(\n\|' . s:items . '\)*)'
+unlet s:literal s:child s:keyEscape
 " Only the fallback can revisit the tail at each newline. Limit that
 " search and check for a nearby close before trying to balance it.
 let s:nearClose = '\%(\%(\n[^)]*\)\{1,32})\)\@='
-let s:items = s:KeyItems('\_[^][\\]\|\\\_.\|' . s:braces)
+let s:items = s:KeyItems(s:keyAtom, '(', '\_[^][\\]\|\\\_.\|' . s:braces)
 let s:keyTail = s:nearClose . '\%(\n\%(' . s:items . '\)*\)\{1,32})'
 delfunction s:KeyItems
 unlet s:cmdChar s:keyAtom s:keyPart s:arrayKey s:nearClose s:item s:braces s:quoted s:grouped s:items
