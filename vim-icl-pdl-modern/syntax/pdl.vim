@@ -466,7 +466,7 @@ execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s
 " Balance braced formals separately so nested defaults stay literal.
 execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s:gap
       \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcFormals'
-unlet s:procName s:subcmd
+unlet s:procName s:flat s:quoted s:subcmd
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
@@ -636,7 +636,12 @@ let s:index = '\%(\d\+\|0[xX][0-9a-fA-FxX]\+\|0[bB][01xX]\+\|\%(0[bBxX]\)\=' . s
 let s:range = s:index . '\%(:' . s:index . '\)\='
 " Leave a bare ] after \[ for an enclosing Tcl substitution. If no script
 " ends there, resume the operand, port or list at the literal bracket.
-syntax match pdlIndexClose contained transparent /\%#=1\%(\\]\|[[:space:]]\)\@2<!]\%(\.\|::\|\w*\)/ nextgroup=@pdlOperand skipwhite
+syntax match pdlIndexClose contained transparent /\%#=1\%(\\]\|[[:space:]]\)\@2<!]\%(\.\|::\)\=/
+      \ nextgroup=pdlIndexSuffix,@pdlOperand skipwhite
+" After a computed upper bound the suffix is known only at the close.
+" Keep adjacent text in this word, leaving escapes and substitutions to Tcl.
+syntax match pdlIndexSuffix contained transparent /]\@1<=[^][};$\\[:space:]]\+/
+      \ contains=NONE nextgroup=@pdlOperand skipwhite
 let s:indexMatch = ' contained transparent excludenl contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub /\%#=2'
 " Let Tcl balance the command before checking the rest of the range.
 syntax match pdlIndexSub contained transparent /[(:[]\@1<=\[/ contains=tclEmbeddedStatement
@@ -651,28 +656,11 @@ execute 'syntax match pdlLowerBound contained transparent /:\d\w*\ze\%(\\\=]\|)\
       \ . s:indexEnd . '/ contains=tclNumber,pdlNumber'
 syntax match pdlLastIndexSub contained transparent /:\%(0[bBxX]\)\=\[/
       \ contains=pdlNumber,tclEmbeddedStatement nextgroup=pdlIndexData
-" Only a leading number needs a preview of the lower bound. Keep the
-" preview out of the region opener so ordinary indices skip this work.
-let s:atom = '\%(\_[^][{}"\\]\|\\\_.\|' . s:flat . '\|' . s:quoted . '\)'
-" Balance mixed arguments explicitly. Check longer chains of calls
-" separately so extra brackets cannot consume the next Tcl word.
-let s:preview = '\[' . s:atom . '*]'
-for s:depth in range(7)
-  let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
-endfor
-let s:chain = '\%(\[' . s:atom . '*\)\{9,}]\{9,}'
-" While a command is unfinished, avoid scanning to the end of the
-" buffer for its first possible closing delimiter.
-let s:nearClose = '\%(\%(.*\n\)\{-0,8}.\{-}]\%(\\\=]\|:\)\)\@='
-execute 'syntax match pdlIndexLiteral contained transparent /\%#=2\\\[' . s:index . '\ze:\%(0[bBxX]\)\='
-      \ . s:nearClose . '\%(' . s:preview . '\|' . s:chain . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!'
-      \ . s:indexEnd . '\@!\)/ contains=tclVarRef'
-unlet s:atom s:preview s:depth s:chain s:nearClose s:flat s:quoted
 " skipwhite can reach a separate Tcl word. An escaped [ only indexes
 " a target when the backslash touches it.
 for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
       \ ['Escaped', '[[:space:]]\@1<!\\\[', s:escapedClose]]
-  let s:next = ' nextgroup=' . (s:kind ==# 'Escaped' ? 'pdlIndexClose,' : '') . '@pdlOperand skipwhite'
+  let s:next = ' nextgroup=' . (s:kind ==# 'Escaped' ? 'pdlIndexClose,pdlIndexSuffix,' : '') . '@pdlOperand skipwhite'
   let s:commandIndex = '\%(0[bBxX]\)\=\['
   if s:kind ==# 'Round'
     " A bare ) can end an unfinished key such as $regs([unfinished).
@@ -684,18 +672,32 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " balances both brackets in that case, including a following path.
   let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
   let s:regionClose = s:close
-  let s:items = ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub,pdlIndexData,pdlLowerBound,pdlLastIndexSub'
   if s:kind ==# 'Escaped'
-    let s:items .= ',pdlIndexLiteral'
-    " Consume a literal suffix, leaving a bare ] to Tcl or pdlIndexClose.
-    let s:regionClose = '\\]\w*'
+    " Leave a bare ] to Tcl or pdlIndexClose.
+    let s:regionClose = '\\]'
+    " When the lower bound has a literal suffix let pdlCallWord own the
+    " whole argument, including radix prefixes, substitutions and escapes.
+    let s:atom = '\%([^][{}"\\]\|\\.\|{\%([^{}]\|{[^{}]*}\)*}\|"\%([^"\\]\|\\.\)*"\)'
+    let s:preview = '\[' . s:atom . '*]'
+    for s:depth in range(7)
+      let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
+    endfor
+    " A long chain of nested calls can end in one run of brackets.
+    let s:chain = '\%(\[' . s:atom . '*\)\{9,}]\{9,}'
+    " No atom crosses a newline. Even an unterminated substitution
+    " with nested brackets can read at most eight more lines.
+    let s:chunk = '\%([^]\\]\|\\.\|]\%([]:]\|\\]\)\@!\)*'
+    let s:multi = '\[\%(' . s:chunk . '\\\=\n\)\{1,8}' . s:chunk . ']\+'
+    let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:chain . '\|' . s:multi
+          \ . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!' . s:indexEnd . '\@!\)\)\@!\['
+    unlet s:atom s:preview s:depth s:chain s:chunk s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.
   execute 'syntax region pdlIndex contained transparent start=/\%#=2' . s:open
         \ . '\ze\%(' . s:first . '\|' . s:index . ':' . s:commandIndex . '\)/'
         \ . ' excludenl end=/' . s:regionClose . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
-        \ . s:items . s:next
+        \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub,pdlIndexData,pdlLowerBound,pdlLastIndexSub' . s:next
   " Give the common literal and variable forms priority over substitutions.
   let s:vector = s:open . s:range . s:close
   execute 'syntax match pdlIndex' . s:indexMatch . s:vector . '\%(\.\|::\|' . s:wordEnd . '\)/' . s:next
@@ -706,7 +708,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
   endif
 endfor
-unlet s:indexEnd s:escapedClose s:regionClose s:items
+unlet s:indexEnd s:escapedClose s:regionClose
 unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
 execute 'syntax match pdlConstant /\<STD_1687_2014' . s:bareEnd . '/'
 execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdlBareScript /\<STD_1687_2014' . s:wordEnd . '/'

@@ -3346,6 +3346,24 @@ for mode in [0, 1]
         call CheckGroup(17, '$hi', 'tclVarRef')
       endif
     endfor
+    " A literal suffix belongs to the same argument, including digits
+    " and punctuation. The radix before a Tcl command is also data.
+    for suffix in ['-tail', '/x', '+1', ':foo', 'x-y', '123', '0xA', '\;iApply']
+      call setline(17, ['iCall f reg\[7:0x[expr 0]' . close . suffix . ' iRead; iReset',
+            \ 'iCall f reg\[7:0b[expr 0]' . close . '.pin iRead; iReset',
+            \ 'iCall f reg\[[expr 7]:[expr 0]' . close . suffix . ' iRead; iReset'])
+      call CheckGroup(17, '7:', '')
+      call CheckGroup(17, '0x[', '')
+      call CheckGroup(17, suffix, '')
+      call CheckGroup(18, '0b[', 'pdlNumber')
+      call CheckGroup(18, 'pin', 'pdlName')
+      call CheckGroup(19, suffix, '')
+      for row in [17, 18, 19]
+        call CheckGroup(row, 'expr', 'tclCommand')
+        call CheckGroup(row, 'iRead', 'pdlName')
+        call CheckGroup(row, 'iReset', 'pdlCommand')
+      endfor
+    endfor
     " A suffix on a computed range still decides whether the leading
     " number belongs to a vector, even across a Tcl command boundary.
     for lower in [repeat('[expr ', 32) . '0' . repeat(']', 32),
