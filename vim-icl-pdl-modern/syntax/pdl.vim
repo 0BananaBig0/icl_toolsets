@@ -45,7 +45,6 @@ let s:innerStop = '\ze[]};]' . s:lineEnd
 let s:outerStop = '\ze[};]' . s:lineEnd
 let s:commandEnd = ' end=/\%#=1' . s:innerStop
 let s:outerEnd = ' end=/\%#=1' . s:outerStop
-unlet s:lineEnd
 " Tcl's string pattern needs the character before the quote. A continuation,
 " expansion or pending argument can already have consumed that character.
 syntax region tclString start=/^"/ start=/"\%({\*}"\|[{\x0b\x0c\r]"\)\@4<=/ skip=/\\\\\|\\"/ end=/"/
@@ -80,13 +79,13 @@ execute s:head . s:bareEnd . s:dispatch
 " Tcl's runtime only opens tclEmbeddedStatement in a contained context.
 " Keep bare substitutions active across semicolons and newlines too.
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
-" Leave ordinary calls on the keyword path. A literal closing delimiter
-" requires the enclosing context to resume operands after a numeric prefix.
+" Leave ordinary calls on the keyword path. Only a braced script ends
+" iCall at }, and only a command substitution ends it at ].
 let s:bodies = 'pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody'
 let s:callSuffix = {'pdlOuter': ']}', 'pdlBraced': ']', 'pdl': '}'}
-for [s:p, s:where, s:stop] in [['pdlOuter', '', s:outerEnd],
-      \ ['pdlBraced', ' contained containedin=' . s:bodies, s:outerEnd],
-      \ ['pdl', ' contained containedin=tclEmbeddedStatement,pdlBareScript', s:commandEnd]]
+for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
+      \ ['pdlBraced', ' contained containedin=' . s:bodies, '}'],
+      \ ['pdl', ' contained containedin=tclEmbeddedStatement,pdlBareScript', ']']]
   if s:p ==# 'pdl'
     " Give substitutions precedence over both outer call patterns.
     execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs' . s:where
@@ -94,9 +93,10 @@ for [s:p, s:where, s:stop] in [['pdlOuter', '', s:outerEnd],
   execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
         \ . '\%([^]};\\[{"$]*[' . (s:p ==# 'pdl' ? '}' : ']}') . '\\[{"$]\)\@='
         \ . s:bareEnd . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
-  execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/' . s:stop . ' contains=TOP'
+  execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/'
+        \ . ' end=/\%#=1\ze[' . s:close . ';]' . s:lineEnd . ' contains=TOP'
 endfor
-unlet s:p s:where s:stop s:head s:dispatch
+unlet s:p s:where s:close s:head s:dispatch s:lineEnd
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
@@ -793,12 +793,16 @@ syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
 syntax match pdlCallContinue contained transparent /\\\r\=\n\ze\s*[^ \t\r]/
       \ contains=tclLineContinue nextgroup=@pdlOperand skipwhite
 for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
-  " A literal closing delimiter can follow a name as well as a number.
+  " A literal delimiter may start a word or follow a substitution.
+  " Leave ]. and ]:: for the path matcher below.
   execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
-        \ . ' start=/\%#=1\w\@1<=[' . s:callSuffix[s:p] . ']\%(\.\|::\)\@!/'
+        \ . ' start=/\%#=1\%(]\%(\.\|::\)\)\@![' . s:callSuffix[s:p] . ']/'
         \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
 endfor
+" A literal ] can introduce a path even without a preceding pdlIndex.
+syntax match pdlIndexClose contained transparent /]\%(\.\|::\)/
+      \ containedin=pdlOuterCallArgs,pdlBracedCallArgs nextgroup=@pdlOperand skipwhite
 " Consume a simple escaped tail in one match. Substitutions and closing
 " delimiters still need the surrounding region's Tcl context.
 syntax match pdlCallWord contained transparent containedin=pdlOuterCallArgs,pdlBracedCallArgs,pdlCallArgs

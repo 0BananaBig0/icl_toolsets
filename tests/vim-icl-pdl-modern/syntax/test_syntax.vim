@@ -3429,12 +3429,30 @@ for mode in [0, 1]
   unlet deep
   " Only a substitution owns the ] after a name. In a bare word the
   " following argument still belongs to iCall.
-  for src in ['iCall f foo]]tail iRead; iReset', 'if {1} {iCall f foo] iRead; iReset}']
+  for src in ['iCall f foo]]tail iRead; iReset', 'if {1} {iCall f foo] iRead; iReset}',
+        \ 'iCall f foo].pin iRead; iReset', 'iCall f foo}tail iRead; iReset',
+        \ 'if {1} {iCall f foo]::pin iRead}; iReset',
+        \ 'iCall f foo[expr 0]]tail iRead; iReset',
+        \ 'set x [iCall f foo}tail iRead]; iReset',
+        \ 'set x "[iCall f foo[expr 0]}tail iRead]"; iReset']
     call setline(17, src)
     call CheckGroup(17, 'foo', 'pdlName')
     call CheckGroup(17, 'iRead', 'pdlName')
     call CheckGroup(17, 'iReset', 'pdlCommand')
   endfor
+  for word in [']', '}', ']tail', '}tail']
+    call setline(17, 'iCall f ' . word . ' iRead; iReset')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  for path in ['reg\[7:0].pin', 'reg\[[expr 7]:0]::pin', 'reg\[7:[expr 0]].pin']
+    call setline(17, 'iCall f ' . path . ' iRead; iReset')
+    call CheckGroup(17, 'pin', 'pdlName')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  call setline(17, 'if {1} {iCall f foo]tail}; iRead reg 1')
+  call CheckGroup(17, 'iRead', 'pdlCommand')
   call setline(17, 'set x [iCall f foo]; iRead reg 1')
   call CheckGroup(17, 'iRead', 'pdlCommand')
   " Beyond the balanced preview, the same sign can start a separate
