@@ -677,20 +677,34 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:regionClose = '\\]'
     " When the lower bound has a literal suffix let pdlCallWord own the
     " whole argument, including radix prefixes, substitutions and escapes.
-    let s:atom = '\%([^][{}"\\]\|\\.\|{\%([^{}]\|{[^{}]*}\)*}\|"\%([^"\\]\|\\.\)*"\)'
+    " A bracket inside quoted or braced Tcl data does not end a command.
+    " Skip nested lists with adjacent closing braces as a single field.
+    let s:data = '\%([^{}\\]\|\\.\)'
+    let s:list = '{\%(' . s:data . '\|\%({' . s:data . '*\)\+}\+\)*}'
+    let s:list = '{\%(' . s:data . '\|' . s:list . '\)*}'
+    let s:atom = '\%([^][{}"\\]\|\\.\|' . s:list . '\|"\%([^"\\]\|\\.\)*"\)'
     let s:preview = '\[' . s:atom . '*]'
     for s:depth in range(7)
       let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
     endfor
-    " A long chain of nested calls can end in one run of brackets.
-    let s:chain = '\%(\[' . s:atom . '*\)\{9,}]\{9,}'
-    " No atom crosses a newline. Even an unterminated substitution
-    " with nested brackets can read at most eight more lines.
-    let s:chunk = '\%([^]\\]\|\\.\|]\%([]:]\|\\]\)\@!\)*'
-    let s:multi = '\[\%(' . s:chunk . '\\\=\n\)\{1,8}' . s:chunk . ']\+'
+    " Deep arithmetic can have operators between successive closes.
+    let s:chain = '\%(\[' . s:atom . '*\)\{9,}\%(][[:space:]0-9+*%.-]*\)\{8,}]'
+    " Stop at a possible range boundary, skipping grouped data, comments
+    " and nested calls. Limit the lines scanned on unfinished commands.
+    let s:inner = ']\%([]:]\|\\]\)\@!'
+    let s:short = '\[\%([^][\\]\|\\.\|\[[^][]*]\)*]'
+    let s:line = '\%(\s*#\)\@!\%([^]{"\\]\|\\.\|{[^}]*}\|"[^"]*"\|' . s:inner . '\|' . s:short . '\)*'
+    let s:lines = '\%(\%(' . s:line . '\\\=\n\|\s*#.*\n\)\{1,8}\)\='
+    let s:plain = '\%(\%([^][{}"\\#]*\\\=\n\)\{1,64}\)\='
+    " A braced expression can itself contain a list on any line.
+    let s:field = '\%(' . s:data . '\|{[^{}]*}\)*'
+    let s:block = '{' . s:field . '\%(\n' . s:field . '\)\{1,16}}\|"[^"]*\%(\n[^"]*\)\{1,16}"'
+    let s:multi = '\[' . s:plain . s:lines
+          \ . '\%(' . s:line . '\%(\\\=\n\|\%(' . s:block . '\)\n\=\)\|\s*#.*\n\)' . s:line . ']\+'
     let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:chain . '\|' . s:multi
           \ . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!' . s:indexEnd . '\@!\)\)\@!\['
-    unlet s:atom s:preview s:depth s:chain s:chunk s:multi
+    unlet s:data s:list s:atom s:preview s:depth s:chain
+    unlet s:inner s:line s:lines s:plain s:short s:field s:block s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.

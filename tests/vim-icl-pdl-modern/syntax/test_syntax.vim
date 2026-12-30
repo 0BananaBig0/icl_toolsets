@@ -3366,7 +3366,16 @@ for mode in [0, 1]
     endfor
     " A suffix on a computed range still decides whether the leading
     " number belongs to a vector, even across a Tcl command boundary.
+    " Include nonadjacent closes and apparent ]] delimiters in Tcl data.
     for lower in [repeat('[expr ', 32) . '0' . repeat(']', 32),
+          \ repeat('[expr ', 32) . '0' . repeat(' + 0]', 32),
+          \ '[' . repeat("expr 1\n", 16) . 'expr 0]',
+          \ "[expr 1\nlindex {0 ]]:a} 0]", "[expr 1\nlindex \"0 ]]:a\" 0]",
+          \ "[expr 1\nlindex {0\n ]]:a} 0]", "[expr 1\nlindex \"0\n ]]:a\" 0]",
+          \ "[expr {\n  [lindex {0 ]} 0]\n}]", "[expr {\n  [lindex {0 ]]:a} 0]\n}]",
+          \ "[expr 1\nlindex {0 ]]:a} 0\nexpr 0]", "[expr 1\nexpr 0\n# ]]:x\n]",
+          \ "[expr 1\nexpr [expr [expr 0]] + 0]", "[expr [expr [expr 0]]\nexpr 0]",
+          \ '[expr 1; lindex {0 {{{]]:a}}}} 0]', '[expr 1; lindex {0 \} ]]:a} 0]',
           \ '[expr [lindex [list [expr 0]] 0]]', "[expr \\\n  0]",
           \ "[expr \\\r\n  0]", "[expr {\n  0\n}]", "[expr 1\nexpr 0]"]
       for suffix in ['\;iApply', '.pin', '::pin']
