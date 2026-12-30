@@ -81,7 +81,7 @@ execute s:head . s:bareEnd . s:dispatch
 syntax region pdlBareScript transparent start=/\[/ end=/\]/ contains=TOP
 " Leave ordinary calls on the keyword path. Only a braced script ends
 " iCall at }, and only a command substitution ends it at ].
-let s:bodies = 'pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody'
+let s:bodies = 'pdlSubstBrace,pdlScriptBrace,pdlCommentBody,pdlCaseArm,pdlCatchBody,pdlOuterCatchBody,pdlCallScript'
 " Punctuation in a bare Tcl word can follow a PDL name. Spell slash as
 " a character code so the class never includes a literal backslash.
 let s:callPunct = '+=,\x2f%&|*!?@~^<>-'
@@ -100,7 +100,7 @@ for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
   execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/'
         \ . ' end=/\%#=1\ze[' . s:close . ';]' . s:lineEnd . ' contains=TOP'
 endfor
-unlet s:p s:where s:close s:head s:dispatch s:callSpecial
+unlet s:p s:where s:close s:head s:dispatch s:lineEnd s:callSpecial
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
@@ -830,11 +830,11 @@ for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
         \ . ' excludenl' . s:wordStops[s:p] . (s:p ==# 'pdlBraced' ? ',pdlCallBrace' : '')
         \ . ',pdlCallCR nextgroup=pdlCallNames,pdlCallContinue,@pdlOperand skipwhite'
 endfor
-" In a braced script, literal braces may balance across several words.
-" The inner command still substitutes variables and executes brackets.
-execute 'syntax region pdlCallBrace contained transparent start=/{/ end=/\%#=1}\|\ze;' . s:lineEnd
-      \ . ' contains=pdlCallBrace,pdlName,tclNumber,pdlNumber,tclVarRef,tclEmbeddedStatement,pdlMessageEscape,tclLineContinue'
-unlet s:lineEnd
+" The outer script balances literal braces across words and commands.
+" A separator starts a new command without closing the literal pair.
+syntax region pdlCallBrace contained transparent start=/{/ end=/}/
+      \ contains=pdlCallBrace,pdlName,@pdlSubstitution,pdlMessageEscape,pdlCallContinue,pdlShellLiteral,pdlQuotedWord,pdlCallScript
+syntax region pdlCallScript contained transparent start=/;\|^[^}]/ end=/\ze}/ contains=TOP
 " A literal ] can introduce a path even without a preceding pdlIndex.
 syntax match pdlIndexClose contained transparent /]\%(\.\|::\)/
       \ containedin=pdlOuterCallArgs,pdlBracedCallArgs nextgroup=@pdlOperand skipwhite

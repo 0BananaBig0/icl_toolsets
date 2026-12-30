@@ -3516,6 +3516,27 @@ for mode in [0, 1]
   call CheckGroup(18, '$literal', 'pdlMessage')
   call CheckGroup(18, 'iRead', 'pdlName')
   call CheckGroup(18, 'iReset', 'pdlCommand')
+  " Inside a literal brace pair, a new word can still be grouped.
+  for prefix in ['', '$v ', '[expr 0] ', '{*}']
+    for [arg, group] in [['{$x [iApply]}', 'pdlMessage'], ['"a; iApply"', 'tclString']]
+      call setline(17, 'if {1} {iCall f foo{ ' . prefix . arg . ' b} iRead}; iReset')
+      syntax sync fromstart
+      call CheckGroup(17, 'iCall', 'pdlCommand')
+      call CheckGroup(17, 'iApply', group)
+      call CheckGroup(17, 'iRead', 'pdlName')
+      call CheckGroup(17, 'iReset', 'pdlCommand')
+    endfor
+  endfor
+  " An outer script balances literal braces even across command boundaries.
+  for sep in ['; ', "\n"]
+    let lines = split('if {1} {iCall f foo{a ' . sep . 'iCall g b} iRead}; iReset', "\n")
+    call setline(17, lines)
+    syntax sync fromstart
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(16 + len(lines), 'iCall g', 'pdlCommand')
+    call CheckGroup(16 + len(lines), 'iRead', 'pdlName')
+    call CheckGroup(16 + len(lines), 'iReset', 'pdlCommand')
+  endfor
   " Plain argument runs can end before an index, substitution or command.
   let saved_col = &l:synmaxcol
   setlocal synmaxcol=0
