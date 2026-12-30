@@ -4469,6 +4469,26 @@ call CheckGroup(4, 'iWrite', 'pdlProcedure')
 call CheckGroup(4, 'iRead', 'pdlName')
 call CheckGroup(6, 'iApply', 'pdlCommand')
 call CheckGroup(6, 'iRead', 'pdlProcedure')
+call setline(1, ['iWrite $regs($ids(port)', 'iApply; # \)',
+      \ 'iWrite $a($map(x)', '  $b(c); iApply; # tag) iRead; iReset',
+      \ 'iCall $a(key', '  \) $b(c)).iWrite iRead; iReset'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', 'pdlCommand')
+call CheckGroup(2, '#', 'tclComment')
+call CheckGroup(4, '$b', 'tclVarRef')
+call CheckGroup(4, 'iApply', '')
+call CheckGroup(4, 'iRead', 'pdlName')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(6, 'iWrite', 'pdlProcedure')
+call CheckGroup(6, 'iRead', 'pdlName')
+" Each child should stop at its own close without scanning the line again.
+let saved_col = &l:synmaxcol
+setlocal synmaxcol=0
+call setline(7, 'iRead r[$a(' . repeat('$b(x)', 6400) . '):0] iWrite; iReset')
+call CheckGroup(7, '0]', 'tclNumber')
+call CheckGroup(7, 'iWrite', 'pdlName')
+call CheckGroup(7, 'iReset', 'pdlCommand')
+let &l:synmaxcol = saved_col
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.
 call setline(1, ['dict set flags iRead iWrite; iApply',

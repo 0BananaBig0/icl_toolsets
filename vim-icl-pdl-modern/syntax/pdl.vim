@@ -187,17 +187,20 @@ let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
 " key region as ordinary operands once the array opener is known.
 let s:keyPart = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
       \ . '\|' . s:subcmd
-let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
+let s:keyEnd = '\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
+let s:arrayKey = '(' . s:keyEnd
 unlet s:cmdChar s:keyPart
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
 let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
 unlet s:arrayKey
 " In ordinary words let Vim balance the actual key, including deeper keys
-" and bracketed commands. A newline can be data. Recover at line end
-" unless the next line closes the key before opening another one.
+" and bracketed commands. Cross a plain newline only for a complete
+" key tail. One end pattern stops at the first close instead of also
+" searching to the end of the line for every nested lookup.
 execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
-syntax region pdlArrayKey contained transparent start=/(/ end=/)/ end=/\%($\)\%(\n[^()]*[)]\)\@!/
-      \ contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey
+execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\%($\)\%(\n' . s:keyEnd . '\)\@!/'
+      \ . ' contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey'
+unlet s:keyEnd
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
