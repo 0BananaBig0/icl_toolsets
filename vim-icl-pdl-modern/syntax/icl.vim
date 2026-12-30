@@ -160,10 +160,11 @@ endfor
 " A comma in a mux selector must leave the next number and colon alone.
 execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
       \ . ' end=/\ze[;{}]/ contains=TOP'
-" A bare word after decimal fields identifies label text. Stop at $ or
-" an apostrophe so a parameter or another radix cannot supply that word.
-" A slash can introduce a path or divide numbers, but never cross a comment.
-let s:after_comma = ',\%(\_[0-9_,() \t\r+*%~-]\|/\_[0-9( \t\r]\)*[a-zA-Z.:@#!?]'
+" A word, path or escape after decimal fields identifies label text.
+" Stop before a parameter, another radix or a comment. Consume an escape
+" in full so its apostrophe cannot end the label.
+let s:after_comma = ',\%(\_[0-9_,() \t\r+*%~-]\|/\_[0-9( \t\r]\)*'
+      \ . '\%([a-zA-Z.:@#!?]\|/[a-zA-Z_.]\|\\\_.\)'
       \ . '\|,\_[ \t\r]*/[/*]\@!'
 " With only numbers or arithmetic after a comma, require a closing quote
 " before any statement end, double quote or comment. A quote inside a

@@ -445,6 +445,20 @@ call CheckGroup(8, 'b0010', 'iclNumber')
 call CheckGroup(8, 'quote', 'iclBlockComment')
 call CheckGroup(8, 'Sixth', 'iclTypeName')
 
+" A path or escape can introduce text after later list fields.
+for [description, ending] in [[', /data', ''], [" \\'days\\'", ''],
+      \ [", \\\\share", ''], [" \\'hF", "\\'"]]
+  for marker in ['//', '/*']
+    call setline(1, ["Attribute a = 'hA, 2" . description . ' ' . marker
+          \ . ' text' . ending . "'; Module Tail {}", 'Module Following {}'])
+    syntax sync fromstart
+    call CheckGroup(1, 'hA', 'iclString')
+    call CheckGroup(1, marker, 'iclString')
+    call CheckGroup(1, 'Tail', 'iclTypeName')
+    call CheckGroup(2, 'Following', 'iclTypeName')
+  endfor
+endfor
+
 " Assignment boundaries can occur inside a comment within a based number.
 call setline(1, ["Parameter n = 'h /* } ; */ AB, 4'b1010; Module First {}",
       \ "Attribute a = $W /* { */ 'h // ;", '  FE; Module Second {}',
