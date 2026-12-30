@@ -3483,6 +3483,39 @@ for mode in [0, 1]
   call CheckGroup(17, 'iCall', 'pdlCommand')
   call CheckGroup(17, 'iMerge', 'pdlName')
   call CheckGroup(17, 'iReset', 'pdlCommand')
+  " IEEE 7.6(k), 7.9.8 and 8.2. Only an initial brace groups a Tcl word.
+  for arg in ['foo{a $x}', '-{a $x}', 'foo{a $x}.pin', 'foo{a b{c $x}d}',
+        \ 'foo{a b\ $x}', 'foo"a $x"', 'foo{a $x/c}', '-{a ${x}}']
+    call setline(17, 'if {1} {iCall f ' . arg . ' iRead}; iReset')
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(17, '$', 'tclVarRef')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  for arg in ['foo{a [iGetReadData reg -hex]}', '-{a [iGetReadData reg -hex]}',
+        \ 'foo{a [iGetReadData reg -hex]', 'foo"a [iGetReadData reg -hex]"']
+    call setline(17, 'set x "[iCall f ' . arg . ' iRead]tail"; iReset')
+    call CheckGroup(17, 'set', 'tclCommand')
+    call CheckGroup(17, 'iGetReadData', 'pdlCommand')
+    call CheckGroup(17, '-hex', 'pdlOption')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'tail', 'tclString')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  for arg in ['foo{a', 'foo"a', 'foo{a b', 'foo"a b']
+    call setline(17, 'iCall f ' . arg . '; iApply; iReset')
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(17, 'iApply', 'pdlCommand')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  call setline(17, ['if {1} {iCall f -{a \', '  $x {iApply $literal} b} iRead}; iReset'])
+  syntax sync fromstart
+  call CheckGroup(17, 'iCall', 'pdlCommand')
+  call CheckGroup(17, '\', 'tclLineContinue')
+  call CheckGroup(18, '$x', 'tclVarRef')
+  call CheckGroup(18, '$literal', 'pdlMessage')
+  call CheckGroup(18, 'iRead', 'pdlName')
+  call CheckGroup(18, 'iReset', 'pdlCommand')
   " Plain argument runs can end before an index, substitution or command.
   let saved_col = &l:synmaxcol
   setlocal synmaxcol=0

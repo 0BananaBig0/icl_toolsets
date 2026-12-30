@@ -100,7 +100,7 @@ for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
   execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/'
         \ . ' end=/\%#=1\ze[' . s:close . ';]' . s:lineEnd . ' contains=TOP'
 endfor
-unlet s:p s:where s:close s:head s:dispatch s:lineEnd s:callSpecial
+unlet s:p s:where s:close s:head s:dispatch s:callSpecial
 syntax keyword pdlCommand iReset iApply iMerge iGetStatus contained nextgroup=pdlExpansion
 " Check the gap once for IEEE counts, Synopsys -tck first and computed
 " durations. Leave the whitespace before a quoted argument to Tcl.
@@ -543,7 +543,10 @@ syntax match pdlHashArg contained transparent /#[A-Za-z0-9_.:-]*/ contains=NONE
       \ nextgroup=@pdlOperand skipwhite
 " Match the opener only. The contained region owns the closing delimiter
 " and all nested text, then nextgroup resumes the outer argument list.
-syntax match pdlGrouped contained transparent /{/ contains=pdlMessage nextgroup=@pdlOperand skipwhite
+" An embedded brace is literal. The expansion prefix {*} starts a new
+" grouping position even without an intervening space.
+syntax match pdlGrouped contained transparent /\%#=1\%(^\|[[:space:]]\|{\*}\)\@3<={/
+      \ contains=pdlMessage nextgroup=@pdlOperand skipwhite
 syntax match pdlGrouped contained transparent /\%#=1[[:space:]]\="/ contains=tclString nextgroup=@pdlOperand skipwhite
 " Keep digit-led ranges with pdlIndex. A Tcl command can itself be computed.
 " A variable command ends at a word boundary. A colon after $hi starts a range.
@@ -823,13 +826,15 @@ for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
         \ . ' start=/\%#=1\%(]\%(\.\|::\)\)\@![' . s:callSuffix[s:p] . ']/'
         \ . ' start=/\%#=1[' . s:callPunct . ']\%([[:space:]][+-]\)\@2<!/'
         \ . ' start=/\%#=1[+-]\%(\.\=\d\)\@!/'
+        \ . ' start=/\%#=1{\%([^[:space:]]{\)\@2<=/'
         \ . ' excludenl' . s:wordStops[s:p] . (s:p ==# 'pdlBraced' ? ',pdlCallBrace' : '')
         \ . ',pdlCallCR nextgroup=pdlCallNames,pdlCallContinue,@pdlOperand skipwhite'
 endfor
-" In a braced script the literal braces in -{a b} balance across two
-" arguments. Stop at substitutions, escapes and command separators.
-syntax match pdlCallBrace contained transparent /{[[:alnum:]_.:-]*\s[[:alnum:]_.:[:space:]-]*}/
-      \ contains=pdlName,tclNumber,pdlNumber
+" In a braced script, literal braces may balance across several words.
+" The inner command still substitutes variables and executes brackets.
+execute 'syntax region pdlCallBrace contained transparent start=/{/ end=/\%#=1}\|\ze;' . s:lineEnd
+      \ . ' contains=pdlCallBrace,pdlName,tclNumber,pdlNumber,tclVarRef,tclEmbeddedStatement,pdlMessageEscape,tclLineContinue'
+unlet s:lineEnd
 " A literal ] can introduce a path even without a preceding pdlIndex.
 syntax match pdlIndexClose contained transparent /]\%(\.\|::\)/
       \ containedin=pdlOuterCallArgs,pdlBracedCallArgs nextgroup=@pdlOperand skipwhite
