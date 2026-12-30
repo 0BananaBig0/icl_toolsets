@@ -414,6 +414,38 @@ call CheckGroup(8, 'hF', 'iclNumber')
 call CheckGroup(8, 'quote', 'iclLineComment')
 call CheckGroup(9, 'Next', 'iclTypeName')
 
+" Assignment boundaries can occur inside a comment within a based number.
+call setline(1, ["Parameter n = 'h /* } ; */ AB, 4'b1010; Module First {}",
+      \ "Attribute a = $W /* { */ 'h // ;", '  FE; Module Second {}',
+      \ "Parameter p = \"before ; }\", 'b1, 2'; Module Third {}",
+      \ "Attribute q = 'one; {', 'hF, 4'; Module Fourth {}",
+      \ "Parameter V = /**/$Width'hA5;",
+      \ "Attribute a = /* gap */ 'hA, 2'; Module Fifth {}"])
+call CheckGroup(1, '}', 'iclBlockComment')
+call CheckGroup(1, 'AB', 'iclNumber')
+call CheckGroup(1, 'First', 'iclTypeName')
+call CheckGroup(2, '$W', 'iclNumber')
+call CheckGroup(2, '//', 'iclLineComment')
+call CheckGroup(3, 'FE', 'iclNumber')
+call CheckGroup(3, 'Second', 'iclTypeName')
+call CheckGroup(4, 'b1', 'iclString')
+call CheckGroup(4, 'Third', 'iclTypeName')
+call CheckGroup(5, 'hF', 'iclString')
+call CheckGroup(5, 'Fourth', 'iclTypeName')
+call CheckGroup(6, '$Width', 'iclNumber')
+call CheckGroup(7, 'hA', 'iclString')
+call CheckGroup(7, 'Fifth', 'iclTypeName')
+" Many operators before the first comment used to trigger repeated scans.
+let saved_col = &l:synmaxcol
+setlocal synmaxcol=0
+call setline(1, ["Parameter p = $width + " . repeat('12+', 2400) . "3 // quote ';",
+      \ '  ; Module After {}'])
+syntax sync fromstart
+call CheckGroup(1, '3 //', 'iclNumber')
+call CheckGroup(1, 'quote', 'iclLineComment')
+call CheckGroup(2, 'After', 'iclTypeName')
+let &l:synmaxcol = saved_col
+
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
 call CheckGroup(1, 'pause', 'iclBlockComment')

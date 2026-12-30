@@ -174,9 +174,17 @@ execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?
       \ . '\%(\_[^''\\]\|\\\_.\)*\|' . s:quoted_list . '\)''\ze' . s:gap . '[,;]?'
       \ . ' contains=iclString'
 unlet s:block s:gap s:width s:number_end s:after_comma s:quoted_list
-syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
+" Integer expressions take numbers, parameters and parentheses (6.3.12).
+" Looking for a bare name after each arithmetic operator rescans the line.
+syntax match iclOperator /[+*%\/-]/
+syntax match iclOperator /[~!&|^=<>]/ nextgroup=@iclName skipwhite skipnl skipempty
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
 syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
+" Group arithmetic runs so the assignment looks for its end only once
+" per run. Leave comments and quoted values to the surrounding region.
+syntax match iclArithmetic contained containedin=iclAssignment transparent
+      \ /\%#=2[+*%\/-]\%([0-9_+*%() \t-]\|\/[/*]\@!\|\$[A-Za-z][A-Za-z0-9_]*\)\+/
+      \ contains=iclParameter,iclNumber,iclOperator
 " Tessent LogicSignal expressions. Skip namespace and range colons.
 syntax region iclConditional transparent matchgroup=iclOperator start=/?/
       \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=@iclExpression
