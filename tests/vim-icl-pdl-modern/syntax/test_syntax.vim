@@ -4507,13 +4507,25 @@ call CheckGroup(3, 'iReset', 'pdlCommand')
 call CheckGroup(5, 'iApply', 'pdlCommand')
 call CheckGroup(6, 'iRead', 'pdlProcedure')
 call CheckGroup(6, 'iWrite', 'pdlName')
+" The lookahead must cross newlines inside both kinds of substitution.
+call setline(1, ['iWrite $a(first', '  $b(second', '   mid',
+      \ '   third); iApply; # tag) iRead; iReset',
+      \ 'iWrite $a(first', '  [format {a', 'b}]; iApply; # tag) iRead; iReset'])
+syntax sync fromstart
+call CheckGroup(2, '$b', 'tclVarRef')
+call CheckGroup(6, 'format', 'tclCommand')
+for row in [4, 7]
+  call CheckGroup(row, 'iApply', '')
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
 " Each child should stop at its own close without scanning the line again.
 let saved_col = &l:synmaxcol
 setlocal synmaxcol=0
-call setline(7, 'iRead r[$a(' . repeat('$b(x)', 6400) . '):0] iWrite; iReset')
-call CheckGroup(7, '0]', 'tclNumber')
-call CheckGroup(7, 'iWrite', 'pdlName')
-call CheckGroup(7, 'iReset', 'pdlCommand')
+call setline(8, 'iRead r[$a(' . repeat('$b(x)', 6400) . '):0] iWrite; iReset')
+call CheckGroup(8, '0]', 'tclNumber')
+call CheckGroup(8, 'iWrite', 'pdlName')
+call CheckGroup(8, 'iReset', 'pdlCommand')
 let &l:synmaxcol = saved_col
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.

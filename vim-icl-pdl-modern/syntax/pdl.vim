@@ -182,7 +182,8 @@ unlet s:target s:guard s:kind s:p s:close s:end s:separator s:items s:child
 " Level 1 uses Tcl names, including $_name and $1. Some rules, such as
 " vector bounds, need to see the end of a variable before choosing a group.
 let s:cmdChar = '\%([^][\\]\|\\.\)'
-let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
+let s:cmdLine = '\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*'
+let s:subcmd = '\[' . s:cmdLine . '\]'
 " Keep the common preview small. Deeper indices use the same recursive
 " key region as ordinary operands once the array opener is known.
 let s:keyPart = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
@@ -190,12 +191,13 @@ let s:keyPart = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
 let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
 let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
-" At a plain newline look ahead for the matching close, allowing a child
-" key to span two lines. Limit the search while editing an unfinished key.
+" At a plain newline look ahead for the matching close. Limit each
+" unfinished key or command to eight lines of preview while editing.
 let s:childLine = '\%(' . s:keyPart . '\|' . s:arrayKey . '\)*'
-let s:childKey = '(' . s:childLine . '\%(\n' . s:childLine . '\)\=)'
-let s:keyTail = '\%(\n\%(' . s:keyPart . '\|' . s:childKey . '\)*\)\{1,8})'
-unlet s:cmdChar s:keyPart s:arrayKey s:childLine s:childKey
+let s:childKey = '(' . s:childLine . '\%(\n' . s:childLine . '\)\{0,7})'
+let s:multiCmd = '\[' . s:cmdLine . '\%(\n' . s:cmdLine . '\)\{1,7}\]'
+let s:keyTail = '\%(\n\%(' . s:keyPart . '\|' . s:childKey . '\|' . s:multiCmd . '\)*\)\{1,8})'
+unlet s:cmdChar s:cmdLine s:keyPart s:arrayKey s:childLine s:childKey s:multiCmd
 " Keep one end pattern so adjacent lookups stop at their own close
 " without also searching to the end of the line for every child.
 execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
