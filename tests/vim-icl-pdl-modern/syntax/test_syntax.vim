@@ -3369,8 +3369,13 @@ for mode in [0, 1]
     " Include nonadjacent closes and apparent ]] delimiters in Tcl data.
     for lower in [repeat('[expr ', 32) . '0' . repeat(']', 32),
           \ repeat('[expr ', 32) . '0' . repeat(' + 0]', 32),
+          \ repeat('[expr ', 11) . '0' . repeat(']', 10) . '+1]',
+          \ repeat('[expr ', 12) . '0' . repeat('] / 1', 11) . ']',
+          \ "[expr 1\nexpr [expr [expr 0]]+1]",
           \ '[' . repeat("expr 1\n", 16) . 'expr 0]',
           \ "[expr 1\nlindex {0 ]]:a} 0]", "[expr 1\nlindex \"0 ]]:a\" 0]",
+          \ "[expr 1\nlindex {0 \\} ]]:a} 0]", "[expr 1\nlindex {0 {a} ]]:a} 0]",
+          \ "[expr 1\nlindex \"0 a\\\" ]]:a\" 0]", "[expr 1\nlindex \"0 a\\\" data\" 0]",
           \ "[expr 1\nlindex {0\n ]]:a} 0]", "[expr 1\nlindex \"0\n ]]:a\" 0]",
           \ "[expr {\n  [lindex {0 ]} 0]\n}]", "[expr {\n  [lindex {0 ]]:a} 0]\n}]",
           \ "[expr 1\nlindex {0 ]]:a} 0\nexpr 0]", "[expr 1\nexpr 0\n# ]]:x\n]",
@@ -3392,6 +3397,20 @@ for mode in [0, 1]
       endfor
     endfor
   endfor
+  " A literal [ inside list data cannot pair with the index close and
+  " let a later command change this complete vector's highlighting.
+  call setline(17, ['iCall f reg\[7:[expr [lindex {0 [} 0]]].pin iRead; iReset',
+        \ 'iCall f reg\[7:[expr 0]]tail iRead; iReset'])
+  syntax sync fromstart
+  call CheckGroup(17, '7:', 'tclNumber')
+  call CheckGroup(17, 'pin', 'pdlName')
+  call CheckGroup(18, '7:', '')
+  call setline(17, ['iProc f {} { iCall f reg\[7:[lindex {0 {{] :foo ]]:3}}} 0]].pin iRead; }; iReset',
+        \ 'iProc g {} { iCall f reg\[7:[lindex {0 {{{] :foo ]]:3}}}} 0]]tail iRead; }; iReset'])
+  syntax sync fromstart
+  call CheckGroup(17, '7:', 'tclNumber')
+  call CheckGroup(17, 'pin', 'pdlName')
+  call CheckGroup(18, '7:', '')
   call setline(17, ['iCall f reg([expr 7]:0).pin iRead; iReset',
         \ 'iCall f reg([expr 7]' . repeat(':0', 256) . ') iRead; iReset',
         \ 'iCall f reg([expr 7]:[expr 3]:0) iRead; iReset'])

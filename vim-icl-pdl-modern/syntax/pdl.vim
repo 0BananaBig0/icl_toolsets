@@ -682,29 +682,37 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:data = '\%([^{}\\]\|\\.\)'
     let s:list = '{\%(' . s:data . '\|\%({' . s:data . '*\)\+}\+\)*}'
     let s:list = '{\%(' . s:data . '\|' . s:list . '\)*}'
-    let s:atom = '\%([^][{}"\\]\|\\.\|' . s:list . '\|"\%([^"\\]\|\\.\)*"\)'
+    let s:quoted = '\%([^"\\]\|\\.\)*'
+    let s:atom = '\%([^][{}"\\]\|\\.\|' . s:list . '\|"' . s:quoted . '"\)'
     let s:preview = '\[' . s:atom . '*]'
     for s:depth in range(7)
       let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
+      if s:depth == 1
+        let s:short = s:preview
+      endif
     endfor
-    " Deep arithmetic can have operators between successive closes.
-    let s:chain = '\%(\[' . s:atom . '*\)\{9,}\%(][[:space:]0-9+*%.-]*\)\{8,}]'
-    " Stop at a possible range boundary, skipping grouped data, comments
-    " and nested calls. Limit the lines scanned on unfinished commands.
-    let s:inner = ']\%([]:]\|\\]\)\@!'
-    let s:short = '\[\%([^][\\]\|\\.\|\[[^][]*]\)*]'
-    let s:line = '\%(\s*#\)\@!\%([^]{"\\]\|\\.\|{[^}]*}\|"[^"]*"\|' . s:inner . '\|' . s:short . '\)*'
+    " Don't stop partway through a run of closes followed by arithmetic.
+    let s:math = '[[:space:]0-9+*%./-]*'
+    let s:chain = '\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)\{8,}]'
+          \ . '\%(]' . s:math . ']\)\@!'
+    " Balance calls on complete lines so a literal [ in a list cannot
+    " consume the vector close and continue into an unrelated command.
+    let s:line = '\%(\s*#\)\@!\%(' . s:atom . '\|' . s:short . '\)*'
     let s:lines = '\%(\%(' . s:line . '\\\=\n\|\s*#.*\n\)\{1,8}\)\='
     let s:plain = '\%(\%([^][{}"\\#]*\\\=\n\)\{1,64}\)\='
     " A braced expression can itself contain a list on any line.
     let s:field = '\%(' . s:data . '\|{[^{}]*}\)*'
-    let s:block = '{' . s:field . '\%(\n' . s:field . '\)\{1,16}}\|"[^"]*\%(\n[^"]*\)\{1,16}"'
-    let s:multi = '\[' . s:plain . s:lines
-          \ . '\%(' . s:line . '\%(\\\=\n\|\%(' . s:block . '\)\n\=\)\|\s*#.*\n\)' . s:line . ']\+'
+    let s:block = '{' . s:field . '\%(\n' . s:field . '\)\{1,16}}'
+          \ . '\|"' . s:quoted . '\%(\n' . s:quoted . '\)\{1,16}"'
+    " A complete command on this line takes priority. Otherwise an
+    " adjacent run of braces could absorb the enclosing procedure.
+    let s:multi = '\%(' . s:preview . '\)\@!\[' . s:plain . s:lines
+          \ . '\%(' . s:line . '\%(\[' . s:line . '\)\='
+          \ . '\%(\\\=\n\|\%(' . s:block . '\)\n\=\)\|\s*#.*\n\)' . s:line . ']\+'
     let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:chain . '\|' . s:multi
           \ . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!' . s:indexEnd . '\@!\)\)\@!\['
-    unlet s:data s:list s:atom s:preview s:depth s:chain
-    unlet s:inner s:line s:lines s:plain s:short s:field s:block s:multi
+    unlet s:data s:list s:quoted s:atom s:preview s:depth s:math s:chain
+    unlet s:line s:lines s:plain s:short s:field s:block s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.
