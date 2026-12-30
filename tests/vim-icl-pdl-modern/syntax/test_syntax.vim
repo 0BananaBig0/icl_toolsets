@@ -4526,6 +4526,13 @@ call setline(8, 'iRead r[$a(' . repeat('$b(x)', 6400) . '):0] iWrite; iReset')
 call CheckGroup(8, '0]', 'tclNumber')
 call CheckGroup(8, 'iWrite', 'pdlName')
 call CheckGroup(8, 'iReset', 'pdlCommand')
+" Escapes inside a list must not restart the search for every later escape.
+call setline(9, 'iWrite $a([list ' . repeat('\[', 800) . ']) iRead; iReset')
+call setline(10, 'iWrite $a(' . repeat('[list x]', 800) . ') iRead; iReset')
+for row in [9, 10]
+  call CheckGroup(row, 'iRead', 'pdlName')
+  call CheckGroup(row, 'iReset', 'pdlCommand')
+endfor
 let &l:synmaxcol = saved_col
 " A key can contain a command split across lines inside another lookup.
 call setline(1, ['iWrite $a(first', '  $b(second', '  [format {a', 'b}]',
@@ -4546,6 +4553,7 @@ call CheckGroup(32, 'iApply', '')
 call CheckGroup(33, 'iRead', 'pdlName')
 call CheckGroup(33, 'iReset', 'pdlCommand')
 call CheckGroup(35, 'iApply', 'pdlCommand')
+syntax sync fromstart
 
 " Dictionary keys and data are not PDL commands. A dict for body is a script.
 call setline(1, ['dict set flags iRead iWrite; iApply',

@@ -639,12 +639,14 @@ execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-leve
       \ . ' nextgroup=@pdlLevelValue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
 " port target can introduce a scalar X/Z. A list continues with another item.
+" pdlMessageEscape already protects escaped delimiters. A separate skip
+" pattern would search for the word end again at every remaining escape.
 let s:outerWordEnd = '\ze\%([};[:space:]]\|\\\=\r\=$\)'
 for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEnd],
       \ ['pdlOuterPortTarget', 'pdlOuterPortData', s:outerWordEnd],
       \ ['pdlOuterListItem', 'pdlOuterListArgs', s:outerWordEnd], ['pdlListItem', 'pdlListArgs', s:argumentEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/\s\=\%([^]};\\[:space:]]\|\\[^\r]\)/'
-        \ . ' skip=/\\[^\r]/ excludenl end=/' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
+        \ . ' excludenl end=/\%#=1' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
 unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
@@ -705,8 +707,9 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " A bare ) can end an unfinished key such as $regs([unfinished).
     " Accept a Tcl opener before it, or a close/continuation before the
     " next opening bracket. A later operand like [expr 0] cannot close it.
-    let s:guard = '\ze\%([^)]*\%([[({"\\]\|$\)\|[^][]*\%(\]\|\\\r\=$\)\)'
-    execute 'syntax match pdlKeySub contained transparent /\%#=2\[' . s:guard . '/ contains=tclEmbeddedStatement'
+    " Try the nearest bracket first on adjacent command substitutions.
+    let s:guard = '\ze\%([^][]*\%(\]\|\\\r\=$\)\|[^)]*\%([[({"\\]\|$\)\)'
+    execute 'syntax match pdlKeySub contained transparent /\%#=1\[' . s:guard . '/ contains=tclEmbeddedStatement'
     let s:commandIndex .= s:guard
     unlet s:guard
   endif
