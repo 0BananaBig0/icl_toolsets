@@ -3427,6 +3427,26 @@ for mode in [0, 1]
     call CheckGroup(17, '7:', '')
   endfor
   unlet deep
+  " Beyond the balanced preview, the same sign can start a separate
+  " argument or continue the expression before its outermost close.
+  for depth in [64, 65, 72, 73, 129]
+    let deep = 'iCall f reg\[7:' . repeat('[expr ', depth) . '0'
+    for close in [']', '\]']
+      call setline(17, deep . repeat(']', depth) . close . ' +1]]tail iRead; iReset')
+      call CheckGroup(17, '7:', 'tclNumber')
+      call CheckGroup(17, 'iRead', 'pdlName')
+      for [remaining, op] in [[1, ' ? true : 0'], [1, ' + 1'], [depth - 1, '; expr 0'],
+            \ [depth / 2, ' + [expr 0]'], [57, ' + [lindex {0 ]]:a} 0]'], [57, ' + "0"']]
+        let bound = deep . repeat(']', depth - remaining) . op . repeat(']', remaining) . close
+        call setline(17, [bound . 'tail iRead; iReset', bound . '.pin iRead; iReset'])
+        call CheckGroup(17, '7:', '')
+        call CheckGroup(18, '7:', 'tclNumber')
+        call CheckGroup(18, 'pin', 'pdlName')
+        call CheckGroup(18, 'iReset', 'pdlCommand')
+      endfor
+    endfor
+  endfor
+  unlet deep bound
   " The brace and bracket ending a surrounding script do not belong to
   " the list inside the lower bound.
   call setline(17, 'set r "[if {1} {iCall f reg\[7:[lindex {0 {{] :foo ]]:3}}} 0]]tail iRead}]"; iReset')

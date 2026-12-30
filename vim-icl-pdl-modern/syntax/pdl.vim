@@ -702,6 +702,13 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
         let s:short = s:preview
       elseif s:depth == 6
         let s:operand = s:preview
+        " Keep the outer calls balanced when a long run surrounds this
+        " eight-level core. Skip simple opens and closes in blocks of
+        " eight so a later signed word cannot supply just two closes.
+        let s:opens = '\%(\%(\[[^][{}"\\]*\)\{8}\)\+'
+        let s:closes = '\%(\%(\%(' . s:atom . '\|' . s:operand . '\)*]\)\{8}\)\+'
+        let s:preview = '\%(' . s:operand . '\|' . s:opens . s:operand . s:closes . '\)'
+        unlet s:opens s:closes
       endif
     endfor
     " Balance calls on complete lines so a literal [ in a list cannot
