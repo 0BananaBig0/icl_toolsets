@@ -24,6 +24,8 @@ struct ReadAhead {
 };
 struct ScanLane {
   std::string input, output, serial, serial_expected;
+  // Empty clocks every shift. Otherwise each 1 pulses this lane on that slot.
+  std::string shift_enable{};
 };
 struct PrimaryRead {
   BitReference bit;
@@ -45,6 +47,8 @@ struct ScanStep {
   std::vector<TapVector> tap_vectors;
   // Resolved 01x masks needed to reproduce extra shifts on logical replay.
   std::map<size_t, std::string> extended_holds;
+  // Emit physical vectors while the logical apply infers setup or cleanup.
+  bool implicit_setup = false;
 };
 struct RawHistoryProjection {
   std::string target, expected;

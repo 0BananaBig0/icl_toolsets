@@ -297,7 +297,7 @@ record the clause, inputs and results in the test or its comparison notes.
 
 Run these checks from the repository root. The
 [`--reserved-search` selector](../../../../tests/src/pattern/pattern_scheduler_test.cc)
-runs five scheduler test functions. It exits silently on success. The
+runs six scheduler test functions. It exits silently on success. The
 Python checks exercise the generator through public PDL.
 
 ```sh
@@ -306,10 +306,13 @@ make -s build/pattern_scheduler_test build/icl-pattern-generation
 build/pattern_scheduler_test --reserved-search
 python3 tests/src/pattern/test_hidden_client_events.py build/icl-pattern-generation
 python3 tests/src/pattern/test_hidden_scan_events.py build/icl-pattern-generation
-python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_selection_resets_pending_capture MultipleTaps.test_hidden_hold_with_peer MultipleTaps.test_shared_tdi_hidden_hold MultipleTaps.test_reserved_peer_keeps_replay_length MultipleTaps.test_hidden_hold_with_composite_peer
+python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_selection_resets_pending_capture MultipleTaps.test_hidden_hold_with_peer MultipleTaps.test_shared_tdi_hidden_hold MultipleTaps.test_shared_hidden_clocks MultipleTaps.test_shared_selector_clocks MultipleTaps.test_reserved_peer_keeps_replay_length MultipleTaps.test_hidden_hold_with_composite_peer
+python3 tests/src/pattern/test_multiple_tap_scheduling.py build/icl-pattern-generation MultipleTaps.test_shared_tdi_setup_from_reset MultipleTaps.test_shared_tdi_partial_setup MultipleTaps.test_shared_tdi_parks_unrequested_owner
 python3 tests/src/pattern/test_independent_tap_phases.py build/icl-pattern-generation IndependentTapPhases.test_hidden_hold_during_peer_ir
 python3 tests/src/pattern/test_shared_scan_inputs.py build/icl-pattern-generation SharedScanInputs.test_reserved_inverted_input
-python3 tests/src/pattern/test_raw_board_tap.py build/icl-pattern-generation RawBoardTap.test_shared_tdi_grouped_logical_scans
+python3 tests/src/pattern/test_raw_board_tap.py build/icl-pattern-generation RawBoardTap.test_shared_tdi_grouped_logical_scans RawBoardTap.test_shared_tdi_isolated_logical_writes
+python3 tests/src/pattern/test_raw_board_tap.py build/icl-pattern-generation RawBoardTap.test_shared_tdi_setup_preserves_read_origin RawBoardTap.test_shared_tdi_logical_compare_is_not_a_precondition
+python3 tests/src/pattern/test_dynamic_opaque_routes.py build/icl-pattern-generation
 ```
 
 `TestRawTapIrScans` checks that automatic setup cannot change
@@ -338,6 +341,7 @@ Shift counts exclude TAP navigation.
 | TAP, four bits, fixed capture | 2 | 3 | `100` | `00`, `1111` |
 | TAP, 32 bits, omitted capture | 2 | 34 | 32 ones then `00` | `00`, 32 ones |
 | TAP, 32 bits, fixed capture | 2 | 32 | 30 ones then `00` | `00`, 32 ones |
+| TAP, 1,024 bits, fixed capture | 2 | 1,024 | 1,022 ones then `00` | `00`, 1,024 ones |
 
 `TestHiddenReservations` enumerates the possible captures for each
 chosen stream. With only the low two target bits held at `11`, six clocks
@@ -345,6 +349,219 @@ are sufficient. With target `1011` and tail `10` held, require eight
 clocks of `01110100`. For a self-capturing gate at `10`, require five
 clocks of `10100` and compare `01xxx` in time order. A wrong expectation
 must change the comparison status while the observed gate remains `10`.
+
+For capture `111110xx`, require gate `00`, target `1111` and tail `11`.
+The Python check enumerates all two- and three-bit inputs for all four
+unknown assignments. Only `100` works across all assignments. Check
+ascending indices, inverted input to the tail and partial masks separately.
+The opaque-child case first seeds the stable payload `0xa6` and closes
+the child. Reopening it must shift only `11011`. The next parent read
+must use the retained payload in `1101101100101`. Check the original
+child comparison history before making another named child scan.
+
+For a 1,024-bit target, check the four instruction shifts, two gate
+shifts and 1,026 data shifts for a write of 5 from reset. Compare the
+compact Shift-DR replay against individual edges with `SameState`.
+The wide hold checks the exact STIL input and reconstructed storage.
+Inverting or disabling the wide link forces the per-edge work limit.
+Require the old output to survive that rejection. Repeat the wide write
+from reset with four 256-bit registers to exercise plan reuse.
+The mixed tests check a primary write,
+end-state restoration, a conflicting reservation and client capture and
+update overrides.
+
+For a local timing comparison, use the wide hold fixture above with
+width 256, a two-bit gate capturing `11`, target capture `256'b1010`
+and an all-ones target assumption. Run the dynamic generator in three
+fresh processes with GNU time. With GCC 16.2.1 at `-O2` on a Ryzen 7
+H 260, median elapsed time fell from 2.31 s at `58a5e625` to 0.04 s.
+Median peak RSS fell from 307 to 75 MiB. In a second comparison under
+concurrent load the original hit a solver limit once in three attempts.
+The updated generator finished all three within 0.05 s. Use the bit
+streams and replay checks as the portable acceptance criteria.
+
+On shared TDI, check automatic and partial instruction setup, parked
+peer clocks and the third unrequested TAP. Allow independent writes of
+9 and 6. Under `iApply -together`, verify four shifts on each clock
+in six slots with one capture and one update. Check the physical
+drives and replayed reads. Reject mismatched active clock timing.
+With a captured 6 and expected 5, logical generation must retain the
+comparison. Modeled readback reports a difference mask of `0011`.
+STIL export must identify the TDO mismatch and retain the old files.
+
+The [shared instruction and subset cases](../../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+check a common opcode of 4, separate opcodes of 3 and 5, and a held
+low IR bit. The selector cases use 4, 2 and 6 shifts. For peer values
+0 and 2, check final streams `101000` and `101010`. For peer
+5, check six shifts on TCK0 and three on TCK1. Hold the low selector
+bit at zero to force rollback, then release it and compare the retry
+with a fresh scheduler. In the subset case, TCK1 pulses once
+for reset release and stays low during both instruction scans and
+the joint data update. Also check an end-state override of 9 followed
+by restoration to 8 and a held-bit conflict.
+
+Run `MultipleTaps.test_shared_open_selector_writes` with the two-bit gate
+already at `01`. Opposite halves at width 256 need 510 greedy shift slots.
+At width 500 the 998-slot greedy drive exceeds the event budget. Check
+the 751-slot replacement with 502 local shifts on TCK0 and 500 on TCK1,
+both with and without an explicit write retaining the gate. A matching
+suffix takes 502 coincident shifts. Include 19 setup vectors and five
+frame transitions in the totals.
+
+Run `MultipleTaps.test_shared_resolved_selector_writes` on the same
+500-bit model. Check 751 slots for a low-half write, X upper bits
+and two disjoint slices. A compatible low-half write takes 502 slots.
+Disagreement in the required fill takes 750 slots. Closing the gate
+at the joint update takes 752 slots. Check both payloads and the final
+gate word in regenerated PDL and the local shifts in STIL.
+
+Run `MultipleTaps.test_shared_selector_fill` with nonzero prior fill.
+Compare reversed slices, X positions and overlapping writes against
+their explicit whole-word equivalents. For the 16-bit low-byte case,
+an omitted gate permits 18 coincident shifts. Writing the gate back
+to `01` needs 19 slots.
+
+Sweep peer values 0 through 7 with the two-bit gate, the three-bit
+selector and the bypassed register held at 11. Check the
+[clock masks](../../../src/pattern/pattern-retargeting-references.md#shared-tester-tdi-comparison)
+and repeat with the seven-bit peer at 20 and 22. Compare source and
+flattened ICL with regenerated PDL. For timed cases, seed the held
+register with a real write and count that write exactly once.
+Reject `iState` in STIL mode and preserve both output files.
+
+Run `MultipleTaps.test_shared_partial_hidden_clocks` for single-bit,
+contiguous and split reservations. Check the exact slices on both
+sides of the apply, the local TDI subsequences and masked TDO samples.
+The native test checks a held mask of `101x` against a stored `1011`.
+With storage `101x` and peer `000`, the retry must load `1010`.
+A mismatched reservation must fail without changing state.
+Run `MultipleTaps.test_shared_hidden_peer_fill` to check logical replay
+with unknown, unreserved bits. For `xxx1` and peer `111`, the native
+test checks the six-slot drive `111000`, clock masks `111111` and
+`111000`, and final hidden word `0111`.
+
+Move the rising edge from 25 to 35 ns on parked TCK1, then on active
+TCK2. Only the latter must block the subset. With implicit instruction
+setup, keep the low bit of TAP 1's IR at zero and compare STIL after
+regeneration. The instruction must remain 4. With a gate capture of
+`01` and hidden capture of `0100`, two setup shifts would load `0101`
+before the peer update. Reject that selector trial.
+
+For two, three and five nested two-bit selectors, check setup lengths
+2, 4 and so on up to twice the depth. The final scan takes 8, 10 or
+14 shifts. Compare a lone write of 5 with the same write paired with
+2. Reject an unknown intermediate selection. With two gates
+and a five-bit peer, verify local streams `10101010` and `00001`. For a three-TAP group, restore TAP 1 to 8 before TAPs
+0 and 2 jointly load 9. A peer that captures the original 9 before
+restoration must report `1111` against 6. Check that a failed trial
+publishes no read samples.
+
+Give both TAPs a low-bit default of zero and jointly load 9. Next
+write 9 to one TAP with `-together`, or read its stored 9. Check
+both owner orders. A separate cleanup apply can restore both owners
+to 8 too soon. Regenerated PDL must repeat the original STIL. Repeat
+the dependent read with a two-bit register ahead of the read target
+and check that its shift data stays in the physical scan.
+
+For a direct subset with unequal widths, compare the
+[physical input sequences](../../../src/pattern/pattern-retargeting-references.md#shared-tester-tdi-comparison)
+in both lane orders. Check that short reads use the first samples,
+mask trailing clocks and preserve the requested slice. Vary input
+and output inversion independently.
+
+Run `MultipleTaps.test_shared_shift_budget` with the third TAP parked.
+Check the existing 17-slot scan at width 8 and the 572-slot retry at
+width 380. At width 450, expand each bit of `001011` and `110110` into
+75 copies in shift order and append two zero prefix bits to each stream.
+Check 602 slots, 452 pulses per active lane and one common update.
+Disjoint all-one and all-zero payloads at that width must still hit
+the work limit and preserve the last PDL and STIL files.
+
+Run `MultipleTaps.test_shared_group_shift_budget` with all three TAPs
+active. Repeat either stream on the third TAP, repeat the first on the
+second TAP, then use `001101` for a distinct third stream. Expand each
+bit 75 times and append the two prefix bits as above. Require 602 shift
+slots, 452 pulses per lane and 619 total vectors. With an all-one third
+payload, 450 ones and 227 zeros cannot fit the 653 available shifts.
+Check the work limit and verify both previous files remain unchanged.
+
+For a chain where c1 captures c0 and c0 captures c2, verify the
+access order c1, c0, c2 and all original observations. The 17-owner
+fixture uses one common instruction frame and 17 data frames for
+165 STIL vectors including reset. For mutual captures, check one
+common data scan with matching 9s and a separate read with unchanged
+fill for independent writes of 9 and 6. Check independent shift
+pulses for the required group and an `AccessTogether` alias. Mask
+unclocked samples and raise TMS on each lane's last local shift.
+Retry after a late failure and compare with a fresh scheduler. For two readers
+of a peer with a pending default, require two observations of 9,
+two zero difference masks and restoration to 8. Compare source,
+flattened ICL and regenerated PDL waveforms byte for byte.
+Repeat with four owners. While TAP 3 awaits restoration, read TAP 1
+before the alias on TAPs 0 and 2 writes 9. Test both unchanged fill
+and an independent write of 6 on TAP 1. Neither may join the alias
+update on replay.
+
+After restoration, repeat the two reads and check that both see 8.
+Repeat from reset with both expecting zero. On an `AccessTogether`
+alias, read both zeros together before independent writes of 9 and 6.
+For a joint alias write of two 9s with a third writer, check 30 vectors
+when that writer loads 6 and 21 when it also loads 9.
+
+For the [six-bit lane and mutual pairs](../../../src/pattern/pattern-retargeting-references.md#shared-tester-tdi-comparison),
+check the physical TDI sequence and the prefix slice at its offset
+after the four data samples. Include output inversion, a late
+comparison failure, and a retry with the third TAP parked. Keep
+inferred transit fill out of the logical writes. Replay a two-owner
+alias with zero and nonzero prefix fill. Repeat the alias write with
+an explicit prefix and a third independent writer, both with and
+without a fourth parked TAP.
+
+In the five-owner order test, c0 enables cross-capture between c1
+and c2. Seed c3 and c4 with 6. Each alias must read `00000110`
+with a zero difference mask before loading `0x99` and `0x11`.
+The enabling write must occur last in either request order. With
+c0 already enabled in a previous apply, keep its clock parked in
+the final frame. Check TDI `10010` and alternating masks `11110`
+and `11101` on the four active clocks. Repeat with a conflicting
+hold and verify the failed attempt publishes no observations.
+Extend the fixture to eight owners and read a third alias on TAPs
+5 and 6 before writing 9 and 6 separately. A retry must preserve
+the unchanged-fill read and both writes before the five-slot frame.
+
+Write a two-owner alias with `0x96` alongside four independent writes
+of 7. The shared order search must finish within its retry limit.
+On three owners, first load 9 on the idle peer with a default of
+zero on bit 0. Write the alias with and without `-together`. Read back
+9, 6 and 8 with zero differences in both cases.
+
+For a 16-bit selector, check that the setup loads `0xA5A5` in one
+frame. For two visible gates feeding an AND, check that each loads
+`01` on the same scan. Repeat with either gate already set to `01`.
+With a three-bit gate opened by `101`, a
+peer load of 6 can close it with final stream `1010011`. A hold
+on the low zero must prevent opening. A hold on the middle zero
+must allow it. Reusing an active instruction of 3 or 4 takes one
+IR write and 40 vectors including reset. With a peer writing 6
+independently check 58 vectors. With a compatible joint peer
+writing 5 check at most 50.
+
+For zero capture with a dense hold of 1, require 1538, 2050 and
+4098 shifts at target widths 1536, 2048 and 4096. Repeat without
+reserving the upper 16 bits. A captured 1 at index 3071 of the
+4096-bit target reduces the stream to 3071 zeros. The native test
+also places an unknown next to a mask boundary to disqualify the
+otherwise matching shift.
+
+For sparse capture at widths 256, 1024 and 2048, hold the low target
+bit at 1. A single captured 1 at index `3 * width / 4 - 1` reaches that
+position after 191, 767 and 1535 zero shifts respectively. The native
+test checks the entire stream and requires a full load when capture
+is unknown. The [opaque route tests](../../../../tests/src/pattern/test_dynamic_opaque_routes.py)
+also exercise 1024- and 2048-bit children. Expect one parent shift
+or `11011` with hidden `1011` held, then check stable child fill and
+named history after reopening. Enabling a bypassed child's CSU must
+block the short proof and leave the previous output intact.
 
 The [client](../../../../tests/src/pattern/test_hidden_client_events.py)
 and [TAP](../../../../tests/src/pattern/test_hidden_scan_events.py) tests
@@ -371,9 +588,9 @@ iverilog -g2012 -s hidden_scan_oracle -o "$TMPDIR/oracle" "$REFERENCE" tests/src
 vvp "$TMPDIR/oracle"
 ```
 
-Expect the gate to finish at `00` in all four cases. The target finishes
-at `1011`, `0011`, `1011` and `1011` respectively. Only case 2 protects
-the tail, which must remain `10`.
+Expect the gate to finish at `00` in all five cases. The target finishes
+at `1011`, `0011`, `1011`, `1011` and `1111` respectively. Cases 2 and 4
+protect the tail, which must remain `10` and `11` respectively.
 
 ### Event ordering and independent checks
 

@@ -38,7 +38,7 @@ class TapStil {
   TapVector CaptureLevels(const NetworkState& state, uint64_t duration) const;
   void Compare(const TapExecution& run, const std::string& pin, char value,
                TapVector* vector) const;
-  bool HasDifferentTimeplates() const;
+  bool HasDifferentTimeplates(const std::set<size_t>& active = {}) const;
   struct CascadeCycle {
     struct Event {
       std::set<size_t> rising, falling;

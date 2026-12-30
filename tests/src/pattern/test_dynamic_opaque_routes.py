@@ -36,6 +36,49 @@ class DynamicOpaqueRoutes(unittest.TestCase):
     notes = helpers.ModeledChildPrefix.notes
     continued = helpers.ModeledChildPrefix.continued
 
+    def test_inactive_child_hidden_parent(self):
+        model = single().replace(' ScanOutPort so { Source open; }', '''
+ ScanRegister hidden[3:0] { ScanInSource open; ResetValue 0; }
+ ScanMux so_mux SelectedBy open { 1'b0: open; 1'b1: hidden[0]; }
+ ScanOutPort so { Source so_mux; }''')
+        generated, reference = self.continued(model, '''iReset
+iScan child.local 8 -si 0xa6 -so 0b0xxxxxxx -stable; iApply
+iWrite open 0; iApply
+iTake hidden; iState hidden 11; iWrite open 1; iApply
+iRelease hidden
+''', '''iRead open 1; iApply
+iNote [iGetMiscompares child.local -bin]
+iScan child.local 8 -si 0x35 -so 0bx -stable; iApply
+iNote [iGetReadData child.local -bin]
+''', [b'0bx0000000', b'0bxxxxxxxx'])
+        self.assertIn(b'iWrite open 0b1', generated)
+        self.assertNotIn(b'__opaque_scan_state', reference)
+
+        for width in (1024, 2048):
+            with self.subTest(width=width):
+                wide = model.replace("DefaultLoadValue 8'b0", f"DefaultLoadValue {width}'b0")
+                seed = f'iScan child.local {width} -si 0xa6 -so 0bx -stable; iApply\n'
+                tail = ('iRead open 1; iApply\niNote [iGetReadData open -bin]\n'
+                        f'iScan child.local {width} -si 0x35 -so 0bx -stable; iApply\n'
+                        'iNote [iGetReadData child.local -bin]\n')
+                notes = [b'0b1', b'0b' + b'x' * width]
+                automatic, _ = self.continued(wide, 'iReset\n' + seed, tail, notes)
+                self.assertIn(b'iWrite open 0b1', automatic)
+                prefix = ('iReset\niState open 1\n' + seed + 'iRead open 1; iApply\n'
+                          'iWrite open 0; iApply\niTake hidden; iState hidden 11; '
+                          'iWrite open 1; iApply\niRelease hidden\n')
+                _, replay = self.continued(wide, prefix, tail, notes)
+                self.assertNotIn(b'__opaque_scan_state', replay)
+
+                # The mux still bypasses the child, but its CSU is enabled.
+                icl, pdl, out = (self.root / n for n in ('fanout.icl', 'fanout.pdl', 'bad.pdl'))
+                icl.write_text(wide.replace('InputPort sel = open;', 'InputPort sel = sel;'))
+                pdl.write_text('iPDLLevel 1\niProcsForModule Chains\niReset\n'
+                               'iTake hidden; iState hidden 11; iWrite open 1; iApply\n')
+                out.write_text('previous')
+                self.assertIn('scan event resource limit', self.run_tool(icl, pdl, out.name, ok=False))
+                self.assertEqual(out.read_text(), 'previous')
+
     def test_one_hot_child_preparation_and_stable_fill(self):
         generated, reference = self.continued(one_hot('one_hot.icl'), '''iReset
 iScan child.local 8 -si 0xa6 -so 0bx -stable; iApply

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <bitset>
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <new>
@@ -78,6 +79,11 @@ void MinimizeBits(z3::optimize* solver, const std::vector<z3::expr>& values) {
 class ScheduleLimit : public std::runtime_error {
  public:
   using std::runtime_error::runtime_error;
+};
+
+// Only a conclusive one-frame miss can trigger independent shift clocks.
+struct CoincidentMiss : ScheduleLimit {
+  using ScheduleLimit::ScheduleLimit;
 };
 
 // Each row lists the controls that could expose one hidden target. A
@@ -642,8 +648,16 @@ class ScanScheduler::Impl {
       }
     }
     BuildEndStates();
-    if (shared_tap_input_ && !end_states_.empty()) {
-      throw std::runtime_error("shared TAP input cannot use iApplyEndState");
+    if (shared_tap_input_) {
+      // Isolation and matching ResetValue have already been checked.
+      for (const auto& [id, bits] : end_states_) {
+        if (netlist_.nodes[id].kind != "ScanRegister" ||
+            !register_taps_.count(id) || instruction_registers_.count(id) ||
+            tap_data_registers_.count(id))
+          throw std::runtime_error(
+              "shared TAP input cannot use iApplyEndState on " +
+              netlist_.nodes[id].name);
+      }
     }
     initial_fill_ = fill_;
     BuildResetOrder();
@@ -1288,7 +1302,8 @@ class ScanScheduler::Impl {
 
   // For a fixed one-register lane the serial width and input can be proved
   // directly. Do not infer a broadcast path through an unselected mux.
-  std::vector<InterfaceLane> OverrideLanes(const NetlistNode& node) const {
+  std::vector<InterfaceLane> OverrideLanes(const NetlistNode& node,
+                                           bool broadcast) const {
     std::vector<InterfaceLane> result;
     const auto lane = [&](const auto& ports) {
       std::optional<BitReference> input, output;
@@ -1309,6 +1324,37 @@ class ScanScheduler::Impl {
       auto bit = out.inputs.at("Source").at(Offset(out, output->index));
       if (bit.node == kMissing || bit.inverted) unsupported();
       const auto& reg = netlist_.nodes.at(bit.node);
+      if (!broadcast && reg.kind == "ScanMux" &&
+          node.scan_interface->chains.empty()) {
+        // An override controls every receiver, even a bypassed mux arm.
+        // Prove each branch ends at this client's own serial input.
+        const auto root = ids_.find({bit.node, bit.index});
+        if (root == ids_.end()) unsupported();
+        std::vector<size_t> pending{root->second};
+        std::set<size_t> seen;
+        while (!pending.empty()) {
+          const auto id = pending.back();
+          pending.pop_back();
+          if (!seen.insert(id).second) continue;
+          const auto& vertex = graph_[id];
+          if (vertex.bit == *input) continue;
+          if (vertex.bit.node == kMissing || vertex.edges.empty())
+            unsupported();
+          const auto& member = netlist_.nodes[vertex.bit.node];
+          if (member.scope != node.scope) unsupported();
+          if (member.kind == "ScanRegister") {
+            const auto binding = register_ports_.find(vertex.bit.node);
+            if (binding == register_ports_.end() || binding->second.size() != 1)
+              unsupported();
+            result.push_back({*input, vertex.bit.node});
+          } else if (member.kind != "ScanMux") {
+            unsupported();
+          }
+          for (const auto& edge : vertex.edges) pending.push_back(edge.next);
+        }
+        if (result.empty()) unsupported();
+        return;
+      }
       if (reg.scope != node.scope || reg.kind != "ScanRegister" ||
           !(reg.inputs.at("ScanInSource").front() == *input)) {
         unsupported();
@@ -1360,7 +1406,9 @@ class ScanScheduler::Impl {
         throw std::runtime_error("expected distinct client scan interfaces");
       }
       ids.push_back(id);
-      lanes.push_back(OverrideLanes(node));
+      lanes.push_back(OverrideLanes(
+          node,
+          std::find(args.begin(), args.end(), "-broadcast") != args.end()));
     }
     if (ids.empty()) throw std::runtime_error("missing interface reference");
     auto next = overrides_;
@@ -2017,6 +2065,15 @@ class ScanScheduler::Impl {
     if (!profile.dynamic) return profile;
     if (!raw_current_) raw_current_ = RawRoute(profile, state_);
     return *raw_current_;
+  }
+  bool InactiveOpaqueShift() {
+    if (!opaque_model_) return true;
+    const auto& route = RawChain();
+    return std::none_of(opaque_model_->intervals.begin(),
+                        opaque_model_->intervals.end(),
+                        [&](const auto& interval) {
+                          return route.indices.count(interval.storage);
+                        });
   }
   const RawProfile& RawTemplate() {
     if (raw_profile_) return *raw_profile_;
@@ -4981,31 +5038,18 @@ class ScanScheduler::Impl {
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      bool preparation = false, bool allow_selectors = false) {
+      bool preparation = false, bool allow_selectors = false,
+      std::chrono::steady_clock::time_point start =
+          std::chrono::steady_clock::now()) {
     if (shared_tap_input_ && !operations.empty()) {
-      // Only explicit all-lane groups can opt in to coincident clock edges.
-      // Targeted raw scans continue to park every unrequested peer.
-      std::set<size_t> owners;
-      if (together && !physical && !permitted_tap_data && !preparation &&
-          (!stil_ || !stil_->HasDifferentTimeplates()) &&
-          std::all_of(netlist_.taps.begin(), netlist_.taps.end(),
-                      [&](const auto& item) {
-                        return item.second.pins.at("tap_scan_in") ==
-                               tap_->pins.at("tap_scan_in");
-                      })) {
-        for (const auto& op : operations) {
-          if (op.command != "iWrite") continue;
-          const auto target = ResolvePdlTarget(netlist_, op.arguments.at(0));
-          for (const auto& bit : target.bits) {
-            const auto owner = register_taps_.find(bit.node);
-            if (owner != register_taps_.end()) owners.insert(owner->second);
-          }
-        }
-      }
-      if (owners.size() != netlist_.taps.size())
+      if (physical || permitted_tap_data || preparation || !explicit_writes ||
+          !std::all_of(netlist_.taps.begin(), netlist_.taps.end(),
+                       [&](const auto& item) {
+                         return item.second.pins.at("tap_scan_in") ==
+                                tap_->pins.at("tap_scan_in");
+                       }))
         throw std::runtime_error(
-            "shared TAP input requires one raw scan per apply or an explicit "
-            "simultaneous write to every TAP with matching clock timing");
+            "shared TAP input requires one raw scan per apply");
     }
     if (!overrides_.pins.empty()) {
       for (const auto& operation : operations) {
@@ -5030,8 +5074,8 @@ class ScanScheduler::Impl {
     }
     if (!opaque_model_) {
       return ApplyNative(operations, together, preserved, explicit_writes,
-                         permitted_tap_data, physical, observe,
-                         allow_selectors);
+                         permitted_tap_data, physical, observe, allow_selectors,
+                         start);
     }
     ValidateOpaquePreserved(preserved);
     if (operations.empty() && !physical && !permitted_tap_data) return {};
@@ -5082,8 +5126,9 @@ class ScanScheduler::Impl {
           if (!public_bits.empty()) observe(public_bits, public_values);
         }}
                 : PioObservation{};
-    auto steps = ApplyNative(expanded, together, preserved, explicit_writes,
-                             permitted_tap_data, physical, public_observe);
+    auto steps =
+        ApplyNative(expanded, together, preserved, explicit_writes,
+                    permitted_tap_data, physical, public_observe, false, start);
     CommitOpaqueState(std::move(queues), completions, {});
     for (auto& step : steps) {
       for (const auto& interval : opaque_model_->intervals) {
@@ -5694,7 +5739,8 @@ class ScanScheduler::Impl {
       const std::vector<Operation>& operations, bool together,
       const std::map<size_t, std::string>& preserved, bool explicit_writes,
       std::optional<size_t> permitted_tap_data, bool physical,
-      const PioObservation& observe, bool allow_selectors = false) {
+      const PioObservation& observe, bool allow_selectors,
+      std::chrono::steady_clock::time_point start) {
     if (physical && !tap_) {
       throw std::runtime_error(
           "physical PDL requires one exact physical TAP CSU");
@@ -5715,7 +5761,7 @@ class ScanScheduler::Impl {
         return Solve(operations, together, shared_tap_input_ ? 1 : kMaxSteps,
                      {}, true, preserved, explicit_writes, std::nullopt,
                      permitted_tap_data, physical, observe, nullptr,
-                     allow_selectors);
+                     allow_selectors, start);
       };
       if (!together && !physical && !permitted_tap_data && !observe &&
           explicit_writes && preserved.empty() && operations.size() == 1 &&
@@ -5735,9 +5781,12 @@ class ScanScheduler::Impl {
         TapPlanControls controls{control_masks_, data_control_masks_,
                                  control_seen_};
         auto steps = solve();
+        // ReplayTapPlan clocks every edge. A plan that needs compact replay
+        // must go through the fixed-chain proof again on the next apply.
         if (controls.Match(*this) && steps.size() > 1 &&
-            std::all_of(steps.begin(), steps.end(), [](const auto& step) {
-              return step.lanes.empty() && !step.serial.empty();
+            std::all_of(steps.begin(), steps.end(), [&](const auto& step) {
+              return step.lanes.empty() && !step.serial.empty() &&
+                     FitsTapReplay(step);
             })) {
           try {
             auto plan = std::make_shared<const TapPlan>(
@@ -6392,11 +6441,12 @@ class ScanScheduler::Impl {
     return true;
   }
   bool NativeTapShape(bool physical = false, bool targeted = false,
-                      std::optional<size_t> cycles = std::nullopt) {
+                      std::optional<size_t> cycles = std::nullopt,
+                      bool defer_cost = false) {
     if (!tap_ ||
         (!targeted && (netlist_.taps.size() != 1 || roots_.size() != 1)) ||
         !tap_ready_ || global_resets_ != "00" ||
-        (!physical &&
+        (!physical && !(targeted && shared_tap_input_) &&
          std::any_of(registers_.begin(), registers_.end(), [&](size_t id) {
            const auto& reset = netlist_.nodes[id].reset;
            return reset && (reset->node != kMissing ||
@@ -6405,8 +6455,8 @@ class ScanScheduler::Impl {
          }))) {
       return false;
     }
-    // Keep the existing event-work limit even when no symbolic history is
-    // built.
+    // Logical scans are charged once their active route is known.
+    if (defer_cost) return true;
     if ((cycles ? *cycles : MaximumScanLength() + 1) >
         1048576 / EventWorkSize()) {
       if (physical) {
@@ -6416,6 +6466,179 @@ class ScanScheduler::Impl {
     }
     return true;
   }
+  bool FitsTapReplay(const ScanStep& step) const {
+    return step.serial.size() + (step.instruction ? 6 : 5) <=
+           1048576 / EventWorkSize();
+  }
+
+  // Each register must receive the preceding shift bit unconditionally.
+  bool DirectShiftInput(size_t vertex, const ConcretePath& path,
+                        size_t previous, size_t ir) const {
+    size_t v = vertex;
+    do {
+      if (netlist_.nodes[graph_[v].bit.node].inputs.count("Enable"))
+        return false;
+      const auto& edges = graph_[v].edges;
+      if (edges.size() != 1 || edges[0].inverted) return false;
+      if (edges[0].choice != kMissing) {
+        // RawTapPath already selected the ingress mux. Its sole
+        // enable must depend only on the latched instruction.
+        const auto& mux = netlist_.nodes[graph_[v].bit.node];
+        if (previous != kMissing || mux.kind != "ScanMux") return false;
+        for (auto bit : mux.inputs.at("SelectedBy"))
+          if (EndStateSource(bit, ir).node != ir) return false;
+      }
+      v = edges[0].next;
+      if (graph_[v].bit.node == kMissing) return false;
+    } while (graph_[v].bit.node != path.input.node &&
+             netlist_.nodes[graph_[v].bit.node].kind != "ScanRegister");
+    return graph_[v].bit.node ==
+           (previous == kMissing ? path.input.node : previous);
+  }
+
+  // The visible return may bypass a suffix of a physically clocked chain.
+  // Only collapse write-only self loops with direct, invariant CSU controls.
+  std::vector<size_t> FixedShiftChain(const ConcretePath& path) {
+    if (tap_->inserted_controller || path.inverted ||
+        !state_.DataRegisters().order.empty() ||
+        !netlist_.serial_taps.empty() ||
+        (stil_ && stil_->HasDifferentTimeplates()))
+      return {};
+    ConcretePath all;
+    std::vector<size_t> chain;
+    size_t last = kMissing;
+    for (auto vertex : order_) {
+      const auto id = graph_[vertex].bit.node;
+      if (id == kMissing || netlist_.nodes[id].kind != "ScanRegister" ||
+          instruction_registers_.count(id) || tap_data_registers_.count(id))
+        continue;
+      const auto& ports = execution_->RegisterInterfaces();
+      if (!ports.count(id) || ports.at(id).empty()) return {};
+      // Without an explicit select, a bypassed receiver may be inactive.
+      if (chain.size() >= path.registers.size() &&
+          std::none_of(ports.at(id).begin(), ports.at(id).end(),
+                       [](const auto& p) { return p.count("SelectPort"); }))
+        return {};
+      if (!DirectShiftInput(vertex, path, last, tap_->instruction_register))
+        return {};
+      chain.push_back(id);
+      all.registers.emplace_back(id, false);
+      last = id;
+    }
+    if (chain.size() < path.registers.size() ||
+        chain.size() + tap_data_registers_.size() + 1 != registers_.size() ||
+        !NativeTapControls(all))
+      return {};
+    size_t index = path.registers.size();
+    for (const auto& [id, inverted] : path.registers)
+      if (inverted || chain[--index] != id) return {};
+    return chain;
+  }
+
+  std::optional<size_t> FixedOverlap(const std::string& capture,
+                                     const std::string& wanted, size_t minimum,
+                                     size_t& work) const {
+    const auto n = wanted.size();
+    std::vector<size_t> cared;
+    for (size_t pos = minimum; pos < n; ++pos) {
+      if (++work > 1048576) return {};
+      if (wanted[pos] != 'x') cared.push_back(pos);
+    }
+    // Sparse masks and early mismatches need no packed index.
+    size_t first = 0, length = minimum;
+    const auto scalar_limit = work + 8 * n;
+    for (; length < n && work < scalar_limit; ++length) {
+      while (first < cared.size() && cared[first] < length) ++first;
+      size_t i = first;
+      for (; i < cared.size(); ++i) {
+        if (++work > 1048576) return {};
+        const auto pos = cared[i];
+        if (wanted[pos] != capture[pos - length]) break;
+      }
+      if (i == cared.size()) return length;
+    }
+    if (length >= n) return length;
+
+    // Reverse the capture so one word tests 64 consecutive lengths.
+    // Unknown bits mismatch both values. Zero padding beyond the last
+    // bit permits every length that overwrites the cared position.
+    work += n;
+    if (work > 1048576) return {};
+    const auto words = (n + 63) / 64 + 1;
+    std::vector<uint64_t> mismatch[2] = {std::vector<uint64_t>(words),
+                                         std::vector<uint64_t>(words)};
+    for (size_t i = 0; i < n; ++i) {
+      const char bit = capture[n - 1 - i];
+      const auto mask = uint64_t{1} << (i % 64);
+      if (bit != '0') mismatch[0][i / 64] |= mask;
+      if (bit != '1') mismatch[1][i / 64] |= mask;
+    }
+    for (; length < n; length += 64) {
+      while (first < cared.size() && cared[first] < length) ++first;
+      uint64_t possible = ~uint64_t{0};
+      for (size_t i = first; possible && i < cared.size(); ++i) {
+        if (++work > 1048576) return {};
+        const auto pos = cared[i];
+        const auto& bits = mismatch[wanted[pos] == '1'];
+        const auto offset = n - 1 - pos + length;
+        const auto word = offset / 64, shift = offset % 64;
+        uint64_t reject = bits[word] >> shift;
+        if (shift) reject |= bits[word + 1] << (64 - shift);
+        possible &= ~reject;
+      }
+      if (possible) {
+        while (!(possible & 1)) {
+          ++length;
+          possible >>= 1;
+        }
+        return length;
+      }
+    }
+    return n;
+  }
+
+  bool ExtendFixedShift(const std::vector<size_t>& chain,
+                        const std::map<size_t, std::string>& preserved,
+                        ScanStep& step) const {
+    std::string capture, wanted;
+    for (size_t id : chain) {
+      const auto& node = netlist_.nodes[id];
+      const auto source = node.inputs.find("CaptureSource");
+      if (source == node.inputs.end()) {
+        capture.append(node.Width(), 'x');
+      } else {
+        for (const auto& bit : source->second)
+          if (bit.node != kMissing && bit.node != id) return false;
+        capture += state_.ReadBits(source->second);
+      }
+      const auto load = step.loads.find(node.name);
+      if (load != step.loads.end()) {
+        wanted += load->second;
+      } else if (preserved.count(id)) {
+        step.extended_holds.emplace(id, preserved.at(id));
+        wanted += preserved.at(id);
+      } else {
+        wanted.append(node.Width(), 'x');
+      }
+    }
+    if (step.extended_holds.empty()) return true;
+    size_t work = 12 * EventWorkSize() + 3 * wanted.size();
+    if (work > 1048576) return false;
+    const auto overlap =
+        FixedOverlap(capture, wanted, step.serial.size(), work);
+    if (!overlap) return false;
+    const size_t length = *overlap;
+    if (length == step.serial.size()) {
+      step.extended_holds.clear();
+      return true;
+    }
+    wanted.resize(length);
+    std::replace(wanted.begin(), wanted.end(), 'x', '0');
+    step.serial.assign(wanted.rbegin(), wanted.rend());
+    step.serial_expected.resize(length, 'x');
+    return true;
+  }
+
   enum class InsertedScan { kNone, kInternal, kInstrument };
   std::optional<std::vector<ScanStep>> TryNativeTapScan(
       const std::map<size_t, std::string>& goals,
@@ -6440,7 +6663,8 @@ class ScanScheduler::Impl {
                                     6}
             : std::nullopt;
     if (required.empty() ||
-        (!inserted_access && !NativeTapShape(exact, lane != nullptr, cycles))) {
+        (!inserted_access &&
+         !NativeTapShape(exact, lane != nullptr, cycles, !exact))) {
       return std::nullopt;
     }
     const auto& name = lane ? *lane : netlist_.taps.begin()->first;
@@ -6448,6 +6672,7 @@ class ScanScheduler::Impl {
     std::vector<ScanStep> result;
     std::vector<BitReference> observed_bits;
     std::string observed_values;
+    bool replaying_shared = false;
     try {
       std::set<size_t> instructions;
       const auto members = TapPrefix(name);
@@ -6552,6 +6777,33 @@ class ScanScheduler::Impl {
           return std::nullopt;
         }
       }
+      std::vector<size_t> compact;
+      if (!exact && !lane && !instruction && expected.empty() &&
+          (path.width >= 32 || std::any_of(preserved.begin(), preserved.end(),
+                                           [](const auto& hold) {
+                                             return hold.second.size() >= 32;
+                                           })) &&
+          std::all_of(
+              preserved.begin(), preserved.end(), [&](const auto& hold) {
+                return netlist_.nodes[hold.first].kind == "ScanRegister";
+              })) {
+        compact = FixedShiftChain(path);
+        if (!compact.empty() && !ExtendFixedShift(compact, preserved, step))
+          return std::nullopt;
+      }
+      // Charge navigation and both boundary clocks at full cost. Interior
+      // clocks only materialize the shifted bits and optional tester vectors.
+      if (step.serial.size() < 3) compact.clear();
+      if (!exact) {
+        if (compact.empty()) {
+          if (!FitsTapReplay(step)) return std::nullopt;
+        } else {
+          const auto bits = EventWorkSize();
+          if (bits > 1048576 / 12 ||
+              step.serial.size() > (1048576 - 12 * bits) / 3)
+            return std::nullopt;
+        }
+      }
       auto run = std::make_unique<TapExecution>(*execution_);
       std::set<size_t> instrument;
       if (inserted_access && !instruction) {
@@ -6617,14 +6869,21 @@ class ScanScheduler::Impl {
       const std::vector<std::pair<BitReference, ScanLane>> lanes = {
           {path.input,
            {step.input, step.output, step.serial, step.serial_expected}}};
+      replaying_shared = lane && shared_tap_input_ && !exact;
       const auto [writable, reset_held] =
           ReplayTapStep(step, lanes, controls, run.get(), check, sample, lane,
-                        internal, timed_check);
+                        internal, timed_check, compact);
       const auto history = run->TakeControlEvents();
       const auto resets = run->TakeResetEvents();
       if (!exact && !resets.empty()) return std::nullopt;
       for (const auto& [id, event] : history) {
-        if (!exact && !controls.count(id)) return std::nullopt;
+        // Off-path shift/update events change hardware but do not replace
+        // controlling fill. Match UpdateStorageFill for a non-reset scan.
+        if (!exact && !controls.count(id) &&
+            (instruction || !event || !register_taps_.count(id) ||
+             register_taps_.at(id) != tap.instruction_register ||
+             !NativeTapControls({{}, {{id, false}}}, true, &tap)))
+          return std::nullopt;
       }
       auto fill = fill_;
       for (const auto& [id, control] : controls) {
@@ -6684,7 +6943,7 @@ class ScanScheduler::Impl {
       fill_ = std::move(fill);
       result.push_back(std::move(step));
     } catch (const std::runtime_error&) {
-      if (physical || cascade || inserted_access) throw;
+      if (physical || cascade || inserted_access || replaying_shared) throw;
       return std::nullopt;
     }
     if (!observed_bits.empty()) observe(observed_bits, observed_values);
@@ -8613,7 +8872,8 @@ class ScanScheduler::Impl {
     }
   }
   ConcretePath TraceSerialPath(const NetworkState& snapshot, size_t root,
-                               bool check_enables, size_t stop = kMissing) {
+                               bool check_enables, size_t stop = kMissing,
+                               std::set<size_t>* muxes = nullptr) {
     std::vector<std::pair<size_t, bool>> registers;
     bool inverted = false;
     size_t vertex = root;
@@ -8630,6 +8890,8 @@ class ScanScheduler::Impl {
       }
       if (node.kind == "ScanRegister") {
         registers.emplace_back(current.bit.node, inverted);
+      } else if (muxes && node.kind == "ScanMux") {
+        muxes->insert(current.bit.node);
       }
       size_t selected = kMissing;
       for (size_t e = 0; e < current.edges.size(); ++e) {
@@ -9255,17 +9517,28 @@ class ScanScheduler::Impl {
     return result;
   }
 
+  static unsigned RemainingScanTime(
+      std::chrono::steady_clock::time_point start) {
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+        start + std::chrono::seconds(15) - std::chrono::steady_clock::now());
+    if (left.count() <= 0)
+      throw ScheduleLimit(
+          "scan scheduling resource limit; reachability not proved");
+    return static_cast<unsigned>(std::min<int64_t>(left.count(), 2000));
+  }
+
   std::optional<std::vector<ScanStep>> TryGreedy(
       const std::vector<Operation>& operations,
       const std::map<size_t, std::string>& goals,
       const std::set<size_t>& required, bool together,
       const std::map<size_t, std::string>& preserved,
       const std::map<size_t, std::string>& desired_preserved,
-      bool explicit_writes, bool events, bool prepare_only = false) {
+      bool explicit_writes, bool events, bool prepare_only = false,
+      std::chrono::steady_clock::time_point start =
+          std::chrono::steady_clock::now()) {
     // shortcut: multi-TAP planning stays joint until greedy has a multi-path
     // proof.
     if (netlist_.taps.size() > 1) return std::nullopt;
-    const auto start = std::chrono::steady_clock::now();
     NetworkState current(state_);
     if (tap_) current.SetTapOutput(tap_->ir_select, '0');
     const auto visible = ActivePath(current);
@@ -9301,7 +9574,8 @@ class ScanScheduler::Impl {
         if (!fixed.empty()) {
           try {
             return Solve(operations, together, 1, fixed, false, preserved,
-                         explicit_writes, events);
+                         explicit_writes, events, std::nullopt, false, {},
+                         nullptr, false, start);
           } catch (const ScheduleLimit&) {
             // Retry without assumptions about the controls.
           }
@@ -9309,7 +9583,8 @@ class ScanScheduler::Impl {
       }
       try {
         return Solve(operations, together, 1, {}, false, preserved,
-                     explicit_writes, events);
+                     explicit_writes, events, std::nullopt, false, {}, nullptr,
+                     false, start);
       } catch (const ScheduleLimit&) {
         // A visible target can still need other state/control preparation.
       }
@@ -9319,7 +9594,7 @@ class ScanScheduler::Impl {
                                  together, preserved, explicit_writes, events,
                                  prepare_only, start);
     };
-    if (independent && !prepare_only) {
+    if (independent && !prepare_only && RemainingScanTime(start) >= 400) {
       try {
         if (auto cover =
                 SparseCover(required, *visible, preserved, desired_preserved)) {
@@ -9329,10 +9604,8 @@ class ScanScheduler::Impl {
         // Discard the trial and retain the general planner's diagnostics.
       }
     }
+    RemainingScanTime(start);
     z3::optimize solver(context_);
-    z3::params parameters(context_);
-    parameters.set("timeout", 2000U);
-    solver.set(parameters);
     Values assignments, choices;
     std::map<size_t, z3::expr> drives;
     std::vector<z3::expr> ties;
@@ -9402,10 +9675,16 @@ class ScanScheduler::Impl {
         solver.add(z3::implies(drive, Known(values.Read(*node.reset), false)));
       }
     }
-    auto model = ForcedPrerequisites(solver, drives, choices, ties);
+    std::optional<z3::model> model;
+    // The optional proof reserves 400 ms plus a final 100 ms check.
+    if (RemainingScanTime(start) >= 500)
+      model = ForcedPrerequisites(solver, drives, choices, ties);
     if (!model) {
       solver.minimize(count);
       MinimizeBits(&solver, ties);
+      z3::params parameters(context_);
+      parameters.set("timeout", RemainingScanTime(start));
+      solver.set(parameters);
       if (solver.check() != z3::sat) return std::nullopt;
       model = solver.get_model();
     }
@@ -9441,11 +9720,21 @@ class ScanScheduler::Impl {
     }
     std::vector<ScanStep> steps;
     auto held = preserved;
+    const bool direct =
+        tap_ && !tap_->inserted_controller && events && !prepare_only;
+    if (direct && configuration.count(tap_->instruction_register)) {
+      RemainingScanTime(start);
+      const auto ir = tap_->instruction_register;
+      const auto& code = configuration.at(ir);
+      if (trial.state_.Value(ir) != code) {
+        auto setup = trial.TryNativeTapScan(
+            {{ir, code}}, {{ir, tap_->bsdl.capture}}, {ir}, false, held, held);
+        if (setup) steps = std::move(*setup);
+      }
+    }
     size_t previous_pending = configuration.size() + 1;
     for (size_t batch = 0; batch <= configuration.size(); ++batch) {
-      if (std::chrono::steady_clock::now() - start > std::chrono::seconds(15)) {
-        return std::nullopt;
-      }
+      RemainingScanTime(start);
       NetworkState preview(trial.state_);
       if (tap_) {
         preview.SetTapOutput(tap_->ir_select, '0');
@@ -9479,7 +9768,13 @@ class ScanScheduler::Impl {
       }
       std::vector<Operation> next;
       size_t pending = 0;
+      std::map<size_t, std::string> loads;
+      std::set<size_t> wanted;
       if (ready) {
+        if (direct) {
+          loads = goals;
+          wanted = required;
+        }
         next = operations;
         // Explicit final writes may close selectors after the target update.
         for (const auto& [id, goal] : goals) {
@@ -9513,6 +9808,10 @@ class ScanScheduler::Impl {
           if (satisfied && !prepare_only) continue;
           if (!satisfied) ++pending;
           if (writable(id)) {
+            if (direct) {
+              loads.emplace(id, load);
+              wanted.insert(id);
+            }
             const auto& node = netlist_.nodes[id];
             next.push_back(
                 {"iWrite", {node.name, "0b" + load}, node.origin, {}});
@@ -9523,11 +9822,26 @@ class ScanScheduler::Impl {
       }
       try {
         if (prepare_only) trial.InvalidateRawRoute();
-        auto scans = prepare_only ? trial.Apply(next, false, held, false,
-                                                std::nullopt, false, {}, true)
-                                  : trial.Solve(next, ready && together,
-                                                tap_ ? 2 : 1, fixed, false,
-                                                held, explicit_writes, events);
+        std::optional<std::vector<ScanStep>> native;
+        if (direct) {
+          for (const auto& [id, bits] : fixed) {
+            if (active->count(id)) loads.emplace(id, bits);
+          }
+          const auto desired = ready
+                                   ? trial.DesiredPreserved(
+                                         held, {}, explicit_writes, operations)
+                                   : held;
+          native = trial.TryNativeTapScan(loads, {}, wanted, ready && together,
+                                          held, desired);
+        }
+        auto scans =
+            native ? std::move(*native)
+            : prepare_only
+                ? trial.Apply(next, false, held, false, std::nullopt, false, {},
+                              true, false, start)
+                : trial.Solve(next, ready && together, tap_ ? 2 : 1, fixed,
+                              false, held, explicit_writes, events,
+                              std::nullopt, false, {}, nullptr, false, start);
         if (prepare_only) trial.InvalidateRawRoute();
         for (auto& [id, value] : held) {
           value = Masked(trial.state_.Value(id), value);
@@ -9923,45 +10237,91 @@ class ScanScheduler::Impl {
     for (size_t root : roots_) maximum = std::max(maximum, lengths[root]);
     return maximum;
   }
-  // For a fixed input chain, the last N-k updated bits are the first
-  // N-k captures. Nominate one overlap. ScanEvents still proves the actual
-  // enables, resets, route, SI and every other load before accepting it.
-  size_t ShorterScan(size_t id, size_t depth, const std::string& held) const {
-    if (depth > 1024 || depth <= held.size()) return depth;
-    size_t remaining = depth;
-    std::string capture(depth, 'x');
-    auto vertex = ids_.at({id, netlist_.nodes[id].right});
-    while (remaining) {
-      const auto& v = graph_[vertex];
-      if (v.bit.node == kMissing || v.edges.size() != 1 ||
-          v.edges.front().inverted || v.edges.front().choice != kMissing)
-        return depth;
-      const auto& node = netlist_.nodes[v.bit.node];
-      if (node.kind == "ScanRegister") {
-        remaining -= node.Width();
-        const auto source = node.inputs.find("CaptureSource");
-        if (source != node.inputs.end()) {
-          if (std::any_of(source->second.begin(), source->second.end(),
-                          [&](const auto& bit) {
-                            return bit.node != kMissing &&
-                                   bit.node != v.bit.node;
-                          }))
-            return depth;
-          capture.replace(remaining, node.Width(),
-                          state_.ReadBits(source->second));
+  // Project each cared position onto either a captured bit or an input
+  // tick. This only nominates lengths. ScanEvents checks actual enables,
+  // routing and update effects, including clocked but unobserved branches.
+  std::vector<size_t> CandidateLengths(
+      const std::map<size_t, size_t>& depths,
+      const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& goals) {
+    if (depths.empty()) return {};
+    struct Projection {
+      Key pin;
+      size_t offset;
+      std::string capture, wanted;
+    };
+    std::vector<Projection> paths;
+    NetworkState snapshot(state_);
+    for (const auto& [ir, owner] : instruction_registers_)
+      snapshot.SetTapOutput(owner->ir_select, '0');
+    size_t minimum = 1, maximum = 0, work = 0;
+    const auto project = [&](size_t id, const std::string& bits) {
+      const auto& node = netlist_.nodes[id];
+      if (node.kind != "ScanRegister") return true;
+      work += graph_.size();
+      if (work > 1048576) return false;
+      const auto path =
+          TraceSerialPath(snapshot, ids_.at({id, node.right}), false);
+      work += path.width;
+      if (work > 1048576 || path.width < bits.size()) return false;
+      Projection p{{path.input.node, path.input.index},
+                   path.width - bits.size(),
+                   {},
+                   InvertBits(bits, path.inverted)};
+      for (auto it = path.registers.rbegin(); it != path.registers.rend();
+           ++it) {
+        const auto& reg = netlist_.nodes[it->first];
+        const auto source = reg.inputs.find("CaptureSource");
+        if (source == reg.inputs.end()) {
+          p.capture.append(reg.Width(), 'x');
+        } else {
+          p.capture += InvertBits(snapshot.ReadBits(source->second),
+                                  it->second != path.inverted);
         }
       }
-      vertex = v.edges.front().next;
+      maximum = std::max(maximum, path.width);
+      paths.push_back(std::move(p));
+      return true;
+    };
+    try {
+      for (auto root : roots_)
+        minimum =
+            std::max(minimum, TraceSerialPath(snapshot, root, false).width);
+      for (const auto& [id, depth] : depths)
+        if (depth && !project(id, preserved.at(id))) return {};
+      for (const auto& [id, bits] : goals)
+        if (!project(id, bits)) return {};
+    } catch (const std::runtime_error&) {
+      // A disconnected or unknown pre-scan route still has the event solver.
+      return {};
     }
-    for (size_t overlap = held.size() - 1; overlap; --overlap) {
-      const size_t start = held.size() - overlap;
-      size_t i = 0;
-      while (i < overlap &&
-             (held[start + i] == 'x' || held[start + i] == capture[i]))
-        ++i;
-      if (i == overlap) return depth - overlap;
+    // A dormant child can make the structural depth larger than every
+    // active projection. Include the full active path before that fallback.
+    for (size_t length = minimum; length <= maximum; ++length) {
+      std::map<Key, std::string> inputs;
+      bool valid = true;
+      for (const auto& p : paths) {
+        work += length + p.wanted.size();
+        if (work > 1048576) return {};
+        auto& input = inputs.try_emplace(p.pin, length, 'x').first->second;
+        for (size_t bit = 0; bit < p.wanted.size(); ++bit) {
+          const char value = p.wanted[bit];
+          if (value == 'x') continue;
+          const size_t pos = p.offset + bit;
+          if (pos >= length) {
+            valid = p.capture[pos - length] == value;
+          } else {
+            auto& drive = input[length - 1 - pos];
+            valid = drive == 'x' || drive == value;
+            drive = value;
+          }
+          if (!valid) break;
+        }
+        if (!valid) break;
+      }
+      if (valid) return {length};
     }
-    return depth;
+    return {};
   }
 
   Values SerialPins(const Values& state, const Frame& frame, size_t time,
@@ -11077,6 +11437,7 @@ class ScanScheduler::Impl {
     return steps;
   }
   struct ScanTargets {
+    bool direct_writes = true;
     std::map<size_t, std::string> goals, expected;
     std::map<size_t, std::map<int64_t, char>> data_reads;
     std::set<size_t> required, group_pins, port_goals;
@@ -11152,6 +11513,14 @@ class ScanScheduler::Impl {
                             ? std::string(target.bits.size(), 'x')
                             : PdlDataValue(context_, netlist_, target,
                                            operation.arguments[1]);
+      if (shared_tap_input_) {
+        const auto& name = operation.arguments[0];
+        if (read || target.declaration >= netlist_.nodes.size() ||
+            netlist_.nodes[target.declaration].kind != "ScanRegister" ||
+            name.compare(0, name.find_first_of("[("),
+                         netlist_.nodes[target.declaration].name) != 0)
+          targets.direct_writes = false;
+      }
       if (physical && !read && bits.find('x') != std::string::npos) {
         throw std::runtime_error("physical PDL requires binary scan loads");
       }
@@ -11397,11 +11766,1585 @@ class ScanScheduler::Impl {
     }
   }
 
+  // Preview only visible controls. Actual Update-DR can change a hidden
+  // selector, so each subsequent proposal starts from a fresh trace.
+  using SelectorLoads = std::map<size_t, std::string>;
+  std::optional<SelectorLoads> SharedSelector(const std::string& lane,
+                                              const std::set<size_t>& needed,
+                                              NetworkState snapshot,
+                                              const SelectorLoads& preserved,
+                                              size_t& work) {
+    if (needed.size() != 1 || work > 1048576) return {};
+    const auto& tap = netlist_.taps.at(lane);
+    const auto target = *needed.begin();
+    if (target == tap.instruction_register) return {};
+    snapshot.SetTapOutput(tap.ir_select, '0');
+    const auto out = tap.pins.at("tap_scan_out");
+    const auto root = ids_.at({out, netlist_.nodes[out].left});
+    std::set<size_t> muxes;
+    ConcretePath path;
+    try {
+      path = TraceSerialPath(snapshot, root, false, kMissing, &muxes);
+    } catch (const std::runtime_error&) {
+      return {};
+    }
+    if (path.registers.empty()) return {};
+    SelectorLoads visible;
+    for (const auto& [id, inverted] : path.registers) {
+      if (id == target) return {};
+      if (control_masks_.count(id) && !instruction_registers_.count(id) &&
+          !tap_data_registers_.count(id))
+        visible.emplace(id, WriteFill(id));
+    }
+    if (visible.empty()) return {};
+    const auto cost = EventWorkSize() + graph_.size();
+    const auto advances = [&](const SelectorLoads& loads) {
+      work += cost;
+      if (work > 1048576 || loads.empty()) return false;
+      NetworkState preview(snapshot);
+      for (const auto& [id, bits] : loads) {
+        if (bits.find_first_not_of("01") != std::string::npos ||
+            (preserved.count(id) &&
+             Masked(bits, preserved.at(id)) != preserved.at(id)))
+          return false;
+        const auto before = snapshot.Value(id);
+        for (size_t i = 0; i < bits.size(); ++i)
+          if (before[i] == 'x' && control_masks_.at(id)[i] == '1') return false;
+        preview.SetRegister(id, preview.Value(id, true), bits);
+      }
+      try {
+        const auto opened = TraceSerialPath(preview, root, false);
+        for (const auto& [id, inverted] : opened.registers)
+          if (id == target) return true;
+        // A longer route must extend the same tail toward the target.
+        if (opened.registers.size() <= path.registers.size() ||
+            !control_masks_.count(opened.registers.front().first))
+          return false;
+        const auto full = TraceSerialPath(
+            preview, ids_.at({target, netlist_.nodes[target].right}), false);
+        const auto suffix = [](const ConcretePath& shorter,
+                               const ConcretePath& longer) {
+          return shorter.registers.size() < longer.registers.size() &&
+                 std::equal(
+                     shorter.registers.rbegin(), shorter.registers.rend(),
+                     longer.registers.rbegin(),
+                     [](auto a, auto b) { return a.first == b.first; });
+        };
+        return suffix(path, opened) && suffix(opened, full);
+      } catch (const std::runtime_error&) {
+        return false;
+      }
+    };
+    // Try the leading gate first on ordinary nested paths.
+    for (const auto& [gate, inverted] : path.registers) {
+      if (!visible.count(gate)) continue;
+      const auto before = snapshot.Value(gate);
+      const auto& mask = control_masks_.at(gate);
+      for (size_t i = 0; i < mask.size() && work <= 1048576; ++i) {
+        if (mask[i] != '1' || before[i] == 'x') continue;
+        SelectorLoads loads{{gate, visible.at(gate)}};
+        loads.at(gate)[i] = before[i] == '1' ? '0' : '1';
+        if (advances(loads)) return loads;
+      }
+    }
+    // Map literal mux rows directly, retaining fill for don't-care bits.
+    for (auto mux : muxes) {
+      const auto& node = netlist_.nodes[mux];
+      const auto& selectors = node.inputs.at("SelectedBy");
+      for (const auto& row : node.choices) {
+        for (const auto& code : row.codes) {
+          work += selectors.size();
+          if (work > 1048576) return {};
+          SelectorLoads loads;
+          for (size_t i = 0; i < selectors.size(); ++i) {
+            const auto& bit = selectors[i];
+            if (code.data[i] == 'x' || !visible.count(bit.node)) continue;
+            auto& bits =
+                loads.try_emplace(bit.node, visible.at(bit.node)).first->second;
+            bits[Offset(netlist_.nodes[bit.node], bit.index)] =
+                (code.data[i] == '1') != bit.inverted ? '1' : '0';
+          }
+          if (advances(loads)) return loads;
+        }
+      }
+    }
+    // Logic between registers and a selector can require two changes.
+    std::vector<std::pair<size_t, size_t>> bits;
+    for (const auto& [id, load] : visible) {
+      const auto& mask = control_masks_.at(id);
+      for (size_t i = 0; i < mask.size(); ++i)
+        if (mask[i] == '1') bits.emplace_back(id, i);
+    }
+    for (size_t i = 0; i < bits.size(); ++i) {
+      for (size_t j = i + 1; j < bits.size(); ++j) {
+        if (work > 1048576) return {};
+        SelectorLoads loads;
+        for (auto [id, offset] : {bits[i], bits[j]}) {
+          auto& value = loads.try_emplace(id, visible.at(id)).first->second;
+          value[offset] = snapshot.Value(id)[offset] == '1' ? '0' : '1';
+        }
+        if (advances(loads)) return loads;
+      }
+    }
+    return {};
+  }
+
+  std::optional<ScanStep> OpenSharedSelector(const std::string& lane,
+                                             const std::set<size_t>& needed,
+                                             const SelectorLoads& preserved,
+                                             size_t& work,
+                                             std::set<size_t>& opened) {
+    const auto load = SharedSelector(lane, needed, state_, preserved, work);
+    if (!load) return {};
+    std::set<size_t> required;
+    for (const auto& [gate, bits] : *load) {
+      if (!opened.insert(gate).second)
+        throw ScheduleLimit("shared selector did not advance");
+      required.insert(gate);
+    }
+    auto step = TryNativeTapScan(*load, {}, required, false, preserved,
+                                 preserved, false, {}, {}, &lane);
+    if (!step)
+      throw ScheduleLimit("unresolved shared TAP selector preparation");
+    return std::move(step->front());
+  }
+
+  struct UnsupportedSelectorPath {};
+
+  std::map<size_t, std::string> SharedPathLoads(
+      const ConcretePath& path, const ScanTargets& action,
+      bool selector_retry = false) const {
+    std::map<size_t, std::string> loads;
+    for (const auto& [id, suffix] : path.registers) {
+      if (tap_data_registers_.count(id) || instruction_registers_.count(id) ||
+          (!selector_retry && control_masks_.count(id)))
+        throw ScheduleLimit("shared TAP dependency needs a fixed data path");
+      const auto goal = action.goals.find(id);
+      const auto& bits = goal != action.goals.end() ? goal->second
+                         : selector_retry && control_masks_.count(id)
+                             ? state_.Value(id)
+                             : WriteFill(id);
+      if (bits.size() != netlist_.nodes[id].Width() ||
+          bits.find_first_not_of("01") != std::string::npos ||
+          !loads.emplace(id, bits).second) {
+        if (selector_retry) throw UnsupportedSelectorPath{};
+        throw ScheduleLimit("unresolved shared TAP path load");
+      }
+    }
+    return loads;
+  }
+
+  static std::string SharedPathStream(
+      const ConcretePath& path, const std::map<size_t, std::string>& loads) {
+    std::string stream;
+    stream.reserve(path.width);
+    for (const auto& [id, suffix] : path.registers) {
+      const auto bits = InvertBits(loads.at(id), path.inverted != suffix);
+      stream.append(bits.rbegin(), bits.rend());
+    }
+    return stream;
+  }
+
+  bool DirectSharedPath(const ConcretePath& path,
+                        const TapRuntimeModel& tap) const {
+    const auto ir = tap.instruction_register;
+    if (path.inverted ||
+        state_.Value(ir).find_first_not_of("01") != std::string::npos)
+      return false;
+    size_t previous = kMissing;
+    for (auto it = path.registers.rbegin(); it != path.registers.rend(); ++it) {
+      const auto id = it->first;
+      if (it->second || instruction_registers_.count(id) ||
+          tap_data_registers_.count(id) || register_taps_.at(id) != ir ||
+          !DirectShiftInput(ids_.at({id, netlist_.nodes[id].right}), path,
+                            previous, ir))
+        return false;
+      previous = id;
+    }
+    return true;
+  }
+
+  // TDO can bypass a reserved register which still shifts and updates.
+  // Accept only a single direct extension of the entire visible chain.
+  std::optional<size_t> SharedHiddenHold(const TapRuntimeModel& tap,
+                                         const ConcretePath& visible,
+                                         const SelectorLoads& loads,
+                                         const SelectorLoads& preserved,
+                                         size_t& work) {
+    std::optional<size_t> hidden;
+    for (const auto& [id, bits] : preserved) {
+      const auto owner = register_taps_.find(id);
+      if (owner == register_taps_.end() ||
+          owner->second != tap.instruction_register ||
+          id == tap.instruction_register || loads.count(id))
+        continue;
+      const auto& node = netlist_.nodes[id];
+      if (hidden || bits.size() != node.Width() ||
+          bits.find_first_of("01") == std::string::npos)
+        throw UnsupportedSelectorPath{};
+      const size_t cost = graph_.size() + bits.size();
+      if (work > 1048576 || cost > 1048576 - work)
+        throw ScheduleLimit("shared TAP shift work limit");
+      work += cost;
+      auto snapshot = state_;
+      snapshot.SetTapOutput(tap.ir_select, '0');
+      ConcretePath full;
+      try {
+        full = TraceSerialPath(snapshot, ids_.at({id, node.right}), true);
+      } catch (const std::runtime_error&) {
+        throw UnsupportedSelectorPath{};
+      }
+      if (full.input.node != visible.input.node ||
+          full.input.index != visible.input.index ||
+          full.registers.size() != visible.registers.size() + 1 ||
+          full.registers.front().first != id ||
+          !std::equal(visible.registers.begin(), visible.registers.end(),
+                      full.registers.begin() + 1) ||
+          !DirectSharedPath(full, tap) || !NativeTapControls(full, true, &tap))
+        throw UnsupportedSelectorPath{};
+      hidden = id;
+    }
+    return hidden;
+  }
+
+  struct SharedShiftConflict : ScheduleLimit {
+    SharedShiftConflict()
+        : ScheduleLimit("no schedule for shared TAP subset") {}
+  };
+
+  struct HiddenLoad {
+    size_t lane;
+    std::string bits;
+  };
+
+  // Retry a fixed write only when the greedy drive exceeds the replay
+  // budget. A shortest drive for the first two distinct streams is also
+  // shortest for the group if every other stream fits as a subsequence.
+  std::string ShortestSharedDrive(std::vector<ScanLane>& lanes, size_t& work,
+                                  std::chrono::steady_clock::time_point start) {
+    const auto& a = lanes.front().serial;
+    const auto peer =
+        std::find_if(lanes.begin() + 1, lanes.end(),
+                     [&](const auto& lane) { return lane.serial != a; });
+    if (peer == lanes.end()) throw ScheduleLimit("shared TAP shift work limit");
+    const auto& b = peer->serial;
+    const size_t rows = a.size() + 1, cols = b.size() + 1;
+    constexpr size_t limit = 1048576;
+    if (work > limit || rows > (limit - work) / cols)
+      throw ScheduleLimit("shared TAP shift work limit");
+    work += rows * cols;
+    std::vector<uint32_t> lengths(rows * cols);
+    auto length = [&](size_t i, size_t j) -> uint32_t& {
+      return lengths[i * cols + j];
+    };
+    for (size_t i = rows; i-- > 0;) {
+      RemainingScanTime(start);
+      for (size_t j = cols; j-- > 0;) {
+        if (i == a.size() || j == b.size())
+          length(i, j) = (a.size() - i) + (b.size() - j);
+        else if (a[i] == b[j])
+          length(i, j) = 1 + length(i + 1, j + 1);
+        else
+          length(i, j) = 1 + std::min(length(i + 1, j), length(i, j + 1));
+      }
+    }
+    const size_t slots = length(0, 0);
+    if (slots > (limit - work) / lanes.size() ||
+        !NativeTapShape(false, true, slots + 5))
+      throw ScheduleLimit("shared TAP shift work limit");
+    work += lanes.size() * slots;
+
+    std::string drive;
+    drive.reserve(slots);
+    size_t i = 0, j = 0;
+    while (i < a.size() || j < b.size()) {
+      // A tie advances the first physical lane. Equal heads pulse both.
+      const char bit =
+          j == b.size() ||
+                  (i < a.size() &&
+                   (a[i] == b[j] || length(i + 1, j) <= length(i, j + 1)))
+              ? a[i]
+              : b[j];
+      drive += bit;
+      if (i < a.size() && a[i] == bit) ++i;
+      if (j < b.size() && b[j] == bit) ++j;
+    }
+    // Taking the earliest matching slot leaves the largest possible
+    // suffix for the remaining bits of this lane.
+    for (auto& lane : lanes) {
+      RemainingScanTime(start);
+      lane.shift_enable.clear();
+      size_t next = 0;
+      for (char bit : drive) {
+        const bool pulse =
+            next < lane.serial.size() && lane.serial[next] == bit;
+        lane.shift_enable += pulse ? '1' : '0';
+        if (pulse) ++next;
+      }
+      if (next != lane.serial.size())
+        throw ScheduleLimit("shared TAP shift work limit");
+    }
+    return drive;
+  }
+
+  // Keep the longest remaining path moving. On ties prefer the bit that
+  // advances more TAPs, then the first lane in stable physical order.
+  void PlanSharedShifts(std::vector<ScanLane>& lanes,
+                        std::map<size_t, HiddenLoad>& hidden, bool fixed_write,
+                        size_t& work,
+                        std::chrono::steady_clock::time_point start) {
+    std::vector<size_t> next(lanes.size());
+    std::string drive;
+    for (;;) {
+      size_t longest = 0, count[2] = {};
+      char bit = '0';
+      for (size_t i = 0; i < lanes.size(); ++i) {
+        auto& stream = lanes[i].serial;
+        const auto left = stream.size() - next[i];
+        if (!left) continue;
+        // Only the two-TAP hidden retry admits free data. Match the
+        // peer so both clocks can pulse, or drive zero if both are free.
+        auto& digit = stream[next[i]];
+        if (digit == 'x') {
+          if (lanes.size() != 2) throw UnsupportedSelectorPath{};
+          const size_t peer = 1 - i;
+          const auto& other = lanes[peer].serial;
+          digit =
+              next[peer] < other.size() && other[next[peer]] == '1' ? '1' : '0';
+        }
+        ++count[digit - '0'];
+        if (left > longest) {
+          longest = left;
+          bit = digit;
+        }
+      }
+      if (!longest) break;
+      if (work > 1048576 || lanes.size() > 1048576 - work)
+        throw ScheduleLimit("shared TAP shift work limit");
+      work += lanes.size();
+      RemainingScanTime(start);
+      for (size_t i = 0; i < lanes.size(); ++i) {
+        const auto& stream = lanes[i].serial;
+        if (stream.size() - next[i] == longest &&
+            count[stream[next[i]] - '0'] > count[bit - '0'])
+          bit = stream[next[i]];
+      }
+      drive += bit;
+      for (size_t i = 0; i < lanes.size(); ++i) {
+        auto& lane = lanes[i];
+        const bool pulse =
+            next[i] < lane.serial.size() && lane.serial[next[i]] == bit;
+        lane.shift_enable += pulse ? '1' : '0';
+        if (pulse) ++next[i];
+      }
+    }
+    if (!NativeTapShape(false, true, drive.size() + 5)) {
+      if (!fixed_write || lanes.size() < 2)
+        throw ScheduleLimit("shared TAP shift work limit");
+      drive = ShortestSharedDrive(lanes, work, start);
+    }
+    // Save the local shift prefix before replacing it with the shared drive.
+    for (auto& [id, load] : hidden) {
+      const auto& stream = lanes[load.lane].serial;
+      std::copy_n(stream.begin(), load.bits.size(), load.bits.rbegin());
+    }
+    for (auto& lane : lanes) {
+      lane.serial = drive;
+      const auto expected = std::move(lane.serial_expected);
+      lane.serial_expected.clear();
+      size_t pos = 0;
+      for (char enable : lane.shift_enable)
+        lane.serial_expected += enable == '1' ? expected[pos++] : 'x';
+    }
+  }
+
+  enum class SharedPathMode { Fixed, OpenSelector, SelectorRetry };
+
+  // A shorter coincident lane retains the shared suffix. A preferred
+  // selector value alone cannot rule out a different coincident load.
+  static bool RequiredSuffixConflict(const std::string& a,
+                                     const std::string& b) {
+    for (size_t k = 1; k <= std::min(a.size(), b.size()); ++k) {
+      const char x = a[a.size() - k], y = b[b.size() - k];
+      if (x != 'x' && y != 'x' && x != y) return true;
+    }
+    return false;
+  }
+
+  ScanStep SharedSubset(const ScanTargets& targets,
+                        const std::set<std::string>& participants,
+                        const std::map<size_t, std::string>& preserved,
+                        const std::map<size_t, std::string>& desired,
+                        const std::set<Key>& scope,
+                        const PioObservation& observe,
+                        size_t* shift_work = nullptr,
+                        std::chrono::steady_clock::time_point start = {},
+                        SharedPathMode mode = SharedPathMode::Fixed) {
+    const bool selector_path = mode != SharedPathMode::Fixed;
+    const bool open = mode == SharedPathMode::OpenSelector;
+    std::vector<std::string> required_streams;
+    const auto reject = [] {
+      throw ScheduleLimit("no schedule for shared TAP subset");
+    };
+    const auto ineligible = [&] {
+      // Ineligible selector paths defer to the original solver.
+      if (selector_path) throw UnsupportedSelectorPath{};
+      reject();
+    };
+    ScanStep step;
+    step.together = true;
+    std::map<size_t, ScanControl> controls;
+    std::vector<std::pair<BitReference, ScanLane>> lanes;
+    struct Capture {
+      std::string lane;
+      size_t id;
+      bool inverted;
+      size_t offset;
+      std::string bits;
+      size_t index, cursor = 0;
+    };
+    std::vector<Capture> captures;
+    std::map<size_t, HiddenLoad> hidden_loads;
+    std::set<size_t> physical;
+    std::set<size_t> modes, active;
+    for (const auto& [name, tap] : netlist_.taps) {
+      if (!modes.insert(tap.pins.at("tap_scan_mode")).second) ineligible();
+      if (!participants.count(name)) continue;
+      active.insert(tap.instruction_register);
+      ConcretePath path;
+      try {
+        path = RawTapPath(false, false, &name);
+      } catch (const std::runtime_error&) {
+        if (!selector_path && !targets.groups.empty()) throw;
+        // A hidden path may still be accessible via isolated setup.
+        ineligible();
+      }
+      if (path.registers.empty() || !NativeTapControls(path, true, &tap) ||
+          (!lanes.empty() && (lanes.front().first.node != path.input.node ||
+                              lanes.front().first.index != path.input.index)))
+        ineligible();
+      if (selector_path) {
+        const size_t cost = graph_.size() + path.width;
+        if (*shift_work > 1048576 || cost > 1048576 - *shift_work)
+          throw ScheduleLimit("shared TAP shift work limit");
+        *shift_work += cost;
+        if (!DirectSharedPath(path, tap)) throw UnsupportedSelectorPath{};
+      }
+      const auto loads = SharedPathLoads(path, targets, selector_path);
+      const auto output = tap.pins.at("tap_scan_out");
+      ScanLane lane{netlist_.nodes[path.input.node].name,
+                    netlist_.nodes[output].name,
+                    SharedPathStream(path, loads),
+                    {}};
+      if (open) required_streams.emplace_back();
+      bool payload = false;
+      for (const auto& [id, suffix] : path.registers) {
+        if (!physical.insert(id).second) ineligible();
+        const auto& bits = loads.at(id);
+        const auto& node = netlist_.nodes[id];
+        if (open) {
+          if (control_masks_.count(id)) {
+            // Native TAP controls hold the route through capture and shift.
+            // Only a requested selector may change at the common update.
+            const auto current = state_.Value(id);
+            if (current.find_first_not_of("01") != std::string::npos ||
+                (bits != current && !targets.explicit_goals.count(id)))
+              ineligible();
+          } else {
+            if (!targets.required.count(id)) ineligible();
+            payload = true;
+          }
+          // Solve requires the full resolved load, including controlling
+          // fill for slices and X bits. An omitted selector is still free.
+          if (targets.required.count(id))
+            required_streams.back().append(bits.rbegin(), bits.rend());
+          else
+            required_streams.back().append(bits.size(), 'x');
+        }
+        step.loads.emplace(node.name, bits);
+        if (targets.required.count(id) ||
+            (selector_path && control_masks_.count(id)))
+          step.writes.emplace(node.name, bits);
+        controls.emplace(id, ScanControl{'1', '0', '0', '1'});
+        const auto offset = lane.serial_expected.size();
+        const auto read = targets.expected.find(id);
+        if (read == targets.expected.end()) {
+          lane.serial_expected.append(bits.size(), 'x');
+          continue;
+        }
+        AppendReadScope(node, read->second, scope, &step.expected);
+        const auto compare = InvertBits(read->second, suffix);
+        lane.serial_expected.append(compare.rbegin(), compare.rend());
+        if (observe)
+          captures.push_back({name, id, suffix, offset,
+                              std::string(bits.size(), 'x'), lanes.size()});
+      }
+      if (lane.serial.size() != path.width) ineligible();
+      if (open && !payload) ineligible();
+      if (mode == SharedPathMode::SelectorRetry) {
+        if (auto id =
+                SharedHiddenHold(tap, path, loads, preserved, *shift_work)) {
+          // Only unprotected data may be chosen during the full overwrite.
+          // Keep the original reservation for regenerated PDL.
+          const auto& mask = preserved.at(*id);
+          auto bits = state_.Value(*id);
+          if (bits.find_first_not_of("01x") != std::string::npos ||
+              Masked(bits, mask) != mask ||
+              (control_masks_.count(*id) &&
+               bits.find('x') != std::string::npos))
+            throw UnsupportedSelectorPath{};
+          lane.serial.insert(lane.serial.begin(), bits.rbegin(), bits.rend());
+          lane.serial_expected.append(bits.size(), 'x');
+          hidden_loads.emplace(*id, HiddenLoad{lanes.size(), std::move(bits)});
+          step.extended_holds.emplace(*id, mask);
+        }
+      }
+      lanes.emplace_back(path.input, std::move(lane));
+    }
+    if (lanes.empty() ||
+        !std::includes(physical.begin(), physical.end(),
+                       targets.required.begin(), targets.required.end()))
+      ineligible();
+    const auto& stream = std::max_element(lanes.begin(), lanes.end(),
+                                          [](const auto& a, const auto& b) {
+                                            return a.second.serial.size() <
+                                                   b.second.serial.size();
+                                          })
+                             ->second.serial;
+    if (!NativeTapShape(false, true, stream.size() + 5) ||
+        stream.size() > 1048576 / lanes.size()) {
+      if (selector_path) throw ScheduleLimit("shared TAP shift work limit");
+      reject();
+    }
+    const bool aligned =
+        std::all_of(lanes.begin(), lanes.end(), [&](const auto& entry) {
+          const auto& bits = entry.second.serial;
+          return stream.compare(stream.size() - bits.size(), bits.size(),
+                                bits) == 0;
+        });
+    if (selector_path &&
+        std::none_of(physical.begin(), physical.end(),
+                     [&](size_t id) { return control_masks_.count(id); }))
+      ineligible();
+    if (mode == SharedPathMode::SelectorRetry && aligned) ineligible();
+    if (open && !aligned &&
+        (required_streams.size() != 2 ||
+         !RequiredSuffixConflict(required_streams[0], required_streams[1])))
+      ineligible();
+    if (!aligned && !shift_work) throw SharedShiftConflict();
+    for (auto& [input, lane] : lanes) {
+      if (aligned) {
+        lane.serial = stream;
+        lane.serial_expected.resize(stream.size(), 'x');
+      }
+      step.lanes.push_back(lane);
+    }
+    if (!aligned) {
+      PlanSharedShifts(
+          step.lanes, hidden_loads,
+          mode != SharedPathMode::SelectorRetry && targets.expected.empty(),
+          *shift_work, start);
+      for (size_t i = 0; i < lanes.size(); ++i) lanes[i].second = step.lanes[i];
+    }
+    auto held = preserved;
+    auto run = std::make_unique<TapExecution>(*execution_);
+    run->TakeControlEvents();
+    run->TakeResetEvents();
+    const auto check = [&](const NetworkState& state) {
+      CheckPreserved(state, held, desired);
+    };
+    std::function<void(size_t, const NetworkState&)> sample;
+    if (!captures.empty() || !aligned)
+      sample = [&](size_t tick, const NetworkState&) {
+        if (!aligned) RemainingScanTime(start);
+        for (auto& read : captures) {
+          if (!aligned && step.lanes[read.index].shift_enable[tick] != '1')
+            continue;
+          const auto pos = read.cursor++;
+          if (pos >= read.offset && pos - read.offset < read.bits.size())
+            read.bits[read.bits.size() - 1 - (pos - read.offset)] =
+                run->ReadTdo(read.lane);
+        }
+      };
+    const auto [writable, reset] =
+        ReplayTapStep(step, lanes, controls, run.get(), check, sample, nullptr,
+                      false, {}, {}, &participants);
+    const auto events = run->TakeControlEvents();
+    if (!run->TakeResetEvents().empty() ||
+        events.size() != controls.size() + step.extended_holds.size() ||
+        writable != physical)
+      reject();
+    for (const auto& [id, ir] : register_taps_) {
+      const bool hidden = step.extended_holds.count(id);
+      if (controls.count(id) || hidden) {
+        // Update consumes the shift contents. The following idle edge
+        // invalidates that shadow, so compare the sampled control event.
+        const auto bits = run->State().Value(id);
+        if (!events.count(id) || events.at(id) != bits ||
+            (hidden ? hidden_loads.at(id).bits != bits
+                    : step.loads.at(netlist_.nodes[id].name) != bits))
+          reject();
+      } else if (run->State().Value(id) != state_.Value(id) ||
+                 (!active.count(ir) &&
+                  run->State().Value(id, true) != state_.Value(id, true)))
+        reject();
+    }
+    if (open || !aligned) RemainingScanTime(start);
+    for (const auto& read : captures) {
+      const auto target =
+          ResolvePdlTarget(netlist_, netlist_.nodes[read.id].name);
+      observe(target.bits, InvertBits(read.bits, read.inverted));
+    }
+    for (auto id : physical) fill_[id] = step.loads.at(netlist_.nodes[id].name);
+    state_.Restore(run->State());
+    execution_ = std::move(run);
+    return step;
+  }
+
+  // AddScanGoals inserts defaults after it records the explicit group.
+  // Only an otherwise idle owner may be restored independently.
+  std::set<size_t> RestorationOnly(const ScanTargets& targets) const {
+    std::set<size_t> result, busy;
+    for (size_t id : targets.required) {
+      const auto owner = register_taps_.find(id);
+      if (owner == register_taps_.end()) return {};
+      if (end_states_.count(id) && targets.goals.count(id) &&
+          !targets.explicit_goals.count(id) && !targets.expected.count(id))
+        result.insert(id);
+      else
+        busy.insert(owner->second);
+    }
+    for (size_t id : result)
+      if (busy.count(register_taps_.at(id))) return {};
+    return result;
+  }
+
+  std::vector<ScanStep> SharedApply(
+      const std::vector<Operation>& operations, const ScanTargets& targets,
+      bool together, const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired, const std::set<Key>& scope,
+      const PioObservation& observe,
+      std::chrono::steady_clock::time_point start) {
+    if (!together || end_states_.empty() || targets.explicit_goals.empty() ||
+        !targets.expected.empty() || !targets.groups.count({kMissing, false}) ||
+        !targets.port_goals.empty() || !targets.data_reads.empty() ||
+        !targets.port_drivers.empty())
+      return SharedAccess(operations, targets, together, preserved, desired,
+                          scope, observe, start);
+
+    const auto idle = RestorationOnly(targets);
+    // The joint write also covers any AccessTogether alias contained
+    // within it. Never split an alias member out as idle cleanup.
+    if (idle.empty() ||
+        targets.required.size() !=
+            idle.size() + targets.explicit_goals.size() ||
+        std::any_of(targets.groups.begin(), targets.groups.end(),
+                    [&](const auto& entry) {
+                      const auto& members = entry.second.members;
+                      return !std::includes(targets.explicit_goals.begin(),
+                                            targets.explicit_goals.end(),
+                                            members.begin(), members.end());
+                    }))
+      return SharedAccess(operations, targets, together, preserved, desired,
+                          scope, observe, start);
+
+    std::set<size_t> owners;
+    for (auto id : targets.required) owners.insert(register_taps_.at(id));
+    if (owners.size() == netlist_.taps.size() &&
+        (!stil_ || !stil_->HasDifferentTimeplates())) {
+      try {
+        return SharedAccess(operations, targets, true, preserved, desired,
+                            scope, observe, start);
+      } catch (const ScheduleLimit&) {
+        // A cleanup load can conflict with a requested bit on the shared pin.
+        RemainingScanTime(start);
+      }
+    }
+    ScanTargets cleanup, group = targets;
+    for (auto id : idle) {
+      cleanup.required.insert(id);
+      cleanup.goals.insert(group.goals.extract(id));
+      group.required.erase(id);
+    }
+    Impl trial(*this);
+    auto steps = trial.SharedAccess(operations, cleanup, false, preserved,
+                                    preserved, {}, {}, start);
+    // A standalone cleanup apply would also restore a pending bit on
+    // an explicit owner. Let the group infer these clocks on replay.
+    const bool implicit = trial.NeedsEndState(end_states_);
+    auto final = trial.SharedAccess(operations, group, true, preserved, desired,
+                                    scope, {}, start);
+    if (steps.size() + final.size() > kMaxSteps ||
+        trial.NeedsEndState(EndGoals(operations)))
+      throw ScheduleLimit("unresolved shared TAP restoration");
+    if (implicit) {
+      for (auto& step : steps) {
+        step.implicit_setup = true;
+        final.back().extended_holds.merge(step.extended_holds);
+      }
+    }
+    steps.insert(steps.end(), std::make_move_iterator(final.begin()),
+                 std::make_move_iterator(final.end()));
+    state_.Restore(trial.state_);
+    fill_ = std::move(trial.fill_);
+    execution_ = std::move(trial.execution_);
+    return steps;
+  }
+
+  bool SameCaptureSource(const NetworkState& trial,
+                         const std::set<Key>& scope) const {
+    for (const auto& [id, index] : scope) {
+      const auto& node = netlist_.nodes[id];
+      const auto capture = node.inputs.find("CaptureSource");
+      if (capture == node.inputs.end()) continue;
+      const auto& bit = capture->second.at(Offset(node, index));
+      if (state_.Read(bit) != trial.Read(bit)) return false;
+    }
+    return true;
+  }
+
+  std::optional<std::vector<ScanStep>> PrepareSharedLane(
+      const std::string& lane, const std::string& code,
+      const std::map<size_t, std::string>& preserved) {
+    const auto& tap = netlist_.taps.at(lane);
+    const auto ir = tap.instruction_register;
+    auto prep =
+        TryNativeTapScan({{ir, code}}, {{ir, tap.bsdl.capture}}, {ir}, false,
+                         preserved, preserved, false, {}, {}, &lane);
+    // Explicit IR applies restore pending defaults before the data access.
+    if (prep && NeedsEndState(end_states_)) prep->front().implicit_setup = true;
+    return prep;
+  }
+
+  std::vector<ScanStep> PrepareSharedGroup(
+      const std::vector<Operation>& setup, bool joint,
+      const std::map<size_t, std::string>& codes,
+      const std::map<size_t, std::string>& preserved,
+      std::chrono::steady_clock::time_point start) {
+    if (joint) {
+      auto prepare = setup;
+      for (const auto& [ir, bits] : codes) {
+        prepare.push_back({"iRead",
+                           {netlist_.nodes[ir].name,
+                            "0b" + instruction_registers_.at(ir)->bsdl.capture},
+                           setup.front().origin,
+                           {}});
+      }
+      return Solve(prepare, true, 1, {}, false, preserved, false, true, {},
+                   false, {}, nullptr, false, start);
+    }
+    if (codes.size() >= kMaxSteps)
+      throw ScheduleLimit("shared TAP instruction step limit");
+    std::vector<ScanStep> steps;
+    for (const auto& [lane, tap] : netlist_.taps) {
+      if (!codes.count(tap.instruction_register)) continue;
+      RemainingScanTime(start);
+      auto prep = PrepareSharedLane(lane, codes.at(tap.instruction_register),
+                                    preserved);
+      if (!prep) throw ScheduleLimit("unresolved shared TAP preparation");
+      steps.push_back(std::move(prep->front()));
+    }
+    return steps;
+  }
+
+  void CommitShared(Impl& trial, std::vector<ScanStep>& steps,
+                    const std::map<size_t, std::string>& preserved,
+                    const std::map<size_t, std::string>& end) {
+    if (trial.NeedsEndState(end))
+      throw ScheduleLimit("unresolved shared TAP restoration");
+    // Implicit instructions are selected again on PDL replay. Keep the
+    // bits that constrained their selection through the emitted apply.
+    for (const auto& step : steps) {
+      if (!step.implicit_setup || !step.instruction) continue;
+      for (const auto& [name, bits] : step.loads) {
+        const auto ir = netlist_.node_ids.at(name);
+        if (preserved.count(ir)) {
+          auto emitted =
+              std::find_if(steps.rbegin(), steps.rend(),
+                           [](const ScanStep& s) { return !s.implicit_setup; });
+          if (emitted == steps.rend())
+            throw ScheduleLimit("unresolved shared TAP restoration");
+          emitted->extended_holds.emplace(ir, preserved.at(ir));
+        }
+      }
+    }
+    state_.Restore(trial.state_);
+    fill_ = std::move(trial.fill_);
+    execution_ = std::move(trial.execution_);
+  }
+
+  struct BlockedOrder {
+    std::vector<size_t> choices;
+    size_t prefix_steps;
+  };
+
+  std::optional<std::vector<ScanStep>> ScheduleSharedGroups(
+      const std::vector<Operation>& operations, const ScanTargets& targets,
+      bool together, const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired, const std::set<Key>& scope,
+      const PioObservation& observe,
+      std::chrono::steady_clock::time_point start) {
+    // Rebuild the prefix on a fresh trial. Its successful unchanged-fill
+    // reads and batches must consume the same obligations before the retry.
+    std::vector<size_t> order;
+    std::optional<BlockedOrder> blocked;
+    bool replay = false;
+    size_t work = 0;
+    for (size_t attempt = 0; attempt < kMaxSteps; ++attempt) {
+      RemainingScanTime(start);
+      auto plan =
+          TrySharedOrder(operations, targets, together, preserved, desired,
+                         scope, observe, start, work, order, blocked, replay);
+      if (plan || replay) return plan;
+      if (order.empty()) {
+        if (!blocked) return {};
+        order = std::move(blocked->choices);
+        replay = true;
+      }
+    }
+    throw ScheduleLimit("unresolved shared TAP order within retry limit");
+  }
+
+  std::optional<std::vector<ScanStep>> TrySharedOrder(
+      const std::vector<Operation>& operations, const ScanTargets& targets,
+      bool together, const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired, const std::set<Key>& scope,
+      const PioObservation& observe,
+      std::chrono::steady_clock::time_point start, size_t& work,
+      std::vector<size_t>& order, std::optional<BlockedOrder>& blocked,
+      bool replay) {
+    if (targets.required.size() > kMaxSteps) return {};
+    const auto cleanup = RestorationOnly(targets);
+    if (NeedsEndState(end_states_) && cleanup.empty()) return {};
+    std::map<size_t, std::string> lanes;
+    std::map<std::string, std::set<size_t>> owners;
+    for (const auto& [name, tap] : netlist_.taps)
+      for (auto id : targets.required)
+        if (register_taps_.at(id) == tap.instruction_register) {
+          if (instruction_registers_.count(id) || control_masks_.count(id))
+            return {};
+          lanes.emplace(id, name);
+          owners[name].insert(id);
+        }
+
+    bool joint = false;
+    auto setup = PrepareInstructions(targets.required, operations, preserved,
+                                     &joint, &work);
+    std::map<size_t, std::string> codes;
+    for (const auto& op : setup)
+      codes.emplace(netlist_.node_ids.at(op.arguments[0]),
+                    op.arguments[1].substr(2));
+    Impl trial(*this);
+    auto steps = trial.PrepareSharedGroup(
+        setup,
+        joint && cleanup.empty() &&
+            (!stil_ || !stil_->HasDifferentTimeplates()),
+        codes, preserved, start);
+    std::map<std::string, std::map<size_t, std::string>> loads;
+    std::map<std::string, std::string> streams;
+    for (const auto& [lane, requested] : owners) {
+      const auto path = trial.RawTapPath(false, false, &lane);
+      auto physical = trial.SharedPathLoads(path, targets);
+      for (auto id : requested)
+        if (!physical.count(id))
+          throw ScheduleLimit("target outside shared TAP data path");
+      streams.emplace(lane, SharedPathStream(path, physical));
+      loads.emplace(lane, std::move(physical));
+    }
+
+    std::vector<std::pair<std::vector<BitReference>, std::string>> samples;
+    const auto collect = [&](const auto& bits, const auto& data) {
+      if (observe) samples.emplace_back(bits, data);
+    };
+    // A common capture does not require the subsequent writes to share
+    // an update. Merge overlapping obligations separately for each kind.
+    using Groups = std::map<size_t, std::set<size_t>>;
+    const auto join = [](Groups& groups, const std::set<size_t>& members) {
+      std::set<size_t> joined = members;
+      for (auto id : members) {
+        const auto& prior = groups[id];
+        joined.insert(prior.begin(), prior.end());
+      }
+      for (auto id : joined) groups[id] = joined;
+    };
+    Groups writes, captures;
+    for (auto id : targets.explicit_goals) writes[id].insert(id);
+    for (const auto& [key, group] : targets.groups) {
+      for (auto id : group.members)
+        if (!lanes.count(id) || cleanup.count(id)) return {};
+      join(group.read ? captures : writes, group.members);
+    }
+    for (const auto& [id, bits] : targets.expected) captures[id].insert(id);
+    // Prefer a single capture and update wherever the streams permit it.
+    const auto combined = [&] {
+      auto groups = writes;
+      for (const auto& [id, members] : captures)
+        if (id == *members.begin()) join(groups, members);
+      // A scan updates all storage on that owner's selected path.
+      for (const auto& [lane, requested] : owners) {
+        if (requested.size() < 2) continue;
+        std::set<size_t> active;
+        for (auto id : requested)
+          if (groups.count(id)) active.insert(id);
+        join(groups, active);
+      }
+      return groups;
+    };
+    auto groups = combined();
+
+    auto remaining = scope;
+    auto pending = targets.required;
+    for (auto id : cleanup) pending.erase(id);
+    auto reads = targets.expected;
+    const auto participants_for = [&](const std::set<size_t>& members) {
+      std::set<std::string> result;
+      for (auto id : members) result.insert(lanes.at(id));
+      return result;
+    };
+    std::vector<size_t> chosen;
+    size_t branch = 0;
+    const auto retry = [&] {
+      if (replay) return false;
+      if (!branch) {
+        order.clear();
+        return blocked.has_value();
+      }
+      chosen.resize(branch);
+      ++chosen.back();
+      order = std::move(chosen);
+      return true;
+    };
+    const auto cost = EventWorkSize();
+    const bool skew = stil_ && stil_->HasDifferentTimeplates();
+    bool independent = false;
+    const auto run = [&](const std::set<size_t>& members, bool read_only) {
+      ScanTargets action;
+      const auto participants = participants_for(members);
+      if (read_only)
+        for (const auto& lane : participants)
+          for (const auto& [id, bits] : loads.at(lane))
+            if (trial.WriteFill(id) != trial.state_.Value(id))
+              throw ScheduleLimit("shared TAP read changes transit storage");
+      for (auto id : members) {
+        action.required.insert(id);
+        action.goals.emplace(id, read_only ? trial.WriteFill(id)
+                                           : loads.at(lanes.at(id)).at(id));
+        if (reads.count(id)) action.expected.emplace(id, reads.at(id));
+      }
+      if (participants.size() > 1) {
+        steps.push_back(
+            trial.SharedSubset(action, participants, preserved, desired, scope,
+                               collect, independent ? &work : nullptr, start));
+      } else {
+        auto scan = trial.TryNativeTapScan(
+            action.goals, action.expected, members,
+            together && !read_only &&
+                targets.explicit_goals.count(*members.begin()),
+            preserved, desired, false, {}, collect, &*participants.begin());
+        if (!scan) throw ScheduleLimit("unresolved shared TAP data access");
+        auto& step = scan->front();
+        OmitSharedTransit(step, members);
+        step.expected.clear();
+        for (const auto& [id, bits] : action.expected)
+          AppendReadScope(netlist_.nodes[id], bits, scope, &step.expected);
+        steps.push_back(std::move(step));
+      }
+      for (auto id : members) {
+        if (!read_only || !writes.count(id)) pending.erase(id);
+        reads.erase(id);
+        captures.erase(id);
+      }
+      for (auto it = remaining.begin(); it != remaining.end();)
+        if (members.count(it->first))
+          it = remaining.erase(it);
+        else
+          ++it;
+    };
+
+    while (!pending.empty()) {
+      RemainingScanTime(start);
+      if (steps.size() >= kMaxSteps ||
+          !SameCaptureSource(trial.state_, remaining)) {
+        if (retry()) return {};
+        throw ScheduleLimit("unresolved shared TAP capture order");
+      }
+      const auto safe = [&](const std::set<size_t>& members) {
+        work += cost + remaining.size();
+        if (work > 1048576)
+          throw ScheduleLimit("shared TAP dependency work limit");
+        auto projected = trial.state_;
+        for (const auto& lane : participants_for(members))
+          for (const auto& [reg, bits] : loads.at(lane))
+            projected.SetRegister(reg, bits, bits);
+        auto later = remaining;
+        for (auto it = later.begin(); it != later.end();)
+          if (members.count(it->first))
+            it = later.erase(it);
+          else
+            ++it;
+        return SameCaptureSource(projected, later);
+      };
+      std::set<size_t> candidate;
+      const auto first =
+          chosen.size() < order.size() ? order[chosen.size()] : 0;
+      for (auto it = pending.lower_bound(first); it != pending.end(); ++it) {
+        const auto& members = groups.at(*it);
+        if (*members.begin() == *it && safe(members)) {
+          candidate = members;
+          chosen.push_back(*it);
+          // Once captures are complete, permuting disjoint writes
+          // cannot resolve a stream conflict within a required group.
+          if (!remaining.empty() &&
+              std::any_of(std::next(it), pending.end(), [&](size_t id) {
+                return *groups.at(id).begin() == id;
+              }))
+            branch = chosen.size();
+          break;
+        }
+      }
+      if (candidate.empty() && first) {
+        if (retry()) return {};
+        throw ScheduleLimit("unresolved shared TAP capture order");
+      }
+      // Several independent cycles can require different data on TDI.
+      // Each possible longest stream determines one compatible batch.
+      if (candidate.empty() && pending.size() > 2) {
+        std::vector<std::set<size_t>> batches;
+        std::set<std::pair<std::string, size_t>> tried;
+        for (auto seed : pending) {
+          const auto& stream = streams.at(lanes.at(seed));
+          const auto clock = [&](size_t id) {
+            return netlist_.taps.at(lanes.at(id)).pins.at("tap_scan_clock");
+          };
+          if (!tried.emplace(stream, skew ? clock(seed) : kMissing).second)
+            continue;
+          std::set<size_t> batch;
+          for (auto id : pending) {
+            const auto& members = groups.at(id);
+            if (*members.begin() != id) continue;
+            if (std::all_of(members.begin(), members.end(), [&](auto member) {
+                  const auto& bits = streams.at(lanes.at(member));
+                  work += bits.size();
+                  if (work > 1048576)
+                    throw ScheduleLimit("shared TAP dependency work limit");
+                  return bits.size() <= stream.size() &&
+                         stream.compare(stream.size() - bits.size(),
+                                        bits.size(), bits) == 0 &&
+                         (!skew || !stil_->HasDifferentTimeplates(
+                                       {clock(seed), clock(member)}));
+                }))
+              batch.insert(members.begin(), members.end());
+          }
+          if (batch.size() > 1 && batch.count(seed) &&
+              std::find(batches.begin(), batches.end(), batch) == batches.end())
+            batches.push_back(std::move(batch));
+        }
+        std::stable_sort(
+            batches.begin(), batches.end(),
+            [](const auto& a, const auto& b) { return a.size() > b.size(); });
+        for (const auto& batch : batches)
+          if (safe(batch)) {
+            candidate = batch;
+            break;
+          }
+      }
+      if (candidate.empty()) candidate = pending;
+      independent = replay && steps.size() >= blocked->prefix_steps;
+      bool mismatch = false;
+      try {
+        run(candidate, false);
+        continue;
+      } catch (const SharedShiftConflict&) {
+        mismatch = true;
+      } catch (const ScheduleLimit&) {
+        RemainingScanTime(start);
+        if (independent || candidate.size() == 1) throw;
+      }
+      // Consume one whole capture group with unchanged fill. A successful
+      // scan removes its capture obligation but leaves all writes intact.
+      bool sampled = false;
+      for (auto id : candidate) {
+        if (!captures.count(id) || id != *captures.at(id).begin()) continue;
+        const auto members = captures.at(id);
+        work += cost + members.size();
+        if (work > 1048576)
+          throw ScheduleLimit("shared TAP dependency work limit");
+        if (!std::all_of(members.begin(), members.end(), [&](size_t member) {
+              return trial.WriteFill(member) == trial.state_.Value(member);
+            }))
+          continue;
+        try {
+          run(members, true);
+          sampled = true;
+          break;
+        } catch (const ScheduleLimit&) {
+          if (independent) throw;
+          RemainingScanTime(start);
+        }
+      }
+      if (!sampled) {
+        // Revisit the first blocked stream only after ordinary orders fail.
+        if (mismatch && !blocked) blocked = BlockedOrder{chosen, steps.size()};
+        if (retry()) return {};
+        throw ScheduleLimit("unresolved shared TAP capture cycle");
+      }
+      groups = combined();
+    }
+    if (!cleanup.empty() || trial.NeedsEndState(end_states_)) {
+      // A separate apply restores the driver early. Rebuild one logical
+      // request from the resolved bits, keeping aliases and the original
+      // grouping. Physical fill on a reader is not a joint write.
+      for (auto& step : steps)
+        if (!step.instruction) step.implicit_setup = true;
+      auto& logical = steps.back();
+      logical.implicit_setup = false;
+      logical.together = together;
+      logical.writes.clear();
+      logical.expected.clear();
+      for (const auto& op : operations) {
+        const bool read = op.command == "iRead";
+        const auto& name = op.arguments.front();
+        const auto& values = read ? targets.expected : targets.goals;
+        std::string bits;
+        for (const auto& bit : ResolvePdlTarget(netlist_, name).bits) {
+          if (!values.count(bit.node))
+            throw ScheduleLimit("unresolved shared TAP replay target");
+          char value = values.at(bit.node).at(
+              Offset(netlist_.nodes[bit.node], bit.index));
+          if (bit.inverted && value != 'x') value = value == '0' ? '1' : '0';
+          bits += value;
+        }
+        (read ? logical.expected : logical.writes)[name] = std::move(bits);
+      }
+      for (auto id : cleanup) {
+        RemainingScanTime(start);
+        if (steps.size() >= kMaxSteps)
+          throw ScheduleLimit("shared TAP cleanup step limit");
+        run({id}, false);
+        steps.back().implicit_setup = true;
+      }
+    }
+    CommitShared(trial, steps, preserved, EndGoals(operations));
+    for (const auto& [bits, data] : samples) observe(bits, data);
+    return steps;
+  }
+
+  // Replay infers fixed transit fill from the same state. Keep those bits
+  // in the physical load without adding logical targets to a joint write.
+  void OmitSharedTransit(ScanStep& step,
+                         const std::set<size_t>& required) const {
+    for (const auto& [name, bits] : step.loads) {
+      const auto id = netlist_.node_ids.at(name);
+      if (!required.count(id) && !control_masks_.count(id) &&
+          !instruction_registers_.count(id) && !tap_data_registers_.count(id))
+        step.writes.erase(name);
+    }
+  }
+
+  // The all-owner solver assumes coincident shifts. Keep that path unless
+  // fixed data streams demonstrably disagree on a shared suffix.
+  bool SharedStreamMismatch(const ScanTargets& targets,
+                            const std::set<std::string>& participants) {
+    std::string longest;
+    bool conflict = false;
+    std::set<size_t> covered;
+    for (const auto& name : participants) {
+      try {
+        const auto path = RawTapPath(false, false, &name);
+        const auto loads = SharedPathLoads(path, targets);
+        for (const auto& [id, bits] : loads) covered.insert(id);
+        auto stream = SharedPathStream(path, loads);
+        if (stream.size() > longest.size()) longest.swap(stream);
+        if (longest.compare(longest.size() - stream.size(), stream.size(),
+                            stream))
+          conflict = true;
+      } catch (const std::runtime_error&) {
+        // Dynamic and non-data paths still need the general solver.
+        return false;
+      }
+    }
+    return conflict &&
+           std::includes(covered.begin(), covered.end(),
+                         targets.required.begin(), targets.required.end());
+  }
+
+  std::vector<ScanStep> SharedAccess(
+      const std::vector<Operation>& operations, const ScanTargets& targets,
+      bool together, const std::map<size_t, std::string>& preserved,
+      const std::map<size_t, std::string>& desired, const std::set<Key>& scope,
+      const PioObservation& observe,
+      std::chrono::steady_clock::time_point start) {
+    const auto unsupported = [] {
+      throw std::runtime_error(
+          "shared TAP input requires one raw scan per apply or compatible "
+          "logical accesses on isolated TAPs");
+    };
+    std::map<size_t, std::set<size_t>> owners;
+    for (size_t id : targets.required) {
+      const auto owner = register_taps_.find(id);
+      if (owner == register_taps_.end()) unsupported();
+      owners[owner->second].insert(id);
+    }
+    if (owners.empty() || !targets.port_goals.empty() ||
+        !targets.data_reads.empty() || !targets.port_drivers.empty())
+      unsupported();
+    const bool all = owners.size() == netlist_.taps.size();
+    const bool simultaneous =
+        all && (!stil_ || !stil_->HasDifferentTimeplates());
+    const bool writes = targets.expected.empty();
+    // Keep the isolated peer path for reads through longer scan chains.
+    const bool peer_read =
+        owners.size() == 2 && !together && targets.groups.empty() &&
+        targets.required.size() == 2 && targets.expected.size() == 1 &&
+        !instruction_registers_.count(targets.expected.begin()->first) &&
+        RestorationOnly(targets).size() == 1;
+    const bool alias_group = std::any_of(
+        targets.groups.begin(), targets.groups.end(),
+        [](const auto& group) { return group.first.first != kMissing; });
+    if (owners.size() > 1 && !peer_read &&
+        ((!writes && (!together || targets.explicit_goals.size() <
+                                       targets.required.size())) ||
+         (alias_group && !all && !together))) {
+      if (auto plan =
+              ScheduleSharedGroups(operations, targets, together, preserved,
+                                   desired, scope, observe, start))
+        return std::move(*plan);
+    }
+    if (owners.size() > 1 && !writes && !peer_read) {
+      for (const auto& [ir, members] : owners)
+        if (std::none_of(members.begin(), members.end(),
+                         [&](size_t id) { return targets.goals.count(id); }))
+          unsupported();
+    }
+    // With identical preparation, one joint DR frame strictly beats one
+    // per owner. Keep aliases, control writes and defaults out of this trial.
+    const bool direct = !all && owners.size() > 1 &&
+                        targets.required == targets.explicit_goals;
+    const bool optional =
+        direct && writes && !together && targets.groups.empty() &&
+        end_states_.empty() && operations.size() == targets.required.size() &&
+        std::all_of(
+            operations.begin(), operations.end(), [&](const Operation& op) {
+              const auto id = netlist_.node_ids.find(op.arguments.front());
+              return op.command == "iWrite" && id != netlist_.node_ids.end() &&
+                     targets.required.count(id->second) &&
+                     !control_masks_.count(id->second);
+            });
+    const bool subset = optional || (direct && together &&
+                                     targets.groups.count({kMissing, false}));
+    if (owners.size() > 1 && ((!writes && !together && !peer_read) ||
+                              (together && !simultaneous && !subset)))
+      unsupported();
+    bool joint_setup = false;
+    size_t selector_work = 0;
+    const auto setup = PrepareInstructions(
+        targets.required, operations, preserved, &joint_setup, &selector_work);
+    const auto open = [&](Impl& trial, const std::string& lane,
+                          std::vector<ScanStep>& steps) {
+      if (!writes) return;
+      RemainingScanTime(start);
+      const auto ir = netlist_.taps.at(lane).instruction_register;
+      std::set<size_t> opened;
+      while (auto step = trial.OpenSharedSelector(
+                 lane, owners.at(ir), preserved, selector_work, opened)) {
+        RemainingScanTime(start);
+        if (trial.NeedsEndState(end_states_)) unsupported();
+        // A hidden branch can still receive Update-DR. Do not let setup
+        // establish a known new data bit before its simultaneous peer.
+        if (together && owners.size() > 1) {
+          for (size_t id : owners.at(ir)) {
+            const auto before = state_.Value(id);
+            const auto after = trial.state_.Value(id);
+            for (size_t i = 0; i < after.size(); ++i)
+              if (after[i] != 'x' && after[i] != before[i])
+                throw ScheduleLimit(
+                    "shared selector changes grouped data early");
+          }
+        }
+        steps.push_back(std::move(*step));
+        if (steps.size() >= kMaxSteps) unsupported();
+      }
+    };
+    const bool fixed_group =
+        together && simultaneous && targets.required == targets.explicit_goals;
+    std::set<std::string> participants;
+    if (subset || fixed_group)
+      for (const auto& [lane, tap] : netlist_.taps)
+        if (owners.count(tap.instruction_register)) participants.insert(lane);
+    const bool selector_pair =
+        fixed_group && writes && participants.size() == 2 &&
+        end_states_.empty() && overrides_.broadcast.empty() &&
+        overrides_.pins.empty();
+    const auto joint_scan = [&](Impl& trial) {
+      std::vector<ScanStep> steps;
+      try {
+        steps = trial.Solve(operations, true, 1, {}, false, preserved, true,
+                            true, {}, false, observe, &state_, false, start);
+      } catch (const CoincidentMiss& miss) {
+        if (!selector_pair) throw;
+        RemainingScanTime(start);
+        try {
+          steps.push_back(trial.SharedSubset(
+              targets, participants, preserved, desired, scope, {},
+              &selector_work, start, SharedPathMode::SelectorRetry));
+        } catch (const UnsupportedSelectorPath&) {
+          throw miss;
+        }
+      }
+      for (auto& step : steps) OmitSharedTransit(step, targets.required);
+      return steps;
+    };
+    const bool independent = fixed_group && setup.empty() &&
+                             SharedStreamMismatch(targets, participants);
+    // An already selected explicit group needs no speculative scheduler copy.
+    if (together && simultaneous && setup.empty() && !independent &&
+        (!writes ||
+         std::none_of(netlist_.taps.begin(), netlist_.taps.end(),
+                      [&](const auto& item) {
+                        return SharedSelector(
+                                   item.first,
+                                   owners.at(item.second.instruction_register),
+                                   state_, preserved, selector_work)
+                            .has_value();
+                      }))) {
+      // An already visible path needs no symbolic setup. Prove the
+      // joint frame directly before spending the scan deadline on Solve.
+      if (selector_pair && targets.direct_writes && preserved.empty()) {
+        try {
+          return {SharedSubset(targets, participants, preserved, desired, scope,
+                               {}, &selector_work, start,
+                               SharedPathMode::OpenSelector)};
+        } catch (const UnsupportedSelectorPath&) {
+          // The solver may choose a different selector value.
+        } catch (const ScheduleLimit&) {
+          RemainingScanTime(start);
+        }
+      }
+      return joint_scan(*this);
+    }
+    std::map<size_t, std::string> codes;
+    for (const auto& op : setup)
+      codes.emplace(netlist_.node_ids.at(op.arguments[0]),
+                    op.arguments[1].substr(2));
+    const auto end = EndGoals(operations);
+    // Group only matching waveforms. The existing one-frame solver enforces
+    // the same TDI on every coincident edge, including any leading clocks.
+    if ((simultaneous && (end.empty() || together)) || subset) {
+      Impl trial(*this);
+      try {
+        auto steps = trial.PrepareSharedGroup(setup, joint_setup && end.empty(),
+                                              codes, preserved, start);
+        if (subset || independent ||
+            (fixed_group && !setup.empty() &&
+             trial.SharedStreamMismatch(targets, participants))) {
+          RemainingScanTime(start);
+          if (!SameCaptureSource(trial.state_, scope))
+            throw ScheduleLimit("shared TAP setup changes a requested capture");
+          std::vector<std::pair<std::vector<BitReference>, std::string>>
+              samples;
+          PioObservation collect;
+          if (observe)
+            collect = [&](const auto& bits, const auto& data) {
+              samples.emplace_back(bits, data);
+            };
+          steps.push_back(trial.SharedSubset(
+              targets, participants, preserved, desired, scope, collect,
+              together ? &selector_work : nullptr, start));
+          CommitShared(trial, steps, preserved, end);
+          for (const auto& [bits, data] : samples) observe(bits, data);
+          return steps;
+        }
+        for (const auto& [lane, tap] : netlist_.taps) open(trial, lane, steps);
+        auto final = joint_scan(trial);
+        steps.insert(steps.end(), std::make_move_iterator(final.begin()),
+                     std::make_move_iterator(final.end()));
+        CommitShared(trial, steps, preserved, end);
+        return steps;
+      } catch (const ScheduleLimit&) {
+        if (together) throw;
+      }
+    }
+    // Keep the common update when all lanes agree. Otherwise an alias
+    // may still share one update while independent writers run separately.
+    if (all && owners.size() > 1 && alias_group && writes && !together) {
+      if (auto plan =
+              ScheduleSharedGroups(operations, targets, together, preserved,
+                                   desired, scope, observe, start))
+        return std::move(*plan);
+    }
+    if (owners.size() > 1 && (together || !targets.groups.empty()))
+      unsupported();
+    if (owners.size() + codes.size() > kMaxSteps) unsupported();
+    std::vector<std::string> lanes;
+    for (const auto& [name, tap] : netlist_.taps)
+      if (owners.count(tap.instruction_register)) lanes.push_back(name);
+    // Restore outstanding defaults before exposing another apply boundary.
+    const auto pending = [&](const std::string& lane) {
+      const auto ir = netlist_.taps.at(lane).instruction_register;
+      for (auto id : owners.at(ir))
+        if (end_states_.count(id) && NeedsEndState({{id, end_states_.at(id)}}))
+          return true;
+      return false;
+    };
+    if (!end.empty())
+      std::stable_partition(lanes.begin(), lanes.end(), pending);
+    // No operation can move past a capture, alias group or apply boundary.
+    for (int order = 0; order < (lanes.size() > 1 ? 2 : 1); ++order) {
+      if (order) std::reverse(lanes.begin(), lanes.end());
+      Impl trial(*this);
+      std::vector<ScanStep> steps;
+      std::vector<std::pair<std::vector<BitReference>, std::string>> samples;
+      PioObservation collect;
+      // A logical read records a comparison even if no modeled readback
+      // was requested. Only the instruction setup verifies a fixed value.
+      if (!writes)
+        collect = [&](const auto& bits, const auto& data) {
+          if (observe) samples.emplace_back(bits, data);
+        };
+      bool valid = true, captured = false;
+      const std::map<size_t, std::string> no_reads;
+      for (const auto& lane : lanes) {
+        const auto& tap = netlist_.taps.at(lane);
+        const auto ir = tap.instruction_register;
+        if (codes.count(ir)) {
+          RemainingScanTime(start);
+          auto prep = trial.PrepareSharedLane(lane, codes.at(ir), preserved);
+          if (!prep) {
+            valid = false;
+            break;
+          }
+          steps.push_back(std::move(prep->front()));
+        }
+        const bool reading =
+            !writes && (!peer_read ||
+                        owners.at(ir).count(targets.expected.begin()->first));
+        if (reading && !SameCaptureSource(trial.state_, scope)) {
+          if (!peer_read)
+            throw ScheduleLimit(
+                "shared TAP setup changes a requested capture; "
+                "reachability not proved");
+          valid = false;
+          break;
+        }
+        open(trial, lane, steps);
+        if (steps.size() >= kMaxSteps) unsupported();
+        std::map<size_t, std::string> loads;
+        for (auto id : owners.at(ir))
+          if (targets.goals.count(id)) loads.emplace(id, targets.goals.at(id));
+        RemainingScanTime(start);
+        auto scan = trial.TryNativeTapScan(
+            loads, reading ? targets.expected : no_reads, owners.at(ir),
+            together, preserved, desired, false, {},
+            reading ? collect : PioObservation{}, &lane);
+        if (!scan) {
+          valid = false;
+          break;
+        }
+        auto& step = scan->front();
+        auto expected = std::exchange(step.expected, {});
+        for (const auto& [name, bits] : expected)
+          AppendReadScope(netlist_.nodes[netlist_.node_ids.at(name)], bits,
+                          scope, &step.expected);
+        OmitSharedTransit(step, owners.at(ir));
+        // A following lane can still be part of this override or cleanup.
+        step.defer_apply = !peer_read && lane != lanes.back() &&
+                           trial.NeedsEndState(end_states_);
+        if (peer_read && reading) {
+          // Keep transit fill in the physical load. Regeneration infers it
+          // from the same state without adding another requested register.
+          const auto& target =
+              netlist_.nodes[targets.expected.begin()->first].name;
+          for (const auto& [name, bits] : step.loads)
+            if (name != target) step.writes.erase(name);
+          captured = true;
+        } else if (peer_read) {
+          // Avoid restoring twice after a read or prematurely restoring
+          // the read owner when both defaults are pending.
+          step.implicit_setup = captured || trial.NeedsEndState(end_states_);
+        }
+        steps.push_back(std::move(step));
+      }
+      if (!valid) continue;
+      CommitShared(trial, steps, preserved, end);
+      for (const auto& [bits, data] : samples) observe(bits, data);
+      return steps;
+    }
+    throw ScheduleLimit("no isolated shared TAP scan; reachability not proved");
+  }
+
+  std::vector<std::string> SharedOpcodes(
+      const std::string& name, const std::set<size_t>& needed,
+      const std::map<size_t, std::string>& preserved, size_t& work,
+      bool* reuse = nullptr) {
+    const auto& tap = netlist_.taps.at(name);
+    const auto ready = [&](const NetworkState& snapshot) {
+      std::set<size_t> active;
+      for (size_t root : roots_) {
+        try {
+          for (const auto& [id, inverted] :
+               TraceSerialPath(snapshot, root, false).registers) {
+            active.insert(id);
+          }
+        } catch (const std::runtime_error&) {
+          // Other lanes can still need joint preparation.
+        }
+      }
+      return std::all_of(needed.begin(), needed.end(),
+                         [&](size_t id) { return active.count(id); });
+    };
+    std::vector<std::string> choices, gated;
+    const auto hold = preserved.find(tap.instruction_register);
+    for (const auto& [instruction, output] : tap.scan_returns) {
+      for (const auto& code : tap.bsdl.opcodes.at(instruction)) {
+        work += netlist_.nodes.size();
+        if (work > 1048576) break;
+        if (code.find_first_not_of("01") != std::string::npos) continue;
+        if (hold != preserved.end() &&
+            Masked(code, hold->second) != hold->second)
+          continue;
+        NetworkState preview(state_);
+        for (const auto& [ir, owner] : instruction_registers_) {
+          preview.SetTapOutput(owner->ir_select, '0');
+        }
+        preview.SetRegister(tap.instruction_register,
+                            preview.Value(tap.instruction_register, true),
+                            code);
+        if (!ready(preview)) {
+          if (shared_tap_input_ &&
+              SharedSelector(name, needed, preview, preserved, work))
+            gated.push_back(code);
+          continue;
+        }
+        choices.push_back(code);
+        if (!shared_tap_input_) return choices;
+      }
+      if (work > 1048576) break;
+    }
+    if (choices.empty()) {
+      if (reuse)
+        *reuse =
+            std::find(gated.begin(), gated.end(),
+                      state_.Value(tap.instruction_register)) != gated.end();
+      choices = std::move(gated);
+    }
+    std::sort(choices.begin(), choices.end());
+    return choices;
+  }
+
   std::vector<Operation> PrepareInstructions(
       const std::set<size_t>& required,
-      const std::vector<Operation>& operations) {
+      const std::vector<Operation>& operations,
+      const std::map<size_t, std::string>& preserved = {},
+      bool* joint = nullptr, size_t* shared_work = nullptr) {
+    std::map<size_t, std::vector<std::string>> options;
     std::vector<Operation> preparation;
-    size_t work = 0;
+    std::set<size_t> reusable;
+    const bool hidden_write =
+        shared_work &&
+        std::all_of(operations.begin(), operations.end(),
+                    [](const Operation& op) { return op.command == "iWrite"; });
+    size_t local_work = 0;
+    auto& work = shared_work ? *shared_work : local_work;
     for (const auto& [name, tap] : netlist_.taps) {
       std::set<size_t> needed;
       for (size_t id : required) {
@@ -11411,21 +13354,6 @@ class ScanScheduler::Impl {
           needed.insert(id);
         }
       }
-      const auto ready = [&](const NetworkState& snapshot) {
-        std::set<size_t> active;
-        for (size_t root : roots_) {
-          try {
-            for (const auto& [id, inverted] :
-                 TraceSerialPath(snapshot, root, false).registers) {
-              active.insert(id);
-            }
-          } catch (const std::runtime_error&) {
-            // Other lanes can still need joint preparation.
-          }
-        }
-        return std::all_of(needed.begin(), needed.end(),
-                           [&](size_t id) { return active.count(id); });
-      };
       const auto active = execution_->ActiveDataRegisters(name);
       if (std::all_of(needed.begin(), needed.end(), [&](size_t id) {
             const auto found = active.find(id);
@@ -11433,36 +13361,51 @@ class ScanScheduler::Impl {
           })) {
         continue;
       }
-      bool found = false;
-      for (const auto& [instruction, output] : tap.scan_returns) {
-        for (const auto& code : tap.bsdl.opcodes.at(instruction)) {
-          work += netlist_.nodes.size();
-          if (work > 1048576) break;
-          if (code.find_first_not_of("01") != std::string::npos) continue;
-          NetworkState preview(state_);
-          for (const auto& [ir, owner] : instruction_registers_) {
-            preview.SetTapOutput(owner->ir_select, '0');
-          }
-          preview.SetRegister(tap.instruction_register,
-                              preview.Value(tap.instruction_register, true),
-                              code);
-          if (!ready(preview)) continue;
-          preparation.push_back(
-              {"iWrite",
-               {netlist_.nodes[tap.instruction_register].name, "0b" + code},
-               operations.front().origin,
-               {}});
-          found = true;
-          break;
-        }
-        if (found || work > 1048576) break;
-      }
-      if (!found) {
-        preparation.clear();
-        break;
-      }
+      bool reuse = false;
+      auto choices = SharedOpcodes(name, needed, preserved, work,
+                                   hidden_write ? &reuse : nullptr);
+      if (choices.empty()) return {};
+      if (reuse && !required.count(tap.instruction_register))
+        reusable.insert(tap.instruction_register);
+      options.emplace(tap.instruction_register, std::move(choices));
     }
 
+    // A shorter IR retains the last shifts, i.e. the MSBs of the longest
+    // opcode when represented in register order (LSB shifted first).
+    std::string common;
+    // Broadcast only when it saves a frame over retaining the active IRs.
+    if (joint && options.size() == netlist_.taps.size() &&
+        options.size() - reusable.size() > 1) {
+      const auto widest = std::max_element(
+          options.begin(), options.end(), [](const auto& a, const auto& b) {
+            return a.second.front().size() < b.second.front().size();
+          });
+      for (const auto& candidate : widest->second) {
+        if (work > 1048576) break;
+        if (std::all_of(options.begin(), options.end(), [&](const auto& item) {
+              const auto& choices = item.second;
+              const auto width = choices.front().size();
+              work += width;
+              return work <= 1048576 &&
+                     std::binary_search(choices.begin(), choices.end(),
+                                        candidate.substr(0, width));
+            })) {
+          common = candidate;
+          *joint = true;
+          break;
+        }
+      }
+    }
+    for (const auto& [ir, choices] : options) {
+      if (common.empty() && reusable.count(ir)) continue;
+      const auto& first = choices.front();
+      preparation.push_back(
+          {"iWrite",
+           {netlist_.nodes[ir].name,
+            "0b" + (common.empty() ? first : common.substr(0, first.size()))},
+           operations.empty() ? "instruction setup" : operations.front().origin,
+           {}});
+    }
     return preparation;
   }
 
@@ -12090,7 +14033,10 @@ class ScanScheduler::Impl {
       bool explicit_writes = true, std::optional<bool> event_mode = false,
       std::optional<size_t> permitted_tap_data = std::nullopt,
       bool physical = false, const PioObservation& observe = {},
-      const NetworkState* read_origin = nullptr, bool allow_selectors = false) {
+      const NetworkState* read_origin = nullptr, bool allow_selectors = false,
+      std::chrono::steady_clock::time_point start =
+          std::chrono::steady_clock::now()) {
+    RemainingScanTime(start);
     if (!read_origin) read_origin = &state_;
     const auto end_goals = EndGoals(operations);
     if (operations.empty() && !NeedsEndState(end_goals)) return {};
@@ -12284,6 +14230,14 @@ class ScanScheduler::Impl {
       CheckReservedGoals(goals, desired_preserved);
       CheckCaptureReset(read_scope, *read_origin);
     }
+    if (shared_tap_input_ && !event_mode.has_value()) {
+      if (mixed || physical || !tap_ready_ ||
+          (!explicit_writes && !operations.empty()) || permitted_tap_data)
+        throw std::runtime_error(
+            "shared TAP input requires isolated logical scans");
+      return SharedApply(operations, targets, together, preserved,
+                         desired_preserved, read_scope, observe, start);
+    }
     if (tap_ && preserved.count(tap_->instruction_register) && !mixed &&
         required.size() == 1 && !goals.count(tap_->instruction_register)) {
       const size_t target = *required.begin();
@@ -12457,11 +14411,13 @@ class ScanScheduler::Impl {
     // Include TryGreedy's one-frame attempt before it starts looking for
     // prerequisites. A destructive first update cannot be repaired later.
     std::map<size_t, size_t> depths;
-    if (events && (!event_mode || max_steps == 1) && fixed_loads.empty() &&
-        !physical && !mixed && !permitted_tap_data &&
-        next_capture_ == kMissing && shift_lengths_.empty() && !opaque_model_ &&
-        overrides_.pins.empty() && !goals.empty() && data_reads.empty() &&
-        data_plan.order.empty() && end_states_.empty()) {
+    if (events && !preserved.empty() && (!event_mode || max_steps == 1) &&
+        fixed_loads.empty() && !physical && !permitted_tap_data &&
+        next_capture_ == kMissing && shift_lengths_.empty() &&
+        (!opaque_model_ || (!mixed && InactiveOpaqueShift())) &&
+        overrides_.broadcast.empty() && !goals.empty() && data_reads.empty() &&
+        data_plan.order.empty() &&
+        ((!mixed && end_states_.empty()) || netlist_.taps.size() <= 1)) {
       for (const auto& [id, bits] : preserved) {
         if (!required.count(id) && !instruction_registers_.count(id) &&
             netlist_.nodes[id].kind == "ScanRegister" &&
@@ -12478,47 +14434,58 @@ class ScanScheduler::Impl {
     std::sort(lengths.begin(), lengths.end(), std::greater<size_t>());
     lengths.erase(std::unique(lengths.begin(), lengths.end()), lengths.end());
     if (lengths.size() > 4) lengths.resize(4);
-    if (depths.size() == 1 && !lengths.empty()) {
-      const auto& [id, depth] = *depths.begin();
-      const auto shorter = ShorterScan(id, depth, preserved.at(id));
-      if (shorter < depth) lengths.insert(lengths.begin(), shorter);
+    for (auto candidate : CandidateLengths(depths, preserved, goals)) {
+      lengths.erase(std::remove(lengths.begin(), lengths.end(), candidate),
+                    lengths.end());
+      lengths.insert(lengths.begin(), candidate);
     }
     // Keep joint optimization for small networks; wide event histories need
     // replayed prerequisite batches to bound cross-frame expression growth.
     if (allow_greedy && !mixed && data_plan.order.empty() &&
         end_states_.empty() && (maximum > 32 || registers_.size() >= 32) &&
         expected.empty() && data_reads.empty()) {
-      auto planned = TryGreedy(operations, goals, required, together, preserved,
-                               desired_preserved, explicit_writes, events);
+      auto planned =
+          TryGreedy(operations, goals, required, together, preserved,
+                    desired_preserved, explicit_writes, events, false, start);
       if (planned) return std::move(*planned);
     }
     const size_t event_bits = events ? EventWorkSize() : 0;
-    const auto start = std::chrono::steady_clock::now();
-    // Ordinary first, then bounded one-frame alternatives before horizon 2.
+    // Only narrow an otherwise over-budget single frame. RawChain proves
+    // the scalar route from stable update controls. The solver below also
+    // has to exclude every private CSU event, including off-path fanout.
+    const bool short_parent =
+        events && !tap_ && !mixed && opaque_model_ && roots_.size() == 1 &&
+        fixed_loads.empty() && shift_lengths_.empty() &&
+        maximum + 1 > 1048576 / event_bits && InactiveOpaqueShift();
+    bool exhausted = max_steps == 1 && next_capture_ == kMissing;
+    // Try ordinary scans before bounded repairs with one scan frame.
     for (size_t attempt = 1; attempt <= max_steps + lengths.size(); ++attempt) {
       const bool extend = attempt > 1 && attempt <= lengths.size() + 1;
       const size_t depth = extend ? lengths[attempt - 2] : 0;
-      const size_t event_length =
-          extend && roots_.size() == 1 ? depth : maximum;
+      const bool bounded = short_parent && (attempt == 1 || extend);
+      const size_t event_length = extend && roots_.size() == 1 ? depth
+                                  : bounded ? RawChain().width
+                                            : maximum;
+      // A primary drive and a scan use distinct physical frames. Let the
+      // same solver choose their order, including any end-state restoration.
       const size_t horizon =
-          attempt == 1 || extend ? 1 : attempt - lengths.size();
+          extend ? (mixed && max_steps > 1 ? 2 : 1)
+                 : (attempt == 1 ? 1 : attempt - lengths.size());
       if (horizon * reset_work_ > 1048576) {
         throw std::runtime_error(
             "client reset resource limit; fixed point not proved");
       }
-      if (events && horizon * (maximum + 1) * event_bits > 1048576) {
+      if (events && ((bounded ? event_length : maximum) + 1) >
+                        1048576 / horizon / event_bits) {
         throw std::runtime_error(
             "scan event resource limit; reachability not proved");
       }
-      if (std::chrono::steady_clock::now() - start > std::chrono::seconds(15) ||
-          horizon * (graph_.size() + storage.size() + pin_bits) > 262144) {
+      if (horizon * (graph_.size() + storage.size() + pin_bits) > 262144) {
         throw std::runtime_error(
             "scan scheduling resource limit; reachability not proved");
       }
+      RemainingScanTime(start);
       z3::optimize solver(context_);
-      z3::params parameters(context_);
-      parameters.set("timeout", 2000U);
-      solver.set(parameters);
       auto initial_values = InitialValues(storage, pins);
       auto& state = initial_values.first;
       auto& fills = initial_values.second;
@@ -12626,6 +14593,18 @@ class ScanScheduler::Impl {
         SelectScan(solver, values, time, frame);
         const auto scan_events =
             ConstrainScanControls(solver, state, frame, time, events);
+        if (bounded && !extend)
+          solver.add(*frame.clocks <= ScanCount(event_length));
+        if (opaque_model_ && (extend || bounded)) {
+          // RawTemplate restricts routing to stable update controls. No
+          // private interval may participate before the opening update.
+          for (const auto& interval : opaque_model_->intervals) {
+            const auto id = interval.storage;
+            solver.add(!frame.active.at(id));
+            for (const auto* phase : {"capture", "shift", "update"})
+              solver.add(!scan_events.at(phase).at(id));
+          }
+        }
         if (extend) {
           // A peer may span several registers. Keep its entire selected
           // length and allow programmable leading ticks on shorter lanes.
@@ -12648,7 +14627,9 @@ class ScanScheduler::Impl {
                                 scan_events.at("update").at(id);
             any_hidden = any_hidden || hidden;
           }
-          solver.add(any_hidden);
+          solver.add(z3::implies(scan, any_hidden));
+          if (mixed && time == 1)
+            solver.add(*frame.parallel != *frames.front().parallel);
           for (const auto& [key, path] : frame.inputs) {
             const auto name = "extended_" + netlist_.nodes[key.first].name +
                               "_" + std::to_string(key.second);
@@ -13082,8 +15063,9 @@ class ScanScheduler::Impl {
         }
       }
       if (extend) {
-        for (const auto& [key, stream] : frames.front().extended_inputs)
-          solver.minimize(z3::bv2int(stream.bits, false));
+        for (const auto& frame : frames)
+          for (const auto& [key, stream] : frame.extended_inputs)
+            solver.minimize(z3::bv2int(stream.bits, false));
       }
       // Prefer the earliest legal grouped comparisons after scan/load costs.
       for (const auto& frame : frames) {
@@ -13092,8 +15074,14 @@ class ScanScheduler::Impl {
                                   context_.int_val(0)));
         }
       }
+      z3::params parameters(context_);
+      parameters.set("timeout", RemainingScanTime(start));
+      solver.set(parameters);
       const auto result = solver.check();
-      if (extend && result == z3::unknown) continue;
+      if (extend && result == z3::unknown) {
+        exhausted = false;
+        continue;
+      }
       if (result == z3::unknown) {
         throw std::runtime_error(
             "scan solver resource limit; reachability not proved");
@@ -13105,10 +15093,12 @@ class ScanScheduler::Impl {
           desired_preserved, observe, permitted_tap_data, scoped_reads,
           read_scope, independent_instructions, client_group, access_context);
     }
-    throw ScheduleLimit("no schedule within " + std::to_string(max_steps) +
-                        " scans; reachability not proved (unknown "
-                        "control, reset, or blocked path)" +
-                        access_context);
+    const auto message = "no schedule within " + std::to_string(max_steps) +
+                         " scans; reachability not proved (unknown "
+                         "control, reset, or blocked path)" +
+                         access_context;
+    if (exhausted && shared_tap_input_) throw CoincidentMiss(message);
+    throw ScheduleLimit(message);
   }
   void ConstrainResetLoads(z3::optimize& solver, const Frame& frame,
                            SymbolicNetwork& before, SymbolicNetwork& after,
@@ -13339,13 +15329,18 @@ class ScanScheduler::Impl {
       const std::function<void(const NetworkState&)>& check,
       const std::function<void(size_t, const NetworkState&)>& observe = {},
       const std::string* lane = nullptr, bool internal = false,
-      const NetworkState::Check& timed_check = {}) {
+      const NetworkState::Check& timed_check = {},
+      const std::vector<size_t>& compact = {},
+      const std::set<std::string>* participants = nullptr) {
+    const bool targeted = lane || participants;
     const size_t clocks = lanes.front().second.serial.size();
     std::set<size_t> writable, reset_held;
     std::map<size_t, std::string> parked;
     std::set<size_t> clock, modes;
     if (shared_tap_input_) {
-      if (lanes.size() != (lane ? 1u : netlist_.taps.size())) {
+      if (lanes.size() != (participants ? participants->size()
+                           : lane       ? 1u
+                                        : netlist_.taps.size())) {
         throw std::runtime_error("incomplete shared TAP scan group");
       }
       for (const auto& [name, tap] : netlist_.taps) {
@@ -13357,17 +15352,25 @@ class ScanScheduler::Impl {
         }
       }
     }
-    if (lane) {
+    if (targeted) {
       if (!tap_replay->InRunTestIdle()) {
         throw std::runtime_error(
             "targeted raw TAP scan requires idle controllers");
       }
       std::set<size_t> active;
-      for (const auto& member : TapPrefix(*lane)) {
+      const auto activate = [&](const auto& member) {
         const auto& tap = netlist_.taps.at(member);
         active.insert(tap.instruction_register);
         clock.insert(tap.pins.at("tap_scan_clock"));
         modes.insert(tap.pins.at("tap_scan_mode"));
+      };
+      if (participants) {
+        for (const auto& member : *participants) activate(member);
+        if (stil_ && stil_->HasDifferentTimeplates(clock))
+          throw ScheduleLimit(
+              "simultaneous STIL TCK pulses require matching timing");
+      } else {
+        for (const auto& member : TapPrefix(*lane)) activate(member);
       }
       for (const auto& [name, other] : netlist_.taps) {
         if (active.count(other.instruction_register)) continue;
@@ -13393,7 +15396,7 @@ class ScanScheduler::Impl {
       }
     }
     std::unique_ptr<TapExecution> retiming;
-    if (stil_ && !lane && stil_->HasDifferentTimeplates()) {
+    if (stil_ && !targeted && stil_->HasDifferentTimeplates()) {
       retiming = std::make_unique<TapExecution>(*tap_replay);
     }
     std::optional<TapStil::CascadeCycle> skew;
@@ -13414,13 +15417,15 @@ class ScanScheduler::Impl {
     const auto cycle =
         [&](char tms, std::map<size_t, std::string> pins = {},
             const std::function<void(const NetworkState&)>& sample = {},
-            std::optional<size_t> shift = std::nullopt) {
+            std::optional<size_t> shift = std::nullopt,
+            const std::set<size_t>* pulses = nullptr) {
+          const auto& edges = pulses ? *pulses : targeted ? clock : tap_clocks_;
           TapVector nominal;
           std::function<void(const NetworkState&)> record;
           if (stil_) {
             record = [&](const NetworkState& state) {
               if (sample) sample(state);
-              auto vector = stil_->Capture(state, lane ? clock : tap_clocks_);
+              auto vector = stil_->Capture(state, edges);
               if (shift) {
                 for (const auto& [input, lane] : lanes) {
                   stil_->Compare(*tap_replay, lane.output,
@@ -13435,14 +15440,16 @@ class ScanScheduler::Impl {
             };
           }
           const auto& before_edge = stil_ ? record : sample;
-          if (!lane) {
+          if (!targeted) {
             Cycle(tap_replay, tms, pins, check, before_edge);
             return;
           }
           pins.insert(parked.begin(), parked.end());
           for (size_t mode : modes) pins.emplace(mode, std::string(1, tms));
-          pins.emplace(netlist_.taps.at(*lane).pins.at("tap_scan_in"), "0");
-          PulseTap(tap_replay, clock, pins, check, before_edge, internal);
+          pins.emplace(lane ? netlist_.taps.at(*lane).pins.at("tap_scan_in")
+                            : lanes.front().first.node,
+                       "0");
+          PulseTap(tap_replay, edges, pins, check, before_edge, internal);
           if (skew) {
             stil_->ReplayCascadeCycle(*skew, pins, nominal, *retiming,
                                       timed_check, &step.tap_vectors);
@@ -13454,7 +15461,7 @@ class ScanScheduler::Impl {
         };
     const auto prefix = std::string(step.instruction ? "1100" : "100");
     for (size_t tick = 0; tick < prefix.size(); ++tick) {
-      if (lane) {
+      if (targeted) {
         cycle(prefix[tick]);
         continue;
       }
@@ -13474,10 +15481,42 @@ class ScanScheduler::Impl {
       }
       cycle(prefix[tick], std::move(modes));
     }
+    const bool independent = !lanes.front().second.shift_enable.empty();
+    std::vector<size_t> last;
+    if (independent)
+      for (const auto& entry : lanes)
+        last.push_back(entry.second.shift_enable.rfind('1'));
     for (size_t i = 0; i < clocks; ++i) {
+      if (i == 1 && !compact.empty()) {
+        const auto& [input, data] = lanes.front();
+        if (stil_) {
+          auto state = tap_replay->State();
+          std::array<TapVector, 2> drive;
+          for (char bit : {'0', '1'}) {
+            state.Drive(input.node, std::string(1, bit));
+            drive[bit - '0'] = stil_->Capture(state, tap_clocks_);
+          }
+          for (size_t tick = 1; tick + 1 < clocks; ++tick)
+            step.tap_vectors.push_back(drive[data.serial[tick] - '0']);
+        }
+        tap_replay->ShiftData(compact, data.serial.substr(1, clocks - 2));
+        i = clocks - 1;
+      }
       std::map<size_t, std::string> inputs;
       for (const auto& [input, lane] : lanes) {
         inputs.emplace(input.node, std::string(1, lane.serial[i]));
+      }
+      std::set<size_t> pulses;
+      if (independent) {
+        size_t index = 0;
+        for (const auto& name : *participants) {
+          const auto& tap = netlist_.taps.at(name);
+          if (lanes[index].second.shift_enable[i] == '1')
+            pulses.insert(tap.pins.at("tap_scan_clock"));
+          inputs.emplace(tap.pins.at("tap_scan_mode"),
+                         last[index] == i ? "1" : "0");
+          ++index;
+        }
       }
       cycle(i + 1 == clocks ? '1' : '0', std::move(inputs),
             observe ? std::function<void(
@@ -13485,7 +15524,7 @@ class ScanScheduler::Impl {
               observe(i, state);
             }}
                     : std::function<void(const NetworkState&)>{},
-            i);
+            i, independent ? &pulses : nullptr);
     }
     for (const auto& [id, control] : controls) {
       const auto& node = netlist_.nodes[id];

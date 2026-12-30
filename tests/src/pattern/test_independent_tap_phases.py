@@ -111,7 +111,7 @@ class IndependentTapPhases(unittest.TestCase):
                 if count == 2:
                     for separate, reason in (
                             (False, 'shared TAP input requires separate TCK and TDO pins'),
-                            (True, 'shared TAP input requires one raw scan per apply')):
+                            (True, 'iApply -together: no schedule within 1 scans')):
                         _, shared = helpers.network(widths, widths, separate_clocks=separate)
                         pdl = self.prepare(source, shared.replace('TDI1', 'TDI0'), count, body)
                         error = self.run_tool(pdl, ok=False, extra=('--model_readback',))

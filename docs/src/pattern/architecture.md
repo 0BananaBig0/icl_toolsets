@@ -221,13 +221,53 @@ raise this minimum, including a route through several registers.
 The one-frame attempt in `TryGreedy` uses the same candidates before
 spending its budget on prerequisites.
 
-For one protected register on a fixed, noninverting input path of at
-most 1,024 bits, `ShorterScan` can propose an earlier stop. After `k`
-shifts, the last `N-k` stages of an `N`-bit chain contain its captured
-prefix. A surviving unknown cannot meet a known requirement. This check
-only proposes a length. `ScanEvents` checks capture enables, route,
-shift, update, reset and all held bits together. A failed or inconclusive
-optional solve leaves the remaining bounded search available.
+When an opaque child makes the structural history too large, a scalar
+parent can still use one frame. The current route bounds an ordinary
+scan. A projected length can extend it to protect hidden parent bits.
+The solver bounds the clocks and excludes child selection, capture,
+shift and update throughout that frame. The work estimate still counts
+all storage. A mux that bypasses the child cannot by itself prove that
+the child's clocked storage is idle.
+
+Before trying full depths, `CandidateLengths` projects multiple masks
+onto a candidate shift count. After `k` shifts, the last `N-k` stages
+of an `N`-bit chain contain its captured prefix. Each cared bit must
+match a surviving known value or agree with all other demands on the
+same input and tick, accounting for inversions. The first promising
+length goes to `ScanEvents`, which checks the actual enables, routing,
+resets and updates. The heuristic has a work bound. A miss leaves the
+existing depth alternatives available. For a mixed apply, the extended
+attempt can also include one parallel frame in either order.
+
+On a direct TAP the scheduler charges the selected path after tracing
+it. A closed instrument may need an IR write followed by a selector
+update. `ReplayPrerequisites` rechecks visibility on the trial state
+after each batch. The 32-frame horizon bounds each solver call. The
+greedy batches share the scheduling time budget and must make progress.
+
+`FixedShiftChain` recognizes a single noninverted data chain with
+invariant clocks, phase controls and selection. A visible prefix can
+bypass a suffix that still shifts. `ExtendFixedShift` indexes the cared
+positions once and drops overwritten positions as the candidate length
+increases. A surviving bit must match a known capture. A single held
+bit behind a fully loaded prefix takes linear work in the chain width.
+For long runs of successful comparisons, `FixedOverlap` switches to
+two packed mismatch masks over the reversed capture. A cared bit at
+position j tests 64 consecutive shift counts k against capture[j − k].
+Padding permits k > j because the input overwrites that bit. Unknown
+capture bits reject both binary values. The first surviving length is
+the shortest for this chain. Index construction and word comparisons
+share the existing work limit.
+
+For eligible wide writes, the first
+and last shift clocks run through the normal TAP controller.
+`TapExecution::ShiftData` replaces the intervening Shift-DR loops by
+slicing the reversed SI stream followed by the old shift bits. No
+intermediate comparison is allowed. STIL still records each clock.
+The guard charges the boundary clocks, materialized bits and vectors.
+An intermediate output with an enable requires per-tick replay. Cached
+plans also replay each edge, so the scheduler stores a plan only if
+each step fits the per-tick work limit.
 
 `Frame::extended_inputs` contains one symbolic stream per physical input,
 with bit zero shifted first. At least one hidden protected register must
@@ -473,6 +513,153 @@ shared TMS for STIL. Copies of the scheduler retain the exporter when
 validating this topology. Both raw apply APIs enforce a single request
 on the qualified shared-input paths. The STIL exporter records each shared
 drive once and uses the active controller's timeplate.
+
+For logical accesses, `SharedApply` separates restoration on idle owners
+from explicit targets. It tries a compatible common update first. If a
+default conflicts on TDI, a trial can restore the idle owner and then
+recompute the entire explicit group. `SharedAccess` filters
+opcodes against held bits and compares the final shifts retained by
+each IR. If the encodings differ, the trial can prepare each TAP
+separately. For a hidden write, a visible selector can expose the target
+or extend the visible path along the target's input chain. Opcode
+preview and setup both try single visible bits in path order, literal
+mux codes and pairs of control bits. A permitted active opcode that
+can expose a hidden target can save an implicit IR scan. Explicit IR
+requests and cheaper common preparation still take precedence.
+The scheduler retraces after every
+real update. A repeated gate, unknown selection or
+premature known change to grouped data blocks that trial.
+
+Equal-timeplate groups use the common input constraints. For a subset
+of direct registers, `ReplayTapStep` pulses only the participating
+clocks. The scheduler checks the sampled update events and compares
+the idle owners' shift and update storage with their earlier values.
+For fixed paths, `SharedPathLoads` fills every register on an active
+lane. `SharedPathStream` concatenates the loads from TDO toward TDI,
+accounting for each register's input polarity. For coincident shifts,
+each shorter lane must match the suffix of the longest stream.
+`SharedSubset` compares each register at its offset from TDO with its
+own output polarity. It masks unrequested and trailing samples.
+
+If a required group fails this suffix check on isolated fixed paths,
+`PlanSharedShifts` chooses the next bit of the longest remaining
+stream. Ties favor the bit that advances more lanes, then lane order.
+Every matching lane shifts. For L lanes and S slots the planner uses
+O(L × S) time and space. The shared work counter covers unsuccessful
+trials too. Replay checks the event budget against the expanded frame.
+
+When the greedy frame exceeds that budget, a fixed write group can
+try `ShortestSharedDrive`. It selects the first lane and the first
+lane with a different stream in physical order. For streams of lengths
+m and n the table gives the shortest common supersequence length for
+each pair of suffixes. Equal heads advance both lanes. Different heads
+advance the lane with the shorter continuation, with ties going to the
+first lane.
+
+Each lane takes the earliest available slot matching its next bit.
+If all streams finish, the drive is shortest for the group because
+every valid drive must also contain both selected streams. If any
+stream falls short, the retry stops at the work limit. Another drive
+could still fit. For L lanes and S retry slots, the table and clock
+masks take O(m × n + L × S) time and space. All cells and mask bits
+must fit the remaining shared work allowance. The original deadline
+and replay event limit still apply. Reads and retries after a solver
+miss skip this search.
+
+For two TAPs with the same timing, `SharedAccess` can check an
+already-open selector before calling the solver. Both paths must be
+direct and noninverted, with known selectors and direct writes to all
+data registers on the paths. `ResolveScanTargets` starts each targeted
+word with controlling fill and overlays the binary bits from successive
+writes. `SharedPathLoads` requires the resulting word to be binary.
+As in `Solve`, the entire resolved word must match at the joint update.
+The check excludes reservations, overrides and end states.
+
+The current selector controls capture and shift. An explicitly written
+selector can change at the common update. A compatible suffix allows
+both clocks to pulse throughout. Otherwise `RequiredSuffixConflict`
+compares the required bits at equal distances from the end of each
+stream. It ignores unrequested selector positions. A conflict between
+two required bits proves that coincident clocks cannot load both
+words, so the fixed-path planners can schedule the pulses. Replay
+checks the sampled updates and resulting values against each load,
+rejects resets and checks the scan deadline before committing state.
+
+If the check is inconclusive or setup is needed, the scheduler retains
+the coincident solver. Only a conclusive one-frame failure
+(`CoincidentMiss`) permits a subsequent retry with independent shift
+clocks. A solver timeout, an inconclusive extension or a failed setup
+cannot authorize that retry. The scheduler retraces
+both paths and requires direct, noninverted shift connections and
+known instructions. It loads explicit goals, retains other known
+selector values and uses ordinary fill for transit data.
+
+`SharedHiddenHold` traces from a partially or fully reserved register to the input.
+The path must match the visible chain with exactly that register
+added at the TDO end. `SharedSubset` checks every reserved bit against
+storage and prepends the entire hidden word to the visible loads.
+Only unreserved data bits may be unknown. For each such position,
+`PlanSharedShifts` takes the next bit from the other TAP, or zero if
+that TAP has finished or also has a free bit. A register that controls
+selection still requires a fully known word. Replay checks both the
+sampled update and final storage against the completed word.
+Only the original mask goes into `extended_holds`, so regenerated PDL
+keeps the requested bits reserved. The hidden update leaves controlling
+fill alone.
+Path traversal, stream widths and expanded slots share the 1,048,576
+work limit, and the retry uses the original scan deadline.
+
+Each `ScanLane` records the shared drive and a `shift_enable` mask.
+An empty mask clocks every slot. Only a local pulse advances the
+read cursor. A waiting lane has TCK low and its TDO compare masked.
+TMS goes high on that lane's final shift. The lane waits in Exit1-DR
+until all participants can enter Update-DR together.
+
+One joint data scan saves a frame per
+additional participant with the same instruction setup. Independent
+writes can also run as targeted scans in lane order or its reverse.
+
+`ScheduleSharedGroups` handles dependent accesses on fixed data paths.
+`TrySharedOrder` merges overlapping capture groups separately from
+update groups. It keeps requests on each physical path together and
+projects all loads, including transit fill. It chooses the first group
+that preserves every unsampled capture bit outside the group. After
+replay it checks the actual state before scheduling the next group.
+When no group qualifies, it tries compatible batches in descending
+order of membership. A whole capture group can also shift unchanged
+fill before the writes.
+
+If a later dependency blocks that order, the scheduler retries an
+earlier choice from the original state. It records decision indices
+and the number of steps before a blocked group. Rebuilding that prefix
+bounds memory at the cost of repeated work. The retries share a deadline
+and work counter. Once all requested bits have been sampled, the search
+skips permutations of disjoint writes. After ordinary orders and
+unchanged fill fail, the scheduler can replay a blocked order. It keeps
+the earlier reads and writes intact and enables independent shifts
+starting at the conflicting group.
+Explicit simultaneous writes and protected reads stay indivisible.
+The scheduler buffers observations until the whole trial succeeds.
+It can postpone idle owners' defaults until all readers finish. In
+that case the last visible data step emits the original logical targets
+and resolved bits in one apply. This retains alias membership and keeps
+an independent reader's physical fill out of a required joint write.
+
+For an isolated read, instruction setup must preserve the capture source
+on each requested bit. The trial retains setup and read observations
+until the complete transaction succeeds. When a peer default would
+change the requested capture, the scheduler tries the read first.
+When cleanup follows a read or would restore a second pending default
+too early, it stays implicit in generated PDL. The logical access
+regenerates those clocks exactly once. The read also infers fill for
+other registers along the path, keeping them out of the request.
+
+An explicit instruction apply can trigger an instrument's pending
+`iApplyEndState` restoration. In that case `ScanStep::implicit_setup`
+keeps the instruction clocks and capture checks in the physical scan,
+and the PDL writer lets the following access infer that setup on replay.
+For independent data writes, `defer_apply` keeps a pending override
+inside its original transaction until the other owner has updated.
 [Board-TAP tests](../../../tests/src/pattern/test_raw_board_tap.py)
 
 See [model verification](../../tests/src/pattern/model-verification.md) for the corpus audit and independent replay procedures.

@@ -94,6 +94,47 @@ class HiddenEvents(unittest.TestCase):
                 self.assertIn(f'iTake {name}\n', text)
                 self.assertIn(f'iRelease {name}\n', text)
 
+    def test_multiple_capture_overlap(self):
+        path = self.root / 'source.icl'
+        source = path.read_text().replace("ResetValue 2'b00;", "CaptureSource 2'b11; ResetValue 2'b00;")
+        source = source.replace("ResetValue 4'b0;", "CaptureSource 4'b1110; ResetValue 4'b0;")
+        source = source.replace("1'b1: target[0]", "1'b1: tail[0]").replace(
+            '  ScanMux route', '  ScanRegister tail[1:0] { ScanInSource target[0]; ResetValue 0; }\n'
+            '  ScanMux route')
+        # Exhaust all concrete assignments to the two unknown capture bits.
+        for count, valid in [(2, []), (3, ['100'])]:
+            streams = [format(x, f'0{count}b') for x in range(1 << count)]
+            self.assertEqual([s for s in streams if all(
+                (s[::-1] + '111110' + format(t, '02b'))[:8] == '00111111'
+                for t in range(4))], valid)
+        for mode in ('full', 'ascending', 'inverted', 'masked'):
+            with self.subTest(mode=mode):
+                network = source
+                take = 'iTake core.target\niTake core.tail'
+                if mode == 'ascending':
+                    network = source.replace('tail[1:0]', 'tail[0:1]').replace(
+                        'tail[0]; }', 'tail[1]; }')
+                if mode == 'inverted':
+                    network = source.replace('ScanInSource target[0]', 'ScanInSource ~target[0]')
+                if mode == 'masked':
+                    take = 'iTake core.target[3]\niTake core.tail[0]'
+                path.write_text(network)
+                tail = 0 if mode == 'inverted' else 3
+                (self.root / 'source.pdl').write_text(
+                    'iPDLLevel 1\niProcsForModule SliceTop\niReset\niWrite core.gate 1\niApply\n'
+                    f'{take}\niWrite core.target 15\niWrite core.tail {tail}\n'
+                    'iWrite core.gate 2\niApply -together\niWrite core.gate 0\niApply\n')
+                timing = ('--stil', 'scan.stil', '--stil_timing', '100', '25', '75', '20')
+                text = self.run_tool(extra=('--debug', *timing))
+                waveform = (self.root / 'scan.stil').read_bytes()
+                rows = [r for r in waveform.splitlines() if b'V {' in r]
+                self.assertEqual(len(rows), 40)
+                self.assertEqual(b''.join(r.split(b'Drives = ')[1].split(b';')[0][-1:]
+                                          for r in rows[-5:-2]), b'100')
+                self.assertEqual(text, self.run_tool('result.pdl', output='again.pdl', extra=timing))
+                self.assertEqual(waveform, (self.root / 'scan.stil').read_bytes())
+                self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
     def test_split_hold_replay(self):
         high = 'iState core.target[3:2] 2'
         low = 'iState core.target[1:0] 3'
@@ -140,6 +181,36 @@ class HiddenEvents(unittest.TestCase):
             'iWrite core.gate 0\niApply\n')
         self.assertIn('unknown', self.run_tool(ok=False))
         self.assertEqual((self.root / 'result.pdl').read_text(), 'previous output')
+
+    def test_hidden_primary_and_end_state(self):
+        for end, initial in ((False, 0), (True, 0), (True, 1)):
+            with self.subTest(end=end, initial=initial):
+                port = ' DataInPort marker;'
+                if end:
+                    port += " Alias idle = marker { iApplyEndState 1'b0; }"
+                source = (FIXTURE / 'slices.icl').read_text().replace(
+                    'Module SliceTop {', 'Module SliceTop {' + port)
+                (self.root / 'source.icl').write_text(source)
+                program = ('iPDLLevel 1\niProcsForModule SliceTop\niReset\n'
+                           'iState marker 0\niWrite core.gate 2\niApply\n'
+                           f'iState marker {initial}\niTake core.target\niState core.target 11\n')
+                if not end:
+                    program += 'iWrite marker 1\n'
+                program += 'iWrite core.gate 0\niApply\niRelease core.target\n'
+                (self.root / 'source.pdl').write_text(program)
+                text = self.run_tool(extra=('--debug',))
+                self.assertIn('iWrite core.gate 0b00', text)
+                if not end:
+                    self.assertIn('iWrite marker 0b1', text)
+                elif initial:
+                    self.assertIn('iWrite marker 0b0', text)
+                self.assertEqual(text, self.run_tool(pdl='result.pdl', output='again.pdl'))
+                self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+                if end and initial:
+                    (self.root / 'source.pdl').write_text(program.replace(
+                        'iState marker 1', 'iTake marker\niState marker 1'))
+                    self.assertIn('conflicts with reserved', self.run_tool(ok=False))
+                    self.assertEqual((self.root / 'result.pdl').read_text(), text)
 
     def test_mixed_hidden_read(self):
         path = self.root / 'source.icl'
@@ -209,24 +280,150 @@ class HiddenEvents(unittest.TestCase):
                 self.assertEqual(text, self.run_tool(pdl='result.pdl', output='replay.pdl'))
                 self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
 
+    def wide_model(self, width):
+        source = (FIXTURE / 'slices.icl').read_text().replace(
+            'target[3:0]', f'target[{width - 1}:0]').replace(
+            "ResetValue 4'b0;", f"ResetValue {width}'b0;")
+        (self.root / 'source.icl').write_text(source)
+
+    def test_dense_capture_overlap(self):
+        for width in (1536, 2048, 4096):
+            for mask in ('full', 'partial', 'match'):
+                with self.subTest(width=width, mask=mask):
+                    self.wide_model(width)
+                    path = self.root / 'source.icl'
+                    capture = 1 << (width * 3 // 4 - 1) if mask == 'match' else 0
+                    path.write_text(path.read_text().replace("ResetValue 2'b00;",
+                        "CaptureSource 2'b00; ResetValue 2'b00;").replace(
+                        f"ResetValue {width}'b0;",
+                        f"CaptureSource {width}'b{capture:b}; ResetValue {width}'b0;"))
+                    held = 'core.target' + (f'[{width-17}:0]' if mask == 'partial' else '')
+                    body = ('iPDLLevel 1\niProcsForModule SliceTop\niReset\n'
+                            f'iWrite core.gate 2\niApply\niTake {held}\niState core.target 1\n'
+                            f'iWrite core.gate 0\niApply\niRelease {held}\n')
+                    (self.root / 'source.pdl').write_text(body)
+                    text = self.run_tool(extra=('--debug',))
+                    self.assertEqual(text, self.run_tool('result.pdl', output='again.pdl'))
+                    self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
+    def test_sparse_capture_overlap(self):
+        for width in (256, 1024, 2048):
+            with self.subTest(width=width):
+                self.wide_model(width)
+                path = self.root / 'source.icl'
+                position = 3 * width // 4 - 1
+                capture = f'{1 << position:0{width}b}'
+                path.write_text(path.read_text().replace("ResetValue 2'b00;",
+                    "CaptureSource 2'b00; ResetValue 2'b00;").replace(
+                    f"ResetValue {width}'b0;",
+                    f"CaptureSource {width}'b{capture}; ResetValue {width}'b0;"))
+                chain = '00' + capture
+                # Shift in zeroes until the surviving LSB first matches.
+                for clocks in range(2, position + 1):
+                    self.assertEqual(chain[-1 - clocks], '1' if clocks == position else '0')
+                body = ('iPDLLevel 1\niProcsForModule SliceTop\niReset\n'
+                        'iWrite core.gate 2\niApply\niTake core.target[0]\niState core.target 1\n'
+                        'iWrite core.gate 0\niApply\niRelease core.target[0]\n')
+                (self.root / 'source.pdl').write_text(body)
+                text = self.run_tool(extra=('--debug',))
+                self.assertEqual(text, self.run_tool('result.pdl', output='again.pdl'))
+                self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
+    def test_wide_setup_from_reset(self):
+        self.wide_model(1024)
+        for name, value in [('tap.INSTRUCTION', '0011'), ('core.gate', '01')]:
+            with self.subTest(name=name):
+                write = f'iWrite {name} 0b{value}'
+                (self.root / 'source.pdl').write_text(
+                    f'iProcsForModule SliceTop\niReset\n{write}\niApply\n')
+                text = self.run_tool(extra=('--debug',))
+                self.assertIn(write, text)
+                if name == 'core.gate':
+                    self.assertIn('iRead tap.INSTRUCTION 0b0001', text)
+                self.assertEqual(text, self.run_tool(pdl='result.pdl', output='again.pdl'))
+                self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
     def test_wide_shadow_storage_and_resource_limit(self):
         for width in (32, 128, 1024):
             with self.subTest(width=width):
-                source = (FIXTURE / 'slices.icl').read_text().replace(
-                    'target[3:0]', f'target[{width - 1}:0]').replace(
-                    "ResetValue 4'b0;", f"ResetValue {width}'b0;")
-                (self.root / 'source.icl').write_text(source)
+                self.wide_model(width)
                 (self.root / 'source.pdl').write_text(
                     'iProcsForModule SliceTop\niReset\niWrite core.target 5\niApply\n')
-                if width == 1024:
-                    (self.root / 'result.pdl').write_text('previous output')
-                    self.assertIn('scan event resource limit', self.run_tool(ok=False))
-                    self.assertEqual((self.root / 'result.pdl').read_text(), 'previous output')
-                else:
-                    text = self.run_tool(extra=('--debug',))
-                    self.assertIn('iWrite core.target 0b' + format(5, f'0{width}b'), text)
-                    self.assertEqual(text, self.run_tool(pdl='result.pdl', output='replay.pdl'))
-                    self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+                text = self.run_tool(extra=('--debug',))
+                self.assertIn('iWrite core.target 0b' + format(5, f'0{width}b'), text)
+                self.assertEqual(text, self.run_tool(pdl='result.pdl', output='replay.pdl'))
+                self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
+    def test_repeated_wide_chain_from_reset(self):
+        self.wide_model(256)
+        path = self.root / 'source.icl'
+        previous = 'gate'
+        chain = []
+        for name in ('head', 'middle', 'last', 'target'):
+            chain.append(f"ScanRegister {name}[255:0] {{ ScanInSource {previous}[0]; ResetValue 256'b0; }}")
+            previous = name
+        path.write_text(path.read_text().replace(
+            "ScanRegister target[255:0] { ScanInSource gate[0]; ResetValue 256'b0; }",
+            '\n  '.join(chain)))
+        (self.root / 'source.pdl').write_text(
+            'iProcsForModule SliceTop\n' + 'iReset\niWrite core.target 5\niApply\n' * 3)
+        text = self.run_tool(extra=('--debug',))
+        self.assertEqual(text.count('iWrite core.middle '), 3)
+        self.assertEqual(text, self.run_tool(pdl='result.pdl', output='again.pdl'))
+        self.assertEqual(text, self.run_tool(icl='debug/SliceTop.icl', output='flat.pdl'))
+
+    def test_disabled_link_cannot_supply_a_hidden_bit(self):
+        self.wide_model(1024)
+        path = self.root / 'source.icl'
+        source = path.read_text().replace('ScanInSource gate[0];', 'ScanInSource link.so;')
+        source = source.replace('  ScanMux route', '''  Instance link Of Link { InputPort si = gate[0]; }
+  ScanMux route''')
+        path.write_text(source + """
+Module Link {
+  ScanInPort si;
+  ScanOutPort so { Source si; Enable 1'b0; }
+}
+""")
+        (self.root / 'source.pdl').write_text(
+            'iPDLLevel 1\niProcsForModule SliceTop\niReset\niWrite core.gate 2\niApply\n'
+            'iTake core.target[0]\niState core.target 1\niWrite core.gate 0\niApply\n')
+        (self.root / 'result.pdl').write_text('previous output')
+        self.assertIn('resource limit', self.run_tool(ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), 'previous output')
+
+    def test_unproved_wide_control_preserves_output(self):
+        self.wide_model(1024)
+        path = self.root / 'source.icl'
+        path.write_text(path.read_text().replace('ScanInSource gate[0];',
+                                                'ScanInSource ~gate[0];'))
+        (self.root / 'source.pdl').write_text(
+            'iProcsForModule SliceTop\niReset\niWrite core.target 5\niApply\n')
+        (self.root / 'result.pdl').write_text('previous output')
+        self.assertIn('scan event resource limit', self.run_tool(ok=False))
+        self.assertEqual((self.root / 'result.pdl').read_text(), 'previous output')
+
+    def test_wide_hidden_ones(self):
+        self.wide_model(1024)
+        path = self.root / 'source.icl'
+        path.write_text(path.read_text().replace("ResetValue 2'b00;",
+            "CaptureSource 2'b11; ResetValue 2'b00;").replace("ResetValue 1024'b0;",
+            "CaptureSource 1024'b1010; ResetValue 1024'b0;"))
+        self.check_hold(f'iTake core.target\niState core.target {(1 << 1024) - 1}')
+        # STIL needs a physical load in place of the logical assumption.
+        (self.root / 'source.pdl').write_text(
+            'iPDLLevel 1\niProcsForModule SliceTop\niReset\niWrite core.gate 1\niApply\n'
+            f'iTake core.target\niWrite core.target {(1 << 1024) - 1}\n'
+            'iWrite core.gate 2\niApply -together\niWrite core.gate 0\niApply\n')
+        timing = ('--stil', 'wide.stil', '--stil_timing', '100', '25', '75', '20')
+        text = self.run_tool(extra=timing)
+        waveform = (self.root / 'wide.stil').read_bytes()
+        self.assertEqual(text, self.run_tool('result.pdl', output='again.pdl', extra=timing))
+        self.assertEqual(waveform, (self.root / 'wide.stil').read_bytes())
+        rows = [r for r in (self.root / 'wide.stil').read_bytes().splitlines() if b'V {' in r]
+        stream = b''.join(r.split(b'Drives = ')[1].split(b';')[0][-1:] for r in rows[-1026:-2])
+        self.assertEqual(stream, b'1' * 1022 + b'00')
+        self.assertEqual((stream[::-1] + b'11' + b'0' * 1020 + b'1010')[:1026],
+                         b'00' + b'1' * 1024)
 
     def test_unknown_event_control_preserves_output(self):
         source = (FIXTURE / 'slices.icl').read_text().replace(

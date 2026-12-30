@@ -9,20 +9,22 @@ module hidden_scan_oracle;
   wire [1:0] gate, tail;
   wire [3:0] target;
   wire so = gate[0] ? tail_so : gate_so;
-  wire [1:0] captured_gate = self_capture ? gate : 2'bxx;
+  bit overlap;
+  wire [1:0] captured_gate = overlap ? 2'b11 : self_capture ? gate : 2'bxx;
+  wire [3:0] captured_target = overlap ? 4'b1110 : 4'bxxxx;
   reg [3:0] mask;
   bit protect_tail;
 
   ScanRegister #(.Size(2)) g (
     si, ce, se, ue, 1'b1, reset, tck, gate_so, captured_gate, gate);
   ScanRegister #(.Size(4)) t (
-    gate_so, ce, se, ue, 1'b1, reset, tck, target_so, 4'bxxxx, target);
+    gate_so, ce, se, ue, 1'b1, reset, tck, target_so, captured_target, target);
   ScanRegister #(.Size(2)) r (
     target_so, ce, se, ue, 1'b1, reset, tck, tail_so, 2'bxx, tail);
 
   task automatic check_storage;
-    if ((target & mask) !== (4'b1011 & mask)) $fatal(1, "lost target");
-    if (protect_tail && tail !== 2'b10) $fatal(1, "lost tail");
+    if ((target & mask) !== ((overlap ? 4'b1111 : 4'b1011) & mask)) $fatal(1, "lost target");
+    if (protect_tail && tail !== (overlap ? 2'b11 : 2'b10)) $fatal(1, "lost tail");
   endtask
 
   task automatic tick;
@@ -71,5 +73,16 @@ module hidden_scan_oracle;
       if (gate !== 0) $fatal(1, "wrong gate update");
       $display("case %0d gate=%b target=%b tail=%b", test, gate, target, tail);
     end
+    mask = 0;
+    protect_tail = 0;
+    self_capture = 0;
+    overlap = 1;
+    scan(8, 8'b11111101);
+    if ({gate,target,tail} !== 8'b10111111) $fatal(1, "overlap setup");
+    mask = 4'b1111;
+    protect_tail = 1;
+    scan(3, 3'b100);
+    if ({gate,target,tail} !== 8'b00111111) $fatal(1, "overlap");
+    $display("case 4 gate=%b target=%b tail=%b", gate, target, tail);
   end
 endmodule

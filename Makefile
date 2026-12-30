@@ -1174,6 +1174,10 @@ check check-dynamic check-static: pattern-opaque-check
 
 PATTERN_GENERATOR := $(BUILD_DIR)/icl-pattern-generation
 PATTERN_GENERATOR_STATIC := $(PATTERN_GENERATOR)-static
+.PHONY: pattern-selector-deadline-check
+pattern-selector-deadline-check: $(PATTERN_GENERATOR)
+	python3 tests/src/pattern/test_selector_deadline.py $(PATTERN_GENERATOR)
+
 .PHONY: pattern-timed-tap-check
 pattern-timed-tap-check: $(PATTERN_GENERATOR) $(BUILD_DIR)/timed-tap-trace
 	@test -f "$(TESSENT_TAP_RTL)" || { echo 'Set TESSENT_TAP_RTL to chip_top_rtl1_tessent_tap_main.v'; exit 1; }

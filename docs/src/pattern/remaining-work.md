@@ -219,12 +219,44 @@ accepting coincident updates.
 ## Ownership and scheduling scale
 
 The [extended scan](architecture.md#extended-scans-for-hidden-registers)
-tries a fixed-path capture overlap for a single hold and bounded full-depth
-alternatives for multiple holds. Finding the shortest compatible stream
-across several masks, switched routes and independently gated lanes remains
-open. Shared-TDI logical writes currently need an explicit all-lane group
-that fits one scan. More general setup and serialization require proof
-that peer captures, updates and user barriers survive the change.
+checks capture overlap across multiple holds and tries bounded full-depth
+alternatives. Shortest streams across switched routes and independently
+gated lanes remain open. Wide write replay can skip intermediate state
+evaluation on a fixed noninverted chain. Extending this to changing
+controls or reads requires preserving every observable edge.
+
+[Shared TDI](pattern-generation.md#share-one-tdi-across-independent-taps)
+supports successive visible selectors, literal mux codes and paired
+control changes. Wider combinations of logic inputs can still require
+a more general search. Different active rising edges cannot share
+the current grouped replay.
+
+Fixed paths support several registers per owner, compatible batches
+of dependent pairs and delayed restoration on idle owners. With
+separate controls a required group can shift on different slots
+between common capture and update. When the greedy drive exceeds the
+event limit, fixed write groups can retry with a shortest shared
+drive for the first two distinct streams. Other lanes must fit that
+drive. A different pair, another tie choice or a longer drive could
+work when this retry fails. The table and all masks must fit the remaining
+work budget. With two already-open paths, direct writes can use
+partial data if controlling fill resolves every bit. An explicit
+selector change can take effect at the common update. Unresolved
+loads and reservations still need the general search on these paths.
+Reads and retries after a solver miss
+can exceed the limit even when a shorter drive fits.
+For two TAPs the final write can also use independent clocks after
+selector setup. Each direct, noninverted path can include one partially
+or fully reserved register beyond the visible chain. The retry can
+fill unknown, unreserved data bits during a complete overwrite.
+Unknown selector bits, multiple hidden extensions on one lane,
+changing paths during a scan and shared clocks remain unsupported.
+
+The dependency search accepts up to 32 required registers and tries up to
+32 orders within the shared time and work limits. A batch that needs
+a smaller subset of otherwise compatible lanes, or a changing route
+between dependent reads, can remain unresolved. Any extension must
+preserve capture values, reservations and explicit apply boundaries.
 
 The [multi-TAP workload](../../tests/tessent-ijtag-access.md#combined-selectors-and-sparse-groups)
 compares 2, 4, 16 and 32 lanes under contention. Extend the comparison

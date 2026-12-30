@@ -165,17 +165,91 @@ iScan IFB 4 -si 10 -so 0; iApply
         self.assertEqual(result, self.run_tool(self.root / 'result.pdl', 'again.pdl', extra=timing))
         self.assertEqual(waveform, (self.root / 'joint.stil').read_text())
         conflict = self.source(setup + 'iWrite cA.a.value 9; iWrite cB.a.value 6; iApply -together\n')
-        self.run_tool(conflict, ok=False, extra=timing)
-        self.assertEqual(result, (self.root / 'result.pdl').read_text())
-        self.assertEqual(waveform, (self.root / 'joint.stil').read_text())
+        path = self.root / 'joint.stil'
+        joint = self.midpoint_replay(conflict, mode=timing, stil=path)
+        self.assertEqual(joint.count('iApply -together'), 2)
+        rows = [line for line in path.read_text().splitlines() if 'V {' in line]
+        for clock, bits in [('CKA', '1001'), ('CKB', '0110')]:
+            stream = ''.join(r.split('Drives = ')[1][2] for r in rows[-8:-2]
+                             if f'"{clock}" = P;' in r)
+            self.assertEqual(stream, bits)
+        self.assertIn('"CKA" = P; "CKB" = P;', rows[-2])
 
-    def test_shared_tdi_rejects_ordinary_and_multiple_raw_applies(self):
+    def test_shared_tdi_isolated_logical_writes(self):
         self.shared_input_board()
-        for body in ('iWrite cA.a.value 3; iApply\n',
-                     'iScan -ir IFA 4 -si 15; iScan -ir IFB 4 -si 15; iApply\n'):
-            with self.subTest(body=body):
-                self.assertIn('shared TAP input requires one raw scan per apply',
-                              self.run_tool(self.source(body), ok=False))
+        stil = self.root / 'isolated.stil'
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        skew = ('--stil_clock_timing', 'CKB', '200', '50', '150', '40')
+        one = self.source('iWrite cA.a.value 3; iApply\n')
+        text = self.midpoint_replay(one, mode=timing, stil=stil)
+        self.assertNotIn('cB.', text)
+        # The reset release clocks both TAPs once.
+        self.assertEqual(stil.read_text().count('"CKB" = P;'), 1)
+        pair = 'iWrite cA.a.value 9; iWrite cB.a.value 6; iApply'
+        for extra in ((), skew):
+            text = self.midpoint_replay(self.source(pair), mode=timing + extra, stil=stil)
+            self.assertIn('iWrite cA.a.value 0b1001', text)
+            self.assertIn('iWrite cB.a.value 0b0110', text)
+            wave = stil.read_bytes()
+            self.assertIn(b'"CKA" = P; "CKB" = 0;', wave)
+            self.assertIn(b'"CKA" = 0; "CKB" = P;', wave)
+            self.assertEqual(wave.count(b'"CKA" = P; "CKB" = P;'), 1)
+            if extra:
+                self.run_tool(self.source(pair + ' -together'), ok=False, extra=timing + extra)
+                self.assertEqual(wave, stil.read_bytes())
+            else:
+                joint = self.midpoint_replay(self.source(pair + ' -together'), mode=timing, stil=stil)
+                self.assertIn('iApply -together', joint)
+        same = self.source(pair.replace('value 6', 'value 9') + ' -together')
+        self.run_tool(same, ok=False, extra=timing + skew)
+        generated = self.midpoint_replay(same, mode=timing, stil=stil)
+        wave = stil.read_bytes()
+        rise = ('--stil_clock_timing', 'CKB', '100', '35', '75', '20')
+        self.run_tool(same, ok=False, extra=timing + rise)
+        self.assertEqual(stil.read_bytes(), wave)
+        self.assertEqual((self.root / 'result.pdl').read_text(), generated)
+        read = self.source(pair + '\niRead cB.a.value 6; iApply\niNote [iGetReadData cB.a.value -bin]\n')
+        self.assertIn('iNote 0b0110', self.midpoint_replay(read, mode=('--model_readback',)))
+
+    def test_shared_tdi_logical_compare_is_not_a_precondition(self):
+        self.shared_input_board()
+        body = 'iWrite cB.a.value 6; iApply\niRead cB.a.value 5; iApply\n'
+        text = self.midpoint_replay(self.source(body))
+        self.assertIn('iRead cB.a.value 0b0101', text)
+        notes = 'iNote [iGetReadData cB.a.value -bin]\niNote [iGetMiscompares cB.a.value -bin]\n'
+        actual = self.midpoint_replay(self.source(body + notes), mode=('--model_readback',))
+        self.assertIn('iNote 0b0110\niNote 0b0011', actual)
+        stil = self.root / 'compare.stil'
+        stil.write_text('previous vectors')
+        timing = ('--stil', stil, '--stil_timing', '100', '25', '75', '20')
+        self.assertIn('STIL TDO mismatch', self.run_tool(self.source(body), ok=False, extra=timing))
+        self.assertEqual(stil.read_text(), 'previous vectors')
+        self.assertEqual((self.root / 'result.pdl').read_text(), actual)
+
+    def test_shared_tdi_setup_preserves_read_origin(self):
+        self.shared_input_board()
+        chip = self.inputs[4]
+        source = chip.read_text().replace(
+            'Module ProbeB_bsdl_tap {',
+            'Module ProbeB_bsdl_tap { DataOutPort trigger[3:0] { Source INSTRUCTION; }')
+        source = source.replace('Module TapCell {', 'Module TapCell { DataInPort driver[3:0];')
+        source = source.replace('Instance a Of TapCell {',
+                                'Instance a Of TapCell { InputPort driver = tapA.trigger;')
+        chip.write_text(source.replace('CaptureSource value;', 'CaptureSource driver;'))
+        mode = ('--model_readback',)
+        read = 'iRead cB.a.value 3; iApply\niNote [iGetReadData cB.a.value -bin]\n'
+        explicit = self.source('iWrite cB.tapA.INSTRUCTION 3; iApply\n' + read)
+        text = self.run_tool(explicit, extra=mode)
+        self.assertIn('iNote 0b0011', text)
+        self.assertIn('capture', self.run_tool(self.source(read), ok=False, extra=mode))
+        self.assertEqual((self.root / 'result.pdl').read_text(), text)
+        self.run_tool(self.source('iRead cB.a.value[3:1] 1; iApply\n'), extra=mode)
+
+    def test_shared_tdi_rejects_multiple_raw_applies(self):
+        self.shared_input_board()
+        body = 'iScan -ir IFA 4 -si 15; iScan -ir IFB 4 -si 15; iApply\n'
+        self.assertIn('shared TAP input requires one raw scan per apply',
+                      self.run_tool(self.source(body), ok=False))
         board = self.inputs[5]
         model = board.read_text()
         board.write_text(model.replace('Module Board {',

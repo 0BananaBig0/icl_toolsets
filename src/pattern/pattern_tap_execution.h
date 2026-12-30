@@ -58,6 +58,10 @@ class TapExecution {
   // One parallel input event, without advancing the TAP state machines.
   void ApplyInputs(const std::map<size_t, std::string>& values,
                    const NetworkState::Check& check = {});
+  // Interior Shift-DR cycles only. The caller proves a fixed, noninverted
+  // SI-first chain with no intermediate samples, resets or side effects.
+  // Replay the first and last clock normally, including TDO and Exit1-DR.
+  void ShiftData(const std::vector<size_t>& chain, const std::string& serial);
   void RisingEdge(const std::string& clock);
   void FallingEdge(const std::string& clock);
   // One observed logical edge across equivalent, unconnected root TCK ports.

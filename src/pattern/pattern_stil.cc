@@ -261,9 +261,14 @@ void TapStil::Compare(const TapExecution& run, const std::string& pin,
   vector->compares.at(index) = value == '1' ? 'H' : 'L';
 }
 
-bool TapStil::HasDifferentTimeplates() const {
-  return std::adjacent_find(clock_tables_.begin(), clock_tables_.end(),
-                            std::not_equal_to<>{}) != clock_tables_.end();
+bool TapStil::HasDifferentTimeplates(const std::set<size_t>& active) const {
+  std::optional<size_t> first;
+  for (size_t i = 0; i < clocks_.size(); ++i) {
+    if (!active.empty() && !active.count(clocks_[i])) continue;
+    if (first && *first != clock_tables_[i]) return true;
+    first = clock_tables_[i];
+  }
+  return false;
 }
 
 std::optional<TapStil::CascadeCycle> TapStil::CascadeTiming(

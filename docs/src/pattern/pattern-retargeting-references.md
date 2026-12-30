@@ -861,7 +861,10 @@ check masked holds, actual serial inputs and observations at the gate.
 With Icarus Verilog 14.0 (devel, 78c0c2f-dirty), the
 [edge driver](../../../tests/src/pattern/hidden_scan_oracle.sv) reused the
 `ScanRegister` module from the [pinned source](#honza255icl_parser).
-The whole, partial, multiple and self-capture streams passed. This tests
+The whole, partial, multiple, self-capture and three-shift overlap
+streams passed. In the overlap case, shifting `100` into the captured
+chain `111110xx` left the gate at `00`, target at `1111` and tail at
+`11`. This tests
 register behavior on the reduced wiring. The driver supplies the shift
 counts and controls, so this comparison does not test another scheduler
 or a complete TAP. See the [reproduction commands](../../tests/src/pattern/model-verification.md#reserved-scan-scheduling).
@@ -2217,6 +2220,70 @@ independently loaded chains that share a scan-input pin. That comparison
 concerns ATPG scan groups. Use the IJTAG procedure below for this board.
 [Tessent Scan and ATPG User’s Manual, v2014.2, pp. 74–75](https://picture.iczhiku.com/resource/eetop/WhIDETqzGQSEJbVV.pdf#page=74)
 
+The [logical board tests](../../../tests/src/pattern/test_raw_board_tap.py)
+exercise instruction setup and parked clocks on the shared input.
+Separate writes can load 9 and 6. For a joint write on the noninverted
+fixture, check the [six shift slots](pattern-generation.md#share-one-tdi-across-independent-taps).
+CKA takes slots 1, 2, 4 and 5. CKB takes 2, 3, 5 and 6. Both clocks
+pulse at capture and update. The Tessent procedure
+below uses named raw scans and provides no comparison of automatic
+logical scheduling.
+
+The [local scheduling tests](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+also compare ordinary writes of 9 with an explicit common update.
+With four-bit instructions and data, two of three owners use 31 STIL
+vectors instead of 40. Three of four use 41 instead of 59. In both
+cases TCK1 pulses once for reset release. Recheck the complete output
+with flattened ICL and regenerated PDL. These counts include setup
+and reset on the local models.
+
+For unequal registers, compare the last shifts at each input and
+the first samples at each output. On the four-bit and two-bit
+fixture, enumerate all 16 four-shift sequences. Only `1011` loads
+13 and 3. None loads 13 and 1. Check the same sequence with the
+short register first and a third TAP parked. With two four-bit
+registers, invert just the second input and verify that `1001`
+loads 9 and 6. Repeat with only the output inverted and check that
+the coincident input conflict remains. With separate clocks check the
+actual pulsed subsequence for each load, including 13 and 1.
+
+For the six-bit lane, enumerate the 64 possible input streams. With
+four data bits next to TDO and two prefix bits next to TDI, only
+`100101` loads data 9 and prefix 2. Repeat with an idle third TAP.
+Changing one active prefix to 1 requires a different input stream.
+Check TDI `1001010` with pulse masks `1111110` and `1111011`.
+The two registers at the TDI ends receive `01` and `10` in time order.
+
+For the two-controller selector cases, compare each local stream
+with the TDI bits on its own rising edges. A 1 in a clock mask means
+a pulse. Count slots from the first shift after capture.
+
+| Joint write | Shared TDI | TCK0 mask | TCK1 mask |
+| --- | --- | --- | --- |
+| Gate `01`, data 5, peer 5 | `101010` | `111111` | `111000` |
+| Selector `101`, data 5, peer 6 | `1010101` | `1111111` | `0110100` |
+| Hold 11, close gate, peer 0 | `110100` | `111111` | `001011` |
+| Hold 11, close gate, seven-bit peer 20 | `01010100` | `01011111` | `10111111` |
+
+In the last row TCK0 receives `110100` and TCK1 receives `0010100`.
+Seed the held register by writing 11 while closing the gate to
+`10`, then change the gate to `00` with the peer write. Verify that
+the reservation spans the joint apply in regenerated PDL.
+
+Repeat the peer-zero case with only bits `[3:1]` reserved before the
+write of 11. The same six slots preserve `1011`. Check that the
+generated `iTake` and `iRelease` both name `c0.value[3:1]`.
+
+For an independent ordering check, pair adjacent TAPs so each reads
+its partner. Start with zero storage and alternate pairs loading 9
+and 6. First load instruction 3 on every TAP. Next update all pairs
+loading 9, then all pairs loading 6. Both members of every pair must
+capture zero. Compare the ordinary apply with this explicit order.
+The [local cycle tests](../../../tests/src/pattern/test_multiple_tap_scheduling.py)
+check three frames and 30 vectors including reset through 32 TAPs.
+Repeat with `iApply -together`. One common instruction scan and one
+six-slot data scan use 23 vectors. Check four shift pulses per owner.
+
 Copy `board_distinct/board.icl` from the
 [hierarchical TAP fixture](../../../tests/cases/ours/pattern_generation/tessent_hierarchical_tap).
 Remove `ScanInPort DINB;` and change the two remaining `DINB` references
@@ -2275,6 +2342,16 @@ For a negative control, connect the reset of TAP B's instrument through
 a mux selected by TAP A's instruction. The scheduler must reject the
 cross-controller reset and retain any prior PDL and STIL files.
 [Maintained board test](../../../tests/src/pattern/test_raw_board_tap.py)
+
+For a native logical comparison, use the
+[multiple-TAP fixture](../../../tests/src/pattern/test_multiple_tap_scheduling.py).
+Give the two owners instruction choices 3 or 4 and 5 or 4.
+Both should load 4 with TDI `0010` in shift order. Replace the second
+pair with 5 or 6. Expect `1100` on the first clock and `1010` on the
+second, followed by one common DR update. For the three-owner example
+check every clock pulse after reset release. Only TCK0 and TCK2 should
+pulse during the final `1001`. These cases use native replay and have
+no independent vendor comparison.
 
 ### Shared tester TMS comparison
 

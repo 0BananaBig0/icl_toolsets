@@ -131,7 +131,7 @@ validating expected device values.
 | `iSetFail "message"` | Report each Level 1 execution once on stdout and in the optional `--log`. Continue without changing `iGetStatus` or emitting a level-0 command. Internal rewrite attempts and verification runs do not repeat the message. |
 | `iSetFail "message" -quit` | Abort Level 1 execution, report the message and leave existing pattern outputs in place. Tcl `catch` cannot resume execution. |
 | `iNote` | Record literal or Tcl-computed text. STIL carries each line as a comment at the action boundary. |
-| `iOverrideScanInterface` | [Set client capture, update or broadcast](#override-a-standalone-scan-interface) on fixed register lanes. |
+| `iOverrideScanInterface` | [Set client capture, update or broadcast](#override-a-standalone-scan-interface) on modeled standalone clients. |
 
 This table covers execution. The formatter and language server accept a broader
 syntax.
@@ -545,9 +545,13 @@ covers the checks below and carries no general conformance guarantee.
 
 ## Override a standalone scan interface
 
-The generator supports `iOverrideScanInterface` on fixed client lanes with
-one scan register per lane. Give capture and update independent scalar
-primary data drivers. Use explicit interface references. An override
+Use `iOverrideScanInterface` with explicit interface references and
+independent scalar primary data drivers for capture and update.
+A standalone client can have one fixed register per lane. Capture and
+update overrides also support a single muxed output when every branch
+traces through local registers to the same client input. A disabled update
+blocks writes even to a register behind the bypass mux. Broadcast still
+requires fixed register lanes. An override
 takes effect at subsequent transactions and persists until replaced for
 that option. Generation retains the commands for replay.
 
@@ -893,9 +897,13 @@ observes the original capture, even when extra bits leave the chain.
 The scheduler checks actual shifts and updates before committing a
 candidate. A known capture can supply part of the final value. Without
 that evidence, the scan may need to reach the full input depth.
-Mixed primary-port goals, pin overrides, opaque children and end-state
-restoration remain outside this search. Explicit raw and exact physical
-scan lengths stay unchanged.
+On a standalone client or a single TAP, the scheduler can use a
+separate primary-port frame alongside the extended scan. It checks the
+actual drive order, held bits and applicable end states. A standalone
+parent may use the extra shifts while an opaque child stays inactive
+through capture, shift and update. Opening the child at the update leaves
+its queued scan available for the next transaction. Explicit raw and
+exact physical scan lengths stay unchanged.
 
 For example, use [`slices.icl`](../../../tests/cases/ours/pattern_generation/resources/slices.icl)
 with [`simple.bsdl`](../../../tests/cases/ours/pattern_generation/access_link/simple.bsdl)
@@ -2385,13 +2393,157 @@ Run-Test/Idle with its clock low. STIL lists the common TDI once and
 compares only the selected return. Raw scans support separate clock
 overrides, `--physical_pdl` and `--model_readback`.
 
-For a simultaneous logical transfer, write every TAP in one
-`iApply -together`. All lanes must share that TDI and use matching
-clock timing. Select the instructions in a separate grouped apply first.
-Each group must fit a single physical scan. Each coincident shift drives
-one value, so two equal-width, noninverted lanes can both load `1001`
-but cannot load `1001` and `0110` together. Use named raw scans for
-individual transfers. Shared inputs still exclude apply end-state constraints.
+For a logical transfer, address a single owner or queue independent
+writes in one `iApply`. The generator can select instructions from reset.
+It tries a common scan for compatible writes to all lanes and can use
+separate scans with the other clocks parked. For example, equal-width
+noninverted lanes can load `1001` and `0110` in separate scans. A read
+on one owner can follow those writes. If instruction setup would change
+a requested capture bit, select that instruction in a separate apply
+before requesting the read.
+
+Use `iApply -together` to require a common update. Every coincident
+shift needs compatible TDI data and matching timing, including the
+rising edge. On isolated fixed paths with separate TCK, TMS and TDO
+pins, the generator can pause individual clocks during Shift-DR.
+For example, two four-bit registers can capture together, load 9 and 6
+and update together. The following table shows the six shift slots.
+
+| Signal | 1 | 2 | 3 | 4 | 5 | 6 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Shared TDI | 1 | 0 | 1 | 0 | 1 | 0 |
+| Clock for 9 | Pulse | Pulse | Low | Pulse | Pulse | Low |
+| Clock for 6 | Low | Pulse | Pulse | Low | Pulse | Pulse |
+
+Read the TDI row only on each register's pulses. The first register
+shifts `1001` and waits in Exit1-DR during slot 6. The second shifts
+`0110`. Comparisons follow the local shifts. Raw scans and physical
+transfers keep their specified shift counts.
+
+If a joint write on fixed paths would exceed the replay limit,
+the generator can try a shorter sequence of shared input bits.
+It builds the sequence for the first two distinct streams and checks
+that every TAP can shift its complete stream in order. Several TAPs
+can take the same bits. A successful first schedule keeps its original
+clocks. The retry can still reach the work limit if another stream
+does not fit the selected sequence.
+
+Instruction setup may use one shared
+opcode or separate scans before the common update. The generator
+can open successive selectors before writing the hidden register when
+each step reveals more of its serial path. The next selector must
+still have a known selection after the preceding update. A visible
+selector word can load a complete mux code in one scan. Two visible
+controls feeding an AND can also change together. The final data
+update can close the route again. The generator can reuse an active
+instruction that permits the required selector change. A held gate
+bit must still retain its value.
+Selector setup rejects a known change to grouped data before the joint
+update. Bypassed storage can still shift and update unknown bits during
+setup. Use a reservation when a previous value must survive those clocks.
+
+On two independently clocked TAPs, a joint logical write can also
+pause clocks after selector setup. Both shift paths must be direct,
+noninverted and stable for the scan. For example, open a two-bit gate
+at `01` and jointly write 5 to a four-bit register and its three-bit
+peer. The first TAP takes all six bits of `101010`. The peer takes
+only the first three, `101`. Both update together.
+
+When both paths are already open, the generator can check the two
+input sequences directly. A partial write retains controlling fill
+for omitted bits and X positions. For example, writing `0xa3` to the
+low byte of a register with fill `0xa55a` requests `0xa5a3`. The final
+word must be fully known. A write to the selector in the same group
+can close the path at update after both words have shifted. Both clocks
+pulse together when the shorter sequence matches the end of the longer
+one. If only an unrequested selector bit disagrees, the solver can
+look for a different gate value. If required bits disagree, the
+generator can pause individual clocks and shorten an oversized scan.
+
+If a bypassed register still shifts and updates, reserve the bits
+that must survive the joint apply. To preserve all four bits, reserve
+the whole register. With a partial reservation, an ordinary scan can
+change unreserved bits. If coincident shifts fail, the independent
+clock retry shifts the whole hidden register and preserves every
+known bit. For unknown, unreserved data bits it drives the other TAP's
+next bit so both clocks can advance. It drives zero if the other TAP
+has finished or also has a free bit. This requires a complete overwrite
+of the hidden data register. A selector must still be fully known.
+Regenerated PDL keeps only the requested bits reserved.
+
+For example, reserve bits `[3:1]` of the four-bit register, then
+write 11 while closing the gate to `10`. Keep those bits reserved
+while jointly loading zero into the gate and the three-bit peer.
+The first TAP shifts `110100`. The peer takes
+slots 3, 5 and 6. The hidden register needs no extra logical write.
+Seed it with a real write for STIL export. A logical `iState`
+assumption cannot supply timed vectors.
+
+For a subset of the board, use fixed data paths on the active owners
+with separate TMS, TCK and TDO pins. The participating clocks
+must match. A parked clock can have its own timing. For example, on the
+[three-TAP fixture](../../../tests/src/pattern/test_multiple_tap_scheduling.py),
+the following group parks TAP 1 after reset.
+
+```tcl
+iReset
+iWrite c0.value 9
+iWrite c2.value 9
+iApply -together
+```
+
+The shorter register retains the last shifts on TDI. For example,
+to load 13 on a four-bit register and 3 on a two-bit register,
+drive `1011` in time order. The short register retains `11`.
+Its read uses the first two TDO samples. Inverting the scan input
+of one four-bit register lets loads of 9 and 6 share `1001`.
+An output inversion alone changes only the TDO comparison.
+
+For several registers on a lane, compare complete lane streams.
+For example, a four-bit register next to TDO loads 9 while a two-bit
+register next to TDI loads 2. The stream is `100101`. Read the two-bit
+register on the fifth and sixth shifts. The generator supplies fill
+for unrequested registers on the path.
+
+With ordinary `iApply`, the generator can combine compatible direct
+writes automatically. It tries separate scans if the physical bits
+or active clock timing conflict. Explicit `-together` still requires
+the joint update.
+
+Queue dependent reads and writes in the same apply when the reads
+need the original values. If c1 captures c0 and c0 captures c2, the
+generator can access c1, c0 and c2 in that order. It keeps members
+of a whole-register `AccessTogether` alias together. Two registers
+that capture each other can update on the same scan when their loads
+agree on TDI. Otherwise a read with unchanged fill can precede the
+writes. For example, reading a two-register alias together can leave
+the registers free to load 9 and 6 separately. Writing that same alias
+requires a common update, even if a third owner writes independently.
+
+For several mutually dependent pairs, the generator can scan the
+pairs loading 9 together, then scan those loading 6. It can retry
+an earlier choice if an update blocks the remaining reads. Keep
+those operations in one apply so the scheduler can reorder them.
+An explicit apply boundary fixes the earlier update. If no ordinary
+order or unchanged-fill read works, a fixed-path group can use
+independent shifts to preserve the original captures.
+
+An `iApplyEndState` bit on an isolated instrument ScanRegister must
+match its reset value. An explicit write overrides the bit for that
+apply. The next apply or final cleanup restores it, subject to
+reservations. An already satisfied peer requires no restoration scan.
+If a peer default conflicts with the requested TDI bits, the generator
+can restore that peer separately before the whole group. Reads that
+need the original peer value can precede restoration. For example,
+two registers that capture a peer's 9 must both return 9 when the
+same apply restores that peer to 8.
+
+If an intervening apply would restore the default early, the generated
+PDL leaves automatic IR setup implicit. STIL still includes its clocks
+and capture comparisons. Generated PDL retains instruction reservations
+that constrain the implicit opcode.
+Shared primary-port combinations and targeted raw or physical scans
+with end states remain unsupported.
 [Fixture and independent comparison](pattern-retargeting-references.md#shared-tester-tdi-comparison)
 
 ### Share one TMS across independent TAPs

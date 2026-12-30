@@ -1042,6 +1042,7 @@ std::string Generate(
   const auto append_steps = [&](const std::vector<pattern::ScanStep>& steps) {
     for (const auto& step : steps) {
       if (output_stil) output_stil->Append(step.tap_vectors);
+      if (step.implicit_setup) continue;
       const auto start = result.size();
       for (const auto& [name, bits] : step.writes) {
         if (netlist.strict_ieee && netlist.node_ids.count(name)) {

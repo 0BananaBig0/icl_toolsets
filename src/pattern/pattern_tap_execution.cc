@@ -1163,6 +1163,27 @@ void TapExecution::Edge(const std::set<size_t>& clock_ids, bool rising,
   }
   state_.Reset();
 }
+void TapExecution::ShiftData(const std::vector<size_t>& chain,
+                             const std::string& serial) {
+  if (controllers_.size() != 1 || chain.empty() || serial.empty() ||
+      controllers_.begin()->second.Controller().InState(TapState::kShiftDr) !=
+          '1' ||
+      serial.find_first_not_of("01") != std::string::npos) {
+    throw std::logic_error("invalid interior Shift-DR interval");
+  }
+  // A zero-TMS loop leaves the controller and update latches unchanged.
+  std::string shifted(serial.rbegin(), serial.rend());
+  for (auto id : chain) shifted += state_.Value(id, true);
+  size_t offset = 0;
+  for (auto id : chain) {
+    const auto width = netlist_.nodes.at(id).Width();
+    state_.SetRegister(id, shifted.substr(offset, width), state_.Value(id));
+    offset += width;
+  }
+  state_.Drive(netlist_.taps.begin()->second.pins.at("tap_scan_in"),
+               serial.substr(serial.size() - 1));
+}
+
 void TapExecution::RisingEdge(const std::string& clock) {
   Edge({netlist_.node_ids.at(clock)}, true);
 }

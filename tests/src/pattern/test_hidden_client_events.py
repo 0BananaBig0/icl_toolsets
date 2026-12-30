@@ -129,6 +129,22 @@ class HiddenClients(unittest.TestCase):
 '''.replace('CAPTURE', capture).replace('SHIFT', shift)
         return child + parent
 
+    def test_muxed_client_override(self):
+        source = self.wrapper(capture='cap').replace(
+            'Module SliceInstrument {', 'Module SliceInstrument { DataInPort cap; DataInPort upd;'
+        ).replace('InputPort update = update;', 'InputPort update = upd;')
+        body = ('iPDLLevel 1\niProcsForModule SliceInstrument\niReset\n'
+                'iOverrideScanInterface child.client -capture on -update on\n'
+                'iWrite child.gate 2; iApply\niTake child.target; iState child.target 11; '
+                'iWrite child.gate 0; iApply\n')
+        for mode in ('on', 'off'):
+            with self.subTest(mode=mode):
+                text = self.replay(source, body.replace('capture on', 'capture ' + mode))
+                self.assertIn(b'iWrite child.gate 0b00', text)
+        self.assertIn('update disabled', self.reject(source, body.replace('update on', 'update off')))
+        self.reject(source.replace('= cap;', '= ~cap;'), body)
+        self.reject(source, body.replace('-capture on', '-broadcast on'))
+
     def test_suppressed_capture_and_unknown_shift(self):
         self.replay(self.wrapper(capture="1'b0"), PDL.replace(' target ', ' child.target '))
         self.reject(self.wrapper(shift="1'bx"), PDL.replace(' target ', ' child.target '))

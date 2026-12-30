@@ -4674,9 +4674,606 @@ void TestSharedTapInputRawApply() {
   }
   Require(rejected && scheduler.Value("cA.tapA.INSTRUCTION") == "0010",
           "a multi-scan call on shared TDI preserves the original instruction");
+  {
+    pattern::ScanScheduler trial(scheduler);
+    std::vector<pattern::Operation> group{
+        {"iWrite", {"cA.a.value", "9"}, "shared", {}},
+        {"iWrite", {"cB.a.value", "6"}, "shared", {}}};
+    std::vector<std::string> observations;
+    const auto observe = [&](const auto&, const auto& bits) {
+      observations.push_back(bits);
+    };
+    const auto ir = network.netlist.node_ids.at("cB.tapA.INSTRUCTION");
+    Rejects(
+        [&] { trial.Apply(group, true, {{ir, "0010"}}, true, false, observe); },
+        "reserved", "cB.tapA.INSTRUCTION");
+    Require(observations.empty() &&
+                trial.Value("cA.tapA.INSTRUCTION") == "0010" &&
+                trial.Value("cB.tapA.INSTRUCTION") == "0010",
+            "a rejected shared write rolls back both prepared instructions");
+    const auto retry = trial.Apply(group, true);
+    pattern::ScanScheduler fresh(scheduler);
+    const auto direct = fresh.Apply(group, true);
+    Require(retry.size() == 2 && direct.size() == 2 &&
+                retry[0].loads == direct[0].loads &&
+                retry[1].loads == direct[1].loads &&
+                trial.Value("cA.a.value") == "1001" &&
+                trial.Value("cB.a.value") == "0110" &&
+                retry.back().lanes[0].serial.size() == 6,
+            "retry repeats instruction setup and loads both requested words");
+  }
   scheduler.ApplyRawScans({scans.back()});
   Require(scheduler.Value("cA.tapA.INSTRUCTION") == "1111",
           "a single scan can update an instruction through shared TDI");
+
+  const std::string folder2 = "../multiple_taps/";
+  auto source = read(folder2 + "multiple_explicit.icl");
+  const auto top = source.find("Module MultiTapTop");
+  auto hidden = source.substr(0, top);
+  const auto replace = [](std::string& text, const std::string& from,
+                          const std::string& to) {
+    text.replace(text.find(from), from.size(), to);
+  };
+  replace(hidden, "TapCell", "Hidden");
+  replace(hidden, "Source value[0];", "Source route;");
+  replace(hidden, "ScanRegister value[3:0] { ScanInSource si;", R"(
+    ScanRegister gate[1:0] { ScanInSource si; ResetValue 0; }
+    ScanMux route SelectedBy gate[0] { 1'b0: gate[0]; 1'b1: value[0]; }
+    ScanRegister value[3:0] { ScanInSource gate[0];)");
+  replace(source, "value[3:0]", "value[2:0]");
+  replace(source, "4'b0000", "3'b000");
+  replace(source, "a Of TapCell", "a Of Hidden");
+  auto models = read(folder2 + "models.bsdl");
+  for (auto pos = models.find("entity ProbeB"); pos < models.size(); ++pos) {
+    if (models.compare(pos, 4, "TDIB") == 0) models[pos + 3] = 'A';
+    if (models.compare(pos, 3, "TCK") == 0) models.insert(pos + 3, "B");
+  }
+  {
+    auto three = read(folder2 + "multiple_explicit.icl");
+    three.insert(three.rfind('}'), R"(
+      TRSTPort TRSTC;
+      Instance c Of TapCell { InputPort reset = TRSTC; }
+      AccessLink tapC Of STD_1149_1_2001 {
+        BSDLEntity ProbeC;
+        IJTAG_ON { ScanInterface { c.client; } }
+        IJTAG_OFF { ScanInterface { c.client; } }
+      }
+    )");
+    auto third = models.substr(models.find("entity ProbeB"));
+    for (const std::string token : {"ProbeB", "TCKB", "TMSB", "TDOB", "TRSTB"})
+      while (third.find(token) != std::string::npos)
+        third[third.find(token) + token.size() - 1] = 'C';
+    pattern::Design subset;
+    subset.AddIcl("subset.icl", three);
+    for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+      subset.AddBsdl("models.bsdl", models + third, name);
+    const auto taps = pattern::ElaborateTapNetwork(subset, "MultiTapTop");
+    pattern::ScanScheduler partial(taps.netlist);
+    partial.Reset();
+    const auto steps = partial.Apply({{"iWrite", {"a.value", "9"}, "", {}},
+                                      {"iWrite", {"c.value", "9"}, "", {}}},
+                                     true);
+    Require(steps.size() == 3 && steps.back().lanes.size() == 2 &&
+                steps.back().together && partial.Value("b.value") == "0000" &&
+                partial.Value("tapB.INSTRUCTION") == "0010",
+            "a simultaneous subset must leave the idle owner at reset");
+    {
+      auto serial = three;
+      replace(serial, "ScanRegister value[3:0] { ScanInSource si;", R"(
+        ScanRegister prefix[1:0] { ScanInSource si; CaptureSource prefix; ResetValue 0; }
+        ScanRegister value[3:0] { ScanInSource prefix[0]; CaptureSource value;)");
+      pattern::Design linked;
+      linked.AddIcl("serial.icl", serial);
+      for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+        linked.AddBsdl("models.bsdl", models + third, name);
+      const auto network = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+      pattern::ScanScheduler scan(network.netlist);
+      scan.Reset();
+      pattern::ScanScheduler fresh(scan);
+      const auto prefix = network.netlist.node_ids.at("a.prefix");
+      const std::vector<pattern::Operation> pair{
+          {"iRead", {"a.value", "0"}, "serial", {}},
+          {"iWrite", {"a.value", "9"}, "serial", {}},
+          {"iRead", {"c.value", "0"}, "serial", {}}};
+      size_t samples = 0;
+      const auto collect = [&](const auto&, const auto&) { ++samples; };
+      Rejects(
+          [&] {
+            scan.Apply(pair, false, {{prefix, "x1"}}, true, false, collect);
+          },
+          "unresolved shared TAP preparation", "reserved a.prefix");
+      Require(!samples, "failed prefix hold published samples");
+      const auto retry =
+          scan.Apply(pair, false, {{prefix, "x0"}}, true, false, collect);
+      const auto direct = fresh.Apply(pair, false);
+      Require(samples == 2 && retry.size() == direct.size() &&
+                  scan.Value("a.prefix") == "00" &&
+                  scan.Value("a.value") == "1001",
+              "serial retry lost the prefix or observations");
+      for (size_t i = 0; i < retry.size(); ++i)
+        Require(retry[i].loads == direct[i].loads, "serial retry changed fill");
+      pattern::ScanScheduler grouped(scan);
+      std::vector<pattern::Operation> joint{
+          {"iWrite", {"a.value", "9"}, "chain", {}},
+          {"iWrite", {"a.prefix", "2"}, "chain", {}},
+          {"iWrite", {"c.value", "9"}, "chain", {}},
+          {"iWrite", {"c.prefix", "1"}, "chain", {}},
+          {"iRead", {"a.value", "9"}, "chain", {}},
+          {"iRead", {"c.prefix", "0"}, "chain", {}}};
+      samples = 0;
+      const auto parked = network.netlist.node_ids.at("b.value");
+      Rejects(
+          [&] {
+            scan.Apply(joint, true, {{parked, "xxx1"}}, true, false, collect);
+          },
+          "reserved", "b.value");
+      Require(!samples, "failed joint chain published a sample");
+      const auto success = scan.Apply(joint, true, {}, true, false, collect);
+      const auto control = grouped.Apply(joint, true);
+      Require(samples == 2 && success.size() == 1 &&
+                  success[0].loads == control[0].loads &&
+                  success[0].lanes[0].serial == "1001010" &&
+                  success[0].lanes[0].shift_enable == "1111110" &&
+                  success[0].lanes[1].shift_enable == "1111011" &&
+                  scan.Value("a.prefix") == "10" &&
+                  scan.Value("c.prefix") == "01" &&
+                  scan.Value("c.value") == "1001" &&
+                  scan.Value("b.prefix") == "00" &&
+                  scan.Value("b.value") == "0000",
+              "shared chain retry must retain parked storage");
+    }
+    {
+      auto model = three;
+      replace(model, "ScanInSource si;",
+              "ScanInSource si; CaptureSource value;");
+      replace(model, "ScanInterface client",
+              "DataOutPort q[3:0] { Source value; } ScanInterface client");
+      auto dependent = model.substr(0, model.find("Module MultiTapTop"));
+      replace(dependent, "TapCell {", "Dependent { DataInPort driver;");
+      replace(dependent, "CaptureSource value;",
+              "CaptureSource 3'b000,driver;");
+      replace(model, "b Of TapCell {",
+              "b Of Dependent { InputPort driver = L;");
+      replace(model, "c Of TapCell {",
+              "c Of Dependent { InputPort driver = R;");
+      model.insert(model.rfind('}'), R"(
+        LogicSignal L { a.q[0] & c.q[0]; }
+        LogicSignal R { a.q[0] & b.q[0]; }
+        Alias left[7:0] = b.value,d.value { AccessTogether; }
+        Alias right[7:0] = c.value,e.value { AccessTogether; }
+      )");
+      auto bsdl = models + third;
+      for (char pin : {'D', 'E'}) {
+        auto copy = third;
+        for (const std::string token :
+             {"ProbeC", "TCKC", "TMSC", "TDOC", "TRSTC"})
+          while (copy.find(token) != std::string::npos)
+            copy[copy.find(token) + token.size() - 1] = pin;
+        bsdl += copy;
+        std::string lane(1, pin), cell(1, pin == 'D' ? 'd' : 'e');
+        model.insert(model.rfind('}'),
+                     " TRSTPort TRST" + lane + "; Instance " + cell +
+                         " Of TapCell { InputPort reset = TRST" + lane +
+                         "; } AccessLink tap" + lane +
+                         " Of STD_1149_1_2001 { BSDLEntity Probe" + lane +
+                         "; IJTAG_ON { ScanInterface { " + cell +
+                         ".client; } } IJTAG_OFF { ScanInterface { " + cell +
+                         ".client; } } }");
+      }
+      pattern::Design linked;
+      linked.AddIcl("order.icl", dependent + model);
+      for (const std::string name :
+           {"ProbeA", "ProbeB", "ProbeC", "ProbeD", "ProbeE"})
+        linked.AddBsdl("models.bsdl", bsdl, name);
+      const auto network = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+      pattern::ScanScheduler scan(network.netlist);
+      scan.Reset();
+      scan.Apply({{"iWrite", {"d.value", "6"}, "", {}},
+                  {"iWrite", {"e.value", "6"}, "", {}}},
+                 false);
+      pattern::ScanScheduler fresh(scan);
+      std::vector<pattern::Operation> goals{
+          {"iRead", {"a.value", "0"}, "order", {}},
+          {"iWrite", {"a.value", "1"}, "order", {}},
+          {"iRead", {"left", "6"}, "order", {}},
+          {"iWrite", {"left", "0x99"}, "order", {}},
+          {"iRead", {"right", "6"}, "order", {}},
+          {"iWrite", {"right", "0x11"}, "order", {}}};
+      std::vector<std::string> samples, baseline;
+      const auto collect = [&](const auto& bits, const auto& data) {
+        samples.push_back(network.netlist.nodes.at(bits.front().node).name +
+                          data);
+      };
+      pattern::ScanScheduler enabled(scan);
+      enabled.Apply({goals[1]});
+      pattern::ScanScheduler original(enabled);
+      const std::vector<pattern::Operation> cycle(goals.begin() + 2,
+                                                  goals.end());
+      const auto ir = network.netlist.node_ids.at("tapB.INSTRUCTION");
+      Rejects(
+          [&] {
+            enabled.Apply(cycle, false, {{ir, "0010"}}, true, false, collect);
+          },
+          "reserved", "tapB.INSTRUCTION");
+      Require(samples.empty(), "blocked order published samples");
+      const auto split = enabled.Apply(cycle, false, {}, true, false, collect);
+      const auto clean = original.Apply(cycle, false);
+      Require(samples.size() == 4 && enabled.Value("a.value") == "0001" &&
+                  enabled.Value("b.value") == "1001" &&
+                  enabled.Value("c.value") == "0001" &&
+                  split.size() == clean.size() &&
+                  split.back().lanes[0].serial.size() == 5,
+              "independent shift lost an earlier update or a sample");
+      for (size_t i = 0; i < split.size(); ++i)
+        Require(split[i].loads == clean[i].loads,
+                "failed order changed retry fill");
+      samples.clear();
+      const auto retry = scan.Apply(goals, false, {}, true, false, collect);
+      Require(samples.size() == 5 && samples.back() == "a.value0000",
+              "rejected order leaked samples");
+      baseline.swap(samples);
+      const auto control = fresh.Apply(goals, false, {}, true, false, collect);
+      Require(samples == baseline && retry.size() == control.size() &&
+                  scan.Value("b.value") == "1001" &&
+                  scan.Value("c.value") == "0001",
+              "shared order retry changed state");
+      for (size_t i = 0; i < retry.size(); ++i)
+        Require(retry[i].loads == control[i].loads, "order retry changed fill");
+    }
+    for (bool invert : {false, true}) {
+      auto cell = three.substr(0, three.find("Module MultiTapTop"));
+      replace(cell, "TapCell", "Other");
+      if (invert) {
+        replace(cell, "ScanInSource si;", "ScanInSource ~si;");
+      } else {
+        replace(cell, "value[3:0]", "value[1:0]");
+        replace(cell, "4'b0000", "2'b00");
+      }
+      auto model = cell + three;
+      replace(model, "c Of TapCell", "c Of Other");
+      pattern::Design linked;
+      linked.AddIcl("aligned.icl", model);
+      for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+        linked.AddBsdl("models.bsdl", models + third, name);
+      const auto network = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+      pattern::ScanScheduler scan(network.netlist);
+      scan.Reset();
+      pattern::ScanScheduler fresh(scan);
+      std::vector<pattern::Operation> group{
+          {"iWrite", {"a.value", invert ? "9" : "13"}, "align", {}},
+          {"iWrite", {"c.value", invert ? "9" : "1"}, "align", {}}};
+      group.push_back({"iRead", {"c.value", "0"}, "align", {}});
+      size_t samples = 0;
+      const auto observe = [&](const auto&, const auto&) { ++samples; };
+      auto split = scan.Apply(group, true, {}, true, false, observe);
+      Require(samples == 1 && !split.back().lanes[1].shift_enable.empty() &&
+                  scan.Value("c.value") == (invert ? "1001" : "01"),
+              "independent shifts must load unequal and inverted lanes");
+      scan.Reset();
+      samples = 0;
+      group[1].arguments.back() = invert ? "6" : "3";
+      const auto retry = scan.Apply(group, true, {}, true, false, observe);
+      Require(samples == 1, "publish the requested observation once");
+      const auto direct = fresh.Apply(group, true);
+      const auto stream = invert ? "1001" : "1011";
+      Require(retry.size() == 3 && direct.size() == retry.size() &&
+                  retry.back().lanes.at(0).serial == stream &&
+                  retry.back().lanes.at(1).serial == stream &&
+                  scan.Value("c.value") == (invert ? "0110" : "11") &&
+                  scan.Value("a.value") == (invert ? "1001" : "1101") &&
+                  scan.Value("b.value") == "0000",
+              "shared input alignment and retry");
+      for (size_t i = 0; i < retry.size(); ++i)
+        Require(retry[i].loads == direct[i].loads, "failed group changed fill");
+    }
+    {
+      auto source = three;
+      replace(source, "ScanInSource si;",
+              "ScanInSource si; CaptureSource value;");
+      pattern::Design readers;
+      readers.AddIcl("reads.icl", source);
+      for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+        readers.AddBsdl("models.bsdl", models + third, name);
+      const auto network = pattern::ElaborateTapNetwork(readers, "MultiTapTop");
+      pattern::ScanScheduler scan(network.netlist);
+      scan.Reset();
+      std::string samples;
+      scan.Apply({{"iRead", {"a.value", "0"}, "reads", {}},
+                  {"iRead", {"c.value", "0"}, "reads", {}},
+                  {"iWrite", {"b.value", "6"}, "reads", {}}},
+                 false, {}, true, false,
+                 [&](const auto&, const auto& bits) { samples += bits; });
+      Require(samples == "00000000" && scan.Value("b.value") == "0110",
+              "independent reads publish only the requested values");
+    }
+    {
+      auto peer = three.substr(0, three.find("Module MultiTapTop"));
+      replace(peer, "Module TapCell {", R"(Module Peer {
+        DataInPort driver[3:0]; DataOutPort q[3:0] { Source value; })");
+      replace(peer, "ScanInSource si;",
+              "ScanInSource si; CaptureSource driver;");
+      auto cross = peer + three;
+      replace(cross, "a Of TapCell {", "a Of Peer { InputPort driver = c.q;");
+      replace(cross, "c Of TapCell {", "c Of Peer { InputPort driver = a.q;");
+      pattern::Design coupled;
+      coupled.AddIcl("cycle.icl", cross);
+      for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+        coupled.AddBsdl("models.bsdl", models + third, name);
+      const auto network = pattern::ElaborateTapNetwork(coupled, "MultiTapTop");
+      pattern::ScanScheduler scan(network.netlist);
+      scan.Reset();
+      pattern::ScanScheduler fresh(scan);
+      const std::vector<pattern::Operation> pair{
+          {"iRead", {"a.value", "0"}, "cycle", {}},
+          {"iWrite", {"a.value", "9"}, "cycle", {}},
+          {"iRead", {"c.value", "0"}, "cycle", {}},
+          {"iWrite", {"c.value", "6"}, "cycle", {}}};
+      std::vector<std::string> observed;
+      const auto collect = [&](const auto& bits, const auto& data) {
+        observed.push_back(network.netlist.nodes.at(bits.front().node).name +
+                           data);
+      };
+      pattern::ScanScheduler forced(scan);
+      const auto joint = forced.Apply(pair, true, {}, true, false, collect);
+      Require(joint.back().lanes.front().serial.size() == 6 &&
+                  observed ==
+                      std::vector<std::string>{"a.value0000", "c.value0000"} &&
+                  forced.Value("a.value") == "1001" &&
+                  forced.Value("c.value") == "0110",
+              "joint cycle must sample both original values");
+      observed.clear();
+      const auto retry = scan.Apply(pair, false, {}, true, false, collect);
+      const auto direct = fresh.Apply(pair, false);
+      Require(retry.size() == 5 && retry.size() == direct.size() &&
+                  observed ==
+                      std::vector<std::string>{"a.value0000", "c.value0000"} &&
+                  scan.Value("a.value") == "1001" &&
+                  scan.Value("c.value") == "0110",
+              "cycle break samples before updating each peer");
+      for (size_t i = 0; i < retry.size(); ++i)
+        Require(retry[i].loads == direct[i].loads,
+                "failed cycle changed the retry");
+    }
+    three.insert(three.rfind('}'),
+                 "Alias idle = b.value[0] { iApplyEndState 1'b0; }");
+    pattern::Design defaults;
+    defaults.AddIcl("restore.icl", three);
+    for (const std::string name : {"ProbeA", "ProbeB", "ProbeC"})
+      defaults.AddBsdl("models.bsdl", models + third, name);
+    const auto restored = pattern::ElaborateTapNetwork(defaults, "MultiTapTop");
+    pattern::ScanScheduler retry(restored.netlist);
+    retry.Reset();
+    retry.Apply({{"iWrite", {"b.value", "9"}, "seed", {}}});
+    pattern::ScanScheduler original(retry);
+    {
+      pattern::ScanScheduler readback(retry);
+      const auto id = restored.netlist.node_ids.at("b.value");
+      std::vector<std::string> data;
+      const auto collect = [&](const auto&, const auto& bits) {
+        data.push_back(bits);
+      };
+      const std::vector<pattern::Operation> read{
+          {"iRead", {"a.value", "0"}, "peer-read", {}}};
+      Rejects(
+          [&] {
+            readback.Apply(read, false, {{id, "xxx1"}}, true, false, collect);
+          },
+          "iApplyEndState conflicts", "peer-read");
+      Require(data.empty() && readback.Value("b.value") == "1001",
+              "failed peer restoration published read data");
+      const auto steps = readback.Apply(read, false, {}, true, false, collect);
+      Require(
+          steps.size() == 3 && readback.Value("b.value") == "1000" &&
+              data == std::vector<std::string>{"xxxx"},
+          "publish only the requested read after restoring the other owner");
+    }
+    {
+      pattern::ScanScheduler readback(retry);
+      const auto id = restored.netlist.node_ids.at("b.value");
+      const std::vector<pattern::Operation> reads{
+          {"iRead", {"a.value", "0"}, "multi-read", {}},
+          {"iRead", {"c.value", "0"}, "multi-read", {}}};
+      std::string data;
+      const auto collect = [&](const auto&, const auto& bits) { data += bits; };
+      Rejects(
+          [&] {
+            readback.Apply(reads, false, {{id, "xxx1"}}, true, false, collect);
+          },
+          "iApplyEndState conflicts", "multi-read");
+      Require(data.empty() && readback.Value("b.value") == "1001",
+              "failed multi-read restored a held bit");
+      const auto steps = readback.Apply(reads, false, {}, true, false, collect);
+      pattern::ScanScheduler fresh(retry);
+      const auto direct = fresh.Apply(reads, false);
+      Require(steps.size() == direct.size() && data == "xxxxxxxx" &&
+                  readback.Value("b.value") == "1000",
+              "retry publishes exactly both captures and restores the peer");
+      for (size_t i = 0; i < steps.size(); ++i)
+        Require(steps[i].loads == direct[i].loads,
+                "multi-read retry changed fill");
+    }
+    std::vector<pattern::Operation> pair{
+        {"iWrite", {"a.value", "9"}, "group", {}},
+        {"iWrite", {"c.value", "6"}, "group", {}}};
+    size_t observations = 0;
+    Rejects(
+        [&] {
+          retry.Apply(pair, true,
+                      {{restored.netlist.node_ids.at("b.value"), "xxx1"}}, true,
+                      false, [&](const auto&, const auto&) { ++observations; });
+        },
+        "iApplyEndState conflicts", "group");
+    for (const auto* name :
+         {"a.value", "b.value", "c.value", "tapA.INSTRUCTION",
+          "tapB.INSTRUCTION", "tapC.INSTRUCTION"})
+      Require(!observations && retry.Value(name) == original.Value(name),
+              "rejected group leaked a restoration or a comparison");
+    const auto replay = retry.Apply(pair, true);
+    const auto expected = original.Apply(pair, true);
+    Require(replay.size() == 4 && replay.size() == expected.size() &&
+                replay.back().lanes.size() == 2 &&
+                retry.Value("b.value") == "1000",
+            "restore the idle owner separately before the explicit pair");
+    for (size_t i = 0; i < replay.size(); ++i)
+      Require(replay[i].loads == expected[i].loads, "retry changed fill");
+  }
+  {
+    auto word = hidden;
+    replace(word, "gate[0] { 1'b0: gate[0]; 1'b1: value[0]; }",
+            "gate { 2'b11: value[0]; 2'bxx: gate[0]; }");
+    pattern::Design linked;
+    linked.AddIcl("word.icl", word + source);
+    for (const std::string name : {"ProbeA", "ProbeB"})
+      linked.AddBsdl("models.bsdl", models, name);
+    const auto board = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+    pattern::ScanScheduler trial(board.netlist);
+    trial.Reset();
+    pattern::ScanScheduler fresh(trial);
+    const auto gate = board.netlist.node_ids.at("a.gate");
+    const std::vector<pattern::Operation> goals{
+        {"iWrite", {"a.value", "5"}, "word", {}}};
+    Rejects([&] { trial.Apply(goals, false, {{gate, "x0"}}); },
+            "no isolated shared TAP scan", "word");
+    Require(trial.Value("a.gate") == "00" && trial.Value("a.value") == "0000",
+            "blocked selector word changed storage");
+    const auto retry = trial.Apply(goals, false);
+    const auto direct = fresh.Apply(goals, false);
+    Require(retry.size() == 3 && direct.size() == retry.size() &&
+                trial.Value("a.gate") == "11" &&
+                trial.Value("a.value") == "0101",
+            "selector word did not reach the target");
+    for (size_t i = 0; i < retry.size(); ++i)
+      Require(retry[i].loads == direct[i].loads, "word retry changed fill");
+  }
+  {
+    pattern::Design linked;
+    linked.AddIcl("held.icl", hidden + source);
+    for (const std::string name : {"ProbeA", "ProbeB"})
+      linked.AddBsdl("models.bsdl", models, name);
+    const auto pair = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+    pattern::ScanScheduler trial(pair.netlist);
+    trial.Reset();
+    trial.Apply({{"iWrite", {"a.gate", "1"}, "seed", {}}});
+    trial.Apply({{"iWrite", {"a.value", "11"}, "seed", {}},
+                 {"iWrite", {"a.gate", "2"}, "seed", {}}});
+    const auto id = pair.netlist.node_ids.at("a.value");
+    const std::vector<pattern::Operation> group{
+        {"iWrite", {"a.gate", "0"}, "held", {}},
+        {"iWrite", {"b.value", "0"}, "held", {}}};
+    pattern::ScanScheduler unknown(trial);
+    unknown.Assume("a.value", "101x");
+    Rejects([&] { unknown.Apply(group, true, {{id, "001x"}}); },
+            "unresolved shared TAP preparation", "held");
+    Require(
+        unknown.Value("a.value") == "101x" && unknown.Value("a.gate") == "10",
+        "a mismatched reservation must roll back");
+    unknown.Apply(group, true, {{id, "101x"}});
+    Require(
+        unknown.Value("a.value") == "1010" && unknown.Value("b.value") == "000",
+        "a free bit must match the peer on the first shift");
+    unknown.Apply({{"iWrite", {"a.value", "6"}, "after release", {}}});
+    Require(unknown.Value("a.value") == "0110", "release after peer fill");
+
+    pattern::ScanScheduler sparse(trial);
+    sparse.Assume("a.value", "xxx1");
+    auto ones = group;
+    ones.back().arguments[1] = "7";
+    const auto filled = sparse.Apply(ones, true, {{id, "xxx1"}});
+    const auto& step = filled.back();
+    Require(step.lanes.size() == 2 && step.lanes[0].serial == "111000" &&
+                step.lanes[0].shift_enable == "111111" &&
+                step.lanes[1].shift_enable == "111000" &&
+                step.extended_holds.at(id) == "xxx1" &&
+                !step.writes.count("a.value") && !step.loads.count("a.value") &&
+                sparse.Value("a.value") == "0111" &&
+                sparse.Value("b.value") == "111",
+            "shift the completed hidden word without widening the reservation");
+
+    pattern::ScanScheduler mixed(trial);
+    mixed.Assume("a.value", "1x01");
+    const auto mixed_steps = mixed.Apply(ones, true, {{id, "xxx1"}});
+    Require(!mixed_steps.empty(), "mixed hidden word requires a scan");
+    const auto& last = mixed_steps.back();
+    Require(last.lanes.size() == 2 && last.lanes[0].serial == "101100" &&
+                last.lanes[0].shift_enable == "111111" &&
+                last.lanes[1].shift_enable == "101100" &&
+                last.extended_holds.at(id) == "xxx1" &&
+                mixed.Value("a.value") == "1101" &&
+                mixed.Value("b.value") == "111",
+            "peer fill must preserve known unreserved bits");
+
+    for (const auto* mask : {"1011", "101x"}) {
+      pattern::ScanScheduler run(trial);
+      const std::map<size_t, std::string> held{{id, mask}};
+      const auto joint = run.Apply(group, true, held);
+      Require(
+          !joint.empty() && joint.back().extended_holds == held &&
+              !joint.back().writes.count("a.value") &&
+              !joint.back().loads.count("a.value") &&
+              run.Value("a.value") == "1011" && run.Value("a.gate") == "00" &&
+              run.Value("b.value") == "000",
+          "the hidden update must preserve the reservation without a write");
+      run.Apply({{"iWrite", {"a.value", "6"}, "after release", {}}});
+      Require(run.Value("a.value") == "0110", "hidden storage after release");
+    }
+  }
+  for (bool nested : {false, true}) {
+    if (nested) {
+      replace(source, "value[2:0]", "value[4:0]");
+      replace(source, "3'b000", "5'b00000");
+      replace(hidden, "si; ResetValue 0;",
+              "si; CaptureSource 2'b00; ResetValue 0;");
+      replace(hidden, "1'b1: value[0];", "1'b1: next;");
+      replace(hidden, "ScanRegister value[3:0] { ScanInSource gate[0];", R"(
+        ScanRegister inner[1:0] { ScanInSource gate[0]; CaptureSource 2'b00; ResetValue 0; }
+        ScanMux next SelectedBy inner[0] { 1'b0: inner[0]; 1'b1: value[0]; }
+        ScanRegister value[3:0] { ScanInSource inner[0];)");
+    }
+    pattern::Design linked;
+    linked.AddIcl("selector.icl", hidden + source);
+    for (const std::string name : {"ProbeA", "ProbeB"})
+      linked.AddBsdl("models.bsdl", models, name);
+    const auto pair = pattern::ElaborateTapNetwork(linked, "MultiTapTop");
+    pattern::ScanScheduler trial(pair.netlist);
+    trial.Reset();
+    pattern::ScanScheduler fresh(trial);
+    std::vector<pattern::Operation> group{
+        {"iWrite", {"a.value", "5"}, "selector", {}},
+        {"iWrite", {"b.value", nested ? "16" : "5"}, "selector", {}}};
+    size_t samples = 0;
+    Rejects(
+        [&] {
+          trial.Apply(group, true, {{pair.netlist.node_ids.at("a.gate"), "x0"}},
+                      true, false,
+                      [&](const auto&, const auto&) { ++samples; });
+        },
+        "no schedule", "selector");
+    for (const auto* reg : {"tapA.INSTRUCTION", "tapB.INSTRUCTION", "a.value",
+                            "a.gate", "b.value"})
+      Require(!samples && trial.Value(reg) == fresh.Value(reg),
+              "failed selector setup changed state or published observations");
+    if (nested)
+      Require(trial.Value("a.inner") == fresh.Value("a.inner"),
+              "nested gate rollback");
+    const auto retry = trial.Apply(group, true);
+    const auto direct = fresh.Apply(group, true);
+    Require(retry.size() == (nested ? 4 : 3) && direct.size() == retry.size() &&
+                !retry.back().lanes.at(0).shift_enable.empty() &&
+                trial.Value("a.gate") == "01" &&
+                (!nested || trial.Value("a.inner") == "01") &&
+                trial.Value("a.value") == "0101" &&
+                trial.Value("b.value") == (nested ? "10000" : "101"),
+            "joint selector write must keep the gate and load both words");
+    for (size_t i = 0; i < retry.size(); ++i)
+      Require(retry[i].loads == direct[i].loads, "retry must preserve fill");
+    trial.Reset();
+    group.back().arguments[1] = nested ? "10" : "2";
+    const auto common = trial.Apply(group, true);
+    Require(
+        common.size() == retry.size() && common.back().lanes.at(0).serial ==
+                                             (nested ? "10101010" : "101010"),
+        "compatible selector loads must retain the common stream");
+  }
 }
 void TestMultipleTapResetSnapshot() {
   const std::string fixture =
@@ -5678,8 +6275,23 @@ void CheckHiddenTapClocks(const pattern::Netlist& netlist, size_t width,
   };
   const auto scan = [&](bool instruction, const std::string& serial) {
     for (char tms : std::string(instruction ? "1100" : "100")) tick(tms, '0');
+    auto reference = tap;
     for (size_t i = 0; i < serial.size(); ++i) {
       tick(i + 1 == serial.size() ? '1' : '0', serial[i]);
+    }
+    if (!instruction && serial.size() > 2) {
+      const auto pulse = [&](char mode, char input) {
+        reference.Drive("TMS", std::string(1, mode));
+        reference.Drive("TDI", std::string(1, input));
+        reference.RisingEdge("TCK");
+        reference.FallingEdge("TCK");
+      };
+      pulse('0', serial.front());
+      reference.ShiftData({netlist.node_ids.at("core.gate"),
+                           netlist.node_ids.at("core.target")},
+                          serial.substr(1, serial.size() - 2));
+      pulse('1', serial.back());
+      Require(reference.SameState(tap), "compressed and ordinary edges differ");
     }
     tick('1', '0');
     tick('0', '0');
@@ -5708,6 +6320,62 @@ void CheckHiddenTapClocks(const pattern::Netlist& netlist, size_t width,
 }
 
 void TestHiddenClientEvents() {
+  for (size_t width : {8U, 1024U, 2048U}) {
+    pattern::Design design;
+    std::string source = R"(
+Module ActiveRawLeaf {
+ ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se;
+ UpdateEnPort ue; TCKPort tck; ResetPort reset;
+ ScanOutPort so;
+ ScanInterface local { Port si; Port so; Port sel; Port ce; Port se; Port ue; Port tck; Port reset; DefaultLoadValue 8'b0; }
+}
+Module Chains {
+ ScanInPort si; SelectPort sel; CaptureEnPort ce; ShiftEnPort se;
+ UpdateEnPort ue; TCKPort tck; ResetPort reset;
+ Instance child Of ActiveRawLeaf {
+  InputPort si = si; InputPort sel = open; InputPort ce = ce;
+  InputPort se = se; InputPort ue = ue; InputPort tck = tck; InputPort reset = reset;
+ }
+ ScanMux route SelectedBy open { 1'b0: si; 1'b1: child.so; }
+ ScanRegister open { ScanInSource route; CaptureSource open; ResetValue 1'b0; }
+ ScanRegister hidden[3:0] { ScanInSource open; ResetValue 0; }
+ ScanMux so_mux SelectedBy open { 1'b0: open; 1'b1: hidden[0]; }
+ ScanOutPort so { Source so_mux; }
+ ScanInterface client {
+  Port si; Port so; Port sel; Port ce; Port se; Port ue; Port tck; Port reset;
+  DefaultLoadValue 1'b0;
+ }
+}
+)";
+    source.replace(source.find("8'b0"), 1, std::to_string(width));
+    design.AddIcl("hidden-opaque.icl", source);
+    const auto netlist = pattern::Elaborate(design, "Chains");
+    pattern::ScanScheduler scheduler(netlist);
+    scheduler.Reset();
+    const auto seed = scheduler.Apply({{"iWrite", {"open", "1"}, "seed", {}}});
+    Require(seed.size() == 1 && seed.front().serial == "1",
+            "opening the parent requires one tick");
+    scheduler.ApplyRawScans(
+        {{"iScan",
+          {"child.local", std::to_string(width), "-si", "0xa6", "-stable"},
+          "seed",
+          {}}});
+    scheduler.Apply({{"iWrite", {"open", "0"}, "close", {}}});
+    scheduler.Assume("hidden", "1011");
+    const auto steps =
+        scheduler.Apply({{"iWrite", {"open", "1"}, "open-child", {}}}, false,
+                        {{netlist.node_ids.at("hidden"), "1011"}});
+    Require(steps.size() == 1 && steps.front().serial == "11011" &&
+                scheduler.Value("open") == "1" &&
+                scheduler.Value("hidden") == "1011",
+            "opening the inactive child shifts only the five parent bits");
+    const auto completion =
+        scheduler.Apply({{"iRead", {"open", "1"}, "complete", {}}});
+    Require(completion.size() == 1 &&
+                completion.front().serial ==
+                    "1101101100101" + std::string(width - 8, '0'),
+            "implicit child completion retains the stable 0xa6 payload");
+  }
   for (bool parallel : {false, true}) {
     std::string source = R"(
 Module Hidden {
@@ -7167,8 +7835,9 @@ void TestHiddenReservations() {
     std::ifstream input("tests/cases/ours/pattern_generation/" + name);
     return std::string(std::istreambuf_iterator<char>(input), {});
   };
-  for (const std::string mode : {"partial", "multiple", "mixed"}) {
-    const bool tail = mode == "multiple", mixed = mode == "mixed";
+  for (const std::string mode : {"partial", "multiple", "mixed", "overlap"}) {
+    const bool overlap = mode == "overlap";
+    const bool tail = mode == "multiple" || overlap, mixed = mode == "mixed";
     auto source = read("resources/slices.icl");
     if (tail) {
       source.insert(source.find("ScanMux route"),
@@ -7178,6 +7847,10 @@ void TestHiddenReservations() {
                      "tail[0]");
     }
     if (mixed) source.insert(source.find("ResetValue"), "CaptureSource gate; ");
+    if (overlap) {
+      source.insert(source.find("ResetValue"), "CaptureSource 2'b11; ");
+      source.insert(source.find("ResetValue 4'b0"), "CaptureSource 4'b1110; ");
+    }
     pattern::Design design;
     design.AddIcl("hidden.icl", source);
     design.AddBsdl("simple.bsdl", read("access_link/simple.bsdl"),
@@ -7187,6 +7860,19 @@ void TestHiddenReservations() {
     pattern::ScanScheduler scheduler(network.netlist);
     scheduler.Reset();
     scheduler.Apply({{"iWrite", {"core.gate", "2"}, mode, {}}});
+    if (overlap) {
+      scheduler.Assume("core.target", "1111");
+      scheduler.Assume("core.tail", "11");
+      const auto steps = scheduler.Apply(
+          {{"iWrite", {"core.gate", "0"}, mode, {}}}, false,
+          {{ids.at("core.target"), "1111"}, {ids.at("core.tail"), "11"}});
+      Require(steps.size() == 1 && steps.front().serial == "100" &&
+                  scheduler.Value("core.gate") == "00" &&
+                  scheduler.Value("core.target") == "1111" &&
+                  scheduler.Value("core.tail") == "11",
+              "three clocks preserve the known capture prefix");
+      continue;
+    }
     scheduler.Assume("core.target", "1011");
     const std::string mask = mode == "partial" ? "xx11" : "1011";
     std::map<size_t, std::string> held{{ids.at("core.target"), mask}};
@@ -7245,6 +7931,52 @@ void TestHiddenScanState() {
     std::ifstream file("tests/cases/ours/pattern_generation/" + name);
     return std::string(std::istreambuf_iterator<char>(file), {});
   };
+  for (size_t width : {256U, 1024U, 1536U, 2048U, 4096U}) {
+    const auto position = 3 * width / 4 - 1;
+    for (const std::string mode :
+         {"sparse", "unknown", "full", "partial", "match", "boundary"}) {
+      const bool sparse = mode == "sparse" || mode == "unknown";
+      const bool match =
+          mode == "match" || mode == "sparse" || mode == "boundary";
+      auto source = read("resources/slices.icl");
+      source.replace(source.find("target[3:0]"), 11,
+                     "target[" + std::to_string(width - 1) + ":0]");
+      source.insert(source.find("ResetValue 2'b00;"), "CaptureSource 2'b00; ");
+      const auto prefix = std::to_string(width) + "'b";
+      std::string bits(width, '0');
+      if (match) bits[width - position - 1] = '1';
+      // At the matching length an unknown sits beside a hole in the mask.
+      if (mode == "boundary") bits[width - position - 65] = 'x';
+      auto capture =
+          mode == "unknown" ? "" : "CaptureSource " + prefix + bits + "; ";
+      source.replace(source.find("ResetValue 4'b0;"), 16,
+                     capture + "ResetValue " + prefix + "0;");
+      pattern::Design design;
+      design.AddIcl("sparse.icl", source);
+      design.AddBsdl("simple.bsdl", read("access_link/simple.bsdl"),
+                     "AccessProbe");
+      auto network = pattern::ElaborateTapNetwork(design, "SliceTop");
+      pattern::ScanScheduler scheduler(network.netlist);
+      scheduler.Reset();
+      scheduler.Apply({{"iWrite", {"core.gate", "2"}, "", {}}});
+      const auto value = std::string(width - 1, '0') + "1";
+      scheduler.Assume("core.target", value);
+      auto hold = value;
+      if (sparse) hold.replace(0, width - 1, width - 1, 'x');
+      if (mode == "partial") hold.replace(0, 16, 16, 'x');
+      if (mode == "boundary") hold.replace(width - 64, 2, 2, 'x');
+      const auto target = network.netlist.node_ids.at("core.target");
+      const auto steps = scheduler.Apply(
+          {{"iWrite", {"core.gate", "0"}, "", {}}}, false, {{target, hold}});
+      const auto stream = match && mode != "boundary"
+                              ? std::string(position, '0')
+                              : "1" + std::string(width + 1, '0');
+      Require(steps.size() == 1 && steps.front().serial == stream &&
+                  (sparse ? scheduler.Value("core.target").back() == '1'
+                          : scheduler.Value("core.target") == value),
+              "a hidden hold may use only a known surviving capture");
+    }
+  }
   for (size_t width : {4U, 32U}) {
     for (bool capture : {false, true}) {
       auto source = read("resources/slices.icl");
@@ -7273,6 +8005,28 @@ void TestHiddenScanState() {
       CheckHiddenTapClocks(network.netlist, width, capture);
       pattern::ScanScheduler scheduler(network.netlist);
       scheduler.Reset();
+      if (width == 4 && capture) {
+        std::vector<std::string> observations;
+        const auto observe = [&](const auto&, const auto& bits) {
+          observations.push_back(bits);
+        };
+        Rejects(
+            [&] {
+              scheduler.Apply(
+                  {{"iRead", {"core.gate", "3"}, "retry", {}},
+                   {"iWrite", {"core.gate", "2"}, "retry", {}}},
+                  false, {{network.netlist.node_ids.at("core.gate"), "00"}},
+                  false, false, observe);
+            },
+            "reserved goal conflict", "retry");
+        Require(observations.empty() && scheduler.Value("core.gate") == "00",
+                "failed setup must not publish a capture");
+        scheduler.Apply({{"iRead", {"core.gate", "3"}, "retry", {}}}, false, {},
+                        true, false, observe);
+        Require(observations == std::vector<std::string>{"11"},
+                "a retry publishes just its own capture");
+        scheduler.Reset();
+      }
       const auto steps =
           scheduler.Apply({{"iWrite", {"core.gate", "2"}, "hidden:1", {}}});
       Require(steps.size() == 2 && scheduler.Value("core.gate") == "10",
@@ -8697,6 +9451,7 @@ Module Top {
 int main(int argc, char* argv[]) {
   try {
     if (argc == 2 && std::string(argv[1]) == "--reserved-search") {
+      TestSharedTapInputRawApply();
       TestRawTapIrScans();
       TestHiddenClientEvents();
       TestHiddenReservations();
