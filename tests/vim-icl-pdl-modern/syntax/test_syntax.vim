@@ -4407,6 +4407,69 @@ for row in [23, 24]
   call CheckGroup(row, 'iWrite', 'pdlName')
 endfor
 
+" A nested substitution cannot end the outer key or start a comment in it.
+for key in ['$map($ids(port))', '$map($ids(a\)b))', '$map([expr {(2+3)}])',
+      \ '[list [list [list x]]]', '${name)}', '$map($ids($ports(pin)))']
+  call setline(1, ['iWrite $regs(' . key . '; iApply; # note) iRead; iReset',
+        \ 'iCall $units(' . key . ').iWrite iRead; iReset',
+        \ 'iRead r[$range(' . key . '):0] iWrite; iReset'])
+  call CheckGroup(1, 'iApply', '')
+  call CheckGroup(1, '# note', '')
+  call CheckGroup(1, 'iRead', 'pdlName')
+  call CheckGroup(2, 'iWrite', 'pdlProcedure')
+  call CheckGroup(2, 'iRead', 'pdlName')
+  call CheckGroup(3, '0]', 'tclNumber')
+  call CheckGroup(3, 'iWrite', 'pdlName')
+  for row in [1, 2, 3]
+    call CheckGroup(row, 'iReset', 'pdlCommand')
+  endfor
+endfor
+call setline(1, ['iCall f $regs($keys(port)\', '  iApply; # tag) iRead; iReset'])
+call CheckGroup(1, '$keys', 'tclVarRef')
+call CheckGroup(1, '\', 'tclLineContinue')
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(2, 'iRead', 'pdlName')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+
+" Delimiters inside a nested command are local to that command.
+for key in ['$map([lindex {foo [} 0])', '[lindex {foo [} 0]',
+      \ repeat('$map(', 12) . 'pin' . repeat(')', 12)]
+  call setline(1, ['iWrite $regs(' . key . '; iApply; # tag) iRead; iReset',
+        \ 'iCall $units(' . key . ').iWrite iRead; iReset'])
+  call CheckGroup(1, 'iApply', '')
+  call CheckGroup(1, 'iRead', 'pdlName')
+  call CheckGroup(1, 'iReset', 'pdlCommand')
+  call CheckGroup(2, 'iWrite', 'pdlProcedure')
+  call CheckGroup(2, 'iRead', 'pdlName')
+  call CheckGroup(2, 'iReset', 'pdlCommand')
+  for [left, right] in [['[', ']'], ['(', ')'], ['\[', '\]']]
+    call setline(3, ['iRead r' . left . '$a(' . key . '):0' . right . ' iWrite; iReset',
+          \ 'iRead r' . left . '7:$a(' . key . ')' . right . ' iWrite; iReset'])
+    call CheckGroup(3, '0' . right, 'tclNumber')
+    call CheckGroup(4, '7:', 'tclNumber')
+    for row in [3, 4]
+      call CheckGroup(row, 'iWrite', 'pdlName')
+      call CheckGroup(row, 'iReset', 'pdlCommand')
+    endfor
+  endfor
+endfor
+call setline(1, ['iWrite $regs([expr {1+\', '  2}]; iApply; # tag) iRead; iReset'])
+call CheckGroup(1, 'expr', 'tclCommand')
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(2, 'iRead', 'pdlName')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call setline(1, ['iWrite $a(key', '  iApply; # text) iRead; iReset',
+      \ 'iCall $units($ids(port)', '  name).iWrite iRead; iReset',
+      \ 'iWrite $a(unfinished', 'iApply; iCall $units(key).iRead iWrite'])
+syntax sync fromstart
+call CheckGroup(2, 'iApply', '')
+call CheckGroup(2, 'iRead', 'pdlName')
+call CheckGroup(2, 'iReset', 'pdlCommand')
+call CheckGroup(4, 'iWrite', 'pdlProcedure')
+call CheckGroup(4, 'iRead', 'pdlName')
+call CheckGroup(6, 'iApply', 'pdlCommand')
+call CheckGroup(6, 'iRead', 'pdlProcedure')
+
 " Dictionary keys and data are not PDL commands. A dict for body is a script.
 call setline(1, ['dict set flags iRead iWrite; iApply',
       \ 'iCall [dict get $procs iScan].iWrite iReset',

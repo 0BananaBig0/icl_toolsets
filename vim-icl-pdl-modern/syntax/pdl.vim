@@ -179,18 +179,25 @@ for [s:p, s:close, s:end] in [['pdl', ']', s:wordEnd], ['pdlOuter', '', s:bareEn
         \ . s:wordStops[s:p]
 endfor
 unlet s:target s:guard s:kind s:p s:close s:end s:separator s:items s:child
-" Level 1 uses Tcl names, including $_name and $1. An array index can
-" contain spaces and separators. Require a closing parenthesis on this
-" line, allowing escaped characters, a nested key or a bracketed command.
+" Level 1 uses Tcl names, including $_name and $1. Some rules, such as
+" vector bounds, need to see the end of a variable before choosing a group.
 let s:cmdChar = '\%([^][\\]\|\\.\)'
 let s:subcmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
-unlet s:cmdChar
-let s:arrayKey = '(\%([^()\\[]\|\\.\|(\%([^()\\]\|\\.\)*)\|' . s:subcmd . '\)*)'
-execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
-execute 'syntax match pdlArrayKey contained transparent /\%#=2' . s:arrayKey
-      \ . '/ contains=tclVarRef,tclNumber,pdlNumber,tclEmbeddedStatement,pdlMessageEscape'
+" Keep the common preview small. Deeper indices use the same recursive
+" key region as ordinary operands once the array opener is known.
+let s:keyPart = '[^()\\[$]\|\\\%(\r\=\n\|.\)\|\${\@!\|\${[^}]*}'
+      \ . '\|' . s:subcmd
+let s:arrayKey = '(\%(' . s:keyPart . '\|(\%(' . s:keyPart . '\)*)\)*)'
+unlet s:cmdChar s:keyPart
 let s:variable = '\$\%({[^}]*}\|' . s:varName . '\%(' . s:arrayKey . '\)\=\)'
-unlet s:varName s:arrayKey
+let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
+unlet s:arrayKey
+" In ordinary words let Vim balance the actual key, including deeper keys
+" and bracketed commands. A newline can be data. Recover at line end
+" unless the next line closes the key before opening another one.
+execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
+syntax region pdlArrayKey contained transparent start=/(/ end=/)/ end=/\%($\)\%(\n[^()]*[)]\)\@!/
+      \ contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
 syntax region pdlMessage contained matchgroup=pdlMessage start=/\%#=2[[:space:]]*{/ end=/}/
       \ contains=pdlMessage,pdlMessageEscape
@@ -556,8 +563,8 @@ let s:subStart = '[[:space:]]*\%(\h\|[#[{"]\|::\h\|\\\=\r\=\n\|'
       \ . s:variable . '\%([];[:space:]]\|\\\=\r\=\n\)\)'
 execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart . '/'
       \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
-" A path separator must touch the closing bracket of the substitution.
-syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|:\+\)/ nextgroup=@pdlOperand
+" A path separator must touch the closing delimiter of the substitution.
+syntax match pdlOperandJoin contained transparent /[])]\@1<=\%(\.\|:\+\)/ nextgroup=@pdlOperand
 " A sign at the start of a Tcl word is distinct from the operator in 1+2.
 syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\.\=\d/
       \ contains=NONE nextgroup=pdlValue
@@ -576,10 +583,12 @@ syntax cluster pdlSubstitution contains=tclVarRef,tclEmbeddedStatement,tclNumber
 " A namespace or static suffix can follow a closing delimiter. Inside
 " $ns::var the word boundary before var still belongs to the variable.
 let s:more = '\%(\.\|[]})]\@1<=\%(::\+\|\<\)\|\ze[$[]\)'
-" A single literal colon can also join parts of an argument in $x:suffix.
-execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . '\%(\.\|:\+\)\=/'
-      \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
-execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable . s:more . '/'
+" Include the array opener so pdlArrayKey can extend this match. A
+" parenthesis after a braced variable belongs to the surrounding word.
+let s:reference = '\$\%({[^}]*}\|' . s:varName . '\)'
+execute 'syntax match pdlValue contained transparent /\%#=2' . s:reference . '\%(}\@1<!(\|\.\|:\+\)\=/'
+      \ . ' contains=@pdlSubstitution nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
+execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:reference . s:more . '/'
       \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
 " Tcl substitutions can span lines and contain spaces. Stop at the end
 " of the outer name so a definition resumes with formals rather than operands.
@@ -605,11 +614,13 @@ execute 'syntax match pdlProcedure contained /\%#=1' . s:word
       \ . '\%(\>\|\ze[$[]\)/ nextgroup=pdlProcSubst,@pdlOperand skipwhite'
 syntax match pdlProcSubst contained transparent /\%#=1[$[]\%([[:space:]][$[]\)\@2<!/me=s nextgroup=@pdlProc
 execute 'syntax match pdlName contained /\%#=1' . s:word . '/ nextgroup=pdlIndex,@pdlOperand skipwhite'
-" Let Tcl balance nested and multiline commands. After pdlName, give a
-" suffix touching the closing bracket priority over a separate operand.
+" Resume the procedure only when its suffix touches the substitution.
+execute 'syntax match pdlProcSub contained transparent /\%#=2\$' . s:varName . '(/'
+      \ . ' contains=tclVarRef nextgroup=pdlProcJoin,pdlIndex,@pdlOperand skipwhite'
+unlet s:reference s:varName
 syntax match pdlProcSub contained transparent /\[/ contains=tclEmbeddedStatement
       \ nextgroup=pdlProcJoin,@pdlOperand skipwhite
-execute 'syntax match pdlProcJoin contained transparent /]\@1<=' . s:more . '/ nextgroup=@pdlProc'
+execute 'syntax match pdlProcJoin contained transparent /[])]\@1<=' . s:more . '/ nextgroup=@pdlProc'
 unlet s:more s:word s:ws
 execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-level' . s:wordEnd . '/'
       \ . ' nextgroup=@pdlLevelValue skipwhite'
@@ -681,11 +692,14 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " A bare ) can end an unfinished key such as $regs([unfinished).
     " Accept a Tcl opener before it, or a close/continuation before the
     " next opening bracket. A later operand like [expr 0] cannot close it.
-    let s:commandIndex .= '\ze\%([^)]*\%([[({"\\]\|$\)\|[^][]*\%(\]\|\\\r\=$\)\)'
+    let s:guard = '\ze\%([^)]*\%([[({"\\]\|$\)\|[^][]*\%(\]\|\\\r\=$\)\)'
+    execute 'syntax match pdlKeySub contained transparent /\%#=2\[' . s:guard . '/ contains=tclEmbeddedStatement'
+    let s:commandIndex .= s:guard
+    unlet s:guard
   endif
   " A leading [[ can also compute the Tcl command name. pdlGrouped already
   " balances both brackets in that case, including a following path.
-  let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
+  let s:first = '\%(' . (s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex) . '\|' . s:deepKey . '\)'
   let s:regionClose = s:close
   let s:region = 'pdlIndex'
   if s:kind ==# 'Escaped'
@@ -771,7 +785,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.
   execute 'syntax region ' . s:region . ' contained transparent start=/\%#=2' . s:open
-        \ . '\ze\%(' . s:first . '\|' . s:index . ':' . s:commandIndex . '\)/'
+        \ . '\ze\%(' . s:first . '\|' . s:index . ':\%(' . s:commandIndex . '\|' . s:deepKey . '\)\)/'
         \ . ' excludenl end=/' . s:regionClose . '\%(\.\|::\)\=\|\ze[]};[:space:]]\|$/'
         \ . ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub,pdlIndexData,pdlLowerBound,pdlLastIndexSub' . s:next
   " Give the common literal and variable forms priority over substitutions.
@@ -784,7 +798,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
   endif
 endfor
-unlet s:indexEnd s:escapedClose s:regionClose s:region
+unlet s:indexEnd s:escapedClose s:regionClose s:region s:deepKey
 unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
 execute 'syntax match pdlConstant /\<STD_1687_2014' . s:bareEnd . '/'
 execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdlBareScript /\<STD_1687_2014' . s:wordEnd . '/'
