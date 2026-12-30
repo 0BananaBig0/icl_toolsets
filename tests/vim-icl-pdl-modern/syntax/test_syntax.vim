@@ -445,6 +445,13 @@ call CheckGroup(1, '3 //', 'iclNumber')
 call CheckGroup(1, 'quote', 'iclLineComment')
 call CheckGroup(2, 'After', 'iclTypeName')
 let &l:synmaxcol = saved_col
+" Preserve identifier colors while editing bare operands and invalid names.
+call setline(1, ['DataOutPort out { Source a + b; }', 'DataInPort F-G[2];',
+      \ 'Parameter n = $width + 123 - Module;', 'Attribute d = (a + Source);'])
+call CheckGroup(1, 'b;', 'iclName')
+call CheckGroup(2, 'G[', 'iclName')
+call CheckGroup(3, 'Module', 'iclName')
+call CheckGroup(4, 'Source', 'iclName')
 
 call setline(1, ['Instance x Of :: /* pause */ Module;',
       \ 'Instance y Of ns /* note */ :: Source;'])
