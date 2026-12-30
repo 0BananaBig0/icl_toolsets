@@ -160,13 +160,17 @@ endfor
 " A comma in a mux selector must leave the next number and colon alone.
 execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
       \ . ' end=/\ze[;{}]/ contains=TOP'
-" A comma can introduce an integer expression (IEEE 6.3.12). A slash
-" before the digits can start a path, but after them it can mean division.
-let s:after_comma = ',\_[ \t\r]*\%([0-9_]*[a-zA-Z.:@#!?]\|/[/*]\@!\)'
+" A bare word after decimal fields identifies label text. Stop at $ or
+" an apostrophe so a parameter or another radix cannot supply that word.
+" A slash can introduce a path or divide numbers, but never cross a comment.
+let s:after_comma = ',\%(\_[0-9_,() \t\r+*%~-]\|/\_[0-9( \t\r]\)*[a-zA-Z.:@#!?]'
+      \ . '\|,\_[ \t\r]*/[/*]\@!'
 " With only numbers or arithmetic after a comma, require a closing quote
 " before any statement end, double quote or comment. A quote inside a
 " comment on an IEEE concatenation must not turn it into an Origen label.
-let s:quoted_list = ',\%(\_[^''";/\\]\|/[/*]\@!\|\\\_.\)*'
+" Pair a slash with the next character or escape to avoid testing for
+" comments at every position. A final slash can precede the closing quote.
+let s:quoted_list = ',\%(\_[^''";/\\]\|/\_[^''";*/\\]\|/\=\\\_.\)*/\='
 " Keep the left boundary check outside the transparent match so a sized
 " literal such as 8'hF cannot be hidden before iclString checks it.
 execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'

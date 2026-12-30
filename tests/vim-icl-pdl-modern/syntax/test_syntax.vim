@@ -414,6 +414,37 @@ call CheckGroup(8, 'hF', 'iclNumber')
 call CheckGroup(8, 'quote', 'iclLineComment')
 call CheckGroup(9, 'Next', 'iclTypeName')
 
+" Text after decimal fields can disambiguate a quoted Origen list.
+call setline(1, ["Attribute label = 'hA, 2 days // text'; Module First {}",
+      \ "LocalParameter p = 'b1, 2, 3, mode /* text'; Module Second {}",
+      \ "Parameter p = $prefix, 'D12, 4 / 2,",
+      \ "  5 cycles; it\\'s ready // text' /* end */; Module Third {}",
+      \ "Parameter n = 'hF, $count /* literal '; */; Module Fourth {}",
+      \ "Attribute n = 'd1, 1 / 2 // actual ',", '  ; Module Fifth {}',
+      \ "Parameter p = 'hA, 4'b0010 /* quote '; */; Module Sixth {}"])
+call CheckGroup(1, 'hA', 'iclString')
+call CheckGroup(1, '//', 'iclString')
+call CheckGroup(1, 'First', 'iclTypeName')
+call CheckGroup(2, 'mode', 'iclString')
+call CheckGroup(2, '/*', 'iclString')
+call CheckGroup(2, 'Second', 'iclTypeName')
+call CheckGroup(3, '$prefix', 'iclParameter')
+call CheckGroup(3, 'D12', 'iclString')
+call CheckGroup(4, 'ready', 'iclString')
+call CheckGroup(4, 'end', 'iclBlockComment')
+call CheckGroup(4, 'Third', 'iclTypeName')
+call CheckGroup(5, 'hF', 'iclNumber')
+call CheckGroup(5, '$count', 'iclParameter')
+call CheckGroup(5, 'literal', 'iclBlockComment')
+call CheckGroup(5, 'Fourth', 'iclTypeName')
+call CheckGroup(6, 'd1', 'iclNumber')
+call CheckGroup(6, 'actual', 'iclLineComment')
+call CheckGroup(7, 'Fifth', 'iclTypeName')
+call CheckGroup(8, 'hA', 'iclNumber')
+call CheckGroup(8, 'b0010', 'iclNumber')
+call CheckGroup(8, 'quote', 'iclBlockComment')
+call CheckGroup(8, 'Sixth', 'iclTypeName')
+
 " Assignment boundaries can occur inside a comment within a based number.
 call setline(1, ["Parameter n = 'h /* } ; */ AB, 4'b1010; Module First {}",
       \ "Attribute a = $W /* { */ 'h // ;", '  FE; Module Second {}',
