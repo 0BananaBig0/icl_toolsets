@@ -15,7 +15,7 @@ let s:block = '/\*\%(\_[^*]\|\*\+\_[^*/]\)*\*\+/'
 " IEEE 6.3.6 includes CR. In mixed files Vim leaves it before some newlines,
 " and neither skipwhite nor skipnl consumes it.
 let s:gap = '\%(\_[ \t\r]\|//.*\n\|' . s:block . '\)*'
-for s:target in ['iclName', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
+for s:target in ['iclName', 'iclValueName', 'iclAssignment', 'iclTypeName', 'iclLinkName', 'iclLinkOf', 'iclProtocol',
       \ 'iclInstanceName', 'iclTypeReference', 'iclScope', 'iclEnumName',
       \ 'iclLogicName', 'iclValues', 'iclCallback', 'iclCallbackScope', 'iclInterface',
       \ 'iclGenericBody', 'iclEntity', 'iclEntityEnd', 'iclInstruction',
@@ -104,7 +104,10 @@ syntax region iclMuxSelector contained transparent start=/\[/ end=/\]/ end=/\ze[
       \ contains=@iclExpression nextgroup=@iclMuxSelector skipwhite skipnl skipempty
 execute 'syntax match iclMuxSelector contained transparent !\%#=2\<[A-Za-z][A-Za-z0-9_]*\>\ze'
       \ . s:gap . '{! contains=iclName'
-syntax keyword iclDeclaration Parameter LocalParameter Attribute Alias
+syntax keyword iclDeclaration Parameter LocalParameter Attribute nextgroup=@iclValueName skipwhite skipnl skipempty
+syntax match iclValueName contained transparent /\<[A-Za-z][A-Za-z0-9_]*\>/
+      \ contains=iclName nextgroup=@iclAssignment skipwhite skipnl skipempty
+syntax keyword iclDeclaration Alias
       \ ScanRegister DataRegister DataMux ClockMux
       \ OneHotScanGroup OneHotDataGroup
       \ NameSpace UseNameSpace nextgroup=@iclName skipwhite skipnl skipempty
@@ -132,24 +135,61 @@ syntax match iclCallbackScope contained transparent /::/ contains=iclTypeName ne
 syntax keyword iclConstant STD_1149_1_2001 STD_1149_1_2013 Generic High Low Rising Falling
 syntax match iclInclude /#include\>/ nextgroup=@iclString skipwhite skipnl skipempty
 syntax match iclParameter /\$[A-Za-z][A-Za-z0-9_]*/
-" Origen compatibility. Later IEEE number matches win at the same apostrophe.
+" Origen compatibility. A complete IEEE number wins at the same apostrophe.
 syntax match iclString /\%#=2\w\@<!'\%(\_[^'\\]\|\\\_.\)*'\w\@!/
 syntax match iclNumber /\<[0-9][0-9_]*\>/
 " Mirror lexer NUMGAP; keep comments inside a literal in their comment groups.
 execute 'syntax match iclNumber !\%#=2\<[0-9][0-9_]*' . s:gap . '[afpnum]\=s\>! contains=iclBlockComment,iclLineComment'
 " Decimal widths already have the number color. Start at the apostrophe
 " or a parameter so Vim can skip unrelated numbers and vector indices.
+" Avoid taking a numeric prefix from an Origen label or path. A second
+" quote can introduce another literal. Keep // and /* after a number.
+" Use \ze instead of nested lookarounds on every digit of a long vector.
+" Look past decimal callback arguments. A word in 'hA5 123 status // text'
+" still belongs to the Origen label, so the slashes cannot start a comment.
+let s:number_end = '\>\ze\%(\_[ \t\r]\+[0-9][0-9_]*\)*\_[ \t\r]*'
+      \ . '\%(\%$\|[^ \t\rA-Za-z0-9_.#@\\''/-]\|''\w\|[/-]\%($\|\A\)\)'
 for s:width in ['', '\$[A-Za-z][A-Za-z0-9_]*' . s:gap]
   execute 'syntax match iclNumber !\%#=2' . s:width . "'\\%("
         \ . '[bB]' . s:gap . '[01xX][01xX_]*'
         \ . '\|[hH]' . s:gap . '[0-9a-fA-FxX][0-9a-fA-FxX_]*'
         \ . '\|[dD]' . s:gap . '[0-9][0-9_]*'
-        \ . '\)\>! contains=iclBlockComment,iclLineComment'
+        \ . '\)' . s:number_end . '! contains=iclBlockComment,iclLineComment'
 endfor
-unlet s:block s:gap s:width
+" Only parameter and attribute values can concatenate Origen strings.
+" A comma in a mux selector must leave the next number and colon alone.
+execute 'syntax region iclAssignment contained transparent start=!\%#=2=\ze' . s:gap . '[''"$]!'
+      \ . ' end=/\ze[;{}]/ contains=TOP'
+" A word, path or escape after decimal fields identifies label text.
+" Stop before a parameter, another radix or a comment. Consume an escape
+" in full so its apostrophe cannot end the label.
+let s:after_comma = ',\%(\_[0-9_,() \t\r+*%~-]\|/\_[0-9( \t\r]\)*'
+      \ . '\%([a-zA-Z.:@#!?]\|/[a-zA-Z_.]\|\\\_.\)'
+      \ . '\|,\_[ \t\r]*/[/*]\@!'
+" With only numbers or arithmetic after a comma, require a closing quote
+" before any statement end, double quote or comment. A quote inside a
+" comment on an IEEE concatenation must not turn it into an Origen label.
+" Pair a slash with the next character or escape to avoid testing for
+" comments at every position. A final slash can precede the closing quote.
+let s:quoted_list = ',\%(\_[^''";/\\]\|/\_[^''";*/\\]\|/\=\\\_.\)*/\='
+" Keep the left boundary check outside the transparent match so a sized
+" literal such as 8'hF cannot be hidden before iclString checks it.
+execute 'syntax match iclLabel contained containedin=iclAssignment transparent ?\%#=2\w\@<!''[bBdDhH]\_[0-9a-fA-FxX_ \t\r]\+'
+      \ . '\%(\%([^[:alnum:]_ \t\r''";{},/\\]\|/[/*]\@!\|' . s:after_comma . '\)'
+      \ . '\%(\_[^''\\]\|\\\_.\)*\|' . s:quoted_list . '\)''\ze' . s:gap . '[,;]?'
+      \ . ' contains=iclString'
+unlet s:block s:gap s:width s:number_end s:after_comma s:quoted_list
+" Integer expressions take numbers, parameters and parentheses (6.3.12).
+" Looking for a bare name after each arithmetic operator rescans the line.
 syntax match iclOperator /[~!&|^=+*%\/<>-]/ nextgroup=@iclName skipwhite skipnl skipempty
+syntax match iclOperator /[+*%\/-]\ze[ \t]*[0-9$(]/
 " Hierarchical paths, concatenations and mux branches. Scope uses iclScope above.
 syntax match iclSeparator transparent /[.,:]/ nextgroup=@iclName skipwhite skipnl skipempty
+" Group arithmetic runs so the assignment looks for its end only once
+" per run. Leave comments and quoted values to the surrounding region.
+syntax match iclArithmetic contained containedin=iclAssignment transparent
+      \ /\%#=2\%([+*%\/-][ \t(]*\%([0-9][0-9_]*\|\$[A-Za-z][A-Za-z0-9_]*\)[) \t]*\)\+/
+      \ contains=iclParameter,iclNumber,iclOperator
 " Tessent LogicSignal expressions. Skip namespace and range colons.
 syntax region iclConditional transparent matchgroup=iclOperator start=/?/
       \ skip=/::/ end=/:/ end=/\ze[;}]/ contains=@iclExpression

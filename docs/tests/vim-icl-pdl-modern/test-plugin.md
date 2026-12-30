@@ -37,9 +37,27 @@ on existing IEEE, Tessent, and Synopsys examples. Each entry specifies a unique
 line substring, a token substring, and its expected syntax group. These check
 declarations, commands, numeric literals, comments, strings, Tcl variables and
 command substitutions. The full-file scans detect loading and highlighting
-engine errors; only these explicit probes and the separate constructed tests
-assert particular colors/groups. They do not prove every token is highlighted
-correctly, nor validate the input language's grammar.
+engine errors. The probes, validation inputs and constructed tests check
+particular groups. These checks leave some tokens untested and do not
+validate the input language's grammar.
+
+The same editor sessions also load the 5,555 [IEEE validation inputs](../../../tests/cases/ieee1687/validation.json)
+as text in a scratch buffer. The runner derives statement and command names
+from [rules.csv](../../../tests/cases/ieee1687/rules.csv) and also checks
+ICL properties and `RefEnum`. Each editor checks the first and last bytes
+of 38,293 ICL words and 43,886 PDL commands or lookalikes. These 164,358
+checks include ten words used as names, opaque generic link text or
+quoted data. Review new ambiguous examples in their source context.
+The report counts these checks under `rule_probes` separately from file
+probes. The suite checks rendering for positive and negative fixtures.
+
+The rule-link test checks that each linked provision has at least one
+probed declaration or command in the correct language. When the subject
+names a statement or command, the test looks for that spelling among
+the checked words. Clauses 6.4.6.3(c), 6.4.6.4(c) and 6.4.6.5(c) permit
+omitted ports in internal modules, so the test looks for an example with
+a scan register and the port absent. Clause 6.4.6.11(d) on page 94 refers
+to `ToSelectPort` under the `SelectPort` heading.
 
 Run just the collected-file checks with:
 
@@ -85,6 +103,46 @@ are tested independently. The page numbers below refer to the printed edition.
 | 7.9.9–7.9.14, pp. 164–174 | Check read and write operands, scan options and data, reset, override and apply switches. Use the override production on p. 171. |
 | 7.9.15–7.9.22, pp. 174–182 | Check clock, loop, merge, resource, note and state vocabulary. Preserve quoted note text. |
 | 8.1–8.4, pp. 182–188 | Check the four level-1 commands, output formats, status and failure switches. Exercise [literal Tcl data](../../../tests/cases/ours/pdl/golden/literal_data.pdl), continued quotes and command-like arguments after substitutions, including `${arg}` and `reg[${hi}:${lo}]`. |
+
+For 8.2, use the K05 cases in the [validation corpus](../../../tests/cases/ieee1687/validation.json)
+to check Tcl separators before comments. Check that `global message` and
+`variable r` leave commands following a semicolon visible. Exercise braced
+argument expansions separately from expansions that supply a command.
+K04 and T11 cover quoted and expanded level declarations.
+In both syntax modes, vary the separator before quoted scan data, a
+Tcl list item and a Tessent port target. Use space, tab, vertical tab,
+form feed and carriage return. Check substitutions inside the quotes
+and the first option, value or command after the closing quote.
+Check [Tcl variable and backslash substitution](https://www.tcl-lang.org/man/tcl8.6/TclCmd/Tcl.htm)
+with numeric and underscore-leading names and one through four backslashes
+before a semicolon. Exercise empty array keys, spaces, semicolons, hashes,
+escaped punctuation, nested variables and bracketed commands. Check the
+operand and command after each key, including an array in a vector range.
+An unfinished reference must leave later lines visible.
+Check [regexp](https://www.tcl-lang.org/man/tcl8.6/TclCmd/regexp.htm),
+[regsub](https://www.tcl-lang.org/man/tcl8.6/TclCmd/regsub.htm) and
+[string](https://www.tcl-lang.org/man/tcl8.6/TclCmd/string.htm) with braced
+patterns containing a command name, a semicolon and a hash. Check a real
+substitution and a command following the pattern. Include variable names
+in [info exists](https://www.tcl-lang.org/man/tcl8.6/TclCmd/info.htm)
+and literal lists after [in and ni](https://www.tcl-lang.org/man/tcl8.6/TclCmd/expr.htm).
+The Tessent cases check a regular expression and two adjacent list tests.
+Keep the body of a procedure named after a Tcl command visible. Query long
+array keys, namespace paths and gaps with `synmaxcol=0`.
+For [dictionary operations](https://www.tcl-lang.org/man/tcl8.6/TclCmd/dict.htm),
+check command spellings in keys, grouped data, embedded queries and loop
+bodies. The Tessent processor fixture uses braced binary dictionary values.
+Its `foreach` loop also pairs braced variable names with a computed input.
+Use the [control-flow fixture](../../../tests/cases/ours/pdl/control_flow.pdl)
+to check [lmap](https://www.tcl-lang.org/man/tcl8.6/TclCmd/lmap.htm) inputs
+and [switch](https://www.tcl-lang.org/man/tcl8.6/TclCmd/switch.htm) actions.
+Check a quote in a leading body comment, a pattern with a command spelling,
+fall-through, a nested scan and the following command. A newline ends
+an inline switch unless continued. A braced list can span lines.
+Include quoted arguments containing spaces, escaped spaces and braces
+in bare words, and a nested command such as `[lsort [array names missing_registers]]`
+from the Tessent CPU example. Check the first comment in the script,
+the following command and the next command outside the script.
 
 For 6.3.3–6.3.5, 6.3.10 and 7.6–7.7, add punctuation to the editor's
 `iskeyword` option and check namespace, hierarchy, index, arithmetic,
@@ -199,11 +257,14 @@ connectivity, widths, procedure binding and execution require other tools.
   In `iCall [get_icl_scope -icall].iApply iRead`, check the procedure and
   argument separately from the query, including after a continuation.
   Array keys, literal messages and comments have separate checks.
-- Check 17 more Tcl helpers in generated Tessent PDL. The Shell reference
+- Check 18 more Tcl helpers in generated Tessent PDL. The Shell reference
   usage sections supply query and message options. The corpus also supplies
   `get_logic_bist_pattern_data` and the short forms `-of_module` and `-in`.
-  The tests check 120 command and option combinations with 93 distinct
-  switches. The Shell reference topic `catch_output` places `-output`,
+  The generated processor example supplies `getenv` with `-default` and
+  `-boolean_default`. The tests check 122 command and option combinations
+  with 95 distinct switches. Check Tcl `-code`, `-nocase` and `-strict`
+  separately, including command names used as PDL operands.
+  The Shell reference topic `catch_output` places `-output`,
   `-result` and `-tee` after a Tcl script. Check nested scripts starting
   with comments, escaped braces and literal `{# ok}` data separately.
   Use the same helper names as PDL targets, dictionary keys and procedure
@@ -232,7 +293,9 @@ connectivity, widths, procedure binding and execution require other tools.
   and lowercase instance `of`. The [Origen ICL grammar](https://github.com/Origen-SDK/ijtag/blob/134a5e084b7929342bc77a707a438329c3dbf3c3/grammars/icl.treetop)
   supplies `include_def`, `S` and `single_quoted_string`. Check comments
   and newlines before a path, escaped apostrophes in multiline strings and
-  IEEE based numbers outside include paths. Under 6.4.17 (p. 134), a lone
+  IEEE based numbers outside include paths. Check that a quoted label
+  such as `'hA5.icl // Module'` keeps the slashes inside the string and
+  that `'b01/* note */` retains the comment. Under 6.4.17 (p. 134), a lone
   apostrophe in generic text must leave the next declaration visible.
   The [original and completed PDL examples](../../../tests/cases/upstream/pdl/origen/README.md)
   check that omitting a formal argument list leaves body commands visible.

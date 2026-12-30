@@ -5,7 +5,7 @@ execute 'set runtimepath^=' . fnameescape($ICL_PDL_PLUGIN)
 filetype plugin on
 syntax enable
 let manifest = json_decode(join(readfile($ICL_PDL_TEMP . '/manifest.json'), "\n"))
-let report = {'files': 0, 'lines': 0, 'probes': 0, 'errors': []}
+let report = {'files': 0, 'lines': 0, 'probes': 0, 'examples': 0, 'rule_probes': 0, 'errors': []}
 let started = reltime()
 try
   for path in manifest.files
@@ -45,6 +45,30 @@ try
     if !empty(v:errors)
       break
     endif
+  endfor
+  " Reset syntax state between independent inputs, including malformed cases.
+  " Reuse one scratch buffer per language and never execute fixture text.
+  enew!
+  setlocal buftype=nofile noreadonly
+  execute 'setlocal syntax=' . $ICL_PDL_LANGUAGE
+  for [path, example] in items(manifest.examples)
+    if !empty(v:errors)
+      break
+    endif
+    let v:errmsg = ''
+    call deletebufline(bufnr(), 1, '$')
+    call setline(1, example[0])
+    syntax sync fromstart
+    " Restart at column one before probing a later column of a replaced line.
+    call synID(1, 1, 1)
+    for [lnum, column, expected] in example[1]
+      call assert_equal(expected, synIDattr(synID(lnum, column, 1), 'name'),
+            \ path . ':' . lnum . ':' . column)
+      let report.rule_probes += 1
+    endfor
+    call synID(line('$'), max([1, strlen(getline('$'))]), 1)
+    call assert_equal('', v:errmsg, path)
+    let report.examples += 1
   endfor
 catch
   call add(v:errors, path . ': ' . v:exception . ' at ' . v:throwpoint)

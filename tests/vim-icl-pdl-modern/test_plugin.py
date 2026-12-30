@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the standalone runtime in real Vim/Neovim, optionally with vim-plug."""
+import csv
 import hashlib
+from itertools import chain
 import json
 import os
 from pathlib import Path
@@ -95,7 +97,146 @@ class Plugin(unittest.TestCase):
         self.run_editor('vim', plug, install=True)
 
 
+def rule_examples(language):
+    """Check statement, property and command positions independently of the plugin."""
+    root = ROOT / 'tests/cases/ieee1687'
+    inputs = json.loads((root / 'validation.json').read_text())
+    groups = {'LocalParameter': 'iclDeclaration', 'RefEnum': 'iclTypeReference'}
+    # The clause subjects name statements, but omit properties in their bodies.
+    for name in ('AccessTogether ActivePolarity AddressValue FreqDivider FreqMultiplier '
+                 'Period iApplyEndState LaunchEdge AllowBroadcastOnScanInterface Chain '
+                 'DefaultLoadValue DifferentialInvOf Enable InputPort Port ResetValue '
+                 'Source CaptureSource ScanInSource ReadDataSource WriteDataSource '
+                 'WriteEnSource ReadCallBack WriteCallBack BSDLEntity ActiveSignals').split():
+        groups[name] = 'iclProperty'
+    with (root / 'rules.csv').open(newline='') as stream:
+        for rule in csv.DictReader(stream):
+            subject = rule['subject']
+            word = subject.split()[0]
+            if subject.endswith(' command'):
+                groups[word] = 'pdlCommand'
+            elif subject.endswith(' statement') or word == 'Parameter':
+                if word.endswith('Port'):
+                    groups[word] = 'iclPort'
+                elif word in ('Module', 'Enum'):
+                    groups[word] = 'iclTypeKeyword'
+                else:
+                    groups[word] = 'iclDeclaration'
+
+    # Use byte columns because R05-keyword uses ActiveSignals both as a
+    # property (column 21) and as a name (column 49) on the same line.
+    exceptions = {
+        ('R05-keyword', 6, 5): 'iclName',
+        ('R05-keyword', 6, 37): 'iclName',
+        ('R05-keyword', 6, 49): 'iclName',
+        ('R05-keyword', 6, 64): 'iclName',
+        ('R05-generic', 5, 5): '',
+        ('R05-generic', 6, 10): '',
+        ('R05-generic-opaque', 1, 41): '',
+        ('R04-generic', 5, 5): '',
+        ('R04-generic', 6, 10): '',
+        ('T11-quoted-head', 3, 9): 'tclString',
+    }
+    boundary = r'(?:^|[{};])' if language == 'icl' else r'(?:^|[;{\[])'
+    start = re.compile(boundary + r'\s*([a-zA-Z]\w*)(?=$|[\s;}\]])')
+    examples = {}
+    for key, item in inputs.items():
+        if item['language'] != language:
+            continue
+        lines = item['source'].split('\n')
+        probes = []
+        for number, line in enumerate(lines, 1):
+            for match in start.finditer(line):
+                word = match[1]
+                group = groups.get(word, '')
+                if group.startswith(language):
+                    column = len(line[:match.start(1)].encode()) + 1
+                    expected = exceptions.get((key, number, column), group)
+                    probes.append([number, column, expected])
+                    probes.append([number, column + len(word) - 1, expected])
+        examples[key] = [lines, probes]
+    return examples
+
+
+def rule_contexts(language):
+    """Locate each fixture token in source order using Vim's byte columns."""
+    contexts = json.loads(SCRIPT.with_name('rule_contexts.json').read_text())
+    examples = {}
+    for clause, (source, *tokens) in contexts[language].items():
+        lines = source.split('\n')
+        row = 1
+        line = lines[0].encode()
+        offset = 0
+        probes = []
+        for word, group in tokens:
+            token = word.encode()
+            start = line.find(token, offset)
+            while start < 0:
+                if row == len(lines):
+                    raise ValueError(f'{clause}: missing token {word!r}')
+                line = lines[row].encode()
+                row += 1
+                start = line.find(token)
+            offset = start + len(token)
+            probes.extend([[row, start + 1, group], [row, offset, group]])
+        examples[clause] = [lines, probes]
+    return examples
+
+
 class Corpus(unittest.TestCase):
+    def test_rule_links(self):
+        """Require lexical evidence for every provision, independent of parser coverage."""
+        root = ROOT / 'tests/cases/ieee1687'
+        with (root / 'rules.csv').open(newline='') as stream:
+            rules = list(csv.DictReader(stream))
+        # Keep the 2014 inventory intact as new examples are linked.
+        self.assertEqual(len({rule['clause'] for rule in rules}), 509)
+        self.assertGreaterEqual(sum(bool(rule['examples']) for rule in rules), 354)
+        for language in ('icl', 'pdl'):
+            heads = {}
+            contexts = rule_contexts(language)
+            for key, (lines, probes) in chain(rule_examples(language).items(), contexts.items()):
+                # Each word has two probes, at its first and last bytes.
+                heads[key] = set()
+                for (row, start, group), (_, end, _) in zip(probes[::2], probes[1::2]):
+                    if group in ('iclPort', 'iclDeclaration', 'iclTypeKeyword', 'pdlCommand'):
+                        heads[key].add(lines[row - 1].encode()[start - 1:end].decode())
+            linked = heads.keys() - contexts.keys()
+            for rule in rules:
+                clause = rule['clause']
+                expected_language = 'icl' if clause.startswith('6.') else 'pdl'
+                if not rule['examples'] and clause == '7.6(e)':
+                    # The initial state example shows ICL load and reset values.
+                    expected_language = 'icl'
+                if language != expected_language:
+                    continue
+                with self.subTest(clause=clause):
+                    subject = rule['subject']
+                    word = subject.split()[0]
+                    named = subject.endswith((' command', ' statement')) or word == 'Parameter'
+                    cases = rule['examples'].split()
+                    # A statement head alone says nothing about, for example,
+                    # a numeric literal or a comment in the linked example.
+                    if not cases or not named:
+                        self.assertIn(clause, contexts)
+                        self.assertGreater(len(contexts[clause][1]), 2)
+                        if named:
+                            self.assertIn(word, heads[clause])
+                    if not cases:
+                        continue
+                    self.assertFalse(set(cases) - linked)
+                    words = set().union(*(heads[key] for key in cases))
+                    self.assertTrue(words)
+                    if clause in ('6.4.6.3(c)', '6.4.6.4(c)', '6.4.6.5(c)'):
+                        # Internal modules with a register may omit these ports.
+                        self.assertTrue(any('ScanRegister' in heads[key] and word not in heads[key]
+                                            for key in cases))
+                    elif clause == '6.4.6.11(d)':
+                        # Page 94 refers to the output despite the SelectPort heading.
+                        self.assertIn('ToSelectPort', words)
+                    elif named:
+                        self.assertIn(word, words)
+
     def run_corpus(self, editor):
         executable = shutil.which(editor)
         if not executable:
@@ -112,7 +253,12 @@ class Corpus(unittest.TestCase):
                             if path.endswith('.' + language)}
                 self.assertTrue(selected)
                 self.assertTrue(selected.keys() <= before.keys())
-                manifest = {'files': list(before), 'probes': selected}
+                examples = rule_examples(language)
+                self.assertTrue(examples)
+                contexts = rule_contexts(language)
+                self.assertFalse(examples.keys() & contexts.keys())
+                examples.update(contexts)
+                manifest = {'files': list(before), 'probes': selected, 'examples': examples}
                 (temp / 'manifest.json').write_text(json.dumps(manifest))
                 shutil.copytree(PLUGIN, temp / 'plugin')
                 env = dict(os.environ, ICL_PDL_PLUGIN=str(temp / 'plugin'),
@@ -131,6 +277,10 @@ class Corpus(unittest.TestCase):
                 self.assertEqual(report['errors'], [])
                 self.assertEqual(report['files'], len(files))
                 self.assertEqual(report['probes'], sum(map(len, selected.values())))
+                self.assertEqual(report['examples'], len(examples))
+                expected = sum(len(checks) for _, checks in examples.values())
+                self.assertGreater(expected, 0)
+                self.assertEqual(report['rule_probes'], expected)
                 self.assertGreater(report['lines'], 0)
                 for path, digest in before.items():
                     self.assertEqual(hashlib.sha256(Path(path).read_bytes()).hexdigest(),
