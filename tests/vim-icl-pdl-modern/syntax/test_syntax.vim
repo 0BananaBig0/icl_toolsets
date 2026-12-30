@@ -4331,6 +4331,23 @@ call CheckGroup(10, '$(', 'tclVarRef')
 call CheckGroup(11, '$(', 'tclVarRef')
 call CheckGroup(11, '-tck', 'pdlOption')
 
+" Colons after a closed substitution are part of the surrounding word.
+for prefix in ['$(key)', '$regs(key)', '${name}', '[set name]']
+  for sep in [':', '::', ':::', '::::']
+    let word = prefix . sep . 'iWrite iRead; iReset'
+    call setline(1, 'iCall f ' . word)
+    call CheckGroup(1, 'iWrite', 'pdlName')
+    call CheckGroup(1, 'iRead', 'pdlName')
+    call CheckGroup(1, 'iReset', 'pdlCommand')
+    if sep !=# ':'
+      call setline(1, 'iCall ' . word)
+      call CheckGroup(1, 'iWrite', 'pdlProcedure')
+      call CheckGroup(1, 'iRead', 'pdlName')
+      call CheckGroup(1, 'iReset', 'pdlCommand')
+    endif
+  endfor
+endfor
+
 " IEEE 8.2. A Tcl array index is data, with substitutions inside it.
 execute 'edit! ' . fnameescape($ICL_PDL_TEMP . '/array-keys.pdl')
 let keys = ['', 'iWrite-iApply', 'iWrite iApply', 'iWrite; # iApply',

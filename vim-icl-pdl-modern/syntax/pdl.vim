@@ -557,7 +557,7 @@ let s:subStart = '[[:space:]]*\%(\h\|[#[{"]\|::\h\|\\\=\r\=\n\|'
 execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart . '/'
       \ . ' contains=tclEmbeddedStatement nextgroup=pdlOperandJoin,pdlIndex,@pdlOperand skipwhite'
 " A path separator must touch the closing bracket of the substitution.
-syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
+syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|:\+\)/ nextgroup=@pdlOperand
 " A sign at the start of a Tcl word is distinct from the operator in 1+2.
 syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\.\=\d/
       \ contains=NONE nextgroup=pdlValue
@@ -575,9 +575,9 @@ syntax match pdlValue contained transparent /\%#=1\%([[:space:]+-]\@1<=\)\@>\d*[
 syntax cluster pdlSubstitution contains=tclVarRef,tclEmbeddedStatement,tclNumber,pdlNumber
 " A namespace or static suffix can follow a closing delimiter. Inside
 " $ns::var the word boundary before var still belongs to the variable.
-let s:more = '\%(\.\|[]})]\@1<=\%(::\|\<\)\|\ze[$[]\)'
+let s:more = '\%(\.\|[]})]\@1<=\%(::\+\|\<\)\|\ze[$[]\)'
 " A single literal colon can also join parts of an argument in $x:suffix.
-execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . '\%(\.\|::\=\)\=/'
+execute 'syntax match pdlValue contained transparent /\%#=2' . s:variable . '\%(\.\|:\+\)\=/'
       \ . ' contains=@pdlSubstitution nextgroup=pdlIndex,@pdlOperand skipwhite'
 execute 'syntax match pdlProcPrefix contained transparent /\%#=2' . s:variable . s:more . '/'
       \ . ' contains=@pdlSubstitution nextgroup=@pdlProc'
