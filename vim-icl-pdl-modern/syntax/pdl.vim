@@ -466,7 +466,7 @@ execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s
 " Balance braced formals separately so nested defaults stay literal.
 execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s:gap
       \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcFormals'
-unlet s:procName s:flat s:quoted s:subcmd
+unlet s:procName s:subcmd
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
@@ -646,11 +646,28 @@ let s:indexEnd = '\%(\.\|::\|[]};[:space:]]\|\\\=\r\=$\)'
 let s:escapedClose = '\%(\\\]\|\%(]' . s:indexEnd . '\)\@=\)'
 " After Tcl balances a computed endpoint, consume extra fields together.
 " Only a single remaining number at a real boundary is a lower bound.
-syntax match pdlIndexData contained transparent /\%(:\d\w*\)\+\ze\%(:\|\\\=]\)/ contains=NONE
-execute 'syntax match pdlLowerBound contained transparent /:\d\w*\ze\\\=]'
+syntax match pdlIndexData contained transparent /\%(:\d\w*\)\+\ze\%(:\|\\\=]\|)\)/ contains=NONE
+execute 'syntax match pdlLowerBound contained transparent /:\d\w*\ze\%(\\\=]\|)\)'
       \ . s:indexEnd . '/ contains=tclNumber,pdlNumber'
 syntax match pdlLastIndexSub contained transparent /:\%(0[bBxX]\)\=\[/
       \ contains=pdlNumber,tclEmbeddedStatement nextgroup=pdlIndexData
+" Only a leading number needs a preview of the lower bound. Keep the
+" preview out of the region opener so ordinary indices skip this work.
+let s:atom = '\%(\_[^][{}"\\]\|\\\_.\|' . s:flat . '\|' . s:quoted . '\)'
+" Balance mixed arguments explicitly. Check longer chains of calls
+" separately so extra brackets cannot consume the next Tcl word.
+let s:preview = '\[' . s:atom . '*]'
+for s:depth in range(7)
+  let s:preview = '\[\%(' . s:atom . '\|' . s:preview . '\)*]'
+endfor
+let s:chain = '\%(\[' . s:atom . '*\)\{9,}]\{9,}'
+" While a command is unfinished, avoid scanning to the end of the
+" buffer for its first possible closing delimiter.
+let s:nearClose = '\%(\%(.*\n\)\{-0,8}.\{-}]\%(\\\=]\|:\)\)\@='
+execute 'syntax match pdlIndexLiteral contained transparent /\%#=2\\\[' . s:index . '\ze:\%(0[bBxX]\)\='
+      \ . s:nearClose . '\%(' . s:preview . '\|' . s:chain . '\)\%(:\%(:\)\@!\|\\\=]\%(\\]\)\@!'
+      \ . s:indexEnd . '\@!\)/ contains=tclVarRef'
+unlet s:atom s:preview s:depth s:chain s:nearClose s:flat s:quoted
 " skipwhite can reach a separate Tcl word. An escaped [ only indexes
 " a target when the backslash touches it.
 for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
@@ -666,20 +683,12 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " A leading [[ can also compute the Tcl command name. pdlGrouped already
   " balances both brackets in that case, including a following path.
   let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
-  let s:items = ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub'
   let s:regionClose = s:close
+  let s:items = ' contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub,pdlIndexData,pdlLowerBound,pdlLastIndexSub'
   if s:kind ==# 'Escaped'
-    let s:items .= ',pdlIndexData,pdlLowerBound,pdlLastIndexSub'
+    let s:items .= ',pdlIndexLiteral'
     " Consume a literal suffix, leaving a bare ] to Tcl or pdlIndexClose.
     let s:regionClose = '\\]\w*'
-    " Only a leading number needs a preview of the following command.
-    " Never mistake ] inside braces or quotes for its closing bracket.
-    let s:atom = '\%([^][{}"\\]\|\\.\|{[^{}]*}\|"[^"]*"\)'
-    let s:nested = '\[\%(' . s:atom . '\|\[' . s:atom . '*]\)*]'
-    let s:preview = '\[\%(' . s:atom . '\|' . s:nested . '\)*]'
-    let s:commandIndex = '\%(0[bBxX]\)\=\%(' . s:preview
-          \ . '\%(:\|\\\=]' . s:indexEnd . '\@!\)\)\@!\['
-    unlet s:atom s:nested s:preview
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.

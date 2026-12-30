@@ -3338,6 +3338,42 @@ for mode in [0, 1]
     call CheckGroup(17, '0b', 'pdlNumber')
     call CheckGroup(17, '$bit', 'tclVarRef')
     call CheckGroup(17, 'pin', 'pdlName')
+    for high in ['0xF', '0b101', '0B$hi']
+      call setline(17, 'iCall f reg\[' . high . ':[expr 0]' . close . '\;iApply iRead; iReset')
+      call CheckGroup(17, 'iCall', 'pdlCommand')
+      call CheckGroup(17, high, '')
+      if high ==# '0B$hi'
+        call CheckGroup(17, '$hi', 'tclVarRef')
+      endif
+    endfor
+    " A suffix on a computed range still decides whether the leading
+    " number belongs to a vector, even across a Tcl command boundary.
+    for lower in [repeat('[expr ', 32) . '0' . repeat(']', 32),
+          \ '[expr [lindex [list [expr 0]] 0]]', "[expr \\\n  0]",
+          \ "[expr \\\r\n  0]", "[expr {\n  0\n}]", "[expr 1\nexpr 0]"]
+      for suffix in ['\;iApply', '.pin', '::pin']
+        let lines = split('iCall f reg\[7:' . lower . close . suffix . ' iRead; iReset', "\n")
+        call setline(17, lines)
+        syntax sync fromstart
+        let last = 16 + len(lines)
+        let literal = suffix ==# '\;iApply'
+        call CheckGroup(17, '7:', literal ? '' : 'tclNumber')
+        call CheckGroup(17, 'expr', 'tclCommand')
+        call CheckGroup(last, literal ? 'iApply' : 'pin', literal ? '' : 'pdlName')
+        call CheckGroup(last, 'iRead', 'pdlName')
+        call CheckGroup(last, 'iReset', 'pdlCommand')
+      endfor
+    endfor
+  endfor
+  call setline(17, ['iCall f reg([expr 7]:0).pin iRead; iReset',
+        \ 'iCall f reg([expr 7]' . repeat(':0', 256) . ') iRead; iReset',
+        \ 'iCall f reg([expr 7]:[expr 3]:0) iRead; iReset'])
+  call CheckGroup(17, '0)', 'tclNumber')
+  call CheckGroup(17, 'pin', 'pdlName')
+  for row in [18, 19]
+    call CheckGroup(row, '0)', '')
+    call CheckGroup(row, 'iRead', 'pdlName')
+    call CheckGroup(row, 'iReset', 'pdlCommand')
   endfor
   for target in ['reg', '$reg', '[list reg]', 'reg[3]']
     let part = 'iCall f ' . target
