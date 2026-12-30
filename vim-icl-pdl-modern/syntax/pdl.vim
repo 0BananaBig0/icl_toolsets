@@ -93,12 +93,13 @@ for [s:p, s:where, s:close] in [['pdlOuter', '', ''],
       \ ['pdlBraced', ' contained containedin=' . s:bodies, '}'],
       \ ['pdl', ' contained containedin=tclEmbeddedStatement,pdlBareScript', ']']]
   if s:p ==# 'pdl'
-    " Give substitutions precedence over both outer call patterns.
-    execute s:head . s:wordEnd . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs' . s:where
+    " Stop both command searches at the bracket of this substitution.
+    " me=s leaves it to Tcl. No command keyword can start at ].
+    execute s:head . s:wordEnd . '\|]' . s:dispatch . 'pdlClockArgs,pdlScanArgs,pdlWriteArgs,pdlPortArgs' . s:where
   endif
   execute 'syntax match pdlCommandStart transparent /\%#=1' . s:initial . 'Call\>'
         \ . '\%([^]};' . s:callSpecial . ']*[' . (s:p ==# 'pdl' ? '}' : ']}') . s:callSpecial . ']\)\@='
-        \ . s:bareEnd . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
+        \ . s:bareEnd . (s:p ==# 'pdl' ? '\|]' : '') . '/me=s nextgroup=' . s:p . 'CallArgs' . s:where
   execute 'syntax region ' . s:p . 'CallArgs contained transparent start=/iCall\>/'
         \ . ' end=/\%#=1\ze[' . s:close . ';]' . s:lineEnd . ' contains=TOP'
 endfor
@@ -196,8 +197,12 @@ let s:deepKey = '\%(0[bBxX]\)\=\$' . s:varName . '\%(' . s:arrayKey . '\)\@!('
 let s:nearClose = '\%(\%(\n[^)]*\)\{1,32})\)\@='
 " Count outer lines only. Expanding a separate line count at every
 " nesting level makes the NFA expensive even on single-line lookups.
-let s:cmdChar = '\%(\_[^][\\]\|\\\_.\)'
-let s:cmd = '\[\%(' . s:cmdChar . '\|\[' . s:cmdChar . '*\]\)*\]'
+" A bracket inside a braced argument belongs to the data.
+let s:cmdChar = '\_[^][\\]\|\\\_.\|{\%(\_[^{}\\]\|\\\_.\)*}'
+let s:cmd = '\[\%(' . s:cmdChar . '\)*\]'
+for s:depth in range(2)
+  let s:cmd = '\[\%(' . s:cmdChar . '\|' . s:cmd . '\)*\]'
+endfor
 let s:part = s:keyAtom . '\|' . s:cmd
 let s:items = s:part
 for s:depth in range(3)
@@ -205,10 +210,11 @@ for s:depth in range(3)
 endfor
 let s:keyTail = s:nearClose . '\%(\n\%(' . s:items . '\)*\)\{1,32})'
 unlet s:cmdChar s:keyAtom s:keyPart s:arrayKey s:nearClose s:cmd s:part s:items s:depth
-" Keep one end pattern so adjacent lookups stop at their own close
-" without also searching to the end of the line for every child.
+" A contained command extends the key past its opener. Stop searching
+" there if another bracket follows before the close. Leave an unfinished
+" [ without a partner to the ordinary recovery at the parenthesis.
 execute 'syntax match tclVarRef /\%#=2\$' . s:varName . '/ nextgroup=pdlArrayKey'
-execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\%($\)\%(' . s:keyTail . '\)\@!/'
+execute 'syntax region pdlArrayKey contained transparent start=/(/ excludenl end=/\%#=2)\|\[\ze[^][)]*[][]\|\%($\)\%(' . s:keyTail . '\)\@!/'
       \ . ' contains=tclVarRef,tclNumber,pdlNumber,pdlKeySub,pdlMessageEscape,tclLineContinue,pdlArrayKey'
 unlet s:keyTail
 let s:argumentEnd = '\ze\%([]};[:space:]]\|\\\=\r\=$\)'
@@ -639,17 +645,19 @@ execute 'syntax match pdlLevelOption contained excludenl /[^[:space:]]\@1<!-leve
       \ . ' nextgroup=@pdlLevelValue skipwhite'
 " Let Tcl finish one word, including grouped text and substitutions. Only a
 " port target can introduce a scalar X/Z. A list continues with another item.
-" pdlMessageEscape already protects escaped delimiters. A separate skip
-" pattern would search for the word end again at every remaining escape.
+" Let the contained escape extend the word at each backslash instead of
+" searching past every remaining escape for the final word boundary.
 let s:outerWordEnd = '\ze\%([};[:space:]]\|\\\=\r\=$\)'
 for [s:group, s:target, s:end] in [['pdlPortTarget', 'pdlPortData', s:argumentEnd],
       \ ['pdlOuterPortTarget', 'pdlOuterPortData', s:outerWordEnd],
       \ ['pdlOuterListItem', 'pdlOuterListArgs', s:outerWordEnd], ['pdlListItem', 'pdlListArgs', s:argumentEnd]]
   execute 'syntax region ' . s:group . ' contained transparent start=/\s\=\%([^]};\\[:space:]]\|\\[^\r]\)/'
-        \ . ' excludenl end=/\%#=1' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlWordIndex'
+        \ . ' excludenl end=/\%#=1\\\ze[^\r]\|' . s:end . '/ contains=@pdlOperand,pdlMessageEscape,pdlBracketRun,pdlWordIndex'
         \ . ' nextgroup=@' . s:target . ' skipwhite'
 endfor
 unlet s:argumentEnd s:outerWordEnd s:group s:target s:end
+" Leave the final escape for a possible vector index.
+syntax match pdlBracketRun contained transparent /\%#=2\%(\\\[\)\+\ze\\\[/ contains=NONE
 execute 'syntax match pdlPortValue contained excludenl /[XZ]' . s:wordEnd . '/'
 execute 'syntax match pdlOuterPortValue contained transparent excludenl /[XZ]' . s:bareEnd . '/ contains=pdlPortValue'
 execute 'syntax match pdlPrefixReset contained /[^[:space:]]\@1<!-' . s:wordEnd . '/'
@@ -708,7 +716,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " Accept a Tcl opener before it, or a close/continuation before the
     " next opening bracket. A later operand like [expr 0] cannot close it.
     " Try the nearest bracket first on adjacent command substitutions.
-    let s:guard = '\ze\%([^][]*\%(\]\|\\\r\=$\)\|[^)]*\%([[({"\\]\|$\)\)'
+    let s:guard = '\ze\%([^][]*\%(\]\|\\\r\=$\)\|[^)]\{-}\%([[({"\\]\|$\)\)'
     execute 'syntax match pdlKeySub contained transparent /\%#=1\[' . s:guard . '/ contains=tclEmbeddedStatement'
     let s:commandIndex .= s:guard
     unlet s:guard

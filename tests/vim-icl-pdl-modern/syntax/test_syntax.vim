@@ -4527,8 +4527,8 @@ call CheckGroup(8, '0]', 'tclNumber')
 call CheckGroup(8, 'iWrite', 'pdlName')
 call CheckGroup(8, 'iReset', 'pdlCommand')
 " Escapes inside a list must not restart the search for every later escape.
-call setline(9, 'iWrite $a([list ' . repeat('\[', 800) . ']) iRead; iReset')
-call setline(10, 'iWrite $a(' . repeat('[list x]', 800) . ') iRead; iReset')
+call setline(9, 'iWrite $a([list ' . repeat('\[', 6400) . ']) iRead; iReset')
+call setline(10, 'iWrite $a(' . repeat('[list x]', 3200) . ') iRead; iReset')
 for row in [9, 10]
   call CheckGroup(row, 'iRead', 'pdlName')
   call CheckGroup(row, 'iReset', 'pdlCommand')
@@ -4545,6 +4545,22 @@ call CheckGroup(5, 'iRead', 'pdlName')
 call CheckGroup(5, 'iReset', 'pdlCommand')
 call CheckGroup(8, 'iWrite', 'pdlProcedure')
 call CheckGroup(8, 'iRead', 'pdlName')
+" Braced text in the nested command can contain a literal bracket.
+call setline(1, ['iWrite $a(first', '  $b([format {a', 'b[}])',
+      \ '; iApply; # tag) iRead; iReset', 'iCall $units(first',
+      \ '  [list [list [format {a', 'b}]]]).iWrite iRead; iReset'])
+syntax sync fromstart
+call CheckGroup(4, 'iApply', '')
+call CheckGroup(4, 'iRead', 'pdlName')
+call CheckGroup(4, 'iReset', 'pdlCommand')
+call CheckGroup(7, 'iWrite', 'pdlProcedure')
+call CheckGroup(7, 'iRead', 'pdlName')
+call setline(8, ['iCall $a([unfinished).iWrite iRead; iReset',
+      \ 'iForcePort pin\[\[7\] Z; iApply'])
+call CheckGroup(8, 'iWrite', 'pdlProcedure')
+call CheckGroup(8, 'iRead', 'pdlName')
+call CheckGroup(9, '7', 'tclNumber')
+call CheckGroup(9, 'Z', 'pdlPortValue')
 call setline(1, ['iWrite $a(first'] + repeat(['  iApply; # data'], 31)
       \ + ['  end) iRead; iReset', 'iWrite $a(unfinished', 'iApply; # \)'])
 syntax sync fromstart
