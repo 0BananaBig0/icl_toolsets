@@ -3461,13 +3461,17 @@ for mode in [0, 1]
   " IEEE 7.6(k) and 7.9.8. Option-like words are procedure arguments.
   for arg in ['-opt', '+opt', '-', '--', '-x-y', '-opt value', '-opt -other',
         \ '-opt $value', '-opt {two words}', '-opt "two words"', '-tag=[expr 0]',
-        \ '-after RESET:IDLE', '-ignore_when_value_already_present auto']
+        \ '-after RESET:IDLE', '-ignore_when_value_already_present auto',
+        \ '-1.', '-1.x', '-0.5x', '-1:2', '2:3', '.hidden', '..',
+        \ '-opt _test', '-opt ::x', '-opt (test)', '(3)', '_']
     call setline(17, 'iCall f ' . arg . ' iRead; iReset')
     call CheckGroup(17, 'iCall', 'pdlCommand')
     call CheckGroup(17, 'iRead', 'pdlName')
     call CheckGroup(17, 'iReset', 'pdlCommand')
   endfor
   for [arg, token, group] in [['-opt -42', '42', 'tclNumber'], ['+0xA', '0xA', 'pdlNumber'],
+        \ ['-opt -.5', '.5', 'tclNumber'], ['+.5e-2', '.5e-2', 'tclNumber'],
+        \ ['.25', '.25', 'tclNumber'], ['-0.75', '0.75', 'tclNumber'],
         \ ['-sync', '-sync', 'pdlOption'], ['-iPrefix', '-iPrefix', ''], ['-sync]tail', '-sync', ''],
         \ ['-opt [get_icl_scope -iCall]', '-iCall', 'pdlOption']]
     call setline(17, 'iCall f ' . arg . ' iRead; iReset')
@@ -3475,6 +3479,24 @@ for mode in [0, 1]
     call CheckGroup(17, token, group)
     call CheckGroup(17, 'iRead', 'pdlName')
   endfor
+  call setline(17, 'if {1} {iCall f -{a b} iMerge}; iReset')
+  call CheckGroup(17, 'iCall', 'pdlCommand')
+  call CheckGroup(17, 'iMerge', 'pdlName')
+  call CheckGroup(17, 'iReset', 'pdlCommand')
+  " Plain argument runs can end before an index, substitution or command.
+  let saved_col = &l:synmaxcol
+  setlocal synmaxcol=0
+  for count_args in [2, 3, 127, 128, 129, 4096]
+    call setline(17, 'iCall f -opt ' . repeat('arg ', count_args)
+          \ . 'iRead reg[7:0] [expr 0] iWrite; iReset')
+    call CheckGroup(17, 'iCall', 'pdlCommand')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, '7:', 'tclNumber')
+    call CheckGroup(17, 'expr', 'tclCommand')
+    call CheckGroup(17, 'iWrite', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  let &l:synmaxcol = saved_col
   call setline(17, ['set x "[iCall f -opt iRead]tail"; iReset',
         \ 'if {1} {iCall f -after \', '  iWrite}; iApply'])
   syntax sync fromstart

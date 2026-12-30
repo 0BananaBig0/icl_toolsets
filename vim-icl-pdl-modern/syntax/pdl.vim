@@ -554,12 +554,17 @@ execute 'syntax match pdlGrouped contained transparent /\%#=2\[\ze' . s:subStart
 " A path separator must touch the closing bracket of the substitution.
 syntax match pdlOperandJoin contained transparent /]\@1<=\%(\.\|::\)/ nextgroup=@pdlOperand
 " A sign at the start of a Tcl word is distinct from the operator in 1+2.
-syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\d/
+syntax match pdlValue contained transparent /\%#=1[+-]\%([^[:space:]][+-]\)\@2<!\ze\.\=\d/
       \ contains=NONE nextgroup=pdlValue
 " Only the enclosing command knows which delimiter ends a numeric word.
 let s:numberWord = '\d\%([^[:space:]+-]\d\|[^[:space:]][+-]\d\)\@3<!\w*'
 execute 'syntax match pdlValue contained transparent /\%#=1\<\%(' . s:numberWord . '[]}]\)\@!\d\w*/'
       \ . ' contains=pdlNumber,tclNumber nextgroup=@pdlOperand skipwhite'
+" Check the boundary before scanning the suffix. Without the atomic
+" group Vim retries the entire suffix at every dot of a long path.
+" Leave index separators to pdlIndex and fractions like -.5e-2 to Tcl.
+syntax match pdlValue contained transparent /\%#=1\%([[:space:]+-]\@1<=\)\@>\d*[.:_()][.:()[:alnum:]_]*/
+      \ contains=tclNumber,pdlNumber nextgroup=@pdlOperand skipwhite
 " Generated Tessent paths mix static names with scalars, simple array
 " references, dictionary lookups and scope queries. Tcl owns each substitution.
 syntax cluster pdlSubstitution contains=tclVarRef,tclEmbeddedStatement,tclNumber,pdlNumber
@@ -801,7 +806,7 @@ syntax match pdlInnerSwitch contained transparent /\%#=1-\a/me=s contains=NONE n
       \ containedin=tclEmbeddedStatement,pdlBareScript,pdlWriteArgs,pdlPortArgs,pdlClockArgs,pdlScanArgs
 execute 'syntax match pdlSwitch transparent /\%#=1-' . s:scopeOption . '\>/ contains=NONE containedin=tclEmbeddedStatement'
 " Resume the call argument list after the complete bare word.
-" Only a leading sign followed by a digit belongs to the number rules.
+" Leave signs on numbers, including Tcl fractions, to pdlValue.
 " Complete switch spellings get priority below.
 " In level 1, a backslash can keep spaces and semicolons inside the word.
 " Let pdlIndex claim escaped vector indices and leave continuations alone.
@@ -817,9 +822,14 @@ for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
         \ . ' start=/\%#=1\%(]\%(\.\|::\)\)\@![' . s:callSuffix[s:p] . ']/'
         \ . ' start=/\%#=1[' . s:callPunct . ']\%([[:space:]][+-]\)\@2<!/'
-        \ . ' start=/\%#=1[+-]\d\@!/'
-        \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
+        \ . ' start=/\%#=1[+-]\%(\.\=\d\)\@!/'
+        \ . ' excludenl' . s:wordStops[s:p] . (s:p ==# 'pdlBraced' ? ',pdlCallBrace' : '')
+        \ . ',pdlCallCR nextgroup=pdlCallNames,pdlCallContinue,@pdlOperand skipwhite'
 endfor
+" In a braced script the literal braces in -{a b} balance across two
+" arguments. Stop at substitutions, escapes and command separators.
+syntax match pdlCallBrace contained transparent /{[[:alnum:]_.:-]*\s[[:alnum:]_.:[:space:]-]*}/
+      \ contains=pdlName,tclNumber,pdlNumber
 " A literal ] can introduce a path even without a preceding pdlIndex.
 syntax match pdlIndexClose contained transparent /]\%(\.\|::\)/
       \ containedin=pdlOuterCallArgs,pdlBracedCallArgs nextgroup=@pdlOperand skipwhite
@@ -919,8 +929,12 @@ for [s:p, s:end] in items(s:callEnd)
   execute 'syntax match pdlCallSwitch contained transparent excludenl containedin=' . s:p . 'CallArgs '
         \ . s:dash . '\%(' . s:scopeOption . '\>\)\@!'
         \ . '\%(after\s\+' . s:pair . '\|ignore_when_value_already_present\s\+auto\|\a\w*\)' . s:end
-        \ . '/ contains=pdlOption nextgroup=pdlCallContinue,@pdlOperand skipwhite'
+        \ . '/ contains=pdlOption nextgroup=pdlCallNames,pdlCallContinue,@pdlOperand skipwhite'
 endfor
+" Scan plain arguments in batches so Vim need not find the end of the
+" enclosing call after every name. Bound repetition for 'maxmempattern'.
+syntax match pdlCallNames contained transparent /\%#=1\<[A-Za-z]\w*\%(\s\+[A-Za-z]\w*\)\{2,127}\ze\%([;[:space:]]\|$\)/
+      \ contains=pdlName nextgroup=pdlCallNames,pdlCallContinue,@pdlOperand skipwhite
 unlet s:callEnd s:scopeOption
 unlet s:p s:end s:state s:pair s:pairs s:listSpace s:gap
 
