@@ -3427,15 +3427,33 @@ for mode in [0, 1]
     call CheckGroup(17, '7:', '')
   endfor
   unlet deep
+  " Only a substitution owns the ] after a name. In a bare word the
+  " following argument still belongs to iCall.
+  for src in ['iCall f foo]]tail iRead; iReset', 'if {1} {iCall f foo] iRead; iReset}']
+    call setline(17, src)
+    call CheckGroup(17, 'foo', 'pdlName')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  call setline(17, 'set x [iCall f foo]; iRead reg 1')
+  call CheckGroup(17, 'iRead', 'pdlCommand')
   " Beyond the balanced preview, the same sign can start a separate
   " argument or continue the expression before its outermost close.
   for depth in [64, 65, 72, 73, 129]
     let deep = 'iCall f reg\[7:' . repeat('[expr ', depth) . '0'
     for close in [']', '\]']
-      call setline(17, deep . repeat(']', depth) . close . ' +1]]tail iRead; iReset')
+      " Closes in another word or command cannot balance this range,
+      " even when their count is a multiple of the fallback block size.
+      for rest in [' +1]]tail', ' +1]]]]]]]]tail', ' -1' . repeat(']', 16) . 'tail',
+            \ ' +1 foo]]]]]]]]tail', ' 0 foo]]]]]]]]tail']
+        call setline(17, deep . repeat(']', depth) . close . rest . ' iRead; iReset')
+        call CheckGroup(17, '7:', 'tclNumber')
+        call CheckGroup(17, 'iRead', 'pdlName')
+      endfor
+      call setline(17, deep . repeat(']', depth) . close . '; puts foo]]]]]]]]tail')
       call CheckGroup(17, '7:', 'tclNumber')
-      call CheckGroup(17, 'iRead', 'pdlName')
       for [remaining, op] in [[1, ' ? true : 0'], [1, ' + 1'], [depth - 1, '; expr 0'],
+            \ [57, ' + ' . repeat('[expr ', 9) . '0' . repeat(']', 9)],
             \ [depth / 2, ' + [expr 0]'], [57, ' + [lindex {0 ]]:a} 0]'], [57, ' + "0"']]
         let bound = deep . repeat(']', depth - remaining) . op . repeat(']', remaining) . close
         call setline(17, [bound . 'tail iRead; iReset', bound . '.pin iRead; iReset'])

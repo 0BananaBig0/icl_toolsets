@@ -683,6 +683,9 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " Leave the colon in place so the substitution isn't a new operand.
     execute 'syntax match pdlIndexWord contained transparent /\%#=2\\\[' . s:index
           \ . '/ nextgroup=pdlCallContinue,@pdlOperand skipwhite'
+    " A complete flat lower bound needs no nested command preview.
+    execute 'syntax match pdlIndex' . s:indexMatch . s:open . s:index
+          \ . ':\%(0[bBxX]\)\=\[[^][{}"\\]*]' . s:close . '\%(\.\|::\|' . s:wordEnd . '\)/' . s:next
     let s:region = 'pdlComputedIndex'
     " When the lower bound has a literal suffix let pdlCallWord own the
     " whole argument, including radix prefixes, substitutions and escapes.
@@ -693,7 +696,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:list = '{\%(' . s:data . '\|' . s:list . '\)*}'
     let s:quoted = '\%([^"\\]\|\\.\)*'
     let s:atom = '\%([^][{}"\\]\|\\.\|' . s:list . '\|"' . s:quoted . '"\)'
-    " Balance up to 64 levels before falling back to the greedy chain.
+    " Balance up to 64 levels of general Tcl data.
     " A later argument like +1]]tail must not extend a complete range.
     let s:preview = '\[' . s:atom . '*]'
     for s:depth in range(63)
@@ -702,13 +705,18 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
         let s:short = s:preview
       elseif s:depth == 6
         let s:operand = s:preview
+        " Balance another 256 plain substitutions before trying blocks.
+        " Independent runs can borrow eight closes from a later word.
+        let s:plainCalls = repeat('\[\%([^][{}"\\]\|', 256)
+              \ . s:operand . repeat('\)*]', 256)
         " Keep the outer calls balanced when a long run surrounds this
         " eight-level core. Skip simple opens and closes in blocks of
         " eight so a later signed word cannot supply just two closes.
         let s:opens = '\%(\%(\[[^][{}"\\]*\)\{8}\)\+'
         let s:closes = '\%(\%(\%(' . s:atom . '\|' . s:operand . '\)*]\)\{8}\)\+'
-        let s:preview = '\%(' . s:operand . '\|' . s:opens . s:operand . s:closes . '\)'
-        unlet s:opens s:closes
+        let s:preview = '\%(' . s:operand . '\|' . s:plainCalls . '\|'
+              \ . s:opens . s:operand . s:closes . '\)'
+        unlet s:plainCalls s:opens s:closes
       endif
     endfor
     " Balance calls on complete lines so a literal [ in a list cannot
@@ -784,8 +792,10 @@ syntax match pdlCallCR contained transparent /\\\r\ze./ contains=NONE
 syntax match pdlCallContinue contained transparent /\\\r\=\n\ze\s*[^ \t\r]/
       \ contains=tclLineContinue nextgroup=@pdlOperand skipwhite
 for s:p in ['pdlOuter', 'pdlBraced', 'pdl']
+  " A literal closing delimiter can follow a name as well as a number.
   execute 'syntax region pdlCallWord contained transparent containedin=' . s:p . 'CallArgs start=/\%#=1\<'
         \ . s:numberWord . '\ze[' . s:callSuffix[s:p] . ']/ start=/\%#=1\\\ze\%([^\r]\|\r.\)/'
+        \ . ' start=/\%#=1\w\@1<=[' . s:callSuffix[s:p] . ']\%(\.\|::\)\@!/'
         \ . ' excludenl' . s:wordStops[s:p] . ',pdlCallCR nextgroup=pdlCallContinue,@pdlOperand skipwhite'
 endfor
 " Consume a simple escaped tail in one match. Substitutions and closing
