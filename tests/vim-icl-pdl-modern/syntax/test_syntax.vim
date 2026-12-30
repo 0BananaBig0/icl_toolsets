@@ -3378,6 +3378,12 @@ for mode in [0, 1]
           \ repeat('[expr ', 9) . '0' . repeat('] + [expr [expr 0]]', 8) . ']',
           \ repeat('[expr ', 12) . '0' . repeat(']', 11) . '+[lindex {0 ]]:a} 0]]',
           \ repeat('[expr ', 12) . '0' . repeat(']', 11) . '+int($z)]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . '+[expr [expr [expr [expr 0]]]]]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . '+[expr {0}]; expr 0]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' eq 1]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' ne 0]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' in {{1 2}}]',
+          \ repeat('[expr ', 9) . '0' . repeat(']', 8) . ' ni {{0 1}}]',
           \ "[expr 1\nexpr [expr [expr 0]]+1]",
           \ '[' . repeat("expr 1\n", 16) . 'expr 0]',
           \ "[expr 1\nlindex {0 ]]:a} 0]", "[expr 1\nlindex \"0 ]]:a\" 0]",
@@ -3404,6 +3410,18 @@ for mode in [0, 1]
       endfor
     endfor
   endfor
+  " Brackets in a later command or independent operand cannot change a
+  " completed index, even if the later text begins with a digit or sign.
+  let deep = 'iCall f reg\[7:' . repeat('[expr ', 9) . '0' . repeat(']', 9)
+  for close in [']', '\]']
+    for rest in ['; puts a]]tail', ' 0 foo]]tail', ' -option foo]]tail', ' -foo; # ]]tail']
+      call setline(17, deep . close . rest)
+      call CheckGroup(17, '7:', 'tclNumber')
+    endfor
+    call setline(17, deep . close . '+1; puts foo]]')
+    call CheckGroup(17, '7:', '')
+  endfor
+  unlet deep
   " A literal [ inside list data cannot pair with the index close and
   " let a later command change this complete vector's highlighting.
   call setline(17, ['iCall f reg\[7:[expr [lindex {0 [} 0]]].pin iRead; iReset',

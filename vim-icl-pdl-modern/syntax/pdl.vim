@@ -695,8 +695,13 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     " consume the vector close and continue into an unrelated command.
     let s:line = '\%(\s*#\)\@!\%(' . s:atom . '\|' . s:short . '\)*'
     " Beyond the balanced preview, follow runs of calls and their operands.
-    " Reuse Tcl grouping after an operator, including brackets in list data.
-    let s:math = '\s*\%([-+*/%&|^<>=!?:);0-9]' . s:line . '\)\='
+    " A later argument or command may contain ]] too. Follow operators
+    " and their operands, keeping a nested substitution together even
+    " when another command follows it inside the same expression.
+    let s:mathOp = '\%([-+*/%&|^<>=!?:(),~]\|\<\%(eq\|ne\|in\|ni\)\>\)'
+    let s:mathArg = '\%([.0-9][[:alnum:]_.]*\|\h\w*(\|' . s:variable
+          \ . '\|' . s:list . '\|"' . s:quoted . '"\|' . s:preview . '\%(;\s*\h\w*\s\+\)\=\)'
+    let s:math = '\s*\%(' . s:mathOp . '\s*\%(' . s:mathArg . '\s*\)*\)*'
     " Consume the delimiter atomically. Only check the suffix once, after
     " the full chain, so an inner ]] followed by arithmetic cannot win.
     let s:chain = '\%(\%(\[' . s:atom . '*\)\{9,}\%(]' . s:math . '\)*]\%(:\%(:\)\@!\|\\\=]\)\)\@>'
@@ -715,7 +720,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
     let s:commandIndex = '\%(0[bBxX]\)\=\%(\%(' . s:preview . '\|' . s:multi
           \ . '\)\%(:\%(:\)\@!\|\\\=]' . s:literalTail . '\)'
           \ . '\|' . s:chain . s:literalTail . '\)\@!\['
-    unlet s:data s:list s:quoted s:atom s:preview s:depth s:math s:chain s:literalTail
+    unlet s:data s:list s:quoted s:atom s:preview s:depth s:mathOp s:mathArg s:math s:chain s:literalTail
     unlet s:line s:lines s:plain s:short s:field s:block s:multi
   endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
