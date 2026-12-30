@@ -466,7 +466,7 @@ execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s
 " Balance braced formals separately so nested defaults stay literal.
 execute 'syntax match pdlProcArgs contained transparent /\%#=2' . s:procName . s:gap
       \ . '\ze{/ contains=tclLineContinue,tclString,tclVarRef,tclEmbeddedStatement nextgroup=pdlProcFormals'
-unlet s:procName s:flat s:quoted s:subcmd
+unlet s:procName s:flat s:quoted
 syntax match pdlProcFormals contained transparent /{/ contains=pdlProcList nextgroup=pdlBodyOpen
 syntax region pdlProcList contained transparent start=/{/ end=/}/ contains=pdlProcList,pdlMessageEscape
 " Only the script filter evaluates its last argument. Other filters take patterns.
@@ -640,10 +640,14 @@ syntax match pdlIndexClose contained transparent /\%#=1\%(\\]\|[[:space:]]\)\@2<
 let s:indexMatch = ' contained transparent excludenl contains=tclNumber,pdlNumber,tclVarRef,pdlIndexSub /\%#=2'
 " Let Tcl balance the command before checking the rest of the range.
 syntax match pdlIndexSub contained transparent /[(:[]\@1<=\[/ contains=tclEmbeddedStatement
+" A bare ] may close a substitution. Check for a path or word boundary
+" after it without consuming it or setting the end of the match with \ze.
+let s:indexEnd = '\%(\.\|::\|[]};[:space:]]\|\\\=\r\=$\)'
+let s:escapedClose = '\%(\\\]\|\%(]' . s:indexEnd . '\)\@=\)'
 " skipwhite can reach a separate Tcl word. An escaped [ only indexes
 " a target when the backslash touches it.
 for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
-      \ ['Escaped', '[[:space:]]\@1<!\\\[', '\%(\\\]\|]\@=\)']]
+      \ ['Escaped', '[[:space:]]\@1<!\\\[', s:escapedClose]]
   let s:next = ' nextgroup=' . (s:kind ==# 'Escaped' ? 'pdlIndexClose,' : '') . '@pdlOperand skipwhite'
   let s:commandIndex = '\%(0[bBxX]\)\=\['
   if s:kind ==# 'Round'
@@ -655,6 +659,16 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
   " A leading [[ can also compute the Tcl command name. pdlGrouped already
   " balances both brackets in that case, including a following path.
   let s:first = s:kind ==# 'Square' ? '0[bBxX]\[' : s:commandIndex
+  if s:kind ==# 'Escaped'
+    " Reject a literal suffix or a third endpoint before opening a region.
+    " Otherwise each extra number makes Vim search for the closing ] again.
+    let s:literal = '\\\=]' . s:indexEnd . '\@!'
+    let s:extra = '\%(:\%(:\)\@!\|' . s:literal . '\)'
+    let s:guard = '\%(0[bBxX]\)\=\%(' . s:subcmd
+    let s:first = s:guard . '\%(' . s:literal . '\|:' . s:index . s:extra . '\)\)\@!\['
+    let s:commandIndex = s:guard . s:extra . '\)\@!\['
+    unlet s:literal s:extra s:guard
+  endif
   " Keep the closing bracket inside the index. A separate nextgroup loses
   " it to the surrounding port target or list item after a substitution.
   execute 'syntax region pdlIndex contained transparent start=/\%#=2' . s:open
@@ -671,6 +685,7 @@ for [s:kind, s:open, s:close] in [['Square', '\[', '\]'], ['Round', '(', ')'],
           \ . '/ contains=tclNumber,pdlNumber,tclVarRef'
   endif
 endfor
+unlet s:indexEnd s:escapedClose s:subcmd
 unlet s:index s:range s:open s:close s:vector s:kind s:first s:indexMatch s:next s:commandIndex
 execute 'syntax match pdlConstant /\<STD_1687_2014' . s:bareEnd . '/'
 execute 'syntax match pdlConstant contained containedin=tclEmbeddedStatement,pdlBareScript /\<STD_1687_2014' . s:wordEnd . '/'

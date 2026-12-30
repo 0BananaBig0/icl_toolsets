@@ -3281,6 +3281,40 @@ for mode in [0, 1]
   endfor
   call CheckGroup(15, 'iApply', '')
   call CheckGroup(16, 'pin', 'pdlName')
+  " A literal suffix keeps the range in the same Tcl word, even when
+  " a command supplies one endpoint. The command itself stays active.
+  for close in [']', '\]']
+    for [bounds, digit] in [['7:0', '7:'], ['[expr 7]:0', '0'], ['7:[expr 0]', '7:']]
+      let part = 'iCall f reg\[' . bounds . close
+      call setline(17, [part . '\;iApply iRead; iReset',
+            \ part . '.pin iRead; iReset'])
+      call CheckGroup(17, digit, '')
+      call CheckGroup(17, 'iApply', '')
+      call CheckGroup(18, digit, 'tclNumber')
+      call CheckGroup(18, 'pin', 'pdlName')
+      for row in [17, 18]
+        if bounds =~ 'expr'
+          call CheckGroup(row, 'expr', 'tclCommand')
+        endif
+        call CheckGroup(row, 'iRead', 'pdlName')
+        call CheckGroup(row, 'iReset', 'pdlCommand')
+      endfor
+    endfor
+  endfor
+  call setline(17, ['set x "[iCall f reg\[7:0] iWrite"; iReset',
+        \ 'set x [iCall f reg\[[expr 7]:0\]\;iApply iRead]; iReset'])
+  call CheckGroup(17, 'iWrite', 'tclString')
+  call CheckGroup(18, '0', '')
+  call CheckGroup(18, 'iRead', 'pdlName')
+  call CheckGroup(18, 'iReset', 'pdlCommand')
+  " IEEE 7.7 permits at most two endpoints, including computed ones.
+  for bounds in ['[expr 7]:0:0', '7:[expr 6]:0', '[expr 7]' . repeat(':0', 256)]
+    call setline(17, 'iCall f reg\[' . bounds . '\] iRead; iReset')
+    call CheckGroup(17, 'expr', 'tclCommand')
+    call CheckGroup(17, '0', '')
+    call CheckGroup(17, 'iRead', 'pdlName')
+    call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
   for target in ['reg', '$reg', '[list reg]', 'reg[3]']
     let part = 'iCall f ' . target
     call setline(17, [part . ' \[7:0\] iRead; iReset',
