@@ -3308,12 +3308,36 @@ for mode in [0, 1]
   call CheckGroup(18, 'iRead', 'pdlName')
   call CheckGroup(18, 'iReset', 'pdlCommand')
   " IEEE 7.7 permits at most two endpoints, including computed ones.
-  for bounds in ['[expr 7]:0:0', '7:[expr 6]:0', '[expr 7]' . repeat(':0', 256)]
+  for bounds in ['[expr 7]:0:0', '7:[expr 6]:0', '[expr 7]' . repeat(':0', 256),
+        \ '[expr 7]:[expr 3]:0', '[expr 7]:[expr 3]' . repeat(':0', 256),
+        \ '[expr [expr [expr 7]]]' . repeat(':0', 256)]
     call setline(17, 'iCall f reg\[' . bounds . '\] iRead; iReset')
     call CheckGroup(17, 'expr', 'tclCommand')
     call CheckGroup(17, '0', '')
     call CheckGroup(17, 'iRead', 'pdlName')
     call CheckGroup(17, 'iReset', 'pdlCommand')
+  endfor
+  " A ] inside a braced list is data. Only the command's own ] can
+  " introduce a second endpoint or end the substitution.
+  for close in [']', '\]']
+    for value in ['[expr [expr [expr 7]]]', '[lindex {7 ]} 0]']
+      call setline(17, 'iCall f reg\[' . value . ':0' . close . '\;iApply iRead; iReset')
+      call CheckGroup(17, 'iCall', 'pdlCommand')
+      call CheckGroup(17, '0' . close . '\;', '')
+      call CheckGroup(17, 'iRead', 'pdlName')
+      call CheckGroup(17, 'iReset', 'pdlCommand')
+    endfor
+    call setline(17, ['iCall f reg\[7:[lindex {2 ]:3} 0]' . close . '.pin iRead; iReset',
+          \ 'iCall f reg\[[expr 7]:[expr 0]' . close . 'tail iRead; iReset'])
+    call CheckGroup(17, '7:', 'tclNumber')
+    call CheckGroup(17, 'pin', 'pdlName')
+    call CheckGroup(18, 'tail', '')
+    call CheckGroup(18, 'iRead', 'pdlName')
+    call CheckGroup(18, 'iReset', 'pdlCommand')
+    call setline(17, 'iCall f reg\[[expr 7]:0b$bit' . close . '.pin iRead; iReset')
+    call CheckGroup(17, '0b', 'pdlNumber')
+    call CheckGroup(17, '$bit', 'tclVarRef')
+    call CheckGroup(17, 'pin', 'pdlName')
   endfor
   for target in ['reg', '$reg', '[list reg]', 'reg[3]']
     let part = 'iCall f ' . target
